@@ -1,0 +1,180 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "FollowJourney": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Ihrem genauen Standort kann Santiago Ihnen auf dieser Reise sagen, wann Sie abbiegen, einsteigen und aussteigen müssen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With your exact position Santiago can tell you when to turn, board and get off on this journey."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec votre position exacte, Santiago peut vous dire quand tourner, monter et descendre pendant ce trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con la tua posizione esatta Santiago può dirti quando svoltare, salire e scendere durante questo viaggio."
+          }
+        }
+      }
+    },
+    "GPX track": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPX-Track"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPX track"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trace GPX"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traccia GPX"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die AR-Kamera liest Haltestellenschilder und Fahrzeuganzeigen und führt Sie so zur richtigen Verbindung."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AR camera reads stop signs and vehicle displays to guide you to the right ride."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La caméra AR lit les panneaux d’arrêt et les affichages des véhicules pour vous guider vers le bon véhicule."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La fotocamera AR legge i cartelli delle fermate e i display dei veicoli per guidarti alla corsa giusta."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago nutzt Ihren Standort, um Reisen von dort zu planen, wo Sie sind, Ihrem Weg zu folgen und Haltestellen in der Nähe zu zeigen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago uses your location to plan journeys from where you are, follow your route and show nearby stops."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago utilise votre position pour planifier des trajets depuis l’endroit où vous êtes, suivre votre itinéraire et afficher les arrêts à proximité."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago usa la tua posizione per pianificare viaggi da dove ti trovi, seguire il tuo percorso e mostrare le fermate vicine."
+          }
+        }
+      }
+    },
+    "NSMotionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Bewegungssensoren helfen herauszufinden, auf welcher Etage eines Bahnhofs Sie sind."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Motion sensors help find which floor of a station you are on."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les capteurs de mouvement aident à savoir à quel étage d’une gare vous êtes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I sensori di movimento aiutano a capire a quale piano di una stazione ti trovi."
+          }
+        }
+      }
+    },
+    "PlanJourney": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Ihrem genauen Standort beginnt die Reise dort, wo Sie sind, und nicht irgendwo in der Umgebung."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With your exact position the journey starts where you are, not somewhere in the area."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec votre position exacte, le trajet commence là où vous êtes, et non quelque part dans les environs."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con la tua posizione esatta il viaggio inizia da dove ti trovi, non da un punto qualsiasi della zona."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
