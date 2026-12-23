@@ -1,4 +1,4 @@
-/// The land on the graphics chip: `LandVertex` and `LandPlace` in the shaders' own language. After `WorldShaders.common`.
+/// The land on the graphics chip: `LandVertex` and `LandPlace` in the shaders' own language. After `WorldShaders.common` and `GroundShader.source`.
 nonisolated enum LandShader {
     static let source = """
     struct LandVertex { ushort x, y, h; packed_char2 lean; half step; packed_char2 above; };
@@ -33,7 +33,9 @@ nonisolated enum LandShader {
     }
 
     // What the slopes do to a colour of the ground. Flat land keeps it exactly, so the flat map goes over into the world unseen.
-    inline float3 landShaded(constant World& w, float3 ground, float3 up) {
+    inline float3 landShaded(constant World& w, float3 ground, float3 up, float away) {
+        // (from afar slopes look flat, as the light falls on them: it is as if they were steeper, the way maps of small scale are shaded)
+        up = normalize(float3(up.xy * (1 + (w.satellite > 0 ? 0.3 : 1.6) * smoothstep(12000.0, 90000.0, away)), up.z));
         float light = dot(up, w.sun.xyz) - w.sun.z, steep = 1 - up.z;
         float strength = (w.satellite > 0 ? 0.35 : 1) * w.rise;
         // (the side in the light gets darker with its steepness too, or all of it would be one white)
@@ -41,13 +43,16 @@ nonisolated enum LandShader {
         // (room above the plain for slopes in the light: on a glacier that is all the form there is)
         if (w.dark == 0 && w.satellite == 0) ground *= mix(1.0, 0.95, w.rise);
         float3 cold = w.dark > 0 ? float3(0.05, 0.09, 0.11) : float3(0.36, 0.45, 0.51);
+        // (near by it is a wall among houses, not a mountain: lighter, and as grey as they are)
+        float house = 1 - smoothstep(600.0, 4000.0, away);
+        cold = mix(cold, w.dark > 0 ? float3(0.45) : float3(0.7, 0.71, 0.72), house);
         float3 c = mix(ground, ground * cold, min(1.0, shade * (w.dark > 0 ? 1.3 : 1)));
         return mix(c, w.dark > 0 ? float3(0.42, 0.49, 0.53) : float3(1), min(0.85, glow * (w.dark > 0 ? 1.1 : 0.8) + (w.dark > 0 ? steep * 0.22 * strength : 0)));
     }
 
-    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], constant float4& plain [[buffer(1)]]) {
+    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) {
         float3 up = float3(in.lean, sqrt(max(0.0, 1 - dot(in.lean, in.lean))));
-        return float4(hazed(w, landShaded(w, plain.rgb, up), in.p), 1);
+        return float4(mix(w.haze.rgb, hazed(w, landShaded(w, groundColour(g, pages, in.p), up, length(in.p)), in.p), groundThere(g, in.p)), 1);
     }
     """
 }

@@ -4,7 +4,7 @@ import simd
 
 /// The land: swisstopo's terrain, from the horizon to the pavement.
 final class LandPart: WorldPart, WorldGround {
-    let store = LandStore()
+    let store = LandStore(), picture: GroundPicture
     private var tree = LandTree()
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
@@ -13,11 +13,18 @@ final class LandPart: WorldPart, WorldGround {
     /// Points the land may be off when there is room for all of it.
     var finest = 0.5
 
+    private weak var gpu: WorldGPU?
+
+    /// - Parameter pictures: bytes for the ground's pictures: 48 MB, on a Pro 64
+    init(pictures: Int = 48 << 20) { picture = GroundPicture(memory: pictures) }
+
     var isThere: Bool { !tree.runs.isEmpty }
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
 
     func build(_ gpu: WorldGPU) async throws {
-        pipeline = try await gpu.pipeline(try await gpu.library(LandShader.source), "landVertex", "landFragment")
+        self.gpu = gpu
+        try picture.build(gpu)
+        pipeline = try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -35,20 +42,21 @@ final class LandPart: WorldPart, WorldGround {
             (asked, seen) = (frame.time, store.version)
             feed.want(source, tree.wishes.filter { !store.isComing($0.key) })
         }
+        let paints = picture.prepare(frame, world, store)
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset
         world.triangles += tree.triangles
-        return tree.moving || (!due && !tree.wishes.isEmpty)
+        return paints || tree.moving || (!due && !tree.wishes.isEmpty)
     }
 
-    func bind(_ encoder: any MTLRenderCommandEncoder) {}
+    func bind(_ encoder: any MTLRenderCommandEncoder) { if let gpu { picture.bind(encoder, gpu) } }
+
+    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) { picture.before(commands, frame, world) }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid, let pipeline, !tree.runs.isEmpty else { return }
-        var plain = world.look.isDark ? SIMD4(WorldLook.rgb(0x151515), 1) : SIMD4(WorldLook.rgb(0xF8F8F8), 1)
         e.setRenderPipelineState(pipeline)
-        e.setFragmentBytes(&plain, length: 16, index: 1)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
         var last = -1
         for r in tree.runs {
@@ -63,7 +71,11 @@ final class LandPart: WorldPart, WorldGround {
         }
     }
 
-    func shrink() { }
+    /// What is on the screen stays, and half of the rest.
+    func shrink() {
+        if let gpu { store.shrink(to: store.limit / 2, gpu) }
+        picture.shrink()
+    }
 
     var numbers: (tiles: Int, triangles: Int, draws: Int, bytes: Int, strain: Double) { (tree.tiles, tree.triangles, tree.runs.count, store.bytes, tree.strain) }
 }

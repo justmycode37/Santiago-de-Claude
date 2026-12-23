@@ -31,6 +31,11 @@ nonisolated enum LandGrid {
         func high(_ v: Int) -> Int { up >= 0 ? v >> up : (v + 1) << -up - 1 }
         return (low(1055)...high(1086), low(770)...high(785))
     }
+    /// Where all of it ends, on Mercator's square.
+    static let ends: MercatorRect = {
+        let b = bounds(10), a = rect(TileKey(10, b.x.lowerBound, b.y.upperBound)), c = rect(TileKey(10, b.x.upperBound, b.y.lowerBound))
+        return MercatorRect(west: a.west, north: a.north, east: c.east, south: c.south)
+    }()
     static func exists(_ k: TileKey) -> Bool {
         let b = bounds(Int(k.level))
         return k.level <= 18 && b.x.contains(Int(k.x)) && b.y.contains(Int(k.y))
@@ -41,4 +46,6 @@ nonisolated struct MercatorRect: Sendable, Equatable {
     var west: Double, north: Double, east: Double, south: Double
     var width: Double { east - west }
     var height: Double { south - north }
+    func meets(_ r: MercatorRect) -> Bool { west < r.east && r.west < east && north < r.south && r.north < south }
+    func common(_ r: MercatorRect) -> MercatorRect { MercatorRect(west: max(west, r.west), north: max(north, r.north), east: min(east, r.east), south: min(south, r.south)) }
 }
