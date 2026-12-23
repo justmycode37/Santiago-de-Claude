@@ -118,13 +118,13 @@ struct MenuProgressTests {
     }
 }
 
-@MainActor struct EdgeReachTests {
+struct EdgeReachTests {
     @Test func staysBehindWhatStandsThere() {
-        let foot = EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: 54)
-        #expect(EdgeReach.top.end < 62 + 6 + RoundGlassButton.size) // sharp beside the round buttons
+        let foot = EdgeReach.foot(tabs: 80, gap: 10, strip: 54)
+        #expect(EdgeReach.top.end < 118) // sharp beside the round buttons, which end there
         #expect(EdgeReach.top.full < 54) // full only behind the clock
-        #expect(foot.end == ShellSize.tabs + ShellSize.gap + 27) // from the strip's middle
-        #expect(foot.full < ShellSize.tabs)
+        #expect(foot.end == 117) // from the strip's middle
+        #expect(foot.full < 80)
     }
 
     @Test func comesInSoftly() {
