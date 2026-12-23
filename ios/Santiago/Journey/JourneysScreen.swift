@@ -15,8 +15,14 @@ struct JourneysScreen: View {
     @State private var showOthers = false
     @State private var refreshing = false
     @State private var share: JourneySharing.Share?
-    /// What the map was last fitted to (`JourneyFit`).
-    @State private var fitted: String?
+    /// Not shown yet: whatever the map showed before, it is fitted to the trip.
+    @State private var isNew = true
+    @Namespace private var marks
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    /// There is something to go back to: a place, a board or an event the way was asked from.
+    private var hasBack: Bool { (app.path.firstIndex(of: .journeys) ?? 0) > 0 }
 
     /// What decides that the journeys are planned again: the two ends, as chosen.
     private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)" }
@@ -33,13 +39,11 @@ struct JourneysScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
-        .navigationTitle(store.join == nil ? Text("Journeys") : Text("Join this trip"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Close journey", systemImage: "xmark") { store.end(); app.popToRoot() }
-            }
+        .safeAreaBar(edge: .top, spacing: 0) {
+            JourneyHeader(title: store.join == nil ? Text("Journeys") : Text("Join this trip"),
+                          onBack: hasBack ? { if app.path.last == .journeys { app.path.removeLast() } } : nil) { store.end(); app.popToRoot() }
         }
+        .ownHeader(swipesBack: hasBack) // (from the first screen of the trip only ✕ leads out: it ends the trip)
         .refreshable {
             refreshing = true
             await store.refresh()
@@ -47,10 +51,15 @@ struct JourneysScreen: View {
         }
         .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
-        .onAppear { onFoot = store.selected?.isWalkOnly == true; fitSelected() }
+        .onAppear {
+            onFoot = store.selected?.isWalkOnly == true
+            if isNew { (isNew, store.fitted) = (false, nil) }
+            fitSelected()
+        }
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }
+        .onChange(of: app.path.last) { _, last in if last == .journeys { fitSelected() } }
         .animation(.snappy(duration: 0.25), value: store.phase)
     }
 
@@ -71,7 +80,7 @@ struct JourneysScreen: View {
             onboardHere
         case .failed(let message):
             SheetNote(LocalizedStringKey(message), symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
-                if store.canRetry { Button("Try again") { store.plan() }.buttonStyle(.chip()) } else { leaveNow }
+                if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
             }
             if !store.canRetry { onboardHere }
             if store.canRetry, let copy = store.copy { JourneyCopyCard(copy: copy) }
@@ -117,7 +126,26 @@ struct JourneysScreen: View {
     }
 
     /// "Already on board?" where no journey was found: the ride may be one the traveller is on.
-    @ViewBuilder private var onboardHere: some View { if isOnboardIdle { OnboardCard().padding(.vertical, 10) } }
+    @ViewBuilder private var onboardHere: some View { if isOnboardIdle, onboard.available { askOnboard.frame(maxWidth: .infinity) } }
+
+    private var askOnboard: some View {
+        Button { Task { await onboard.find() } } label: { moreLabel(Text("Already on board?"), symbol: "tram") }
+            .buttonStyle(PressFade())
+            .accessibilityHint("Tell me where to get off")
+    }
+
+    /// "Earlier" at the leading edge, "Already on board?" at the other; below each other with very large text.
+    @ViewBuilder private func above(earlier: Bool) -> some View {
+        let asks = isOnboardIdle && onboard.available
+        if earlier || asks {
+            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                if earlier { more(earlier: true) }
+                if !size.isAccessibilitySize { Spacer(minLength: 0) }
+                if asks { askOnboard }
+            }
+        }
+    }
 
     @ViewBuilder private var leaveNow: some View {
         if !store.query.isNow { Button("Leave now") { store.query = .init(); store.plan() }.buttonStyle(.chip()) }
@@ -137,12 +165,11 @@ struct JourneysScreen: View {
     @ViewBuilder private var results: some View {
         if let walk = store.walkOnly, !store.journeys.isEmpty { tabs(walk) }
         if let walk = store.walkOnly, onFoot || store.journeys.isEmpty {
-            if isOnboardIdle { OnboardCard().padding(.vertical, 10) }
+            above(earlier: false)
             if let t = store.timelines[walk.id] { walkCard(walk, t) }
         } else {
             TripOffers()
-            if store.canEarlier { more(earlier: true) }
-            if isOnboardIdle { OnboardCard().padding(.vertical, 10) }
+            above(earlier: store.canEarlier)
             TimelineView(.periodic(from: .now, by: 10)) { _ in list(now: AppClock.now) }
             if store.canLater { more(earlier: false) }
             if let end = store.timetableEnd { QuietLine(text: Text(verbatim: end), symbol: "calendar").padding(.vertical, 12) }
@@ -168,17 +195,16 @@ struct JourneysScreen: View {
         let made = JourneyListModel.rows(store.journeys.compactMap { store.timelines[$0.id] }, meetings: meetings, all: store.join?.all == true,
                                          open: store.selectedID, onboard: store.onboardJourney.map { [$0.id] } ?? [], spans: spans, ctx)
         let shown = made.rows.compactMap(\.meeting)
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 4) {
             ForEach(made.rows) { row in
                 if let day = row.day {
-                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 14).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 16).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
                 }
                 Button { open(row.id) } label: {
-                    JourneyRow(row: row, isSelected: store.selected?.id == row.id, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
+                    JourneyRow(row: row, isSelected: store.selected?.id == row.id, marks: still ? nil : marks, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
                 }
-                .buttonStyle(.row)
+                .buttonStyle(PressFade())
                 .contextMenu { menu(row) }
-                if row.id != made.rows.last?.id { Divider() }
             }
             if made.hidden > 0 {
                 Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
@@ -193,10 +219,7 @@ struct JourneysScreen: View {
             if !row.gone {
                 Button("Start journey", systemImage: "location") { store.select(j); app.open(.journeyDetail(j.id)); app.open(.tracking(j.id)) }
             }
-            Button("Share journey", systemImage: "square.and.arrow.up") { share = .init { await store.share(j) } }
-            if let saved = store.isSaved(j) {
-                Button(saved ? "Remove from saved journeys" : "Save journey", systemImage: saved ? "bookmark.slash" : "bookmark") { store.toggleSaved(j) }
-            }
+            JourneyKeepItems(journey: j, share: $share)
         }
     }
 
@@ -230,12 +253,12 @@ struct JourneysScreen: View {
             .labelStyle(TightLabel(spacing: 6))
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.accentInk)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
     }
 
     private func open(_ id: String) {
-        store.select(id: id)
+        withAnimation(still ? nil : .snappy) { store.select(id: id) }
         app.open(.journeyDetail(id))
     }
 
@@ -245,10 +268,11 @@ struct JourneysScreen: View {
     private var fitKey: String? { store.phase == .loaded ? JourneyFit.key(trip: store.tripNumber, journey: store.selected) : nil }
 
     /// The map shows the chosen journey whole: for a new trip and for another journey, not for a refresh of the times
-    /// and not while a step has the camera.
+    /// and not while a step has the camera; back from one it is shown whole again.
     private func fitSelected() {
-        guard JourneyFit.shouldFit(last: fitted, key: fitKey, focused: store.focusedPart != nil), let j = store.selected else { return }
-        fitted = fitKey
+        let looksAtStep = store.focusedPart != nil && app.path.last != .journeys
+        guard JourneyFit.shouldFit(last: store.fitted, key: fitKey, focused: looksAtStep), let j = store.selected else { return }
+        store.fitted = fitKey
         JourneyMapLayer.fit(j, app: app)
     }
 }
@@ -273,7 +297,11 @@ struct JourneyCopyCard: View {
             ForEach(Array(copy.rides.enumerated()), id: \.offset) { _, r in
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(Text(verbatim: r.dep).monospacedDigit()) \(Text(verbatim: r.line).bold()) from \(place(r.from, r.fromAt))")
-                    (Text(verbatim: r.arr + " ").monospacedDigit() + Text(verbatim: place(r.to, r.toAt))).foregroundStyle(.secondary) // (no "at": that text is for times)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) { // (no "at": that text is for times)
+                        Text(verbatim: r.arr).monospacedDigit()
+                        Text(verbatim: place(r.to, r.toAt))
+                    }
+                    .foregroundStyle(.secondary)
                 }
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)

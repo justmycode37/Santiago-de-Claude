@@ -125,7 +125,9 @@ Little endian. `kit/slm.py` writes it, `World/Model/LandmarkFile.swift` reads it
 A vertex is 12 bytes: x, y, z (Int16; place = middle + step · value), material, shade (UInt8), normal (3 × Int8, 127 = 1), tone (UInt8, 128 = none, a step is 1/250 of the brightness). Before packing, vertices are differences to the one before, byte plane by byte plane (x low, x high, y low … z high, material,
 shade, normal x, y, z, tone), then the indices as zig-zag differences in four planes.
 
-`Resources/Landmarks/landmarks.json` lists all of them with place, foot, top, reach, size, `replaces` and `ground` (in longitude and latitude; the app's land is cut so by `LandCut`), and the materials.
+`Resources/Landmarks/landmarks.json` is the app's list, with place, foot, top, reach, size, `replaces`, `ground` (in longitude and latitude; `LandCut` cuts the app's land so) and the materials. **Only what passed is in it:** `check.py` writes the
+sha256 of a file that passed to `scripts/landmarks/passed/<id>.txt`, and the list is made from these (`make.py` and `check.py` do it by themselves). A model built anew is out of the
+list until it passes again. Commit the `.slm`, its `passed/<id>.txt` and the list together, and no `.slm` of a model in work. After a merge: `$PY -c "import make; make.index()"`.
 
 **For the renderer**
 
@@ -281,6 +283,7 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 |---|---|---|---|---|---|---|
 | `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 41,903 / 5,929 / 623 | 290 kB | swisstopo; photos in `views/bundeshaus.json` | passed |
 | `kapellbruecke` | 0.03 / 0.14 m (scan of 2020) | 0.10 m | 7,788 / 2,983 / 488 | 66 kB | swisstopo; photo in `views/kapellbruecke.json`, others named in the model | passed; the tower's basket is closed on top (+0.46 m); flower boxes left out; downstream side and the trestles south of the tower only read by eye |
+| `kkl` | 0.03 / 0.18 m (scan of 2020) | 0.10 m | 3,658 / 1,700 / 300 | 29 kB | swisstopo; photo in `views/kkl.json`, others named in the model | passed; storeys of the southern front assumed like the western one, depth of the lake front from photos; banners, café pergola and basins left out |
 | `andreasturm` | 0.04 / 0.36 m (scan of 2024, without the mirror images in its panes) | 0.10 m | 3,445 / 1,597 / 352 | 22 kB | swisstopo; plans of the architects (gigon-guyer.ch) and photos in `views/andreasturm.json`, only looked at | passed; the ground floor, which no scan sees, is from plans and one photo |
 | `zytglogge` | 0.06 / 0.20 m (scan of 2023) | 0.10 m | 4,639 / 965 / 349 | 37 kB | swisstopo; photo in `views/zytglogge.json` | passed; south side not seen in any photo |
 | `kaefigturm` | 0.08 / 0.50 m (scan of 2023) | 0.10 m | 5,602 / 743 / 366 | 44 kB | swisstopo; photos in `views/kaefigturm.json` | passed; south side over the house and the yard side of the house not seen in any photo |

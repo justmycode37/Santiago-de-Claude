@@ -1,0 +1,286 @@
+import CoreLocation
+import Metal
+import simd
+
+/// All railway stations as solid things: `ios/docs/world-stations.md`.
+final class StationPart: WorldPart {
+    /// One station on the graphics chip.
+    private final class Standing {
+        let row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head
+        var fades: [StationFade], aways: [Double], away = Double.infinity, isUp = false, wanted = 0.0, began = 0.0
+        /// How much higher it counts as being than the land that hides it: more while the land there is only roughly known.
+        var before: Float = 0.7
+        init(row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head) {
+            (self.row, self.frame, self.level, self.slice, self.mesh) = (row, frame, level, slice, mesh)
+            fades = mesh.pieces.map { _ in StationFade() }
+            aways = mesh.pieces.map { _ in .infinity }
+        }
+    }
+    /// What stays of a mesh once its numbers are in the buffer.
+    nonisolated private struct Head: Sendable {
+        let step: Float, pieces: [WorldStationMesh.Piece], triangles: [SIMD3<Int32>]
+        let wells: Range<Int>, tails: Range<Int>, letters: Range<Int>, glass: Range<Int>, wires: Range<Int>, panes: Range<Int>
+        let indices: Int, mouths: Int, bytes: Int
+        init(_ m: WorldStationMesh) {
+            (step, pieces, wells, tails, letters, glass, wires, panes) = (m.step, m.pieces, m.wells, m.tails, m.letters, m.glass, m.wires, m.panes)
+            triangles = m.pieces.map { SIMD3(Int32($0.spans[0].count / 3), Int32($0.spans[1].count / 3), Int32($0.spans[2].count / 3)) }
+            func up(_ v: Int) -> Int { (v + 255) / 256 * 256 }
+            indices = up(m.vertices.count * MemoryLayout<StationVertex>.stride)
+            mouths = up(indices + m.indices.count * 4)
+            bytes = mouths + max(1, m.mouths.count) * MemoryLayout<StationMouth>.stride
+        }
+    }
+
+    let file: StationFile?
+    /// Buildings a landmark may stand for.
+    private let apart: Set<UInt64>
+    /// The surveyed buildings each station draws itself.
+    private let keys: [Int: [UInt64]]
+    private let letters = StationLetters()
+    private var picture: (any MTLTexture)?
+    private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, tail: (any MTLRenderPipelineState)?, well: (any MTLRenderPipelineState)?
+    private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
+    private var sheet: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
+    private var gpu: WorldGPU?
+
+    private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
+    private(set) var bytes = 0
+    static let limit = 28 << 20
+
+    init(file: StationFile? = .bundled(), apart: Set<UInt64> = StationPart.landmarks()) {
+        (self.file, self.apart) = (file, apart)
+        keys = Dictionary(grouping: file?.own ?? []) { $0.row }.mapValues { $0.map(\.key) }
+    }
+
+    /// What the landmarks in the app stand for.
+    static func landmarks() -> Set<UInt64> {
+        guard let list = LandmarkPart.bundled("landmarks.json").flatMap({ try? LandmarkIndex($0) }) else { return [] }
+        return Set(list.landmarks.flatMap(\.replaces).map { BuildingMesh.key($0) }).subtracting([0])
+    }
+
+    func build(_ gpu: WorldGPU) async throws {
+        guard file != nil else { return }
+        let l = try await gpu.library(StationShader.source)
+        solid = try await gpu.pipeline(l, "stationVertex", "stationFragment")
+        fading = try await gpu.pipeline(l, "stationVertex", "stationFading")
+        tail = try await gpu.pipeline(l, "stationVertex", "stationTail", blend: .over)
+        well = try await gpu.pipeline(l, "wellVertex", "wellFragment")
+        letter = try await gpu.pipeline(l, "letterVertex", "letterFragment", blend: .over)
+        glass = try await gpu.pipeline(l, "stationVertex", "glassFragment", blend: .over)
+        wire = try await gpu.pipeline(l, "wireVertex", "wireFragment", blend: .over)
+        sheet = try await gpu.pipeline(l, "stationVertex", "sheetFragment")
+        shadow = try await gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
+        picture = letters?.texture(gpu.device)
+        self.gpu = gpu
+        draws.reserveCapacity(256); near.reserveCapacity(64); measured.reserveCapacity(256)
+    }
+
+    // MARK: Which
+
+    private struct Draw { var station: Standing, span: Range<Int>, shown: Float }
+    private var draws: [Draw] = [], near: [(station: Standing, detail: Float, tails: Float)] = [], measured: [(away: Double, triangles: SIMD3<Int32>)] = []
+    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, tight = 1.0
+
+    func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        let now = frame.time, has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || abs($0.sea - frame.up(0)) > 2 } ?? true
+        var waits = has || isStale
+        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = false }
+
+        draws.removeAll(keepingCapacity: true); near.removeAll(keepingCapacity: true)
+        var moving = false, triangles = 0
+        for s in standing.values {
+            guard s.away < .infinity else { continue }
+            var isSeen = false
+            for i in s.fades.indices {
+                let key = s.mesh.pieces[i].key
+                if key != 0, world.landmarked.contains(key) { continue }
+                let f = s.fades[i], changes = f.isMoving(now), t = Float(f.share(now))
+                guard f.level != nil || changes, sees(frame, s, s.mesh.pieces[i]) else { moving = moving || changes; continue }
+                isSeen = true
+                moving = moving || changes
+                func add(_ l: StationLevel, _ shown: Float) {
+                    let span = s.mesh.pieces[i].spans[l.rawValue]
+                    guard !span.isEmpty else { return }
+                    triangles += span.count / 3
+                    // (pieces beside each other at the same level are one draw)
+                    if let last = draws.last, last.station === s, last.shown == shown, last.span.upperBound == span.lowerBound { draws[draws.count - 1].span = last.span.lowerBound..<span.upperBound } else { draws.append(Draw(station: s, span: span, shown: shown)) }
+                }
+                if let l = f.level { add(l, changes ? t : 1) }
+                if changes, let l = f.before { add(l, t - 1) }
+            }
+            guard isSeen else { continue }
+            if let place = file?.rows[s.row].place { s.before = Float(min(5, max(0.7, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
+            let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
+            let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
+            if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
+        }
+        world.triangles += triangles
+        self.triangles = triangles
+        if moving { isStale = true }
+        return moving || waits
+    }
+
+    private(set) var triangles = 0
+
+    private func box(_ f: WorldFrame, _ s: Standing, _ low: SIMD3<Float>, _ high: SIMD3<Float>) -> (low: SIMD3<Double>, high: SIMD3<Double>) {
+        let c = SIMD2(s.frame.x - f.anchor.x, f.anchor.y - s.frame.y) / f.anchor.metre
+        return (SIMD3(c.x + Double(low.x), c.y + Double(low.y), f.up(s.level + Double(low.z))), SIMD3(c.x + Double(high.x), c.y + Double(high.y), f.up(s.level + Double(high.z))))
+    }
+
+    private func sees(_ f: WorldFrame, _ s: Standing, _ p: WorldStationMesh.Piece) -> Bool {
+        let b = box(f, s, p.low, p.high)
+        return p.low.x <= p.high.x && f.sees(low: b.low, high: b.high)
+    }
+
+    private func choose(_ frame: WorldFrame, _ world: WorldContext) {
+        guard let file, let gpu else { return }
+        let now = frame.time
+        chosen = (frame.eye, frame.look, frame.up(0), now)
+        isStale = false
+        let k = min(1.5, frame.focal / StationDetail.focal) * world.quality.radius * (world.lean ? 0.6 : 1), most = StationDetail.reach.none * k
+        // The eye on Mercator's square, for a first look over all of them.
+        let ex = frame.anchor.x + frame.eye.x * frame.anchor.metre, ey = frame.anchor.y - frame.eye.y * frame.anchor.metre
+        measured.removeAll(keepingCapacity: true)
+        for s in standing.values {
+            s.away = .infinity
+            for i in s.mesh.pieces.indices {
+                let b = box(frame, s, s.mesh.pieces[i].low, s.mesh.pieces[i].high), a = simd_distance(simd_clamp(frame.eye, b.low, b.high), frame.eye)
+                s.aways[i] = a
+                s.away = min(s.away, a)
+                if a < most, sees(frame, s, s.mesh.pieces[i]) { measured.append((a, s.mesh.triangles[i])) }
+            }
+        }
+        tight = StationDetail.tight(measured, focal: frame.focal, now: tight)
+        for s in standing.values {
+            // A station is there or not as a whole, and at once: in the same frame the plain buildings it has itself go or come back.
+            let stands = s.away <= most * (s.isUp ? 1.04 : 1)
+            for i in s.fades.indices {
+                let l = stands ? StationDetail.level(away: min(s.aways[i], most * 0.9), focal: frame.focal, tight: tight, now: s.fades[i].level) ?? .far : nil
+                if stands != s.isUp { s.fades[i] = StationFade(at: l) } else { s.fades[i].go(to: l, at: now) }
+            }
+            if stands != s.isUp { s.isUp = stands; world.replace(station: keys[s.row] ?? [], stands) }
+            if s.away < most * 1.1 { s.wanted = now }
+        }
+        guard coming.count < 3 else { return }
+        var next: (row: Int, away: Double)?
+        for (i, r) in file.rows.enumerated() {
+            let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
+            guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i) else { continue }
+            let up = frame.up(r.level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
+            // (what lies behind comes after what is seen)
+            let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
+            let isSeen = frame.sees(low: SIMD3(c.x - r.reach, c.y - r.reach, frame.up(r.level + r.low)), high: SIMD3(c.x + r.reach, c.y + r.reach, frame.up(r.level + r.high))), rank = away * (isSeen ? 1 : 3)
+            guard away < most else { continue }
+            if next.map({ rank < $0.away }) ?? true { next = (i, rank) }
+        }
+        guard let next else { return }
+        coming.insert(next.row)
+        isStale = true
+        Task { await fetch(next.row, file, gpu) }
+    }
+
+    private func fetch(_ row: Int, _ file: StationFile, _ gpu: WorldGPU) async {
+        defer { coming.remove(row); isStale = true }
+        guard let mesh = await Self.make(row, file, letters?.letters ?? [:], apart) else { broken.insert(row); return }
+        let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
+        while bytes + head.bytes > Self.limit { guard drop(gpu, now: now) else { return } }
+        var slice = gpu.arena.take(head.bytes)
+        while slice == nil, drop(gpu, now: now) { slice = gpu.arena.take(head.bytes) }
+        guard let slice else { return }
+        bytes += slice.bytes
+        await Self.copy(mesh, head, Place(to: slice.contents))
+        let s = Standing(row: row, frame: file.rows[row].frame, level: file.rows[row].level, slice: slice, mesh: head)
+        (s.wanted, s.began) = (now, now)
+        standing[row] = s
+    }
+
+    nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
+
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> WorldStationMesh? {
+        guard let plan = try? file.plan(row) else { return nil }
+        return WorldStationMesh(plan, reach: Float(file.rows[row].reach), letters: letters, apart: apart)
+    }
+
+    @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {
+        m.vertices.withUnsafeBytes { if let b = $0.baseAddress { p.to.copyMemory(from: b, byteCount: $0.count) } }
+        m.indices.withUnsafeBytes { if let b = $0.baseAddress { (p.to + h.indices).copyMemory(from: b, byteCount: $0.count) } }
+        m.mouths.withUnsafeBytes { if let b = $0.baseAddress { (p.to + h.mouths).copyMemory(from: b, byteCount: $0.count) } }
+    }
+
+    private func drop(_ gpu: WorldGPU, now: Double) -> Bool {
+        guard let s = standing.values.filter({ now - $0.wanted > 1 && !$0.isUp }).min(by: { $0.wanted < $1.wanted }) else { return false }
+        standing[s.row] = nil
+        bytes -= s.slice.bytes
+        gpu.arena.give(s.slice, after: gpu.ring.frame)
+        return true
+    }
+
+    func shrink() { if let gpu { while drop(gpu, now: ProcessInfo.processInfo.systemUptime) {} } }
+
+    /// `calls`: how often the graphics chip is told to draw, over all passes.
+    var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double) {
+        let details = near.reduce(0) { n, s in
+            let m = s.station.mesh
+            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 2) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
+        }
+        return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
+    }
+
+    // MARK: Drawn
+
+    func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
+        switch pass {
+        case .solid:
+            faces(e, frame, solid, fading: false)
+            details(e, frame, sheet, \.panes) { _ in 1 }
+        case .fading:
+            faces(e, frame, fading, fading: true)
+            details(e, frame, well, \.wells) { $0.detail }
+        case .decal:
+            details(e, frame, shadow, \.panes, copies: 4) { _ in 1 }
+            details(e, frame, tail, \.tails) { $0.tails }
+            if let picture { e.setFragmentTexture(picture, index: 4); details(e, frame, letter, \.letters) { $0.detail } }
+        case .glass:
+            details(e, frame, glass, \.glass) { $0.detail }
+            details(e, frame, wire, \.wires) { $0.detail }
+        }
+    }
+
+    private func bind(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ s: Standing, _ shown: Float) {
+        var place = frame.place(s.frame, height: s.level), shown = shown
+        (place.a, place.b, place.c) = (shown, s.mesh.step, s.before)
+        e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
+        e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset, index: 3)
+        e.setFragmentBytes(&shown, length: 4, index: 2)
+    }
+
+    private func faces(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: (any MTLRenderPipelineState)?, fading: Bool) {
+        guard let pipeline else { return }
+        var isSet = false
+        for d in draws where (d.shown != 1) == fading {
+            if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
+            bind(e, frame, d.station, d.shown)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: d.span.count, indexType: .uint32, indexBuffer: d.station.slice.buffer, indexBufferOffset: d.station.slice.offset + d.station.mesh.indices + d.span.lowerBound * 4)
+        }
+    }
+
+    private func details(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: (any MTLRenderPipelineState)?, _ span: KeyPath<Head, Range<Int>>, copies: Int = 1, _ shown: ((station: Standing, detail: Float, tails: Float)) -> Float) {
+        guard let pipeline else { return }
+        var isSet = false
+        for n in near {
+            let r = n.station.mesh[keyPath: span], s = n.station
+            guard !r.isEmpty, shown(n) > 0 else { continue }
+            if !isSet { e.setRenderPipelineState(pipeline); isSet = true }
+            bind(e, frame, s, shown(n))
+            if span == \.wells {
+                var place = frame.place(s.frame, height: s.level), a = shown(n)
+                place.c = s.before
+                e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset + s.mesh.mouths, index: 4)
+                e.setFragmentBuffer(s.slice.buffer, offset: s.slice.offset + s.mesh.mouths, index: 4)
+                e.setFragmentBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
+                e.setFragmentBytes(&a, length: 4, index: 3)
+            }
+            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: s.slice.buffer, indexBufferOffset: s.slice.offset + s.mesh.indices + r.lowerBound * 4, instanceCount: copies)
+        }
+    }
+}

@@ -2,7 +2,7 @@
 
 A model's frame is metres east, north and up from its origin (latitude/longitude in landmarks.json). East and north are true
 metres on the ground, up is the height above sea (LN02) itself, so a corner at z = 541.2 is 541.2 m above sea."""
-import json, math, os
+import hashlib, json, math, os
 from pathlib import Path
 import numpy as np
 
@@ -27,6 +27,24 @@ def folder(id):
     d = SHARED / id
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+PASSED = HERE / 'passed'  # one file for each landmark whose .slm passed check.py, with that file's sha256: only these are in the app's list
+
+
+def digest(id):
+    p = OUT / f'{id}.slm'; return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
+
+
+def passed(id):
+    """Whether the .slm that lies there now is the one that passed check.py."""
+    p = PASSED / f'{id}.txt'; return p.exists() and p.read_text().strip() == digest(id)
+
+
+def note(id, ok):
+    p = PASSED / f'{id}.txt'
+    if ok: PASSED.mkdir(exist_ok=True); p.write_text(digest(id) + '\n')
+    else: p.unlink(missing_ok=True)
 
 
 FILES = {'points': 'points.npz', 'surface': 'surface.npz', 'ground': 'ground.npz', 'above': 'above.json', 'buildings': 'buildings.npz'}

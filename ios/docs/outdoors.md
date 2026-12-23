@@ -109,7 +109,7 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
 - A difficulty the app does not know counts as the hardest (the files have none today).
 - An area has a card of its own; the web app shows its lifts and runs on the map only. The figures on it come from the same files.
 - Hikes can be exported as GPX, for a watch or another app.
-- The names of places Apple's map writes itself can lie under a sign: MapKit does not say where they are.
+- The names swisstopo's map writes itself keep clear of the stops' signs, but can lie under a sign of this layer.
 
 ## Tests and scenes
 

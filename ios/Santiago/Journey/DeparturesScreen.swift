@@ -269,7 +269,7 @@ struct DeparturesScreen: View {
                         Image(systemName: s.mode.symbol).foregroundStyle(Palette.accentInk).frame(width: 28)
                         Text(verbatim: s.name).multilineTextAlignment(.leading)
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                     .frame(minHeight: 44)
                 }

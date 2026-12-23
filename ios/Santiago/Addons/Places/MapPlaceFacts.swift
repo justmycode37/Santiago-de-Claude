@@ -49,8 +49,7 @@ struct FlowTags: View {
                 Text(verbatim: AppText.string(tag))
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 9).padding(.vertical, 4)
-                    .background(Palette.navy.opacity(0.14), in: Capsule())
-                    .foregroundStyle(Palette.accentInk)
+                    .background(.fill.tertiary, in: Capsule())
             }
         }
     }
