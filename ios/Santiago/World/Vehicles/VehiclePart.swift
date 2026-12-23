@@ -41,6 +41,8 @@ final class VehiclePart: WorldPart {
     private struct Style: Equatable { var isNear: Bool, hasSigns: Bool, isDark: Bool, isTilted: Bool }
     private var style: Style?
     private var moving = VehicleShader.Moving()
+    /// Which of the two shapes is drawn: the round one where a train is wide enough to show it.
+    private var detail: Range<Int> { (seen?.zoom ?? 0) >= Self.full ? VehicleShader.near : VehicleShader.shape.simple }
     private var worker: Task<Void, Never>?
     private var view: (middle: CLLocationCoordinate2D, reach: Double, style: Style)?
     private var seenAt = -Double.infinity
@@ -99,7 +101,7 @@ final class VehiclePart: WorldPart {
                                       scale: Float(now_.isNear ? (frame.zoom >= Self.full ? 1 : 0.85) : min(1, max(0.6, 1 - 0.3 * (Self.near - frame.zoom)))),
                                       size: SIMD2(Float(frame.size.width), Float(height)))
         if isNew { fill(frame, world, now_, isNew: hasMoved) }
-        world.triangles += batch.all * VehicleShader.shape.triangles.count / 3
+        world.triangles += batch.all * detail.count / 3
         if moves.isMoving, share < 1 + VehicleMoves.over, let pause = VehicleMoves.pause(pace: max(pace, share < 1 ? 1 : 0)) { world.soon(pause) }
         return false
     }
@@ -236,7 +238,7 @@ final class VehiclePart: WorldPart {
         bind(e, frame, 1)
         e.setVertexBuffer(cars, offset: 0, index: 3)
         e.setVertexBuffer(shape, offset: 0, index: 5)
-        e.drawIndexedPrimitives(type: .triangle, indexCount: VehicleShader.shape.triangles.count, indexType: .uint16, indexBuffer: corners, indexBufferOffset: 0,
+        e.drawIndexedPrimitives(type: .triangle, indexCount: detail.count, indexType: .uint16, indexBuffer: corners, indexBufferOffset: detail.lowerBound * 2,
                                 instanceCount: range.count, baseVertex: 0, baseInstance: range.lowerBound)
     }
 

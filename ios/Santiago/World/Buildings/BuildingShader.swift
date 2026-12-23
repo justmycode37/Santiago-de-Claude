@@ -63,8 +63,8 @@ enum BuildingShader {
         // (what looks straight at the sun has the colour it is given; a flat roof a little less, so that a slope beside it is another tone)
         c *= 1 - w.sun.w * (1 - light);
         // It is darker where a wall meets the ground: that is what makes a house stand on it.
-        c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.height) / 3.5);
-        return float4(hazed(w, c, in.p), 1);
+        c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.height) / 2.8);
+        return softly(w, hazed(w, c, in.p), 1);
     }
 
     fragment float4 buildingFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return buildingColour(in, w); }

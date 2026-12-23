@@ -41,7 +41,7 @@ enum LandmarkShader {
         }
         float edge = pow(1 - saturate(dot(n, -view)), 4.0);
         c = mix(c, w.sky.rgb, w.satellite * in.gloss * (0.35 + 0.65 * edge));
-        return float4(hazed(w, min(c, 1.0), in.p), 1);
+        return softly(w, hazed(w, min(c, 1.0), in.p), 0.4);
     }
 
     fragment float4 landmarkFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return landmarkColour(in, w); }

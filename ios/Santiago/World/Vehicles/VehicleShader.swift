@@ -1,18 +1,27 @@
 import simd
 
 enum VehicleShader {
-    /// A part of a vehicle: four rings of six points along it. x: which ring, y: across −1…1, z: up 0…1.
-    static let shape: (points: [SIMD4<Float>], triangles: [UInt16]) = {
-        let ring: [(Float, Float)] = [(-1, 0.06), (-1, 0.82), (-0.8, 1), (0.8, 1), (1, 0.82), (1, 0.06)], n = UInt16(ring.count)
-        let points = (0..<4).flatMap { r in ring.map { SIMD4(Float(r), $0.0, $0.1, 0) } }
-        var t: [UInt16] = []
-        for r in 0..<UInt16(3) { for k in 0..<n - 1 {
-            let a = r * n + k, b = a + 1, c = a + n, d = c + 1
-            t += [a, b, c, b, d, c]
-        } }
-        for k in 1..<n - 1 { t += [0, k + 1, k]; t += [3 * n, 3 * n + k, 3 * n + k + 1] }
-        return (points, t)
+    /// A part of a vehicle, twice: near by with round shoulders and round ends, and simple for where it is a few points wide.
+    /// Rings of points along it. x: which ring, 0…4 from the rear, 5…9 to the front; y: across −1…1; z: up 0…1; w: where the skin looks there, radians from the side up.
+    static let shape: (points: [SIMD4<Float>], triangles: [UInt16], simple: Range<Int>) = {
+        var points: [SIMD4<Float>] = [], t: [UInt16] = []
+        func body(_ half: [(across: Float, up: Float, looks: Float)], _ rings: [Float]) {
+            // (once up one side, over the roof and down the other)
+            let ring = half + half.reversed().filter { $0.across > 0 }.map { (-$0.across, $0.up, .pi - $0.looks) }, n = UInt16(ring.count), first = UInt16(points.count)
+            for r in rings { points += ring.map { SIMD4(r, $0.across, $0.up, $0.looks) } }
+            for r in 0..<UInt16(rings.count - 1) { for k in 0..<n - 1 {
+                let a = first + r * n + k, b = a + 1, c = a + n, d = c + 1
+                t += [a, b, c, b, d, c]
+            } }
+            let last = first + UInt16(rings.count - 1) * n
+            for k in 1..<n - 1 { t += [first, first + k + 1, first + k]; t += [last, last + k, last + k + 1] }
+        }
+        body([(1, 0.06, 0), (1, 0.79, 0.06), (0.965, 0.885, 0.5), (0.86, 0.955, 1), (0.64, 0.99, 1.4), (0, 1, .pi / 2)], (0..<10).map(Float.init))
+        let near = t.count
+        body([(1, 0.06, 0), (1, 0.82, 0.2), (0.8, 1, 1.3)], [0, 4, 5, 9])
+        return (points, t, near..<t.count)
     }()
+    static var near: Range<Int> { 0..<shape.simple.lowerBound }
 
     /// `Moving` in the shader.
     struct Moving {
@@ -65,14 +74,15 @@ enum VehicleShader {
 
     struct Out {
         float4 at [[position]];
-        float3 p;
+        float3 p, n;
         float3 line [[flat]];
         /// Metres along it, how high 0…1, across −1…1.
         float along, high, across;
         float len [[flat]], alpha [[flat]], wide [[flat]];
         /// How much of the roof has the line's colour: 1, all of it; 0, a stripe.
         float full [[flat]];
-        float2 nose [[flat]];
+        /// Of a bellows between two parts, 0…1; metres from the nearer end, of a cab's length: 0 at its tip, 1 and more behind it.
+        float bellows, cab;
     };
 
     vertex Out vehicleVertex(uint i [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]],
@@ -80,15 +90,25 @@ enum VehicleShader {
         Car c = cars[n];
         Lie l = lieOf(w, place, m, c);
         float4 s = shape[i];
-        float noses[4] = {0, min(c.body.z, l.len * 0.3), l.len - min(c.body.w, l.len * 0.3), l.len};
-        // A cab is narrower and lower at its very end.
-        float cab = s.x < 0.5 ? step(1.0, c.body.z) : s.x > 2.5 ? step(1.0, c.body.w) : 0, isEnd = s.x < 0.5 || s.x > 2.5 ? 1 : 0;
-        float narrow = 1 - isEnd * mix(0.04, 0.26, cab), low = 1 - isEnd * mix(0.02, 0.2, cab) * smoothstep(0.5, 0.8, s.z);
+        // From an end on: how far along (of a cab's length, or metres), how wide and high of the whole, how much the skin looks ahead.
+        const float4 cabs[5] = {float4(0, 0.72, 0.80, 0.92), float4(0.06, 0.83, 0.87, 0.75), float4(0.25, 0.93, 0.94, 0.42), float4(0.6, 0.985, 0.985, 0.17), float4(1, 1, 1, 0)};
+        const float4 joints[5] = {float4(-0.2, 0.84, 0.91, 0), float4(0.06, 0.84, 0.91, 0), float4(0.06, 0.93, 0.955, 0.85), float4(0.18, 0.985, 0.99, 0.45), float4(0.45, 1, 1, 0)};
+        uint ring = uint(s.x);
+        bool isFront = ring > 4, isCab = (isFront ? c.body.w : c.body.z) > 1;
+        uint k = isFront ? 9 - ring : ring;
+        float4 e = isCab ? cabs[k] : joints[k];
+        float nose = isCab ? min(0.55 * c.body.y, l.len * 0.3) : min(1.0, l.len * 0.3), in = e.x * nose;
+        // (a cab's screen leans back)
+        if (isCab) in += 0.3 * nose * (1 - e.x) * smoothstep(0.4, 1.0, s.z);
         Out o;
-        o.along = noses[uint(s.x)];
+        o.along = isFront ? l.len - in : in;
+        o.cab = isCab ? in / nose : 2;
+        o.bellows = !isCab && k < 2 ? 1 : 0;
         o.high = s.z;
         o.across = s.y;
-        o.p = mix(l.rear, l.front, o.along / l.len) + float3(l.side * s.y * l.arm * narrow, s.z * low * l.tall * place.rise);
+        o.p = mix(l.rear, l.front, o.along / l.len) + float3(l.side * s.y * l.arm * e.y, s.z * e.z * l.tall * place.rise);
+        float3 ahead = float3(l.dir, 0);
+        o.n = float3(l.side * cos(s.w), sin(s.w)) * sqrt(1 - e.w * e.w) + ahead * (isFront ? e.w : -e.w);
         // (as the tracks are, and a hair before them: the world may still be flat)
         o.at = forward(clipOf(w, o.p), o.p, c.more.y);
         o.at.z *= 1.0005;
@@ -97,14 +117,12 @@ enum VehicleShader {
         o.wide = l.wide;
         // (up close a stripe says which line it is; where a train is a few points wide, and for the chosen one, it is the whole roof)
         o.full = max(c.more.z, 1 - smoothstep(1.15, 1.75, l.points));
-        o.nose = c.body.zw;
         o.alpha = mix(c.colour.a, c.more.x, saturate(m.share)) * m.strength;
         return o;
     }
 
     inline float3 vehicleColour(Out in, constant World& w) {
-        float3 up = float3(1, 1, 1 / max(w.rise, 0.05)), n = normalize(cross(dfdx(in.p) * up, dfdy(in.p) * up));
-        n = dot(n, in.p * up) > 0 ? -n : n;
+        float3 n = normalize(in.n);
         float light = 0.5 + 0.5 * dot(n, w.sun.xyz), isRoof = smoothstep(0.45, 0.75, n.z), fine = fwidth(in.high);
         // The line's colour lies on the roof and in a band along the side; the rest is the map's neutral.
         float3 neutral = w.dark > 0 ? float3(0.56, 0.57, 0.58) : float3(0.97), pane = w.dark > 0 ? float3(0.10, 0.11, 0.12) : float3(0.27, 0.30, 0.33);
@@ -113,14 +131,17 @@ enum VehicleShader {
         float window = smoothstep(0.46 - fine, 0.46, in.high) * (1 - smoothstep(0.78, 0.78 + fine, in.high));
         // (posts between the windows, gone before they are finer than the pixels)
         float at = in.along / 2.4, thin = fwidth(at), post = 1 - smoothstep(0.05, 0.05 + thin, abs(fract(at) - 0.5));
-        bool isEnd = in.along < 0.05 || in.along > in.len - 0.05;
-        window *= 1 - post * saturate(1.3 - thin * 3) * (isEnd ? 0 : 1);
+        // (a cab: the screen round its tip, then a post and a door)
+        float isCab = 1 - smoothstep(0.98, 1.02, in.cab), round = max(fwidth(in.cab), 0.02);
+        window *= 1 - max(post * saturate(1.3 - thin * 3) * (1 - isCab), isCab * smoothstep(0.42 - round, 0.42, in.cab));
         side = mix(side, pane, window * 0.92);
         // Far away, where it is drawn wider than it is, only the colour counts.
         side = mix(side, in.line * 0.86, smoothstep(1.3, 2.6, in.wide));
         float beside = fwidth(in.across), stripe = 1 - smoothstep(0.33 - beside / 2, 0.33 + beside / 2, abs(in.across));
         float3 plain = min(w.roof.rgb * (w.dark > 0 ? 1.35 : 1.0), 1.0), top = mix(plain, mix(in.line, float3(1), 0.08), max(stripe, in.full));
-        float3 c = mix(side, top, isRoof);
+        // (the stripe ends where the nose begins to fall)
+        top = mix(top, plain, isCab * (1 - in.full) * (1 - smoothstep(0.5, 0.75, in.cab)));
+        float3 c = mix(mix(side, top, isRoof), w.dark > 0 ? float3(0.30) : float3(0.56), smoothstep(0.4, 0.6, in.bellows));
         return hazed(w, min(c * (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (0.5 - 0.5 * w.sun.z)), 1.0), in.p);
     }
     fragment float4 vehicleFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return float4(vehicleColour(in, w), 1); }

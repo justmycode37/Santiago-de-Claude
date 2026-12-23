@@ -86,17 +86,20 @@ enum StationShader {
         // what looks down only gets light from the ground
         c *= 1 - 0.22 * saturate(-n.z);
         c *= 0.45 + 0.55 * in.shade;
-        if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.uv.y / 32) / 3.5) * (in.tone == 7 ? 1 : 0.0);
+        if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.uv.y / 32) / 2.8) * (in.tone == 7 ? 1 : 0.0);
         // A little petrol, the houses' own: their walls, and as good as nothing of it on roofs. What lies on the ground is as grey as the map.
         if (in.tone == 6 || in.tone == 7) c *= mix(float3(1), petrol(w), in.tone == 7 ? 1.0 : kRoofPetrol);
         return hazed(w, c, in.p);
     }
 
-    fragment float4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return float4(stationColour(in, w), 1); }
+    /// Roofs and walls as the houses, platforms and furniture half of it; what is painted on the ground, signs and letters stay sharp.
+    inline float softness(int tone) { return tone == 6 || tone == 7 ? 1 : tone == kTrack || tone == kKerb || tone == kStreet || tone == kSign || tone == kInk || tone == kFace || tone == 4 ? 0 : 0.5; }
+
+    fragment float4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return softly(w, stationColour(in, w), softness(in.tone)); }
 
     fragment float4 stationFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
-        return float4(stationColour(in, w), 1);
+        return softly(w, stationColour(in, w), softness(in.tone));
     }
 
     /// The end of a track: thinner and thinner, over the lines of the ground.
