@@ -105,22 +105,23 @@ nonisolated struct WalkParts: Sendable {
             if !(b > a && d.coordinates.count < 2 && !change && (to != nil || from != nil)) { dirs.append(d) }
         }
         let pathS = w.steps.reduce(0) { $0 + Int($1.durS) }
-        func about(_ c: [CLLocationCoordinate2D]) -> String { "about \(max(10, Int((Self.metres(c) / 10).rounded()) * 10)) m where no way is mapped" }
-        if all { dirs = [WalkDirection(kind: .depart, text: "Walk \(about(coords))", coordinates: coords)] } else {
+        func about(_ c: [CLLocationCoordinate2D]) -> Int { max(10, Int((Self.metres(c) / 10).rounded()) * 10) }
+        if all { dirs = [WalkDirection(kind: .depart, text: String(localized: "Walk about \(about(coords)) m where no way is mapped"), coordinates: coords)] } else {
             if let to {
                 if dirs.first?.kind == .depart { dirs[0].kind = .walk }
-                dirs.insert(WalkDirection(kind: .depart, text: "Walk \(about(cut(0, to)))", coordinates: cut(0, to)), at: 0)
+                dirs.insert(WalkDirection(kind: .depart, text: String(localized: "Walk about \(about(cut(0, to))) m where no way is mapped"), coordinates: cut(0, to)), at: 0)
             }
-            if let from { dirs.append(WalkDirection(kind: .walk, text: "Then \(about(cut(from, last)))", coordinates: cut(from, last))) }
+            if let from { dirs.append(WalkDirection(kind: .walk, text: String(localized: "Then about \(about(cut(from, last))) m where no way is mapped"), coordinates: cut(from, last))) }
         }
-        if w.noStepFreeDoor { dirs.append(WalkDirection(kind: .walk, text: "No step-free entrance is mapped for this building")) }
+        if w.noStepFreeDoor { dirs.append(WalkDirection(kind: .walk, text: String(localized: "No step-free entrance is mapped for this building"))) }
         if w.hasDoor {
-            dirs.append(WalkDirection(kind: .walk, text: !w.door.addr.isEmpty ? "In at the entrance, \(w.door.addr)"
-                : w.door.kind == .main ? "In at the main entrance" : "In at the door marked on the map", coordinates: [w.door.pos.coordinate]))
+            dirs.append(WalkDirection(kind: .walk, text: !w.door.addr.isEmpty ? String(localized: "In at the entrance, \(w.door.addr)")
+                : w.door.kind == .main ? String(localized: "In at the main entrance") : String(localized: "In at the door marked on the map"), coordinates: [w.door.pos.coordinate]))
         }
         if w.hasFlatter, !dirs.isEmpty {
-            let min = Int((Double(w.flatter.extraS) / 60).rounded())
-            dirs.insert(WalkDirection(kind: .walk, text: "There is time for a flatter way: \(w.flatter.lessClimbM) m less uphill\(min >= 1 ? ", \(min) min longer" : "")"), at: 0)
+            let min = Int((Double(w.flatter.extraS) / 60).rounded()), less = Int(w.flatter.lessClimbM)
+            dirs.insert(WalkDirection(kind: .walk, text: min >= 1 ? String(localized: "There is time for a flatter way: \(less) m less uphill, \(min) min longer")
+                : String(localized: "There is time for a flatter way: \(less) m less uphill")), at: 0)
         }
         self.coordinates = coords
         self.levels = levels
@@ -147,15 +148,19 @@ nonisolated struct WalkParts: Sendable {
 
     // MARK: In words
 
+    static func features(up: Int, down: Int, escalators: Int, lifts: Int) -> [String] {
+        var text: [String] = []
+        if up > 0 { text.append(up == 1 ? String(localized: "1 step up") : String(localized: "\(up) steps up")) }
+        if down > 0 { text.append(down == 1 ? String(localized: "1 step down") : String(localized: "\(down) steps down")) }
+        if escalators > 0 { text.append(escalators == 1 ? String(localized: "escalator") : String(localized: "\(escalators) escalators")) }
+        if lifts > 0 { text.append(lifts == 1 ? String(localized: "lift") : String(localized: "\(lifts) lifts")) }
+        return text
+    }
+
     /// What is on the walk's parts: "30 steps up", "2 escalators", "lift"; whether it can be said to be step-free.
     static func features(_ facts: [WalkFacts], unchecked: Bool, stepFreeAsked: Bool) -> (text: [String], stepFree: Bool) {
         func sum(_ k: KeyPath<WalkFacts, Int>) -> Int { facts.reduce(0) { $0 + $1[keyPath: k] } }
-        let up = sum(\.stairsUp), down = sum(\.stairsDown), esc = sum(\.escalators), lifts = sum(\.lifts)
-        var text: [String] = []
-        if up > 0 { text.append("\(up) \(up == 1 ? "step" : "steps") up") }
-        if down > 0 { text.append("\(down) \(down == 1 ? "step" : "steps") down") }
-        if esc > 0 { text.append(esc == 1 ? "escalator" : "\(esc) escalators") }
-        if lifts > 0 { text.append(lifts == 1 ? "lift" : "\(lifts) lifts") }
+        let esc = sum(\.escalators), lifts = sum(\.lifts), text = features(up: sum(\.stairsUp), down: sum(\.stairsDown), escalators: esc, lifts: lifts)
         return (text, !facts.isEmpty && facts.allSatisfy(\.stepFree) && !unchecked && (esc + lifts > 0 || stepFreeAsked))
     }
 }

@@ -199,6 +199,19 @@ extension MapIcon {
         }
     }
 
+    /// Which way a walk goes, between its dots; it points north.
+    static let chevron = MapIcon(key: "chevron", size: CGSize(width: 14, height: 14)) { g, r, theme in
+        let p = CGMutablePath()
+        p.addLines(between: [CGPoint(x: r.midX - 3.5, y: r.midY + 2), CGPoint(x: r.midX, y: r.midY - 2), CGPoint(x: r.midX + 3.5, y: r.midY + 2)])
+        g.setLineCap(.round)
+        g.setLineJoin(.round)
+        MapDraw.disc(g, CGPoint(x: r.midX, y: r.midY), 6.5, theme.sign)
+        g.addPath(p)
+        g.setLineWidth(2)
+        g.setStrokeColor(theme.ink.cgColor)
+        g.strokePath()
+    }
+
     /// The door the journey ends at.
     static let door = stopDot(10)
 

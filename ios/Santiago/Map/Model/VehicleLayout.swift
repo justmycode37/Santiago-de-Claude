@@ -11,6 +11,8 @@ nonisolated struct MapVehicle: Identifiable, Sendable {
     var headsign: String
     /// Followed by live data; one known from the timetable only, or not heard of for long, is drawn faded.
     var live = true
+    /// Not in the timetable: its badge has a dashed line inside.
+    var extra = false
     /// How many answers have come without it.
     var missed = 0
 

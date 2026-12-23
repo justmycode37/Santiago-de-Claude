@@ -108,12 +108,20 @@ enum VehicleArt {
 
 extension MapIcon {
     /// A vehicle's badge: its line's number in the line's colours, as `LineBadge` has it.
-    static func vehicle(_ line: ShownLine) -> MapIcon {
+    /// One that is not in the timetable has a dashed line inside.
+    static func vehicle(_ line: ShownLine, extra: Bool = false) -> MapIcon {
         let color = LineColors.color(for: line), text = line.label
         guard !text.isEmpty else { return vehicleDot(color.bg) }
         let f = MapDraw.font(12, .bold)
-        return MapIcon(key: "vehicle|\(color.bg)|\(color.fg)|\(text)", size: CGSize(width: max(20, MapDraw.width(text, f) + 10), height: 18), bleed: 4) { g, r, theme in
+        return MapIcon(key: "vehicle|\(color.bg)|\(color.fg)|\(text)|\(extra)", size: CGSize(width: max(20, MapDraw.width(text, f) + (extra ? 14 : 10)), height: extra ? 20 : 18), bleed: 4) { g, r, theme in
             MapDraw.shadow(g, blur: 2.5, y: 0.5, alpha: 0.25) { MapDraw.pill(g, r, radius: 5.5, UIColor(hex: color.bg)) }
+            if extra {
+                g.addPath(UIBezierPath(roundedRect: r.insetBy(dx: 1.75, dy: 1.75), cornerRadius: 4).cgPath)
+                g.setLineDash(phase: 0, lengths: [2.5, 2])
+                g.setLineWidth(1)
+                g.setStrokeColor(UIColor(hex: color.fg).cgColor)
+                g.strokePath()
+            }
             MapDraw.text(text, at: CGPoint(x: r.midX, y: r.midY), f, UIColor(hex: color.fg), centred: true)
         }
     }

@@ -1,33 +1,29 @@
 import SwiftUI
 
-/// The rounded coloured tile in front of a settings row (the web page's `.set-ic`): a palette colour with a white glyph, navy
-/// on sun.
+/// The symbol in front of a settings row: plain, in the colour of the words.
 struct SettingIcon: View {
     let symbol: String
-    var color: MapColor = .navy
-    var size: CGFloat = 30
+    @ScaledMetric(relativeTo: .body) private var width = 28.0
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(color.ink)
-            .frame(width: size, height: size)
-            .background(color.fill, in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            .font(.body)
+            .foregroundStyle(.primary)
+            .frame(width: width)
             .accessibilityHidden(true)
     }
 }
 
-/// A title with a smaller note under it. At the largest text sizes the tile goes and the words have the row.
+/// A title with a smaller note under it. At the largest text sizes the symbol goes and the words have the row.
 struct SettingLabel: View {
     let title: LocalizedStringKey
     var note: LocalizedStringKey?
     var symbol: String?
-    var color: MapColor = .navy
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
-            if let symbol, !typeSize.isAccessibilitySize { SettingIcon(symbol: symbol, color: color) }
+            if let symbol, !typeSize.isAccessibilitySize { SettingIcon(symbol: symbol) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(.primary)
                 if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
@@ -41,17 +37,16 @@ struct SettingValue: View {
     let title: LocalizedStringKey
     let value: Text
     var symbol: String?
-    var color: MapColor = .navy
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                SettingLabel(title: title, symbol: symbol, color: color).fixedSize()
+                SettingLabel(title: title, symbol: symbol).fixedSize()
                 Spacer(minLength: 8)
                 value.foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
             VStack(alignment: .leading, spacing: 2) {
-                SettingLabel(title: title, symbol: symbol, color: color)
+                SettingLabel(title: title, symbol: symbol)
                 value.foregroundStyle(.secondary)
             }
         }
@@ -63,14 +58,13 @@ struct SettingValue: View {
 struct SettingStepper: View {
     let title: LocalizedStringKey
     var symbol: String?
-    var color: MapColor = .navy
     @Binding var value: Int
     let range: ClosedRange<Int>
     var step = 1
 
     var body: some View {
         Stepper(value: $value, in: range, step: step) {
-            SettingValue(title: title, value: Text("\(value) min").monospacedDigit(), symbol: symbol, color: color)
+            SettingValue(title: title, value: Text("\(value) min").monospacedDigit(), symbol: symbol)
                 .contentTransition(.numericText(value: Double(value)))
                 .animation(.snappy, value: value)
         }
@@ -92,11 +86,10 @@ struct SettingToggle: View {
     let title: LocalizedStringKey
     var note: LocalizedStringKey?
     var symbol: String?
-    var color: MapColor = .navy
     @Binding var isOn: Bool
 
     var body: some View {
-        Toggle(isOn: $isOn) { SettingLabel(title: title, note: note, symbol: symbol, color: color) }
+        Toggle(isOn: $isOn) { SettingLabel(title: title, note: note, symbol: symbol) }
     }
 }
 

@@ -51,6 +51,16 @@ up() { # boots simulator $1
   echo "SIMULATOR DOES NOT BOOT ($1). Is a macOS password prompt open (Developer Tools Access)? It holds every simulator up." >&2; exit 3
 }
 
+defaults_again() { # the settings the last scene left in simulator $1 (another language, for one) go: the tests expect the default ones
+  local data key
+  data=$(xcrun simctl get_app_container "$1" $bundle data 2>/dev/null) && [ -d "$data" ] || return 0
+  xcrun simctl terminate "$1" $bundle 2>/dev/null
+  for key in santiago.settings.v1 santiago.language.system AppleLanguages; do
+    xcrun simctl spawn "$1" defaults delete "$data/Library/Preferences/$bundle" $key 2>/dev/null
+  done
+  true
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
 gen) cd "$here" && xcodegen --quiet ;;
@@ -65,9 +75,19 @@ archive)
   du -sh "$a" ;;
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary
-  in_slot; id=$(device $SLOT); up "$id"
-  limit 900 xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" \
-    -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building 2>&1 | summary 120 ;;
+  in_slot; id=$(device $SLOT); up "$id"; defaults_again "$id"
+  result="$dd/last-test.xcresult"; rm -rf "$result"
+  limit 900 xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" -resultBundlePath "$result" \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building > "$dd/last-test.log" 2>&1
+  # (the log leaves out some of Swift Testing's failures, such as a test that took too long: the result file has them all)
+  xcrun xcresulttool get test-results summary --path "$result" 2>/dev/null | python3 -c '
+import json, sys
+try: d = json.load(sys.stdin)
+except ValueError: sys.exit("no result, see the log")
+for f in d.get("testFailures", []): print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:300])
+print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
+sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
+  ok=$?; [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok ;;
 shot)
   scene="$1"; out="$2"; shift 2
   look=light wait=8 loc=46.9490,7.4390 text=large lang=en args=()
@@ -86,8 +106,9 @@ shot)
   xcrun simctl install "$id" "$app" || exit 1
   xcrun simctl privacy "$id" grant location $bundle; xcrun simctl privacy "$id" grant motion $bundle 2>/dev/null
   xcrun simctl location "$id" set "$loc"
+  # (the default settings, "{}", whatever the last scene left there: another language, for one)
   pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process "$id" $bundle \
-    -santiago.onboarded YES -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
+    -santiago.onboarded YES -santiago.settings.v1 '<7b7d>' -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
   [ -n "$pid" ] || exit 1
   sleep "$wait"
   if ! kill -0 "$pid" 2>/dev/null; then # crashed: what the system says of it

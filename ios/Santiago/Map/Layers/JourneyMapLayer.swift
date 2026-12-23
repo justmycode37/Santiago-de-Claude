@@ -12,6 +12,9 @@ final class JourneyMapLayer: MapLayer {
     private var parts: JourneyMapParts?
     private var focus: Int?
     private var endName = ""
+    /// The stop on the way that was asked for, and the trip of the friend who is joined.
+    private var via: (name: String, coordinate: CLLocationCoordinate2D)?
+    private var friend: [[CLLocationCoordinate2D]] = []
 
     init(app: AppModel, tracking: TrackingStore) {
         self.app = app
@@ -40,6 +43,8 @@ final class JourneyMapLayer: MapLayer {
         let journey = shown
         focus = app.journeys.focusedPart
         endName = app.journeys.plannedTo?.name ?? String(localized: "Destination")
+        via = journey == nil ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
+        friend = journey == nil ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
             if tracking.journeyID == journey.id {
@@ -58,7 +63,9 @@ final class JourneyMapLayer: MapLayer {
 
     private func drawLines() {
         guard let parts else { surface?.setShapes([]); return }
-        var shapes: [MapShape] = []
+        var shapes = friend.enumerated().map { n, line in
+            MapShape(id: "friend\(n)", geometry: .line(line), stroke: Self.friendInk, width: .init([(10, 4), (17, 6)]), alpha: 1, dash: [1.6, 1.4], cap: .butt, band: .journey, order: 0)
+        }
         for l in parts.lines {
             /// The way ahead and the way behind you are one line in two strengths.
             func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, cap: CGLineCap = .round) {
@@ -72,7 +79,7 @@ final class JourneyMapLayer: MapLayer {
             }
             switch l.kind {
             case .ride:
-                let bg = l.color?.bg ?? LineColors.fallbackNavy.bg
+                let bg = l.color?.bg ?? LineColors.plain.bg
                 if JourneyMapParts.edge(bg, dark: false) != nil || JourneyMapParts.edge(bg, dark: true) != nil {
                     add("edge", Self.edge(bg), .init([(10, 9), (17, 10.5)]), dim: 0.5, order: 1)
                 }
@@ -81,7 +88,8 @@ final class JourneyMapLayer: MapLayer {
             case .walk: add("line", Self.walk, Self.dots, order: 4, dash: Self.apart)
             case .under: add("line", Self.walk, Self.dots, on: 0.5, order: 4, dash: Self.apart)
             case .guess: add("line", Self.walk, Self.dots, on: 0.6, order: 4, dash: Self.apart)
-            case .covered: break
+            // under a roof a thin line joins them
+            case .covered: add("roof", Self.walk, .init([(14.9, 0), (15, 1), (17, 1.5)]), on: 0.6, order: 3, cap: .butt)
             }
         }
         surface?.setShapes(shapes)
@@ -96,6 +104,7 @@ final class JourneyMapLayer: MapLayer {
     }
     private static var edges: [UInt32: UIColor] = [:]
     private static let walk = UIColor(Palette.walk), dots = ZoomCurve([(10, 3.5), (17, 6)]), apart = [0.01, 1.75]
+    private static let friendInk = UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? 0x8E8E8E : 0x767676) }
 
     private func drawMarkers() {
         guard let surface else { return }
@@ -140,6 +149,19 @@ final class JourneyMapLayer: MapLayer {
                 out.append(m)
             }
         }
+        if z >= 15.5 {
+            // which way the walk goes, once there is room between its dots
+            let every = 70 * MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
+            for l in parts.lines where l.kind == .walk || l.kind == .under {
+                for a in JourneyMapParts.arrows(l.coordinates, every: every, in: box) {
+                    var m = MapMarker(id: "arrow\(l.id).\(a.n)", coordinate: a.coordinate, icon: .chevron)
+                    m.band = .journey
+                    m.rotation = a.bearing
+                    m.alpha = strength(l.step, a.share <= l.passed)
+                    out.append(m)
+                }
+            }
+        }
         if z >= 15, let door = parts.door {
             var m = MapMarker(id: "door", coordinate: door, icon: .door)
             m.band = .stops
@@ -161,6 +183,13 @@ final class JourneyMapLayer: MapLayer {
             m.band = .stops
             m.order = 0.7
             m.spoken = String(localized: "Start")
+            out.append(m)
+        }
+        if let via {
+            var m = MapMarker(id: "via", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle"))
+            m.name = via.name
+            m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
+            m.importance = -1500
             out.append(m)
         }
         if let end = parts.end {
@@ -188,6 +217,7 @@ final class JourneyMapLayer: MapLayer {
     static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
         let segments = JourneyGeometry.segments(of: journey)
         let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
-        app.map.fit(step.isEmpty ? segments.flatMap(\.coordinates) : step, maxZoom: 17)
+        // (the whole journey clear of the buttons at the side)
+        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: 72) } else { app.map.fit(step, maxZoom: 17) }
     }
 }

@@ -18,6 +18,7 @@ enum DebugScene {
         "home": { _, _ in },
         "home-peek": { app, _ in app.detent = .peek },
         "home-full": { app, _ in app.detent = .large },
+        "menu": { app, _ in app.menuOpen = true },
         "search-empty": { app, _ in app.searching = true; app.detent = .large },
         "first-start": { app, _ in app.askingLocation = true },
         "departures": { app, uic in
@@ -33,6 +34,9 @@ enum DebugScene {
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
         },
     ].merging(MapScenes.all) { a, _ in a }
+        .merging(JourneyScenes.all) { a, _ in a }
+        .merging(SearchScenes.all) { a, _ in a }
+        .merging(ARScenes.all) { a, _ in a }
 
     static let all: [String: Run] = scenes.merging(settingsScenes) { a, _ in a }
 

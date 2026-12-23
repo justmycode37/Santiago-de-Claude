@@ -11,8 +11,14 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `Model/` | Pure logic, no UI, `nonisolated`, tested on the Mac (see below) |
 | `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `via`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
 | `SavedJourneyStore.swift` | The journeys kept on the device (`app.journeys.saved`) |
-| `JourneysScreen.swift`, `JourneyDetailScreen.swift`, `Views/` | The screens, from before the new shell: they show the plan, not yet all the model below says |
-| `DeparturesScreen.swift` | A stop's board, refreshed every 30 s |
+| `JourneysScreen.swift` | The trip (`Views/TripEditor`: from, via, to, time, stay, less outside, options), its journeys (`Views/JourneyRow`), saved ones, joining, every state without journeys |
+| `JourneyDetailScreen.swift` | One journey: head, buttons, notices and the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`) |
+| `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |
+| `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
+| `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and `.journeyNotices()` (`notice` at the foot of the sheet) |
+| `Views/PlacePicker.swift` | One end of the trip, with a `SearchStore.makeSession` of its own |
+| `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s |
+| `JourneyScenes.swift` | The scenes for pictures (DEBUG) |
 | `../Map/Layers/JourneyMapLayer.swift` | The chosen journey on the map |
 
 The model, by what it answers:
@@ -23,7 +29,9 @@ The model, by what it answers:
 | `JourneyModel`, `JourneySteps`, `WalkParts`, `JourneyLive` | A journey as steps (`JourneyTimeline`), its live times, moved platforms, the via's stay, the news of a poll |
 | `JourneySheet`, `JourneyList`, `JourneyNotes`, `QuayText`, `TrainSplit` | What the sheet and the list say: rows, ladders, other ways, notes, chains, days |
 | `SharedJourney`, `SavedJourneys`, `JourneyShare`, `JourneyActions`, `FareQuote` | Links, saved journeys, the text of a share, the copy for no signal, SBB's ticket link, the standard fare |
-| `DepartureBoard` | A stop's board by boarding point, its last minute, top-ups |
+| `DepartureBoard`, `DepartureList` | A stop's board by boarding point, its last minute, top-ups; which rows are listed |
+| `WalkWords` | The engine's walking directions in the language of the app |
+| `JourneyFocus` | From a step to its place on the map, the calendar entry, crowding |
 | `Outside`, `LineColors`, `JourneyTime` | Time in the cold, lines' colours, Swiss time |
 
 ## What other features use
@@ -42,16 +50,41 @@ The model, by what it answers:
   they were where no answer comes, and says so in `notice`.
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
+- **Start** opens `.tracking(id)`. The **leave reminder** has its place at the end of the first-action row (`JourneyHead.first` in
+  `JourneyDetailScreen`): the travelling part (`Live/`) puts its bell there. "Options" opens Settings (`TripEditor`, one place).
+- Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the
+  journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
+  their times (`SheetContext.span`).
 - `LineBadge(line)` and `LineColors.color(for:)` anywhere a line is named.
 - `SheetRoute.station3D(uic)` is opened with the stop's **UIC number** ("8507000"); `StationModels.model(for:)` says which stops
   have a model (the web's `stations3d/index.js`).
 
+## Refusals and fallbacks (as on the web)
+
+- A **refused** plan is an answer: OUT_OF_RANGE says which days the timetable covers (`notCovered`) and is not asked again, any other
+  code is "no connection". Only `.down` and `.off` are failures with "Try again".
+- Past the timetable's edge a page comes back empty and without a token: the list then ends, with "No later journeys: the timetable ends
+  on …" where that is why. A page that fails or is refused is said in `notice`, and can be asked for again.
+- `transport.opendata.ch` answers for three things only: the coaches of a train (where the engine has none for this stop,
+  whatever its reason), how full a train is (where the engine's list of features has no `occupancy`), and fares. Journeys and boards never fall back to it.
+
+## Words
+
+Models build their sentences with `String(localized:)`, days follow the app's language too. The engine writes the directions of a walk
+in English, by a small grammar: `WalkWords` takes them apart and says them in the app's language (the web sends them to a translator); a
+sentence it does not know stays English. Alerts are shown as the operators wrote them. Names that stand for a place in stored trips ("Your location", "Map centre", "Shared start") are kept in English and translated when shown
+(`JourneyEnd.shown`). A platform, bay or pier is one word per kind and language: `QuayText.Kind`.
+
 ## Where it differs from the web app
 
 - **Line colours** are the operators' own (the web's table, `journey-line-colors.json`) on badges and on the map. A line the table
-  does not have is shown in the palette: long-distance trains and trains without a number in rose (the web's board red), the rest in
-  navy (its plain grey). Walks are sun, dashed.
-- The place search used to edit the two ends is deliberately minimal; the Search feature owns the real one.
+  does not have is petrol, whatever its kind (the web: rose or navy). Walks are grey dots.
+- **Native additions**: "Add to calendar" (the system's own page, no permission needed), a word on the row where a train will be
+  fairly or very full, platform chips on a stop's board.
+- **The map** has no rides in tunnels drawn as such and no depth to a tilted walk: MapKit's overlays lie flat on the ground.
+- **Links** open where the system hands them to the app (`onOpenURL`, a browsing activity). For links tapped elsewhere to do so, the
+  team's Associated Domains entitlement and an `apple-app-site-association` file on the website are needed; neither is there yet.
+- "Add to home screen" on a board is the web wrapper's; the widget is a feature of its own.
 - Outside Switzerland walks are the engine's only. The web asks routing.openstreetmap.de where the engine finds no way and does not
   route abroad itself; today's engine does.
 - "Replan" drops a via that is behind the traveller without asking "Have you been to …?", and asks only for the rest of a stay begun.
@@ -64,8 +97,15 @@ The model, by what it answers:
 `ios/scripts/build-journey-data.mjs` turns the web app's `line-color-data.ts`, `shelter.js` and `stations3d/index.js` into the JSON
 under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
 
+## Scenes
+
+For `scripts/dev.sh shot` (a trip is `from>to`, nothing: Bern to Zürich HB): `journeys`, `journeys-full`, `-via`, `-arrive`, `-walk`,
+`-start`, `-loading`, `-none`, `-busy`, `-time`, `-pick:<text>`, `-pick-from`, `-saved`, `-notice`, `-offer` (an add-on's), `-link`, `-join`; `journey-full`, `-open`
+(everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-gone`; `board:<UIC>[/<platform>]`, `board-full`. With
+`-- -santiago.scene-scroll 0.5` a screen starts half way down.
+
 ## Tests
 
 `ios/scripts/test-logic.sh` runs the tests that carry `// LOGIC_TEST` (everything in `Model/`) on the Mac with SwiftPM: it compiles `Kante/`, `Core/AppPlace.swift` and every feature's `Model/` folder, no
-simulator needed. `ios/scripts/dev.sh test` runs them too, and `JourneyStoreTests`, which has the whole store with an engine that
+simulator needed. `ios/scripts/dev.sh test` runs them too, with `CoachOrderTests` and `JourneyStoreTests`, which has the whole store with an engine that
 answers from the test.

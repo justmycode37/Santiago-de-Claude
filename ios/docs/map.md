@@ -172,8 +172,8 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 | 15 | Every carriage at its true length, bending with the way (`VehicleMake`: the fleets' own measures), above it the line's number on its colour |
 | 17 | Where it goes, for as many as have room (the open one always); the doors of the one followed, and the sectors of the platform it comes to |
 
-- Neither arrow nor pictogram on the badges: the body shows what it is and the way it goes. One that is not in the timetable has no rim,
-  unlike on the web.
+- Neither arrow nor pictogram on the badges: the body shows what it is and the way it goes. One that is not in the timetable has a
+  dashed line inside its badge, and its card says so.
 - Faded: known from the timetable only, or no answer for a while. While one is followed the others step back.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
@@ -221,8 +221,8 @@ The map is to look like Santiago's, not like Apple Maps: a pale ground with few 
 - The way ends at a filled drop with a hole and starts at an outlined one (`MapIcon.end`, `.start`); a drop with a glyph is
   something found.
 - A ride is one plain line; only a colour that would not stand out has an outline. Its stops are white rings, the platform is a
-  small dark plate. A walk is a row of dots, fainter below ground and where the way is only a guess. Unlike on the web a roof over
-  a walk is not marked, and walks have no arrows.
+  small dark plate. A walk is a row of dots, fainter below ground and where the way is only a guess. Under a roof a thin
+  line joins them, and from zoom 15.5 small chevrons between them say which way it goes.
 - Everything else (places, levels, platform numbers) is a glyph on a small white sheet (dark: charcoal) with a thin edge. `MapTheme`
   has the tones (`sign`, `edge`, `ink`, `accent`, `onAccent`), `MapDraw.swift` the signs.
 

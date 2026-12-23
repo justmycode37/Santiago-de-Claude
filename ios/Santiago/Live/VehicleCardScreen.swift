@@ -66,6 +66,9 @@ struct VehicleCardScreen: View {
             if trip?.cancelled == true {
                 Label("Cancelled", systemImage: "xmark.octagon").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
             }
+            if vehicle?.extra == true {
+                Text("Extra journey, not in the timetable").font(.footnote).foregroundStyle(.secondary)
+            }
             if !honest.text.isEmpty {
                 Text(honest.text).font(.footnote).foregroundStyle(.secondary)
             }

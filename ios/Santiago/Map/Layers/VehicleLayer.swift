@@ -483,16 +483,16 @@ final class VehicleGlyph {
     /// What its badge says, in the colours of the map, made when one of them changes: to measure and look up the words costs
     /// more than to move them.
     private struct Words {
-        var line: ShownLine, headsign: String?, theme: MapTheme
+        var line: ShownLine, extra: Bool, headsign: String?, theme: MapTheme
         var fill: UInt32, size: CGSize, badge: UIImage, sign: UIImage?
     }
 
     private func words(_ v: MapVehicle, signed: Bool, _ s: VehicleLayer.Scene) -> Words {
         let headsign = signed && !v.headsign.isEmpty ? v.headsign : nil
-        if let w = words, w.line == v.line, w.headsign == headsign, w.theme == s.theme { return w }
+        if let w = words, w.line == v.line, w.extra == v.extra, w.headsign == headsign, w.theme == s.theme { return w }
         if let w = words, w.line == v.line, w.theme == s.theme, !s.hasTime { return w } // (its turn comes)
-        let c = LineColors.color(for: v.line), icon = MapIcon.vehicle(v.line)
-        let w = Words(line: v.line, headsign: headsign, theme: s.theme, fill: s.theme.dark ? c.darkLine : c.bg, size: icon.size,
+        let c = LineColors.color(for: v.line), icon = MapIcon.vehicle(v.line, extra: v.extra)
+        let w = Words(line: v.line, extra: v.extra, headsign: headsign, theme: s.theme, fill: s.theme.dark ? c.darkLine : c.bg, size: icon.size,
                       badge: icon.image(s.theme), sign: headsign.map { MapNameStyle(size: 11, ink: 0x444444, darkInk: 0xE5E5E5, maxWidth: 160).image("→ \($0)", s.theme) })
         words = w
         return w

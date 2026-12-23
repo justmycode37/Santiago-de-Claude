@@ -35,17 +35,13 @@ struct SourcesTests {
         let known: [String: Set<String>] = [
             "SettingsStore.swift": ["label"], "MapGroup.swift": ["label", "note"], "Addon.swift": ["name", "engineUse"],
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
+            "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"],
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = [
-            "GuidanceMath.swift", // AR
-            "JourneyDetailScreen.swift", "JoinTrip.swift", "JourneyList.swift", "JourneyLive.swift", "JourneyNotes.swift", "JourneyShare.swift",
-            "JourneySheet.swift", "JourneyTime.swift", "JourneyTrip.swift", "QuayText.swift", "WalkParts.swift", // Journey
             "LiveText.swift", "TripStatus.swift", "OnboardCard.swift", "TrackingScreen.swift", // Live
-            // Map
-            "LineSearch.swift", "OpeningHours.swift", "PlaceList.swift", "PlaceSearch.swift", "SavedPlaces.swift", "SearchSession.swift", // Search
-            "Hike.swift", "HikeStore.swift", "SportAreas.swift", "SportStore.swift", "SportText.swift", "SportTripPlanner.swift", "TripAddons.swift", // Outdoors
+            "Hike.swift", "HikeStore.swift", "SportAreas.swift", "SportStore.swift", "SportText.swift", "SportTripPlanner.swift", // Outdoors
             "CoachStripView.swift", "Station3DCatalog.swift", "Station3DScreen.swift", "Station3DViewModel.swift", "StationRouterRoute.swift",
             "StationRouterSteps.swift", // Station3D
         ]

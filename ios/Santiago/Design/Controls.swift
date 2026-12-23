@@ -1,18 +1,8 @@
 import SwiftUI
 
-/// The buttons over the map stand together on one piece of glass, as in Apple Maps.
-struct MapButtonStack<Content: View>: View {
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        VStack(spacing: 0, content: content)
-            .frame(width: 48)
-            .glassEffect(.regular.interactive(), in: Capsule())
-    }
-}
-
-/// One button of a `MapButtonStack`, or alone on glass of its own.
-struct MapButton: View {
+/// A round button on a piece of glass of its own, over the map.
+struct RoundGlassButton: View {
+    static let size: CGFloat = 48
     let symbol: String
     let label: LocalizedStringKey
     var isOn = false
@@ -31,10 +21,11 @@ struct MapButton: View {
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 48, height: 48)
-                .contentShape(Rectangle())
+                .frame(width: Self.size, height: Self.size)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -52,7 +43,7 @@ struct ChipStyle: ButtonStyle {
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
-            .foregroundStyle(on ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(on ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.primary))
             .background(on ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
@@ -68,6 +59,13 @@ struct ChipStyle: ButtonStyle {
 
 extension ButtonStyle where Self == ChipStyle {
     static func chip(on: Bool = false) -> ChipStyle { ChipStyle(on: on) }
+}
+
+extension View {
+    /// The one filled button of a screen (Start, Directions, Continue): a large glass capsule in the accent.
+    func mainButton() -> some View {
+        buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+    }
 }
 
 /// The large buttons side by side on a card (Directions, Call, Website, Save), as on an Apple Maps place card: the first is filled.
@@ -104,11 +102,12 @@ struct CardActionLabel: View {
 
     var body: some View {
         VStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).frame(height: 22)
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).frame(height: 22)
                 .contentTransition(.symbolEffect(.replace))
             Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .foregroundStyle(prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(Palette.accentInk))
+        .padding(.vertical, 6)
+        .foregroundStyle(prominent ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(Palette.accentInk))
         .frame(maxWidth: .infinity, minHeight: 56)
         .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -136,7 +135,7 @@ extension ButtonStyle where Self == RowButtonStyle {
     static var row: RowButtonStyle { RowButtonStyle() }
 }
 
-/// The green dot of live data: it breathes slowly, and stays still with Reduce Motion.
+/// The sign of live data: it breathes slowly, and stays still with Reduce Motion.
 struct LiveDot: View {
     @Environment(\.accessibilityReduceMotion) private var still
 

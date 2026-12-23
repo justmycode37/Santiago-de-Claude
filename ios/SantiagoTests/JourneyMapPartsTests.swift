@@ -68,6 +68,20 @@ struct JourneyMapPartsTests {
         #expect(on[0].passed == 1 && on[1].passed > 0 && on[1].passed < 1 && on[2].passed == 0)
     }
 
+    @Test func arrowsPointAlongTheWalk() {
+        let line = [c(7.44, 46.95), c(7.45, 46.95)] // about 760 m due east
+        let box = GeoBox(west: 7, south: 46, east: 8, north: 47)
+        let arrows = JourneyMapParts.arrows(line, every: 100, in: box)
+        #expect(arrows.count == 8)
+        #expect(arrows.allSatisfy { abs($0.bearing - 90) < 0.1 })
+        #expect(arrows.map(\.n) == Array(0..<8))
+        // the same ones keep their number when the first are out of sight
+        let east = JourneyMapParts.arrows(line, every: 100, in: GeoBox(west: 7.445, south: 46, east: 8, north: 47))
+        #expect(east.map(\.n) == Array(4..<8) && east.allSatisfy { $0.share > 0.5 && $0.share < 1 })
+        #expect(JourneyMapParts.arrows(line, every: 1, in: box, limit: 20).count == 20)
+        #expect(JourneyMapParts.arrows(line, every: 100, in: GeoBox(west: 8, south: 46, east: 9, north: 47)).isEmpty)
+    }
+
     private func walk(progress: JourneyMapParts.Progress? = nil, _ change: (inout Kante_V1_Walk) -> Void) -> JourneyMapParts {
         var w = Kante_V1_Walk()
         w.kind = .direct

@@ -1,102 +1,145 @@
 import SwiftUI
 
-/// One journey of the list: when it leaves and arrives, how long it takes, its lines, and what is worth knowing at a
-/// glance (delay, tight change, cancelled, time outside, the engine's most serious alert).
+/// One journey of the list (`optionRow` of src/app/sheet-content.ts): when to leave and when it arrives, its lines and how long it
+/// takes, where the first ride is boarded, and what is worth knowing at a glance.
 struct JourneyRow: View {
-    let journey: Journey
-    var extraChangeMin = 0
-    var showOutside = false
+    let row: JourneyRowModel
+    var isSelected = false
+    /// The time scale of the ways to meet, shared by the rows.
+    var scale: JoinScale?
 
-    private var notes: JourneyNotes.RowNotes { JourneyNotes.rowNotes(journey, extraMin: extraChangeMin) }
-    private var firstRide: JourneyRide? { journey.rides.first }
-    private var lastRide: JourneyRide? { journey.rides.last }
-    /// The journey's first ride is boarded where the traveller starts: its own delay is the journey's.
-    private var startsOnRide: Bool { if case .ride? = journey.parts.first { return true } else { return false } }
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                if journey.isWalkOnly {
-                    Label("Walk", systemImage: "figure.walk")
-                        .font(.headline)
-                        .foregroundStyle(Palette.accentInk)
-                } else {
-                    times
-                }
-                Spacer(minLength: 8)
-                Text(SwissTime.duration(journey.durationS))
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
+        VStack(alignment: .leading, spacing: 7) {
+            pair {
+                Text(verbatim: row.title)
+                    .font(.headline)
+                    .foregroundStyle(row.cancelled ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.primary))
+                    .contentTransition(.numericText())
+            } trailing: {
+                Text("\(Text("Arrive").font(.subheadline).foregroundStyle(.secondary)) \(Text(verbatim: row.arrive).font(.headline).monospacedDigit())")
             }
-            if !journey.isWalkOnly { lines }
-            meta
-            if let alert = notes.alert {
-                Label(alert.text, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
-                    .lineLimit(2)
+            pair {
+                JourneyChainView(chain: row.chain)
+            } trailing: {
+                Text(verbatim: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
-        }
-        .padding(.vertical, 4)
-        .opacity(notes.cancelled ? 0.6 : 1)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var times: some View {
-        HStack(spacing: 6) {
-            StopTimeView(expected: journey.dep, aimed: startsOnRide ? firstRide?.from.timetabledDep : nil,
-                         late: startsOnRide ? firstRide?.from.lateMinutes(arrival: false) ?? 0 : 0)
-            Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
-            StopTimeView(expected: journey.arr, aimed: journey.timetabledArrival,
-                         late: lastRide.map { $0.to.lateMinutes(arrival: true) } ?? 0)
-            if SwissTime.dayLabel(journey.departure) != "Today" {
-                Text(SwissTime.dayLabel(journey.departure)).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var lines: some View {
-        HStack(spacing: 4) {
-            ForEach(Array(journey.parts.enumerated()), id: \.offset) { _, part in
-                switch part {
-                case .ride(let r):
-                    LineBadge(r.line)
-                case .walk(let w):
-                    if w.durationS >= 60 || w.kind != .transfer {
-                        Image(systemName: "figure.walk").font(.caption).foregroundStyle(.secondary)
+            if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
+            if row.board != nil || row.flag != nil || row.crowd != nil {
+                WrapLayout(spacing: 12, lineSpacing: 4) {
+                    if let b = row.board {
+                        HStack(spacing: 5) {
+                            Text("Board \(b.clock)").monospacedDigit()
+                            DelayText(minutes: b.late)
+                            PlatformSign(platform: b.platform)
+                        }
                     }
+                    if let text = row.flagText, let flag = row.flag {
+                        Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }.labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(flag.color ?? Palette.warn)
+                    }
+                    if let crowd = row.crowd { CrowdWord(level: crowd).foregroundStyle(.secondary) }
                 }
+                .font(.subheadline)
             }
+            if let alert = row.alert {
+                Label { Text(verbatim: alert.text).lineLimit(size.isAccessibilitySize ? 3 : 1) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                    .labelStyle(TightLabel())
+                    .font(.subheadline)
+                    .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
+            }
+            if let outside = row.outside {
+                Label { Text(verbatim: outside) } icon: { Image(systemName: "thermometer.medium") }
+                    .labelStyle(TightLabel()).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .opacity(row.gone ? 0.55 : 1)
+        .padding(.vertical, 12)
+        .background { if isSelected { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accent.opacity(0.12)).padding(.horizontal, -10).padding(.vertical, 2) } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: row.spoken))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// Side by side; the second under the first with very large text, or where the first needs the width.
+    @ViewBuilder private func pair(@ViewBuilder _ leading: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        layout {
+            leading().frame(maxWidth: size.isAccessibilitySize ? nil : .infinity, alignment: .leading)
+            trailing().fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
+        }
+    }
+}
+
+/// Where a friend is met: their trip dashed above, yours joining it, and the words.
+private struct MeetingLine: View {
+    let meeting: Meeting
+    let scale: JoinScale?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let scale { JoinArt(scale: scale).frame(height: 26) }
+            WrapLayout(spacing: 8, lineSpacing: 2) {
+                Text("\(Text(verbatim: meeting.stop).fontWeight(.semibold)) \(SwissTime.clock(UInt32(max(0, meeting.at))))")
+                Text(verbatim: meeting.text).foregroundStyle(.secondary)
+            }
+            .font(.subheadline)
+        }
+    }
+}
+
+private struct JoinArt: View {
+    let scale: JoinScale
+
+    var body: some View {
+        Canvas { context, size in
+            let w = size.width - 8, x = { (v: Double) in 4 + v * w }
+            let end = x(scale.end), meet = x(scale.meet), start = x(scale.mineStart), bend = min(meet, start + max(0, meet - start) - 14)
+            var theirs = Path()
+            theirs.move(to: CGPoint(x: x(scale.theirsStart), y: 6))
+            theirs.addLine(to: CGPoint(x: end, y: 6))
+            context.stroke(theirs, with: .color(.secondary), style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [5, 5]))
+            var mine = Path()
+            mine.move(to: CGPoint(x: start, y: 21))
+            if bend > start {
+                mine.addLine(to: CGPoint(x: bend, y: 21))
+                mine.addCurve(to: CGPoint(x: meet, y: 11), control1: CGPoint(x: bend + 8, y: 21), control2: CGPoint(x: meet - 8, y: 11))
+            } else {
+                mine.addCurve(to: CGPoint(x: meet, y: 11), control1: CGPoint(x: start, y: 13), control2: CGPoint(x: start, y: 11))
+            }
+            mine.addLine(to: CGPoint(x: end, y: 11))
+            context.stroke(mine, with: .color(Palette.accentInk), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            let node = Path(ellipseIn: CGRect(x: meet - 5, y: 4, width: 10, height: 10))
+            context.fill(node, with: .style(.background))
+            context.stroke(node, with: .color(Palette.accent), lineWidth: 2.5)
         }
         .accessibilityHidden(true)
     }
+}
 
-    private var meta: some View {
-        HStack(spacing: 6) {
-            if notes.cancelled {
-                Text("Cancelled").foregroundStyle(Palette.alert).fontWeight(.semibold)
-            } else if let label = firstRide.flatMap({ QuayText.label($0.from) }), let ride = firstRide {
-                let changed = QuayText.changedFrom(ride.from) != nil
-                Text("\(QuayText.noun(for: ride.line)) \(label)").foregroundStyle(changed ? Palette.alert : .secondary)
-            }
-            if !journey.isWalkOnly {
-                Text(journey.transfers == 0 ? "Direct" : "\(journey.transfers) change\(journey.transfers == 1 ? "" : "s")")
-            } else {
-                Text(distance(Int(journey.api.walkM)))
-            }
-            if let flag = notes.flag {
-                Text(flag == .missed ? "Missed change" : "Tight change")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(flag == .missed ? Palette.alert : Palette.warn)
-            }
-            if showOutside, let o = journey.outside {
-                Label("\(o.minutes) min outside", systemImage: "cloud.sun")
-                    .labelStyle(.titleAndIcon)
+/// While the journeys are being looked for.
+struct JourneySkeleton: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var dim = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(0..<4, id: \.self) { n in
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack { bar(110, 16); Spacer(); bar(76, 14) }
+                    HStack(spacing: 6) { bar(44, 22); bar(44, 22); Spacer(); bar(96, 12) }
+                }
+                .padding(.vertical, 14)
+                if n < 3 { Divider() }
             }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
+        .opacity(dim ? 0.45 : 1)
+        .onAppear { if !still { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { dim = true } } }
+        .accessibilityHidden(true)
     }
 
-    private func distance(_ m: Int) -> String { m >= 1000 ? String(format: "%.1f km", Double(m) / 1000) : "\(m) m" }
+    private func bar(_ width: CGFloat, _ height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.fill.tertiary).frame(width: width, height: height)
+    }
 }

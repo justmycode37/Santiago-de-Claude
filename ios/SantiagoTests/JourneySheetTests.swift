@@ -50,6 +50,19 @@ final class JourneySheetTests: XCTestCase {
 
     // MARK: The sheet
 
+    /// An add-on's way before the journey: the trip starts with it, in the row, the head and what to do first.
+    func testATripThatStartsWithAnAddonsPart() {
+        var c = ctx(0)
+        c.span = TripSpan(start: Double(Fx.at(-20)), end: Double(Fx.at(90)))
+        let t = timeline()
+        XCTAssertEqual([t.head(c).times, t.head(c).summary], ["11:40 – 13:30", "1 h 50 min · 1 change"])
+        XCTAssertEqual([t.row(c).title, t.row(c).arrive, t.row(c).duration], ["Left 20 min ago", "13:30", "1 h 50 min"])
+        XCTAssertEqual(t.firstAction(c).state, .gone)
+        XCTAssertFalse(t.hasEnded(now: Double(Fx.at(80)), c.span))
+        XCTAssertTrue(t.hasEnded(now: Double(Fx.at(80))))
+        XCTAssertEqual(JourneyListModel.rows([t], spans: [t.journey.id: c.span], ctx(0)).rows[0].arrive, "13:30")
+    }
+
     func testTheSheetFromTopToBottom() {
         XCTAssertEqual(names(timeline().items(ctx(0))), ["from 12:04 Your location", "Walk to Platform 7", "IC 8", "Change to Platform 7", "S3", "Walk to Home", "to 13:13 Home"])
         XCTAssertEqual(timeline().head(ctx(0)).times, "12:04 – 13:13")
