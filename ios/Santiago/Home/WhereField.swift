@@ -48,15 +48,15 @@ struct WhereField: View {
             } else {
                 SantiagoPin().fill(Color(uiColor: .label), style: FillStyle(eoFill: true)).frame(width: pin * 0.8, height: pin).accessibilityHidden(true)
             }
-            TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(verbatim: "")) {
-                Text("Destination: search places, food, shops and addresses")
-            }
-            // (a prompt of the field itself is always pale)
-            .overlay(alignment: .leading) {
+            ZStack(alignment: .leading) {
+                // (a prompt of the field itself is always pale)
                 if search.query.isEmpty {
                     Text(search.assigning?.searchPrompt ?? "Where to?").foregroundStyle(Color(uiColor: isSearching ? .secondaryLabel : .label))
                         .lineLimit(1).minimumScaleFactor(0.7).allowsHitTesting(false).accessibilityHidden(true)
                 }
+                TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(verbatim: "")) { EmptyView() }
+                    // (said here: a field with an empty prompt does not pass its label on)
+                    .accessibilityLabel(search.assigning.map { Text($0.searchPrompt) } ?? Text("Destination: search places, food, shops and addresses"))
             }
             .font(isSearching ? .title3 : .title2.bold())
             .tint(Palette.accent)
