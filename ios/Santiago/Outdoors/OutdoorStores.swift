@@ -25,6 +25,29 @@ final class Outdoors {
         bikePlaces = SportPlaceActions(app: app, store: bike)
     }
 
+    /// What the ski and bike add-ons want the position for: your dot on the right run, and the day that is measured. (Roughly known it says
+    /// nothing of either.)
+    func locationNeeds(isPrecise: Bool) -> Set<LocationNeed> {
+        guard isPrecise else { return [] }
+        return [ski, bike].reduce(into: []) { needs, s in
+            if s.showsYou { needs.insert(.measure) }
+            switch s.watching {
+            case .measure: needs.insert(.record)
+            case .rest: needs.insert(.recordAtRest)
+            case .off: break
+            }
+        }
+    }
+
+    /// Every fix, not only the latest: the speed is measured from them, also with the phone locked, when SwiftUI says nothing.
+    func listen(_ location: LocationService) {
+        location.listen("outdoors") { [weak self, weak location] l in
+            guard let self, let location, let fix = LiveFix(l) else { return }
+            for s in [ski, bike] { s.position(fix, simulated: l.sourceInformation?.isSimulatedBySoftware == true) }
+            location.want(locationNeeds(isPrecise: location.isPrecise), for: "outdoors")
+        }
+    }
+
     func store(_ sport: Sport) -> SportStore { sport == .ski ? ski : bike }
     var sports: [(store: SportStore, trip: SportTripPlanner, places: SportPlaceActions, addon: Addon)] { [(ski, skiTrip, skiPlaces, .ski), (bike, bikeTrip, bikePlaces, .mtb)] }
 
@@ -54,7 +77,6 @@ struct OutdoorStores: ViewModifier {
     @State private var outdoors: Outdoors
     @State private var tripAddons = TripAddons()
     @State private var placeAddons = PlaceAddons()
-    @State private var lastFix = Date.distantPast
     @Environment(Addons.self) private var addons
     @Environment(\.scenePhase) private var scenePhase
 
@@ -88,16 +110,17 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: way(outdoors.ski)) { _, _ in outdoors.skiTrip.follow() }
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
             .onChange(of: app.map.visibleBounds, initial: true) { _, _ in showRegion() }
-            .onChange(of: app.location.location) { _, _ in readFixes() }
-            // (the day's kilometres, and which piste you are on)
-            .onChange(of: addons.isEnabled(.ski) || addons.isEnabled(.mtb), initial: true) { _, on in app.location.want(on ? [.measure] : [], for: "outdoors") }
+            .onAppear { outdoors.listen(app.location) }
+            .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
+            .onChange(of: outdoors.ski.recorder.isOn) { _, _ in outdoors.ski.wake() }
+            .onChange(of: outdoors.bike.recorder.isOn) { _, _ in outdoors.bike.wake() }
             .onChange(of: app.path) { old, new in follow(old, new) }
             .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
             .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
             .onChange(of: scenePhase) { _, phase in
                 // (.inactive too: swiped away from there, the app may not hear of the background)
-                if phase != .active { outdoors.sports.forEach { $0.store.recorder.save() } }
+                if phase == .active { outdoors.sports.forEach { $0.store.wake() } } else { outdoors.sports.forEach { $0.store.recorder.save() } }
             }
             .onOpenURL { url in
                 guard url.isFileURL else { return }
@@ -181,15 +204,6 @@ struct OutdoorStores: ViewModifier {
         let perDegree = 512 * pow(2, zoom) / 360
         func points(_ v: Double) -> Int { Int(min(2000, max(100, v * perDegree))) }
         outdoors.hikes.show(box, zoom: zoom, width: points(b.east - b.west), height: points((b.north - b.south) / cos((b.north + b.south) / 2 * .pi / 180)))
-    }
-
-    /// Every fix since the last time, not only the latest: the speed is measured from them.
-    private func readFixes() {
-        for l in app.location.recentFixes where l.timestamp > lastFix {
-            lastFix = l.timestamp
-            guard let fix = LiveFix(l) else { continue }
-            for s in outdoors.sports { s.store.position(fix, simulated: l.sourceInformation?.isSimulatedBySoftware == true) }
-        }
     }
 }
 

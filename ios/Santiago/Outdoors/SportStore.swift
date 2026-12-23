@@ -24,6 +24,11 @@ final class SportStore {
     /// The piste map of where you are.
     private(set) var pisteMap: (area: String, map: PisteMap)?
 
+    /// Whether your speed is measured here and now, also with the phone locked.
+    private(set) var watching = SportWatch.Level.off
+    /// The map draws the area you are in: your dot is to be on the right run.
+    private(set) var showsYou = false
+
     let recorder: SportRecorder
     /// Skis only.
     let lifts: LiftStates?
@@ -39,6 +44,7 @@ final class SportStore {
     @ObservationIgnored private var tried: Set<String> = []
     @ObservationIgnored private var welcomed: Set<String> = []
     @ObservationIgnored private var here: SportPoint?
+    @ObservationIgnored private var watch = SportWatch()
     @ObservationIgnored private var view: (box: SportBox, zoom: Double)?
     @ObservationIgnored private var viewNumber = 0
     @ObservationIgnored private var planNumber = 0
@@ -72,7 +78,9 @@ final class SportStore {
             guard let self, !Task.isCancelled else { return }
             self.areas = areas ?? []
             self.maps = pictures ?? [:]
-            if let here { arrive(at: here) }
+            // (while little is asked for, the next fix can be long in coming)
+            if let p = you() ?? here { arrive(at: p) }
+            look()
             await showView()
         }
     }
@@ -86,6 +94,7 @@ final class SportStore {
         (starting, loading, areas, loaded, inView, maps) = (nil, [:], [], [:], [], [:])
         (asked, tried, welcomed) = ([], [], [])
         (welcome, way, picked, pisteMap, isShown) = (nil, nil, nil, nil, false)
+        (here, watch, watching, showsYou) = (nil, SportWatch(), .off, false)
         viewNumber += 1
         planNumber += 1
     }
@@ -136,6 +145,7 @@ final class SportStore {
     /// The map settled.
     func show(_ box: SportBox, zoom: Double) {
         view = (box, zoom)
+        look()
         if isOn { Task { await showView() } }
     }
 
@@ -164,9 +174,32 @@ final class SportStore {
         here = p
         arrive(at: p)
         let snap = SportAreas.at(areas, loaded: loaded, p, margin: sport.snapM / SportGeo.mPerDeg)
-        recorder.record(fix, in: ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil, simulated: simulated)
+        look(fix, measured: recorder.record(fix, in: ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil, simulated: simulated))
         // A way without a start waits for you to be known, or to come to its area.
         if let way, way.from == nil, !way.isLoading, now() >= again, way.areas.contains(where: { $0.box.contains(p, margin: SportGeo.margin) }) { plan() }
+    }
+
+    /// The app is opened, or the recorder switched on or off.
+    func wake() {
+        watch.begin()
+        look()
+    }
+
+    /// Whether you are where something is to be measured, or shown closely.
+    private func look(_ fix: LiveFix? = nil, measured: Bool = false) {
+        guard isOn else { return }
+        let p = here ?? you()
+        func isNear(_ p: SportPoint) -> Bool {
+            areas.contains { a in a.box.contains(p, margin: watch.reachM / SportGeo.mPerDeg) && loaded[a.id]?.isNear(p, within: watch.reachM) == true }
+        }
+        watch.step(isNear: recorder.isOn && p.map(isNear) == true, fix: fix, measured: measured)
+        if watching != watch.level {
+            watching = watch.level
+            // (in the background the app may be stopped once no fix comes any more)
+            if watching == .off { recorder.save() }
+        }
+        let shows = p.map { p in view.map { $0.zoom >= Self.minZoom && $0.box.contains(p) } == true && areas.contains { $0.box.contains(p, margin: SportGeo.margin) } } == true
+        if showsYou != shows { showsYou = shows }
     }
 
     private func arrive(at p: SportPoint) {
@@ -184,7 +217,8 @@ final class SportStore {
                 _ = await self?.load(a.id)
                 guard let self, isOn else { return }
                 tried.insert(a.id)
-                if let here { arrive(at: here) }
+                if let p = here ?? you() { arrive(at: p) }
+                look()
             }
         }
         return list.allSatisfy { loaded[$0.id] != nil || tried.contains($0.id) }

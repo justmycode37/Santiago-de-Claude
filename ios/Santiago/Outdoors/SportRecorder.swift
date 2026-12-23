@@ -40,10 +40,11 @@ final class SportRecorder {
 
     // MARK: Measuring
 
-    /// The next fix, in this area; nil: in none.
-    func record(_ fix: LiveFix, in area: SportArea?, simulated: Bool) {
-        guard isOn, let area else { return reset() }
-        guard let x = tracker.step(area, fix, simulated: simulated) else { return }
+    /// The next fix, in this area; nil: in none. Whether a stretch was measured with it.
+    @discardableResult
+    func record(_ fix: LiveFix, in area: SportArea?, simulated: Bool) -> Bool {
+        guard isOn, let area else { reset(); return false }
+        guard let x = tracker.step(area, fix, simulated: simulated) else { return false }
         history.add(x, on: SwissTime.date(Date(timeIntervalSince1970: fix.time / 1000)))
         if saving == nil {
             saving = Task { [weak self] in
@@ -51,6 +52,7 @@ final class SportRecorder {
                 if !Task.isCancelled { self?.save() }
             }
         }
+        return true
     }
 
     func reset() { tracker = SportTracker(sport) }

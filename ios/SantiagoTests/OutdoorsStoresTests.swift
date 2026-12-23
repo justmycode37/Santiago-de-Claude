@@ -235,6 +235,48 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(SportRecorder(.ski, defaults: defaults, folder: folder).history, s.recorder.history)
     }
 
+    /// Only near a run or lift, only while the switch is on; and again as you come back.
+    func testTheDayIsMeasuredWhereThereAreRuns() async {
+        let s = await store(here: Here(nil)), hill = SportPoint(8.012, 46.009), south = SportPoint(8, 45.985)
+        func at(_ p: SportPoint, _ t: Double) { s.position(Out.fix(p, seconds: t), simulated: false) }
+        at(hill, 0)
+        await wait("the area") { s.loaded["test"] != nil }
+        at(hill, 1)
+        XCTAssertEqual(s.watching, .off, "the switch is off")
+        s.recorder.isOn = true
+        s.wake()
+        XCTAssertEqual(s.watching, .measure)
+        at(south, 200) // (1.7 km from the valley station: not yet over)
+        XCTAssertEqual(s.watching, .measure)
+        at(Self.away, 4000)
+        XCTAssertEqual(s.watching, .off)
+        at(south, 8000)
+        XCTAssertEqual(s.watching, .off, "not near enough to begin")
+        at(hill, 8200)
+        XCTAssertEqual(s.watching, .measure)
+        s.recorder.isOn = false
+        s.wake()
+        XCTAssertEqual(s.watching, .off)
+        s.recorder.isOn = true
+        s.wake()
+        s.setOn(false)
+        XCTAssertEqual(s.watching, .off)
+    }
+
+    func testTheMapShowsYouInAnArea() async {
+        let s = await store(here: Here(Self.hut)), box = SportBox(7.9, 45.9, 8.1, 46.1)
+        XCTAssertFalse(s.showsYou)
+        s.show(box, zoom: 8)
+        XCTAssertFalse(s.showsYou, "no runs are drawn so far out")
+        s.show(box, zoom: 12)
+        XCTAssertTrue(s.showsYou)
+        s.show(SportBox(9, 46, 9.1, 46.1), zoom: 12)
+        XCTAssertFalse(s.showsYou, "you are not on it")
+        s.show(box, zoom: 12)
+        s.position(Out.fix(Self.away, seconds: 0), simulated: false)
+        XCTAssertFalse(s.showsYou)
+    }
+
     // MARK: The lifts' states
 
     func testClosedLiftsAreLeftOut() async throws {

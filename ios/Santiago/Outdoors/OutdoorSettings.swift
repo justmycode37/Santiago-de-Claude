@@ -15,8 +15,8 @@ struct OutdoorSettings: View {
                               isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) }))
             }
             SettingToggle(title: sport == .ski ? "Track my skiing speed" : "Track my riding speed",
-                          note: sport == .ski ? "In a ski area, your location measures how fast you ski on each kind of run. Kept only on this device."
-                              : "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb. Kept only on this device.",
+                          note: sport == .ski ? "In a ski area, your location measures how fast you ski on each kind of run, also with your iPhone locked once you have opened Santiago there. Kept only on this device."
+                              : "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb, also with your iPhone locked once you have opened Santiago there. Kept only on this device.",
                           symbol: "speedometer", isOn: Binding(get: { recorder.isOn }, set: { recorder.isOn = $0 }))
             if let stats = recorder.stats { SportStatsTable(sport: sport, stats: stats) }
             if let mine = recorder.mine { Text(mine.note(sport)).font(.footnote).foregroundStyle(.secondary) }

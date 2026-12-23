@@ -23,7 +23,7 @@ and the version keys are in it.
 | Encryption | Only HTTPS by the system: `ITSAppUsesNonExemptEncryption` is `NO`, so no question at each upload |
 | Devices | iPhone, iOS 26 or later |
 | Sign-in for the review | None: the app has no accounts |
-| Background location | Only while a journey is followed: to say when to get off and to keep the Live Activity right |
+| Background location | While a journey is followed: to say when to get off and to keep the Live Activity right. And with "Track my skiing (riding) speed" switched on (off at first), while you are at the runs or trails of an area: to measure your speed with the phone in a pocket |
 | Content rights | Timetable and map data are open data, credited in the app (Settings) |
 | Advertising identifier, tracking | None |
 

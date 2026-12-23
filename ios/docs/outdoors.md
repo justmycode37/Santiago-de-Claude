@@ -68,6 +68,9 @@ symbols on a card's ground, as places are; the open one is in the accent.
 - `SkiRouter`, `BikeRouter` over `SportGraph` give the web's routes to the metre: 180 routes through the real areas were
   compared with the web's while porting.
 - `SportRecorder`: "Track my skiing speed". Only sums by day are kept, in a file left out of backups.
+- `SportWatch`: when that goes on with the phone locked. It begins within 1 km of an area's run, trail or lift, with the app open or a journey
+  followed (iOS lets nothing start in the background), and ends 2 km from them. After ten minutes in one place only a rough fix every 50 m is
+  asked for; after three hours with nothing measured it ends, until the app is opened. It needs "Precise Location".
 - `LiftStates`: "Lift busyness", off until switched on. Only then LiftRadar is asked, about the areas in view or on the way, once
   an hour each. Requests carry nothing of the traveller.
 - `SiteFiles`: the areas come from the web app's site, one file at a time. A copy under a day old is used as it is, an older one when
