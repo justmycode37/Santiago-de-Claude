@@ -30,12 +30,15 @@ protocol WorldPart: AnyObject {
     func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext)
     /// The system is short of memory, or the map is flat for a while: give back what can be had again.
     func shrink()
+    /// Another part found no room in `WorldArena`: give back about so many bytes of what is kept for later, nothing that is in the picture.
+    func makeRoom(_ bytes: Int)
 }
 
 extension WorldPart {
     func build(_ gpu: WorldGPU) async throws {}
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
     func shrink() {}
+    func makeRoom(_ bytes: Int) {}
 }
 
 /// The land, for the other parts.
@@ -125,11 +128,11 @@ nonisolated enum WorldWay: Sendable { case rail, road, path }
 
 /// Where rails lie higher or lower than the drawn land.
 protocol WorldRails: AnyObject {
+    /// Another number whenever rails came or went: what lies on them looks again.
+    var railsVersion: Int { get }
     /// Metres above the sea, and how much higher these rails count as being (`WorldContext.before`); nil beside the tracks.
     func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)?
 }
-    /// Another number whenever rails came or went: what lies on them looks again.
-    var railsVersion: Int { get }
 
 /// What carries a way above the land: bridges and viaducts.
 protocol WorldDecks: AnyObject {
