@@ -10,6 +10,9 @@ nonisolated protocol TileSource: Sendable {
     var limit: Int { get }
     /// Answers that mean "there is nothing here".
     var empty: Set<Int> { get }
+    /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
+    /// while this one is to be had.
+    var proof: URL? { get }
     /// nil: there is no such tile.
     func url(_ key: TileKey) async throws -> URL?
     /// Runs on a thread of its own. nil: there is nothing in it.
@@ -19,6 +22,7 @@ nonisolated protocol TileSource: Sendable {
 nonisolated extension TileSource {
     var limit: Int { 200_000_000 }
     var empty: Set<Int> { [204, 403, 404] }
+    var proof: URL? { nil }
 }
 
 /// Loads the tiles of all parts of the world, the nearest first: from the disk, or from the network, decoded and kept.
@@ -38,7 +42,7 @@ final class TileFeed {
     private var tasks: [TileQueue.Job: Task<Void, Never>] = [:]
     private var ready: [(job: TileQueue.Job, blob: TileBlob?)] = []
     private var retry: Task<Void, Never>?
-    private let network = TileGate(6), decoders = TileGate(2)
+    private let network = TileGate(6), decoders = TileGate(2), proofs = TileProofs()
     private(set) var counts = Counts()
     /// Something is ready: the world wants a frame.
     var arrived: () -> Void = {}
@@ -94,14 +98,17 @@ final class TileFeed {
         return !ready.isEmpty
     }
 
+    /// Something is being loaded, or waits to be handed over.
+    var isBusy: Bool { !queue.running.isEmpty || !ready.isEmpty }
+
     /// After the network comes back.
     func again() { queue.again(); pump() }
 
     private func pump() {
         for job in queue.start(now: clock()) {
-            let (shelf, source, _) = sources[job.source]
-            tasks[job] = Task { [fetch, network, decoders, weak self] in
-                let out = await Self.load(job.key, shelf, source, fetch, network, decoders)
+            let (shelf, source, _) = sources[job.source], fetch: Fetch = fetch
+            tasks[job] = Task { [network, decoders, proofs, weak self] in
+                let out = await Self.load(job.key, shelf, source, fetch, network, decoders, proofs)
                 guard !Task.isCancelled else { return }
                 self?.finished(job, out)
             }
@@ -135,7 +142,7 @@ final class TileFeed {
 
     private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool), empty, failed }
 
-    @concurrent private nonisolated static func load(_ key: TileKey, _ shelf: TileShelf, _ source: any TileSource, _ fetch: Fetch, _ network: TileGate, _ decoders: TileGate) async -> Loaded {
+    @concurrent private nonisolated static func load(_ key: TileKey, _ shelf: TileShelf, _ source: any TileSource, _ fetch: Fetch, _ network: TileGate, _ decoders: TileGate, _ proofs: TileProofs) async -> Loaded {
         switch shelf.read(key) {
         case let .tile(blob): return .tile(blob, decoded: false)
         case .empty: return .empty
@@ -144,13 +151,30 @@ final class TileFeed {
         do {
             guard let url = try await source.url(key) else { return .empty }
             let (data, status) = try await network.run { try await fetch(url) }
-            if source.empty.contains(status) { shelf.write(key, nil); return .empty }
+            if source.empty.contains(status) {
+                guard await proofs.holds(source.proof, fetch) else { return .failed }
+                shelf.write(key, nil)
+                return .empty
+            }
             guard status == 200 else { return .failed }
             // (once it is here it is decoded and kept, wanted or not)
             let blob = try await decoders.run { try source.decode(data, key) }
             shelf.write(key, blob)
             return blob.map { .tile($0, decoded: true) } ?? .empty
         } catch { return .failed }
+    }
+}
+
+/// Whether a service answers at all, asked every few minutes.
+actor TileProofs {
+    private var known: [URL: (holds: Bool, until: Date)] = [:]
+
+    func holds(_ url: URL?, _ fetch: TileFeed.Fetch) async -> Bool {
+        guard let url else { return true }
+        if let k = known[url], k.until > Date() { return k.holds }
+        let holds = (try? await fetch(url))?.1 == 200
+        known[url] = (holds, Date().addingTimeInterval(holds ? 300 : 20))
+        return holds
     }
 }
 

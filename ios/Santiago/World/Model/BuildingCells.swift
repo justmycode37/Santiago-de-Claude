@@ -130,11 +130,11 @@ nonisolated enum BuildingChoice {
         for c in cells {
             let low = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.south, longitude: c.west))
             let high = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.north, longitude: c.east))
-            let near = simd_clamp(SIMD2(frame.eye.x, frame.eye.y), low, high), ground = height(c)
+            let near = simd_clamp(SIMD2(frame.eye.x, frame.eye.y), low, high), ground = frame.up(height(c))
             let away = simd_length(SIMD3(near.x, near.y, ground) - frame.eye)
             guard c.size * frame.focal / max(1, away) >= limits.smallest else { continue }
             guard frame.sees(low: SIMD3(low.x - 20, low.y - 20, ground - 40), high: SIMD3(high.x + 20, high.y + 20, ground + 80)) else { continue }
-            out.append((lean ? c.distance(to: frame.place) : away, Picked(cell: c, away: away)))
+            out.append((lean ? c.distance(to: frame.middle) : away, Picked(cell: c, away: away)))
         }
         return out.sorted { $0.rank < $1.rank }.prefix(limits.most).map(\.picked)
     }

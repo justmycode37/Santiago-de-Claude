@@ -7,7 +7,7 @@ import simd
 /// Draws the world, frame by frame, into the map's: first into pictures of its own (`prepare`, before the map draws), then
 /// that picture into the map's pass (`compose`).
 ///
-/// A frame: tiles handed over → parts choose → copies → the sun's depth → solid, decal, glass → the map's pass.
+/// A frame: tiles handed over → parts choose → copies → solid, fading, decal, glass → the map's pass.
 final class WorldRenderer {
     let gpu: WorldGPU, context: WorldContext
     private(set) var parts: [any WorldPart] = []
@@ -17,17 +17,26 @@ final class WorldRenderer {
     private(set) var frame: WorldFrame?
     private var last = 0.0
     private var compose: (any MTLRenderPipelineState)?
-    private var targets: Targets?, sunMap: (any MTLTexture)?
+    /// Every part has its programs, or was given up.
+    var isBuilt: Bool { compose != nil && waiting.isEmpty && building == 0 }
+    private var building = 0
+    private var targets: Targets?
+    /// 0 while the flat map is seen, 1 once the world is all there is.
+    private(set) var blend = 0.0
     /// The share of the targets this frame is drawn into.
     private var part = SIMD2<Float>(1, 1)
     private var drawn = false
+    /// Off for pictures and with nothing moving: the world is there at once.
+    var fades = true
     private let signposts = OSSignposter(subsystem: "app.omniroute.santiago", category: "World")
     /// The world wants another frame although the map stands still.
     var wantsFrame: () -> Void = {}
-    /// Seconds the last frames took of the main thread, for the measuring scene.
+    /// Seconds the last frame took of the main thread.
+    private(set) var cpu = 0.0
+    /// All of the last frames', for the measuring scene.
     private(set) var numbers = WorldNumbers()
 
-    private struct Targets { var colour: any MTLTexture, depth: any MTLTexture, picture: any MTLTexture }
+    private struct Targets { var colour: any MTLTexture, depth: any MTLTexture, picture: any MTLTexture, isStored: Bool }
 
     init?(device: any MTLDevice, feed: TileFeed) {
         guard let gpu = WorldGPU(device) else { return nil }
@@ -37,8 +46,8 @@ final class WorldRenderer {
         Task { await build() }
     }
 
-    /// From this frame of tilt to that one the flat map gives way.
-    static func blend(pitch: Double) -> Double { let t = min(1, max(0, (pitch - 2) / 10)); return t * t * (3 - 2 * t) }
+    /// Seconds the flat map takes to give way, and to come back.
+    private static let fade = 0.18
 
     func add(_ part: any WorldPart) {
         waiting.append(part)
@@ -66,6 +75,8 @@ final class WorldRenderer {
     private func buildParts() async {
         while !waiting.isEmpty {
             let part = waiting.removeFirst()
+            building += 1
+            defer { building -= 1 }
             do {
                 try await part.build(gpu)
                 parts.append(part)
@@ -81,50 +92,41 @@ final class WorldRenderer {
     ///   - due: seconds between two frames of the screen
     func prepare(_ camera: MapCamera, _ commands: any MTLCommandBuffer, pixels: SIMD2<Int>, due: Double = 1 / 60) {
         drawn = false
-        context.blend = Self.blend(pitch: camera.pitch)
-        guard context.blend > 0, compose != nil, !parts.isEmpty, pixels.x > 0, pixels.y > 0 else { last = 0; return }
+        // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
+        let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
+        guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { last = 0; return }
         let began = CACurrentMediaTime(), mark = signposts.beginInterval("prepare")
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
         if step > 0 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime) }
         context.quality = budget.quality
+        context.triangles = 0
 
         gpu.ring.begin(commands)
         gpu.arena.sweep(finished: gpu.ring.finished)
         var again = context.feed.deliver()
-        let scale = Double(pixels.x) / Double(max(1, camera.size.width))
+        let scale = Double(pixels.x) / Double(camera.size.width)
         let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step) { self.context.height(at: $0) }
         self.frame = frame
         for p in parts where p.prepare(frame, context) { again = true }
-        guard let targets = targets(pixels) else { return }
+        let isShown = wanted && context.ground?.isThere == true, goal = isShown ? 1.0 : 0.0
+        if blend != goal {
+            let by = fades ? min(step, 0.05) / Self.fade : 1
+            blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
+            again = again || blend != goal
+        }
+        guard blend > 0, let targets = targets(pixels) else { if again || !settled { wantsFrame() }; return }
 
         for p in parts { p.before(commands, frame, context) }
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
-        let sun = context.quality.shadow ? sunMatrix(frame) : nil
-        let uniforms = gpu.ring.write(uniforms(frame, used, sun))
-        if sun != nil, let map = sunTexture() {
-            let d = MTLRenderPassDescriptor()
-            d.depthAttachment.texture = map
-            d.depthAttachment.loadAction = .clear
-            d.depthAttachment.clearDepth = 1
-            d.depthAttachment.storeAction = .store
-            if let e = commands.makeRenderCommandEncoder(descriptor: d) {
-                e.label = "Sun"
-                e.setVertexBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
-                e.setDepthStencilState(gpu.shadow)
-                e.setDepthBias(2, slopeScale: 2, clamp: 0.02)
-                e.setDepthClipMode(.clamp)
-                for p in parts { p.encode(.shadow, e, frame, context) }
-                e.endEncoding()
-            }
-        }
-        let d = MTLRenderPassDescriptor(), a = d.colorAttachments[0]!, isWhole = context.ground?.isThere == true, sky = context.look.sky
+        let uniforms = gpu.ring.write(uniforms(frame, used))
+        let d = MTLRenderPassDescriptor(), a = d.colorAttachments[0]!, sky = context.look.sky
         a.texture = targets.colour
         a.resolveTexture = targets.picture
         a.loadAction = .clear
-        a.clearColor = isWhole ? MTLClearColor(red: Double(sky.x), green: Double(sky.y), blue: Double(sky.z), alpha: 1) : MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        a.clearColor = MTLClearColor(red: Double(sky.x), green: Double(sky.y), blue: Double(sky.z), alpha: 1)
         a.storeAction = .multisampleResolve
         d.depthAttachment.texture = targets.depth
         d.depthAttachment.loadAction = .clear
@@ -136,28 +138,40 @@ final class WorldRenderer {
         e.setScissorRect(MTLScissorRect(x: 0, y: 0, width: Int(used.x), height: Int(used.y)))
         e.setVertexBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         e.setFragmentBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
-        if let map = sunTexture() { e.setFragmentTexture(map, index: 0) }
         context.ground?.bind(e)
-        for pass in [WorldPass.solid, .decal, .glass] {
-            e.setDepthStencilState(pass == .solid ? gpu.nearest : gpu.tested)
+        for pass in WorldPass.allCases {
+            e.setDepthStencilState(pass == .solid || pass == .fading ? gpu.nearest : gpu.tested)
             for p in parts { p.encode(pass, e, frame, context) }
         }
         e.endEncoding()
         drawn = true
         if again || !settled { wantsFrame() }
-        numbers.add(cpu: CACurrentMediaTime() - began, gpu: gpu.ring.gpuTime, interval: step)
+        cpu = CACurrentMediaTime() - began
+        numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
     }
 
     /// Into the map's own pass.
     func compose(_ e: any MTLRenderCommandEncoder) {
         guard drawn, let compose, let targets else { return }
-        var blend = Float(context.blend), part = part
+        var blend = Float(blend), part = part
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)
         e.setVertexBytes(&part, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
         e.setFragmentBytes(&blend, length: MemoryLayout<Float>.stride, index: 0)
         e.setFragmentTexture(targets.picture, index: 0)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    // MARK: The camera
+
+    /// Once the map stands still: where to put its middle and zoom, without an animation, so that the land in the middle of the
+    /// screen is the map's middle and the picture stays as it is. nil: nothing to do.
+    func rest(_ camera: MapCamera) -> WorldAnchor.Rest? { anchor.rest(camera) { self.context.height(at: $0) } }
+    /// The most the map may tilt for the eye to stay above the land.
+    func highest(_ camera: MapCamera) -> Double { anchor.highest(camera) { self.context.height(at: $0) } }
+    /// The camera flies there: the land's height goes along in one curve.
+    func fly(to p: CLLocationCoordinate2D, takes: Double) {
+        if let h = context.height(at: p) { anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes); wantsFrame() }
     }
 
     /// The system is short of memory.
@@ -171,57 +185,31 @@ final class WorldRenderer {
     // MARK: What it draws into
 
     private func targets(_ pixels: SIMD2<Int>) -> Targets? {
-        if let t = targets, t.picture.width == pixels.x, t.picture.height == pixels.y { return t }
+        let isStored = gpu.ring.overflowed
+        if let t = targets, t.picture.width == pixels.x, t.picture.height == pixels.y, t.isStored == isStored { return t }
         func texture(_ format: MTLPixelFormat, _ samples: Int, _ usage: MTLTextureUsage) -> (any MTLTexture)? {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: pixels.x, height: pixels.y, mipmapped: false)
             d.usage = usage
             d.storageMode = .private
             if samples > 1 {
                 (d.textureType, d.sampleCount) = (.type2DMultisample, samples)
-                // Never leaves the chip's own tiles: no memory at all. (The simulator cannot do that.)
+                // Never leaves the chip's own tiles: no memory at all, as long as the frame's triangles fit in there. (The simulator cannot do that.)
                 #if !targetEnvironment(simulator)
-                d.storageMode = .memoryless
+                if !isStored { d.storageMode = .memoryless }
                 #endif
             }
             return gpu.device.makeTexture(descriptor: d)
         }
         guard let c = texture(WorldGPU.colour, WorldGPU.samples, .renderTarget), let z = texture(WorldGPU.depth, WorldGPU.samples, .renderTarget),
               let p = texture(WorldGPU.colour, 1, [.renderTarget, .shaderRead]) else { return nil }
-        targets = Targets(colour: c, depth: z, picture: p)
+        targets = Targets(colour: c, depth: z, picture: p, isStored: isStored)
         return targets
     }
 
-    private func sunTexture() -> (any MTLTexture)? {
-        if sunMap == nil {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 2048, height: 2048, mipmapped: false)
-            d.usage = [.renderTarget, .shaderRead]
-            d.storageMode = .private
-            sunMap = gpu.device.makeTexture(descriptor: d)
-        }
-        return sunMap
-    }
-
-    /// The sun's view of what is near: a square round the middle of the map, moved by whole pixels of its own so that the
-    /// shade's edges do not crawl.
-    private func sunMatrix(_ f: WorldFrame) -> simd_float4x4 {
-        let away = simd_length(f.eye - f.middle), half = min(900, max(120, away * 0.75)).rounded(.up), deep = 1200.0
-        let sun = simd_normalize(SIMD3<Double>(context.look.sun)), right = simd_normalize(simd_cross(SIMD3(0, 1, 0), sun)), up = simd_cross(sun, right)
-        let ahead = SIMD3(f.look.x, f.look.y, 0) * half * 0.5, middle = f.middle + ahead, pixel = 2 * half / 2048
-        let x = (simd_dot(middle, right) / pixel).rounded() * pixel, y = (simd_dot(middle, up) / pixel).rounded() * pixel, z = simd_dot(middle, sun), e = f.eye
-        return simd_float4x4(rows: [
-            SIMD4<Float>(SIMD4(right / half, (simd_dot(e, right) - x) / half)),
-            SIMD4<Float>(SIMD4(up / half, (simd_dot(e, up) - y) / half)),
-            SIMD4<Float>(SIMD4(-sun / (2 * deep), 0.5 - (simd_dot(e, sun) - z) / (2 * deep))),
-            SIMD4(0, 0, 0, 1),
-        ])
-    }
-
-    private func uniforms(_ f: WorldFrame, _ pixels: SIMD2<Float>, _ sun: simd_float4x4?) -> WorldUniforms {
+    private func uniforms(_ f: WorldFrame, _ pixels: SIMD2<Float>) -> WorldUniforms {
         let l = context.look
         var u = WorldUniforms()
         u.clip = f.clip
-        u.shadow = sun ?? matrix_identity_float4x4
-        u.shadowed = sun == nil ? 0 : 1
         u.sun = SIMD4(l.sun, l.sunlight)
         u.sky = SIMD4(l.sky, 1)
         u.haze = SIMD4(l.haze, l.hazeAway)
@@ -229,7 +217,7 @@ final class WorldRenderer {
         u.pixels = pixels
         // (seconds within the hour: a phone's small numbers)
         u.time = Float(f.time.truncatingRemainder(dividingBy: 3600))
-        u.eyeHeight = Float(f.eye.z)
+        (u.eyeHeight, u.rise) = (Float(f.eye.z), Float(f.rise))
         u.focal = Float(f.focal * f.scale) * Float(context.quality.resolution)
         (u.dark, u.satellite, u.shade) = (l.isDark ? 1 : 0, l.satellite ? 1 : 0, l.shade)
         return u

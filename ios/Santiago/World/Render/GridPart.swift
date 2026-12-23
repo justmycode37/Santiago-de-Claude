@@ -7,28 +7,25 @@ import simd
 final class GridPart: WorldPart, WorldGround {
     private var plane: (any MTLRenderPipelineState)?, post: (any MTLRenderPipelineState)?
     private let middle: LocalFrame, level: Double
-    var isThere: Bool { false }
+    var isThere: Bool { true }
 
     init(_ middle: CLLocationCoordinate2D, height: Double = 0) { (self.middle, level) = (LocalFrame(middle), height) }
 
     func height(at p: CLLocationCoordinate2D) -> Double? { level }
     func bind(_ encoder: any MTLRenderCommandEncoder) {}
 
-    private struct Place { var offset: SIMD3<Float>, scale: Float }
-
     func build(_ gpu: WorldGPU) async throws {
         let l = try await gpu.library(Self.source)
-        plane = try await gpu.pipeline(l, "gridVertex", "gridFragment", .solid)
-        post = try await gpu.pipeline(l, "postVertex", "postFragment", .solid)
+        plane = try await gpu.pipeline(l, "gridVertex", "gridFragment")
+        post = try await gpu.pipeline(l, "postVertex", "postFragment")
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool { false }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         guard pass == .solid, let plane, let post else { return }
-        let at = frame.place(middle, height: level)
-        var place = Place(offset: at.offset, scale: at.scale)
-        e.setVertexBytes(&place, length: MemoryLayout<Place>.stride, index: 2)
+        var place = frame.place(middle, height: level)
+        e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
         e.setRenderPipelineState(plane)
         e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         e.setRenderPipelineState(post)
@@ -36,25 +33,24 @@ final class GridPart: WorldPart, WorldGround {
     }
 
     static let source = """
-    struct Place { packed_float3 offset; float scale; };
     struct Out { float4 at [[position]]; float3 p; float2 local; };
     vertex Out gridVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]]) {
         float2 local = (float2(i & 1, i >> 1) * 2 - 1) * 3000;
-        float3 p = float3(local * t.scale, 0) + t.offset;
+        float3 p = t.at(float3(local, 0));
         return { clipOf(w, p), p, local };
     }
     fragment float4 gridFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) {
         float2 g = in.local / 100, d = abs(fract(g + 0.5) - 0.5) / fwidth(g), cell = floor(g);
         float line = 1 - saturate(min(d.x, d.y) - 0.5);
         float3 c = 0.55 + 0.35 * cos(float3(0, 2, 4) + dot(cell, float2(1.7, 2.9)));
-        return float4(hazed(w, mix(c, float3(0.1), line), in.p), 1) * 0.6;
+        return float4(hazed(w, mix(c, float3(0.1), line), in.p), 1);
     }
     vertex Out postVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]]) {
         const uchar corners[6] = {0, 1, 2, 2, 1, 3};
         uint face = i / 6, c = corners[i % 6], axis = face / 2;
         float3 v;
         v[axis] = face & 1; v[(axis + 1) % 3] = c & 1; v[(axis + 2) % 3] = c >> 1;
-        float3 p = (v - float3(0.5, 0.5, 0)) * float3(8, 8, 100) + t.offset;
+        float3 p = t.at((v - float3(0.5, 0.5, 0)) * float3(8, 8, 100));
         return { clipOf(w, p), p, v.xy };
     }
     fragment float4 postFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) {

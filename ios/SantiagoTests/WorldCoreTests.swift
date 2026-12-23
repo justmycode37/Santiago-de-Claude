@@ -21,7 +21,7 @@ struct WorldFrameTests {
     @Test(arguments: [(0.0, 0.0), (30, 120), (60, 250), (60, 0)]) func aPlaceIsWhereTheMapHasIt(pitch: Double, bearing: Double) throws {
         let c = camera(pitch: pitch, bearing: bearing)
         // The anchor lies somewhere else, and the land under the middle is 408 m high: neither moves anything on the screen.
-        let anchor = LocalFrame(CLLocationCoordinate2D(latitude: 47.39, longitude: 8.52)), f = WorldFrame(c, anchor: anchor, ground: 408)
+        let anchor = LocalFrame(CLLocationCoordinate2D(latitude: 47.39, longitude: 8.52)), f = WorldFrame(c, anchor: anchor, shift: 408, rise: 1)
         for (east, north) in [(0.0, 0.0), (150, 60), (-90, 140), (40, -110)] {
             let p = LocalFrame(zurich).place(SIMD2(east, north)), a = map(c, p), b = try #require(f.point(f.metres(p, height: 408)))
             #expect(hypot(a.x - b.x, a.y - b.y) < 0.05, "\(east), \(north)")
@@ -32,7 +32,7 @@ struct WorldFrameTests {
     }
 
     @Test func theGraphicsChipGetsTheSame() throws {
-        let f = WorldFrame(camera(pitch: 60, bearing: 33), anchor: LocalFrame(CLLocationCoordinate2D(latitude: 47.35, longitude: 8.5)), ground: 408)
+        let f = WorldFrame(camera(pitch: 60, bearing: 33), anchor: LocalFrame(CLLocationCoordinate2D(latitude: 47.35, longitude: 8.5)), shift: 408, rise: 1)
         let tile = LocalFrame(CLLocationCoordinate2D(latitude: 47.379, longitude: 8.542)), at = f.place(tile, height: 400)
         let local = SIMD3<Float>(35, -20, 27)
         let c = f.clip * SIMD4(SIMD3(local.x * at.scale, local.y * at.scale, local.z) + at.offset, 1)
@@ -44,40 +44,99 @@ struct WorldFrameTests {
     }
 
     @Test func theEyeIsWhereItLooksFrom() {
-        let f = WorldFrame(camera(pitch: 60, bearing: 90), anchor: LocalFrame(zurich), ground: 0), away = simd_length(f.eye - f.middle)
+        let f = WorldFrame(camera(pitch: 60, bearing: 90), anchor: LocalFrame(zurich), shift: 0), away = simd_length(f.eye)
         // (437 points of half a screen at 18.4°, 1.62 m each at zoom 16 … a point is 0.81 m wide here)
         #expect(abs(away - 437 / tan(18.43494882 * .pi / 180) / MapCamera.pointsPerMetre(zurich.latitude, 16)) < 0.5)
         #expect(f.eye.x < 0 && abs(f.eye.y) < 0.01 && abs(f.eye.z / away - 0.5) < 1e-6)
-        #expect(simd_length(simd_normalize(f.middle - f.eye) - f.look) < 1e-6)
+        #expect(simd_length(simd_normalize(-f.eye) - f.look) < 1e-6)
         let r = f.ray(CGPoint(x: size.width / 2, y: size.height / 2))
         #expect(simd_length(r - f.look) < 1e-6)
     }
 
     @Test func whatIsNotOnTheScreenIsLeftOut() {
-        let f = WorldFrame(camera(pitch: 60, bearing: 0), anchor: LocalFrame(zurich), ground: 0)
+        let f = WorldFrame(camera(pitch: 60, bearing: 0), anchor: LocalFrame(zurich), shift: 0)
         func sees(_ x: Double, _ y: Double) -> Bool { f.sees(low: SIMD3(x - 10, y - 10, 0), high: SIMD3(x + 10, y + 10, 20)) }
         #expect(sees(0, 0) && sees(0, 1000))
         #expect(!sees(600, 0) && !sees(-600, 0) && !sees(0, -900) && !sees(0, -3000))
         #expect(f.sees(low: SIMD3(-5000, -5000, 0), high: SIMD3(5000, 5000, 10)))
     }
 
-    @Test func theLandUnderTheMiddleIsFollowedSoftly() {
-        var a = WorldAnchor(), land = 400.0
-        func frame() -> (WorldFrame, settled: Bool) { a.frame(for: camera(pitch: 45, bearing: 0), scale: 3, time: 0, step: 1 / 60) { _ in land } }
-        let start = frame().settled
-        #expect(start && a.ground == 400)
-        land = 420
-        let first = frame()
-        #expect(!first.settled && a.ground > 400 && a.ground < 405)
-        var n = 0
-        while !frame().settled, n < 200 { n += 1 }
-        #expect(n > 10 && n < 100 && a.ground == 420)
+    @Test func heightsGrowWithTheTilt() {
+        func up(_ pitch: Double) -> Double { WorldFrame(camera(pitch: pitch, bearing: 0), anchor: LocalFrame(zurich), shift: 400).up(1400) }
+        #expect(up(0) == 0 && up(2) == 0 && up(15) == 1000 && up(60) == 1000)
+        #expect(up(5) > 50 && up(5) < up(8) && up(8) < 600)
     }
 
-    @Test func theEyeStaysAboveTheLand() {
-        var a = WorldAnchor()
-        let (f, _) = a.frame(for: camera(pitch: 60, bearing: 0), scale: 3, time: 0, step: 1 / 60) { $0.latitude < zurich.latitude - 0.002 ? 3000 : 400 }
-        #expect(abs(f.eye.z - 3000 - WorldAnchor.clearance) < 0.1)
+    /// A slope that climbs to the north, one in two, from 400 m under the middle.
+    private func slope(_ p: CLLocationCoordinate2D) -> Double? { 400 + max(0, LocalFrame(zurich).metres(p).y) / 2 }
+
+    @Test func thePlaneStandsStillWhileTheMapMoves() {
+        var a = WorldAnchor(), c = camera(pitch: 45, bearing: 0)
+        _ = a.frame(for: c, scale: 3, time: 0, step: 0, land: slope)
+        c.middle = LocalFrame(zurich).place(SIMD2(0, 600))
+        let moved = a.frame(for: c, scale: 3, time: 0.1, step: 0.1, land: slope).0
+        #expect(moved.shift == 400)
+        // Flat again, it goes along.
+        c.pitch = 0
+        let flat = a.frame(for: c, scale: 3, time: 0.2, step: 0.1, land: slope).0
+        #expect(abs(flat.shift - 700) < 0.5)
+    }
+
+    /// At rest the land in the middle of the screen becomes the map's middle, and nothing on the screen moves.
+    @Test(arguments: [(30.0, 0.0), (55, 0), (55, 140), (10, 300)]) func restKeepsThePicture(pitch: Double, bearing: Double) throws {
+        var a = WorldAnchor(), c = camera(pitch: pitch, bearing: bearing)
+        _ = a.frame(for: c, scale: 3, time: 0, step: 0, land: slope)
+        c = MapCamera(middle: LocalFrame(zurich).place(SIMD2(80, 500)), zoom: 16, pitch: pitch, bearing: bearing, size: size)
+        let before = a.frame(for: c, scale: 3, time: 0, step: 0, land: slope).0
+        let r = a.rest(c, land: slope), rest = try #require(r)
+        let after = a.frame(for: MapCamera(middle: rest.middle, zoom: rest.zoom, pitch: pitch, bearing: bearing, size: size), scale: 3, time: 0, step: 0, land: slope).0
+        #expect(after.shift > 450 && abs(after.shift - slope(rest.middle)!) < 0.05)
+        for (east, north) in [(0.0, 500.0), (100, 700), (-60, 420), (30, 900)] {
+            let p = LocalFrame(zurich).place(SIMD2(east, north)), h = slope(p)!
+            guard let x = before.point(before.metres(p, height: h)), let y = after.point(after.metres(p, height: h)) else { continue }
+            #expect(hypot(x.x - y.x, x.y - y.y) < 0.5, "\(east), \(north): \(x) \(y)")
+        }
+        // Once is enough.
+        let again = a.rest(MapCamera(middle: rest.middle, zoom: rest.zoom, pitch: pitch, bearing: bearing, size: size), land: slope)
+        #expect(again == nil)
+    }
+
+    @Test func aRayMeetsTheLandWhereItIsSeen() throws {
+        let f = WorldFrame(camera(pitch: 58, bearing: 20), anchor: LocalFrame(zurich), shift: 400)
+        for p in [CGPoint(x: 201, y: 437), CGPoint(x: 60, y: 700), CGPoint(x: 330, y: 300)] {
+            let hit = try #require(f.meet(p, land: slope)), back = try #require(f.point(f.metres(hit.place, height: hit.height)))
+            #expect(hypot(back.x - p.x, back.y - p.y) < 0.1)
+        }
+        let flat = WorldFrame(camera(pitch: 60, bearing: 0), anchor: LocalFrame(zurich), shift: 0)
+        #expect(flat.meet(CGPoint(x: 200, y: -400)) { _ in 0 } == nil)
+    }
+
+    /// Behind the camera a wall of rock: the map tilts only as far as the eye clears it.
+    @Test func theTiltEndsWhereTheEyeWouldBeInTheRock() {
+        func rock(_ p: CLLocationCoordinate2D) -> Double? { LocalFrame(zurich).metres(p).y < -500 ? 1100 : 400 }
+        var a = WorldAnchor(), c = camera(pitch: 30, bearing: 0)
+        _ = a.frame(for: c, scale: 3, time: 0, step: 0, land: rock)
+        let most = a.highest(c, land: rock)
+        #expect(most >= 45 && most < 48)
+        let free = a.highest(c) { _ in 400 }
+        #expect(free == 60)
+        // Beyond it, the eye is not in the rock either.
+        c = camera(pitch: 60, bearing: 0)
+        let f = a.frame(for: c, scale: 3, time: 0, step: 0, land: rock).0
+        #expect(f.eye.z >= f.up(1100) + WorldAnchor.clearance - 0.01)
+    }
+
+    @Test func aFlightTakesOneCurve() {
+        var a = WorldAnchor(), c = camera(pitch: 45, bearing: 0), last = 400.0
+        _ = a.frame(for: c, scale: 3, time: 0, step: 0, land: slope)
+        a.fly(to: 900, at: 0, takes: 2)
+        for i in 1...20 {
+            c.middle = LocalFrame(zurich).place(SIMD2(0, Double(i) * 50))
+            let (f, settled) = a.frame(for: c, scale: 3, time: Double(i) / 10, step: 0.1) { _ in 4000 }
+            #expect(f.shift >= last && settled == (i == 20))
+            last = f.shift
+        }
+        #expect(last == 900)
     }
 
     @Test func theAnchorGoesAlong() {

@@ -42,12 +42,16 @@ nonisolated struct MapCamera: Sendable, Equatable {
 /// One frame of the world: where the camera is and what it sees.
 ///
 /// Positions are metres east and north of an anchor near the camera (as Mercator's map has them at the anchor's latitude) and
-/// true metres above the sea. They are doubles here. What goes to the graphics chip is measured from the eye (`offset`), so
+/// up from the map's plane. They are doubles here. What goes to the graphics chip is measured from the eye (`place`), so
 /// its small numbers are exact where one looks closely, and nothing there depends on the anchor.
+///
+/// A height above the sea stands `(height - shift) · rise` above the plane: `shift` is the land's in the middle of the map, and
+/// `rise` lets the land and all that stands on it grow out of the flat map as it tilts.
 nonisolated struct WorldFrame: Sendable {
     let anchor: LocalFrame
-    /// The middle of the map as a place, and in the world: at the height of the land there.
-    let place: CLLocationCoordinate2D, middle: SIMD3<Double>
+    /// The middle of the map.
+    let middle: CLLocationCoordinate2D
+    let shift: Double, rise: Double
     let eye: SIMD3<Double>, look: SIMD3<Double>
     /// From metres round the eye to clip space. Its depth is `near` / distance: 1 at the front, 0 infinitely far away.
     let clip: simd_float4x4
@@ -63,14 +67,23 @@ nonisolated struct WorldFrame: Sendable {
 
     /// Nothing nearer than this is drawn, metres.
     static let near = 1.0
+    /// The tilt the world comes in at, still flat, and the one it stands at its full height at, degrees.
+    static let flat = 2.0, risen = 15.0
+
+    static func rise(pitch: Double) -> Double {
+        let t = min(1, max(0, (pitch - flat) / (risen - flat)))
+        return t * t * (3 - 2 * t)
+    }
 
     /// - Parameters:
-    ///   - ground: how high above the sea the map's plane is
-    ///   - raised: how much higher than the map has it the eye is, to stay above the land
-    init(_ camera: MapCamera, anchor: LocalFrame, ground: Double, raised: Double = 0, scale: Double = 3, time: Double = 0, step: Double = 0) {
+    ///   - shift: how high above the sea the map's plane is
+    ///   - raised: how much higher than the map has it the eye is
+    ///   - rise: nil: as the tilt says
+    init(_ camera: MapCamera, anchor: LocalFrame, shift: Double, raised: Double = 0, rise: Double? = nil, scale: Double = 3, time: Double = 0, step: Double = 0) {
         self.anchor = anchor
+        self.shift = shift
+        self.rise = rise ?? Self.rise(pitch: camera.pitch)
         let world = 512 * pow(2, camera.zoom), points = world * anchor.metre
-        // From metres round the anchor, the height counted from the map's plane.
         let m = camera.projection * simd_double4x4(SIMD4(points, 0, 0, 0), SIMD4(0, -points, 0, 0), SIMD4(0, 0, 1, 0), SIMD4(anchor.x * world, anchor.y * world, 0, 1))
         func row(_ i: Int) -> SIMD4<Double> { SIMD4(m[0][i], m[1][i], m[2][i], m[3][i]) }
         // The eye is where everything meets: x, y and w are all 0 there. (So whatever the map does to its view, edges set
@@ -78,14 +91,11 @@ nonisolated struct WorldFrame: Sendable {
         let x = row(0) / points, y = row(1) / points, w = row(3) / points
         func xyz(_ v: SIMD4<Double>) -> SIMD3<Double> { SIMD3(v.x, v.y, v.z) }
         rows = (xyz(x), xyz(y), xyz(w))
-        let solve = simd_double3x3(rows: [rows.x, rows.y, rows.w])
-        let from = solve.inverse * SIMD3(-x.w, -y.w, -w.w)
-        eye = SIMD3(from.x, from.y, from.z + ground + raised)
+        let from = simd_double3x3(rows: [rows.x, rows.y, rows.w]).inverse * SIMD3(-x.w, -y.w, -w.w)
+        eye = SIMD3(from.x, from.y, from.z + raised)
         look = simd_normalize(rows.w)
         clip = simd_float4x4(rows: [SIMD4(SIMD3<Float>(rows.x), 0), SIMD4(SIMD3<Float>(rows.y), 0), SIMD4(0, 0, 0, Float(Self.near)), SIMD4(SIMD3<Float>(rows.w), 0)])
-        place = camera.middle
-        let at = anchor.metres(camera.middle)
-        middle = SIMD3(at.x, at.y, ground)
+        middle = camera.middle
         (zoom, pitch, bearing, size, self.scale) = (camera.zoom, camera.pitch, camera.bearing, camera.size, scale)
         focal = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360)
         (self.time, self.step) = (time, step)
@@ -93,19 +103,20 @@ nonisolated struct WorldFrame: Sendable {
 
     // MARK: For the graphics chip
 
-    /// How something measured in metres round `f` (heights above `height`) gets to the eye: metres round `f` times `scale`
-    /// (east and north only) plus `offset`. Heights are the same everywhere, so tiles of all sizes meet.
-    func place(_ f: LocalFrame, height: Double = 0) -> (offset: SIMD3<Float>, scale: Float) {
+    /// How something measured in metres round `f`, its heights counted from `height` above the sea, gets to the eye.
+    func place(_ f: LocalFrame, height: Double = 0) -> WorldPlace {
         let at = SIMD2(f.x - anchor.x, anchor.y - f.y) / anchor.metre
-        return (SIMD3<Float>(SIMD3(at.x, at.y, height) - eye), Float(f.metre / anchor.metre))
+        return WorldPlace(offset: SIMD3<Float>(SIMD3(at.x, at.y, (height - shift) * rise) - eye), scale: Float(f.metre / anchor.metre), rise: Float(rise))
     }
 
     // MARK: On the screen
 
     func metres(_ p: CLLocationCoordinate2D, height: Double) -> SIMD3<Double> {
         let m = anchor.metres(p)
-        return SIMD3(m.x, m.y, height)
+        return SIMD3(m.x, m.y, up(height))
     }
+    /// A height above the sea in the world.
+    func up(_ height: Double) -> Double { (height - shift) * rise }
 
     /// Points from the top left; nil behind the camera.
     func point(_ p: SIMD3<Double>) -> CGPoint? {
@@ -127,47 +138,132 @@ nonisolated struct WorldFrame: Sendable {
     /// The ray from the eye through a point of the screen.
     func ray(_ p: CGPoint) -> SIMD3<Double> {
         let x = Double(p.x / size.width) * 2 - 1, y = 1 - Double(p.y / size.height) * 2
-        let d = simd_double3x3(rows: [rows.x, rows.y, rows.w]).inverse * SIMD3(x, y, 1)
-        return simd_normalize(d)
+        return simd_normalize(simd_double3x3(rows: [rows.x, rows.y, rows.w]).inverse * SIMD3(x, y, 1))
+    }
+
+    /// Where the ray through a point of the screen meets the land; nil: the sky, or land that is not known.
+    /// - Parameter land: its height above the sea
+    func meet(_ p: CGPoint, reach: Double = 60_000, land: (CLLocationCoordinate2D) -> Double?) -> (place: CLLocationCoordinate2D, height: Double)? {
+        let d = ray(p)
+        /// How far above the land the ray is, `t` metres along.
+        func above(_ t: Double) -> (gap: Double, place: CLLocationCoordinate2D, height: Double)? {
+            let q = eye + d * t, place = anchor.place(SIMD2(q.x, q.y))
+            return land(place).map { (q.z - up($0), place, $0) }
+        }
+        // In steps of the height left, as nothing rises that steeply, then halved down to a few centimetres.
+        var t = 0.0, before = 0.0
+        while t < reach {
+            guard let a = above(t) else { return nil }
+            if a.gap <= 0 {
+                guard t > 0 else { return nil }
+                var (low, high, out) = (before, t, a)
+                while high - low > 0.02 {
+                    guard let m = above((low + high) / 2) else { return nil }
+                    if m.gap > 0 { low = (low + high) / 2 } else { (high, out) = ((low + high) / 2, m) }
+                }
+                return (out.place, out.height)
+            }
+            before = t
+            t += max(t * 0.002 + 1, a.gap * 0.35)
+            // (above the highest mountain and still going up)
+            if d.z >= 0, a.gap > 5000 { return nil }
+        }
+        return nil
     }
 }
 
-/// What stays from frame to frame: the anchor, and how high the land under the middle of the map is.
+/// How a tile's own metres get to the eye: `Place` in the shaders.
+nonisolated struct WorldPlace {
+    var offset: SIMD3<Float>, scale: Float, rise: Float
+    /// For the part's own use.
+    var a: Float = 0, b: Float = 0, c: Float = 0
+}
+
+/// What stays from frame to frame: the anchor, and how high above the sea the map's plane is.
 ///
-/// The map's own plane is at the height of the land in the middle of the screen, so what one looks at stays where the flat
-/// map has it. That height is followed softly: over a cliff the world does not jump.
+/// The land in the middle of the screen lies on the plane, so what one looks at is where the flat map has it. While a finger
+/// moves the map the plane stands still, or the land would slip away under it. `rest` puts it right after that.
 nonisolated struct WorldAnchor: Sendable {
     private(set) var frame: LocalFrame?
-    private(set) var ground = 0.0, raised = 0.0
-    private var place = CLLocationCoordinate2D()
-    private var known = false
+    private(set) var shift = 0.0
+    private var known = false, place = CLLocationCoordinate2D()
+    private var flight: (from: Double, to: Double, began: Double, takes: Double)?
+    private var due: Rest?
 
     /// The anchor goes along when the map is this far away, metres.
     static let reach = 4000.0
     /// The eye stays this far above the land, metres.
-    static let clearance = 12.0
+    static let clearance = 15.0
 
-    /// - Parameters:
-    ///   - land: the height of the land at a place, metres above the sea; nil where it is not known yet
-    ///   - step: seconds since the last frame
-    /// - Returns: the frame, and whether the heights are where they should be: otherwise another one has to follow
+    /// The same picture from a camera whose middle lies on the land.
+    struct Rest: Sendable, Equatable {
+        var latitude: Double, longitude: Double, zoom: Double, shift: Double
+        var middle: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+    }
+
+    /// The camera flies: the plane goes from where it is to the land at the end in one curve, not over the land between.
+    mutating func fly(to height: Double, at time: Double, takes: Double) { flight = (shift, height, time, max(0.01, takes)) }
+
+    /// - Parameter land: the height of the land at a place, metres above the sea; nil where it is not known yet
+    /// - Returns: the frame, and whether the plane is where it should be: otherwise another one has to follow
     mutating func frame(for camera: MapCamera, scale: Double, time: Double, step: Double, land: (CLLocationCoordinate2D) -> Double?) -> (WorldFrame, settled: Bool) {
         var at = frame ?? LocalFrame(camera.middle)
-        if frame == nil || simd_length(at.metres(camera.middle)) > Self.reach { at = LocalFrame(camera.middle) }
+        if simd_length(at.metres(camera.middle)) > Self.reach { at = LocalFrame(camera.middle) }
         frame = at
-        let soft = 1 - exp(-min(step, 0.1) / 0.12)
-        if let h = land(camera.middle) {
-            // (the first height known, and one after a leap to another place, is taken as it is)
-            if !known || simd_length(LocalFrame(place).metres(camera.middle)) > 3000 { (ground, known) = (h, true) } else { ground += (h - ground) * soft }
-            if abs(h - ground) < 0.05 { ground = h }
+        if let d = due {
+            // (the map has gone where `rest` said: the plane goes with it, in the same frame)
+            if abs(d.latitude - camera.middle.latitude) < 1e-7, abs(d.longitude - camera.middle.longitude) < 1e-7 { shift = d.shift; due = nil }
         }
+        // As long as the world is flat nobody sees the plane move: it goes along. So it does with a leap to another place.
+        let isFlat = WorldFrame.rise(pitch: camera.pitch) == 0, leapt = known && flight == nil && simd_length(LocalFrame(place).metres(camera.middle)) > 20_000
+        if let f = flight {
+            let t = min(1, (time - f.began) / f.takes)
+            shift = f.from + (f.to - f.from) * t * t * (3 - 2 * t)
+            if t >= 1 { flight = nil }
+        } else if isFlat || leapt || !known, let h = land(camera.middle) { (shift, known) = (h, true) }
         place = camera.middle
-        var out = WorldFrame(camera, anchor: at, ground: ground, scale: scale, time: time, step: step)
-        let below = land(at.place(SIMD2(out.eye.x, out.eye.y))).map { max(0, $0 + Self.clearance - out.eye.z) } ?? 0
-        raised = below > raised ? below : raised + (below - raised) * soft
-        if raised < 0.05 { raised = 0 }
-        if raised > 0 { out = WorldFrame(camera, anchor: at, ground: ground, raised: raised, scale: scale, time: time, step: step) }
-        let settled = land(camera.middle).map { abs($0 - ground) < 0.05 } ?? true
-        return (out, settled && abs(raised - below) < 0.05)
+        let raised = Self.under(WorldFrame(camera, anchor: at, shift: shift), land: land)
+        return (WorldFrame(camera, anchor: at, shift: shift, raised: raised, scale: scale, time: time, step: step), flight == nil)
+    }
+
+    /// How far the eye would be inside the land with some room: only where `highest(…)` was not enough.
+    private static func under(_ f: WorldFrame, land: (CLLocationCoordinate2D) -> Double?) -> Double {
+        guard f.rise > 0, let h = land(f.anchor.place(SIMD2(f.eye.x, f.eye.y))) else { return 0 }
+        return max(0, f.up(h) + clearance * f.rise - f.eye.z)
+    }
+
+    /// Once the map stands still: the point of the land in the middle of the screen becomes the map's middle, and the zoom and the
+    /// plane go with it, so that the picture stays the same to the pixel. The caller moves the map there without an animation.
+    /// - Returns: nil: it is right as it is, or the middle is sky
+    mutating func rest(_ camera: MapCamera, land: (CLLocationCoordinate2D) -> Double?) -> Rest? {
+        guard let at = frame, flight == nil, camera.pitch > WorldFrame.flat else { return nil }
+        let f = WorldFrame(camera, anchor: at, shift: shift)
+        // (the middle of the map, wherever on the screen edges set aside put it)
+        guard let p = f.point(SIMD3(at.metres(camera.middle), 0)), let hit = f.meet(p, land: land) else { return nil }
+        let on = SIMD3(at.metres(hit.place), f.up(hit.height)), old = SIMD3(at.metres(camera.middle), 0)
+        let before = simd_length(old - f.eye), now = simd_length(on - f.eye)
+        guard now > 20, simd_length(on - old) > 0.3 else { return nil }
+        // As many points a metre as before, that much nearer or further, and in the map's measure at the new latitude.
+        let zoom = camera.zoom + log2(before / now)
+        let out = Rest(latitude: hit.place.latitude, longitude: hit.place.longitude, zoom: zoom, shift: hit.height)
+        due = out
+        return out
+    }
+
+    /// The most the map may tilt here for the eye to stay above the land, degrees.
+    func highest(_ camera: MapCamera, most: Double = 60, land: (CLLocationCoordinate2D) -> Double?) -> Double {
+        guard let at = frame else { return most }
+        let middle = at.metres(camera.middle), b = camera.bearing * .pi / 180
+        let away = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360) / (512 * pow(2, camera.zoom) * at.metre)
+        func clears(_ pitch: Double) -> Bool {
+            let p = pitch * .pi / 180, back = away * sin(p)
+            guard let h = land(at.place(SIMD2(middle.x - sin(b) * back, middle.y - cos(b) * back))) else { return true }
+            let rise = WorldFrame.rise(pitch: pitch)
+            return away * cos(p) >= ((h - shift) + Self.clearance) * rise
+        }
+        // (from the top down: what lies behind a ridge does not count when the way there does not clear it)
+        var free = WorldFrame.risen
+        while free + 1 <= most, clears(free + 1) { free += 1 }
+        return min(most, free)
     }
 }

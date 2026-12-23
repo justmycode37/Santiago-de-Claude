@@ -11,8 +11,6 @@ final class WorldGPU {
     let arena: WorldArena, ring: WorldRing
     /// Nearer or as near wins, and writes (the depth is 1 at the front); the same without writing; behind something; no depth at all.
     let nearest: any MTLDepthStencilState, tested: any MTLDepthStencilState, behind: any MTLDepthStencilState, always: any MTLDepthStencilState
-    /// For the sun's depth, which grows away from it.
-    let shadow: any MTLDepthStencilState
 
     init?(_ device: any MTLDevice) {
         func state(_ compare: MTLCompareFunction, _ writes: Bool) -> (any MTLDepthStencilState)? {
@@ -22,8 +20,8 @@ final class WorldGPU {
             return device.makeDepthStencilState(descriptor: d)
         }
         guard let ring = WorldRing(device), let nearest = state(.greaterEqual, true), let tested = state(.greaterEqual, false),
-              let behind = state(.less, false), let always = state(.always, false), let shadow = state(.lessEqual, true) else { return nil }
-        (self.device, self.ring, self.nearest, self.tested, self.behind, self.always, self.shadow) = (device, ring, nearest, tested, behind, always, shadow)
+              let behind = state(.less, false), let always = state(.always, false) else { return nil }
+        (self.device, self.ring, self.nearest, self.tested, self.behind, self.always) = (device, ring, nearest, tested, behind, always)
         arena = WorldArena(device)
     }
 
@@ -36,26 +34,22 @@ final class WorldGPU {
 
     enum Blend { case none, over, most }
 
-    /// A program for one of the passes.
-    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String?, _ pass: WorldPass, blend: Blend = .none, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
+    /// A program for the world's pass.
+    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor()
-        d.label = fragment ?? vertex
+        d.label = fragment
         d.vertexFunction = try values.map { try library.makeFunction(name: vertex, constantValues: $0) } ?? library.makeFunction(name: vertex)
-        d.fragmentFunction = try fragment.flatMap { name in try values.map { try library.makeFunction(name: name, constantValues: $0) } ?? library.makeFunction(name: name) }
-        guard d.vertexFunction != nil, fragment == nil || d.fragmentFunction != nil else { throw CocoaError(.featureUnsupported) }
-        if pass == .shadow {
-            d.depthAttachmentPixelFormat = .depth32Float
-        } else {
-            d.colorAttachments[0].pixelFormat = Self.colour
-            d.depthAttachmentPixelFormat = Self.depth
-            d.rasterSampleCount = Self.samples
-            if blend != .none {
-                let c = d.colorAttachments[0]!
-                c.isBlendingEnabled = true
-                // (colours are multiplied by their alpha already)
-                (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
-                if blend == .most { (c.rgbBlendOperation, c.alphaBlendOperation) = (.max, .max) }
-            }
+        d.fragmentFunction = try values.map { try library.makeFunction(name: fragment, constantValues: $0) } ?? library.makeFunction(name: fragment)
+        guard d.vertexFunction != nil, d.fragmentFunction != nil else { throw CocoaError(.featureUnsupported) }
+        d.colorAttachments[0].pixelFormat = Self.colour
+        d.depthAttachmentPixelFormat = Self.depth
+        d.rasterSampleCount = Self.samples
+        if blend != .none {
+            let c = d.colorAttachments[0]!
+            c.isBlendingEnabled = true
+            // (colours are multiplied by their alpha already)
+            (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
+            if blend == .most { (c.rgbBlendOperation, c.alphaBlendOperation) = (.max, .max) }
         }
         return try await device.makeRenderPipelineState(descriptor: d)
     }
@@ -75,6 +69,8 @@ final class WorldRing {
         let frame = Atomic<Int>(0)
         /// Seconds the last whole frame took of the graphics chip, map and world.
         let gpu = Atomic<UInt64>(0)
+        /// The chip's own memory was not enough for a frame, or a frame was lost for another reason.
+        let overflowed = Atomic<Bool>(false), failures = Atomic<Int>(0)
     }
 
     init?(_ device: any MTLDevice) {
@@ -84,15 +80,20 @@ final class WorldRing {
 
     var finished: Int { done.frame.load(ordering: .acquiring) }
     var gpuTime: Double { Double(bitPattern: done.gpu.load(ordering: .relaxed)) }
+    var overflowed: Bool { done.overflowed.load(ordering: .relaxed) }
+    var failures: Int { done.failures.load(ordering: .relaxed) }
     var buffer: any MTLBuffer { buffers[turn] }
 
     func begin(_ commands: any MTLCommandBuffer) {
         frame += 1
         turn = frame % Self.turns
         used = 0
-        // (`frame` finished only once: a command buffer that fails says so here as well)
         commands.addCompletedHandler { [done, frame] c in
             done.frame.store(frame, ordering: .releasing)
+            if let e = c.error as? MTLCommandBufferError {
+                done.failures.add(1, ordering: .relaxed)
+                if e.code == .memoryless { done.overflowed.store(true, ordering: .relaxed) }
+            }
             done.gpu.store((c.gpuEndTime - c.gpuStartTime).bitPattern, ordering: .relaxed)
         }
     }

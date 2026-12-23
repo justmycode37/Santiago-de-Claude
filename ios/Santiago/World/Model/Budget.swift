@@ -6,11 +6,11 @@ nonisolated struct Budget: Sendable {
     struct Quality: Equatable, Sendable {
         /// Of the screen's pixels each way.
         var resolution = 1.0
-        var farTrees = true, shadow = true
+        var farTrees = true
         /// How far there are buildings, of what there would be.
         var radius = 1.0
         /// Points the land may be off.
-        var error = 2.0
+        var error = 4.0
     }
 
     /// From everything to the least, each step one thing less.
@@ -19,10 +19,13 @@ nonisolated struct Budget: Sendable {
         Quality(resolution: 0.85),
         Quality(resolution: 0.7),
         Quality(resolution: 0.7, farTrees: false),
-        Quality(resolution: 0.7, farTrees: false, shadow: false),
-        Quality(resolution: 0.7, farTrees: false, shadow: false, radius: 0.7),
-        Quality(resolution: 0.7, farTrees: false, shadow: false, radius: 0.5, error: 4),
+        Quality(resolution: 0.7, farTrees: false, radius: 0.7),
+        Quality(resolution: 0.7, farTrees: false, radius: 0.5, error: 7),
     ]
+
+    /// Triangles in one frame: of all parts, and of the land and the buildings. Beyond the first the chip's own memory may
+    /// not hold them, and a frame would be lost.
+    static let triangles = (all: 700_000, land: 380_000, buildings: 260_000)
 
     /// What the phone asks for by itself: a warm one or one that saves power starts further down, with fewer frames.
     enum Strain: Int, Sendable { case none, some, much }
@@ -36,7 +39,7 @@ nonisolated struct Budget: Sendable {
     private var calm = 0.0, patience = 4.0, sinceUp = Double.infinity
 
     var strain = Strain.none { didSet { if strain != oldValue { step = max(step, floor); (frames, late, calm) = (0, 0, 0) } } }
-    private var floor: Int { [0, 2, 4][strain.rawValue] }
+    private var floor: Int { [0, 2, 3][strain.rawValue] }
     var quality: Quality { Self.steps[step] }
     /// Frames a second.
     var rate: Double { strain == .none ? 120 : 60 }

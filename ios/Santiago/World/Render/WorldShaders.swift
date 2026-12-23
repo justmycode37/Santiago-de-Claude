@@ -2,7 +2,7 @@ import simd
 
 /// What every shader of the world knows of the frame: `WorldUniforms` below and in the shaders' own language, field by field.
 struct WorldUniforms {
-    var clip = matrix_identity_float4x4, shadow = matrix_identity_float4x4
+    var clip = matrix_identity_float4x4
     /// Towards the sun; w: how much of the light is its.
     var sun = SIMD4<Float>()
     var sky = SIMD4<Float>()
@@ -15,10 +15,11 @@ struct WorldUniforms {
     /// Pixels something of one metre is wide, one metre away.
     var focal: Float = 0
     /// 1 or 0.
-    var dark: Float = 0, satellite: Float = 0, shadowed: Float = 0
+    var dark: Float = 0, satellite: Float = 0
     /// How dark shade is.
     var shade: Float = 0
-    var pad = SIMD3<Float>()
+    /// How far the heights have grown, 0…1.
+    var rise: Float = 0
 }
 
 /// The shaders are text in the app, made into programs in the background as it starts: that takes no Metal toolchain to
@@ -30,11 +31,17 @@ enum WorldShaders {
     using namespace metal;
 
     struct World {
-        float4x4 clip, shadow;
+        float4x4 clip;
         float4 sun, sky, haze, wall, roof, edge;
         float2 pixels;
-        float time, eyeHeight, focal, dark, satellite, shadowed, shade;
-        float3 pad;
+        float time, eyeHeight, focal, dark, satellite, shade, rise;
+    };
+
+    /// `WorldPlace`: how a tile's own metres get to the eye.
+    struct Place {
+        float3 offset;
+        float scale, rise, a, b, c;
+        float3 at(float3 local) const constant { return float3(local.xy * scale, local.z * rise) + offset; }
     };
 
     /// `p`: metres round the eye, as everywhere in the world's shaders.
@@ -51,19 +58,6 @@ enum WorldShaders {
         const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
         uint2 p = uint2(at.xy) & 3;
         return (float(m[p.x + p.y * 4]) + 0.5) / 16 >= shown;
-    }
-
-    /// 1 in the sun, 0 in the shade of something; soft at the edges.
-    inline float sunlit(constant World& w, depth2d<float> map, float3 p, float3 normal) {
-        if (w.shadowed == 0) return 1;
-        constexpr sampler s(filter::linear, address::clamp_to_edge, compare_func::less_equal);
-        float3 at = (w.shadow * float4(p + normal * 0.6, 1)).xyz;
-        float2 uv = float2(at.x + 1, 1 - at.y) / 2;
-        float edge = max(abs(at.x), abs(at.y));
-        if (edge >= 1) return 1;
-        float lit = 0, step = 1.2 / map.get_width();
-        for (int i = 0; i < 4; i++) lit += map.sample_compare(s, uv + step * (float2(i & 1, i >> 1) * 2 - 1), at.z - 0.0008);
-        return mix(lit / 4, 1, smoothstep(0.85, 1.0, edge));
     }
 
     """

@@ -18,9 +18,8 @@ final class WorldLayer: MLNCustomStyleLayer {
     }
 
     nonisolated override func preDraw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
-        nonisolated(unsafe) let layer = self
         MainActor.assumeIsolated {
-            guard let renderer = Self.renderer, let commands = layer.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
+            guard let renderer = Self.renderer, let commands = self.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
             let m = context.projectionMatrix
             let camera = MapCamera(
                 middle: context.centerCoordinate, zoom: context.zoomLevel, pitch: context.pitch, bearing: context.direction, fieldOfView: context.fieldOfView, size: context.size,
@@ -31,7 +30,6 @@ final class WorldLayer: MLNCustomStyleLayer {
     }
 
     nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
-        nonisolated(unsafe) let layer = self
-        MainActor.assumeIsolated { if let e = layer.renderEncoder { Self.renderer?.compose(e) } }
+        MainActor.assumeIsolated { if let e = self.renderEncoder { Self.renderer?.compose(e) } }
     }
 }
