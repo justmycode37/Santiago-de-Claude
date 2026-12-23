@@ -23,7 +23,6 @@ private struct SearchNotices: ViewModifier {
                 }
             }
             .animation(.snappy(duration: 0.3), value: notice?.id)
-            .sensoryFeedback(trigger: notice?.id) { _, id in id == nil ? nil : notice?.kind == .done ? .success : .warning }
     }
 }
 
@@ -38,7 +37,7 @@ struct SearchNoticeBar: View {
             Text(verbatim: SearchWords.string(notice.text)).multilineTextAlignment(.leading)
             if notice.undo != nil {
                 Spacer(minLength: 8)
-                Button("Undo") { withAnimation { search.undo() } }
+                Button("Undo") { Haptics.play(.select); withAnimation { search.undo() } }
                     .fontWeight(.bold)
                     .buttonStyle(.plain)
                     .frame(minWidth: 44, minHeight: 44)

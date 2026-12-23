@@ -36,7 +36,7 @@ struct MapLayersScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(hiddenGroups.isEmpty ? "Hide all" : "Show all") { setAll(shown: !hiddenGroups.isEmpty) }
+                Button(hiddenGroups.isEmpty ? "Hide all" : "Show all") { Haptics.play(.toggle(!hiddenGroups.isEmpty)); setAll(shown: !hiddenGroups.isEmpty) }
             }
         }
     }

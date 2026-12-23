@@ -58,6 +58,8 @@ struct Settings: Codable, Equatable, Sendable {
     var alightBuzz = true
     /// While a trip is followed: its next step on the lock screen, and an alert when a platform changes or a ride is cancelled.
     var tripNotice = true
+    /// What is touched answers in the hand (`Haptics`). The warning to get off has its own switch, `alightBuzz`.
+    var haptics = true
     var newcomer = false
     var lowVision = false
     var freeFood = false
@@ -97,6 +99,7 @@ struct Settings: Codable, Equatable, Sendable {
         liveVehicles = v(.liveVehicles, d.liveVehicles)
         map3d = v(.map3d, d.map3d); twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
         alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
+        haptics = v(.haptics, d.haptics)
         firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)
         freeFood = v(.freeFood, d.freeFood); women = v(.women, d.women); adaptiveSport = v(.adaptiveSport, d.adaptiveSport)
         fareTracking = v(.fareTracking, d.fareTracking); searchHistory = v(.searchHistory, d.searchHistory)

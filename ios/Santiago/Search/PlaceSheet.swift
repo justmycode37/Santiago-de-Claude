@@ -164,7 +164,7 @@ private struct SavePlaceMenu: View {
             }
         }
         .buttonStyle(PressFade())
-        .sensoryFeedback(.selection, trigger: saved?.role)
+        .haptic(trigger: saved?.role) { StarButton.haptic($0, $1) }
         .accessibilityLabel(saved == nil ? Text("Save") : Text(saved!.role.word))
         .accessibilityHint(saved == nil ? Text("Hold for Home and Work") : Text(verbatim: ""))
     }
@@ -212,7 +212,7 @@ private struct PlaceCardInfo: View {
         VStack(alignment: .leading, spacing: 0) {
             if let address {
                 row("Address", symbol: "mappin.and.ellipse") { Text(verbatim: address) }
-                    .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = address } }
+                    .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = address; Haptics.play(.success) } }
             }
             hours
             fact("Fee", details.fee, symbol: "banknote")
@@ -221,12 +221,12 @@ private struct PlaceCardInfo: View {
             fact("Run by", details.runBy, symbol: "building.2")
             if let tel = ContactText.telURL(details.phone) {
                 row("Phone", symbol: "phone") { Link(details.phone, destination: tel) }
-                    .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = details.phone } }
+                    .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = details.phone; Haptics.play(.success) } }
             }
             if let web = ContactText.webURL(details.website) {
                 row("Website", symbol: "globe") { Link(Self.host(web), destination: web) }
                     .contextMenu {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.url = web }
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.url = web; Haptics.play(.success) }
                         ShareLink(item: web)
                     }
             }

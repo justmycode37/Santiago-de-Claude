@@ -374,7 +374,7 @@ final class SearchStore {
         } else {
             app.popToRoot()
             app.searching = true
-            flash(String(localized: "Your trip starts at \(place.name). Where to?"))
+            flash(String(localized: "Your trip starts at \(place.name). Where to?"), .hint)
         }
     }
 
@@ -439,6 +439,7 @@ final class SearchStore {
         noticeCount += 1
         notice = SearchNotice(id: noticeCount, text: text, kind: kind, undo: undo)
         AccessibilityNotification.Announcement(text).post()
+        if let h = kind.haptic { Haptics.play(h) }
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(undo == nil ? 3 : 6))
@@ -457,7 +458,11 @@ final class SearchStore {
 
 /// What `SearchStore.flash` says.
 struct SearchNotice: Identifiable {
-    enum Kind { case info, done }
+    /// Something is in the way; it is done; what to do next, or what the app found by itself.
+    enum Kind {
+        case info, done, hint
+        var haptic: Haptic? { switch self { case .info: .warning; case .done: .success; case .hint: nil } }
+    }
     var id: Int
     var text: String
     var kind: Kind

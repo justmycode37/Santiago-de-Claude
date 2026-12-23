@@ -218,11 +218,11 @@ struct DeparturesScreen: View {
             }
             .padding(.horizontal, -20)
             .padding(.bottom, 8)
-            .sensoryFeedback(.selection, trigger: model.edge?.key)
         }
     }
 
     private func pick(_ p: String?) {
+        if model.edge?.key != p { Haptics.play(.select) }
         model.choose(p)
         limit = DepartureBoard.few
         if let at = point?.coordinate { app.map.show(at, zoom: max(17, app.map.zoom)) }

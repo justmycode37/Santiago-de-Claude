@@ -3981,6 +3981,28 @@
         }
       }
     },
+    "A light tap when you choose or change something. The vibration before your stop has its own switch.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein leichtes Tippen, wenn Sie etwas wählen oder ändern. Die Vibration vor Ihrer Haltestelle hat einen eigenen Schalter."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une légère vibration quand vous choisissez ou modifiez quelque chose. La vibration avant votre arrêt a son propre réglage."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un leggero tocco quando scegli o cambi qualcosa. La vibrazione prima della tua fermata ha un interruttore a parte."
+          }
+        }
+      }
+    },
     "A link you open, such as a ticket at sbb.ch, takes you to that website with the journey it is for.": {
       "localizations": {
         "de": {
@@ -18300,6 +18322,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Frazione"
+          }
+        }
+      }
+    },
+    "Haptic feedback": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haptisches Feedback"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour haptique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feedback aptico"
           }
         }
       }

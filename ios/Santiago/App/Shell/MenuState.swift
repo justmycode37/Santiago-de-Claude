@@ -9,23 +9,33 @@ final class MenuState {
     private(set) var progress: CGFloat = 0
     /// It is in, or on its way in.
     private(set) var isOpen = false
-    /// Whether it would be in if the finger let go here without a flick: flips as the finger passes that point, either way, for a tick under
-    /// it. (Written only when it flips: who reads it is not drawn again at every frame.)
+    /// Whether it would be in if the finger let go here without a flick: flips as the finger passes that point, either way. (What is
+    /// felt there is `turn`, which does not tremble with the finger. Written only when it flips: who reads it is not drawn again at every frame.)
     private(set) var wouldOpen = false
     @ObservationIgnored private var start: CGFloat = 0
+    /// Where it would open or close: felt once each time the finger passes.
+    @ObservationIgnored private var turn = HapticPoint(0.5, slack: 0.04, isPast: false)
 
     static let motion = Animation.smooth(duration: 0.34)
 
     func open() { settle(true) }
     func close() { if isOpen || progress > 0 { settle(false) } }
 
-    func fingerDown() { start = progress }
+    func fingerDown() {
+        (start, turn) = (progress, HapticPoint(turn.at, slack: turn.slack, isPast: progress > turn.at))
+        Haptics.prepare(.snap)
+    }
     func finger(moved: CGFloat, isRightToLeft: Bool) {
         progress = MenuProgress.at(start, moved: moved, isRightToLeft: isRightToLeft)
         let now = MenuProgress.opens(progress, speed: 0, isRightToLeft: isRightToLeft)
         if now != wouldOpen { wouldOpen = now }
+        if turn.passes(progress) { Haptics.play(.snap) }
     }
-    func fingerUp(speed: CGFloat, isRightToLeft: Bool) { settle(MenuProgress.opens(progress, speed: speed, isRightToLeft: isRightToLeft)) }
+    func fingerUp(speed: CGFloat, isRightToLeft: Bool) {
+        let opens = MenuProgress.opens(progress, speed: speed, isRightToLeft: isRightToLeft)
+        if turn.settles(opens) { Haptics.play(.snap) }
+        settle(opens)
+    }
 
     private func settle(_ open: Bool) {
         if wouldOpen != open { wouldOpen = open }

@@ -172,7 +172,7 @@ struct JourneysScreen: View {
     }
 
     @ViewBuilder private var leaveNow: some View {
-        if !store.query.isNow { Button("Leave now") { store.query = .init(); store.plan() }.buttonStyle(.chip()) }
+        if !store.query.isNow { Button("Leave now") { Haptics.play(.select); store.query = .init(); store.plan() }.buttonStyle(.chip()) }
     }
 
     private var joining: some View {
@@ -208,6 +208,7 @@ struct JourneysScreen: View {
     private func tabs(_ walk: Journey) -> some View {
         let fastest = store.journeys.map(\.durationS).min() ?? 0
         return Picker("Way to go", selection: Binding(get: { onFoot }, set: { foot in
+            Haptics.play(.select)
             onFoot = foot
             if let j = foot ? walk : store.journeys.first(where: { $0.id == store.bestID }) ?? store.journeys.first { store.select(j) }
         })) {

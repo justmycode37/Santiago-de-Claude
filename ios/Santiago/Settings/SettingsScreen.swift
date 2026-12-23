@@ -139,7 +139,6 @@ struct SettingsScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
         }
-        .sensoryFeedback(.selection, trigger: store.settings)
     }
 
     // MARK: Sections
@@ -173,6 +172,7 @@ struct SettingsScreen: View {
                                         isPresented: $confirmClearHistory, titleVisibility: .visible) {
                         Button("Clear search history", role: .destructive) {
                             withAnimation { search.history.clear(); historyCleared = true }
+                            Haptics.play(.success)
                             AccessibilityNotification.Announcement(String(localized: "Search history cleared.")).post()
                         }
                     }
@@ -186,13 +186,13 @@ struct SettingsScreen: View {
 
     private func accessSection(_ s: Binding<Settings>) -> some View {
         Section {
-            Picker(selection: Binding(get: { AccessChoice(s.wrappedValue) }, set: { $0.apply(to: &s.wrappedValue) })) {
+            Picker(selection: Binding(get: { AccessChoice(s.wrappedValue) }, set: { Haptics.play(.select); $0.apply(to: &s.wrappedValue) })) {
                 ForEach(AccessChoice.allCases) { Text($0.label).tag($0) }
             } label: { SettingLabel(title: "Stairs and access", symbol: "figure.roll") }
                 .pickerStyle(.navigationLink)
             SettingToggle(title: "Less time outside", note: "Prefer journeys with less walking and waiting outdoors.", symbol: "cloud.rain",
                           isOn: s.lessOutside)
-            Picker(selection: Binding(get: { HillChoice(s.wrappedValue) }, set: { $0.apply(to: &s.wrappedValue) })) {
+            Picker(selection: Binding(get: { HillChoice(s.wrappedValue) }, set: { Haptics.play(.select); $0.apply(to: &s.wrappedValue) })) {
                 ForEach(HillChoice.allCases) { Text($0.label).tag($0) }
             } label: { SettingLabel(title: "Hills", symbol: "mountain.2") }
                 .pickerStyle(.navigationLink)
@@ -239,7 +239,7 @@ struct SettingsScreen: View {
 
     private func displaySection(_ s: Binding<Settings>) -> some View {
         Section {
-            Picker(selection: s.appearance) {
+            Picker(selection: Binding(get: { s.wrappedValue.appearance }, set: { Haptics.play(.select); s.wrappedValue.appearance = $0 })) {
                 Text("Like your device").tag("system")
                 Text("Off").tag("light")
                 Text("On").tag("dark")
@@ -250,6 +250,8 @@ struct SettingsScreen: View {
             if MapModel.has3D { SettingToggle(title: "Map in 3D", note: "Mountains and buildings stand up, and the map lies tilted.", symbol: "view.3d", isOn: s.map3d) }
             SettingToggle(title: "Turn the map with two fingers", note: "Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.",
                           symbol: "arrow.trianglehead.clockwise.rotate.90", isOn: s.twoFingerTurn)
+            SettingToggle(title: "Haptic feedback", note: "A light tap when you choose or change something. The vibration before your stop has its own switch.",
+                          symbol: "hand.tap", isOn: s.haptics)
         } header: {
             Text("Map and display").id(SettingsPlace.display)
         }
@@ -274,6 +276,7 @@ struct SettingsScreen: View {
     }
 
     private func reset() {
+        Haptics.play(.success)
         var fresh = Settings()
         fresh.language = store.settings.language // (a choice of its own)
         withAnimation { store.settings = fresh }

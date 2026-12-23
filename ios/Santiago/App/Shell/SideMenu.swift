@@ -93,7 +93,7 @@ private struct SideMenuList: View {
         app.settings.settings.liveVehicles = true
         app.show(.map)
         app.map.setCamera(center: app.here, zoom: max(app.map.zoom, 15))
-        search.flash(String(localized: "Tap a vehicle on the map to follow it"))
+        search.flash(String(localized: "Tap a vehicle on the map to follow it"), .hint)
     }
 }
 
@@ -150,13 +150,13 @@ private struct SideMenuFoot: View {
     private var look: some View {
         let isDark = scheme == .dark
         return Menu {
-            Button("Light", systemImage: "sun.max") { set("light") }
-            Button("Dark", systemImage: "moon") { set("dark") }
-            Button("Same as the iPhone", systemImage: "iphone") { set("system") }
+            Button("Light", systemImage: "sun.max") { Haptics.play(.select); set("light") }
+            Button("Dark", systemImage: "moon") { Haptics.play(.select); set("dark") }
+            Button("Same as the iPhone", systemImage: "iphone") { Haptics.play(.select); set("system") }
         } label: {
             Image(systemName: isDark ? "sun.max" : "moon").font(.system(size: 19, weight: .medium)).frame(width: 46, height: 50).contentShape(Rectangle())
                 .contentTransition(.symbolEffect(.replace))
-        } primaryAction: { set(isDark ? "light" : "dark") }
+        } primaryAction: { Haptics.play(.toggle(isDark)); set(isDark ? "light" : "dark") }
             .foregroundStyle(.primary)
             .accessibilityLabel(isDark ? "Switch to light" : "Switch to dark")
     }

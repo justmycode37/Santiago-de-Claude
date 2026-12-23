@@ -50,11 +50,17 @@ struct MapSheet: View {
         // (the rest of the app knows three heights: peek, half and large. The card and what to do now grow and shrink: any height but the
         // other two is the top one)
         .presentationDetents([lowest, .half, top], selection: Binding { app.detent == .large ? top : app.detent == .peek ? lowest : app.detent }
-            set: { app.detent = $0 == lowest ? .peek : $0 == .half ? .half : .large })
+            set: { rest($0 == lowest ? .peek : $0 == .half ? .half : .large) })
         .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? top : .half))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
-        .sensoryFeedback(.selection, trigger: app.detent)
+    }
+
+    /// The finger has let it go there.
+    private func rest(_ detent: PresentationDetent) {
+        guard detent != app.detent else { return }
+        Haptics.play(.snap)
+        app.detent = detent
     }
 
     @ViewBuilder private var ground: some View {

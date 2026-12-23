@@ -44,6 +44,7 @@ struct MapLayersSheet: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
+        .haptic(.select, trigger: map.style)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
     }

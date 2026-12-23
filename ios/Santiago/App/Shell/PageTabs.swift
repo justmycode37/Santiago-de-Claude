@@ -21,7 +21,7 @@ struct PageTabs: View {
     var body: some View {
         HStack(spacing: Self.gap) {
             ForEach(AppPage.allCases) { p in
-                Button { app.show(p) } label: { symbol(p) }
+                Button { if app.page != p { Haptics.play(.select) }; app.show(p) } label: { symbol(p) }
                     .buttonStyle(.plain)
                     .accessibilityLabel(p.title)
                     .accessibilityAddTraits(app.page == p ? .isSelected : [])
@@ -33,7 +33,7 @@ struct PageTabs: View {
         .overlay(alignment: .leading) { lens }
         .contentShape(Rectangle().inset(by: -8))
         .highPriorityGesture(slide)
-        .sensoryFeedback(.selection, trigger: chosen)
+        .haptic(.select, trigger: over) { was, now in now != nil && now != (was ?? app.page) }
         .onChange(of: app.page) { _, to in if !isHeld { settle(on: to) } }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)

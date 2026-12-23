@@ -66,3 +66,51 @@ All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.sec
 
 Glass is for controls that float over content (the map's buttons, the sheet, bars), never for the content itself, and never tinted but
 for the one main button of a screen.
+
+## Haptics
+
+What a touch changes answers in the hand, softly and always in the same way. Said by its meaning: `.haptic(.select, trigger: x)` on a view,
+`Haptics.play(.success)` in code without one (`Design/Haptics.swift`; how each feels is in `Design/Model/Haptic.swift`, and only there).
+
+| Meaning | When | Feels like |
+|---|---|---|
+| `select` | another choice, tab, chip or step of a stepper; the map goes where a button says | a tick |
+| `toggle(on)` | a switch of our own: star, light and dark, torch, first person | on a light tap, off a softer one |
+| `snap` | the side menu passes the point where it would open or close; the finger lets a sheet go at another height | a soft bump |
+| `lift` | a long press takes hold | a firm tap |
+| `swap` | from and to change places | a crisp tap |
+| `success` | saved, copied, added, removed for good, found by the camera | the system's success |
+| `warning` | something is in the way: a message says why | the system's warning |
+| `failure` | what was asked for did not work | the system's error |
+| `start` | a trip starts | one full tap |
+| `next` | the next step of a trip is on | a light, clear tap |
+| `getOff` | get off soon | three knocks with a buzz behind each, 1.1 s |
+| `arrived` | the trip is over | two quick steps up and a soft end |
+
+- Only what a touch changes. What changes by itself is silent, but for the live events of a trip under way.
+- A trigger that can also change by itself is no trigger: `Haptics.play` in the button's action then.
+- What only opens or shows more has its motion for an answer: a page, a search result, "Show all", something that unfolds, the share sheet. Scrolling has none.
+- What the app does by itself is not felt, nor how it ends: a plan made again on coming back or online (`JourneyStore.isAutomatic`), a step reached by walking, the tour's film.
+- The system's own controls are felt by themselves and get nothing from us: switches, sliders, wheels and calendars, pull to refresh, context menus, swipe actions.
+  What is chosen in a menu, a segmented control or with a stepper is ours to say.
+- A message that says how something ended (`SearchStore.flash`, `JourneyStore.say`) is what is felt, not the button before it as well. One that only says what to do next is a `.hint`, and silent.
+- Never two at once (`HapticGate`): of all that is asked for in one turn of the main actor only the one that says most is felt. While one is still felt,
+  one that says more waits for its end and any other is left out. So a message is felt where it is said (`flash`, `say`), not by a trigger, which comes a turn later.
+- Before a finger's movement that may need one, `Haptics.prepare(_:)`.
+- Settings › Haptic feedback (`Settings.haptics`) silences all but `getOff`, which has a switch of its own (`Settings.alightBuzz`): who plays it asks that one.
+- In the background and on a locked iPhone nothing of this plays, `getOff` neither: the notification is what is felt there, as iOS and the ringer have it.
+
+**A trip under way** (`Live/`). Not played yet: this is what the live trip is to play, being done on `ios2/strip`.
+
+| Event | Plays |
+|---|---|
+| Start is tapped and the trip is followed | `start` |
+| the walk's cue changes, a ride begins or ends, a new way after leaving the old one | `next` |
+| your stop is next, if `alightBuzz` is on | `getOff` |
+| off the route, a platform changes, a change gets tight | `warning` |
+| a ride is cancelled or a connection missed | `failure` |
+| the trip was planned anew and goes on | `success` |
+| the destination is reached | `arrived` |
+
+The simulator has none. `xcrun simctl spawn booted log stream --level debug --predicate 'category == "haptics"'` says what would be felt;
+the scenes `haptics` and `haptics:off` play each once. On an iPhone, Testing tools › Haptics plays each by a tap.
