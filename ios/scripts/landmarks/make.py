@@ -51,7 +51,7 @@ def inside_out(L, foot, own=lambda p: p, step=0.2):
     from kit.ray import sphere
     T = L['tris'].astype(np.float64); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n /= np.maximum(1e-12, np.linalg.norm(n, axis=1))[:, None]; s = Scene(T); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(90); D = D[D[:, 2] > -0.45]; found = {}
     for d in D:
-        x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, float(np.sqrt(np.ptp(u) * np.ptp(v) / 1e6))); A, B = np.meshgrid(np.arange(u.min(), u.max(), k), np.arange(v.min(), v.max(), k))
+        x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, float(np.sqrt(np.ptp(u) * np.ptp(v) / 1e6))); A, B = np.meshgrid(np.arange(u.min() + k / 2, u.max(), k), np.arange(v.min() + k / 2, v.max(), k))
         o = c + A.ravel()[:, None] * x + B.ravel()[:, None] * y + d * (w.max() + 1)
         if d[2] < -0.02:  # (from below: from somebody's eyes on the ground outside, not through the ground)
             o = o - d * ((o[:, 2] - foot - 1.7) / d[2])[:, None]; o = o[s.hit(o, np.tile([0, 0, 1.0], (len(o), 1)))[0] < 0]
