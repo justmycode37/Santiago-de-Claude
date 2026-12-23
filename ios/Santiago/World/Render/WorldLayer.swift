@@ -125,8 +125,6 @@ final class WorldMap: MapWorld {
         return f.hides(c, above: above) { renderer.context.height(at: $0) }
     }
 
-    /// (the vehicles are the map's own still)
-
     func place(under p: CGPoint) -> CLLocationCoordinate2D? {
         guard renderer.blend > 0, let f = renderer.frame else { return nil }
         return f.meet(p) { renderer.context.height(at: $0) }?.place
