@@ -250,7 +250,8 @@ async function plan(t: Station3DTrain, ctx: CoachPlanContext): Promise<CoachPlan
 export async function planNearestDoor(
   t: Station3DTrain, ctx: CoachPlanContext, sectors: string[], around: XY | null, coaches: TrainCoach[] | null = null, missing: CoachPlan['missing'] = null,
 ): Promise<CoachPlan | null> {
-  if (t.mode !== 'train' || t.role !== 'board' || (coaches && (missing === 'portion' || missing === 'unmatched'))) return null;
+  if (t.mode !== 'train' || t.role !== 'board' || (coaches && (missing === 'portion' || missing === 'unmatched'))
+    || (t.section && !coaches?.some((c) => c.reaches))) return null;
   const model = t.board.key ? await ctx.loadModel(t.board.key) : null, SR = ctx.router(), anchor = model && SR ? await anchorIn(t, ctx) : null;
   if (!model || !SR || !anchor) return null;
   const known = sectors.length > 0, all = [...new Set((model.sectors || []).filter((x) => SR.platformKey(x.ref) === SR.platformKey(t.board.ref)).map((x) => x.name))];

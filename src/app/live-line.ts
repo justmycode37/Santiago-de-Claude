@@ -1,3 +1,4 @@
+import { trainSplit } from '../train-split.ts';
 import { distM, rideStopLabel } from '../geo.ts';
 import { busExit, continuingStraight, type HillCue } from '../walk-start.ts';
 import { PLATFORMS } from './platforms.ts';
@@ -59,11 +60,15 @@ function busCue(ride: JourneyRideStep, walk: JourneyStep | undefined, aboard: bo
   const edges = PLATFORMS.get(stopUic(s.to))?.edges, end = edges && busExit(trip, s.to, edges, walk.walks[0]);
   return end ? h('span', 'guide-exit', aboard ? `When you get off, head toward the ${end} of the bus` : `Head toward the ${end} of the bus`) : null;
 }
+function boardingDestination(r: JourneyRideStep) {
+  const split = trainSplit(r.s.legs);
+  return split ? h('span', null, 'Board the section for ', place(split.destination)) : place(r.s.headsign);
+}
 function boarding(r: JourneyRideStep, now: number, distance?: number, cue?: HTMLElement | null, grade?: HillCue | null) {
   const waiting = distance == null || distance < 30, sign = boardingSign(r), far = distance != null && distance > 400;
   const to = far || !sign ? place(stopName(r.s.from)) : sign, hill = !waiting && grade;
   return guide(hill || [waiting ? null : 'Walk to ', to], waiting ? null : fmtDist(distance), hill ? to : null, far ? sign : null,
-    kBadge(r.s.line, 'lg'), place(r.s.headsign), leaves(r.t0!, now, r.s), ...depTail(r), waiting ? null : cue ?? null);
+    kBadge(r.s.line, 'lg'), boardingDestination(r), leaves(r.t0!, now, r.s), ...depTail(r), waiting ? null : cue ?? null);
 }
 // `ahead`: the stops still to come, without those left out
 function onRide(st: JourneyRideStep, ahead: StopCall[], kind: 'gps' | 'est', following: boolean): LiveLine {
@@ -128,7 +133,7 @@ export function liveParts(now: number, following = false): LiveLine | null {
     if (walk && (walk.via === 'to' || !r)) return est(guide(['Walk to ',
       walk.via === 'to' ? place(walk.toName) : journey.dest ? place(journey.dest.title) : 'your destination'], 'Timetable'));
     if (r) return est(guide([walk ? 'Walk to ' : null, place(stopName(r.s.from))], boardingSign(r), kBadge(r.s.line, 'lg'),
-      place(r.s.headsign), fmtTime(r.t0), ...depTail(r), 'Timetable'));
+      boardingDestination(r), fmtTime(r.t0), ...depTail(r), 'Timetable'));
   }
   return r && r.t0! - now < 3600000 ? est([kBadge(r.s.line), ...boardIn(r, ' leaves ', ` ${leaves(r.t0!, now)}`), ...depTail(r)]) : null;
 }

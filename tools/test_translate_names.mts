@@ -505,6 +505,25 @@ if (isEntry(import.meta.url)) {
   check(shown('.lad-meta').some((x) => x.includes(GLEIS)), `boarding at another stop: "from" it (${shown('.lad-meta').join(' | ')})`);
   noStop('ladder, opened');
 
+  group('9b. a train that divides shows the through destination before boarding, even with coach details closed');
+  const train = { name: 'RE1', category: 'RE', mode: Mode.RAIL, operator: 'BLS' };
+  planned = create(PlanResponseSchema, { journeys: [{ id: 'split', dep: t9, arr: t9 + 800, legs: [
+    ride('re1', '1', HB + ' | ' + HB2, [call(1, S0, 0), call(2, TURN, 600)], { line: train }),
+    ride('re2', '1', HB2, [call(1, TURN, 600), call(2, END, 800)], { line: train, stayOnBoard: true }),
+  ] }] });
+  const split = (await J.plans(O, { lngLat: PIN }))!.best;
+  Object.assign(S.journey, { conn: split, steps: JS.buildSteps(split, DEST) });
+  SC.renderSheet();
+  await wait();
+  check(shown('.train-split b').join() === HB2 && shown('.train-split').join().includes(TURN), 'the warning names the correct section and split stop');
+  check(shown('.stay-at').join().includes(TURN), 'the split stop is still a stay-on-board stop');
+  body.classList.add('following');
+  SC.renderHead(true);
+  await wait();
+  check(shown('.guide-detail').join().includes(tr('Board the section for') + ' ' + HB2), 'live boarding guidance names the section');
+  body.classList.remove('following');
+  noStop('split train');
+
   group('10. "Leave now" where nothing was found ends joining a trip');
   (await loadMod('../engine.ts')).KANTE.base = 'https://engine.test';
   (await loadMod('state.ts')).sheet.msg = 'No public transport connection found for this trip.';

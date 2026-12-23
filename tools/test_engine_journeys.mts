@@ -4,6 +4,7 @@ import {
   AlertKind, AlertSeverity, LiveState, Mode, QuayAccess, QuayNoun, QuayPrecision, WalkKind, coord, lls, pathOf,
   type Journey, type Leg, type Line, type PlanRequest, type PlanResponse, type RideLeg, type StopCall, type Walk,
 } from '../src/kante-api.ts';
+import { trainSplit } from '../src/train-split.ts';
 import * as PB from '../src/gen/kante/v1/engine_pb.js';
 import { SRC_URL, assert, deepEq, eq, fakeModule, finish, group, loadMod, testAsync } from './test-util.mts';
 
@@ -114,6 +115,13 @@ await testAsync('rowNotes, changeSpares, cancelled/missed lists, alerts, walk fe
   const re1 = rv(ride(line('RE1', 'RE'), 'Bern', call('Frutigen', 1, undefined, T), call('Spiez', 2, T + 900)));
   const mkCont = (ln: string) => rv(ride(line(ln, 'RE'), 'Bern', call('Spiez', 2, T + 900, T + 960), call('Bern', 3, T + 2700), { stayOnBoard: true }));
   const sameR = mkCont('RE1'), othR = mkCont('RE2'), lineName = (l: RideLeg) => l.line?.name || '';
+  const coupled = { ...re1, headsign: 'Domodossola (I) | Zweisimmen' };
+  const branch = { ...sameR, headsign: 'Domodossola (I)' }, other = { ...othR, headsign: 'Zweisimmen' };
+  eq(trainSplit([coupled, branch]), { next: branch, at: 'Spiez', destination: branch.headsign });
+  eq(trainSplit([coupled, other])?.destination, 'Zweisimmen');
+  for (const legs of [[coupled], [re1, sameR], [coupled, sameR], [coupled, { ...branch, stayOnBoard: false }],
+    [coupled, { ...branch, from: call('Thun', 4) }], [{ ...coupled, line: line('B', 'B', Mode.BUS) }, branch],
+    [{ ...coupled, headsign: 'Domodossola | Domodossola (I)' }, branch]]) eq(trainSplit(legs), null);
   assert(N.topAlerts(jSh).map((a: { text: string }) => a.text).join(' | ') === 'Whole journey'
     && N.walkAlerts(jSh, [wv(legs[0])])[0]?.text === unsure.text && !N.walkAlerts(jSh, [wv(legs[2])]).length && !N.topAlerts(journey([s44])).length
     && lf.text.join(', ') === '2 escalators, lift' && lf.stepFree

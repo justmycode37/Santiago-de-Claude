@@ -54,6 +54,11 @@ engine out of requests) the strip asks again after 2, 6, 15 and 40 s while it is
 A railway that publishes neither (RBS, MGB, AB, …: not in the formation service nor the forecast) gets one line
 saying so; a formation not yet published (it comes about three hours before the train starts) says when.
 
+When a train splits during the ride, the timetable identifies the section by destination. For example, the RE1
+from Bern to Frutigen continues towards Domodossola at Spiez. The coach strip lists only sectors exclusive to
+that section when every coach has a sector. The 3D view can suggest a door only if the coach destination matches
+the section. If the formation ends at Spiez, reaching Spiez alone tells us nothing about which section to board.
+
 ## Trams and buses
 
 The live map draws a typical vehicle for the operator and line. In Bern, line 6 gets the 42.5 m Tramlink, the

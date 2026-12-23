@@ -4,7 +4,7 @@ import { create } from '@bufbuild/protobuf';
 import { Code } from '@connectrpc/connect';
 import { FormationSchema, type Formation } from '../src/gen/kante/v1/engine_pb.js';
 import {
-  coachesFor, evuOf, loadTrain, parseFormation, parseTripFormation, publishedFrom, sectorList,
+  coachesAt, coachesFor, sectionSectors, evuOf, loadTrain, parseFormation, parseTripFormation, publishedFrom, sectorList,
   type RideEnd, type Station3DTrain, type TrainCoach, type TrainEngine, type TripFormationStop,
 } from '../src/train-formation.ts';
 import { FILLER, doorsOf, layoutAtStop, layoutTrain, pickCoach, planCoach, planNearestDoor } from '../src/train-layout.ts';
@@ -271,6 +271,19 @@ await testAsync('planCoach single ride, optimality, wheelchair, chained transfer
     board: mkEnd(UB, '7', 'Bern', 'bern', { entrance: fromEnt }), alight: mkEnd(UZ, '7', 'Zürich HB', 'zurich', { entrance: toEnt }),
   });
   const ctx = { engine, loadModel: async (k: string) => loadModel(k), router: () => SR, cls: 2 as const, prefs: {} };
+  const split = { ...ride('board', BH, BP, 'split'), section: 'Domodossola (I)', through: false };
+  const divided: TripFormationStop = { station: { id: UB }, coaches: ['A', 'B', 'B', 'C'].map((sector, i) =>
+    ({ sector, position: i + 1, type: 'coach', classes: [2] })), destinations: [
+    { fromPosition: 1, toPosition: 2, name: 'Zweisimmen' }, { fromPosition: 3, toPosition: 4, name: 'Domodossola' },
+  ] };
+  const boarding = (stop: TripFormationStop) => coachesAt({ formation: null, tripStops: [stop] }, split).coaches!;
+  const verified = boarding(divided), unknown = boarding({ ...divided, destinations: [] });
+  eq(coachesFor(verified, 2, false).picks, [2, 3]);
+  eq(sectionSectors(verified), ['C'], 'omit sectors shared by both sections');
+  eq(coachesFor(unknown, 2, false).missing, 'portion');
+  eq(sectionSectors(unknown), []);
+  eq(await planNearestDoor(split, ctx, sB, null), null, 'no guessed door on a split train');
+  eq((await planCoach(split, ctx))?.missing, 'portion', 'no section labels in full formation');
   const pb = (await planCoach(ride('board', BH, BP), ctx))!, pa = (await planCoach(ride('alight', BH, BP), ctx))!;
   assert(pb.coachId && pb.coachId === pa.coachId && /^v[3-9]$/.test(pb.coachId) && pb.board!.seconds! > 0 && pb.alight!.seconds! > 0
     && pb.board!.door && pb.alight!.door, 'same coach both ends');

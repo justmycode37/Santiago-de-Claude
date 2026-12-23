@@ -1,3 +1,4 @@
+import { trainSplit } from '../train-split.ts';
 import { userLngLat } from './location.ts';
 import { stopName, stopUic, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { platformOf } from './live-vehicles.ts';
@@ -36,11 +37,12 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   const board = end(bc, ride.depLL, mode === 'train' ? bh : bh ?? first.bearing ?? bearingOf(g0[0], g0[1]));
   const alight = end(ac, ride.arrLL, mode === 'train' ? ah : ah ?? bearingOf(g1.at(-2), g1.at(-1)));
   const leg = role === 'board' ? first : last, { uic, ref, sectors } = role === 'board' ? board : alight, o1 = occ(bc.occupancy?.first), o2 = occ(bc.occupancy?.second);
+  const section = trainSplit(legs)?.destination;
   return {
-    id: `${first.tripId}|${first.serviceDate}|${board.uic}`, mode, role, board, alight, through: legs.length === 1, number: leg.number || '',
+    id: [first.tripId, first.serviceDate, board.uic, alight.uic, section].join('|'), section, mode, role, board, alight, through: legs.length === 1, number: leg.number || '',
     trip: leg.tripId || undefined, tripDate: leg.serviceDate || undefined, operator: leg.line?.operator || '', category: leg.line?.category || '', line: leg.line?.name || '',
     headsign: first.headsign || '', date: first.serviceDate, dep: bc.aimedDep ?? bc.dep ?? null, uic, ref, sectors, occupancy: o1 || o2 ? { first: o1, second: o2 } : null,
-    delayS: bc.live && bc.dep != null && bc.aimedDep != null ? bc.dep - bc.aimedDep : null, toUic: first.to ? stopUic(first.to) : '', toName: first.to ? stopName(first.to) : '',
+    delayS: bc.live && bc.dep != null && bc.aimedDep != null ? bc.dep - bc.aimedDep : null, toUic: alight.uic, toName: alight.name,
   };
 }
 function s3Ride(ride: JourneyRideStep | null | undefined, role: 'board' | 'alight', inChain = false): Station3DTrain | null {
