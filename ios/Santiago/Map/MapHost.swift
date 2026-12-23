@@ -321,13 +321,13 @@ final class MapHost: NSObject {
         var gone = Set(s.shapes.keys)
         for shape in list {
             gone.remove(shape.id)
-            if let p = s.shapes[shape.id] {
+            let old = s.shapes[shape.id]
+            if let p = old {
                 if p.shape == shape { continue }
                 if p.shape.band == shape.band, p.shape.order == shape.order, p.shape.aboveLabels == shape.aboveLabels, p.shape.sameWay(as: shape) {
                     p.update(shape, theme: theme, zoom: frame.zoom)
                     continue
                 }
-                lift(p)
             }
             let p = PlacedShape(shape, surface: s, theme: theme, zoom: frame.zoom)
             s.shapes[shape.id] = p
@@ -336,6 +336,7 @@ final class MapHost: NSObject {
             let at = placed[level, default: []].firstIndex { key($0.shape) > key(shape) } ?? placed[level, default: []].count
             placed[level, default: []].insert(p, at: at)
             view.insertOverlay(p.overlay, at: at, level: level)
+            if let old { lift(old) } // (after the new one is there: no frame without either)
         }
         for id in gone { if let p = s.shapes.removeValue(forKey: id) { lift(p) } }
     }

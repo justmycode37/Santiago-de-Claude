@@ -12,7 +12,8 @@
 | `MapDraw.swift` | The app's own pins, boards and signs as `MapIcon`s |
 | `MapHost.swift` | The view itself: gestures, camera, diffing, names |
 | `Model/` | Pure and tested: `MapZoom`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `JourneyMapParts` |
-| `Layers/` | The journey, places and events, live vehicles, search pins |
+| `StopStore.swift` | The stops of the timetable, `app.stops` |
+| `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
 ## What the map shows
 
@@ -127,6 +128,18 @@ One recognizer for the whole map. What is under the finger goes first, by `MapTa
 area); else the nearest within 22 points, so everything has a reach of 44. A layer that draws without markers answers
 `hits(at:)`.
 
+## Stops
+
+Every stop of the timetable with its platforms, bays and piers comes with the app (`Resources/Data/Stops/platforms.bin`,
+made by `scripts/build-platforms.sh` from the web app's data) and is read once, off the main actor.
+
+- `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
+  14; signs with names from 15.5, each edge with its number from 17 (`StopIndex`). Where signs would lie on each other the
+  more important one stays. While a journey is shown only the edges are: its own stops have the names.
+- A tap on a stop opens its departures, on an edge that edge's (`stop.place(edge:)` → `app.open(.departures(…))`).
+- `await app.stops?.nearestStops(to: here, count: 5)`: within a kilometre, by their nearest edge.
+- More (an edge's level, bearing, sectors, stops in a box): `await PlatformStore.shared.pack()`, see `PlatformPack.swift`.
+
 ## Look
 
 Apple's map with realistic elevation (`MKStandardMapConfiguration`), or its satellite pictures with names
@@ -159,5 +172,5 @@ the way you face, as on Apple Maps. The compass is there while the map is turned
 
 ## Pictures
 
-`scripts/dev.sh shot <scene> out.png`: `map-bern`, `map-satellite`, `map-3d`, each with a place of your choice:
+`scripts/dev.sh shot <scene> out.png`: `map-bern`, `map-satellite`, `map-3d`, `map-zurich-stops`, each with a place of your choice:
 `map-bern:47.378,8.540,16,60,30` (latitude, longitude, zoom, pitch, heading).

@@ -86,12 +86,10 @@ shot)
   xcrun simctl install "$id" "$app" || exit 1
   xcrun simctl privacy "$id" grant location $bundle; xcrun simctl privacy "$id" grant motion $bundle 2>/dev/null
   xcrun simctl location "$id" set "$loc"
-  err="${TMPDIR:-/tmp}/santiago-$SLOT.err"; : > "$err"
-  pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process --stderr="$err" "$id" $bundle \
+  pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process "$id" $bundle \
     -santiago.onboarded YES -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
   [ -n "$pid" ] || exit 1
   sleep "$wait"
-  grep -aE "Fatal error|Terminating app|\*\*\* " "$err" | head -5 >&2
   if ! kill -0 "$pid" 2>/dev/null; then # crashed: what the system says of it
     echo "THE APP CRASHED" >&2; sleep 3
     ips=$(ls -t ~/Library/Logs/DiagnosticReports/Santiago-*.ips 2>/dev/null | head -1)
