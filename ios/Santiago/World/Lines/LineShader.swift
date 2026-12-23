@@ -96,8 +96,8 @@ enum LineShader {
         o.half_ = wide / 2;
         o.look = a.look & kLook;
         o.under = (a.look & kUnder) && (b.look & kUnder) ? 1 : 0;
-        // It lies on the land, whose mesh is a little off, far away more: tested that much nearer to the eye than it is.
-        float nearer = min(c.w * 0.5, (atB ? b : a).before + 0.5 + c.w * 0.01);
+        // It lies on the land, whose mesh is a little off, far away more: tested that much nearer to the eye than it is. In a tunnel it is under it.
+        float nearer = o.under ? 0 : min(c.w * 0.5, (atB ? b : a).before + 0.5 + c.w * 0.01);
         o.at = float4(c.xy + offset / half_ * c.w, c.z * c.w / (c.w - nearer), c.w);
         return o;
     }

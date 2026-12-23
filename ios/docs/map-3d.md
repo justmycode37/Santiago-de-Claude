@@ -241,11 +241,13 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
   order of the style's layers), fade as those do, and cost a frame no more than being moved.
 - **Room**: a name without room takes its spot or line with it. Those that stand somewhere in the middle of a quarter, a wood or a lake may go 13 points up or down for a stop's dot,
   and keep that place while it is free.
+- **How many**: 40 at most (`MapLabelLayout.most`), the most important first; names of streets and rivers come after those of places. While the map moves they are laid out four
+  times a second (MapLibre's own: three), between that they only move. One without room has no view.
 - **Vehicles go first**: the world decides which of their badges and signs are seen and says where (`MapWorld.labels`, `MapHost.labelsMoved`), names give way to those, and one that has gone comes
   back only with 8 points to spare. What is chosen and the traveller's own signs go before the vehicles (`MapHost.firstLabels`).
 - **Streets and rivers** have their name once, upright, at the middle of the longest line, streets from zoom 15 where the street is about as long as its name. Summits
   stand 14 points above their top on a thin line.
-- **Behind a mountain** names and stops fade out: `WorldFrame.hides` goes from the place towards the eye over the land's heights. A few are looked at in each frame (0.15 ms), all of
+- **Behind a mountain** names and stops fade out: `WorldFrame.hides` goes from the place towards the eye over the land's heights. A few are looked at in each frame (0.06 ms), all of
   them within about a second, and all once more when the map has come to rest. The traveller, the journey's own signs and what is chosen are always seen. Buildings hide nothing.
 
 Not there: numbers of roads, heights along contour lines, names along glaciers (all lie flat on the ground), and swisstopo's small pictures beside sights and waterfalls (their names are).

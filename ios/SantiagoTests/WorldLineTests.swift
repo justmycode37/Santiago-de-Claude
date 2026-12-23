@@ -111,6 +111,15 @@ struct WorldLineTests {
         }
     }
 
+    /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies.
+    @Test func aTunnelIsFainter() async throws {
+        try await draw([Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45...0.9]))]) { p, at in
+            let free = p.colour(try at(-60, -40, 0)), under = p.colour(try at(60, -40, -4))
+            #expect(free.z > 0.9 && free.x < 0.1, "\(free)")
+            #expect(under.x > 0.2 && under.x < 0.7 && under.z > under.x + 0.2, "\(under)")
+        }
+    }
+
     /// The post stands on the line that runs along the ground towards the eye: in front of it nothing covers the line.
     @Test func aLineInFrontCoversTheGround() async throws {
         try await draw([Self.line(WorldLine(ways: [[Self.at(3, -200), Self.at(3, -5)]]), SIMD4(0, 0, 1, 0.5))]) { p, at in
