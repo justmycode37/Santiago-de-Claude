@@ -21,7 +21,10 @@ struct MapScreen: View {
                 Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
             } action: { screen = $0 }
-            .overlay(alignment: .topTrailing) { MapControls().padding(.trailing, 12).padding(.top, 8) }
+            .overlay(alignment: .topTrailing) {
+                // (the first start's card about the location lies there)
+                if !app.askingLocation { MapControls().padding(.trailing, 12).padding(.top, 8) }
+            }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate) } }
