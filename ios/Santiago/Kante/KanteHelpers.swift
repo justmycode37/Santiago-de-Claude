@@ -113,7 +113,11 @@ nonisolated enum ModeWord: String, Sendable, CaseIterable {
 nonisolated extension Date {
     /// A Unix-seconds time of the API.
     init(kante seconds: UInt32) { self.init(timeIntervalSince1970: TimeInterval(seconds)) }
-    var kanteSeconds: UInt32 { UInt32(max(0, timeIntervalSince1970.rounded())) }
+    /// It as such a time; one outside what the API can say becomes its first or last.
+    var kanteSeconds: UInt32 {
+        let s = timeIntervalSince1970.rounded()
+        return s > 0 ? UInt32(min(s, Double(UInt32.max))) : 0
+    }
 }
 
 nonisolated enum SwissTime {
