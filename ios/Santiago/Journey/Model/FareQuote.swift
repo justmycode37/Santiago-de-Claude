@@ -70,7 +70,7 @@ nonisolated struct FareQuote: Hashable, Sendable {
     }
 
     /// Asks for the fare; nil whenever it is not certain. `fetch` answers a request with its data where it went well.
-    static func ask(_ j: Journey, fetch: @Sendable (URLRequest) async throws -> Data?) async -> FareQuote? {
+    @concurrent static func ask(_ j: Journey, fetch: @Sendable (URLRequest) async throws -> Data?) async -> FareQuote? {
         guard TicketLink.url(for: j) != nil, let url = connectionsURL(j) else { return nil }
         guard let list = try? await fetch(URLRequest(url: url, timeoutInterval: timeoutS)), let connection = match(list, j), let to = URL(string: api + "fare") else { return nil }
         var r = URLRequest(url: to, timeoutInterval: timeoutS)

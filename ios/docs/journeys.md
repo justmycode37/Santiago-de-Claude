@@ -36,8 +36,12 @@ The model, by what it answers:
   (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a shared journey, `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.
-- `returned()` when the app comes to the front (plans a "Leave now" list again once all of it has left), `keepCopy()` when it goes away.
-- `timeline.viaAhead(place:here:now:)` before planning again from under way: the via once it is behind is not asked for again.
+- `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
+  `keepCopy()` when it goes away. The store does the same itself when the network is back.
+- `replan(_:part:kmIn:here:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as
+  they were where no answer comes, and says so in `notice`.
+- `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
+- While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - `LineBadge(line)` and `LineColors.color(for:)` anywhere a line is named.
 - `SheetRoute.station3D(uic)` is opened with the stop's **UIC number** ("8507000"); `StationModels.model(for:)` says which stops
   have a model (the web's `stations3d/index.js`).
@@ -50,6 +54,8 @@ The model, by what it answers:
 - The place search used to edit the two ends is deliberately minimal; the Search feature owns the real one.
 - Outside Switzerland walks are the engine's only. The web asks routing.openstreetmap.de where the engine finds no way and does not
   route abroad itself; today's engine does.
+- "Replan" drops a via that is behind the traveller without asking "Have you been to …?", and asks only for the rest of a stay begun.
+- The copy of the last journey is offered for the first trip after a launch: the app does not reopen its last trip by itself.
 - Walks drawn by the 3D station models belong to [station3d.md](station3d.md); a journey's walks here are the engine's.
 - GPS following and walk rerouting on the way are in [live.md](live.md).
 

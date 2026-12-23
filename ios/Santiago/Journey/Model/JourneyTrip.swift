@@ -56,7 +56,8 @@ nonisolated struct JourneyTrip: Sendable {
         var noVia = false
     }
 
-    func plan(_ engine: JourneyEngine, shelter: Shelter, now: Date = Date()) async throws -> Outcome {
+    /// (beside the main thread: the answers are weighed and compared, with the shelter on the way)
+    @concurrent func plan(_ engine: JourneyEngine, shelter: Shelter, now: Date = Date()) async throws -> Outcome {
         guard let via, friend == nil else { return try await plan(engine, shelter: shelter, via: nil, byPlace: true, now: now) }
         var by = Self.viaBy(via, engine.known())
         if engine.known() == nil {
@@ -103,6 +104,7 @@ nonisolated struct JourneyTrip: Sendable {
         static let sameEnds = "Start and destination can't be the same"
         static let noWay = "No public transport connection found for this trip."
         static let wrong = "Something went wrong while looking for connections."
+        static let stays = "Couldn’t replan. Your journey stays as it was."
         static func pageFailed(earlier: Bool) -> String { "\(earlier ? "Earlier" : "Later") journeys could not be loaded." }
     }
 }
