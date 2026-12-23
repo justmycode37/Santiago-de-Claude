@@ -80,6 +80,8 @@ final class AppModel {
     var showAR = false
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
     var arContext: ARGuidanceContext?
+    /// The station shown in 3D over everything (`open(.station3D…)` sets it).
+    var station3D: Station3DRequest?
 
     /// The trip's two ends; nil `from` = my location.
     var from: AppPlace?
@@ -104,6 +106,12 @@ final class AppModel {
     }
 
     func open(_ route: SheetRoute) {
+        // (a station in 3D is a page of its own over the map, not one of the sheet's)
+        switch route {
+        case .station3D(let id): return station3D = Station3DRequest(stationID: id, explore: true)
+        case .station3DWalk(let request): return station3D = request
+        default: break
+        }
         path.append(route)
         if detent == .peek { detent = .half }
         searching = false
