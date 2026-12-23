@@ -66,7 +66,8 @@ struct EventsScreen: View {
             }
         }
         .navigationTitle(topic == .language ? Text("Language courses") : Text("Events"))
-        .navigationBarTitleDisplayMode(.large)
+        // (small: under a page without a bar a large one lies over the search field, now and then)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {

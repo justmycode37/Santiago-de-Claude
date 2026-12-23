@@ -43,7 +43,8 @@ struct ExploreListScreen: View {
             if isReady, rows.isEmpty { if query.isEmpty { ContentUnavailableView("Nothing here", systemImage: "magnifyingglass") } else { ContentUnavailableView.search(text: query) } }
         }
         .navigationTitle(Text(list.title))
-        .navigationBarTitleDisplayMode(.large)
+        // (small: under a page without a bar a large one lies over the search field, now and then)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if list == .hikes {
                 ToolbarItem(placement: .primaryAction) {
