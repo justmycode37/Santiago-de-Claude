@@ -1,8 +1,7 @@
 import CoreLocation
 import Foundation
 
-// What the journey's buttons do (src/app/journey-actions.ts, src/shared-journey.ts): the ticket link and the share
-// record the engine keeps.
+// The ticket link of a journey (`ticketLink` of src/app/journey-actions.ts).
 
 nonisolated enum TicketLink {
     /// SBB's ticket page for this exact connection, ready to buy. SBB's own link format (read from sbb.ch):
@@ -48,43 +47,5 @@ nonisolated enum TicketLink {
             }
         }
         return out
-    }
-}
-
-enum ShareJourney {
-    /// The record the engine keeps of a shared journey (`shareRecord`): both ends, the time, the exact rides.
-    static func record(for journey: Journey, from: AppPlace, to: AppPlace, arriveBy: Bool, options: Kante_V1_PlanOptions) -> Kante_V1_SharedJourney {
-        var s = Kante_V1_SharedJourney()
-        s.from = end(from)
-        s.to = end(to)
-        s.mode = arriveBy ? .arrive : .depart
-        s.at = arriveBy ? journey.arr : journey.dep
-        s.rides = journey.ridesKey
-        s.options = options
-        let core = journey.coreKey
-        if !core.isEmpty { s.core = core }
-        s.description_p = description(journey)
-        return s
-    }
-
-    private static func end(_ p: AppPlace) -> Kante_V1_ShareEnd {
-        var e = Kante_V1_ShareEnd()
-        e.title = p.name
-        if let sub = p.subtitle, !sub.isEmpty { e.subtitle = sub }
-        e.pos = Kante_V1_Coord(p.coordinate)
-        if let id = p.kanteID { e.kanteID = id }
-        return e
-    }
-
-    /// What the journey was, line by line: "14:05 – 15:10 · IC 8 → Tram 6", then a line a ride.
-    static func description(_ j: Journey) -> String {
-        ([j.headline] + j.rides.map { r in
-            "\(SwissTime.clock(optional: r.from.expectedDep ?? r.from.timetabledDep)) \(r.from.stopName) → \(SwissTime.clock(optional: r.to.expectedArr ?? r.to.timetabledArr)) \(r.to.stopName) · \(r.line.label)"
-        }).joined(separator: "\n")
-    }
-
-    /// The link the engine's /s/ page gives: https://kante.omniroute.app/s/<id>.
-    static func url(id: String, engine: URL = KanteClient.defaultURL) -> URL {
-        engine.appendingPathComponent("s").appendingPathComponent(id)
     }
 }

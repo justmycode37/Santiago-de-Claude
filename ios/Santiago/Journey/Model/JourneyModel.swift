@@ -10,6 +10,11 @@ nonisolated extension Kante_V1_Leg {
     var walkLeg: Kante_V1_Walk? { if case .walk(let w)? = kind { return w } else { return nil } }
 }
 
+nonisolated extension Kante_V1_RideLeg {
+    /// Every call of the leg, boarding and getting off included.
+    var calls: [Kante_V1_StopCall] { [from] + intermediate + [to] }
+}
+
 nonisolated extension Kante_V1_StopCall {
     /// The expected arrival / departure, nil where the call has none.
     var expectedArr: UInt32? { hasArr ? arr : nil }
@@ -32,9 +37,21 @@ nonisolated extension Kante_V1_StopCall {
     }
 
     /// The platform or stop edge, as the engine names it: "7", "H"; nil where it only knows the stop.
-    var edgeLabel: String? {
-        let exact = quay.precision == .edge || (quay.precision == .edgeAtStation && !quay.label.isEmpty)
-        return exact && !quay.label.isEmpty ? quay.label : nil
+    var edgeLabel: String? { hasExactEdge && !quay.label.isEmpty ? quay.label : nil }
+    var hasExactEdge: Bool { quay.precision == .edge || (quay.precision == .edgeAtStation && !quay.label.isEmpty) }
+
+    /// Becomes `call`, keeping its own arrival or departure (expected and timetabled) where those are not taken.
+    mutating func take(_ call: Kante_V1_StopCall, arrival: Bool, departure: Bool) {
+        let old = self
+        self = call
+        if !arrival {
+            if old.hasArr { arr = old.arr } else { clearArr() }
+            if old.hasAimedArr { aimedArr = old.aimedArr } else { clearAimedArr() }
+        }
+        if !departure {
+            if old.hasDep { dep = old.dep } else { clearDep() }
+            if old.hasAimedDep { aimedDep = old.aimedDep } else { clearAimedDep() }
+        }
     }
 }
 
@@ -62,37 +79,85 @@ nonisolated struct JourneyRide: Sendable {
     /// The calls at every stop it stops at, where you board and get off included (stops it skips today are left
     /// out). Where the trip changes there is one, with the arrival of the trip before and the departure of the next.
     var stops: [Kante_V1_StopCall]
+    /// Per leg, where each of its calls (by `seq`) is in `stops`.
+    private(set) var seqIndex: [[UInt32: Int]] = []
+    /// Per leg, its trip as last asked for while the journey is on show.
+    var live: [RideLive]
 
     var from: Kante_V1_StopCall { stops[0] }
     var to: Kante_V1_StopCall { stops[stops.count - 1] }
     var intermediate: ArraySlice<Kante_V1_StopCall> { stops.dropFirst().dropLast() }
     var cancelled: Bool { legs.contains { $0.cancelled } }
     var headwayS: UInt32? { legs.compactMap { $0.hasHeadwayS && $0.headwayS > 0 ? $0.headwayS : nil }.first }
-    /// Every call of every leg, in order (the stops of `stops` plus the ones skipped today).
     var mode: Kante_V1_Mode { legs[0].line.mode }
 
     init(legs: [Kante_V1_RideLeg]) {
         var stops: [Kante_V1_StopCall] = []
+        seqIndex = legs.map { _ in [:] }
         for (n, leg) in legs.enumerated() {
-            let calls = [leg.from] + leg.intermediate + [leg.to]
+            let calls = leg.calls
             for (k, call) in calls.enumerated() {
                 if call.skipped && k > 0 && k < calls.count - 1 { continue } // the vehicle does not stop there today
-                if n > 0 && k == 0, var at = stops.popLast() {
+                if n > 0 && k == 0 {
                     // the stop where the trip changes: arrives on one trip, leaves on the next
-                    let old = at
-                    at = call
-                    if old.hasArr { at.arr = old.arr } else { at.clearArr() }
-                    if old.hasAimedArr { at.aimedArr = old.aimedArr } else { at.clearAimedArr() }
-                    stops.append(at)
-                    continue
-                }
-                stops.append(call)
+                    stops[stops.count - 1].take(call, arrival: false, departure: true)
+                } else { stops.append(call) }
+                seqIndex[n][call.seq] = stops.count - 1
             }
         }
+        live = legs.map { _ in RideLive() }
         self.legs = legs
         self.line = ShownLine(legs[0].line, to: legs[0].headsign)
         self.headsign = legs[0].headsign
         self.stops = stops
+    }
+
+    /// Writes what `trip` (leg `n`'s, asked for since) says of the ride's stops. Where the ride goes on as another trip
+    /// the arrival stays the one trip's and the departure the other's, and no time goes back behind the one before it.
+    mutating func apply(_ trip: Kante_V1_Trip, leg n: Int) {
+        guard legs.indices.contains(n) else { return }
+        for c in trip.calls {
+            guard let k = seqIndex[n][c.seq] else { continue }
+            stops[k].take(c, arrival: !(n > 0 && c.seq == legs[n].from.seq), departure: !(n < legs.count - 1 && c.seq == legs[n].to.seq))
+        }
+        var last: UInt32 = 0
+        for k in stops.indices where !stops[k].skipped {
+            if stops[k].hasArr { last = max(last, stops[k].arr); stops[k].arr = last }
+            if stops[k].hasDep { last = max(last, stops[k].dep); stops[k].dep = last }
+        }
+    }
+
+    /// The way of leg `n` with the place of each call in it: the live trip's where it has one, else the plan's.
+    private func way(ofLeg n: Int) -> (path: [CLLocationCoordinate2D], at: [Int])? {
+        let leg = legs[n], count = leg.calls.count
+        if let trip = live[n].trip, trip.pathAt.count == trip.calls.count,
+           let a = trip.calls.firstIndex(where: { $0.seq == leg.from.seq }), let b = trip.calls.firstIndex(where: { $0.seq == leg.to.seq }), b - a + 1 == count {
+            let path = Polyline.decode(trip.path), lo = Int(trip.pathAt[a]), hi = Int(trip.pathAt[b]), at = trip.pathAt[a...b].map { Int($0) - lo }
+            if hi > lo, hi < path.count, at.allSatisfy({ (0...(hi - lo)).contains($0) }) { return (Array(path[lo...hi]), at) }
+        }
+        let path = Polyline.decode(leg.path), at = leg.pathAt.map(Int.init)
+        return path.count > 1 && at.count == count && at.allSatisfy(path.indices.contains) ? (path, at) : nil
+    }
+
+    /// The way the vehicle takes, from boarding to getting off, with the place of each stop in it; nil where a leg has none.
+    func way() -> (path: [CLLocationCoordinate2D], stopAt: [Int])? {
+        var path: [CLLocationCoordinate2D] = [], at = [Int?](repeating: nil, count: stops.count)
+        for n in legs.indices {
+            guard let w = way(ofLeg: n) else { return nil }
+            let skip = path.last.map { $0.isSame(as: w.path[0]) } == true ? 1 : 0, base = path.count - skip
+            path += w.path.dropFirst(skip)
+            for (k, c) in legs[n].calls.enumerated() { if let i = seqIndex[n][c.seq], at[i] == nil { at[i] = base + w.at[k] } }
+        }
+        let known = at.compactMap { $0 }
+        return known.count == stops.count ? (path, known) : nil
+    }
+
+    /// Where the ride stops at its stop `k`: the point, and the platform edge where it is known.
+    func platform(at k: Int) -> PlatformPoint {
+        let q = stops[k].quay
+        return PlatformPoint(coordinate: q.pos.coordinate, quay: q.id, edge: stops[k].hasExactEdge
+            ? .init(ref: q.label, level: q.hasLevel ? Double(q.level) : nil, side: q.hasSide ? q.side.text : "") : nil,
+            travel: k == 0 && legs[0].hasBearing ? Double(legs[0].bearing) : nil)
     }
 
     /// The legs where the vehicle goes on as another line or to another place while you stay on board.
@@ -102,6 +167,35 @@ nonisolated struct JourneyRide: Sendable {
                       || l.headsign != legs[n - 1].headsign)
         }.map(\.element)
     }
+}
+
+/// A ride's trip as it was last asked for.
+nonisolated struct RideLive: Sendable {
+    var trip: Kante_V1_Trip?
+    /// When it came.
+    var at: Date = .distantPast
+    var fails = 0
+    /// How long an answer counts as today's truth, seconds.
+    static let freshS = 100.0
+
+    func fresh(now: Date) -> Kante_V1_Trip? { now.timeIntervalSince(at) <= Self.freshS ? trip : nil }
+}
+
+/// The point a ride is boarded or left at, and its platform edge where the engine knows it.
+nonisolated struct PlatformPoint: Sendable {
+    struct Edge: Hashable, Sendable { var ref: String; var level: Double?; var side: String }
+    var coordinate: CLLocationCoordinate2D
+    var quay: String
+    var edge: Edge?
+    /// The direction the vehicle leaves in, degrees.
+    var travel: Double?
+    var level: Double { edge?.level ?? 0 }
+
+    func isSameEdge(as o: PlatformPoint) -> Bool { edge?.ref == o.edge?.ref && edge?.level == o.edge?.level && quay == o.quay }
+}
+
+nonisolated extension CLLocationCoordinate2D {
+    func isSame(as o: CLLocationCoordinate2D) -> Bool { latitude == o.latitude && longitude == o.longitude }
 }
 
 nonisolated enum JourneyPart: Sendable {
@@ -120,6 +214,10 @@ nonisolated struct Journey: Identifiable, Sendable {
     /// When it arrives as timetabled (a later live arrival is the rides'): the last ride's arrival plus the walk after
     /// it, to the nearest minute.
     var timetabledArrival: UInt32
+    /// Seconds waited before a walk after the last ride (an entrance that opens later), by the walk's place in `parts`.
+    var waits: [Int: Int] = [:]
+    /// Planned without the via: it was too close to the start or the destination.
+    var viaLeftOut = false
     /// How long it keeps the traveller outside ("Less outside"), set by the planner.
     var outside: Outside?
 
@@ -166,14 +264,20 @@ nonisolated struct Journey: Identifiable, Sendable {
             case .walk(let w): return .walk(w)
             }
         }
-        var arrival = api.arr
+        var arrival = Int(api.arr)
         if let last = parts.lastIndex(where: { $0.ride != nil }), let ride = parts[last].ride {
-            arrival = ride.to.timetabledArr ?? ride.to.expectedArr ?? api.arr
-            for p in parts[(last + 1)...] { if let w = p.walk { arrival += UInt32(Journey.shownSeconds(w)) } }
-            arrival = UInt32((Double(arrival) / 60).rounded()) * 60
+            arrival = Int(ride.to.timetabledArr ?? ride.to.expectedArr ?? api.arr)
+            var was = ride.to.expectedArr.map(Int.init)
+            for i in parts.indices[(last + 1)...] {
+                guard let w = parts[i].walk else { continue }
+                if let before = was, Int(w.dep) > before { waits[i] = Int(w.dep) - before; arrival += Int(w.dep) - before }
+                arrival += Journey.shownSeconds(w)
+                was = Int(w.arr)
+            }
+            arrival = Int((Double(arrival) / 60).rounded()) * 60
         }
         self.parts = parts
-        self.timetabledArrival = arrival
+        self.timetabledArrival = UInt32(clamping: arrival)
     }
 
     private enum Group { case ride([Kante_V1_RideLeg]), walk(Kante_V1_Walk) }

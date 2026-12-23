@@ -15,7 +15,7 @@ final class SearchSessionTests: XCTestCase {
             places: PlaceSearch(engine: engine, web: web.web, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
             context: { [here] in SearchContext(gps: nil, center: here, view: area, start: self.start) }, isOnline: { self.online }))
     }
-    func search(_ s: SearchSession, _ q: String) async { s.type(q); await s.searchNow() }
+    func search(_ s: SearchSession, _ q: String) async { s.type(q); await s.searchNow { false } }
 
     override func setUp() {
         engine.answers { r in r.q.lowercased().hasPrefix("kram") ? [enginePlace("st:Parentch:1:sloid:7000", "Kramgasse", lon: 7.449, kind: .station) { ($0.modes, $0.distM) = ([.bus], 120) },
@@ -37,6 +37,73 @@ final class SearchSessionTests: XCTestCase {
         s.type("k")
         XCTAssertTrue(s.results.isEmpty)
         XCTAssertNil(s.message)
+    }
+
+    private func wait(_ until: () -> Bool) async { for _ in 0..<400 where !until() { try? await Task.sleep(for: .milliseconds(5)) } }
+
+    func testASlowAnswerNeverReplacesTheRowsOfALaterText() async {
+        // "ber" is answered after the search for "bern" was typed, but before it started
+        let gate = Gate()
+        engine.answers { r in
+            if r.q == "ber" { await gate.wait() }
+            return [enginePlace("st:\(r.q)", r.q == "ber" ? "Berneck" : "Bern", lon: 7.44, kind: .station)]
+        }
+        let s = session()
+        s.type("ber")
+        await wait { self.engine.asked.contains { $0.q == "ber" } }
+        try? await Task.sleep(for: .milliseconds(250)) // (its search runs)
+        s.type("bern")
+        await gate.open()
+        try? await Task.sleep(for: .milliseconds(40))
+        XCTAssertTrue(s.results.isEmpty, "the rows of \"ber\" are not those of \"bern\"")
+        await s.searchNow()
+        XCTAssertEqual(s.results.first?.title, "Bern")
+        XCTAssertFalse(s.results.contains { $0.title == "Berneck" })
+        try? await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(s.results.first?.title, "Bern")
+        XCTAssertFalse(s.results.contains { $0.title == "Berneck" })
+    }
+
+    func testEnterDoesNotWaitForWhatCannotChangeTheFirstRow() async {
+        let gate = Gate()
+        let answers = web.web
+        let slow = SearchWeb { url, t in
+            if url.absoluteString.contains("photon") { await gate.wait() }
+            return try await answers.get(url, t)
+        }
+        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
+        func new() -> SearchSession {
+            SearchSession(field: .to, env: .init(places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
+                                                 context: { [here] in SearchContext(gps: nil, center: here, view: area, start: nil) }, isOnline: { true }))
+        }
+        let s = new()
+        s.type("kramgasse")
+        await s.searchNow()
+        XCTAssertFalse(s.isDone, "a stop of the engine leads: the places online are still on their way")
+        XCTAssertEqual(s.results.first?.title, "Kramgasse")
+
+        // a saved place counts only when none of the results is that place: all are waited for
+        let all = new()
+        var isBack = false
+        all.type("kramgasse")
+        Task { await all.searchNow { false }; isBack = true }
+        await wait { !all.results.isEmpty }
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertFalse(isBack)
+
+        // a place on top: more of them may come, and are shown together on the map
+        let place = new()
+        var placeIsBack = false
+        engine.answers { _ in [enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)] }
+        place.type("kramgasse bar")
+        Task { await place.searchNow(); placeIsBack = true }
+        await wait { !place.results.isEmpty }
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertFalse(placeIsBack)
+        await gate.open()
+        await wait { isBack && placeIsBack }
+        XCTAssertTrue(isBack && placeIsBack)
+        XCTAssertTrue(all.isDone && place.isDone)
     }
 
     func testNothingFound() async {

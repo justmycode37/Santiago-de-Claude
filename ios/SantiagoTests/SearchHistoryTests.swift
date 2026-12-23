@@ -333,6 +333,17 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(s.list, starred)
     }
 
+    func testALongGreyLineIsLeftOutNotThePlace() {
+        var log = HistoryLog()
+        log.record(P("Hof", (7.4391, 46.9488), sub: String(repeating: "x", count: 161)), now: t0)
+        log.record(P("Bern", (7.5, 47), sub: String(repeating: "x", count: 160)), now: t0 + min)
+        XCTAssertEqual(titles(log.recent(9)), "Bern, Hof")
+        guard case .place(let bern) = log.list[0].item, case .place(let hof) = log.list[1].item else { return XCTFail() }
+        XCTAssertEqual([bern.sub.count, hof.sub.count], [160, 0])
+        log.record(P(String(repeating: "x", count: 161), (7.6, 47)), now: t0 + 2 * min)
+        XCTAssertEqual(log.list.count, 2, "a name that long is none")
+    }
+
     func testMuchUsedIsOneUseAQuarterHour() {
         var log = HistoryLog()
         for i in stride(from: 0.0, through: 30 * 24 * 6, by: 1) { log.record(P("Busy", (7.5, 47)), now: t0 + i * 10 * min) }

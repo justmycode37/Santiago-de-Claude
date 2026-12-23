@@ -30,7 +30,8 @@ final class PlaceListTests: XCTestCase {
         XCTAssertEqual(PlaceList.nothing(of: c, answered: true, isOnline: true), "No pharmacies found here.")
         XCTAssertEqual(PlaceList.nothing(of: c, answered: false, isOnline: true), "Places could not be loaded right now.")
         XCTAssertEqual(PlaceList.nothing(of: c, answered: false, isOnline: false), "No connection. Places load once you’re online.")
-        XCTAssertEqual(PlaceList(title: "Cafés", text: "cafe").findingText, "Finding the best cafés here…")
+        XCTAssertEqual(PlaceList(title: "Cafés", text: "cafe", category: SearchCategories.byKey("cafes")).findingText, "Finding the best cafés here…")
+        XCTAssertEqual(PlaceList(title: "“cafe”", text: "cafe").findingText, "Searching…")
         XCTAssertEqual(PlaceList(title: "", text: "", places: [place(1)]).count, "1 place")
         XCTAssertEqual(PlaceList(title: "", text: "", places: [place(1), place(2)]).count, "2 places")
         let stop = SearchResult(title: "Bern", kind: .station, origin: .kante, position: LatLon(lat: 46.95, lon: 7.44), kanteID: "st:1")
@@ -69,6 +70,20 @@ final class PlaceListTests: XCTestCase {
         XCTAssertEqual(read.name, "Café A+B & C")
         XCTAssertEqual(read.at?.lat ?? 0, 46.94881, accuracy: 1e-6)
         XCTAssertNil(PlaceLinks.share(name: "x", lat: .nan, lon: 7))
+    }
+
+    func testAnEmptyListSaysWhy() {
+        var l = PlaceList(title: "Cafés", text: "cafe", places: [place(1, open: false)], openNow: true)
+        XCTAssertTrue(l.places.isEmpty)
+        XCTAssertEqual(l.emptyText, "Nothing open found here right now.")
+        var found = place(1)
+        (found.openText, found.openNow) = ("Open · Closes 18:30", true)
+        l.update(PlaceList.adding([found], to: [place(1, open: false)]))
+        XCTAssertEqual(l.places.count, 1, "its hours have come: it is open")
+        l.openNow = false
+        XCTAssertEqual(l.emptyText, "Nothing found here.")
+        l.message = "No cafés found here."
+        XCTAssertEqual(l.emptyText, "No cafés found here.")
     }
 
     func testDetailsJoinTheRowsAndKeepWhatIsThere() {

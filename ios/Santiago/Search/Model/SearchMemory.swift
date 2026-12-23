@@ -42,7 +42,10 @@ nonisolated final class LiveSearchEngine: SearchEngine, @unchecked Sendable {
     var knownMeta: Kante_V1_Meta? { client.knownMeta }
     func ready() async -> Kante_V1_Meta? { await client.ready() }
     /// The device is online again: the engine is asked again at once.
-    func wake() { lock.withLock { downAt = nil } }
+    func wake() {
+        lock.withLock { downAt = nil }
+        client.wake()
+    }
 
     func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse { try await call(quiet) { try await self.client.search(r) } }
     func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { try await call(false) { try await self.client.reverse(r) } }

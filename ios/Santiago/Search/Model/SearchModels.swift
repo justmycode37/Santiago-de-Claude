@@ -114,6 +114,8 @@ nonisolated enum PlaceInfo {
     static let image = "image", wikidata = "wikidata", brandWikidata = "brandWikidata", stars = "stars"
     static let logo = "logo"
     static let wheelchair = "wheelchair", address = "address", categoryWords = "category"
+    /// "1": the place is kept by its name and point only (the history, the saved places).
+    static let kept = "kept"
     /// The result's kind and origin, kept so a saved or recent place gets its icon back.
     static let kind = "searchKind", origin = "searchOrigin", osmID = "osmID", photoIsLogo = "photoIsLogo"
 }

@@ -52,6 +52,7 @@ final class JourneyMapLayer: MapLayer {
             parts = nil
         }
         surface?.setQuiet(parts != nil)
+        surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
         drawLines()
         drawMarkers()
     }
@@ -59,28 +60,34 @@ final class JourneyMapLayer: MapLayer {
     private func drawLines() {
         guard let parts else { surface?.setShapes([]); return }
         var shapes: [MapShape] = []
-        for (n, l) in parts.lines.enumerated() {
-            func strength(_ dim: Double = 0.4, _ on: Double = 1) -> Double { JourneyMapParts.strength(done: l.done, step: l.step, focus: focus, dim: dim, on: on) }
-            func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, _ alpha: Double, order: Double, dash: [Double]? = nil, cap: CGLineCap = .round) {
-                shapes.append(MapShape(id: "\(n)\(name)", geometry: .line(l.coordinates), stroke: color, width: width, alpha: alpha, dash: dash, cap: cap, band: .journey, order: order))
+        for l in parts.lines {
+            /// The way ahead and the way behind you are one line in two strengths.
+            func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, cap: CGLineCap = .round) {
+                func part(_ id: String, _ trim: ClosedRange<Double>?, done: Bool) {
+                    shapes.append(MapShape(id: "\(l.id)\(name)\(id)", geometry: .line(l.coordinates), stroke: color, width: width,
+                                           alpha: JourneyMapParts.strength(done: done, step: l.step, focus: focus, dim: dim, on: on),
+                                           dash: dash, cap: cap, band: .journey, trim: trim, order: order))
+                }
+                if l.passed > 0 { part("done", l.passed < 1 ? 0...l.passed : nil, done: true) }
+                if l.passed < 1 { part("", l.passed > 0 ? l.passed...1 : nil, done: false) }
             }
             let ink = UIColor(hex: MapDraw.ink), sun = UIColor(hex: MapDraw.walk)
             switch l.kind {
             case .ride:
                 let bg = l.color?.bg ?? LineColors.fallbackNavy.bg
                 let edge = Self.edge(bg)
-                add("edge", edge, .init([(10, 12), (17, 13)]), strength(0.5), order: 1)
-                add("line", UIColor(hex: bg), .init([(10, 7), (17, 8)]), strength(), order: 2)
+                add("edge", edge, .init([(10, 12), (17, 13)]), dim: 0.5, order: 1)
+                add("line", UIColor(hex: bg), .init([(10, 7), (17, 8)]), order: 2)
             case .walk:
-                add("edge", ink, .init([(10, 5), (17, 10.5)]), strength(0.3, 0.75), order: 3)
-                add("line", sun, .init([(10, 3.5), (17, 8)]), strength(), order: 4)
+                add("edge", ink, .init([(10, 5), (17, 10.5)]), dim: 0.3, on: 0.75, order: 3)
+                add("line", sun, .init([(10, 3.5), (17, 8)]), order: 4)
             case .under:
-                add("edge", ink, .init([(10, 5), (17, 10.5)]), strength(0.3, 0.75), order: 3)
-                add("line", UIColor(hex: 0xFFE199), .init([(10, 3.5), (17, 8)]), strength(), order: 4, dash: [2.5, 0.85], cap: .butt)
+                add("edge", ink, .init([(10, 5), (17, 10.5)]), dim: 0.3, on: 0.75, order: 3)
+                add("line", UIColor(hex: 0xFFE199), .init([(10, 3.5), (17, 8)]), order: 4, dash: [2.5, 0.85], cap: .butt)
             case .guess:
-                add("line", sun, .init([(10, 3.5), (17, 8)]), strength(), order: 4, dash: [1, 1.2], cap: .butt)
+                add("line", sun, .init([(10, 3.5), (17, 8)]), order: 4, dash: [1, 1.2], cap: .butt)
             case .covered:
-                add("roof", ink, .init([(14.9, 0), (15, 1.6), (17, 2.2)]), strength(0.3, 0.8), order: 5, dash: [2, 2], cap: .butt)
+                add("roof", ink, .init([(14.9, 0), (15, 1.6), (17, 2.2)]), dim: 0.3, on: 0.8, order: 5, dash: [2, 2], cap: .butt)
             }
         }
         surface?.setShapes(shapes)
@@ -136,12 +143,12 @@ final class JourneyMapLayer: MapLayer {
         }
         if z >= 14.5 {
             let every = ZoomCurve([(14.5, 18), (18, 30)]).value(at: z) * MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
-            for (n, l) in parts.lines.enumerated() where l.kind == .walk || l.kind == .under {
-                for (k, a) in JourneyMapParts.arrows(l.coordinates, every: every, in: box).enumerated() {
-                    var m = MapMarker(id: "arrow\(n).\(k)", coordinate: a.coordinate, icon: .arrow)
+            for l in parts.lines where l.kind == .walk || l.kind == .under {
+                for a in JourneyMapParts.arrows(l.coordinates, every: every, in: box) {
+                    var m = MapMarker(id: "arrow\(l.id).\(a.n)", coordinate: a.coordinate, icon: .arrow)
                     m.band = .journey
                     m.rotation = a.bearing
-                    m.alpha = strength(l.step, l.done)
+                    m.alpha = strength(l.step, a.share <= l.passed)
                     out.append(m)
                 }
             }

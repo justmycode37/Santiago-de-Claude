@@ -42,13 +42,16 @@ extension SearchStore {
         page = nil
         app?.showSettings = false
         app?.searching = false
+        clearPins()
         savedTrips?.open(t.id)
     }
 
     func removeTrip(_ t: SavedTrips.Trip) {
         guard let source = savedTrips else { return }
         let back = source.remove(t.id)
-        flash(String(localized: "“\(t.title)” removed"), .done, undo: back)
+        flash(String(localized: "“\(t.title)” removed"), .done, undo: back.map { back in
+            { [weak self] in if !back() { self?.flash(SavedJourneyLog.Message.failed) } }
+        })
     }
 
     /// Sets Home or Work, or adds a favourite, from a screen over the sheet: it closes, and the search asks for the place.

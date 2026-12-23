@@ -253,6 +253,19 @@ final class PlaceSearchTests: XCTestCase {
         XCTAssertEqual(got, none, "offline: what is kept")
     }
 
+    func testAPlaceOfTheMapIsNotLookedUpByItsName() async {
+        engine.features = ["search-tags"]
+        var toilet = SearchResult(title: "Café Bijou", subtitle: "Toilet", kind: .toilet, origin: .place, position: center)
+        toilet.address = "Kramgasse 1"
+        XCTAssertFalse(PlaceSearch.isKeptByName(toilet.appPlace))
+        let got = await kept(toilet.appPlace)
+        XCTAssertEqual(got, ["Kramgasse 1", "", "", "", ""], "not what another one of its name nearby is")
+        XCTAssertTrue(engine.asked.isEmpty)
+        // the same place once it is recent or saved
+        XCTAssertTrue(PlaceSearch.isKeptByName(toilet.historyPlace.searchResult.appPlace))
+        XCTAssertTrue(PlaceSearch.isKeptByName(SearchResult(place: toilet.historyPlace.searchResult.appPlace).appPlace))
+    }
+
     func testItsPhotoElseItsBrandsLogo() async {
         engine.features = ["search-tags"]
         engine.answers { r in Self.byName(r.q) { $0.wikidata = "Q5" } }

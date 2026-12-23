@@ -22,6 +22,16 @@ nonisolated enum MapBand: Int, CaseIterable, Comparable, Sendable {
     func zPriority(order: Double) -> Float { Float(rawValue * 100) + Float(min(max(order, 0), 1) * 99) }
 }
 
+/// Which of the stops are drawn, fewest first.
+nonisolated enum MapStops: Int, Comparable, Sendable {
+    case none
+    /// From near the platforms and bays with their numbers, without names or signs.
+    case edges
+    case all
+
+    static func < (a: MapStops, b: MapStops) -> Bool { a.rawValue < b.rawValue }
+}
+
 /// What a tap means where several things lie under the finger: the first of these.
 nonisolated enum MapTapRank: Int, Comparable, Sendable {
     case vehicle, pin, place, stop, line, area

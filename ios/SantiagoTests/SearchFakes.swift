@@ -57,6 +57,13 @@ nonisolated final class FakeWeb: @unchecked Sendable {
     }
 }
 
+/// Holds answers back until it is opened.
+actor Gate {
+    private var isOpen = false, waiting: [CheckedContinuation<Void, Never>] = []
+    func wait() async { if !isOpen { await withCheckedContinuation { waiting.append($0) } } }
+    func open() { isOpen = true; waiting.forEach { $0.resume() }; waiting = [] }
+}
+
 final class FakeTiles: SearchTiles {
     var kinds: [MapPlaceCategory] = []
     var places: [MapPlace] = []

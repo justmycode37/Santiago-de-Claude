@@ -37,8 +37,8 @@ nonisolated struct PlaceList: Equatable, Sendable {
 
     /// "1 place", "12 places".
     var count: String { places.count == 1 ? "1 place" : "\(places.count) places" }
-    /// "Finding the best cafés here…"
-    var findingText: String { "Finding the best \(title.lowercased()) here…" }
+    /// "Finding the best cafés here…"; for a typed text only that it is looked for.
+    var findingText: String { category == nil ? "Searching…" : "Finding the best \(title.lowercased()) here…" }
 
     static let farM = 30_000.0, enoughNear = 5
 

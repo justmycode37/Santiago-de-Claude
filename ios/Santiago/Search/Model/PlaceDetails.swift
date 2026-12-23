@@ -45,10 +45,15 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
 nonisolated extension PlaceSearch {
     static let samePlaceM = 150.0
 
-    /// A place of the history or the saved ones is kept by its name, its point and perhaps its engine id only.
+    /// A place of the history or the saved ones is kept by its name, its point and perhaps its engine id only; the engine may
+    /// also give a row without its record. A place of the map or online has what is known of it, also when that is nothing.
     static func isKeptByName(_ p: AppPlace) -> Bool {
+        guard p.kind == .poi else { return false }
+        let info = p.info ?? [:]
+        if info[PlaceInfo.kept] != nil { return true }
+        guard info[PlaceInfo.origin].map({ $0 == SearchOrigin.kante.rawValue }) ?? true else { return false }
         let about: Set<String> = [PlaceInfo.kind, PlaceInfo.origin, PlaceInfo.address]
-        return p.kind == .poi && (p.info ?? [:]).keys.allSatisfy { about.contains($0) }
+        return info.keys.allSatisfy { about.contains($0) }
     }
 
     /// The engine's record of such a place: by its id, else the nearest of its name.

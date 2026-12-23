@@ -14,6 +14,8 @@ nonisolated enum PlaceImages {
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 20
+        c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
         c.httpMaximumConnectionsPerHost = 4
         return URLSession(configuration: c)
     }()

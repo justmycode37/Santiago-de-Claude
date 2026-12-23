@@ -92,7 +92,7 @@ enum SearchScenes {
             if let c = SearchCategories.byKey("supermarkets") { store.history.record(.category(HistoryCategory(key: c.key, label: c.label, query: nil))) }
             store.history.record(place: place("Zentrum Paul Klee", "Museum", .building, 46.9489, 7.4743))
         }
-        if store.savedTrips == nil {
+        if store.savedTrips?.list().isEmpty ?? true {
             store.savedTrips = SavedTrips(list: { [.init(id: "1", title: "Bern → Zürich HB", subtitle: "Today · 14:05 – 15:10 · IC 8")] }, open: { _ in }, remove: { _ in nil })
         }
     }

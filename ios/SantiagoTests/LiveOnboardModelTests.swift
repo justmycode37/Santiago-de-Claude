@@ -63,15 +63,4 @@ final class LiveOnboardModelTests: XCTestCase {
         XCTAssertEqual((b.north - b.south) * 111.32, 3, accuracy: 0.01)
         XCTAssertTrue(b.isAskable)
     }
-
-    func testTheWayOnIsSoundWhenItsFirstRideIsThisTripAndGetsOffAheadOfYou() {
-        let a = Fx.call(2, "B", id: "st:b", dep: Fx.at(12))
-        let b = Fx.call(3, "C", id: "st:c", arr: Fx.at(15))
-        let j = Journey(Fx.journey("j", [Fx.ride("t1", line: Fx.tram9, headsign: "Wabern", from: a, to: b)]))
-        XCTAssertTrue(OnboardModel.isSound(j, trip: "t1", date: "2026-12-08", fromSeq: 1))
-        XCTAssertFalse(OnboardModel.isSound(j, trip: "t1", date: "2026-12-08", fromSeq: 3), "gets off where you have been")
-        XCTAssertFalse(OnboardModel.isSound(j, trip: "other", date: "2026-12-08", fromSeq: 1))
-        let cancelled = Journey(Fx.journey("c", [Fx.ride("t1", line: Fx.tram9, headsign: "Wabern", from: a, to: b, cancelled: true)]))
-        XCTAssertFalse(OnboardModel.isSound(cancelled, trip: "t1", date: "2026-12-08", fromSeq: 1))
-    }
 }

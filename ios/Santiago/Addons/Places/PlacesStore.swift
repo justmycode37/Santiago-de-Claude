@@ -27,8 +27,6 @@ final class PlacesStore {
     /// loaded." (a tile; said at most every half minute). `noticeID` rises with each, so the same words show again.
     private(set) var notice: String?
     private(set) var noticeID = 0
-    /// Rises when tiles have come in, for a search that is waiting for them.
-    private(set) var loadedID = 0
     /// The zoom of the view the places were chosen for: names show close in.
     private(set) var zoom = 0.0
     /// Where the data comes from, for the credits (loaded with the index).
@@ -116,14 +114,13 @@ final class PlacesStore {
     }
 
     private func loadTiles(_ box: GeoBox, index: PlaceIndex) async -> (keys: [String], outcomes: Set<TileOutcome>) {
-        let keys = index.tiles(touching: box).map(\.key), had = tiles.count
+        let keys = index.tiles(touching: box).map(\.key)
         let outcomes = await withTaskGroup(of: TileOutcome.self) { group in
             for key in keys { group.addTask { await self.loadTile(key, index: index) } }
             var all: Set<TileOutcome> = []
             for await o in group { all.insert(o) }
             return all
         }
-        if tiles.count != had { loadedID += 1 }
         touch(keys)
         return (keys, outcomes)
     }

@@ -7,6 +7,8 @@ struct JourneysScreen: View {
     @Environment(JourneyStore.self) private var store
     @Environment(SettingsStore.self) private var settings
 
+    @Environment(\.scenePhase) private var scenePhase
+
     @State private var editing: TripEnd?
     @State private var showTime = false
     /// What the map was last fitted to (`JourneyFit`).
@@ -62,6 +64,9 @@ struct JourneysScreen: View {
             JourneyTimeSheet(query: $store.query) { store.plan() }
         }
         .onChange(of: fitKey) { _, _ in fitSelected() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
+        }
     }
 
     // MARK: The ends and the time

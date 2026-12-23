@@ -31,11 +31,12 @@ nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
 
     /// The place if it is as a stored place must be, else nil (`origins`: where it may come from).
     func cleaned(origins allowed: [String] = HistoryPlace.origins) -> HistoryPlace? {
-        guard !title.trimmingCharacters(in: .whitespaces).isEmpty, title.count <= Self.maxText, sub.count <= Self.maxText,
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty, title.count <= Self.maxText,
               !kind.isEmpty, kind.count <= 20, kind.allSatisfy({ $0.isASCII && $0.isLowercase && $0.isLetter }),
               origin.count <= 20, allowed.contains(origin),
               lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180 else { return nil }
         var p = self
+        if sub.count > Self.maxText { p.sub = "" }
         if let id = kanteID, id.isEmpty || id.count > 80 { p.kanteID = nil } // (the web keeps the place without it too)
         return p
     }

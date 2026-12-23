@@ -75,6 +75,7 @@ nonisolated extension HistoryPlace {
         var r = SearchResult(title: title, subtitle: sub, kind: SearchKind(rawValue: kind) ?? .other,
                              origin: SearchOrigin(rawValue: origin) ?? .gazetteer, position: position, kanteID: kanteID)
         if r.origin == .pin { r.iconOverride = SearchIcon(symbol: "mappin", tint: .tang) }
+        r.info[PlaceInfo.kept] = "1"
         return r
     }
 }

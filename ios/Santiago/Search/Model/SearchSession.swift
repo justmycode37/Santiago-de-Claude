@@ -102,6 +102,8 @@ final class SearchSession {
     @ObservationIgnored private var running: (text: String, task: Task<Void, Never>)?
     /// The text whose sources have answered at least in part: its rows can be taken.
     @ObservationIgnored private var answeredText: String?
+    /// Told when the first row stays the first, whatever comes in yet.
+    @ObservationIgnored private var certain: (() -> Void)?
     /// The street the arrow of a row filled in, and its town.
     @ObservationIgnored private var filled: FilledStreet?
     /// The text the rows are for, and whether every source had its say.
@@ -174,12 +176,19 @@ final class SearchSession {
         typeAheadOff()
     }
 
-    /// Enter: returns once there are rows for the text as typed, searching at once, without the pause, when there are none.
-    func searchNow() async {
+    /// Enter: returns once there are rows for the text as typed, searching at once, without the pause, when there are none. They
+    /// are waited for until every source had its say, or until no other row can become the first one and `enough` says so.
+    func searchNow(enough: @escaping () -> Bool = { true }) async {
         typing?.cancel()
         if text.utf16.count < 2 || answeredText == text { return }
         if running?.text != text { start(text) }
-        await running?.task.value
+        guard let task = running?.task else { return }
+        _ = await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            var waiting: CheckedContinuation<Void, Never>? = c
+            func goOn() { waiting?.resume(); waiting = nil }
+            certain = { if enough() { goOn() } }
+            Task { await task.value; goOn() }
+        }
     }
 
     /// The device is online again: a search that found no connection, or only what was there without one, runs again.
@@ -248,7 +257,8 @@ final class SearchSession {
     }
 
     private func run(_ q: String, id: Int) async {
-        func stale() -> Bool { id != searchID }
+        // (a letter typed since makes the rows those of another text, also before the search for it starts)
+        func stale() -> Bool { id != searchID || q != text }
         ahead.asks = 0
         let context = env.context(), origin = context.origin(for: field)
         if field == .via, !engine.has("via_place") {
@@ -354,6 +364,10 @@ final class SearchSession {
         if final, offline, results.isEmpty || isPartial { waitsForNetwork = true }
         listed = (q, true)
         answeredText = q
+        // the engine's rows lead the list for a name; a stop, a town or an address on top is what Enter takes
+        let kindsKnown = a.tilesDone || env.tiles?.kinds.isEmpty == false
+        if a.sources.kante?.isEmpty == false, results.first?.isPlace == false, kindsKnown, a.sources.local.kinds.isEmpty, placeCategory == nil,
+           PlaceCategory.match(PlaceSearch.splitOpenNow(remoteText(q)).text) == nil { certain?() }
     }
 
     /// Photos for the engine's places that OpenStreetMap only links to Wikidata join their rows when they arrive.

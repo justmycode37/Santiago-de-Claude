@@ -19,15 +19,22 @@ the answer is in memory), asks the engine ahead while the letters come in, and s
 | OpenStreetMap API, Wikidata (`PlaceEnrichment`) | hours and photos the engine did not bring |
 
 `SearchRank` combines them. Answers are kept in memory for ten minutes, nothing asked is written to disk. After a failure the
-engine rests for 30 s, or until the network is back (`ConnectionWatch`), when a search that found no connection runs again.
+engine rests for 30 s. Once the network is back (`ConnectionWatch`) it is asked at once what it can do, and a search that found no
+connection runs again; any answer of the engine does the same while its features are unknown. Enter takes the first row as soon as
+no source still missing can change it: a stop, town or address of the engine at once, a place once all have answered.
 
 ## What is where
 
 | File | What it does |
 |---|---|
 | `SearchStore` (+`Places`, +`Saved`) | The one store (environment): typing, picking, Enter; lists, pins, "Search this area"; stars, Home and Work |
-| `SearchContent`, `SavedPlacesBar`, `CategoryChips`, `PlaceListView`, `PlaceSheet` | The views |
+| `SearchContent`, `SearchRows`, `CategoryChips` | The search: nothing typed, typing, the rows with their star, arrow, swipes and menu |
+| `SavedPlacesBar`, `SavedPlacesScreen`, `SearchHistoryScreen` | The favourites of the home sheet; edit, order, name and symbol; the history with its switch |
+| `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |
+| `SearchNoticeBar`, `SearchWords` | "Home saved", "Undo" (`.searchNotices()` on a screen); words known only while the app runs |
+| `Model/PlaceLinks` | The link a place is shared with |
 | `Model/PlaceList` | Which places a list shows, when the map moves, its words; what Enter takes |
+| `Model/TripEnds` | The trip's ends from what was picked, its time, what the history keeps of it |
 | `Model/LineSearch` | "Bus 10", "S1": the line's vehicles on the way nearby |
 | `Model/SearchFill` | The arrow that puts a row's name into the field |
 | `Model/PlaceDetails`, `Model/OpeningHours` | The card's details; `opening_hours`, Swiss public holidays |
@@ -50,8 +57,18 @@ engine rests for 30 s, or until the network is back (`ConnectionWatch`), when a 
 - **Google Places** (a web-only configuration): no ratings, prices, reviews or Google photos.
 - **Language courses** open the events add-on. The web's "Hikes" category belongs to the outdoors feature.
 - **A new build of the places data**: the index is read again by itself; the web asks to reload the page.
-- **Saved journeys** are the journeys feature's.
+- **Saved journeys** are kept by `JourneyStore.saved`; the search and the saved places list them (`SearchStore.savedTrips`).
+- **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
+- **Starred places** have an order and a symbol of their own, and what is removed can be brought back for six seconds.
+- **"From here" of the sports add-on** in a place's card belongs to the outdoors feature: `PlaceSheet` has no slot for it yet.
 - **A long press** opens the pin's card (Directions, Start from here) instead of a menu "From here / To here".
+
+## Scenes
+
+For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search-start`, `search-first`, `search-newcomer`,
+`search:<text>`, `search-place`, `search-category`, `search-none`, `search-set-home`, `search-pick-on-map`, `list:<category>`,
+`list-open-now`, `list-search-area`, `place:<name>`, `place-full`, `place-stop`, `place-pin`, `saved-bar`, `saved-undo`,
+`saved-places`, `search-history`.
 
 ## Tests
 

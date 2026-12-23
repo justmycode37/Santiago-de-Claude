@@ -13,8 +13,14 @@ final class DeparturesModel {
     private(set) var phase: Phase = .loading
     private var stationID: String?
     private let kante: KanteClient
+    private let boards: DepartureBoardLoader
+    /// The boards of the last minute, for a stop opened again.
+    private static let shared = DepartureBoardLoader { try await KanteClient.shared.departures($0) }
 
-    init(kante: KanteClient = .shared) { self.kante = kante }
+    init(kante: KanteClient = .shared) {
+        self.kante = kante
+        boards = kante === KanteClient.shared ? Self.shared : DepartureBoardLoader { try await kante.departures($0) }
+    }
 
     /// The engine's id of the stop: the place's own, else the nearest station of that name.
     private func resolve(_ stop: AppPlace) async throws -> String? {
@@ -32,14 +38,14 @@ final class DeparturesModel {
         do {
             if stationID == nil { stationID = try await resolve(stop) }
             guard let stationID else { phase = .noStation; return }
-            var r = Kante_V1_DeparturesRequest()
-            r.station = stationID
-            r.limit = 80
-            let res = try await kante.departures(r)
+            if board.isEmpty, let recent = await boards.recent(stationID) { board = recent; phase = .loaded }
+            let fresh = try await boards.load(stationID)
+            let info = await boards.info(stationID)
             if Task.isCancelled { return }
-            board = DepartureBoard.board(res)
-            stationName = res.hasStation ? res.station.name : nil
-            realtime = res.realtime
+            guard let info else { phase = .noStation; return }
+            board = fresh
+            stationName = info.name
+            realtime = info.realtime
             updated = Date()
             phase = .loaded
         } catch is CancellationError {
