@@ -2,6 +2,7 @@
 import math
 from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
+from kit.build import offset, rect
 
 
 def slab(b, a, c, poly, d0, d1, mat, back=True, front=True, tone=None):
@@ -42,3 +43,15 @@ def sbb(b, a, c, u, z, h, depth=0.2, box=3.0, order=('SBB', 'CFF', 'FFS'), back=
             s += 0.76 * h
         s += 0.24 * h
     return s
+
+
+def rim(b, path, levels, mat, closed=False):
+    """A cornice or an eaves along a path (outside on its right): `levels` are (out, z) from the bottom to the top."""
+    b.rings([[(*q, z) for q in offset(path, d, closed=closed)] for d, z in levels], mat, closed=closed)
+
+
+def hip(b, rects, mat, crease=0.0):
+    """A roof through level rectangles (x0, y0, x1, y1, z), the last one perhaps a mere ridge."""
+    b.rings([[(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)] for x0, y0, x1, y1, z in rects], mat, crease)
+    x0, y0, x1, y1, z = rects[-1]
+    if x1 > x0 and y1 > y0: b.flat(rect(x0, y0, x1, y1), z, mat)
