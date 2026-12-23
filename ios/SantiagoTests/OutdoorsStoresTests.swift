@@ -325,6 +325,7 @@ final class OutdoorsStoresTests: XCTestCase {
         if let walk { legs.append(Fx.walk(.egress, dep: Fx.at(dep + mins), arr: Fx.at(dep + mins + walk))) }
         return Journey(Fx.journey(id, legs))
     }
+    private static func times(_ j: Journey) -> (start: Date, end: Date) { (j.departure, j.arrival) }
     private static func plans(_ js: Journey...) -> SportPlans { SportPlans(journeys: js, walk: nil, best: js[0]) }
 
     func testSkiDown() async throws {
@@ -335,7 +336,7 @@ final class OutdoorsStoresTests: XCTestCase {
         let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { from, _, q, _ in
             asked.append((from, q.date))
             return Self.plans(train)
-        }, isOnDetour: { $0.id == train.id }, take: { detours.append($0) })
+        }, onDetour: { $0.id == train.id ? Self.times($0) : nil }, take: { detours.append($0) })
         let trip = SportTripPlanner.Trip(from: .currentLocation(Self.top.coordinate), to: Self.place("Bern", Self.away), query: JourneyTimeQuery(), plans: Self.plans(down))
         trips.update(trip, detour: nil, otherIsOn: false)
         await trips.settled()
@@ -388,7 +389,7 @@ final class OutdoorsStoresTests: XCTestCase {
         let down = Self.ride("PB", category: "PB", .cableway, ("Top", Self.top), ("Valley", Self.valley), dep: 5, mins: 8)
         let train = Self.ride("IC", category: "IC", .rail, ("Valley", Self.valley), ("Bern", Self.away), dep: 500, mins: 60)
         var asked = 0
-        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, _, _, _ in asked += 1; return Self.plans(train) }, isOnDetour: { _ in true }, take: { _ in })
+        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, _, _, _ in asked += 1; return Self.plans(train) }, onDetour: Self.times, take: { _ in })
         func trip(_ at: Date) -> SportTripPlanner.Trip {
             .init(from: .currentLocation(Self.top.coordinate), to: Self.place("Bern", Self.away), query: JourneyTimeQuery(date: at), plans: Self.plans(down))
         }
@@ -408,7 +409,7 @@ final class OutdoorsStoresTests: XCTestCase {
         let down = Self.ride("PB", category: "PB", .cableway, ("Top", Self.top), ("Valley", Self.valley), dep: 5, mins: 8)
         let train = Self.ride("IC", category: "IC", .rail, ("Valley", Self.valley), ("Bern", Self.away), dep: 30, mins: 60)
         var detours: [TripDetour?] = []
-        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, _, _, _ in Self.plans(train) }, isOnDetour: { _ in true }, take: { detours.append($0) })
+        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, _, _, _ in Self.plans(train) }, onDetour: Self.times, take: { detours.append($0) })
         let trip = SportTripPlanner.Trip(from: .currentLocation(Self.top.coordinate), to: Self.place("Bern", Self.away), query: JourneyTimeQuery(), plans: Self.plans(down))
         trips.update(trip, detour: nil, otherIsOn: false)
         await trips.settled()
@@ -439,7 +440,7 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(s.areas(at: Self.top).map(\.id), ["small", "test"])
         let down = Self.ride("PB", category: "PB", .cableway, ("Top", Self.top), ("Valley", Self.valley), dep: 5, mins: 8)
         let train = Self.ride("IC", category: "IC", .rail, ("Valley", Self.valley), ("Bern", Self.away), dep: 40, mins: 60)
-        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, _, _, _ in Self.plans(train) }, isOnDetour: { _ in true }, take: { _ in })
+        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, _, _, _ in Self.plans(train) }, onDetour: Self.times, take: { _ in })
         trips.update(.init(from: .currentLocation(Self.top.coordinate), to: Self.place("Bern", Self.away), query: JourneyTimeQuery(), plans: Self.plans(down)), detour: nil, otherIsOn: false)
         await trips.settled()
         try XCTUnwrap(trips.offers(now: Self.noon).first).take()
@@ -452,7 +453,7 @@ final class OutdoorsStoresTests: XCTestCase {
         let direct = Self.ride("B", category: "B", .bus, ("Bern", Self.away), ("Valley", Self.valley), dep: 10, mins: 60, then: 40)
         let up = Self.ride("GB", category: "GB", .cableway, ("Bern", Self.away), ("Top", Self.top), dep: 10, mins: 70)
         var detours: [TripDetour?] = []
-        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, to, _, _ in to.point == Self.top ? Self.plans(up) : nil }, isOnDetour: { $0.id == up.id }, take: { detours.append($0) })
+        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, to, _, _ in to.point == Self.top ? Self.plans(up) : nil }, onDetour: { $0.id == up.id ? Self.times($0) : nil }, take: { detours.append($0) })
         func offers(_ to: AppPlace, _ plans: SportPlans, _ q: JourneyTimeQuery = JourneyTimeQuery()) async -> [TripOffer] {
             trips.update(.init(from: Self.place("Bern", Self.away), to: to, query: q, plans: plans), detour: nil, otherIsOn: false)
             await trips.settled()

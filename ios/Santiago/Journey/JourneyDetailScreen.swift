@@ -175,13 +175,7 @@ struct JourneyDetailScreen: View {
     private func share(_ j: Journey) async {
         sharing = true
         defer { sharing = false }
-        do {
-            let url = try await store.shareURL(for: j)
-            let from = store.plannedFrom?.name ?? "My location", to = store.plannedTo?.name ?? ""
-            shareSheet = ShareItems(items: ["\(from) to \(to): \(ShareJourney.description(j))", url])
-        } catch {
-            shareFailed = true
-        }
+        if let link = await store.share(j) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
     }
 
     // MARK: Steps

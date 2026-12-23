@@ -29,13 +29,33 @@ nonisolated extension SwissTime {
     /// "2026-11-23": the Swiss date of a moment.
     static func date(_ d: Date) -> String { dateFormatter.string(from: d) }
 
-    /// "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov": the Swiss day of `date`, seen at `now`.
+    /// "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov" ("Fri 1 Jan 2027" in another year): the Swiss day of `date`, seen at `now`.
     static func dayLabel(_ date: Date, now: Date = Date()) -> String {
         let cal = calendar
         if cal.isDate(date, inSameDayAs: now) { return "Today" }
         if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) { return "Tomorrow" }
         if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: yesterday) { return "Yesterday" }
-        return dayFormatter.string(from: date)
+        let day = dayFormatter.string(from: date), year = cal.component(.year, from: date)
+        return year == cal.component(.year, from: now) ? day : "\(day) \(year)"
+    }
+
+    /// The moment of a Swiss wall time ("2026-10-25", "02:45"); nil for a time that is none. In the hour the clocks
+    /// show twice it is the first one, unless `hint` is a moment that reads the same (the second).
+    static func moment(date: String, time: String, hint: Date? = nil) -> Date? {
+        if let hint, self.date(hint) == date, clock(hint.timeIntervalSince1970 < 0 ? 0 : hint.kanteSeconds) == time {
+            return Date(timeIntervalSince1970: (hint.timeIntervalSince1970 / 60).rounded(.down) * 60)
+        }
+        guard let d = date.wholeMatch(of: #/(\d{4})-(\d{2})-(\d{2})/#), let t = time.wholeMatch(of: #/(\d{1,2}):(\d{2})/#),
+              let y = Int(d.1), let mo = Int(d.2), let da = Int(d.3), let h = Int(t.1), let mi = Int(t.2), h < 24, mi < 60 else { return nil }
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        guard let wall = utc.date(from: DateComponents(year: y, month: mo, day: da, hour: h, minute: mi)),
+              utc.component(.month, from: wall) == mo, utc.component(.day, from: wall) == da else { return nil }
+        for offset in [2.0, 1.0] {
+            let at = wall.addingTimeInterval(-offset * 3600)
+            if Double(zone.secondsFromGMT(for: at)) == offset * 3600 { return at }
+        }
+        return wall.addingTimeInterval(-3600)
     }
 
     /// "< 1 min", "23 min", "1 h 05 min", "2 h": never "0 min" for a time that is not zero.

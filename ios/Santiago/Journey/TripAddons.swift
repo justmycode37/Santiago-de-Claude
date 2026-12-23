@@ -60,10 +60,11 @@ final class TripAddons {
     func offers(now: Date = Date()) -> [TripOffer] { list.flatMap { $0.offers(now: now) } }
     func part(_ side: TripSide, of journey: Journey) -> TripPart? { list.lazy.compactMap { $0.part(side, of: journey) }.first }
 
-    /// The whole trip's times, the add-on's part included.
-    func span(of journey: Journey) -> (start: Date, end: Date) {
+    /// The whole trip's times as things are now, the add-on's part included. `timeline`: the journey's steps (`JourneyStore.timelines`).
+    func span(of journey: Journey, _ timeline: JourneyTimeline?) -> (start: Date, end: Date) {
         func time(_ side: TripSide) -> Date? { list.lazy.compactMap { $0.time(side, of: journey) }.first }
-        return (time(.start) ?? journey.departure, time(.end) ?? journey.arrival)
+        func at(_ t: Double?) -> Date? { t.map { Date(timeIntervalSince1970: $0) } }
+        return (time(.start) ?? at(timeline?.start) ?? journey.departure, time(.end) ?? at(timeline?.end) ?? journey.arrival)
     }
 }
 

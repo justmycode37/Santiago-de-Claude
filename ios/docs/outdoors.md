@@ -39,7 +39,9 @@ It hands them every location fix, the map's region, which add-ons are on, the jo
 `SportTripPlanner` answers for skis and for bikes. Taking an offer sets `JourneyStore.detour`: the journeys are planned from the
 valley, or to the lift, while the trip keeps its own ends in the fields. The detour is over when an end or the time changes, or when
 the way is closed, or when its plan finds nothing: then the whole trip is planned. Only journeys planned for the detour get its part
-(`JourneyStore.isOnDetour`). For "Leave now" a later plan leaves later too (`TripDetour.leaves`). Another way chosen moves the journeys down in the valley with it.
+(`JourneyStore.timesOnDetour`), with the times as they are now.
+On a link's journey, a saved one or a friend's (`isOwnTrip`) nothing is offered: its rides are what counts. A detour's journey is saved and
+shared with the trip's own ends. "Replan" from where you are ends a way down that lies behind you. For "Leave now" a later plan leaves later too (`TripDetour.leaves`). Another way chosen moves the journeys down in the valley with it.
 
 ## Hikes
 
@@ -57,7 +59,6 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
   (50 MB) and of a hike (1500 points) are the same.
 - A failed way is said on the way's card, not in a toast that closes it.
 - The trip changes its journeys only when planned again, so "Ski there" shows no sooner than the next plan after "Ski down" no longer fits.
-- A stop on the way (via): the logic and its tests are here (`SportVia`), but no via is handed in, as the native journey store has none yet.
 - These texts are English, as other text built from values; names, summaries and settings are in the string catalog.
 
 - Two resorts that tell of the same lift: closed counts, whoever is read first. The web app takes the first resort's word.

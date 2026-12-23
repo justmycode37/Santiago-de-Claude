@@ -54,9 +54,16 @@ nonisolated enum QuayText {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// Set where the platform has changed since the timetable: "was 7".
+    /// Set where the platform has changed since the timetable ("7"); another sector of the same platform is no change.
     static func changedFrom(_ stop: Kante_V1_StopCall) -> String? {
-        stop.hasPlannedLabel && !stop.plannedLabel.isEmpty ? stop.plannedLabel : nil
+        stop.hasPlannedLabel && !stop.plannedLabel.isEmpty && key(stop.plannedLabel) != key(stop.quay.label) ? stop.plannedLabel : nil
+    }
+
+    /// What makes two platform names the same one: "Gleis 7", "7" and "7A" → "7"; "Kante H" → "H" (`platformKey`).
+    static func key(_ label: String) -> String {
+        let bare = label.uppercased().replacing(#/^(?:GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/#, with: "").trimmingCharacters(in: .whitespaces)
+        let digits = bare.prefix { $0.isASCII && $0.isNumber }
+        return digits.isEmpty ? bare.filter { $0.isASCII && ($0.isLetter || $0.isNumber) } : String(digits)
     }
 }
 
@@ -91,5 +98,43 @@ nonisolated extension JourneyNotes {
         guard before >= 0, after < j.parts.count, let a = j.parts[before].ride?.to.expectedArr, let d = j.parts[after].ride?.from.expectedDep else { return nil }
         let walk = j.parts[(before + 1)..<after].compactMap(\.walk).reduce(0) { $0 + Int($1.durationS) }
         return Int(d) - Int(a) - walk
+    }
+}
+
+/// Where a ride is boarded or left, as the sheet shows it (`quayOf` of src/app/sheet.ts).
+nonisolated struct QuayInfo: Hashable, Sendable {
+    /// "7", "H"; "" where the engine only knows the stop.
+    var label: String
+    /// "A–D".
+    var sectors: String
+    /// "Platform", "Bay", "Pier"; short: "Pl.".
+    var word: String
+    var short: String { word == "Platform" ? "Pl." : word }
+    var edge: PlatformPoint.Edge?
+    /// The direction the vehicle leaves in, degrees.
+    var travel: Double?
+    /// The platform of the timetable, where it is another one today.
+    var planned: String?
+    var station: String
+
+    init(_ ride: JourneyRide, arrival: Bool) {
+        let stop = arrival ? ride.to : ride.from, at = ride.platform(at: arrival ? ride.stops.count - 1 : 0)
+        let own = stop.quay.hasSectors ? stop.quay.sectors : "", parsed = QuayText.split(stop.quay.label + own)
+        let num = !own.isEmpty && parsed.sectors.isEmpty ? stop.quay.label : parsed.num
+        label = num.isEmpty ? at.edge?.ref ?? "" : num
+        sectors = parsed.sectors.isEmpty ? own : parsed.sectors
+        word = QuayText.noun(for: ride.line)
+        edge = at.edge
+        travel = at.travel
+        let plan = stop.hasPlannedLabel ? QuayText.split(stop.plannedLabel).num : ""
+        planned = !plan.isEmpty && plan != num ? plan : nil
+        station = stop.stopName
+    }
+
+    /// "Platform 7"; nil without a label.
+    var title: String? { label.isEmpty ? nil : "\(word) \(label)" }
+    var spoken: String? { title.map { planned == nil ? $0 : "\($0), changed from \(planned!)" } }
+    var compass: String? {
+        travel.map { ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Int((LiveGeo.norm($0) / 45).rounded()) % 8] }
     }
 }

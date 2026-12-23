@@ -4,7 +4,7 @@ import Foundation
 @testable import Santiago
 
 /// Made-up engine answers for the journey tests.
-enum Fx {
+nonisolated enum Fx {
     /// 2026-12-08 12:00:00 Swiss time (11:00 UTC): a winter day, UTC+1.
     static let noon: UInt32 = 1_796_727_600
 

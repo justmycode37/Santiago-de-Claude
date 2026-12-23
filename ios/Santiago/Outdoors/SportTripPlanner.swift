@@ -59,16 +59,16 @@ final class SportTripPlanner: TripAddon {
     @ObservationIgnored private var task: Task<Void, Never>?
     private let plan: Plan
     private let take: (TripDetour?) -> Void
-    /// Whether a journey was planned for the detour: not one from before it, nor one from on board.
-    private let isOnDetour: (Journey) -> Bool
+    /// When a journey leaves and arrives as things are now; nil for one not planned for the detour: from before it, or from on board.
+    private let onDetour: (Journey) -> (start: Date, end: Date)?
     private let now: () -> Date
 
-    init(store: SportStore, now: @escaping () -> Date = { Date() }, plan: @escaping Plan, isOnDetour: @escaping (Journey) -> Bool,
+    init(store: SportStore, now: @escaping () -> Date = { Date() }, plan: @escaping Plan, onDetour: @escaping (Journey) -> (start: Date, end: Date)?,
          take: @escaping (TripDetour?) -> Void) {
         self.store = store
         self.now = now
         self.plan = plan
-        self.isOnDetour = isOnDetour
+        self.onDetour = onDetour
         self.take = take
     }
 
@@ -256,13 +256,12 @@ final class SportTripPlanner: TripAddon {
     }
 
     func time(_ side: TripSide, of journey: Journey) -> Date? {
-        guard let taken, taken.side == side, let route = store.way?.route, isOnDetour(journey) else { return nil }
-        return side == .start ? SportTrip.downMinute(journey.departure - SportTrip.downS(route.seconds, sport))
-            : SportTrip.upMinute(journey.arrival + SportTrip.thereS(route.seconds))
+        guard let taken, taken.side == side, let route = store.way?.route, let at = onDetour(journey) else { return nil }
+        return side == .start ? SportTrip.downMinute(at.start - SportTrip.downS(route.seconds, sport)) : SportTrip.upMinute(at.end + SportTrip.thereS(route.seconds))
     }
 
     func part(_ side: TripSide, of journey: Journey) -> TripPart? {
-        guard let taken, taken.side == side, let way = store.way, way.trip == side, isOnDetour(journey) else { return nil }
+        guard let taken, taken.side == side, let way = store.way, way.trip == side, onDetour(journey) != nil else { return nil }
         let id = "\(sport.rawValue)-\(side)", open = { [store] in store.isShown = true }
         guard let route = way.route, let time = time(side, of: journey) else {
             return way.message.map { TripPart(id: id, symbol: sport.symbol, title: "No way \(sport.byMode) right now", detail: $0, open: open) }

@@ -161,12 +161,14 @@ final class TrackingStore {
         moveCamera(animated: true)
     }
 
-    /// "Replan": from where you are now, to the same destination. Tracking ends; the journeys planned again are shown.
+    /// "Replan": from where you are now (without GPS from where the trip started), leaving now, to the same destination. Tracking ends; the
+    /// journeys planned again are shown.
     func replanFromHere() {
+        guard let id = journeyID else { return }
+        let here = gpsOff || track == nil ? nil : position, at = here == nil ? nil : place
         stop()
-        app.from = nil
-        app.journeys.plan()
         app.path = [.journeys]
+        app.journeys.replan(id, part: at?.i, kmIn: at?.kmIn ?? 0, here: here)
     }
 
     // MARK: A fix
