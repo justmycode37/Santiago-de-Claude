@@ -43,6 +43,16 @@ final class BuildingPart: WorldPart {
         var cx: Double = 0, cy: Double = 0
     }
     private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, uniformOffset: Int, away: Double }
+    /// Compact canopy-only index ranges built lazily per canopy cell so `canopy` and 4× `canopyShadow` don't submit non-canopy buildings.
+    private struct CanopyMesh {
+        struct PartSpan { var partIndex: Int; var spans: (Range<Int>, Range<Int>, Range<Int>, Range<Int>) }
+        var slice: WorldArena.Slice?
+        var parts: [PartSpan]
+        func span(_ p: PartSpan, _ l: BuildingLevel) -> Range<Int> {
+            switch l { case .near: p.spans.0; case .middle: p.spans.1; case .far: p.spans.2; case .block: p.spans.3 }
+        }
+    }
+    private var canopyCache: [ObjectIdentifier: CanopyMesh] = [:]
 
     /// The camera the choice was last made for, and when. New tiles: it is made again.
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
@@ -56,15 +66,63 @@ final class BuildingPart: WorldPart {
     private var lastWishEye = SIMD3<Double>(repeating: .nan), lastWishLook = SIMD3<Double>.zero, lastWishAt = -Double.infinity
     private var solidDraws: [Draw] = [], fadingDraws: [Draw] = [], canopyDraws: [Draw] = []
 
-    private func syncCells(_ frame: WorldFrame) {
+    private func buildCanopyMesh(_ c: StandingCell, _ gpu: WorldGPU) -> CanopyMesh {
+        let base = c.slice.buffer.contents()
+        let vStride = MemoryLayout<BuildingVertex>.stride, iStride = MemoryLayout<BuildingInfo>.stride
+        var packed: [UInt16] = []
+        var partSpans: [CanopyMesh.PartSpan] = []
+        for (pi, p) in c.parts.enumerated() where c.canopies[pi] {
+            let verts = (base + c.vertices + Int(p.vertices.start) * vStride).assumingMemoryBound(to: BuildingVertex.self)
+            let infos = (base + c.infos + Int(p.infos.start) * iStride).assumingMemoryBound(to: BuildingInfo.self)
+            func filter(_ s: BuildingMesh.Span) -> Range<Int> {
+                let start = packed.count
+                let n = Int(s.count)
+                if n >= 3 {
+                    let idx = (base + c.indices + Int(s.start) * 2).assumingMemoryBound(to: UInt16.self)
+                    var k = 0
+                    while k + 2 < n {
+                        let i0 = idx[k], i1 = idx[k + 1], i2 = idx[k + 2]
+                        if infos[Int(verts[Int(i0)].building & 0x7fff)].flags & BuildingInfo.canopy != 0 {
+                            packed.append(i0); packed.append(i1); packed.append(i2)
+                        }
+                        k += 3
+                    }
+                }
+                return start..<packed.count
+            }
+            let r0 = filter(p.near), r1 = filter(p.middle), r2 = filter(p.far), r3 = filter(p.block)
+            if !r0.isEmpty || !r1.isEmpty || !r2.isEmpty || !r3.isEmpty {
+                partSpans.append(CanopyMesh.PartSpan(partIndex: pi, spans: (r0, r1, r2, r3)))
+            }
+        }
+        guard !packed.isEmpty, let slice = gpu.arena.take(packed.count * 2) else { return CanopyMesh(slice: nil, parts: partSpans) }
+        packed.withUnsafeBytes { if let src = $0.baseAddress { slice.contents.copyMemory(from: src, byteCount: $0.count) } }
+        return CanopyMesh(slice: slice, parts: partSpans)
+    }
+
+    private func pruneCanopyCache(_ gpu: WorldGPU) {
+        guard !canopyCache.isEmpty else { return }
+        let live = Set(allCells.lazy.filter(\.hasCanopy).map { ObjectIdentifier($0.cell) })
+        for (id, cm) in canopyCache where !live.contains(id) {
+            if let slice = cm.slice { gpu.arena.give(slice, after: gpu.ring.frame) }
+            canopyCache.removeValue(forKey: id)
+        }
+    }
+
+    private func syncCells(_ frame: WorldFrame, _ gpu: WorldGPU) {
         if cellsDirty || allCells.count != store.cells.count {
             allCells.removeAll(keepingCapacity: true)
             allCells.reserveCapacity(store.cells.count)
             for c in store.cells.values {
+                let hasC = c.canopies.contains(true)
                 allCells.append(CellEntry(cell: c, rx: Double(c.head.reach.x), ry: Double(c.head.reach.y),
                                           lowH: c.head.level + Double(c.head.low), highH: c.head.level + Double(c.head.high),
-                                          hasCanopy: c.canopies.contains(true)))
+                                          hasCanopy: hasC))
+                if hasC, canopyCache[ObjectIdentifier(c)] == nil {
+                    canopyCache[ObjectIdentifier(c)] = buildCanopyMesh(c, gpu)
+                }
             }
+            pruneCanopyCache(gpu)
             cellsDirty = false
             cachedAnchor = nil
             inSweep = false
@@ -98,7 +156,7 @@ final class BuildingPart: WorldPart {
             }
         }
         if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
-        syncCells(frame)
+        syncCells(frame, gpu)
 
         let has = chosen.map { simd_distance_squared($0.eye, frame.eye) > 4 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality
         var waits = has || isStale
@@ -340,7 +398,7 @@ final class BuildingPart: WorldPart {
         }
     }
 
-    /// Only the roofs without walls: few cells have any.
+    /// Only the roofs without walls: few cells have any. Uses compact canopy-only index buffers so non-canopy buildings are never submitted.
     private func canopies(_ e: any MTLRenderCommandEncoder, _ world: WorldContext, _ pipeline: any MTLRenderPipelineState, copies: Int) {
         e.setRenderPipelineState(pipeline)
         let ringBuf = world.gpu.ring.buffer
@@ -348,9 +406,31 @@ final class BuildingPart: WorldPart {
         var lastBuf: ObjectIdentifier?
         for d in canopyDraws {
             let c = d.cell, buf = c.slice.buffer, id = ObjectIdentifier(buf)
+            if let cm = canopyCache[ObjectIdentifier(c)], let cSlice = cm.slice {
+                var bound = false
+                for ps in cm.parts {
+                    let r = cm.span(ps, d.level)
+                    guard !r.isEmpty else { continue }
+                    if !bound {
+                        e.setVertexBufferOffset(d.uniformOffset, index: 2)
+                        if copies == 1 { var shown = d.shown; e.setFragmentBytes(&shown, length: 4, index: 2) }
+                        if id != lastBuf {
+                            lastBuf = id
+                            e.setVertexBuffer(buf, offset: c.vertices, index: 3)
+                            e.setVertexBuffer(buf, offset: c.infos, index: 4)
+                        }
+                        bound = true
+                    }
+                    let p = c.parts[ps.partIndex]
+                    e.setVertexBufferOffset(c.vertices + Int(p.vertices.start) * MemoryLayout<BuildingVertex>.stride, index: 3)
+                    e.setVertexBufferOffset(c.infos + Int(p.infos.start) * MemoryLayout<BuildingInfo>.stride, index: 4)
+                    e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint16, indexBuffer: cSlice.buffer, indexBufferOffset: cSlice.offset + r.lowerBound * 2, instanceCount: copies)
+                    world.draws += 1
+                }
+                continue
+            }
             e.setVertexBufferOffset(d.uniformOffset, index: 2)
-            var shown = d.shown
-            e.setFragmentBytes(&shown, length: 4, index: 2)
+            if copies == 1 { var shown = d.shown; e.setFragmentBytes(&shown, length: 4, index: 2) }
             if id != lastBuf {
                 lastBuf = id
                 e.setVertexBuffer(buf, offset: c.vertices, index: 3)
@@ -374,7 +454,15 @@ final class BuildingPart: WorldPart {
     }
 
     func shrink() {
-        if let gpu { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime); cellsDirty = true }
+        if let gpu {
+            store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime)
+            cellsDirty = true
+            let live = Set(store.cells.values.map(ObjectIdentifier.init))
+            for (id, cm) in canopyCache where !live.contains(id) {
+                if let slice = cm.slice { gpu.arena.give(slice, after: gpu.ring.frame) }
+                canopyCache.removeValue(forKey: id)
+            }
+        }
     }
 
     var numbers: (cells: Int, drawn: Int, bytes: Int, tight: Double) { (store.cells.count, solidDraws.count + fadingDraws.count, store.bytes, tight) }

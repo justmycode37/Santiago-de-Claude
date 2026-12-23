@@ -300,7 +300,11 @@ final class TreePart: WorldPart {
         for d in draws {
             guard let slice = d.grove.slice, pass == .solid || d.form < Self.forms.count else { continue }
             let kind = pass == .decal ? 2 : d.form == Self.forms.count ? 1 : 0
-            if kind != now { e.setRenderPipelineState([near, far, shade][kind]); now = kind }
+            if kind != now {
+                e.setRenderPipelineState([near, far, shade][kind])
+                e.setCullMode(kind == 0 ? .back : .none)
+                now = kind
+            }
             e.setVertexBufferOffset(d.uniform, index: 3)
             let id = ObjectIdentifier(slice.buffer)
             if id != lastBuf { lastBuf = id; e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 4) } else { e.setVertexBufferOffset(slice.offset, index: 4) }
@@ -308,6 +312,7 @@ final class TreePart: WorldPart {
             e.drawIndexedPrimitives(type: .triangle, indexCount: spans[d.form].count, indexType: .uint16, indexBuffer: corners, indexBufferOffset: spans[d.form].first * 2, instanceCount: d.count)
             world.draws += 1
         }
+        if now == 0 { e.setCullMode(.none) }
     }
 
     private func put(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU) {

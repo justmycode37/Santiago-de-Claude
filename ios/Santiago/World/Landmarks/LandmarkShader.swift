@@ -7,46 +7,55 @@ enum LandmarkShader {
 
     struct Out {
         float4 at [[position]];
-        float3 p, n, colour;
-        /// Metres above its foot; how open to the sky; how much it mirrors; metres between two joints.
-        float height, open, gloss [[flat]], course [[flat]];
+        float3 p;
+        half3 n, colour;
+        /// Metres above its foot; how open to the sky; haze factor; how much it mirrors; metres between two joints.
+        float height;
+        half open, haze;
+        half gloss [[flat]];
+        float course [[flat]];
     };
 
     vertex Out landmarkVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], constant Model& model [[buffer(3)]],
                               device const Corner* corners [[buffer(4)]], device const Material* materials [[buffer(5)]]) {
         Corner c = corners[i];
         Material m = materials[min(uint(c.material), 127u)];
-        float3 local = (model.middle.xyz + float3(c.x, c.y, c.z) * model.scale.z) * float3(model.scale.xy, 1);
+        float3 local = (model.middle.xyz + float3(c.x, c.y, c.z) * model.scale.z) * float3(model.scale.xy, 1.0f);
         Out o;
         o.p = place.at(local);
         o.at = clipOf(w, o.p);
-        o.n = float3(c.nx, c.ny, c.nz) / 127;
-        o.colour = m.colour.rgb * (1 + (float(c.tone) - 128) / 250);
+        o.n = half3(float3(c.nx, c.ny, c.nz) * (1.0f / 127.0f));
+        o.colour = half3(m.colour.rgb * (1.0f + (float(c.tone) - 128.0f) * (1.0f / 250.0f)));
         o.height = local.z;
-        o.open = c.shade / 255.0;
-        o.gloss = m.gloss;
+        o.open = half(c.shade * (1.0f / 255.0f));
+        o.haze = hazeFactor(w, length(o.p));
+        o.gloss = half(m.gloss);
         o.course = m.course;
         return o;
     }
 
-    inline float4 landmarkColour(Out in, constant World& w) {
-        float3 n = normalize(in.n), view = normalize(in.p);
-        float light = 0.5 + 0.5 * dot(n, w.sun.xyz);
+    inline half4 landmarkColour(Out in, constant World& w) {
+        half3 n = normalize(in.n);
+        half light = 0.5h + 0.5h * dot(n, half3(w.sun.xyz));
         // (the buildings' own light, and less of it in a corner)
-        float3 c = min(in.colour * (1 - w.sun.w * (1 - light)), 1.0) * (0.5 + 0.5 * in.open);
+        half3 c = min(in.colour * (1.0h - half(w.sun.w) * (1.0h - light)), half3(1.0h)) * (0.5h + 0.5h * in.open);
         // The joints between two rows of stones, gone before they are finer than the pixels. In true colours only: drawn buildings have no lines.
-        if (w.satellite > 0 && in.course > 0 && abs(n.z) < 0.5) {
-            float at = in.height / in.course, wide = fwidth(at), joint = 1 - smoothstep(0.0, max(0.07, wide), abs(fract(at + 0.5) - 0.5));
-            c *= 1 - 0.13 * joint * saturate(1.3 - wide * 2.6);
+        if (w.satellite > 0 && in.course > 0 && abs(n.z) < 0.5h) {
+            float at = in.height / in.course, wide = fwidth(at), joint = 1.0f - smoothstep(0.0f, max(0.07f, wide), abs(fract(at + 0.5f) - 0.5f));
+            c *= 1.0h - 0.13h * half(joint * saturate(1.3f - wide * 2.6f));
         }
-        float edge = pow(1 - saturate(dot(n, -view)), 4.0);
-        c = mix(c, w.sky.rgb, w.satellite * in.gloss * (0.35 + 0.65 * edge));
-        return float4(hazed(w, min(c, 1.0), in.p), 1);
+        if (w.satellite > 0 && in.gloss > 0.0h) {
+            half3 view = half3(normalize(in.p));
+            half e = 1.0h - saturate(dot(n, -view));
+            half e2 = e * e;
+            c = mix(c, half3(w.sky.rgb), half(w.satellite) * in.gloss * (0.35h + 0.65h * e2 * e2));
+        }
+        return half4(mix(min(c, half3(1.0h)), half3(w.haze.rgb), in.haze), 1.0h);
     }
 
-    fragment float4 landmarkFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return landmarkColour(in, w); }
+    fragment half4 landmarkFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return landmarkColour(in, w); }
 
-    fragment float4 landmarkFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
+    fragment half4 landmarkFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
         return landmarkColour(in, w);
     }

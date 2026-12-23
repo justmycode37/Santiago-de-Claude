@@ -6,7 +6,7 @@ import simd
 final class LandPart: WorldPart, WorldGround {
     let store = LandStore(), picture: GroundPicture
     private var tree = LandTree()
-    private var pipeline: (any MTLRenderPipelineState)?
+    private var pipeline: (any MTLRenderPipelineState)?, cutPipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
     private var wanted: Set<TileKey> = [], told = 0.0
@@ -28,7 +28,9 @@ final class LandPart: WorldPart, WorldGround {
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
         try picture.build(gpu)
-        pipeline = try await gpu.pipeline(try await gpu.library(GroundShader.source + LandShader.source), "landVertex", "landFragment")
+        let lib = try await gpu.library(GroundShader.source + LandShader.source)
+        pipeline = try await gpu.pipeline(lib, "landVertex", "landFragment")
+        cutPipeline = try await gpu.pipeline(lib, "landCutVertex", "landFragment")
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -68,23 +70,27 @@ final class LandPart: WorldPart, WorldGround {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) { picture.before(commands, frame, world) }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        guard pass == .solid, let pipeline, !tree.runs.isEmpty else { return }
-        e.setRenderPipelineState(pipeline)
+        guard pass == .solid, let pipeline, let cutPipeline, !tree.runs.isEmpty else { return }
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
-        var last = -1
         var lastBuf: ObjectIdentifier?
-        for r in tree.runs {
-            guard let place = store.places[r.place] else { continue }
-            if last != r.uniform {
-                last = r.uniform
-                e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
-                let id = ObjectIdentifier(place.slice.buffer)
-                if id != lastBuf { lastBuf = id; e.setVertexBuffer(place.slice.buffer, offset: place.slice.offset, index: 3) } else { e.setVertexBufferOffset(place.slice.offset, index: 3) }
+        func drawRuns(_ wantCut: Bool, _ pso: any MTLRenderPipelineState) {
+            var set = false, last = -1
+            for r in tree.runs where r.isCut == wantCut {
+                guard let place = store.places[r.place] else { continue }
+                if !set { e.setRenderPipelineState(pso); set = true }
+                if last != r.uniform {
+                    last = r.uniform
+                    e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
+                    let id = ObjectIdentifier(place.slice.buffer)
+                    if id != lastBuf { lastBuf = id; e.setVertexBuffer(place.slice.buffer, offset: place.slice.offset, index: 3) } else { e.setVertexBufferOffset(place.slice.offset, index: 3) }
+                }
+                e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
+                                        indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))
+                world.draws += 1
             }
-            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
-                                    indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))
-            world.draws += 1
         }
+        drawRuns(false, pipeline)
+        drawRuns(true, cutPipeline)
     }
 
     /// What is on the screen stays, and half of the rest.

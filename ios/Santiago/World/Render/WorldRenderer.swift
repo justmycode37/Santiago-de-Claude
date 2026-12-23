@@ -29,7 +29,7 @@ final class WorldRenderer {
     /// State of the last rendered `targets.picture`: when everything is identical and settled at rest, the picture is reused without drawing.
     private struct Rendered {
         var camera: MapCamera, look: WorldLook, quality: Budget.Quality, pixels: SIMD2<Int>
-        var isStored: Bool, generation: Int, triangles: Int, moving: Bool
+        var isStored: Bool, generation: Int, triangles: Int, calls: Int, moving: Bool
     }
     private var rendered: Rendered?
     /// 0 while the flat map is seen, 1 once the world is all there is.
@@ -166,6 +166,7 @@ final class WorldRenderer {
            let t = targets, t.picture.width == pixels.x, t.picture.height == pixels.y, t.isStored == wantStored {
             drawn = true
             context.triangles = last.triangles
+            context.calls = last.calls
             let wallEnded = CACurrentMediaTime()
             cpuPrepare = wallEnded - wallBegan; cpuEncode = 0; cpu = cpuPrepare
             if profileParts {
@@ -241,12 +242,30 @@ final class WorldRenderer {
         e.label = "World"
         e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(used.x), height: Double(used.y), znear: 0, zfar: 1))
         e.setScissorRect(MTLScissorRect(x: 0, y: 0, width: Int(used.x), height: Int(used.y)))
+        e.setFrontFacing(.counterClockwise)
         e.setVertexBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         e.setFragmentBuffer(gpu.ring.buffer, offset: uniforms, index: 0)
         context.ground?.bind(e)
         for pass in WorldPass.allCases {
             e.setDepthStencilState(pass == .solid || pass == .fading ? gpu.nearest : gpu.tested)
-            if profileParts {
+            if pass == .solid {
+                // Foreground first (landmarks, stations, buildings, trees) so early-Z / HSR skips expensive land fragment work behind them.
+                if profileParts {
+                    for i in parts.indices where !(parts[i] is any WorldGround) {
+                        let t0 = CACurrentMediaTime()
+                        parts[i].encode(pass, e, frame, context)
+                        partEncode[i] += CACurrentMediaTime() - t0
+                    }
+                    for i in parts.indices where parts[i] is any WorldGround {
+                        let t0 = CACurrentMediaTime()
+                        parts[i].encode(pass, e, frame, context)
+                        partEncode[i] += CACurrentMediaTime() - t0
+                    }
+                } else {
+                    for p in parts where !(p is any WorldGround) { p.encode(pass, e, frame, context) }
+                    for p in parts where p is any WorldGround { p.encode(pass, e, frame, context) }
+                }
+            } else if profileParts {
                 for i in parts.indices {
                     let t0 = CACurrentMediaTime()
                     parts[i].encode(pass, e, frame, context)
@@ -261,7 +280,7 @@ final class WorldRenderer {
         cpuEncode = wallEnded - encodeBegan
         drawn = true
         rendered = Rendered(camera: camera, look: context.look, quality: context.quality, pixels: pixels,
-                            isStored: targets.isStored, generation: context.generation, triangles: context.triangles,
+                            isStored: targets.isStored, generation: context.generation, triangles: context.triangles, calls: context.calls,
                             moving: again || !settled || blend != 1 || goal != 1 || wait > 0)
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)

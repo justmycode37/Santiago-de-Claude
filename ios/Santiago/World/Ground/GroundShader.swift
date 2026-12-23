@@ -32,37 +32,39 @@ nonisolated enum GroundShader {
     static_assert(sizeof(Ground) == \(MemoryLayout<Head>.stride + GroundPages.levels * MemoryLayout<Level>.stride), "as in Swift");
 
     // One page's picture at a point: `cell` is the page in the table of its level.
-    inline float4 groundPage(constant Ground& g, texture2d_array<float> pages, uint entry, int l, int2 cell, float2 p, float2 dx, float2 dy) {
+    inline half4 groundPage(constant Ground& g, texture2d_array<half> pages, uint entry, int l, int2 cell, float2 p, float2 dx, float2 dy) {
         constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(8), address::clamp_to_edge);
         constant GroundLevel& v = g.levels[l];
-        float2 f = clamp(v.eye + float2(p.x, -p.y) * v.scale - float2(cell), -0.01, 1.01);
+        float2 f = clamp(v.eye + float2(p.x, -p.y) * v.scale - float2(cell), -0.01f, 1.01f);
         float k = v.scale * \(Float(GroundPages.side) / Float(GroundPages.full));
-        return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (entry & 0xff) - 1, gradient2d(float2(dx.x, -dx.y) * k, float2(dy.x, -dy.y) * k));
+        return pages.sample(s, (f * \(GroundPages.side).0f + \(GroundPages.margin).0f) / \(GroundPages.full).0f, (entry & 0xff) - 1, gradient2d(float2(dx.x, -dx.y) * k, float2(dy.x, -dy.y) * k));
     }
 
     // Metres to the east and to the north from a place that stays, to some millimetres; true for the middle of the country. For patterns that must not swim.
     inline float2 groundMetres(constant Ground& g, float3 p) {
         const int l = \(14 - GroundPages.first);
         float2 f = float2(g.levels[l].corner & 63) + g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale;
-        return float2(f.x, -f.y) * 1673;
+        return float2(f.x, -f.y) * 1673.0f;
     }
 
     // How much of the land is still seen, towards where it ends: 1 inside.
-    inline float groundThere(constant Ground& g, float3 p) {
+    inline half groundThere(constant Ground& g, float3 p) {
         float2 in = min(p.xy - g.ends.xy, g.ends.zw - p.xy);
-        return smoothstep(500.0, 22000.0, min(in.x, in.y));
+        return half(smoothstep(500.0f, 22000.0f, min(in.x, in.y)));
     }
 
     // Which page has the picture at a point, or the best there is: its entry, level and place in the table. False: none.
-    inline bool groundLook(constant Ground& g, texture2d_array<uint> groundTable, float3 p, thread uint& entry, thread int& level, thread int2& cell) {
+    inline bool groundLook(constant Ground& g, texture2d_array<uint> groundTable, float2 xy, float away, thread uint& entry, thread int& level, thread int2& cell) {
         if (g.near <= 0) return false;
-        const int side = \(GroundPages.window), first = \(GroundPages.first);
+        const uint side = \(GroundPages.window);
+        const int first = \(GroundPages.first);
         // (one finer than wanted: what is not there has the one above it, so this is the finest there is)
-        int l = clamp(int(ceil(log2(g.near / max(1.0, length(p))))) + 1, 0, g.finest);
+        int l = clamp(int(ceil(log2(g.near / max(1.0f, away)))) + 1, 0, g.finest);
+        float2 q = float2(xy.x, -xy.y);
         int2 c = 0;
         for (; l >= 0; l--) {
-            c = int2(floor(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale));
-            if (all(c >= 0) && all(c < side)) break;
+            c = int2(floor(g.levels[l].eye + q * g.levels[l].scale));
+            if (all(uint2(c) < uint2(side))) break;
         }
         if (l < 0) return false;
         entry = groundTable.read(uint2(c), uint(l)).r;
@@ -74,39 +76,42 @@ nonisolated enum GroundShader {
 
     // The ground's picture at a point, metres round the eye; w: how much of it is water. Only in a fragment shader.
     // soft: 1, or how many times as much of the picture goes into a pixel: on a wall every line of it would be a stripe from the top to the bottom.
-    inline float4 groundPicture(constant Ground& g, texture2d_array<float> pages, texture2d_array<uint> groundTable, float3 p, float soft = 1) {
-        float2 dx = dfdx(p.xy), dy = dfdy(p.xy);
-        if (soft > 1) { float d = max(length(dx), length(dy)) * soft; dx = float2(d, 0); dy = float2(0, d); }
+    inline half4 groundPicture(constant Ground& g, texture2d_array<half> pages, texture2d_array<uint> groundTable, float2 pxy, float away, float2 dx, float2 dy, float soft = 1) {
+        if (soft > 1) { float d = sqrt(max(dot(dx, dx), dot(dy, dy))) * soft; dx = float2(d, 0); dy = float2(0, d); }
         uint e; int l; int2 cell;
-        float4 plain = float4(g.plain.rgb, 0);
-        if (!groundLook(g, groundTable, p, e, l, cell)) return plain;
-        float4 c = groundPage(g, pages, e, l, cell, p.xy, dx, dy);
+        half4 plain = half4(half3(g.plain.rgb), 0.0h);
+        if (!groundLook(g, groundTable, pxy, away, e, l, cell)) return plain;
+        half4 c = groundPage(g, pages, e, l, cell, pxy, dx, dy);
         uint shown = e >> 16;
         if (shown >= 255) return c;
         // (still coming in: over what is above it)
-        const int side = \(GroundPages.window);
-        float4 below = plain;
+        const uint side = \(GroundPages.window);
+        half4 below = plain;
         if (l > 0) {
             int2 up = ((g.levels[l].corner + cell) >> 1) - g.levels[l - 1].corner;
-            uint b = all(up >= 0) && all(up < side) ? groundTable.read(uint2(up), uint(l - 1)).r : 0;
+            uint b = all(uint2(up) < uint2(side)) ? groundTable.read(uint2(up), uint(l - 1)).r : 0;
             if (b != 0) {
                 int r = int(b >> 8 & 0xff) - \(GroundPages.first);
-                below = groundPage(g, pages, b, r, ((g.levels[l - 1].corner + up) >> (l - 1 - r)) - g.levels[r].corner, p.xy, dx, dy);
+                below = groundPage(g, pages, b, r, ((g.levels[l - 1].corner + up) >> (l - 1 - r)) - g.levels[r].corner, pxy, dx, dy);
             }
         }
-        return mix(below, c, float(shown) / 255);
+        return mix(below, c, half(shown) / 255.0h);
+    }
+
+    inline half4 groundPicture(constant Ground& g, texture2d_array<half> pages, texture2d_array<uint> groundTable, float3 p, float soft = 1) {
+        return groundPicture(g, pages, groundTable, p.xy, length(p), dfdx(p.xy), dfdy(p.xy), soft);
     }
 
     // The ground's colour at a point: for roofs. Only in a fragment shader.
-    inline float3 groundColour(constant Ground& g, texture2d_array<float> pages, texture2d_array<uint> groundTable, float3 p) { return groundPicture(g, pages, groundTable, p).rgb; }
+    inline half3 groundColour(constant Ground& g, texture2d_array<half> pages, texture2d_array<uint> groundTable, float3 p) { return groundPicture(g, pages, groundTable, p).rgb; }
 
     // The same for a vertex shader, for one colour of something small: `soft` is the page's smaller picture that is taken, 0…3.
-    inline float3 groundAt(constant Ground& g, texture2d_array<float> pages, texture2d_array<uint> groundTable, float3 p, float soft) {
+    inline half3 groundAt(constant Ground& g, texture2d_array<half> pages, texture2d_array<uint> groundTable, float3 p, float away, float soft) {
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
         uint e; int l; int2 cell;
-        if (!groundLook(g, groundTable, p, e, l, cell)) return g.plain.rgb;
-        float2 f = clamp(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale - float2(cell), 0.0, 1.0);
-        return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (e & 0xff) - 1, level(soft)).rgb;
+        if (!groundLook(g, groundTable, p.xy, away, e, l, cell)) return half3(g.plain.rgb);
+        float2 f = clamp(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale - float2(cell), 0.0f, 1.0f);
+        return pages.sample(s, (f * \(GroundPages.side).0f + \(GroundPages.margin).0f) / \(GroundPages.full).0f, (e & 0xff) - 1, level(soft)).rgb;
     }
     """
 }

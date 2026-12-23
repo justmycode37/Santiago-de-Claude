@@ -52,6 +52,13 @@ enum WorldShaders {
         float d = length(p) / w.haze.w;
         return mix(colour, w.haze.rgb, 1 - exp(-d * d));
     }
+    inline half hazeFactor(constant World& w, float away) {
+        float d = away / w.haze.w;
+        return half(1 - exp(-d * d));
+    }
+    inline half3 hazedHalf(constant World& w, half3 colour, float away) {
+        return mix(colour, half3(w.haze.rgb), hazeFactor(w, away));
+    }
 
     /// For what comes and goes: drops a share of the pixels, in an even pattern that stands still on the screen.
     inline bool dithered(float4 at, float shown) {
@@ -66,10 +73,10 @@ enum WorldShaders {
     constant float kRoofPetrol = 0.12;
 
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
-    struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
+    struct Sheet { half4 colour [[color(0)]]; uint samples [[sample_mask]]; };
     inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
-        float3 c = (w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
-        return { float4(hazed(w, c, p), 1), n.z > 0.25 ? 0b0111u : 0b1111u };
+        half3 c = (w.dark > 0 ? half3(0.235h, 0.24h, 0.245h) : half3(0.875h, 0.885h, 0.89h)) * half(1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
+        return { half4(hazedHalf(w, c, length(p)), 1.0h), n.z > 0.25 ? 0b0111u : 0b1111u };
     }
 
     """
@@ -80,10 +87,10 @@ enum WorldShaders {
         float2 p = float2(i & 1, i >> 1) * 2;
         return { float4(p.x * 2 - 1, 1 - p.y * 2, 1, 1), p * part };
     }
-    fragment float4 composeFragment(Out in [[stage_in]], texture2d<float> picture [[texture(0)]], constant float& blend [[buffer(0)]], constant float2& last [[buffer(1)]]) {
+    fragment half4 composeFragment(Out in [[stage_in]], texture2d<half> picture [[texture(0)]], constant float& blend [[buffer(0)]], constant float2& last [[buffer(1)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         // (what lies beyond the share that is drawn into is an older frame's)
-        return picture.sample(s, min(in.uv, last)) * blend;
+        return picture.sample(s, min(in.uv, last)) * half(blend);
     }
     """
 }
