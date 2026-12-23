@@ -12,12 +12,14 @@ from kit.build import Opening as O, rect
 from kit.station import slab, dial, sbb, rim, hip
 
 W, S, M, G = 'plaster', 'limestone', 'white-metal', 584.2
-R, ZC, E = 41.0, 566.45, 26.2                              # the vault's circle, half its width
+R, ZC, E = 39.76, 567.67, 26.1                             # the vault's circle, half its width
 ARCHES = [-39 + 15.2 * i for i in range(6)]
 
 
 def build(b):
-    vault(b); deck(b); old(b); new(b); entrance(b)
+    with b.at(0, 0.47, turn=-0.577): vault(b)              # the hall and the new station stand a little askew to the old one
+    deck(b); old(b); entrance(b)
+    with b.at(175, -43, turn=-0.6), b.at(-175, 43): new(b)
 
 
 # -- the glass vault
@@ -47,6 +49,9 @@ def vault(b):
             if b.lod < 2: b.tube([(x, -E + 0.3, 597.3), (x, 0, 599.3), (x, E - 0.3, 597.3)], 0.08, M, n=6)
             if b.lod == 0: b.ball(x, 0, 599.3, 0.28, M)
             for y in (-E + 0.3, E - 0.3) if b.lod < 2 or x in ARCHES[::2] else (): b.beam((x, y, G), (x, y, 597.6), 0.4, 0.4, M, up=(0, 1, 0), caps=False)
+            for y in (-E, E) if b.lod < 2 else ():             # the frames over their feet
+                for s in (-1, 1): b.beam((x + s * 3.1, y, 597.8), (x + s * 0.05, y, 601.95), 0.22, 0.22, M, up=(0, 1, 0), caps=False)
+                b.lod or b.beam((x - 1.6, y, 599.8), (x + 1.6, y, 599.8), 0.14, 0.14, M, caps=False)
         if b.lod < 2:                                      # the ladder that runs along the vault for cleaning
             k = b.pick(20, 10); r = R + 1.2; p = [-E + 2 * E * i / k for i in range(k + 1)]
             for x in (-39.0, -35.8): b.tube([(x, y, z(y, r)) for y in p], 0.09, M, n=4)
@@ -62,7 +67,7 @@ def vault(b):
 def deck(b):
     escalators(b)
     with b.part('deck'):
-        d = [(-46.3, -26), (28, -26), (28, 26), (-44.2, 26), (-44.4, 0)]; b.prism(d, 591.45, 592.65, 'concrete', top='paving', bottom='concrete')
+        d = [(-46.3, -25.2), (28, -25.9), (28, 25.9), (-43.8, 26.5), (-44.4, 0)]; b.prism(d, 591.45, 592.65, 'concrete', top='paving', bottom='concrete')
         if b.lod == 2: return
         b.box(27.8, -26, 592.6, 28.05, -10.2, 593.7, 'concrete'); b.box(27.8, -3.9, 592.6, 28.05, 6.9, 593.7, 'concrete'); b.box(27.8, 12.2, 592.6, 28.05, 22.8, 593.7, 'concrete')
         for x in ARCHES[1:5]:
@@ -174,16 +179,16 @@ def new(b):
     with b.part('new-roofs'):                              # the two roofs, thin at the edge
         def plate(r, edge, under, top, q, mat):
             o = rect(*r); i = rect(*q); b.rings([[(*p, v) for p in ring] for ring, v in ((i, under), (o, edge), (o, top))], W, 0, cap0=W, cap1=mat)
-        plate((127.25, -52.35, 222.45, -32.6), 593.95, 593.6, 594.32, (128.9, -50.6, 220.9, -34.2), 'gravel')
-        plate((127.25, -54.9, 222.9, f + 0.2), 589.75, 589.4, 590.12, (128.9, -53.2, 221.4, f + 0.1), 'concrete')
+        plate((127.25, -52.8, 222.45, -33.5), 593.95, 593.6, 594.32, (128.9, -51.1, 220.9, -35.1), 'gravel')
+        plate((127.25, -54.35, 222.9, f + 0.2), 589.75, 589.4, 590.12, (128.9, -52.7, 221.4, f + 0.1), 'concrete')
         b.box(129.6, -49.9, 594.3, 220.4, -35.4, 594.85, W, top='gravel')
         if b.lod < 2:
             for y0, y1, x in ((-42.0, -36.6, 206.5), (-49.0, -43.2, 214.0)): b.box(141.0, y0, 594.8, x, y1, 594.98, 'glass')
             b.box(135.0, -45.6, 594.8, 136.6, -39.2, 595.6, 'zinc')
     with b.part('letters'):                                # where the names stand on the edge of the roof
         if b.lod < 2:
-            for u0, u1 in ((139.0, 143.0), (150.5, 157.0), (167.3, 173.8), (182.0, 185.3)): b.box(u0, -52.0, 594.3, u1, -51.85, 595.0, 'red')
-        if b.lod == 0: sbb(b, (127.25, -52.0), (222.45, -52.0), 35.0, 594.75, 0.7, 0.12)
+            for u0, u1 in ((139.0, 143.0), (150.5, 157.0), (167.3, 173.8), (182.0, 185.3)): b.box(u0, -52.0, 594.3, u1, -51.85, 595.05, 'red')
+        if b.lod == 0: sbb(b, (127.25, -52.35), (222.45, -52.35), 35.0, 595.3, 0.8, 0.12, foot=594.3)
 
 
 # -- the roof over the escalators to the underpass
