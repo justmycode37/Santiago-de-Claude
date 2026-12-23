@@ -29,6 +29,29 @@ def folder(id):
     return d
 
 
+FILES = {'points': 'points.npz', 'surface': 'surface.npz', 'ground': 'ground.npz', 'above': 'above.json', 'buildings': 'buildings.npz'}
+
+
+def origin(l):
+    """What a file in the shared folder must have been cropped for: it keeps this, so that a moved landmark is noticed."""
+    return [round(l['lat'], 7), round(l['lon'], 7), float(l['radius'])]
+
+
+def stale(l, missing=False):
+    """The measured data in the shared folder that was fetched for another origin or radius (or before files kept theirs)."""
+    out = []
+    for k, n in FILES.items():
+        p = SHARED / l['id'] / n
+        if not p.exists():
+            if missing: out.append(k)
+            continue
+        if n.endswith('.json'): was = json.loads(p.read_text()).get('origin')
+        else:
+            with np.load(p) as z: was = z['origin'].tolist() if 'origin' in z.files else None
+        if was is None or not np.allclose(was, origin(l), rtol=0, atol=2e-7): out.append(k)
+    return out
+
+
 class Frame:
     """The local frame of one landmark, with the ways into it from LV95, longitude/latitude and Earth-centred metres."""
 

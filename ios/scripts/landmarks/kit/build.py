@@ -192,7 +192,7 @@ class Opening:
 
     def outline(s, grow=0.0, n=None, drop=None):
         """Counter-clockwise in (u, z), first along the foot. n: pieces of a round head, as many as its size needs."""
-        n = n or (4 if s.w < 0.7 else 5 if s.w < 1.25 else 6 if s.w < 1.7 else 8 if s.w < 3 else 12 if s.w < 8 else 20)
+        n = n or (4 if s.w < 1.1 else 5 if s.w < 1.4 else 6 if s.w < 1.7 else 8 if s.w < 3 else 12 if s.w < 8 else 20)
         w, h = s.w / 2 + grow, s.h + grow; z0 = s.z - (grow if drop is None else drop); top = s.z + h; u = s.u
         if s.shape == 'round':
             r = s.w / 2 + grow; return circle(u, s.z + s.w / 2, r, n * 2, -math.pi / 2 + math.pi / (2 * n))
@@ -338,11 +338,12 @@ class Builder:
         f = [(0, 5, 1), (0, 4, 5), (1, 6, 2), (1, 5, 6), (2, 7, 3), (2, 6, 7), (3, 4, 0), (3, 7, 4)] + ([(0, 1, 2), (0, 2, 3), (4, 6, 5), (4, 7, 6)] if caps else [])
         b.add(v, f, mat)
 
-    def seam(b, pts, w, h, mat, out, tone=None):
-        """A low ridge on a surface, along points on it: the seams of a metal roof (a third of a beam's triangles). out(p): away from the surface."""
+    def seam(b, pts, w, h, mat, out, tone=None, sink=0.02):
+        """A low ridge on a surface, along points on it: the seams of a metal roof (a third of a beam's triangles). out(p): away from the surface;
+        sink: how far its sides reach into it (more on a rib along an edge)."""
         P = [np.asarray(p, float) for p in pts]; R = []
         for i, p in enumerate(P):
-            d = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]; o = np.asarray(out(p), float); o /= np.linalg.norm(o); s = np.cross(d, o); s /= max(1e-9, np.linalg.norm(s)); R.append((p + s * w / 2 - o * 0.02, p + o * h, p - s * w / 2 - o * 0.02))
+            d = P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]; o = np.asarray(out(p), float); o /= np.linalg.norm(o); s = np.cross(d, o); s /= max(1e-9, np.linalg.norm(s)); R.append((p + s * w / 2 - o * sink, p + o * h, p - s * w / 2 - o * sink))
         for q, r in zip(R, R[1:]): b.add([*q, *r], [(0, 4, 1), (0, 3, 4), (1, 5, 2), (1, 4, 5)], mat, tone=tone)
 
     def tube(b, pts, r, mat, n=8, crease=60):
@@ -509,6 +510,8 @@ class Builder:
         hc = {'corinthian': 2.2, 'ionic': 0.95, 'doric': 0.7, 'plain': 0}[order] * r; hb = 0 if order == 'plain' else 0.9 * r; zs, zt = z0 + hb, z1 - hc
         shaft = [(r, zs), (r * 0.985, zs + (zt - zs) / 3), (r * 0.85, zt)]
         if b.lod == 1: b.lathe(x, y, [(r * 1.2, z0), (r, zs), (r * 0.85, zt), (r * 1.25, z1)], mat, 14, 50, tone=tone); return
+        if r < 0.3:  # (a slim one: base, shaft and capital in one piece)
+            b.lathe(x, y, [(r * 1.3, z0), (r * 1.3, z0 + r * 0.5), (r, z0 + r * 0.9), (r * 0.86, z1 - hc), (r * 1.3, z1 - hc * 0.45), (r * 1.3, z1), (0, z1)], mat, min(n, 10), 40, tone=tone); return
         if hb: b.box(x - r * 1.35, y - r * 1.35, z0, x + r * 1.35, y + r * 1.35, z0 + r * 0.35, mat, tone=tone); b.lathe(x, y, [(r * 1.32, z0 + r * 0.35), (r * 1.32, z0 + r * 0.6), (r * 1.08, zs)], mat, n, 50, tone=tone)
         b.lathe(x, y, shaft, mat, n, 50, tone=tone)
         if order == 'corinthian': b.lathe(x, y, [(r * 0.85, zt), (r * 0.98, zt + 0.1 * hc), (r * 0.95, zt + hc * 0.45), (r * 1.12, zt + hc * 0.5), (r * 1.0, zt + hc * 0.6), (r * 1.3, z1 - r * 0.25)], mat, 12, 30, tone=tone)
