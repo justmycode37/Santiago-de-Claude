@@ -45,7 +45,7 @@ struct ChipStyle: ButtonStyle {
             .frame(minHeight: 36)
             .foregroundStyle(on ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.primary))
             .background(on ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: Capsule())
-            .contentShape(Capsule())
+            .contentShape(Rectangle().inset(by: -4)) // (44 pt to tap)
             .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
             .animation(.snappy(duration: 0.2), value: on)
     }

@@ -5,32 +5,34 @@ import SwiftUI
 struct JourneyRow: View {
     let row: JourneyRowModel
     var isSelected = false
+    /// Where the mark of the chosen one slides.
+    var marks: Namespace.ID?
     /// The time scale of the ways to meet, shared by the rows.
     var scale: JoinScale?
 
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             pair {
                 Text(verbatim: row.title)
-                    .font(.headline)
+                    .font(.title3.bold())
                     .foregroundStyle(row.cancelled ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.primary))
                     .contentTransition(.numericText())
             } trailing: {
-                Text("\(Text("Arrive").font(.subheadline).foregroundStyle(.secondary)) \(Text(verbatim: row.arrive).font(.headline).monospacedDigit())")
+                Text("\(Text("Arrive").font(.subheadline).foregroundStyle(.secondary)) \(Text(verbatim: row.arrive).font(.title3.bold()).monospacedDigit())")
             }
             pair {
                 JourneyChainView(chain: row.chain)
             } trailing: {
-                Text(verbatim: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 3 : 1)
             }
             if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
             if row.board != nil || row.flag != nil || row.crowd != nil {
                 WrapLayout(spacing: 12, lineSpacing: 4) {
                     if let b = row.board {
                         HStack(spacing: 5) {
-                            Text("Board \(b.clock)").monospacedDigit()
+                            Text("Board \(b.clock)").monospacedDigit().foregroundStyle(.secondary)
                             DelayText(minutes: b.late)
                             PlatformSign(platform: b.platform)
                         }
@@ -55,11 +57,23 @@ struct JourneyRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(row.gone ? 0.55 : 1)
-        .padding(.vertical, 12)
-        .background { if isSelected { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accent.opacity(0.12)).padding(.horizontal, -10).padding(.vertical, 2) } }
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+        .background { if isSelected { mark.padding(.horizontal, -12) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// The chosen one: a quiet grey, with the accent at its leading edge.
+    @ViewBuilder private var mark: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let drawn = shape.fill(.fill.tertiary).overlay {
+            shape.strokeBorder(Palette.accent, lineWidth: 3).mask(alignment: .leading) {
+                LinearGradient(colors: [.black, .black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14)
+            }
+        }
+        if let marks { drawn.matchedGeometryEffect(id: "chosen", in: marks) } else { drawn }
     }
 
     /// Side by side; the second under the first with very large text, or where the first needs the width.
@@ -127,11 +141,10 @@ struct JourneySkeleton: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(0..<4, id: \.self) { n in
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack { bar(110, 16); Spacer(); bar(76, 14) }
+                    HStack { bar(130, 20); Spacer(); bar(90, 18) }
                     HStack(spacing: 6) { bar(44, 22); bar(44, 22); Spacer(); bar(96, 12) }
                 }
-                .padding(.vertical, 14)
-                if n < 3 { Divider() }
+                .padding(.vertical, 16)
             }
         }
         .opacity(dim ? 0.45 : 1)

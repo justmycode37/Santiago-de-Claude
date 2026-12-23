@@ -26,7 +26,7 @@ enum JourneyScenes {
     static var step: StepFocus?
     /// An add-on that offers a way and covers the start, for the scenes "journeys-offer" and "journey-offer".
     static var addons: [any TripAddon] { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"]?.contains("-offer") == true ? [SceneAddon()] : [] }
-    enum Sheet: Equatable { case time, pick(TripEnd, String) }
+    enum Sheet: Equatable { case time, options, pick(TripEnd, String) }
 
     static let all: [String: DebugScene.Run] = [
         // the list
@@ -51,6 +51,7 @@ enum JourneyScenes {
         "journeys-none": { app, trip in await pretend(app, trip, .noRoute) },
         "journeys-busy": { app, trip in await pretend(app, trip, .failed("The journey engine can't be reached right now.")) },
         "journeys-time": { app, trip in sheet = .time; await list(app, trip) },
+        "journeys-options": { app, trip in sheet = .options; await all["journeys-via"]!(app, trip) },
         "journeys-pick": { app, text in sheet = .pick(.to, text); await list(app, "") },
         "journeys-pick-from": { app, text in sheet = .pick(.from, text); await list(app, "") },
         "journeys-saved": { app, trip in
@@ -68,11 +69,12 @@ enum JourneyScenes {
         "journeys-offer": { app, trip in await list(app, trip); app.detent = .large },
         "journey-offer": { app, trip in await one(app, trip) },
         "journeys-link": { app, trip in await shared(app, trip) },
+        "journeys-gone": { app, trip in await shared(app, trip) { ($0.rides, $0.core) = ("gone", nil) } },
         "journeys-join": { app, trip in
             await shared(app, trip)
             await ready(app)
             app.journeys.joinTrip()
-            if app.from == nil, let start = await DebugScene.place("Thun", app) { app.from = start; app.journeys.plan() }
+            if let start = await DebugScene.place("Thun", app) { app.from = start; app.journeys.startPicked(); app.journeys.plan() }
             await ready(app)
             app.detent = .large
         },
@@ -117,10 +119,11 @@ enum JourneyScenes {
         app.detent = .large
     }
     /// Opens the trip's best journey from its own (long) link, as a friend would.
-    private static func shared(_ app: AppModel, _ trip: String) async {
+    private static func shared(_ app: AppModel, _ trip: String, change: (inout SharedJourney) -> Void = { _ in }) async {
         await list(app, trip)
         guard let t = app.journeys.timeline, let from = app.from, let to = app.to else { return }
-        let s = t.forAll(t.shown(from: JourneyEnd(from), to: JourneyEnd(to), arriveBy: false, options: app.settings.settings.planOptions))
+        var s = t.forAll(t.shown(from: JourneyEnd(from), to: JourneyEnd(to), arriveBy: false, options: app.settings.settings.planOptions))
+        change(&s)
         if let link = await s.shareLink(save: { _ in throw KanteError(reason: .off) }, engine: KanteClient.defaultURL) { await app.journeys.open(link: link.url) }
     }
 }

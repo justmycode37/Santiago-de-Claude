@@ -10,15 +10,17 @@ enum Rail: Equatable {
     /// The boarded one swings back to the middle, to go on as the next ride.
     case swing(from: Color?, to: Color)
 
-    static let width = 30.0
-    static let middle = 11.0, second = 23.0
+    static let width = 40.0
+    static let middle = 14.0, second = 29.0
+    /// How thick a line is, half of it.
+    static let half = 5.0
 }
 
 /// A row of the timeline: a time, a mark on the rail, and what there is to say. With very large text the time stands above the words.
 struct RailRow<Time: View, Mark: View, Content: View>: View {
     var above: Rail?
     var below: Rail?
-    var padding = 7.0
+    var padding = 9.0
     @ViewBuilder var time: () -> Time
     @ViewBuilder var mark: () -> Mark
     @ViewBuilder var content: () -> Content
@@ -61,15 +63,15 @@ private struct RailLines: View {
     }
 
     private func draw(_ rail: Rail, _ y0: Double, _ y1: Double, _ context: GraphicsContext) {
-        func bar(_ x: Double, _ color: Color, _ a: Double, _ b: Double) { context.fill(Path(CGRect(x: x - 2, y: a, width: 4, height: max(0, b - a))), with: .color(color)) }
+        func bar(_ x: Double, _ color: Color, _ a: Double, _ b: Double) { context.fill(Path(CGRect(x: x - Rail.half, y: a, width: Rail.half * 2, height: max(0, b - a))), with: .color(color)) }
         switch rail {
         case .line(let color): bar(Rail.middle, color, y0, y1)
         case .walk:
-            var y = (y0 / 7).rounded(.up) * 7 + 1
-            while y + 3 <= y1 {
-                let dot = Path(ellipseIn: CGRect(x: Rail.middle - 1.5, y: y, width: 3, height: 3))
-                context.fill(dot, with: .color(Palette.walk))
-                y += 7
+            // (none under the mark: it stands on whatever the sheet is made of)
+            var y = (y0 / 12).rounded(.up) * 12 + 3
+            while y + 5 <= y1 {
+                if abs(y + 2.5 - at) > 15 { context.fill(Path(ellipseIn: CGRect(x: Rail.middle - 2.5, y: y, width: 5, height: 5)), with: .color(Palette.walk.opacity(0.45))) }
+                y += 12
             }
         case .lanes(let from, let to):
             if let from { bar(Rail.middle, from, y0, y1) }
@@ -79,17 +81,21 @@ private struct RailLines: View {
             var p = Path()
             p.move(to: CGPoint(x: Rail.second, y: y0))
             p.addCurve(to: CGPoint(x: Rail.middle, y: y1), control1: CGPoint(x: Rail.second, y: y1), control2: CGPoint(x: Rail.middle, y: y0 + (y1 - y0) / 3))
-            context.stroke(p, with: .color(to), lineWidth: 4)
+            context.stroke(p, with: .color(to), lineWidth: Rail.half * 2)
         }
     }
 }
 
-/// Where a line is boarded or left: a ring in its colour.
+/// Where a line is boarded or left: a white ring in its colour, where it is boarded with the vehicle in it.
 struct RailRing: View {
     let color: Color
+    var symbol: String?
 
     var body: some View {
-        Circle().fill(.background).overlay { Circle().strokeBorder(color, lineWidth: 3) }.frame(width: 14, height: 14).accessibilityHidden(true)
+        let size: CGFloat = symbol == nil ? 18 : 28
+        Circle().fill(.white).overlay { Circle().strokeBorder(color, lineWidth: 3) }.frame(width: size, height: size)
+            .overlay { if let symbol { Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(Color(hex: 0x212121)) } }
+            .accessibilityHidden(true)
     }
 }
 

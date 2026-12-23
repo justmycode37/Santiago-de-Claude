@@ -14,8 +14,11 @@ struct JourneysScreen: View {
     /// The other journeys of a link whose own is not offered any more.
     @State private var showOthers = false
     @State private var refreshing = false
+    @State private var share: JourneySharing.Share?
     /// What the map was last fitted to (`JourneyFit`).
     @State private var fitted: String?
+    @Namespace private var marks
+    @Environment(\.dynamicTypeSize) private var size
 
     /// What decides that the journeys are planned again: the two ends, as chosen.
     private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)" }
@@ -32,18 +35,16 @@ struct JourneysScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
-        .navigationTitle(store.join == nil ? Text("Journeys") : Text("Join this trip"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Close journey", systemImage: "xmark") { store.end(); app.popToRoot() }
-            }
+        .safeAreaBar(edge: .top, spacing: 0) {
+            JourneyHeader(title: store.join == nil ? Text("Journeys") : Text("Join this trip")) { store.end(); app.popToRoot() }
         }
+        .ownHeader(swipesBack: false)
         .refreshable {
             refreshing = true
             await store.refresh()
             refreshing = false
         }
+        .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
         .onAppear { onFoot = store.selected?.isWalkOnly == true; fitSelected() }
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
@@ -66,15 +67,21 @@ struct JourneysScreen: View {
             JourneySkeleton()
         case .noRoute:
             SheetNote(LocalizedStringKey(JourneyTrip.Message.noWay), symbol: "point.topleft.down.to.point.bottomright.curvepath") { leaveNow }
+            onboardHere
         case .failed(let message):
             SheetNote(LocalizedStringKey(message), symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
-                if store.canRetry { Button("Try again") { store.plan() }.buttonStyle(.chip()) } else { leaveNow }
+                if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
             }
+            if !store.canRetry { onboardHere }
             if store.canRetry, let copy = store.copy { JourneyCopyCard(copy: copy) }
         default:
             if store.isSharedMissing, !showOthers {
-                SheetNote("The shared connection is no longer offered.", symbol: "link") {
-                    Button("See available routes") { withAnimation(.snappy) { showOthers = true } }.buttonStyle(.chip())
+                SheetNote("The shared connection is no longer offered.", detail: store.shared.map { Text(verbatim: $0.shareText(now: AppClock.now)) }, symbol: "link") {
+                    WrapLayout(spacing: 8, lineSpacing: 8) {
+                        Button("See available routes") { withAnimation(.snappy) { showOthers = true } }.buttonStyle(.chip())
+                        Button { share = .init { await store.shareShared() } } label: { Label("Share journey", systemImage: "square.and.arrow.up") }
+                            .buttonStyle(.chip()).disabled(share != nil)
+                    }
                 }
             } else {
                 if store.phase == .loading, !refreshing { busy }
@@ -108,6 +115,28 @@ struct JourneysScreen: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// "Already on board?" where no journey was found: the ride may be one the traveller is on.
+    @ViewBuilder private var onboardHere: some View { if isOnboardIdle, onboard.available { askOnboard.frame(maxWidth: .infinity) } }
+
+    private var askOnboard: some View {
+        Button { Task { await onboard.find() } } label: { moreLabel(Text("Already on board?"), symbol: "tram") }
+            .buttonStyle(PressFade())
+            .accessibilityHint("Tell me where to get off")
+    }
+
+    /// "Earlier" at the leading edge, "Already on board?" at the other; below each other with very large text.
+    @ViewBuilder private func above(earlier: Bool) -> some View {
+        let asks = isOnboardIdle && onboard.available
+        if earlier || asks {
+            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                if earlier { more(earlier: true) }
+                if !size.isAccessibilitySize { Spacer(minLength: 0) }
+                if asks { askOnboard }
+            }
+        }
+    }
+
     @ViewBuilder private var leaveNow: some View {
         if !store.query.isNow { Button("Leave now") { store.query = .init(); store.plan() }.buttonStyle(.chip()) }
     }
@@ -126,12 +155,11 @@ struct JourneysScreen: View {
     @ViewBuilder private var results: some View {
         if let walk = store.walkOnly, !store.journeys.isEmpty { tabs(walk) }
         if let walk = store.walkOnly, onFoot || store.journeys.isEmpty {
-            if isOnboardIdle { OnboardCard().padding(.vertical, 10) }
+            above(earlier: false)
             if let t = store.timelines[walk.id] { walkCard(walk, t) }
         } else {
             TripOffers()
-            if store.canEarlier { more(earlier: true) }
-            if isOnboardIdle { OnboardCard().padding(.vertical, 10) }
+            above(earlier: store.canEarlier)
             TimelineView(.periodic(from: .now, by: 10)) { _ in list(now: AppClock.now) }
             if store.canLater { more(earlier: false) }
             if let end = store.timetableEnd { QuietLine(text: Text(verbatim: end), symbol: "calendar").padding(.vertical, 12) }
@@ -157,20 +185,33 @@ struct JourneysScreen: View {
         let made = JourneyListModel.rows(store.journeys.compactMap { store.timelines[$0.id] }, meetings: meetings, all: store.join?.all == true,
                                          open: store.selectedID, onboard: store.onboardJourney.map { [$0.id] } ?? [], spans: spans, ctx)
         let shown = made.rows.compactMap(\.meeting)
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 4) {
             ForEach(made.rows) { row in
                 if let day = row.day {
-                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 14).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 16).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
                 }
                 Button { open(row.id) } label: {
-                    JourneyRow(row: row, isSelected: store.selected?.id == row.id, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
+                    JourneyRow(row: row, isSelected: store.selected?.id == row.id, marks: marks, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
                 }
-                .buttonStyle(.row)
-                if row.id != made.rows.last?.id { Divider() }
+                .buttonStyle(PressFade())
+                .contextMenu { menu(row) }
             }
             if made.hidden > 0 {
                 Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
                     .buttonStyle(PressFade())
+            }
+        }
+    }
+
+    /// What can be done with a journey without opening it.
+    @ViewBuilder private func menu(_ row: JourneyRowModel) -> some View {
+        if let j = store.journey(id: row.id) {
+            if !row.gone {
+                Button("Start journey", systemImage: "location") { store.select(j); app.open(.journeyDetail(j.id)); app.open(.tracking(j.id)) }
+            }
+            Button("Share journey", systemImage: "square.and.arrow.up") { share = .init { await store.share(j) } }
+            if let saved = store.isSaved(j) {
+                Button(saved ? "Remove from saved journeys" : "Save journey", systemImage: saved ? "bookmark.slash" : "bookmark") { store.toggleSaved(j) }
             }
         }
     }
@@ -205,12 +246,12 @@ struct JourneysScreen: View {
             .labelStyle(TightLabel(spacing: 6))
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.accentInk)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
     }
 
     private func open(_ id: String) {
-        store.select(id: id)
+        withAnimation(.snappy) { store.select(id: id) }
         app.open(.journeyDetail(id))
     }
 

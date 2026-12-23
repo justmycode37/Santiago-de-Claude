@@ -24,7 +24,7 @@ enum SheetRoute: Hashable {
 
 /// What opens from the trip's card.
 enum TripSheet: Identifiable, Hashable {
-    case end(TripEnd), time
+    case end(TripEnd), time, options
     var id: Self { self }
 }
 
@@ -51,7 +51,7 @@ final class AppModel {
     var sheetHeight: CGFloat = 0
     /// The lower edge of the trip's card at the top of the screen (App/TopBar.swift); 0 without one.
     var topCard: CGFloat = 0
-    /// What the trip's card opens, over the sheet: a place for one of its ends, or the time.
+    /// What the trip's card opens, over the sheet: a place for one of its ends, the time or the options.
     var tripSheet: TripSheet?
     /// The ••• button is fanned out.
     var menuOpen = false

@@ -42,7 +42,7 @@ final class JourneyMapLayer: MapLayer {
     private func read() {
         let journey = shown
         focus = app.journeys.focusedPart
-        endName = app.journeys.plannedTo?.name ?? String(localized: "Destination")
+        endName = app.journeys.plannedTo?.shownName ?? String(localized: "Destination")
         via = journey == nil ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
         friend = journey == nil ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
@@ -217,7 +217,8 @@ final class JourneyMapLayer: MapLayer {
     static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
         let segments = JourneyGeometry.segments(of: journey)
         let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
-        // (the whole journey clear of the buttons at the side)
-        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: 72) } else { app.map.fit(step, maxZoom: 17) }
+        // (between the trip's card and the sheet the free part is low, and nothing stands in it: the way fills it, with room for the
+        // pin and the names; without the card the whole journey stays clear of the buttons at the side)
+        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: app.showsTrip ? 38 : 72) } else { app.map.fit(step, maxZoom: 17) }
     }
 }

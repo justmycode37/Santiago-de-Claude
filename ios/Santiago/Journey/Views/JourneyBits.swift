@@ -86,7 +86,7 @@ struct TightLabel: LabelStyle {
     }
 }
 
-/// The platform, bay or pier as a small sign: "Pl. 7", "Bay B"; with a warning where it is another one than planned.
+/// The platform, bay or pier in plain words, its number strong: "Pl. 7", "Bay B"; with a warning where it is another one than planned.
 struct PlatformSign: View {
     let platform: QuayInfo
     /// "Platform 7 A–D" rather than "Pl. 7".
@@ -96,22 +96,19 @@ struct PlatformSign: View {
         if !platform.label.isEmpty {
             HStack(spacing: 4) {
                 if platform.planned != nil { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
-                Text(verbatim: "\(full ? platform.word : platform.short) \(platform.label)" + (full && !platform.sectors.isEmpty ? " \(platform.sectors)" : ""))
+                Text("\(Text(verbatim: full ? platform.word : platform.short)) \(Text(verbatim: platform.label + (full && !platform.sectors.isEmpty ? " \(platform.sectors)" : "")).fontWeight(.bold))")
             }
-            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .monospacedDigit()
             .foregroundStyle(platform.planned == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.alert))
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(platform.planned == nil ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(Palette.alert.opacity(0.12)), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: platform.spoken ?? ""))
         }
     }
 }
 
-/// "+3 min" in rose, or "−1 min" quietly.
+/// "+3 min" in red, or "−1 min" quietly.
 struct DelayText: View {
     let minutes: Int
 

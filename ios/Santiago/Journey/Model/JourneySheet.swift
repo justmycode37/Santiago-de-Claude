@@ -308,10 +308,13 @@ nonisolated extension JourneyTimeline {
             }
         }
         let metres = walkMetres(i) ?? 0, climb = walkClimb(i), level = levelChange(i), feats = features(i, c)
-        var meta: [String] = []
+        var meta: [String] = [], platforms: String?
         if change, st.minutes == 0 {
             let p = QuayInfo(rides[st.from!], arrival: true), q = QuayInfo(rides[st.next!], arrival: false)
-            if !p.label.isEmpty, !q.label.isEmpty { meta.append(p.kind == q.kind ? "\(p.word) \(p.label) → \(q.label)" : "\(p.short) \(p.label) → \(q.short) \(q.label)") }
+            if !p.label.isEmpty, !q.label.isEmpty {
+                meta.append(p.kind == q.kind ? "\(p.word) \(p.label) → \(q.label)" : "\(p.short) \(p.label) → \(q.short) \(q.label)")
+                platforms = String(localized: "\("\(p.word) \(p.label)") to \("\(q.word) \(q.label)")")
+            }
         }
         if metres > 0 { meta.append(Self.distance(Double(metres))) }
         if climb > 0 { meta.append("↑ \(climb) m") }
@@ -319,10 +322,13 @@ nonisolated extension JourneyTimeline {
         if !feats.text.isEmpty { meta.append(feats.text.joined(separator: ", ")) }
         if let spare, spare.easy { meta.append(spare.text) }
         var spoken = "\(lead) \(target.text), \(dur(seconds))"
+        if let platforms { spoken += ", \(platforms)" }
         if metres > 0 { spoken += ", \(Self.distance(Double(metres)))" }
         if climb > 0 { spoken += ", \(String(localized: "\(climb) m uphill"))" }
+        if let level { spoken += ", \(level.short)" }
         if !feats.text.isEmpty { spoken += ", \(feats.text.joined(separator: ", "))" }
         if feats.stepFree { spoken += ", \(String(localized: "step-free"))" }
+        if let spare, spare.easy { spoken += ", \(spare.text)" }
         let onward = viaSpare(at: i, now: c.now).flatMap { $0.level == .missed ? SpareLine($0) : nil }
         let kind: Kante_V1_WalkKind = st.via == .to ? .toVia : st.via == .from ? .fromVia : st.isFinal ? .egress : .access
         var over: SpareLine?

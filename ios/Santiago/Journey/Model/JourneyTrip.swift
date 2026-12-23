@@ -14,6 +14,11 @@ nonisolated extension JourneyEnd {
     }
 }
 
+nonisolated extension AppPlace {
+    /// Its name in the app's language, where it is the traveller's own position too.
+    var shownName: String { JourneyEnd.shown(kind == .currentLocation ? JourneyEnd.yourLocation : name) }
+}
+
 /// What the engine is asked. Handed in, so the tests answer it.
 nonisolated struct JourneyEngine: Sendable {
     /// What it said of itself; nil while it has not.

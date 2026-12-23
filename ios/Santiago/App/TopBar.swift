@@ -4,6 +4,7 @@ import SwiftUI
 /// journey are open, and beside it the round buttons. The sheet stops below the card.
 struct TopBar: View {
     @Environment(AppModel.self) private var app
+    @Environment(TrackingStore.self) private var tracking
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -15,6 +16,10 @@ struct TopBar: View {
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { app.topCard = $0 }
                         .onDisappear { app.topCard = 0 }
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+                } else if case .tracking = app.path.last, let plan = tracking.plan, let line = TripLine(plan) {
+                    JourneyPill(line: line, at: TripLine.time(of: tracking.place, on: plan, now: tracking.now)) { app.path.removeLast() }
+                        .opacity(app.menuOpen ? 0.2 : 1)
+                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 } else {
                     SearchAreaButton().padding(.top, 4)
                 }
@@ -25,7 +30,7 @@ struct TopBar: View {
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
-        .animation(.snappy(duration: 0.35), value: app.showsTrip)
+        .animation(.smooth(duration: 0.35), value: app.path.last)
         .background { if app.menuOpen { closer } }
     }
 
@@ -38,11 +43,12 @@ struct TopBar: View {
     }
 }
 
-/// The trip on glass over the map: where from, where to, when.
+/// The trip on glass over the map: where from, where to, when (`TripEditor`).
 struct TripCard: View {
     var body: some View {
         TripEditor()
-            .padding(.vertical, 4)
+            .padding(.top, 6)
+            .padding(.bottom, 2)
             .glassEffect(.regular, in: .rect(cornerRadius: 28))
     }
 }

@@ -11,14 +11,15 @@ nonisolated struct FareSubject: Equatable, Sendable {
     }
 }
 
-/// "CHF 12.40 Half Fare": the standard price of the journey. A tap chooses with or without the Half Fare Travelcard; with trip history
-/// on it opens the trip's fares, to confirm it (`tripForm` of src/extensions/fares/index.ts).
-struct FareChip: View {
+/// The standard price of the journey in its ••• menu, "Half Fare · CHF 12.40": with or without the Half Fare Travelcard. With trip
+/// history on it opens the trip's fares, to confirm it (`tripForm` of src/extensions/fares/index.ts).
+struct FareMenu: View {
     let journey: Journey
     let quote: FareQuote?
+    /// The trip's fares (`fareSheet`).
+    @Binding var isOpen: Bool
 
     @Environment(FareStore.self) private var fares
-    @State private var isOpen = false
 
     var body: some View {
         let half = fares.profile.hasHalfFare == true, shown = quote?.text(halfFare: half)
@@ -26,34 +27,32 @@ struct FareChip: View {
             let id = FareStore.tripID(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature)
             let before = fares.routeFare(from: trip.from, to: trip.to)?.0, kept = half ? before?.halfFare : before?.fare
             Button { isOpen = true } label: {
-                Label {
-                    if let shown { price(shown.price, Text(verbatim: shown.rate)) }
-                    else if let kept { price(FareQuote.money(kept), Text("Saved price")) }
-                    else { Text("Trip fares") }
-                } icon: { Image(systemName: fares.findConfirmed(id: id) == nil ? "francsign" : "checkmark.circle.fill") }
+                Label("Trip fares", systemImage: fares.findConfirmed(id: id) == nil ? "francsign" : "checkmark")
+                if let shown { Text(verbatim: "\(shown.rate) · \(shown.price)") }
+                else if let kept { Text("\(Text("Saved price")) · \(FareQuote.money(kept))") }
             }
-            .buttonStyle(.chip())
             .accessibilityHint("Fare options")
-            .sheet(isPresented: $isOpen) { FareSheet(trip: trip, id: id, quote: quote) }
-        } else if let shown {
-            Menu {
-                Section("Standard second-class fare") {
-                    Picker("Fare", selection: Binding(get: { half }, set: { fares.setHalfFare($0) })) {
-                        if let full = quote?.text(halfFare: false) { Text(verbatim: "\(full.rate) · \(full.price)").tag(false) }
-                        if let reduced = quote?.text(halfFare: true) { Text(verbatim: "\(reduced.rate) · \(reduced.price)").tag(true) }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+        } else if shown != nil {
+            Section("Standard second-class fare") {
+                Picker("Fare", selection: Binding(get: { half }, set: { fares.setHalfFare($0) })) {
+                    if let full = quote?.text(halfFare: false) { Text(verbatim: "\(full.rate) · \(full.price)").tag(false) }
+                    if let reduced = quote?.text(halfFare: true) { Text(verbatim: "\(reduced.rate) · \(reduced.price)").tag(true) }
                 }
-            } label: { price(shown.price, Text(verbatim: shown.rate)) }
-                .menuStyle(.button)
-                .buttonStyle(.chip())
-                .accessibilityHint("Standard second-class fare")
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
         }
     }
+}
 
-    private func price(_ amount: String, _ rate: Text) -> Text {
-        Text("\(Text(verbatim: amount).fontWeight(.semibold)) \(rate.foregroundStyle(.secondary))").monospacedDigit()
+extension View {
+    /// The trip's fares, opened from `FareMenu`.
+    func fareSheet(isPresented: Binding<Bool>, journey: Journey, quote: FareQuote?) -> some View {
+        sheet(isPresented: isPresented) {
+            if let trip = FareSubject(journey) {
+                FareSheet(trip: trip, id: FareStore.tripID(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature), quote: quote)
+            }
+        }
     }
 }
 
