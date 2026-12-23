@@ -1,0 +1,320 @@
+// LOGIC_TEST
+import XCTest
+@testable import Santiago
+
+/// "Good for today": what is suggested, when and to whom.
+final class ExploreTests: XCTestCase {
+    private let bern = SportPoint(7.4391, 46.9489)
+    private func at(_ s: String) -> Date { AppClock.parse(s)! }
+    private var winter: Date { at("2027-01-14T09:00") } // (a Thursday)
+    private var summer: Date { at("2027-07-15T09:00") }
+
+    /// A point so many kilometres north of Bern.
+    private func north(_ km: Double) -> SportPoint { SportPoint(bern.lon, bern.lat + km * 1000 / SportGeo.mPerDeg) }
+
+    private func area(_ id: String, _ lifts: Int, km: Double, slopes: Int = 50) -> ExploreData.Area { .init(id: id, name: id, lifts: lifts, km: slopes, door: north(km)) }
+    private func hike(_ id: String, minutes: Int = 120, top: Int = 700, km: Double, level: Int = 0, free: Bool = false, stops: Bool = true) -> ExploreData.Hike {
+        .init(id: id, name: "Way \(id)", from: "A\(id)", to: "B", km: 8, up: 100, minutes: minutes, top: top, level: level, isBarrierFree: free, hasStops: stops, start: north(km))
+    }
+    private func trip(_ id: String, _ hours: String = "Tu-Su 10:00-17:00", km: Double, chair: String = "") -> ExploreData.Trip {
+        .init(id: id, kind: "museum", name: id, town: "", hours: hours, website: "", wheelchair: chair, at: north(km))
+    }
+    private func event(_ id: String, _ when: String, km: Double, title: String? = nil) throws -> CommunityEvent {
+        let p = north(km)
+        let json: [String: Any] = ["id": id, "cat": "community", "title": title ?? id, "lat": p.lat, "lon": p.lon, "city": "Bern", "venue": "Hall, Street 1", "when": when,
+                                   "url": "", "cost": "", "attendance": "", "about": "", "audience": "", "tags": [String]()]
+        return try JSONDecoder().decode(CommunityEvent.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+    private func question(_ now: Date, _ fill: (inout ExploreQuestion) throws -> Void) rethrows -> ExploreQuestion {
+        var q = ExploreQuestion(now: now, here: bern)
+        try fill(&q)
+        return q
+    }
+    private func ids(_ q: ExploreQuestion) -> [String] { q.choose().map(\.id) }
+
+    // MARK: The mix
+
+    func testVariedAndNearFirst() throws {
+        let q = try question(winter) { q in
+            q.events = try (1...4).map { try event("e\($0)", "14 Jan 2027 · 14:00–16:00", km: Double($0)) }
+            q.data.ski = [area("big", 24, km: 50), area("other", 20, km: 60), area("third", 20, km: 61)]
+            q.data.hikes = (1...4).map { hike("\($0).01", km: Double($0) * 3) }
+            q.data.trips = (1...4).map { trip("t\($0)", km: 10 + Double($0)) }
+        }
+        let list = q.choose()
+        XCTAssertEqual(list.count, 5)
+        XCTAssertEqual(Set(list.map(\.kind)), [.event, .ski, .hike, .trip], "one of each before a second one")
+        XCTAssertEqual(list.map(\.km), list.map(\.km).sorted())
+        XCTAssertEqual(list.filter { $0.kind == .event }.count, 2)
+        XCTAssertEqual(q.choose().map(\.id), list.map(\.id))
+    }
+
+    func testOnlyWhatIsOn() {
+        var q = question(winter) { q in
+            q.data.ski = [area("a", 24, km: 50)]
+            q.data.hikes = [hike("1.01", km: 5)]
+        }
+        XCTAssertEqual(ids(q), ["hike:1.01", "ski:a"])
+        q.kinds = [.hike]
+        XCTAssertEqual(ids(q), ["hike:1.01"])
+        q.without = ["hike:1.01"]
+        XCTAssertEqual(ids(q), [])
+    }
+
+    func testTheSameAllDayAnotherTheNext() {
+        let make = { [self] (now: Date) in question(now) { q in q.data.trips = (0..<30).map { trip("t\($0)", "Mo-Su 08:00-20:00", km: 10 + Double($0)) } } }
+        let morning = ids(make(at("2027-01-14T08:00")))
+        XCTAssertEqual(ids(make(at("2027-01-14T13:00"))), morning)
+        let days = Set((15...24).map { ids(make(at("2027-01-\($0)T08:00"))) })
+        XCTAssertGreaterThan(days.count, 5)
+        // one shown stays when others come nearer
+        var moved = make(at("2027-01-14T13:00"))
+        moved.here = north(50)
+        moved.kept = morning
+        XCTAssertEqual(Set(ids(moved)), Set(morning))
+    }
+
+    // MARK: Is it true now
+
+    func testEvents() throws {
+        let list = try [
+            event("later", "14 Jan 2027 · 14:00–16:00", km: 1), event("over", "14 Jan 2027 · 07:00–08:00", km: 1.1), event("tomorrow", "15 Jan 2027 · 14:00–16:00", km: 1.2),
+            event("weekly", "Thursdays, 14:00–16:00", km: 1.3), event("far", "14 Jan 2027 · 14:00–16:00", km: 60), event("on", "14 Jan 2027 · 08:00–12:00", km: 1.4),
+        ]
+        XCTAssertEqual(ids(question(winter) { $0.events = list }), ["event:later", "event:on"])
+        XCTAssertEqual(ids(question(at("2027-01-14T11:30")) { $0.events = list }), ["event:later"], "half an hour is too little")
+        XCTAssertEqual(ids(question(at("2027-01-14T15:30")) { $0.events = list }), [])
+        // a series, and two at one door, are one
+        let series = try [event("a", "14 Jan 2027 · 14:00–16:00", km: 1, title: "Café"), event("b", "14 Jan 2027 · 17:00–18:00", km: 2, title: "Café"), event("c", "14 Jan 2027 · 18:00–19:00", km: 1)]
+        XCTAssertEqual(ids(question(winter) { $0.events = series }), ["event:a"])
+    }
+
+    func testSkiing() {
+        let areas = [area("large", 24, km: 60), area("small", 2, km: 60), area("one", 1, km: 5), .init(id: "nostop", name: "", lifts: 30, km: 90, door: nil)]
+        XCTAssertEqual(ids(question(winter) { $0.data.ski = areas }), ["ski:large"], "an hour and a half for two lifts is not worth it")
+        XCTAssertEqual(ids(question(summer) { $0.data.ski = areas }), [])
+        XCTAssertEqual(ids(question(at("2027-01-14T14:00")) { $0.data.ski = areas }), [], "the lifts stop soon after")
+        XCTAssertEqual(ids(question(at("2027-01-14T06:00")) { $0.data.ski = areas }), ["ski:large"])
+        XCTAssertEqual(ids(question(winter) { $0.data.ski = areas; $0.openLifts = ["large": 0] }), [], "closed")
+        let open = question(winter) { $0.data.ski = areas; $0.openLifts = ["large": 13] }.choose()
+        XCTAssertEqual(open.first?.why, .lifts(open: 13, all: 24))
+    }
+
+    func testBikingInSummer() {
+        let trails = [area("trails", 3, km: 40, slopes: 80), area("few", 0, km: 3, slopes: 4)]
+        XCTAssertEqual(ids(question(summer) { $0.data.mtb = trails }), ["bike:trails"])
+        XCTAssertEqual(ids(question(winter) { $0.data.mtb = trails }), [])
+        XCTAssertEqual(ids(question(at("2027-07-15T19:30")) { $0.data.mtb = trails }), [], "dark before one is back")
+    }
+
+    func testHikes() {
+        func only(_ h: ExploreData.Hike, _ now: Date) -> Bool { !question(now) { $0.data.hikes = [h] }.choose().isEmpty }
+        XCTAssertTrue(only(hike("1.01", km: 5), winter))
+        XCTAssertFalse(only(hike("1.01", top: 1800, km: 5), winter), "snow")
+        XCTAssertTrue(only(hike("1.01", top: 1800, km: 5), summer))
+        XCTAssertFalse(only(hike("1.01", minutes: 270, km: 5), at("2027-01-14T13:00")), "dark on the way")
+        XCTAssertTrue(only(hike("1.01", minutes: 270, km: 5), at("2027-07-15T13:00")))
+        XCTAssertFalse(only(hike("1.01", minutes: 60, km: 60), winter), "longer there than on it")
+        XCTAssertFalse(only(hike("1.01", minutes: 420, km: 5), summer), "a very long day")
+        XCTAssertFalse(only(hike("1.01", km: 5, level: 2), summer))
+        XCTAssertFalse(only(hike("1.01", km: 5, stops: false), summer), "no way back")
+        // two stages of one route are one suggestion
+        XCTAssertEqual(ids(question(winter) { $0.data.hikes = [hike("38.01", km: 5), hike("38.02", km: 6)] }).count, 1)
+        // nor two routes between the same places
+        var there = hike("1.01", km: 5), back = hike("2.01", km: 5.1)
+        (there.from, there.to, back.from, back.to) = ("Lugano", "Morcote", "Morcote", "Lugano")
+        XCTAssertEqual(ids(question(winter) { $0.data.hikes = [there, back] }).count, 1)
+    }
+
+    func testVisits() {
+        func only(_ hours: String, _ now: Date, km: Double = 20) -> Suggestion.Why? { question(now) { $0.data.trips = [trip("t", hours, km: km)] }.choose().first?.why }
+        XCTAssertEqual(only("Tu-Su 10:00-17:00", at("2027-01-14T11:00")), .visit(kind: "museum", from: nil, until: "17:00"))
+        XCTAssertEqual(only("Tu-Su 10:00-17:00", at("2027-01-14T08:00")), .visit(kind: "museum", from: "10:00", until: "17:00"))
+        XCTAssertEqual(only("24/7", at("2027-01-14T08:00")), .visit(kind: "museum", from: nil, until: nil))
+        XCTAssertNil(only("Tu-Su 10:00-17:00", at("2027-01-14T15:45")), "shut soon after one is there")
+        XCTAssertNil(only("Tu-Su 10:00-17:00", at("2027-01-11T11:00")), "a Monday")
+        XCTAssertNil(only("Th 16:00-20:00", at("2027-01-14T08:00")), "hours at the door")
+        XCTAssertNil(only("Apr-Oct: Mo-Su 10:00-17:00", winter), "hours the app cannot read are no promise")
+        XCTAssertNil(only("Mo-Su 10:00-17:00", at("2026-12-25T11:00")), "a public holiday it says nothing about")
+        XCTAssertNil(only("Tu-Su 10:00-17:00", at("2027-01-14T11:00"), km: 3), "around the corner is no trip")
+    }
+
+    // MARK: Who asks
+
+    func testWithoutBarriers() {
+        let q = question(winter) { q in
+            q.isBarrierFree = true
+            q.data.ski = [area("a", 24, km: 50)]
+            q.data.hikes = [hike("1.01", km: 5), hike("145.00", minutes: 85, km: 6, level: 1, free: true)]
+            q.data.trips = [trip("no", km: 10), trip("yes", km: 12, chair: "yes"), trip("limited", km: 13, chair: "limited")]
+        }
+        XCTAssertEqual(ids(q), ["hike:145.00", "trip:yes"])
+        var free = q
+        free.isBarrierFree = false
+        XCTAssertFalse(ids(free).contains("hike:145.00"), "ways for wheelchairs are short streets to others")
+    }
+
+    // MARK: How long it takes
+
+    func testWhatTheEngineSays() {
+        let base = question(winter) { q in q.data.ski = [area("a", 24, km: 50), area("b", 20, km: 52), area("c", 20, km: 54)] }
+        XCTAssertEqual(ids(base), ["ski:a", "ski:b", "ski:c"], "more of a kind where there is no other")
+        var q = base
+        q.travel = ["ski:a": .none, "ski:b": .takes(minutes: 200, arrival: winter + 200 * 60, by: .train)]
+        XCTAssertEqual(ids(q), ["ski:c"], "no way there, and too long a way")
+        q.travel = ["ski:a": .takes(minutes: 80, arrival: at("2027-01-14T15:00"), by: .train)]
+        XCTAssertFalse(ids(q).contains("ski:a"), "the next train is too late")
+        q.travel = ["ski:a": .takes(minutes: 80, arrival: at("2027-01-14T10:30"), by: .train)]
+        XCTAssertEqual(q.choose().first?.travel?.minutes, 80)
+    }
+
+    func testDaylight() throws {
+        // (noon by the longitude and the equation of time, half a day's length at 47° north on both sides of it)
+        for (day, rise, set) in [("2027-01-14", "08:11", "17:06"), ("2027-06-21", "05:33", "21:29"), ("2027-03-20", "06:33", "18:42")] {
+            let light = try XCTUnwrap(Daylight(on: at("\(day)T09:00"), at: bern))
+            XCTAssertEqual(light.rise.timeIntervalSince(at("\(day)T\(rise)")), 0, accuracy: 240, day)
+            XCTAssertEqual(light.set.timeIntervalSince(at("\(day)T\(set)")), 0, accuracy: 240, day)
+        }
+        XCTAssertNil(Daylight(on: winter, at: SportPoint(20, 78)))
+    }
+
+    // MARK: The store
+
+    private var data: ExploreData {
+        var d = ExploreData()
+        d.ski = [area("a", 24, km: 50), area("b", 20, km: 52), area("c", 20, km: 54)]
+        d.trips = [trip("t", km: 12)]
+        return d
+    }
+    private func circumstances(_ km: Double = 0, kinds: Set<Suggestion.Kind> = [.ski, .trip]) -> ExploreStore.Circumstances {
+        .init(here: north(km), isPosition: true, kinds: kinds, isBarrierFree: false, events: [])
+    }
+
+    func testAsksOnlyForWhatIsShownAndOnce() async {
+        let store = ExploreStore { [data] in data }
+        var asked: [String] = []
+        let ask: ExploreStore.Ask = { s, _, _ in asked.append(s.id); return s.id == "ski:a" ? .none : .takes(minutes: 40, arrival: self.winter + 2400, by: .train) }
+        await store.update(circumstances(), now: winter, ask: ask)
+        XCTAssertEqual(Set(store.today.map(\.id)), ["trip:t", "ski:b", "ski:c"], "a has no way there: the next one")
+        XCTAssertEqual(asked.sorted(), ["ski:a", "ski:b", "ski:c", "trip:t"])
+        XCTAssertTrue(store.today.allSatisfy { $0.travel?.minutes == 40 })
+        XCTAssertFalse(store.isOffline)
+        // a few steps on, and a moment later: known
+        await store.update(circumstances(0.1), now: winter + 60, ask: ask)
+        XCTAssertEqual(asked.count, 4, "\(asked)")
+        // in another town: asked anew
+        await store.update(circumstances(6), now: winter + 120, ask: ask)
+        XCTAssertGreaterThan(asked.count, 4)
+        XCTAssertEqual(store.tomorrow, [])
+    }
+
+    func testOffline() async {
+        let store = ExploreStore { [data] in data }
+        var asked = 0, isUp = false
+        let ask: ExploreStore.Ask = { _, _, _ in
+            asked += 1
+            guard isUp else { throw KanteError(reason: .down) }
+            return .takes(minutes: 40, arrival: self.winter + 2400, by: .train)
+        }
+        await store.update(circumstances(), now: winter, ask: ask)
+        XCTAssertTrue(store.isOffline)
+        XCTAssertEqual(store.today.count, 3)
+        XCTAssertTrue(store.today.allSatisfy { $0.travel == nil })
+        let first = asked
+        await store.update(circumstances(), now: winter + 60, ask: ask)
+        XCTAssertEqual(asked, first + 1, "one try, not all of them")
+        isUp = true
+        await store.update(circumstances(), now: winter + 120, ask: ask)
+        XCTAssertFalse(store.isOffline)
+        XCTAssertTrue(store.today.allSatisfy { $0.travel != nil })
+    }
+
+    func testClosedLiftsAndTheEvening() async {
+        let store = ExploreStore { [data] in data }
+        let ask: ExploreStore.Ask = { _, _, leaving in .takes(minutes: 40, arrival: (leaving ?? self.winter) + 2400, by: .train) }
+        await store.update(circumstances(), now: winter, openLifts: { $0 == "a" ? 0 : $0 == "b" ? 7 : nil }, ask: ask)
+        XCTAssertEqual(Set(store.today.map(\.id)), ["trip:t", "ski:b", "ski:c"])
+        XCTAssertEqual(store.today.first { $0.id == "ski:b" }?.why, .lifts(open: 7, all: 20))
+        await store.update(circumstances(), now: at("2027-01-14T18:00"), ask: ask)
+        XCTAssertEqual(store.today, [])
+        XCTAssertEqual(store.tomorrow.count, 3, "all closed: tomorrow's")
+    }
+
+    func testLeavingThePageStopsIt() async {
+        let store = ExploreStore { [data] in data }
+        let task = Task { await store.update(circumstances(), now: winter) { _, _, _ in try await Task.sleep(for: .seconds(60)); return .none } }
+        while store.today.isEmpty { await Task.yield() }
+        let started = Date()
+        task.cancel()
+        await task.value
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertEqual(store.today.count, 3, "what was chosen stays")
+        XCTAssertFalse(store.isOffline)
+    }
+
+    // MARK: The files
+
+    private static let real = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Explore/\(name).json")) }
+
+    func testTheAppsOwnData() {
+        let d = Self.real
+        XCTAssertGreaterThan(d.ski.count, 200)
+        XCTAssertGreaterThan(d.mtb.count, 100)
+        XCTAssertGreaterThan(d.hikes.count, 900)
+        XCTAssertGreaterThan(d.trips.count, 250)
+        for p in (d.ski + d.mtb).compactMap(\.door) + d.hikes.map(\.start) + d.trips.map(\.at) { XCTAssertTrue((45.7...47.9).contains(p.lat) && (5.8...10.6).contains(p.lon), "\(p)") }
+        XCTAssertNotNil(HikeRow.Sign(d.hikes[0].pageID))
+    }
+
+    /// A winter's and a summer's morning in four towns: something to suggest, varied, and quick to find.
+    func testRealDays() {
+        let started = Date()
+        for (town, p) in [("Bern", bern), ("Zürich", SportPoint(8.5402, 47.3782)), ("Lugano", SportPoint(8.9470, 46.0055)), ("Genève", SportPoint(6.1426, 46.2102))] {
+            for now in [winter, summer] {
+                var q = ExploreQuestion(now: now, here: p)
+                q.data = Self.real
+                let list = q.choose()
+                XCTAssertGreaterThanOrEqual(list.count, 3, "\(town) \(now)")
+                XCTAssertGreaterThanOrEqual(Set(list.map(\.kind)).count, 2, "\(town) \(now)")
+                if ProcessInfo.processInfo.environment["SHOW_EXPLORE"] != nil {
+                    print("\(town) \(SwissTime.clock(now))"); list.forEach { print("  \($0.name) | \(ExploreText.why($0.why, now: now)) | \(ExploreText.away($0.km))") }
+                }
+            }
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+    }
+
+    // MARK: The lists
+
+    func testLists() async {
+        var d = ExploreData()
+        d.ski = [area("Far", 4, km: 60), area("Near", 4, km: 20), .init(id: "nostop", name: "Nostop", lifts: 1, km: 2, door: nil)]
+        d.hikes = [hike("1.01", km: 5), hike("145.00", km: 2, free: true)]
+        d.trips = [trip("Castle", km: 9), trip("Zoo", km: 2, chair: "yes")]
+        func ids(_ l: ExploreList, _ q: String = "", free: Bool = false) async -> [String] { await ExploreRow.find(l, in: d, query: q, isBarrierFree: free, here: bern).map(\.id) }
+        var got = await ids(.ski)
+        XCTAssertEqual(got, ["Near", "Far", "nostop"])
+        got = await ids(.ski, " fa ")
+        XCTAssertEqual(got, ["Far"])
+        got = await ids(.hikes)
+        XCTAssertEqual(got, ["s:1.01"])
+        got = await ids(.hikes, free: true)
+        XCTAssertEqual(got, ["s:145.00"])
+        got = await ids(.trips)
+        XCTAssertEqual(got, ["Zoo", "Castle"])
+        got = await ids(.trips, free: true)
+        XCTAssertEqual(got, ["Zoo"])
+    }
+
+    func testTheWords() {
+        XCTAssertEqual(ExploreText.why(.lifts(open: 42, all: 60), now: winter), "42 lifts open")
+        XCTAssertEqual(ExploreText.why(.lifts(open: nil, all: 24), now: winter), "24 lifts, usually until 16:30")
+        XCTAssertEqual(ExploreText.why(.event(start: at("2027-01-14T14:00"), end: nil, venue: "Hall"), now: winter), "14:00 · Hall")
+        XCTAssertEqual(ExploreText.why(.event(start: at("2027-01-14T08:00"), end: at("2027-01-14T12:00"), venue: "Hall"), now: winter), "Until 12:00 · Hall")
+        XCTAssertEqual(ExploreText.why(.hike(minutes: 195, light: at("2027-01-14T17:06")), now: winter), "Hike of 3 h 15 min · light until 17:06")
+        XCTAssertEqual(ExploreText.why(.visit(kind: "zoo", from: nil, until: "17:00"), now: winter), "Zoo · open until 17:00")
+        XCTAssertEqual(ExploreText.way(84, by: .train), "1 h 24 min by train")
+        XCTAssertEqual(ExploreText.way(8, by: nil), "8 min on foot")
+        XCTAssertEqual(ExploreText.away(12.4), "12 km away")
+    }
+}
