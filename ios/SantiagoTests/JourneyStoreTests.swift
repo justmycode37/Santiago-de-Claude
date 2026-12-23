@@ -766,7 +766,6 @@ final class JourneyStoreTests: XCTestCase {
     func testAFollowedTripIsPlannedOnWhateverIsOnThePage() async throws {
         let stay = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600), here = CLLocationCoordinate2D(latitude: 47.1, longitude: 7.6)
         store.via = stay
-        app.settings.settings.stepFree = true
         answer(Fx.direct("a", dep: 10))
         await plan()
         let trip = try XCTUnwrap(store.followed("a"))
@@ -779,7 +778,7 @@ final class JourneyStoreTests: XCTestCase {
         (next.from, next.startsHere) = (JourneyEnd(title: JourneyEnd.yourLocation, at: here), true)
         // closed; and without an answer it stays so
         store.end()
-        app.settings.settings.stepFree = false
+        app.settings.settings.stepFree = true // (chosen on the way)
         XCTAssertNil(store.followed("a"))
         engine.plan = { _ in throw KanteError(reason: .down) }
         store.replan(next, isFromHere: true)
@@ -802,7 +801,7 @@ final class JourneyStoreTests: XCTestCase {
             XCTAssertEqual(store.via, stay)
             let asked = try XCTUnwrap(engine.plans.last)
             XCTAssertEqual(Double(asked.to.pos.latE7) / 1e7, zurich.latitude, accuracy: 1e-6)
-            XCTAssertEqual(asked.options.stairs, .never, "with the settings it was started with")
+            XCTAssertEqual(asked.options.stairs, .never, "with the settings as they are now")
             XCTAssertEqual(asked.via.first?.stayS, 600)
         }
     }

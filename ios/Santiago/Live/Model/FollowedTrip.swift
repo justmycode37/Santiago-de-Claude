@@ -1,9 +1,10 @@
 import CoreLocation
 import Foundation
 
-/// The trip the followed journey is for, as it was at "Start": its two ends, the via and the options. A new way is planned from this and
-/// never from the timetable page, where the traveller may have closed the trip or be planning another one meanwhile.
-nonisolated struct FollowedTrip: Equatable, Sendable {
+/// The trip the followed journey is for, as it was at "Start": its two ends and the via. A new way is planned from this and never from the
+/// timetable page, where the traveller may have closed the trip or be planning another one meanwhile. The options are not the trip's: all of
+/// them are in Settings, and a new way is planned with the settings as they are then.
+nonisolated struct FollowedTrip: Codable, Equatable, Sendable {
     /// Where it starts; nil where that is not known.
     var from: JourneyEnd?
     /// They start from where they are: a new plan does too.
@@ -11,8 +12,6 @@ nonisolated struct FollowedTrip: Equatable, Sendable {
     var to: JourneyEnd
     /// With the time to stay there.
     var via: JourneyVia?
-    var options: Kante_V1_PlanOptions
-    var lessOutside = false
 
     var withoutVia: FollowedTrip { var t = self; t.via = nil; return t }
 
@@ -29,30 +28,5 @@ nonisolated struct FollowedTrip: Equatable, Sendable {
         }
         if let here { (out.from, out.startsHere) = (JourneyEnd(title: JourneyEnd.yourLocation, at: here), true) }
         return out
-    }
-}
-
-nonisolated extension FollowedTrip: Codable {
-    private enum Key: String, CodingKey { case from, startsHere, to, via, options, lessOutside }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: Key.self)
-        self.init(from: try c.decodeIfPresent(JourneyEnd.self, forKey: .from), startsHere: try c.decode(Bool.self, forKey: .startsHere),
-                  to: try c.decode(JourneyEnd.self, forKey: .to), via: try c.decodeIfPresent(JourneyVia.self, forKey: .via),
-                  options: try Kante_V1_PlanOptions(serializedBytes: try c.decode(Data.self, forKey: .options)),
-                  lessOutside: try c.decode(Bool.self, forKey: .lessOutside))
-        guard to.isValid, from?.isValid != false, via?.isValid != false else {
-            throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "no trip"))
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: Key.self)
-        try c.encodeIfPresent(from, forKey: .from)
-        try c.encode(startsHere, forKey: .startsHere)
-        try c.encode(to, forKey: .to)
-        try c.encodeIfPresent(via, forKey: .via)
-        try c.encode(options.serializedData() as Data, forKey: .options)
-        try c.encode(lessOutside, forKey: .lessOutside)
     }
 }

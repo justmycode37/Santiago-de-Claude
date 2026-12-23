@@ -111,6 +111,8 @@ final class TrackingStore {
     private(set) var riding: Set<Int> = []
     private(set) var firstUnboarded = 0
     private var settings: Settings { app.settings.settings }
+    /// How they walk and change, by the settings as they are now.
+    private var walking: TripFollower.Options { .init(walkKmh: settings.walkKmh, plan: settings.planOptions, extraMin: settings.extraChangeMin) }
 
     // MARK: Start and stop
 
@@ -127,8 +129,7 @@ final class TrackingStore {
         if reminders.rules.leave?.isSnoozed == true { reminders.run(reminders.rules.dropLeave(of: t)) }
         own = resumed?.id == id ? resumed?.trip : app.journeys.followed(id)
         resumed = nil
-        let options = TripFollower.Options(walkKmh: settings.walkKmh, plan: settings.planOptions, extraMin: settings.extraChangeMin)
-        begin(TripFollower(t, options: options, destination: own?.to.coordinate, startsElsewhere: own?.startsHere == false), id: j.id)
+        begin(TripFollower(t, options: walking, destination: own?.to.coordinate, startsElsewhere: own?.startsHere == false), id: j.id)
         ids.insert(id)
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
         app.location.onFix = { [weak self] l in self?.fix(l) }
@@ -247,6 +248,7 @@ final class TrackingStore {
 
     private func tick() {
         guard follower != nil else { return }
+        follower!.options = walking // (step-free, say, chosen on the way counts at once)
         if let ask = follower!.follow(now: now) { walk(ask) }
         if nextPoll.map({ ContinuousClock.now >= $0 }) ?? true { poll() }
         update()
