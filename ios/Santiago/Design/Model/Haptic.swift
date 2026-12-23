@@ -18,7 +18,7 @@ nonisolated enum Haptic: Hashable, Sendable {
     case start
     /// The next step of a trip is on.
     case next
-    /// Get off soon: through a pocket.
+    /// Get off soon: the strongest there is.
     case getOff
     case arrived
 }
@@ -72,10 +72,13 @@ nonisolated extension Haptic {
     /// Settings › Haptic feedback silences all but the warning to get off, which has a switch of its own (`Settings.alightBuzz`).
     func plays(isOn: Bool) -> Bool { isOn || self == .getOff }
 
-    /// How long it takes, in seconds.
+    /// How long it takes, in seconds. (Those of the system do not say: a notice is two or three taps, the others one.)
     var length: Double {
-        guard case .pattern(let pulses, _) = feel else { return 0 }
-        return pulses.map { $0.at + $0.length }.max() ?? 0
+        switch feel {
+        case .selection, .impact: 0.05
+        case .notice: 0.3
+        case .pattern(let pulses, _): pulses.map { $0.at + $0.length }.max() ?? 0
+        }
     }
 
     /// Which of two at the same moment is felt.
@@ -100,15 +103,26 @@ nonisolated extension Haptic {
     }
 }
 
-/// Nothing is felt twice: what comes while another is still felt is left out, unless it says more.
+/// Never two at once. Of all that is asked for in one go only the one that says most is played. While one is still felt, one that says
+/// more waits for its end, and any other is left out.
 nonisolated struct HapticGate {
-    static let pause = 0.05
+    private var asked: Haptic?
     private var last: (weight: Int, until: Double)?
 
-    mutating func lets(_ h: Haptic, at now: Double) -> Bool {
-        if let last, now < last.until, h.weight <= last.weight { return false }
-        last = (h.weight, now + max(h.length, Self.pause))
-        return true
+    /// Whether it is the first of its go: `next(at:)` is to be called at the end of it.
+    mutating func ask(_ h: Haptic) -> Bool {
+        defer { if h.weight > asked?.weight ?? -1 { asked = h } }
+        return asked == nil
+    }
+
+    /// What is played of this go, and in how many seconds.
+    mutating func next(at now: Double) -> (haptic: Haptic, wait: Double)? {
+        guard let h = asked else { return nil }
+        asked = nil
+        let start = max(now, last?.until ?? now)
+        if let last, start > now, h.weight <= last.weight { return nil }
+        last = (h.weight, start + h.length)
+        return (h, start - now)
     }
 }
 

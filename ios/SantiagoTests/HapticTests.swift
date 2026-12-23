@@ -40,16 +40,35 @@ struct HapticTests {
         #expect(pulses.allSatisfy { $0.strength == 1 } && instead == .warning)
     }
 
-    /// (`#expect` cannot call what changes a value)
-    private func felt(_ all: [(Haptic, Double)]) -> [Bool] {
+    private struct Felt: Equatable { var haptic: Haptic, from: Double, to: Double }
+    /// What is felt of all that is asked for in each turn, and when.
+    private func felt(_ turns: [(at: Double, asked: [Haptic])]) -> [Felt] {
         var gate = HapticGate()
-        return all.map { gate.lets($0.0, at: $0.1) }
+        return turns.compactMap { t in
+            for h in t.asked { _ = gate.ask(h) }
+            return gate.next(at: t.at).map { Felt(haptic: $0.haptic, from: t.at + $0.wait, to: t.at + $0.wait + $0.haptic.length) }
+        }
+    }
+
+    @Test func ofOneTurnOnlyTheStrongestIsFelt() {
+        for asked in [[Haptic.select, .warning], [.warning, .select], [.select, .success, .select, .warning]] {
+            #expect(felt([(1, asked)]).map(\.haptic) == [.warning], "\(asked)")
+        }
+        #expect(felt([(1, [.swap, .snap])]).map(\.haptic) == [.swap], "of two alike the first")
+        var gate = HapticGate()
+        let firsts = [gate.ask(.select), gate.ask(.warning)]
+        #expect(firsts == [true, false], "one end of the turn for both")
+        let ends = [gate.next(at: 1)?.haptic, gate.next(at: 1)?.haptic]
+        #expect(ends == [.warning, nil])
     }
 
     @Test func nothingTwiceAtOnce() {
-        #expect(felt([(.swap, 1), (.select, 1.01), (.swap, 1.02), (.select, 1.06)]) == [true, false, false, true])
-        #expect(felt([(.select, 1), (.failure, 1.01)]) == [true, true], "what says more is felt all the same")
-        #expect(felt([(.getOff, 2), (.failure, 2.9), (.next, 2.9), (.next, 3.2)]) == [true, false, false, true], "nothing into the pattern")
+        #expect(felt([(1, [.swap]), (1.01, [.select]), (1.02, [.swap]), (1.06, [.select])]).map(\.from) == [1, 1.06])
+        #expect(felt([(1, [.success]), (1.1, [.select]), (1.4, [.select])]).map(\.from) == [1, 1.4], "nothing lighter into a notice")
+        #expect(felt([(2, [.getOff]), (2.9, [.failure]), (2.9, [.next]), (3.2, [.next])]).map(\.from) == [2, 3.2], "nothing into the pattern")
+        let late = felt([(1, [.select]), (1.01, [.failure]), (1.02, [.success]), (1.1, [.getOff])])
+        #expect(late.map(\.haptic) == [.select, .failure, .getOff], "what says more is felt all the same, after it")
+        for (a, b) in zip(late, late.dropFirst()) { #expect(a.to <= b.from + 0.000_001, "\(a) \(b)") }
     }
 
     @Test func thePointIsFeltOncePerPassing() {

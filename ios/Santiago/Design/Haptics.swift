@@ -10,16 +10,12 @@ extension View {
 
     /// Which one depends on the change: `.haptic(trigger: isOn) { _, on in .toggle(on) }`.
     func haptic<T: Equatable>(trigger: T, _ which: @escaping (_ old: T, _ new: T) -> Haptic?) -> some View {
-        sensoryFeedback(trigger: trigger) { old, new in
-            guard let h = which(old, new), Haptics.lets(h) else { return nil }
-            if case .pattern = h.feel { HapticPlayer.shared.play(h) }
-            return h.feel.sensory
-        }
+        onChange(of: trigger) { old, new in if let h = which(old, new) { Haptics.play(h) } }
     }
 }
 
 /// What the hand feels, by its meaning (`Haptic`; docs/design.md). The only file that knows the system's generators and Core Haptics.
-/// Without the hardware, and while the system forbids it (the microphone is recording, Low Power Mode), all of it is silent.
+/// Without the hardware, and while the system forbids it (the microphone is recording), all of it is silent.
 enum Haptics {
     /// Settings › Haptic feedback (`SettingsStore`, handed on by `SantiagoApp`).
     static var isOn = true
@@ -29,9 +25,21 @@ enum Haptics {
     private static let notice = UINotificationFeedbackGenerator()
     private static var impacts: [HapticFeel.Touch: UIImpactFeedbackGenerator] = [:]
 
-    /// For code without a view.
+    /// Not at once but at the end of this turn of the main actor: of several only the one that says most is felt (`HapticGate`).
     static func play(_ h: Haptic) {
-        guard lets(h) else { return }
+        if h == .start { prepare(.getOff) } // (a trip begins: its engine is there when it is needed)
+        guard h.plays(isOn: isOn), UIApplication.shared.applicationState != .background, gate.ask(h) else { return }
+        Task {
+            guard let (h, wait) = gate.next(at: ProcessInfo.processInfo.systemUptime) else { return }
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            give(h)
+        }
+    }
+
+    private static func give(_ h: Haptic) {
+        #if DEBUG
+        log.debug("\(String(describing: h), privacy: .public)")
+        #endif
         switch h.feel {
         case .selection: selection.selectionChanged()
         case .impact(let touch, let strength): impact(touch).impactOccurred(intensity: strength)
@@ -63,36 +71,10 @@ enum Haptics {
         return g
     }
 
-    /// Whether `h` is to be felt now.
-    fileprivate static func lets(_ h: Haptic) -> Bool {
-        guard h.plays(isOn: isOn), UIApplication.shared.applicationState != .background, gate.lets(h, at: ProcessInfo.processInfo.systemUptime) else { return false }
-        #if DEBUG
-        log.debug("\(String(describing: h), privacy: .public)")
-        #endif
-        return true
-    }
-
     #if DEBUG
     /// The simulator has no haptics: `xcrun simctl spawn booted log stream --level debug --predicate 'category == "haptics"'` says what would be felt.
     private static let log = Logger(subsystem: "app.omniroute.santiago", category: "haptics")
     #endif
-}
-
-private extension HapticFeel {
-    /// nil for a pattern, which SwiftUI has no word for.
-    var sensory: SensoryFeedback? {
-        switch self {
-        case .selection: .selection
-        case .impact(.light, let s): .impact(weight: .light, intensity: s)
-        case .impact(.medium, let s): .impact(weight: .medium, intensity: s)
-        case .impact(.soft, let s): .impact(flexibility: .soft, intensity: s)
-        case .impact(.rigid, let s): .impact(flexibility: .rigid, intensity: s)
-        case .notice(.success): .success
-        case .notice(.warning): .warning
-        case .notice(.error): .error
-        case .pattern: nil
-        }
-    }
 }
 
 /// Plays the patterns. The engine starts when one is needed, stops itself when idle, and is made anew after the system took it away.
@@ -108,16 +90,24 @@ private final class HapticPlayer {
 
     func play(_ h: Haptic) {
         guard isSupported, case .pattern(_, let instead) = h.feel else { return }
-        for _ in 0..<2 { // (the second time with a new engine)
-            do {
-                guard let pattern = try h.pattern() else { return }
-                let engine = try ready()
-                try engine.start()
-                try engine.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
-                return
-            } catch { engine = nil }
+        Task {
+            for _ in 0..<2 where await plays(h) { return } // (the second time with a new engine)
+            Haptics.play(instead)
         }
-        Haptics.play(instead)
+    }
+
+    /// (starting the engine takes a moment, which the screen does not wait for)
+    private func plays(_ h: Haptic) async -> Bool {
+        do {
+            guard let pattern = try h.pattern() else { return true }
+            let engine = try ready()
+            try await engine.start()
+            try engine.makePlayer(with: pattern).start(atTime: CHHapticTimeImmediate)
+            return true
+        } catch {
+            engine = nil
+            return false
+        }
     }
 
     private func ready() throws -> CHHapticEngine {
