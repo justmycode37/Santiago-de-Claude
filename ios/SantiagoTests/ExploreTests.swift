@@ -344,7 +344,7 @@ final class ExploreTests: XCTestCase {
         let a = Fx.call(1, "A", dep: Fx.at(10)), b = Fx.call(2, "B", arr: Fx.at(40))
         let ok = Journey(Fx.direct("ok", dep: 10, mins: 30))
         var got = try await ask(JourneyTimeQuery(), ok)
-        XCTAssertEqual(got, .takes(minutes: 30, arrival: now + 2400, by: .train, leave: now + 600))
+        XCTAssertEqual(got, .takes(minutes: 33, arrival: now + 2400, by: .train, leave: now + 420), "with the three minutes' walk to the train")
         got = try await ask(JourneyTimeQuery(), Journey(Fx.journey("off", [Fx.ride("t", line: Fx.ic, headsign: "B", from: a, to: b, cancelled: true)])))
         XCTAssertEqual(got, .none, "cancelled")
         got = try await ask(JourneyTimeQuery(), Journey(Fx.journey("miss", [Fx.ride("t", line: Fx.ic, headsign: "B", from: a, to: b)], alerts: [Fx.alert(.missedConnection)])))
@@ -354,7 +354,7 @@ final class ExploreTests: XCTestCase {
         // the one that is there as it opens has left: the next one
         let gone = Journey(Fx.direct("gone", dep: -5, mins: 60))
         got = try await ask(opens, gone, ok)
-        XCTAssertEqual(got.minutes, 30)
+        XCTAssertEqual(got.minutes, 33)
         XCTAssertEqual(asked, [opens, JourneyTimeQuery()])
         got = try await ask(opens, gone, gone)
         XCTAssertEqual(got, .none)
