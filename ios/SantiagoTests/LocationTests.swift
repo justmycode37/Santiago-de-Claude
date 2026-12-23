@@ -28,6 +28,24 @@ final class LocationTests: XCTestCase {
         }
     }
 
+    /// "Precise Location" is off: the start says so, until an exact fix has come or a start is chosen.
+    func testARoughStartIsKnownAsOne() {
+        let l = known(), app = AppModel(location: l, kante: KanteClient(baseURL: nil))
+        XCTAssertFalse(app.isStartRough)
+        l.changed(.authorizedWhenInUse, isPrecise: false)
+        l.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: 4200, verticalAccuracy: -1, timestamp: Date()))
+        XCTAssertTrue(app.isStartRough)
+        app.from = AppPlace(name: "Home", coordinate: bern, kind: .address)
+        XCTAssertFalse(app.isStartRough, "a start of their own")
+        app.from = nil
+        l.changed(.authorizedWhenInUse, isPrecise: true)
+        XCTAssertTrue(app.isStartRough, "allowed, but the place is still the old one")
+        l.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: 4200, verticalAccuracy: -1, timestamp: Date()))
+        XCTAssertTrue(app.isStartRough)
+        l.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: 9, verticalAccuracy: 5, timestamp: Date()))
+        XCTAssertFalse(app.isStartRough)
+    }
+
     func testWhatTheScreenNeedsItFor() {
         let app = AppModel(location: known(), kante: KanteClient(baseURL: nil)), all = app.settings.settings
         defer { app.settings.settings = all }

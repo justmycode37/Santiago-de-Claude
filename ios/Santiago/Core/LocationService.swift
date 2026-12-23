@@ -17,6 +17,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var authorization: CLAuthorizationStatus
     /// "Precise Location" is on for the app; without it a fix is kilometres off.
     private(set) var isPrecise: Bool
+    /// The place is only roughly the traveller's, kilometres off perhaps: it came without "Precise Location".
+    private(set) var isRough = false
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
     @ObservationIgnored var onFix: ((CLLocation) -> Void)?
@@ -33,8 +35,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     var isAuthorized: Bool { authorization == .authorizedWhenInUse || authorization == .authorizedAlways }
 
-    /// Asks for the exact position until the app is left (the reason is in Info.plist).
-    func askForPrecise() { manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "FollowJourney") }
+    /// What the exact position is asked for: the reasons in Info.plist.
+    enum PreciseReason: String { case follow = "FollowJourney", plan = "PlanJourney" }
+    /// Asks for the exact position until the app is left.
+    func askForPrecise(to reason: PreciseReason = .follow) { manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: reason.rawValue) }
 
     func requestPermission() { manager.requestWhenInUseAuthorization() }
 
@@ -139,9 +143,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let isPretending = false
     #endif
 
+    private static let roughM = 500.0
     private func take(_ locations: [CLLocation]) {
         guard let last = locations.last else { return }
         location = last
+        // (once allowed, the next fix may still be an old one)
+        let rough = !isPrecise || (isRough && last.horizontalAccuracy > Self.roughM)
+        if rough != isRough { isRough = rough }
         if !isSettled, LocationPlan.isSettled(accuracy: last.horizontalAccuracy, waited: unsettledAt.duration(to: .now) / .seconds(1)) {
             isSettled = true
             adjust()
@@ -152,6 +160,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     /// A position that is not the phone's (Settings › Testing tools): the app is there until the next real fix.
     func simulate(_ c: CLLocationCoordinate2D) {
+        isRough = false
         location = CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: -1, timestamp: Date())
     }
 
@@ -164,7 +173,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// The app may not know the place any more (taken away in Settings, or "Allow Once" has run out): what it knew is forgotten too.
     private func forget() {
         stop()
-        (location, heading, headingAccuracy, recentFixes) = (nil, nil, nil, [])
+        (location, heading, headingAccuracy, recentFixes, isRough) = (nil, nil, nil, [], false)
     }
 
     /// What the traveller lets the app know, as iOS says it.

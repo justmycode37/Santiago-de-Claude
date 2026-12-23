@@ -527,6 +527,24 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertLessThan(Date.now.timeIntervalSince(asked), 5, "it waited for a new fix")
     }
 
+    /// Planned from a rough place: once the exact one is known the same trip is planned from there, once.
+    func testTheExactStartPlansTheTripAgain() async {
+        func fix(_ accuracy: Double) -> CLLocation { CLLocation(coordinate: bern.coordinate, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: 5, timestamp: Date()) }
+        app.from = nil
+        app.location.pretend(fix(9))
+        app.location.changed(.authorizedWhenInUse, isPrecise: false)
+        app.location.pretend(fix(4200))
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        store.planIfNeeded()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 1)
+        app.location.changed(.authorizedWhenInUse, isPrecise: true)
+        app.location.pretend(fix(9))
+        for _ in 0..<2 { store.planIfNeeded(); await store.settled() }
+        XCTAssertEqual(engine.plans.count, 2)
+    }
+
     func testComingBackAsksForTheLiveTimesAtOnce() async {
         answer(Fx.direct("a", dep: 10))
         await plan()

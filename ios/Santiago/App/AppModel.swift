@@ -106,6 +106,9 @@ final class AppModel {
         return nil
     }
 
+    /// The trip starts where the traveller is, and that is known only roughly: the way to the first stop may be another one.
+    var isStartRough: Bool { from == nil && location.location != nil && location.isRough }
+
     /// What wants to know where the traveller is, by what is on the screen.
     var locationNeeds: Set<LocationNeed> {
         var needs: Set<LocationNeed> = []

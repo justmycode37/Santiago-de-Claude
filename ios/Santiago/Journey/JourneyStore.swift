@@ -161,6 +161,8 @@ final class JourneyStore {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// What the last plan was for (the ends and the time): a screen that appears again does not plan again.
     @ObservationIgnored private var planKey: PlanKey?
+    /// The last plan started at a place that is only roughly the traveller's.
+    @ObservationIgnored private var wasStartRough = false
     /// The trip the detour is for.
     @ObservationIgnored private var detourKey: TripKey?
     /// A journey's id changes when its live times move: where a new plan has the same rides, the old id leads to it.
@@ -282,9 +284,9 @@ final class JourneyStore {
         return true
     }
 
-    /// Plans where the trip, the time or Less outside have changed since the last plan, or the last one failed.
+    /// Plans where the trip, the time or Less outside have changed since the last plan, the last one failed, or the exact start is known by now.
     func planIfNeeded() {
-        if planKey == wantedKey, phase != .idle, !isFailed { return }
+        if planKey == wantedKey, phase != .idle, !isFailed, !(wasStartRough && !app.isStartRough) { return }
         // (the position was taken away on the way: the journey they follow goes on by its timetable)
         if followedID != nil, app.to != nil, app.origin == nil { return }
         plan()
@@ -328,6 +330,7 @@ final class JourneyStore {
         let settings = app.settings.settings, start = JourneyEnd(from), end = JourneyEnd(to)
         let query = detour?.leaves(now: now()).map { TimeQuery(date: $0) } ?? query
         planKey = wantedKey
+        wasStartRough = detour?.from == nil && app.isStartRough
         if app.from != nil || detour?.from != nil, start.isSame(as: end) {
             if detour != nil { return take(nil) }
             show(nil)
