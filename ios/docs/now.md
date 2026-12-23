@@ -12,7 +12,7 @@ The first page: when to leave for work, for home and for the usual places, and w
 3. **What is searched most** (`HistoryLog.score`, used more than once lately): what was last used within two hours of this time of day goes first.
    Only while "Remember searches" is on.
 
-A place within 250 m of you has no card, and each place has one. While the page is looked at the cards keep their order; coming back works it out anew.
+A place within 250 m of you has no card, and each place has one. While the page is looked at the cards keep their order; coming back works it out anew, and what is known of each stays on it.
 
 ## When to leave
 

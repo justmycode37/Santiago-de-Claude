@@ -42,10 +42,10 @@ final class NowStoreTests: XCTestCase {
     private func place(_ name: String, _ lat: Double, _ lon: Double) -> HistoryPlace {
         HistoryPlace(title: name, sub: "", kind: "address", origin: "address", lat: lat, lon: lon, kanteID: nil)
     }
-    private func newStore() -> NowStore {
+    private func newStore(looked: @escaping () -> Void = {}) -> NowStore {
         let answers = answers
         return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults,
-                        savedJourneys: SavedJourneyStore(defaults: defaults), now: { answers.now }, online: { answers.isOnline })
+                        savedJourneys: SavedJourneyStore(defaults: defaults), now: { answers.now }, online: { looked(); return answers.isOnline })
     }
     private func pass(_ minutes: Double) { answers.now += minutes * 60 }
     private func next(_ s: NowStore, _ i: Int = 0) -> NowOption? { NowOption.next(s.cards[i].options, now: answers.now.timeIntervalSince1970) }
@@ -194,6 +194,48 @@ final class NowStoreTests: XCTestCase {
         await s.refresh()
         XCTAssertEqual(answers.asked.count, 2)
         XCTAssertNotNil(next(s))
+    }
+
+    /// Back from another tab, the search or the settings: the cards stand as they were, also one without a way there.
+    func testComingBackChangesNothing() async {
+        var looks = 0
+        let s = newStore { looks += 1 }
+        func lookOnce() async {
+            let before = looks, page = Task { await s.run() }
+            await eventually { looks > before && s.cards.count == 2 && s.cards.allSatisfy { $0.asked != nil } }
+            page.cancel()
+            await page.value
+        }
+        answers.plan = { r in r.to.pos.lonE7 > 74_600_000 ? [] : [Fx.direct("a", dep: 10)] }
+        await lookOnce()
+        let shown = { s.cards.map { s.shown($0, now: self.answers.now.timeIntervalSince1970) } }, was = shown()
+        XCTAssertEqual(was.last, .noWay)
+        let changed = expectation(description: "the cards were touched")
+        changed.isInverted = true
+        withObservationTracking { _ = s.cards } onChange: { changed.fulfill() }
+        defaults.set(Data("{}".utf8), forKey: NowKept.key) // (not read again)
+        await lookOnce()
+        await fulfillment(of: [changed], timeout: 0)
+        XCTAssertEqual(shown(), was)
+        XCTAssertEqual(answers.asked.count, 2, "nor is anything asked while it is fresh")
+        // but what was deleted meanwhile is gone
+        NowKept.forget(defaults)
+        s.update(inOrder: true)
+        XCTAssertEqual(s.cards.map(\.asked), [nil, nil])
+    }
+
+    /// Later in the day another card comes first; what is known of each stays.
+    func testComingBackPutsThemInOrder() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        let was = s.cards
+        pass(20 * 60) // (from noon to the next morning: Work before Home)
+        s.update()
+        XCTAssertEqual(s.cards.map(\.id), was.map(\.id), "not under your finger")
+        s.update(inOrder: true)
+        XCTAssertEqual(s.cards.map(\.id), ["work", "home"])
+        for c in was { XCTAssertEqual(s.cards.first { $0.id == c.id }?.options, c.options) }
     }
 
     func testClearingTheHistoryDeletesTheLastAnswers() async {

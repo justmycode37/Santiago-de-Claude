@@ -37,6 +37,7 @@ final class NowStore {
     @ObservationIgnored private let online: () -> Bool
     /// The last answers, also of the last time the app was open: what is shown without a connection.
     @ObservationIgnored private var kept: NowKept
+    @ObservationIgnored private var deletions = NowKept.deletions
     @ObservationIgnored private var tried: [String: Double] = [:]
     /// The last time each card was asked for, counted: an answer of an earlier one comes too late.
     @ObservationIgnored private var turns: [String: Int] = [:]
@@ -63,9 +64,10 @@ final class NowStore {
         #if DEBUG
         if isStandIn { return }
         #endif
-        (cards, kept) = ([], .read(defaults)) // (looked at anew: the order may be another one, and the history may have been cleared)
+        var isBack = true // (looked at anew: the cards are still there, only their order may be another one)
         while !Task.isCancelled {
-            update()
+            update(inOrder: isBack)
+            isBack = false
             await refresh()
             try? await Task.sleep(for: .seconds(here == nil && app.location.isAuthorized && !isRough ? 1 : NowOption.movingRestS))
         }
@@ -87,11 +89,13 @@ final class NowStore {
         cards.flatMap(\.options).filter { !$0.isWalk }.map { Date(timeIntervalSince1970: $0.leave + NowOption.grace) }.filter { $0 > now }
     }
 
-    /// Which cards there are.
-    func update() {
+    /// Which cards there are; what is known of one stays. `inOrder`: the likeliest first, else each keeps its place.
+    func update(inOrder: Bool = false) {
         #if DEBUG
         if isStandIn { return }
         #endif
+        // (the history was cleared, and the last answers with it)
+        if deletions != NowKept.deletions { (deletions, kept, cards) = (NowKept.deletions, NowKept(), []) }
         look()
         let t = now(), ms = t.timeIntervalSince1970 * 1000
         let journeys = (savedJourneys ?? app.journeys.saved).list(now: t).compactMap { s -> NowTargets.Route? in
@@ -100,7 +104,7 @@ final class NowStore {
         }
         let wanted = NowTargets.targets(saved: search.saved.list, journeys: journeys, history: search.history.isOn() ? search.history.log.list : [], here: here,
                                         hour: Self.hour(t), now: ms) { Self.hour(Date(timeIntervalSince1970: $0 / 1000)) }
-        let targets = NowTargets.keepingOrder(cards.map(\.target), wanted)
+        let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
         if targets == cards.map(\.target) { return }
         cards = targets.prefix(NowTargets.most).map { target in
             if var old = cards.first(where: { $0.id == target.id }) { old.target = target; return old }
@@ -141,7 +145,7 @@ final class NowStore {
                 }
             }
             for await (id, answer) in group {
-                guard !Task.isCancelled else { continue }
+                guard !Task.isCancelled, deletions == NowKept.deletions else { continue }
                 open.remove(id)
                 guard turns[id] == turn, let i = cards.firstIndex(where: { $0.id == id }) else { continue }
                 switch answer {
@@ -154,7 +158,7 @@ final class NowStore {
         }
         for id in open where turns[id] == turn { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
         if open.isEmpty, turn == self.turn { (askedWith, askedLess) = (options, less) }
-        if !due.isEmpty, !Task.isCancelled { kept.write(defaults, now: t) }
+        if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions { kept.write(defaults, now: t) }
     }
 
     /// Removed by hand: nothing of it stays here either.
