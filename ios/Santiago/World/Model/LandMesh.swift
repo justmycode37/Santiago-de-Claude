@@ -37,31 +37,106 @@ nonisolated struct LandMesh: Sendable {
         let low = mesh.low, range = max(0.01, mesh.high - mesh.low)
         // The points' rows are even in degrees; on the map they are not. (Exact at 65 rows, between them the curve through three.)
         let steps = 64
-        let rows = (0...steps).map { (LocalFrame.y(south + degrees * Double($0) / Double(steps)) - rect.north) / rect.height * Double(Self.full) }
-        // The earth's axes, east and north. (One pair is enough for a tile, but at the coarsest levels.)
-        func axes(_ lon: Double, _ lat: Double) -> (SIMD3<Float>, SIMD3<Float>) {
-            let (o, a) = (lon * .pi / 180, lat * .pi / 180)
-            return (SIMD3(Float(-sin(o)), Float(cos(o)), 0), SIMD3(Float(-sin(a) * cos(o)), Float(-sin(a) * sin(o)), Float(cos(a))))
+        var rows = [Double](repeating: 0, count: steps + 1)
+        let invH = Double(Self.full) / rect.height
+        for s in 0...steps {
+            rows[s] = (LocalFrame.y(south + degrees * Double(s) / Double(steps)) - rect.north) * invH
         }
-        let middle = axes(west + degrees / 2, south + degrees / 2)
-        var points: [Point] = []
-        points.reserveCapacity(n + 1024)
-        let ups = mesh.normals
-        for i in 0..<n {
-            let t = Double(mesh.v[i]) / Double(Self.full) * Double(steps), k = min(Int(t), steps - 1), f = t - Double(k)
-            let bend = k + 2 <= steps ? (rows[k + 2] - 2 * rows[k + 1] + rows[k]) / 2 : (rows[k + 1] - 2 * rows[k] + rows[k - 1]) / 2
-            let y = rows[k] + (rows[k + 1] - rows[k]) * f + bend * f * (f - 1)
-            var lean = SIMD2<Float>.zero
-            if !ups.isEmpty {
-                let (e, o) = key.level > 8 ? middle : axes(west + degrees * Double(mesh.u[i]) / 32767, south + degrees * Double(mesh.v[i]) / 32767)
-                lean = SIMD2(simd_dot(ups[i], e), simd_dot(ups[i], o))
-            }
-            points.append(Point(x: mesh.u[i], y: UInt16(max(0, min(32767, y.rounded()))), h: UInt16((Float(mesh.h[i]) / 32767 * 65535).rounded()),
-                                lean: SIMD2(Int8((lean.x * 127).rounded()), Int8((lean.y * 127).rounded()))))
+        // Precompute quadratic interpolation coefficients (r0, d1, bend) per interval so the vertex loop has zero branches.
+        var segR0 = [Double](repeating: 0, count: steps)
+        var segD1 = [Double](repeating: 0, count: steps)
+        var segBend = [Double](repeating: 0, count: steps)
+        for k in 0..<steps {
+            segR0[k] = rows[k]
+            segD1[k] = rows[k + 1] - rows[k]
+            segBend[k] = k + 2 <= steps ? (rows[k + 2] - 2 * rows[k + 1] + rows[k]) * 0.5 : (rows[k + 1] - 2 * rows[k] + rows[k - 1]) * 0.5
         }
 
-        if !ups.isEmpty, key.level >= 10 {
-            let metre = LocalFrame(CLLocationCoordinate2D(latitude: south + degrees / 2, longitude: west + degrees / 2)).metre
+        @inline(__always) func axes(_ lon: Double, _ lat: Double) -> (SIMD3<Float>, SIMD3<Float>) {
+            let (o, a) = (lon * .pi / 180, lat * .pi / 180)
+            let so = sin(o), co = cos(o), sa = sin(a), ca = cos(a)
+            return (SIMD3(Float(-so), Float(co), 0), SIMD3(Float(-sa * co), Float(-sa * so), Float(ca)))
+        }
+        let middle = axes(west + degrees * 0.5, south + degrees * 0.5)
+        let ups = mesh.normals
+        let hasUps = !ups.isEmpty
+        let vScale = Double(steps) / Double(Self.full)
+        let hScale = 65535.0 / 32767.0
+        let degScale = degrees / 32767.0
+
+        var points = [Point](unsafeUninitializedCapacity: n) { dst, used in
+            let dstP = dst.baseAddress!
+            mesh.u.withUnsafeBufferPointer { uP in
+                mesh.v.withUnsafeBufferPointer { vP in
+                    mesh.h.withUnsafeBufferPointer { hP in
+                        ups.withUnsafeBufferPointer { upP in
+                            segR0.withUnsafeBufferPointer { r0P in
+                                segD1.withUnsafeBufferPointer { d1P in
+                                    segBend.withUnsafeBufferPointer { bP in
+                                        if hasUps && key.level > 8 {
+                                            let e = middle.0, o = middle.1
+                                            for i in 0..<n {
+                                                let t = Double(vP[i]) * vScale
+                                                let ki = Int(t)
+                                                let k = ki < steps ? ki : steps - 1
+                                                let f = t - Double(k)
+                                                let y = r0P[k] + d1P[k] * f + bP[k] * (f * (f - 1))
+                                                let yc = y < 0 ? 0.0 : (y > 32767.0 ? 32767.0 : y)
+                                                let up = upP[i]
+                                                let lx = simd_dot(up, e), ly = simd_dot(up, o)
+                                                dstP[i] = Point(
+                                                    x: uP[i],
+                                                    y: UInt16(yc.rounded()),
+                                                    h: UInt16((Double(hP[i]) * hScale).rounded()),
+                                                    lean: SIMD2(Int8((lx * 127).rounded()), Int8((ly * 127).rounded()))
+                                                )
+                                            }
+                                        } else if hasUps {
+                                            for i in 0..<n {
+                                                let t = Double(vP[i]) * vScale
+                                                let ki = Int(t)
+                                                let k = ki < steps ? ki : steps - 1
+                                                let f = t - Double(k)
+                                                let y = r0P[k] + d1P[k] * f + bP[k] * (f * (f - 1))
+                                                let yc = y < 0 ? 0.0 : (y > 32767.0 ? 32767.0 : y)
+                                                let (e, o) = axes(west + degScale * Double(uP[i]), south + degScale * Double(vP[i]))
+                                                let up = upP[i]
+                                                let lx = simd_dot(up, e), ly = simd_dot(up, o)
+                                                dstP[i] = Point(
+                                                    x: uP[i],
+                                                    y: UInt16(yc.rounded()),
+                                                    h: UInt16((Double(hP[i]) * hScale).rounded()),
+                                                    lean: SIMD2(Int8((lx * 127).rounded()), Int8((ly * 127).rounded()))
+                                                )
+                                            }
+                                        } else {
+                                            for i in 0..<n {
+                                                let t = Double(vP[i]) * vScale
+                                                let ki = Int(t)
+                                                let k = ki < steps ? ki : steps - 1
+                                                let f = t - Double(k)
+                                                let y = r0P[k] + d1P[k] * f + bP[k] * (f * (f - 1))
+                                                let yc = y < 0 ? 0.0 : (y > 32767.0 ? 32767.0 : y)
+                                                dstP[i] = Point(
+                                                    x: uP[i],
+                                                    y: UInt16(yc.rounded()),
+                                                    h: UInt16((Double(hP[i]) * hScale).rounded()),
+                                                    lean: .zero
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            used = n
+        }
+
+        if hasUps, key.level >= 10 {
+            let metre = LocalFrame(CLLocationCoordinate2D(latitude: south + degrees * 0.5, longitude: west + degrees * 0.5)).metre
             Self.calm(&points, mesh.triangles, range: range, wide: rect.width / metre, tall: rect.height / metre)
         }
 
@@ -73,106 +148,318 @@ nonisolated struct LandMesh: Sendable {
         var points = surface
         let n = points.count
         (self.low, self.range) = (low, range)
-        // Each triangle goes to the part its middle is in, the parts one after the other.
-        let t = corners.count / 3, cell = 3 * 32768 / Self.side
-        var home = [UInt8](repeating: 0, count: t), sizes = [Int](repeating: 0, count: 16)
-        for i in 0..<t {
-            let (a, b, c) = (points[Int(corners[i * 3])], points[Int(corners[i * 3 + 1])], points[Int(corners[i * 3 + 2])])
-            let p = (Int(a.y) + Int(b.y) + Int(c.y)) / cell * Self.side + (Int(a.x) + Int(b.x) + Int(c.x)) / cell
-            home[i] = UInt8(p)
-            sizes[p] += 1
-        }
-        var at = [Int](repeating: 0, count: 16), parts = [Part](repeating: Part(), count: 17)
-        for p in 0..<16 { at[p] = p == 0 ? 0 : at[p - 1] + sizes[p - 1]; parts[p] = Part(first: UInt32(at[p] * 3), count: UInt32(sizes[p] * 3), west: 32767, north: 32767, east: 0, south: 0, low: .infinity, high: -.infinity) }
-        var triangles = [UInt32](repeating: 0, count: t * 3)
-        let toMetres = range / 65535
-        for i in 0..<t {
-            let p = Int(home[i]), o = at[p] * 3
-            at[p] += 1
-            for k in 0..<3 {
-                let v = corners[i * 3 + k], q = points[Int(v)], h = low + Float(q.h) * toMetres
-                triangles[o + k] = v
-                parts[p].west = min(parts[p].west, Float(q.x)); parts[p].east = max(parts[p].east, Float(q.x))
-                parts[p].north = min(parts[p].north, Float(q.y)); parts[p].south = max(parts[p].south, Float(q.y))
-                parts[p].low = min(parts[p].low, h); parts[p].high = max(parts[p].high, h)
+        let t = corners.count / 3
+        let invCell = 1.0 / Double(3 * 32768 / Self.side) // cell = 24576
+        var sizes = [Int](repeating: 0, count: 16)
+
+        // Single pass computes part index per triangle + bucket sizes
+        let home = [UInt8](unsafeUninitializedCapacity: t) { hDst, hUsed in
+            let hP = hDst.baseAddress!
+            points.withUnsafeBufferPointer { ptsP in
+                corners.withUnsafeBufferPointer { cP in
+                    sizes.withUnsafeMutableBufferPointer { szP in
+                        for i in 0..<t {
+                            let o = i &* 3
+                            let a = ptsP[Int(cP[o])], b = ptsP[Int(cP[o + 1])], c = ptsP[Int(cP[o + 2])]
+                            let px = (Int(a.x) &+ Int(b.x) &+ Int(c.x)) / 24576
+                            let py = (Int(a.y) &+ Int(b.y) &+ Int(c.y)) / 24576
+                            let p = py &* 4 &+ px
+                            hP[i] = UInt8(p)
+                            szP[p] &+= 1
+                        }
+                    }
+                }
             }
+            hUsed = t
+        }
+        _ = invCell
+
+        // Track part bounds in integer UInt16 while scattering triangles, then convert to Float once per part!
+        var at = [Int](repeating: 0, count: 16)
+        var parts = [Part](repeating: Part(), count: 17)
+        var pMinX = [UInt16](repeating: 32767, count: 16), pMaxX = [UInt16](repeating: 0, count: 16)
+        var pMinY = [UInt16](repeating: 32767, count: 16), pMaxY = [UInt16](repeating: 0, count: 16)
+        var pMinH = [UInt16](repeating: 65535, count: 16), pMaxH = [UInt16](repeating: 0, count: 16)
+        for p in 0..<16 {
+            at[p] = p == 0 ? 0 : at[p - 1] + sizes[p - 1]
+            parts[p] = Part(first: UInt32(at[p] * 3), count: UInt32(sizes[p] * 3), west: 32767, north: 32767, east: 0, south: 0, low: .infinity, high: -.infinity)
         }
 
-        // The skirt: the points of each edge once more, hanging (how deep, the frame says), and two triangles between two of them.
-        let first = triangles.count
-        for edge in 0..<4 {
-            let line = (0..<n).filter { let p = points[$0]; return edge == 0 ? p.y == 0 : edge == 1 ? p.y == 32767 : edge == 2 ? p.x == 0 : p.x == 32767 }
-                .sorted { edge < 2 ? points[$0].x < points[$1].x : points[$0].y < points[$1].y }
-            guard line.count > 1 else { continue }
-            let from = points.count
-            for i in line { var p = points[i]; p.x |= Self.hang; points.append(p) }
-            for i in 0..<line.count - 1 {
-                let (a, b, c, d) = (UInt32(line[i]), UInt32(line[i + 1]), UInt32(from + i), UInt32(from + i + 1))
-                triangles += [a, c, b, b, c, d]
+        // Collect all 4 skirt edges in a SINGLE scan over `0..<n`!
+        var e0: [Int] = [], e1: [Int] = [], e2: [Int] = [], e3: [Int] = []
+        points.withUnsafeBufferPointer { ptsP in
+            for i in 0..<n {
+                let p = ptsP[i]
+                if p.y == 0 { e0.append(i) }
+                else if p.y == 32767 { e1.append(i) }
+                if p.x == 0 { e2.append(i) }
+                else if p.x == 32767 { e3.append(i) }
             }
+        }
+        e0.sort { points[$0].x < points[$1].x }
+        e1.sort { points[$0].x < points[$1].x }
+        e2.sort { points[$0].y < points[$1].y }
+        e3.sort { points[$0].y < points[$1].y }
+
+        let skirtPts = (e0.count > 1 ? e0.count : 0) + (e1.count > 1 ? e1.count : 0) + (e2.count > 1 ? e2.count : 0) + (e3.count > 1 ? e3.count : 0)
+        let skirtTris = (e0.count > 1 ? (e0.count - 1) * 6 : 0) + (e1.count > 1 ? (e1.count - 1) * 6 : 0) + (e2.count > 1 ? (e2.count - 1) * 6 : 0) + (e3.count > 1 ? (e3.count - 1) * 6 : 0)
+        let totalIndices = t * 3 + skirtTris
+
+        var triangles = [UInt32](unsafeUninitializedCapacity: totalIndices) { tDst, tUsed in
+            let tP = tDst.baseAddress!
+            points.withUnsafeBufferPointer { ptsP in
+                corners.withUnsafeBufferPointer { cP in
+                    home.withUnsafeBufferPointer { hP in
+                        at.withUnsafeMutableBufferPointer { atP in
+                            for i in 0..<t {
+                                let p = Int(hP[i])
+                                let o = atP[p] &* 3
+                                atP[p] &+= 1
+                                let src = i &* 3
+                                let v0 = cP[src], v1 = cP[src + 1], v2 = cP[src + 2]
+                                tP[o] = v0; tP[o + 1] = v1; tP[o + 2] = v2
+                                let q0 = ptsP[Int(v0)], q1 = ptsP[Int(v1)], q2 = ptsP[Int(v2)]
+                                let lx = min(q0.x, min(q1.x, q2.x)), hx = max(q0.x, max(q1.x, q2.x))
+                                let ly = min(q0.y, min(q1.y, q2.y)), hy = max(q0.y, max(q1.y, q2.y))
+                                let lh = min(q0.h, min(q1.h, q2.h)), hh = max(q0.h, max(q1.h, q2.h))
+                                if lx < pMinX[p] { pMinX[p] = lx }; if hx > pMaxX[p] { pMaxX[p] = hx }
+                                if ly < pMinY[p] { pMinY[p] = ly }; if hy > pMaxY[p] { pMaxY[p] = hy }
+                                if lh < pMinH[p] { pMinH[p] = lh }; if hh > pMaxH[p] { pMaxH[p] = hh }
+                            }
+                        }
+                    }
+                }
+            }
+            tUsed = t * 3
+        }
+
+        let toMetres = range / 65535
+        for p in 0..<16 where sizes[p] > 0 {
+            parts[p].west = Float(pMinX[p]); parts[p].east = Float(pMaxX[p])
+            parts[p].north = Float(pMinY[p]); parts[p].south = Float(pMaxY[p])
+            parts[p].low = low + Float(pMinH[p]) * toMetres; parts[p].high = low + Float(pMaxH[p]) * toMetres
+        }
+
+        // Append skirt points & indices without temporary array allocations
+        let first = triangles.count
+        if skirtPts > 0 {
+            points.reserveCapacity(n + skirtPts)
+            triangles.reserveCapacity(totalIndices)
+            @inline(__always) func appendEdge(_ line: [Int]) {
+                guard line.count > 1 else { return }
+                let from = points.count
+                for i in line {
+                    var p = points[i]
+                    p.x |= Self.hang
+                    points.append(p)
+                }
+                for i in 0..<(line.count - 1) {
+                    let a = UInt32(line[i]), b = UInt32(line[i + 1]), c = UInt32(from + i), d = UInt32(from + i + 1)
+                    triangles.append(a); triangles.append(c); triangles.append(b)
+                    triangles.append(b); triangles.append(c); triangles.append(d)
+                }
+            }
+            appendEdge(e0); appendEdge(e1); appendEdge(e2); appendEdge(e3)
         }
         parts[16] = Part(first: UInt32(first), count: UInt32(triangles.count - first), west: 0, north: 0, east: Self.full, south: Self.full, low: low, high: low + range)
         (self.points, self.triangles, self.parts) = (points, triangles, parts)
     }
 
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
-    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
-    /// ridges and edges are rounded by the light and slopes are quiet. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
+    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. The shape stays as it is, and so does everything
+    /// less steep. Points at the tile's edge keep theirs, which the neighbour has too.
     static func calm(_ points: inout [Point], _ triangles: [UInt32], range: Float, wide: Double, tall: Double) {
         guard Double(range) > min(wide, tall) / 40 else { return }
-        let side = 96, n = side + 1, step = full / Float(side), scale = range / 65535
+        let side = 96, n = side + 1, nn = n * n
+        let invStep = Float(side) / full, scale = range / 65535
         // The heights on an even grid…
-        var field = [Float](repeating: .nan, count: n * n)
-        field.withUnsafeMutableBufferPointer { f in points.withUnsafeBufferPointer { p in
-            for t in stride(from: 0, to: triangles.count - 2, by: 3) {
-                let (a, b, c) = (p[Int(triangles[t])], p[Int(triangles[t + 1])], p[Int(triangles[t + 2])])
-                let (ax, ay, bx, by, cx, cy) = (Float(a.x) / step, Float(a.y) / step, Float(b.x) / step, Float(b.y) / step, Float(c.x) / step, Float(c.y) / step)
-                let area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
-                guard abs(area) > 1e-9 else { continue }
-                let x0 = Int(min(ax, bx, cx).rounded(.up)), x1 = Int(max(ax, bx, cx).rounded(.down)), y0 = Int(min(ay, by, cy).rounded(.up)), y1 = Int(max(ay, by, cy).rounded(.down))
-                guard x0 <= x1, y0 <= y1 else { continue }
-                for y in y0...y1 { for x in x0...x1 {
-                    let (u, v) = (Float(x), Float(y))
-                    let j = ((u - ax) * (cy - ay) - (cx - ax) * (v - ay)) / area, k = ((bx - ax) * (v - ay) - (u - ax) * (by - ay)) / area
-                    if j >= -1e-3, k >= -1e-3, j + k <= 1.002 { f[y * n + x] = (Float(a.h) * (1 - j - k) + Float(b.h) * j + Float(c.h) * k) * scale }
-                } }
-            }
-        } }
-        for i in 1..<n * n where field[i].isNaN { field[i] = field[i - 1] }
-        guard !field[0].isNaN else { return }
-        // …smoothed, twice each way…
-        let (dx, dy) = (Float(wide) / Float(side), Float(tall) / Float(side))
-        func smooth(_ stride: Int, _ across: Int, _ cell: Float) {
-            let reach = max(1, min(8, Int((6 / cell).rounded())))
-            var line = [Float](repeating: 0, count: n)
-            for l in 0..<n { for _ in 0..<2 {
-                for i in 0..<n {
-                    var sum: Float = 0
-                    for d in -reach...reach { sum += field[l * across + max(0, min(n - 1, i + d)) * stride] }
-                    line[i] = sum / Float(2 * reach + 1)
+        var field = [Float](repeating: .nan, count: nn)
+        let triCount = triangles.count
+        field.withUnsafeMutableBufferPointer { fBuf in
+            let f = fBuf.baseAddress!
+            points.withUnsafeBufferPointer { pBuf in
+                let p = pBuf.baseAddress!
+                triangles.withUnsafeBufferPointer { tBuf in
+                    let tP = tBuf.baseAddress!
+                    var t = 0
+                    while t + 2 < triCount {
+                        let a = p[Int(tP[t])], b = p[Int(tP[t + 1])], c = p[Int(tP[t + 2])]
+                        t += 3
+                        let ax = Float(a.x) * invStep, ay = Float(a.y) * invStep
+                        let bx = Float(b.x) * invStep, by = Float(b.y) * invStep
+                        let cx = Float(c.x) * invStep, cy = Float(c.y) * invStep
+                        let x0 = Int(min(ax, min(bx, cx)).rounded(.up))
+                        let x1 = Int(max(ax, max(bx, cx)).rounded(.down))
+                        if x0 > x1 { continue }
+                        let y0 = Int(min(ay, min(by, cy)).rounded(.up))
+                        let y1 = Int(max(ay, max(by, cy)).rounded(.down))
+                        if y0 > y1 { continue }
+                        let bax = bx - ax, bay = by - ay, cax = cx - ax, cay = cy - ay
+                        let area = bax * cay - cax * bay
+                        guard abs(area) > 1e-9 else { continue }
+                        let invArea = 1.0 / area
+                        let ah = Float(a.h) * scale, bh = Float(b.h) * scale, ch = Float(c.h) * scale
+                        let djDx = cay * invArea, djDy = -cax * invArea
+                        let dkDx = -bay * invArea, dkDy = bax * invArea
+                        let startX = Float(x0) - ax, startY = Float(y0) - ay
+                        var jRow = startX * djDx + startY * djDy
+                        var kRow = startX * dkDx + startY * dkDy
+                        for y in y0...y1 {
+                            let row = f + y * n
+                            var j = jRow, k = kRow
+                            for x in x0...x1 {
+                                if j >= -1e-3 && k >= -1e-3 && j + k <= 1.002 {
+                                    row[x] = ah * (1 - j - k) + bh * j + ch * k
+                                }
+                                j += djDx
+                                k += dkDx
+                            }
+                            jRow += djDy
+                            kRow += dkDy
+                        }
+                    }
                 }
-                for i in 0..<n { field[l * across + i * stride] = line[i] }
-            } }
+            }
+            for i in 1..<nn where f[i].isNaN { f[i] = f[i - 1] }
         }
-        smooth(1, n, dx)
-        smooth(n, 1, dy)
+        guard !field[0].isNaN else { return }
+
+        // …smoothed, twice each way, using O(N) sliding-window box filter!
+        let dx = Float(wide) / Float(side), dy = Float(tall) / Float(side)
+        var tmp = [Float](repeating: 0, count: nn)
+
+        // Horizontal pass (rows contiguous in memory)
+        do {
+            let reach = max(1, min(8, Int((6 / dx).rounded())))
+            let invW: Float = 1.0 / Float(2 * reach + 1)
+            field.withUnsafeMutableBufferPointer { fBuf in
+                tmp.withUnsafeMutableBufferPointer { tBuf in
+                    let f = fBuf.baseAddress!, line = tBuf.baseAddress!
+                    for l in 0..<n {
+                        let row = f + l * n
+                        for _ in 0..<2 {
+                            var sum = row[0] * Float(reach + 1)
+                            for d in 1...reach { sum += row[d] }
+                            line[0] = sum * invW
+                            for i in 1..<n {
+                                let addIdx = i + reach < n ? i + reach : n - 1
+                                let subIdx = i - 1 - reach >= 0 ? i - 1 - reach : 0
+                                sum += row[addIdx] - row[subIdx]
+                                line[i] = sum * invW
+                            }
+                            row.update(from: line, count: n)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Vertical pass (cache-friendly: transpose or process all n columns per row with running sums!)
+        do {
+            let reach = max(1, min(8, Int((6 / dy).rounded())))
+            let invW: Float = 1.0 / Float(2 * reach + 1)
+            var sums = [Float](repeating: 0, count: n)
+            field.withUnsafeMutableBufferPointer { fBuf in
+                tmp.withUnsafeMutableBufferPointer { tBuf in
+                    sums.withUnsafeMutableBufferPointer { sBuf in
+                        let f = fBuf.baseAddress!, dst = tBuf.baseAddress!, s = sBuf.baseAddress!
+                        for _ in 0..<2 {
+                            // Initialize sums for row 0 across all n columns (contiguous!)
+                            let r0 = f
+                            let w0 = Float(reach + 1)
+                            for x in 0..<n { s[x] = r0[x] * w0 }
+                            for d in 1...reach {
+                                let rd = f + d * n
+                                for x in 0..<n { s[x] += rd[x] }
+                            }
+                            for x in 0..<n { dst[x] = s[x] * invW }
+                            for y in 1..<n {
+                                let addRow = f + (y + reach < n ? y + reach : n - 1) * n
+                                let subRow = f + (y - 1 - reach >= 0 ? y - 1 - reach : 0) * n
+                                let outRow = dst + y * n
+                                for x in 0..<n {
+                                    let v = s[x] + addRow[x] - subRow[x]
+                                    s[x] = v
+                                    outRow[x] = v * invW
+                                }
+                            }
+                            f.update(from: dst, count: nn)
+                        }
+                    }
+                }
+            }
+        }
+
         // (from afar a cell is a whole flank: there the relief stays as crisp as it was measured)
         let soft = 0.6 * max(0, min(1, (12 - max(dx, dy)) / 8))
-        // …and how they lean there.
-        func slope(_ x: Int, _ y: Int) -> SIMD2<Float> {
-            let (w, e, o, s) = (max(0, x - 1), min(side, x + 1), max(0, y - 1), min(side, y + 1))
-            return SIMD2((field[y * n + e] - field[y * n + w]) / (Float(e - w) * dx), (field[o * n + x] - field[s * n + x]) / (Float(s - o) * dy))
+
+        // Precompute the 97×97 slope grid once (instead of 4 finite differences per vertex!)
+        let slopes = [SIMD2<Float>](unsafeUninitializedCapacity: nn) { sDst, sUsed in
+            let sP = sDst.baseAddress!
+            let invDx = 1.0 / dx, inv2Dx = 0.5 / dx
+            let invDy = 1.0 / dy, inv2Dy = 0.5 / dy
+            field.withUnsafeBufferPointer { fBuf in
+                let f = fBuf.baseAddress!
+                for y in 0..<n {
+                    let row = f + y * n
+                    let oRow = f + (y > 0 ? y - 1 : 0) * n
+                    let sRow = f + (y < side ? y + 1 : side) * n
+                    let yScale = (y > 0 && y < side) ? inv2Dy : invDy
+                    let outRow = sP + y * n
+                    outRow[0] = SIMD2((row[1] - row[0]) * invDx, (oRow[0] - sRow[0]) * yScale)
+                    for x in 1..<side {
+                        outRow[x] = SIMD2((row[x + 1] - row[x - 1]) * inv2Dx, (oRow[x] - sRow[x]) * yScale)
+                    }
+                    outRow[side] = SIMD2((row[side] - row[side - 1]) * invDx, (oRow[side] - sRow[side]) * yScale)
+                }
+            }
+            sUsed = nn
         }
-        for i in points.indices where points[i].x > 0 && points[i].x < 32767 && points[i].y > 0 && points[i].y < 32767 {
-            let (u, v) = (Float(points[i].x) / step, Float(points[i].y) / step), x = min(side - 1, Int(u)), y = min(side - 1, Int(v)), (fx, fy) = (u - Float(x), v - Float(y))
-            let g = (slope(x, y) * (1 - fx) + slope(x + 1, y) * fx) * (1 - fy) + (slope(x, y + 1) * (1 - fx) + slope(x + 1, y + 1) * fx) * fy
-            let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), s = max(0, min(1, (0.998 - up) / 0.03)), much = max(t * t * (3 - 2 * t), soft * s)
-            guard much > 0 else { continue }
-            let old = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127
-            var new = old * (1 - much) - g * up * much
-            let l = simd_length(new)
-            if l > 1 { new /= l }
-            points[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+
+        // Fast skip if no grid cell exceeds slope threshold (50° when soft==0, ~3.6° when soft>0)
+        var maxG2: Float = 0
+        slopes.withUnsafeBufferPointer { sBuf in
+            let sP = sBuf.baseAddress!
+            for i in 0..<nn {
+                let g = sP[i], g2 = g.x * g.x + g.y * g.y
+                if g2 > maxG2 { maxG2 = g2 }
+            }
+        }
+        let minG2: Float = soft > 0 ? 0.004 : 1.418
+        guard maxG2 > minG2 else { return }
+
+        let pCount = points.count
+        points.withUnsafeMutableBufferPointer { pBuf in
+            let p = pBuf.baseAddress!
+            slopes.withUnsafeBufferPointer { sBuf in
+                let sP = sBuf.baseAddress!
+                for i in 0..<pCount {
+                    let px = p[i].x, py = p[i].y
+                    if px == 0 || px == 32767 || py == 0 || py == 32767 { continue }
+                    let u = Float(px) * invStep, v = Float(py) * invStep
+                    let xi = Int(u), yi = Int(v)
+                    let x = xi < side ? xi : side - 1
+                    let y = yi < side ? yi : side - 1
+                    let fx = u - Float(x), fy = v - Float(y)
+                    let row0 = sP + y * n + x
+                    let row1 = row0 + n
+                    let g0 = row0[0] + (row0[1] - row0[0]) * fx
+                    let g1 = row1[0] + (row1[1] - row1[0]) * fx
+                    let g = g0 + (g1 - g0) * fy
+                    let g2 = g.x * g.x + g.y * g.y
+                    if g2 <= minG2 { continue }
+                    let up = 1.0 / (1.0 + g2).squareRoot()
+                    let t = max(0, min(1, (0.643 - up) / 0.18))
+                    let s = max(0, min(1, (0.998 - up) / 0.03))
+                    let much = max(t * t * (3 - 2 * t), soft * s)
+                    if much <= 0 { continue }
+                    let old = SIMD2<Float>(Float(p[i].lean.x), Float(p[i].lean.y)) * (1.0 / 127.0)
+                    var new = old * (1 - much) - g * (up * much)
+                    let l2 = new.x * new.x + new.y * new.y
+                    if l2 > 1 { new /= l2.squareRoot() }
+                    p[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+                }
+            }
         }
     }
 
@@ -187,8 +474,18 @@ nonisolated struct LandMesh: Sendable {
         guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
         (low, range, points) = (head[0], head[1], blob.array(2, as: Point.self))
         let n = points.count
-        triangles = n <= Self.narrow ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
-        guard n == Int(head[2]), triangles.count == Int(head[3]), Int(parts[16].first) <= triangles.count, triangles.allSatisfy({ $0 < n }) else { return nil }
+        if n <= Self.narrow {
+            triangles = blob.read(3, as: UInt16.self) { src in
+                [UInt32](unsafeUninitializedCapacity: src.count) { dst, used in
+                    for i in 0..<src.count { dst[i] = UInt32(src[i]) }
+                    used = src.count
+                }
+            }
+        } else {
+            triangles = blob.array(3, as: UInt32.self)
+        }
+        guard n == Int(head[2]), triangles.count == Int(head[3]), Int(parts[16].first) <= triangles.count else { return nil }
+        for idx in triangles where idx >= n { return nil }
     }
 
     func blob() throws -> TileBlob {
@@ -196,7 +493,20 @@ nonisolated struct LandMesh: Sendable {
         w.add([low, range, Float(points.count), Float(triangles.count)])
         w.add(parts)
         w.add(points)
-        if points.count <= Self.narrow { w.add(triangles.map { UInt16($0) }) } else { w.add(triangles) }
+        if points.count <= Self.narrow {
+            let tCount = triangles.count
+            let shortTris = [UInt16](unsafeUninitializedCapacity: tCount) { dst, used in
+                let d = dst.baseAddress!
+                triangles.withUnsafeBufferPointer { src in
+                    let s = src.baseAddress!
+                    for i in 0..<tCount { d[i] = UInt16(truncatingIfNeeded: s[i]) }
+                }
+                used = tCount
+            }
+            w.add(shortTris)
+        } else {
+            w.add(triangles)
+        }
         return try w.blob()
     }
 }
@@ -216,98 +526,273 @@ nonisolated final class LandSheet: Sendable {
         guard head.count == 4, parts.count == 17, head.allSatisfy(\.isFinite), (0...1e7).contains(head[2]), (0...1e8).contains(head[3]) else { return nil }
         let n = Int(head[2]), t = Int(head[3]), short = n <= LandMesh.narrow
         guard n > 2, t >= 3, blob.size(2) == n * MemoryLayout<LandMesh.Point>.stride, blob.size(3) == t * (short ? 2 : 4), parts.allSatisfy({ Int($0.first) + Int($0.count) <= t }) else { return nil }
-        // (a corner that is not there, or one beside the tile, would be read and written outside of what is ours)
-        var isWhole = true
-        blob.read(2, as: LandMesh.Point.self) { p in
-            Self.read(blob, short) { corner in
-                for i in 0..<t { let c = corner(i); if c >= n || i < Int(parts[16].first) && (p[c].x > 32767 || p[c].y > 32767) { isWhole = false; return } }
-            }
-        }
-        guard isWhole else { return nil }
-        (self.key, self.blob, rect, low, range, self.parts, points, corners, self.short) = (key, blob, LandGrid.rect(key), head[0], head[1], parts, n, t, short)
 
-        let surface = Int(parts[16].first) / 3, side = max(4, min(64, Int(Double(surface).squareRoot() / 3)))
-        squares = side
-        func each(_ body: (Int, Int) -> Void) {
-            blob.read(2, as: LandMesh.Point.self) { p in
-                Self.read(blob, short) { corner in
-                    for i in 0..<surface {
-                        let (a, b, c) = (p[corner(i * 3)], p[corner(i * 3 + 1)], p[corner(i * 3 + 2)])
-                        let x0 = (Int(min(a.x, b.x, c.x)) * side) >> 15, x1 = (Int(max(a.x, b.x, c.x)) * side) >> 15
-                        let y0 = (Int(min(a.y, b.y, c.y)) * side) >> 15, y1 = (Int(max(a.y, b.y, c.y)) * side) >> 15
-                        for y in min(y0, side - 1)...min(y1, side - 1) { for x in min(x0, side - 1)...min(x1, side - 1) { body(y * side + x, i) } }
+        let surfCorners = Int(parts[16].first)
+        let surface = surfCorners / 3
+        let side = max(4, min(64, Int(Double(surface).squareRoot() / 3)))
+        let cellCount = side * side
+        var starts = [UInt32](repeating: 0, count: cellCount + 1)
+
+        // Fused validation + grid bucket count (specialized for UInt16 vs UInt32, zero closures!)
+        var isWhole = true
+        blob.read(2, as: LandMesh.Point.self) { pBuf in
+            guard let p = pBuf.baseAddress else { isWhole = false; return }
+            starts.withUnsafeMutableBufferPointer { stBuf in
+                let st = stBuf.baseAddress!
+                if short {
+                    blob.read(3, as: UInt16.self) { cBuf in
+                        guard let c = cBuf.baseAddress else { isWhole = false; return }
+                        for i in 0..<surface {
+                            let o = i &* 3
+                            let i0 = Int(c[o]), i1 = Int(c[o + 1]), i2 = Int(c[o + 2])
+                            if i0 >= n || i1 >= n || i2 >= n { isWhole = false; return }
+                            let a = p[i0], b = p[i1], d = p[i2]
+                            if a.x > 32767 || a.y > 32767 || b.x > 32767 || b.y > 32767 || d.x > 32767 || d.y > 32767 { isWhole = false; return }
+                            let x0 = (Int(min(a.x, min(b.x, d.x))) &* side) >> 15
+                            let x1 = (Int(max(a.x, max(b.x, d.x))) &* side) >> 15
+                            let y0 = (Int(min(a.y, min(b.y, d.y))) &* side) >> 15
+                            let y1 = (Int(max(a.y, max(b.y, d.y))) &* side) >> 15
+                            if x0 == x1 && y0 == y1 {
+                                st[y0 &* side &+ x0 &+ 1] &+= 1
+                            } else {
+                                for y in y0...y1 {
+                                    let row = y &* side &+ 1
+                                    for x in x0...x1 { st[row &+ x] &+= 1 }
+                                }
+                            }
+                        }
+                        for i in surfCorners..<t { if Int(c[i]) >= n { isWhole = false; return } }
+                    }
+                } else {
+                    blob.read(3, as: UInt32.self) { cBuf in
+                        guard let c = cBuf.baseAddress else { isWhole = false; return }
+                        for i in 0..<surface {
+                            let o = i &* 3
+                            let i0 = Int(c[o]), i1 = Int(c[o + 1]), i2 = Int(c[o + 2])
+                            if i0 >= n || i1 >= n || i2 >= n { isWhole = false; return }
+                            let a = p[i0], b = p[i1], d = p[i2]
+                            if a.x > 32767 || a.y > 32767 || b.x > 32767 || b.y > 32767 || d.x > 32767 || d.y > 32767 { isWhole = false; return }
+                            let x0 = (Int(min(a.x, min(b.x, d.x))) &* side) >> 15
+                            let x1 = (Int(max(a.x, max(b.x, d.x))) &* side) >> 15
+                            let y0 = (Int(min(a.y, min(b.y, d.y))) &* side) >> 15
+                            let y1 = (Int(max(a.y, max(b.y, d.y))) &* side) >> 15
+                            if x0 == x1 && y0 == y1 {
+                                st[y0 &* side &+ x0 &+ 1] &+= 1
+                            } else {
+                                for y in y0...y1 {
+                                    let row = y &* side &+ 1
+                                    for x in x0...x1 { st[row &+ x] &+= 1 }
+                                }
+                            }
+                        }
+                        for i in surfCorners..<t { if Int(c[i]) >= n { isWhole = false; return } }
                     }
                 }
             }
         }
-        var starts = [UInt32](repeating: 0, count: side * side + 1)
-        each { s, _ in starts[s + 1] += 1 }
-        for i in 0..<side * side { starts[i + 1] += starts[i] }
-        var at = starts, touching = [UInt32](repeating: 0, count: Int(starts[side * side]))
-        each { s, i in touching[Int(at[s])] = UInt32(i); at[s] += 1 }
-        (self.starts, self.touching) = (starts, touching)
+        guard isWhole else { return nil }
+
+        for i in 0..<cellCount { starts[i + 1] &+= starts[i] }
+        var at = starts
+        let totalTouch = Int(starts[cellCount])
+        let touching = [UInt32](unsafeUninitializedCapacity: totalTouch) { dstBuf, dstUsed in
+            let dst = dstBuf.baseAddress!
+            at.withUnsafeMutableBufferPointer { atBuf in
+                let atP = atBuf.baseAddress!
+                blob.read(2, as: LandMesh.Point.self) { pBuf in
+                    let p = pBuf.baseAddress!
+                    if short {
+                        blob.read(3, as: UInt16.self) { cBuf in
+                            let c = cBuf.baseAddress!
+                            for i in 0..<surface {
+                                let o = i &* 3
+                                let a = p[Int(c[o])], b = p[Int(c[o + 1])], d = p[Int(c[o + 2])]
+                                let x0 = (Int(min(a.x, min(b.x, d.x))) &* side) >> 15
+                                let x1 = (Int(max(a.x, max(b.x, d.x))) &* side) >> 15
+                                let y0 = (Int(min(a.y, min(b.y, d.y))) &* side) >> 15
+                                let y1 = (Int(max(a.y, max(b.y, d.y))) &* side) >> 15
+                                let ti = UInt32(i)
+                                if x0 == x1 && y0 == y1 {
+                                    let s = y0 &* side &+ x0
+                                    let pos = Int(atP[s]); atP[s] = UInt32(pos &+ 1); dst[pos] = ti
+                                } else {
+                                    for y in y0...y1 {
+                                        let row = y &* side
+                                        for x in x0...x1 {
+                                            let s = row &+ x
+                                            let pos = Int(atP[s]); atP[s] = UInt32(pos &+ 1); dst[pos] = ti
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        blob.read(3, as: UInt32.self) { cBuf in
+                            let c = cBuf.baseAddress!
+                            for i in 0..<surface {
+                                let o = i &* 3
+                                let a = p[Int(c[o])], b = p[Int(c[o + 1])], d = p[Int(c[o + 2])]
+                                let x0 = (Int(min(a.x, min(b.x, d.x))) &* side) >> 15
+                                let x1 = (Int(max(a.x, max(b.x, d.x))) &* side) >> 15
+                                let y0 = (Int(min(a.y, min(b.y, d.y))) &* side) >> 15
+                                let y1 = (Int(max(a.y, max(b.y, d.y))) &* side) >> 15
+                                let ti = UInt32(i)
+                                if x0 == x1 && y0 == y1 {
+                                    let s = y0 &* side &+ x0
+                                    let pos = Int(atP[s]); atP[s] = UInt32(pos &+ 1); dst[pos] = ti
+                                } else {
+                                    for y in y0...y1 {
+                                        let row = y &* side
+                                        for x in x0...x1 {
+                                            let s = row &+ x
+                                            let pos = Int(atP[s]); atP[s] = UInt32(pos &+ 1); dst[pos] = ti
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            dstUsed = totalTouch
+        }
+
+        (self.key, self.blob, rect, low, range, self.parts, points, corners, self.short) = (key, blob, LandGrid.rect(key), head[0], head[1], parts, n, t, short)
+        (squares, self.starts, self.touching) = (side, starts, touching)
     }
 
     /// Bytes of its own, beside the file's: the grid's.
     var bytes: Int { (starts.count + touching.count) * 4 }
 
-    @inline(__always) private static func read(_ blob: TileBlob, _ short: Bool, _ body: ((Int) -> Int) -> Void) {
-        if short { blob.read(3, as: UInt16.self) { t in body { Int(t[$0]) } } } else { blob.read(3, as: UInt32.self) { t in body { Int(t[$0]) } } }
-    }
-
     struct Spot { var height: Float, lean: SIMD2<Float> }
 
-    /// The land at a point of the tile, 0…1 from the west and from the north (beyond that its nearest edge).
-    func spot(_ x: Double, _ y: Double) -> Spot? {
-        blob.read(2, as: LandMesh.Point.self) { p in
-            guard let points = p.baseAddress else { return nil }
-            if short { return blob.read(3, as: UInt16.self) { find(x, y, points, $0.baseAddress, nil) } }
-            return blob.read(3, as: UInt32.self) { find(x, y, points, nil, $0.baseAddress) }
+    /// Raw pointer context so callers like `TreeStand` and `LandSheet.write` bind buffers once across thousands of queries.
+    struct Sampler {
+        let p: UnsafePointer<LandMesh.Point>
+        let small: UnsafePointer<UInt16>?
+        let big: UnsafePointer<UInt32>?
+        let starts: UnsafePointer<UInt32>
+        let touching: UnsafePointer<UInt32>
+        let squares: Int
+        let low: Float
+        let hScale: Float
+        let rect: MercatorRect
+        let invW: Double
+        let invH: Double
+        var lastTri: Int = -1
+
+        @inline(__always) mutating func spot(_ x: Double, _ y: Double) -> Spot? {
+            let cx = x < 0 ? 0.0 : (x > 1 ? 1.0 : x)
+            let cy = y < 0 ? 0.0 : (y > 1 ? 1.0 : y)
+            let px = Float(cx) * 32767, py = Float(cy) * 32767
+
+            // Spatial coherence fast path: test last matched triangle first!
+            if lastTri >= 0 {
+                let t = lastTri &* 3
+                let a1: LandMesh.Point, b1: LandMesh.Point, c1: LandMesh.Point
+                if let small { a1 = p[Int(small[t])]; b1 = p[Int(small[t + 1])]; c1 = p[Int(small[t + 2])] }
+                else { a1 = p[Int(big![t])]; b1 = p[Int(big![t + 1])]; c1 = p[Int(big![t + 2])] }
+                let xc = Float(c1.x), yc = Float(c1.y)
+                let xa = Float(a1.x) - xc, ya = Float(a1.y) - yc
+                let xb = Float(b1.x) - xc, yb = Float(b1.y) - yc
+                let area = yb * xa - xb * ya
+                if area != 0 {
+                    let invA = 1.0 / area
+                    let dx = px - xc, dy = py - yc
+                    let u = (yb * dx - xb * dy) * invA
+                    let v = (xa * dy - ya * dx) * invA
+                    let w = 1 - u - v
+                    if u >= 0 && v >= 0 && w >= 0 {
+                        let h = u * Float(a1.h) + v * Float(b1.h) + w * Float(c1.h)
+                        let east = u * Float(a1.lean.x) + v * Float(b1.lean.x) + w * Float(c1.lean.x)
+                        let up = u * Float(a1.lean.y) + v * Float(b1.lean.y) + w * Float(c1.lean.y)
+                        return Spot(height: low + h * hScale, lean: SIMD2(east * (1.0 / 127.0), up * (1.0 / 127.0)))
+                    }
+                }
+            }
+
+            var column = (Int(px) &* squares) >> 15
+            var row = (Int(py) &* squares) >> 15
+            if column >= squares { column = squares - 1 }
+            if row >= squares { row = squares - 1 }
+            let s = row &* squares &+ column
+            var nearest: Float = -1
+            var ba = p.pointee, bb = ba, bc = ba
+            var ku: Float = 0, kv: Float = 0
+            var i = Int(starts[s]), end = Int(starts[s + 1])
+            while i < end {
+                let tri = Int(touching[i])
+                i += 1
+                let t = tri &* 3
+                let a1: LandMesh.Point, b1: LandMesh.Point, c1: LandMesh.Point
+                if let small { a1 = p[Int(small[t])]; b1 = p[Int(small[t + 1])]; c1 = p[Int(small[t + 2])] }
+                else { a1 = p[Int(big![t])]; b1 = p[Int(big![t + 1])]; c1 = p[Int(big![t + 2])] }
+                let xc = Float(c1.x), yc = Float(c1.y)
+                let xa = Float(a1.x) - xc, ya = Float(a1.y) - yc
+                let xb = Float(b1.x) - xc, yb = Float(b1.y) - yc
+                let area = yb * xa - xb * ya
+                if area == 0 { continue }
+                let invA = 1.0 / area
+                let dx = px - xc, dy = py - yc
+                let u = (yb * dx - xb * dy) * invA
+                let v = (xa * dy - ya * dx) * invA
+                let w = 1 - u - v
+                var inside = u
+                if v < inside { inside = v }
+                if w < inside { inside = w }
+                if inside > nearest {
+                    nearest = inside
+                    ba = a1; bb = b1; bc = c1; ku = u; kv = v
+                    if inside >= 0 { lastTri = tri; break }
+                }
+            }
+            guard nearest > -1 else { return nil }
+            let kw = 1 - ku - kv
+            let h = ku * Float(ba.h) + kv * Float(bb.h) + kw * Float(bc.h)
+            let east = ku * Float(ba.lean.x) + kv * Float(bb.lean.x) + kw * Float(bc.lean.x)
+            let up = ku * Float(ba.lean.y) + kv * Float(bb.lean.y) + kw * Float(bc.lean.y)
+            return Spot(height: low + h * hScale, lean: SIMD2(east * (1.0 / 127.0), up * (1.0 / 127.0)))
+        }
+
+        @inline(__always) mutating func spot(mercator x: Double, _ y: Double) -> Spot? {
+            spot((x - rect.west) * invW, (y - rect.north) * invH)
         }
     }
 
-    /// (Plain numbers and pointers: it is asked for each point of a tile, and has to be quick in a build that is not optimised too.)
-    fileprivate func find(_ x: Double, _ y: Double, _ p: UnsafePointer<LandMesh.Point>, _ small: UnsafePointer<UInt16>?, _ big: UnsafePointer<UInt32>?) -> Spot? {
-        let px = Float(x < 0 ? 0 : x > 1 ? 1 : x) * 32767, py = Float(y < 0 ? 0 : y > 1 ? 1 : y) * 32767
-        var column = (Int(px) * squares) >> 15, row = (Int(py) * squares) >> 15
-        if column >= squares { column = squares - 1 }
-        if row >= squares { row = squares - 1 }
-        let s = row * squares + column
-        return starts.withUnsafeBufferPointer { starts in
-            touching.withUnsafeBufferPointer { touching in
-                var nearest: Float = -1, a = p, b = p, c = p, ku: Float = 0, kv: Float = 0
-                var i = Int(starts[s])
-                let end = Int(starts[s + 1])
-                while i < end {
-                    let t = Int(touching[i]) * 3
-                    i += 1
-                    let a1: UnsafePointer<LandMesh.Point>, b1: UnsafePointer<LandMesh.Point>, c1: UnsafePointer<LandMesh.Point>
-                    if let small { a1 = p + Int(small[t]); b1 = p + Int(small[t + 1]); c1 = p + Int(small[t + 2]) } else if let big { a1 = p + Int(big[t]); b1 = p + Int(big[t + 1]); c1 = p + Int(big[t + 2]) } else { return nil }
-                    let xc = Float(c1.pointee.x), yc = Float(c1.pointee.y), xa = Float(a1.pointee.x) - xc, ya = Float(a1.pointee.y) - yc, xb = Float(b1.pointee.x) - xc, yb = Float(b1.pointee.y) - yc
-                    let area = yb * xa - xb * ya
-                    if area == 0 { continue }
-                    let dx = px - xc, dy = py - yc, u = (yb * dx - xb * dy) / area, v = (xa * dy - ya * dx) / area, w = 1 - u - v
-                    var inside = u
-                    if v < inside { inside = v }
-                    if w < inside { inside = w }
-                    // (between two triangles, where a number was rounded, the one it is nearest to)
-                    if inside > nearest {
-                        nearest = inside
-                        (a, b, c, ku, kv) = (a1, b1, c1, u, v)
-                        if inside >= 0 { break }
+    func withSampler<R>(_ body: (inout Sampler) -> R) -> R? {
+        blob.read(2, as: LandMesh.Point.self) { pBuf in
+            guard let p = pBuf.baseAddress else { return nil }
+            return starts.withUnsafeBufferPointer { stBuf in
+                guard let st = stBuf.baseAddress else { return nil }
+                return touching.withUnsafeBufferPointer { toBuf in
+                    guard let to = toBuf.baseAddress else { return nil }
+                    if short {
+                        return blob.read(3, as: UInt16.self) { cBuf in
+                            guard let c = cBuf.baseAddress else { return nil }
+                            var s = Sampler(p: p, small: c, big: nil, starts: st, touching: to, squares: squares, low: low, hScale: range / 65535, rect: rect, invW: 1.0 / rect.width, invH: 1.0 / rect.height)
+                            return body(&s)
+                        }
+                    } else {
+                        return blob.read(3, as: UInt32.self) { cBuf in
+                            guard let c = cBuf.baseAddress else { return nil }
+                            var s = Sampler(p: p, small: nil, big: c, starts: st, touching: to, squares: squares, low: low, hScale: range / 65535, rect: rect, invW: 1.0 / rect.width, invH: 1.0 / rect.height)
+                            return body(&s)
+                        }
                     }
                 }
-                guard nearest > -1 else { return nil }
-                let kw = 1 - ku - kv
-                let h = ku * Float(a.pointee.h) + kv * Float(b.pointee.h) + kw * Float(c.pointee.h)
-                let east = ku * Float(a.pointee.lean.x) + kv * Float(b.pointee.lean.x) + kw * Float(c.pointee.lean.x), up = ku * Float(a.pointee.lean.y) + kv * Float(b.pointee.lean.y) + kw * Float(c.pointee.lean.y)
-                return Spot(height: low + h / 65535 * range, lean: SIMD2(east / 127, up / 127))
             }
         }
     }
 
+    /// The land at a point of the tile, 0…1 from the west and from the north (beyond that its nearest edge).
+    func spot(_ x: Double, _ y: Double) -> Spot? {
+        withSampler { $0.spot(x, y) } ?? nil
+    }
+
     /// A point of Mercator's square on this tile.
-    func spot(mercator x: Double, _ y: Double) -> Spot? { spot((x - rect.west) / rect.width, (y - rect.north) / rect.height) }
+    func spot(mercator x: Double, _ y: Double) -> Spot? {
+        spot((x - rect.west) / rect.width, (y - rect.north) / rect.height)
+    }
 }
 
 /// A point of the land on the graphics chip, 12 bytes: `LandMesh.Point`, and the same place on the next coarser level. `LandShader` reads it.
@@ -326,41 +811,69 @@ nonisolated extension LandSheet {
     /// Writes the vertices for the graphics chip and measures.
     func write(to out: UnsafeMutablePointer<LandVertex>, above: LandSheet?) -> Steps {
         guard let above else {
-            blob.read(2, as: LandMesh.Point.self) { p in for i in 0..<points { let q = p[i]; out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean) } }
+            blob.read(2, as: LandMesh.Point.self) { pBuf in
+                guard let p = pBuf.baseAddress else { return }
+                for i in 0..<points {
+                    let q = p[i]
+                    out[i] = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean)
+                }
+            }
             return Steps()
         }
-        return above.blob.read(2, as: LandMesh.Point.self) { over in
-            if above.short { return above.blob.read(3, as: UInt16.self) { write(out, above, over.baseAddress!, $0.baseAddress, nil) } }
-            return above.blob.read(3, as: UInt32.self) { write(out, above, over.baseAddress!, nil, $0.baseAddress) }
-        }
+        return above.withSampler { sampler in
+            var steps = Steps()
+            let sampleCap = points / 4 + 1
+            var all = [Float](unsafeUninitializedCapacity: sampleCap) { _, n in n = 0 }
+            let ax = rect.width / 32767 / above.rect.width
+            let bx = (rect.west - above.rect.west) / above.rect.width
+            let ay = rect.height / 32767 / above.rect.height
+            let by = (rect.north - above.rect.north) / above.rect.height
+            let toMetres = range / 65535
+            blob.read(2, as: LandMesh.Point.self) { pBuf in
+                guard let p = pBuf.baseAddress else { return }
+                for i in 0..<points {
+                    let q = p[i], x = q.x & 0x7fff
+                    var v = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean)
+                    if let s = sampler.spot(bx + Double(x) * ax, by + Double(q.y) * ay) {
+                        let step = s.height - (low + Float(q.h) * toMetres)
+                        let away = step < 0 ? -step : step
+                        v.step = Float16(step)
+                        v.leanAbove = SIMD2(Int8((s.lean.x * 127).rounded()), Int8((s.lean.y * 127).rounded()))
+                        if away > steps.most { steps.most = away }
+                        if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
+                        if i & 3 == 0 { all.append(away) }
+                    }
+                    out[i] = v
+                }
+            }
+            steps.usual = all.isEmpty ? 0 : Self.nthElement(&all, all.count * 19 / 20)
+            return steps
+        } ?? Steps()
     }
 
-    private func write(_ out: UnsafeMutablePointer<LandVertex>, _ above: LandSheet, _ over: UnsafePointer<LandMesh.Point>, _ small: UnsafePointer<UInt16>?, _ big: UnsafePointer<UInt32>?) -> Steps {
-        var steps = Steps(), all: [Float] = []
-        all.reserveCapacity(points / 4 + 1)
-        // (from this tile's numbers to the other's 0…1)
-        let ax = rect.width / 32767 / above.rect.width, bx = (rect.west - above.rect.west) / above.rect.width, ay = rect.height / 32767 / above.rect.height, by = (rect.north - above.rect.north) / above.rect.height
-        let toMetres = range / 65535
-        blob.read(2, as: LandMesh.Point.self) { all16 in
-            guard let p = all16.baseAddress else { return }
-            var i = 0
-            while i < points {
-                let q = p[i], x = q.x & 0x7fff
-                var v = LandVertex(x: q.x, y: q.y, h: q.h, lean: q.lean, step: 0, leanAbove: q.lean)
-                if let s = above.find(bx + Double(x) * ax, by + Double(q.y) * ay, over, small, big) {
-                    let step = s.height - (low + Float(q.h) * toMetres), away = step < 0 ? -step : step
-                    v.step = Float16(step)
-                    v.leanAbove = SIMD2(Int8((s.lean.x * 127).rounded()), Int8((s.lean.y * 127).rounded()))
-                    if away > steps.most { steps.most = away }
-                    if x == 0 || x == 32767 || q.y == 0 || q.y == 32767, away > steps.edge { steps.edge = away }
-                    if i & 3 == 0 { all.append(away) }
+    /// O(N) quickselect to find the k-th smallest element without sorting the entire array.
+    private static func nthElement(_ a: inout [Float], _ k: Int) -> Float {
+        var lo = 0, hi = a.count - 1
+        a.withUnsafeMutableBufferPointer { buf in
+            let p = buf.baseAddress!
+            while lo < hi {
+                let mid = (lo + hi) >> 1
+                if p[mid] < p[lo] { let t = p[mid]; p[mid] = p[lo]; p[lo] = t }
+                if p[hi] < p[lo] { let t = p[hi]; p[hi] = p[lo]; p[lo] = t }
+                if p[mid] < p[hi] { let t = p[mid]; p[mid] = p[hi]; p[hi] = t }
+                let pivot = p[hi]
+                var i = lo
+                for j in lo..<hi {
+                    if p[j] <= pivot {
+                        let t = p[i]; p[i] = p[j]; p[j] = t
+                        i += 1
+                    }
                 }
-                out[i] = v
-                i += 1
+                let t = p[i]; p[i] = p[hi]; p[hi] = t
+                if k == i { return }
+                if k < i { hi = i - 1 } else { lo = i + 1 }
             }
         }
-        all.sort()
-        steps.usual = all.isEmpty ? 0 : all[all.count * 19 / 20]
-        return steps
+        return a[k]
     }
 }
