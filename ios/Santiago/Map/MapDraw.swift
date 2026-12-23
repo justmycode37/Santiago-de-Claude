@@ -43,7 +43,7 @@ enum MapDraw {
     /// An SF Symbol in the middle of a place.
     static func symbol(_ name: String, at c: CGPoint, size: CGFloat, weight: UIImage.SymbolWeight = .semibold, _ color: UIColor) {
         let config = UIImage.SymbolConfiguration(pointSize: size, weight: weight)
-        guard let image = (UIImage(systemName: name, withConfiguration: config) ?? UIImage(systemName: "mappin", withConfiguration: config))?
+        guard let image = ((AppSymbol.isOwn(name) ? UIImage(named: name, in: nil, with: config) : UIImage(systemName: name, withConfiguration: config)) ?? UIImage(systemName: "mappin", withConfiguration: config))?
             .withTintColor(color, renderingMode: .alwaysOriginal) else { return }
         image.draw(at: CGPoint(x: c.x - image.size.width / 2, y: c.y - image.size.height / 2))
     }

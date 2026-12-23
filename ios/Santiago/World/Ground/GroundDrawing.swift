@@ -73,9 +73,9 @@ actor GroundDrawing {
             case let .match(v, tbl, o): return needsFeature(v) || needsFeature(o) || tbl.values.contains(where: needsFeature)
             case let .choice(list, o): return needsFeature(o) || list.contains { needsFeature($0.0) || needsFeature($0.1) }
             case let .steps(x, list): return needsFeature(x) || list.contains { needsFeature($0.1) }
-            case let .curve(x, _, list): return needsFeature(x) || list.contains { needsFeature($0.1) }
-            case let .all(l), let .any(l): return l.contains(where: needsFeature)
-            case let .not(a), let .toNumber(a), let .toText(a), let .kind(a): return needsFeature(a)
+            case let .curve(x, _, list), let .bent(x, _, list): return needsFeature(x) || list.contains { needsFeature($0.1) }
+            case let .all(l), let .any(l), let .join(l): return l.contains(where: needsFeature)
+            case let .not(a), let .toNumber(a), let .toText(a), let .kind(a), let .length(a): return needsFeature(a)
             case let .equal(a, b), let .greater(a, b), let .rest(a, b): return needsFeature(a) || needsFeature(b)
             }
         }
@@ -98,9 +98,11 @@ actor GroundDrawing {
         case choice([(BoundRule, BoundRule)], BoundRule)
         case steps(BoundRule, [(Double, BoundRule)])
         case curve(BoundRule, Double, [(Double, BoundRule)])
+        case bent(BoundRule, SIMD4<Double>, [(Double, BoundRule)])
         case all([BoundRule]), any([BoundRule]), not(BoundRule)
         case equal(BoundRule, BoundRule), greater(BoundRule, BoundRule), rest(BoundRule, BoundRule)
         case toNumber(BoundRule), toText(BoundRule), kind(BoundRule)
+        case join([BoundRule]), length(BoundRule)
 
         static func bind(_ r: GroundStyle.Rule, keys: [String: UInt32], values: [MapValue], zoom: Double) -> BoundRule {
             switch r {
@@ -255,7 +257,37 @@ actor GroundDrawing {
                 let ba = bind(a, keys: keys, values: values, zoom: zoom)
                 if case let .value(v) = ba { return .value(Self.evalKind(v)) }
                 return .kind(ba)
+            case let .join(list):
+                let bound = list.map { bind($0, keys: keys, values: values, zoom: zoom) }
+                if bound.allSatisfy({ if case .value = $0 { true } else { false } }) {
+                    return .value(.text(bound.map { if case let .value(v) = $0, case let .text(t) = Self.evalToText(v) { t } else { "" } }.joined()))
+                }
+                return .join(bound)
+            case let .length(a):
+                let ba = bind(a, keys: keys, values: values, zoom: zoom)
+                if case let .value(.text(t)) = ba { return .value(.number(Double(t.count))) }
+                if case .value = ba { return .value(.number(0)) }
+                return .length(ba)
+            case let .bent(x, c, list):
+                let bx = bind(x, keys: keys, values: values, zoom: zoom)
+                let boundList = list.map { ($0.0, bind($0.1, keys: keys, values: values, zoom: zoom)) }
+                if case let .value(xv) = bx, let at = xv.number {
+                    guard let k = boundList.lastIndex(where: { $0.0 <= at }), k + 1 < boundList.count else {
+                        return bind(.curve(x, 1, list), keys: keys, values: values, zoom: zoom)
+                    }
+                    let a = boundList[k], b = boundList[k + 1], t = Self.evalBend((at - a.0) / (b.0 - a.0), c)
+                    if case let .value(.number(p)) = a.1, case let .value(.number(q)) = b.1 { return .value(.number(p + (q - p) * t)) }
+                    if case .value = a.1, case .value = b.1 { return a.1 }
+                }
+                return .bent(bx, c, boundList)
             }
+        }
+
+        private static func evalBend(_ x: Double, _ c: SIMD4<Double>) -> Double {
+            func on(_ t: Double, _ a: Double, _ b: Double) -> Double { 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t }
+            var low = 0.0, high = 1.0
+            for _ in 0..<24 { let m = (low + high) / 2; if on(m, c.x, c.z) < x { low = m } else { high = m } }
+            return on((low + high) / 2, c.y, c.w)
         }
 
         @inline(__always) private static func findVal(_ tagsP: UnsafePointer<UInt32>, _ range: Range<Int>, _ keyID: UInt32) -> Int {
@@ -366,7 +398,7 @@ actor GroundDrawing {
             case let .hasID(id):
                 let vi = Self.findVal(tagsP, f.tags, id)
                 return .flag(vi >= 0 && vi < layer.values.count && layer.values[vi] != .none)
-            case .type: return .text(f.kind == .line ? "LineString" : "Polygon")
+            case .type: return .text(f.kind == .line ? "LineString" : f.kind == .point ? "Point" : "Polygon")
             case let .flagLUT(kid, tbl, fb):
                 let vi = Self.findVal(tagsP, f.tags, kid)
                 return .flag(vi >= 0 && vi < tbl.count ? tbl[vi] : fb)
@@ -418,6 +450,18 @@ actor GroundDrawing {
             case let .toNumber(r): return Self.evalToNumber(r.eval(tagsP, layer, f))
             case let .toText(r): return Self.evalToText(r.eval(tagsP, layer, f))
             case let .kind(r): return Self.evalKind(r.eval(tagsP, layer, f))
+            case let .join(l):
+                return .text(l.map { if case let .text(t) = Self.evalToText($0.eval(tagsP, layer, f)) { t } else { "" } }.joined())
+            case let .length(r):
+                if case let .text(t) = r.eval(tagsP, layer, f) { return .number(Double(t.count)) }
+                return .number(0)
+            case let .bent(x, c, list):
+                guard let at = x.evalNumber(tagsP, layer, f), let k = list.lastIndex(where: { $0.0 <= at }), k + 1 < list.count else {
+                    return BoundRule.curve(x, 1, list).eval(tagsP, layer, f)
+                }
+                let a = list[k], b = list[k + 1], t = Self.evalBend((at - a.0) / (b.0 - a.0), c)
+                guard let p = a.1.evalNumber(tagsP, layer, f), let q = b.1.evalNumber(tagsP, layer, f) else { return a.1.eval(tagsP, layer, f) }
+                return .number(p + (q - p) * t)
             }
         }
     }
@@ -437,17 +481,21 @@ actor GroundDrawing {
     /// the screen's, this is between the two.
     static let points = 1.5 * 2.0.squareRoot(), below = log2(points)
 
+    /// A style of the flat map, as the app has it.
+    static func file(_ name: String) -> Data? {
+        let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: name, withExtension: "json") ?? folder?.appending(path: "\(name).json")
+        return url.flatMap { try? Data(contentsOf: $0) }
+    }
+
     private static func style(dark: Bool) -> CompiledStyle? {
-        guard let url = Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json", subdirectory: "Data/Map")
-            ?? Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json") ?? folder?.appending(path: dark ? "ground-dark.json" : "ground-light.json"),
-            let data = try? Data(contentsOf: url),
-            let parsed = try? GroundStyle(data).world(dark: dark) else { return nil }
+        guard let data = file(dark ? "ground-dark" : "ground-light"),
+              let parsed = try? GroundStyle(data).world(dark: dark) else { return nil }
         return CompiledStyle(parsed)
     }
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?
 
-    func map(_ page: TileKey, dark: Bool, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
+    func map(_ page: TileKey, dark: Bool, decks: Bool = false, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
         guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
@@ -463,7 +511,7 @@ actor GroundDrawing {
         let baseRead = open(base, false)
         let reliefRead = open(relief, true)
         while read.count > 8, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
-        Self.draw(page, up: up, style, dark, memory.to, base: baseRead, relief: reliefRead, colorCache: &colorCache)
+        Self.draw(page, up: up, style, dark, noBridges: decks && page.level >= BridgePart.level, memory.to, base: baseRead, relief: reliefRead, colorCache: &colorCache)
         Self.water(memory.to, style.water)
         return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
@@ -493,7 +541,7 @@ actor GroundDrawing {
         return mask
     }
 
-    private static func draw(_ page: TileKey, up: Int, _ style: CompiledStyle, _ dark: Bool, _ to: UnsafeMutableRawPointer, base: Read?, relief: Read?, colorCache: inout [SIMD4<Float>: CGColor]) {
+    private static func draw(_ page: TileKey, up: Int, _ style: CompiledStyle, _ dark: Bool, noBridges: Bool, _ to: UnsafeMutableRawPointer, base: Read?, relief: Read?, colorCache: inout [SIMD4<Float>: CGColor]) {
         let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below
         guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: srgbSpace,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
@@ -633,7 +681,6 @@ actor GroundDrawing {
                 c.setLineJoin(l.join)
                 c.setMiterLimit(2)
             }
-
             // Pre-evaluate static dash pattern once per layer
             var staticDashRaw: [Double]? = nil
             var staticDashLens: [CGFloat]? = nil
@@ -649,6 +696,14 @@ actor GroundDrawing {
                     hasDynamicDash = true
                 }
             }
+
+            // Pre-bind bridge filter once per transportation layer when `noBridges` is active
+            let brunnelKeyID: UInt32 = (noBridges && l.from == "transportation") ? (layer.keys["brunnel"] ?? UInt32.max) : UInt32.max
+            var bridgeLUT: [Bool] = []
+            if brunnelKeyID != UInt32.max, layer.values.contains(.text("bridge")) {
+                bridgeLUT = layer.values.map { $0 == .text("bridge") }
+            }
+            let checkBridge = !bridgeLUT.isEmpty
 
             // Path batching state: groups consecutive features with identical paint state (and non-overlapping cells when translucent)
             var batchActive = false
@@ -696,6 +751,20 @@ actor GroundDrawing {
                                 let f = featP[Int(k)]
                                 // Fast integer bbox reject
                                 if f.high.x <= minTileX || f.high.y <= minTileY || f.low.x >= maxTileX || f.low.y >= maxTileY { continue }
+                                if checkBridge {
+                                    var ti = f.tags.lowerBound
+                                    let tend = f.tags.upperBound &- 1
+                                    var isBridge = false
+                                    while ti < tend {
+                                        if tagsP[ti] == brunnelKeyID {
+                                            let vi = Int(tagsP[ti &+ 1])
+                                            if vi < bridgeLUT.count && bridgeLUT[vi] { isBridge = true }
+                                            break
+                                        }
+                                        ti &+= 2
+                                    }
+                                    if isBridge { continue }
+                                }
 
                                 var v: SIMD4<Float>
                                 if let sc = staticColour {

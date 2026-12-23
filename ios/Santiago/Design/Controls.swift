@@ -32,7 +32,7 @@ struct RoundGlassLabel: View {
     init(_ symbol: String, isOn: Bool = false) { (self.symbol, self.isOn) = (symbol, isOn) }
 
     var body: some View {
-        Image(systemName: symbol)
+        Image(symbol: symbol)
             .font(.system(size: min(max(size, 18), 24), weight: .medium)) // (grows with the text as far as the circle has room)
             .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
             .contentTransition(.symbolEffect(.replace))

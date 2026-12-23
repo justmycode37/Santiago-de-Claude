@@ -129,7 +129,12 @@ struct MapHostTests {
         let identifier: String, highestPitch: Double
         init(_ name: String, most: Double = MapZoom.pitch) { (identifier, highestPitch) = (name, most) }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
-        func height(at c: CLLocationCoordinate2D) -> Double { 0 }
+        var landVersion = 0, sea: Double?, looks = 0, blend = 1.0
+        func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return sea }
+        func up(_ sea: Double) -> Double { sea * blend }
+        var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
+        func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
+        var labels: [CGRect] = []
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
         func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
         func fly(to c: CLLocationCoordinate2D, takes: Double) {}
@@ -158,6 +163,89 @@ struct MapHostTests {
         layer.surface.setShapes([])
         host.world = nil
         #expect(host.showsFlat && seen() == before.filter { $0.key != way })
+    }
+
+    /// Stops and names behind a mountain go; what someone has chosen, and the flat map's, do not.
+    @Test func landHidesWhatIsBehindIt() async throws {
+        #expect(await until { layer.settled > 0 })
+        let far = Self.c(8.5410, 47.3790)
+        layer.surface.setMarkers([marker("near") { $0.band = .stops }, marker("far", far) { $0.band = .stops }, marker("chosen", far) { ($0.band, $0.selected) = (.stops, true) }])
+        let world = World("one")
+        world.land = { $0.latitude > 47.3785 }
+        host.world = world
+        func behind() -> Set<String> { Set(layer.surface.markers.values.filter(\.isBehind).map(\.marker.id)) }
+        model.setCamera(pitch: 50, duration: 0)
+        #expect(await until { behind() == ["far"] })
+        #expect(await until { !markers.contains("far") } && markers.isSuperset(of: ["near", "chosen"]))
+        world.land = { _ in false }
+        model.setCamera(zoom: 15.2, duration: 0)
+        #expect(await until { behind().isEmpty && markers.contains("far") })
+        world.land = { _ in true }
+        model.setCamera(zoom: 15, duration: 0)
+        #expect(await until { behind() == ["near", "far"] })
+        host.world = nil
+        #expect(behind().isEmpty, "without a world nothing is behind it")
+        host.world = world
+        model.setCamera(zoom: 15.2, duration: 0)
+        #expect(await until { behind() == ["near", "far"] })
+        model.setCamera(pitch: 0, duration: 0)
+        #expect(await until { behind().isEmpty && markers.count == 3 })
+    }
+
+    /// The names on the map make room for a vehicle's label; the chosen one's does not, and the world is told where it is.
+    @Test func namesGiveWayToTheVehicles() async throws {
+        #expect(await until { layer.settled > 0 })
+        let other = Self.c(8.5402, 47.3760)
+        layer.surface.setMarkers([marker("stop") { ($0.name, $0.band) = ("Zürich HB", .stops) }, marker("chosen", other) { ($0.name, $0.band, $0.selected) = ("Bellevue", .stops, true) }])
+        let stop = try #require(layer.surface.markers["stop"]), chosen = try #require(layer.surface.markers["chosen"]), world = World("one")
+        host.world = world
+        #expect(await until { stop.nameSide != nil && chosen.nameSide != nil })
+        #expect(host.firstLabels.count == 2)
+        world.labels = [host.view.bounds]
+        host.labelsMoved()
+        #expect(await until { stop.nameSide == nil })
+        #expect(chosen.nameSide != nil)
+        world.labels = []
+        host.labelsMoved()
+        #expect(await until { stop.nameSide != nil })
+    }
+
+    /// A sign stands on the land; the land is looked at once, and again when finer land has come.
+    @Test func aSignStandsOnTheLand() async throws {
+        #expect(await until { layer.settled > 0 })
+        layer.surface.setMarkers([marker("stop")])
+        let stop = try #require(layer.surface.markers["stop"]), world = World("one")
+        host.world = world
+        model.setCamera(pitch: 50, duration: 0)
+        #expect(await until { stop.view != nil && host.frame.pitch > 49 })
+        let flat = try #require(stop.view).center.y
+        (world.sea, world.landVersion) = (100, 1)
+        host.heightsChanged()
+        #expect(await until { (stop.view?.center.y ?? flat) < flat - 5 })
+        let high = try #require(stop.view).center.y, looks = world.looks
+        world.blend = 0.5
+        host.heightsChanged()
+        #expect(await until { (stop.view?.center.y ?? high) > high + 2 })
+        #expect(world.looks == looks)
+    }
+
+    /// A name that comes with its picture is on the screen only while it has room: hundreds that have none cost nothing.
+    @Test func aWrittenNameWithoutRoomHasNoView() async throws {
+        #expect(await until { layer.settled > 0 })
+        let writing = MapWriting(image: UIGraphicsImageRenderer(size: CGSize(width: 60, height: 16)).image { _ in }, origins: [CGPoint(x: -30, y: -8)], edge: 1)
+        let first = marker("first") { ($0.name, $0.writing, $0.importance) = ("Bern", writing, 1) }, second = marker("second") { ($0.name, $0.writing, $0.importance) = ("Köniz", writing, 2) }
+        layer.surface.setMarkers([first, second])
+        let a = try #require(layer.surface.markers["first"]), b = try #require(layer.surface.markers["second"])
+        #expect(await until { a.view != nil })
+        #expect(b.view == nil && b.nameSide == nil)
+        layer.surface.setMarkers([second])
+        #expect(await until { b.view != nil && b.nameSide == 0 })
+        layer.surface.setMarkers([first, second])
+        #expect(await until { b.nameSide == nil })
+        // (once it has faded)
+        try await Task.sleep(for: .milliseconds(250))
+        model.setCamera(zoom: 15.1, duration: 0)
+        #expect(await until { b.view == nil })
     }
 
     /// A mountain is in the way of the eye while the map is on its way somewhere: it arrives, and only then the tilt gives way.
@@ -253,6 +341,25 @@ struct MapHostTests {
     @Test func onlyWhatIsMeantToBeSaidIsSaid() {
         layer.surface.setMarkers([marker("sign") { $0.spoken = "Platform 7" }, marker("arrow") { $0.name = "drawn only" }, marker("stop") { $0.name = "Bern"; $0.rank = .stop }])
         #expect(layer.surface.markers["sign"]?.spoken == "Platform 7" && layer.surface.markers["arrow"]?.spoken == nil && layer.surface.markers["stop"]?.spoken == "Bern")
+    }
+
+    /// The map may still be on its way to rest when its model goes: it ends then, and asks nothing of it.
+    @Test func aMapWithoutItsModelIsStill() async throws {
+        var model: MapModel? = MapModel(defaults: UserDefaults(suiteName: "map-host-tests")!)
+        let host = try #require(model?.hostView()), layer = Layer(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        model?.add(layer)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        #expect(await until { layer.settled > 0 })
+        model?.setCamera(center: Self.c(8.5412, 47.3779), duration: 0)
+        layer.surface.setMarkers([marker("one") { $0.name = "Zürich HB" }])
+        model = nil
+        #expect(!host.isReady)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!host.isReady)
     }
 
     @Test func theMoreImportantNameHasTheRoom() async {

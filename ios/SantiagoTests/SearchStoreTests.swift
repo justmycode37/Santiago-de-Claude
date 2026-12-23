@@ -35,6 +35,18 @@ final class SearchStoreTests: XCTestCase {
         return all
     }
 
+    /// What opens the app from outside is not left behind a screen that covers everything.
+    func testEverythingOverTheSheetIsClosed() {
+        _ = store
+        XCTAssertFalse(app.uncover(), "nothing there")
+        (app.showSettings, app.showAR, app.menuOpen) = (true, true, true)
+        app.pisteMap = .init(area: .init(id: "a", name: "A", box: SportBox(8, 46, 8.1, 46.1)), map: PisteMap(url: URL(filePath: "/a.jpg")))
+        XCTAssertTrue(app.uncover())
+        XCTAssertFalse(app.showSettings || app.showAR || app.menuOpen)
+        XCTAssertNil(app.pisteMap)
+        XCTAssertFalse(app.uncover())
+    }
+
     // MARK: Home by a tap on the map
 
     func testTheMapSaysWhatItWaitsFor() {

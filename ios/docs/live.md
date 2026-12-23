@@ -29,7 +29,7 @@ glass under the bar, whatever the sheet shows. On another screen the bar says in
 
 `GpsMode` asks for as little as the step needs: precise on foot, at a stop, soon to get off or with the app on screen; ten metres on board out
 of sight; a rough place in the hour before the trip; nothing earlier, nor after it. Background location runs only while a journey is followed, with
-the blue indicator, and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
+the blue indicator (without a journey nothing is asked for out of sight: [architecture.md](architecture.md)), and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
 not resume in the background, so a wait on a platform would end the guidance. With "Precise Location" off a fix says nothing of the way: only a rough
 place is asked for, the timetable does the rest, and the page says so with a button that asks for the exact position until the app is left.
 
@@ -39,14 +39,21 @@ In the background the app gets time only through location updates, so whatever h
 
 - **Time to leave** (the bell on a journey): one minute before. It moves with the live times while the app runs, and is kept over a restart
   with its journey, so that "Start" works after one. For a journey started long before it leaves, it stays (or is set) until the trip is live, half an hour before.
-- **Get off at the next stop**: two minutes before each arrival, booked when following starts and moved by live times and GPS. It comes even
+  There is one at a time, as on the web: following a journey leaves one set for another trip alone (home in the evening, on the way to work), and then sets
+  none of its own. "5 more minutes" is known until it comes again, and the live times leave it.
+- **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
   if the app is ended. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
-- **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s) while following, so only as long as iOS
+  With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
+  the app was ended and its question not answered yet) **the alarm is heard over the app**, and no buzz follows for the same stop. Where notifications are off the app buzzes at that time.
+- **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
 What is booked is kept on the device. If the app was ended on the way, it offers to go on with the journey when it is opened (`KeptTrip`): "Go on" finds
-it again by its rides, from the stop of its first ride; "End" takes the alarms back, as does starting another one. Alarms no trip knows of are removed.
+it again by its rides (or one with others before or after them), from the stop of its first ride, and the card says from where; "End" takes the alarms back, as does starting another one,
+and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they are all that is left.
+A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
+"Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins.
 
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm
@@ -74,5 +81,5 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 ## Looking at it
 
 `scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
-`-timetable`, `-offer`, `-resume`, `-elsewhere`, `vehicle`, `vehicle-full`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
+`-timetable`, `-offer`, `-resume`, `-gone`, `-elsewhere`, `vehicle`, `vehicle-full`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
 The Live Activity's states are previews in `TripLiveActivity.swift`. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.

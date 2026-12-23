@@ -134,6 +134,15 @@ struct VehicleLayoutTests {
         #expect(t.isUnder(at(100, 300), at(125, 300), .tram) && !t.isUnder(at(100, 300), at(125, 300), .rail))
     }
 
+    /// Under two hills with a gap of a few metres between, and once under a road, which does not count.
+    @Test func aRideKnowsItsTunnels() {
+        let t = RailTunnels(trains: [[at(500), at(1000)], [at(1020), at(1500)], [at(3000), at(3020)]])
+        let s = t.stretches(of: [at(0), at(1700), at(4000)], .train)
+        #expect(s.count == 1 && abs(s[0].lowerBound * 4000 - 500) < 31 && abs(s[0].upperBound * 4000 - 1500) < 31, "\(s)")
+        #expect(t.stretches(of: [at(0), at(1700), at(4000)], .bus).isEmpty && t.stretches(of: [at(0), at(4000)], .tram).isEmpty, "on other rails, or none")
+        #expect(t.stretches(of: [at(0)], .train).isEmpty && t.stretches(of: [at(5), at(5)], .train).isEmpty)
+    }
+
     @Test func theLongTunnelsAreThere() throws {
         let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
             ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data").path

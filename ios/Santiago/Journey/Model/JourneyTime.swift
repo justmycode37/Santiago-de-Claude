@@ -31,16 +31,10 @@ nonisolated extension SwissTime {
     }
     private static let dayFormatters = Mutex<[String: DateFormatter]>([:])
 
-    private static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.timeZone = zone
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
+    private static let dateFormatter = Mutex<DateFormatter>(posix("yyyy-MM-dd"))
 
     /// "2026-11-23": the Swiss date of a moment.
-    static func date(_ d: Date) -> String { dateFormatter.string(from: d) }
+    static func date(_ d: Date) -> String { dateFormatter.withLock { $0.string(from: d) } }
 
     /// "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov" ("Fri 1 Jan 2027" in another year): the Swiss day of `date`, seen at `now`.
     /// `inSentence`: "today", as within a sentence.

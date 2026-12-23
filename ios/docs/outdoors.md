@@ -39,10 +39,12 @@ symbols on a card's ground, as places are; the open one is in the accent.
 
 ## The map
 
-- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another: `SportAreas.signs`), from zoom 10 its
-  runs by difficulty, one shape a colour (`SportMapParts`), the lifts, then dots and icons for the places, and the names. Tapped: an
-  area, a lift, a place. Held: "Ski here" and "Ski from here" on the card of the pin.
-- `SportWayLayer`: the way chosen, with the others faint.
+- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another: `SportAreas.signs`), from zoom 10 (the open area from 8) its
+  runs by difficulty, one shape a colour (`SportMapParts`), the lifts in grey (black is a run), from
+  zoom 13.2 a sign for each place, then the names. Tapped: an area, a lift, a place. Held: "Ski here" and "Ski from here" on the card of
+  the pin.
+- `SportWayLayer`: the way chosen, with the others faint: a lift is a whole line, a run or trail without
+  a grade dashes, a walk dots, all three grey.
 - `HikeMapLayer`: the network of signed routes while the list is open (its switch is in the list), a hike's trail, its start and end, and
   the point under the finger on the height profile. That point alone moves (`moveMarkers`), nothing else is drawn again.
 
@@ -55,7 +57,8 @@ symbols on a card's ground, as places are; the open one is in the accent.
   as the places marked on it no longer fit. Maps that are PDFs or pages open in the browser.
 - `HikesScreen`: yours, the routes in view or by name, "Import a GPX file". `HikeScreen`: figures, the height profile (Swift Charts; a
   finger along it, or VoiceOver's adjusting, reads the height and moves the point on the map), "Directions" to the start, "Reverse",
-  "Delete" and "Export as GPX".
+  "Delete" and "Export as GPX". The curve is a view of its own that holds the profile only; the finger has a small chart
+  over it. (Measured with 60 moves over 300 heights: the curve built 0 times, before 120 times.)
 
 ## Skis and bikes
 
@@ -108,7 +111,10 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
 - Two resorts that tell of the same lift: closed counts, whoever is read first. The web app takes the first resort's word.
 - A difficulty the app does not know counts as the hardest (the files have none today).
 - An area has a card of its own; the web app shows its lifts and runs on the map only. The figures on it come from the same files.
-- Hikes can be exported as GPX, for a watch or another app.
+- Hikes can be exported as GPX, for a watch or another app. A hike in several parts keeps where each begins and goes out as one segment
+  a part, so that the gaps between them do not count as walked: not in its length, its profile, its climb or its time, and the map leaves them
+  out. Of a long file 1500 points are kept, the ends of each part among them, the rest shared out by length; parts less than 5 m apart are
+  one, and of more than 500 those with the smallest gaps between them. Hikes imported before that go out in one piece.
 - The names swisstopo's map writes itself keep clear of the stops' signs, but can lie under a sign of this layer.
 
 ## Tests and scenes

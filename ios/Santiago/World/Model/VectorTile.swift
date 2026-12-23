@@ -8,10 +8,10 @@ nonisolated enum MapValue: Hashable, Sendable {
     var isTrue: Bool { self == .flag(true) }
 }
 
-/// One of swisstopo's vector tiles ("Mapbox Vector Tile 2"), read in one go: areas and lines with what they are. Points are left out, there are no names on the ground.
+/// One of swisstopo's vector tiles ("Mapbox Vector Tile 2"), read in one go: areas and lines with what they are. Points (the places of names) only where they are asked for.
 nonisolated final class VectorTile: Sendable {
     enum Failure: Error { case damaged }
-    enum Kind: UInt8, Sendable { case line = 2, area = 3 }
+    enum Kind: UInt8, Sendable { case point = 1, line = 2, area = 3 }
 
     struct Feature: Sendable {
         var kind: Kind
@@ -51,8 +51,10 @@ nonisolated final class VectorTile: Sendable {
 
     let layers: [String: Layer]
 
-    /// - Parameter names: the layers that are read; nil: all
-    init(_ data: Data, names: Set<String>? = nil) throws {
+    /// - Parameters:
+    ///   - names: the layers that are read; nil: all
+    ///   - points: whether single points are read too, each a line of one
+    init(_ data: Data, names: Set<String>? = nil, points: Bool = false) throws {
         layers = try data.withUnsafeBytes { all in
             var out: [String: Layer] = [:]
             guard let base = all.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return out }
@@ -60,7 +62,7 @@ nonisolated final class VectorTile: Sendable {
             while let (field, kind) = try r.tag() {
                 guard field == 3, kind == 2 else { try r.skip(kind); continue }
                 let (lp, lend) = try r.bytes()
-                if let l = try Self.layer(lp, lend, names) { out[l.name] = l }
+                if let l = try Self.layer(lp, lend, names, points) { out[l.name] = l }
             }
             return out
         }
@@ -101,7 +103,7 @@ nonisolated final class VectorTile: Sendable {
         return false
     }
 
-    private static func layer(_ lp: UnsafePointer<UInt8>, _ lend: UnsafePointer<UInt8>, _ names: Set<String>?) throws -> Layer? {
+    private static func layer(_ lp: UnsafePointer<UInt8>, _ lend: UnsafePointer<UInt8>, _ names: Set<String>?, _ points: Bool) throws -> Layer? {
         var l = Layer()
         var features: [(UnsafePointer<UInt8>, UnsafePointer<UInt8>)] = []
         var r = Reader(p: lp, end: lend)
@@ -134,7 +136,7 @@ nonisolated final class VectorTile: Sendable {
         l.lines.reserveCapacity(features.count)
         l.tags.reserveCapacity(features.count * 4)
         l.points.reserveCapacity(totalFeatureBytes / 3)
-        for (fp, fend) in features { try feature(fp, fend, &l) }
+        for (fp, fend) in features { try feature(fp, fend, &l, points) }
         return l
     }
 
@@ -165,7 +167,7 @@ nonisolated final class VectorTile: Sendable {
         return out
     }
 
-    private static func feature(_ fp: UnsafePointer<UInt8>, _ fend: UnsafePointer<UInt8>, _ l: inout Layer) throws {
+    private static func feature(_ fp: UnsafePointer<UInt8>, _ fend: UnsafePointer<UInt8>, _ l: inout Layer, _ points: Bool) throws {
         var r = Reader(p: fp, end: fend)
         var kindRaw: UInt64 = 0
         var tagsP: UnsafePointer<UInt8>?, tagsEnd: UnsafePointer<UInt8>?
@@ -184,7 +186,7 @@ nonisolated final class VectorTile: Sendable {
                 try r.skip(wire)
             }
         }
-        guard let kind = Kind(rawValue: UInt8(truncatingIfNeeded: kindRaw)), let sp = shapeP, let send = shapeEnd else {
+        guard let kind = Kind(rawValue: UInt8(truncatingIfNeeded: kindRaw)), kind != .point || points, let sp = shapeP, let send = shapeEnd else {
             return
         }
         let linesStart = l.lines.count
@@ -194,7 +196,6 @@ nonisolated final class VectorTile: Sendable {
         var ax: Int32 = 0, ay: Int32 = 0
         var from = l.points.count
         var minX: Int32 = .max, minY: Int32 = .max, maxX: Int32 = .min, maxY: Int32 = .min
-
         while !g.isDone {
             let c = try g.number()
             let command = c & 7

@@ -341,8 +341,8 @@ nonisolated struct BuildingFaces {
     static let strip: (wide: Float, of: Float) = (13, 8)
     /// A step in a roof is a part of the roof up to this height; above it, it is a wall.
     static let step: Float = 7
-    /// A step of up to 25° between two faces narrower than 6 m is a bend, and one of up to 12° between faces narrower than 15 m.
-    static let bend: (cosine: Float, wide: Float) = (0.906, 60), slight: (cosine: Float, wide: Float) = (0.978, 150)
+    /// A step of up to 35° between two faces narrower than 8 m is a bend, and one of up to 12° between faces narrower than 15 m.
+    static let bend: (cosine: Float, wide: Float) = (0.819, 80), slight: (cosine: Float, wide: Float) = (0.978, 150)
 
     init(_ given: [Point], isFoot foot: [Bool], _ list: [SIMD3<Int32>]) {
         self.init(given, isFoot: foot, list, scratch: BuildingFacesScratch())

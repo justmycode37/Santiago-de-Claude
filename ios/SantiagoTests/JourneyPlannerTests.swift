@@ -219,6 +219,54 @@ final class JourneyPlannerTests: XCTestCase {
         ride.apply(Kante_V1_Trip(), leg: 7)
     }
 
+    /// Planned without the stop M, which the vehicle makes after all: it is a stop like the others, with its place on the way.
+    func testAStopMadeAfterAllIsOnTheRide() throws {
+        func at(_ k: Int) -> CLLocationCoordinate2D { .init(latitude: 47 + Double(k) / 100, longitude: 8) }
+        func call(_ seq: UInt32, _ name: String, _ min: Int, _ change: (inout Kante_V1_StopCall) -> Void = { _ in }) -> Kante_V1_StopCall {
+            var c = Fx.call(seq, name, arr: Fx.at(min), dep: Fx.at(min + 1), pos: at(Int(seq)))
+            change(&c)
+            return c
+        }
+        func leg(_ trip: String, _ calls: [Kante_V1_StopCall], stay: Bool = false) -> Kante_V1_Leg {
+            var l = Fx.ride(trip, line: Fx.ic, headsign: "Z", from: calls[0], to: calls[calls.count - 1], via: Array(calls.dropFirst().dropLast()), stay: stay)
+            l.ride.path = Polyline.encode(calls.map(\.quay.pos.coordinate))
+            l.ride.pathAt = calls.indices.map(UInt32.init)
+            return l
+        }
+        let first = [call(1, "A", 0), call(2, "M", 5) { $0.skipped = true }, call(3, "N", 10), call(4, "B", 20)]
+        let second = [call(4, "B", 20), call(5, "O", 25), call(6, "C", 30)]
+        let j = Journey(Fx.journey("j", [leg("t1", first), leg("t2", second, stay: true)]))
+        var l = JourneyTimeline(j, destination: "Home")
+        XCTAssertEqual(l.rides[0].stops.map(\.stopName), ["A", "N", "B", "O", "C"])
+        XCTAssertEqual(l.steps[0].stopAt.count, 5)
+
+        let trip = Kante_V1_Trip.with { $0.calls = first; $0.calls[1].skipped = false }
+        l.apply(trip, ride: 0, leg: 0, at: Date(kante: Fx.at(1)))
+        XCTAssertEqual(l.rides[0].stops.map(\.stopName), ["A", "M", "N", "B", "O", "C"])
+        XCTAssertEqual(l.rides[0].stops[1].arr, Fx.at(5))
+        XCTAssertNotNil(l.requay(), "what is measured along the ride is measured again")
+        let step = l.steps[0]
+        XCTAssertTrue(step.hasWay)
+        XCTAssertEqual(step.stopAt.map { step.path[$0].latitude }, (1...6).map { at($0).latitude })
+        // the trip after it still finds its own stops, and nothing is put in twice
+        l.apply(.with { $0.calls = second; $0.calls[1].arr = Fx.at(27) }, ride: 0, leg: 1, at: Date(kante: Fx.at(1)))
+        l.apply(trip, ride: 0, leg: 0, at: Date(kante: Fx.at(2)))
+        XCTAssertEqual(l.rides[0].stops.map(\.stopName), ["A", "M", "N", "B", "O", "C"])
+        XCTAssertEqual(l.rides[0].stops[4].arr, Fx.at(27))
+        XCTAssertNil(l.requay())
+
+        // one the plan had not heard of at all, with the trip's own way
+        var more = trip
+        more.calls = [call(1, "A", 0), call(2, "M", 5), call(3, "N", 10), call(4, "B", 20)]
+        var plain = JourneyRide(legs: [leg("t1", [first[0], first[2], first[3]]).ride])
+        more.path = Polyline.encode((1...4).map(at))
+        more.pathAt = [0, 1, 2, 3]
+        plain.live[0] = RideLive(trip: more)
+        plain.apply(more, leg: 0)
+        XCTAssertEqual(plain.stops.map(\.stopName), ["A", "M", "N", "B"])
+        XCTAssertEqual(try XCTUnwrap(plain.way()).stopAt, [0, 1, 2, 3])
+    }
+
     func testTheWaitBeforeTheLastWalkCounts() {
         let j = Journey(Fx.journey("j", [Fx.ride("t", line: Fx.ic, headsign: "B", from: Fx.call(1, "A", dep: Fx.at(0)), to: Fx.call(2, "B", arr: Fx.at(10))),
                                          Fx.walk(.egress, dep: Fx.at(14), arr: Fx.at(17))]))

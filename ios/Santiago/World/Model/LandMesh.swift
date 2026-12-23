@@ -22,7 +22,7 @@ nonisolated struct LandMesh: Sendable {
         var low: Float = 0, high: Float = 0
     }
 
-    static let version = 6
+    static let version = 7
     static let side = 4, full: Float = 32767, hang: UInt16 = 0x8000
 
     var low: Float, range: Float
@@ -272,11 +272,12 @@ nonisolated struct LandMesh: Sendable {
     }
 
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
-    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. The shape stays as it is, and so does everything
-    /// less steep. Points at the tile's edge keep theirs, which the neighbour has too.
+    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
+    /// ridges and edges are rounded by the light and slopes are quiet. Short, low slopes in otherwise even land (quays, ramps, dams of up to some 5 m) have next to no light of
+    /// their own: they are a few rough triangles, and drew bright streaks along every river in a town. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
     static func calm(_ points: inout [Point], _ triangles: [UInt32], range: Float, wide: Double, tall: Double) {
-        guard Double(range) > min(wide, tall) / 40 else { return }
-        let side = 96, n = side + 1, nn = n * n
+        let side = 96, n = side + 1, nn = n * n, isNear = max(wide, tall) / Double(side) < 7
+        guard Double(range) > (isNear ? 1.5 : min(wide, tall) / 40) else { return }
         let invStep = Float(side) / full, scale = range / 65535
         // The heights on an even grid…
         var field = [Float](repeating: .nan, count: nn)
@@ -330,63 +331,121 @@ nonisolated struct LandMesh: Sendable {
         }
         guard !field[0].isNaN else { return }
 
-        // …smoothed, twice each way, using O(N) sliding-window box filter!
         let dx = Float(wide) / Float(side), dy = Float(tall) / Float(side)
         var tmp = [Float](repeating: 0, count: nn)
+        var sums = [Float](repeating: 0, count: n)
 
-        // Horizontal pass (rows contiguous in memory)
-        do {
-            let reach = max(1, min(8, Int((6 / dx).rounded())))
-            let invW: Float = 1.0 / Float(2 * reach + 1)
-            field.withUnsafeMutableBufferPointer { fBuf in
-                tmp.withUnsafeMutableBufferPointer { tBuf in
-                    let f = fBuf.baseAddress!, line = tBuf.baseAddress!
-                    for l in 0..<n {
-                        let row = f + l * n
-                        for _ in 0..<2 {
-                            var sum = row[0] * Float(reach + 1)
-                            for d in 1...reach { sum += row[d] }
-                            line[0] = sum * invW
-                            for i in 1..<n {
-                                let addIdx = i + reach < n ? i + reach : n - 1
-                                let subIdx = i - 1 - reach >= 0 ? i - 1 - reach : 0
-                                sum += row[addIdx] - row[subIdx]
-                                line[i] = sum * invW
+        // (near by also how high the land is within some 25 m of a place, and its lie there without what is small)
+        var height: [Float] = []
+        if isNear {
+            var lowH = [Float](unsafeUninitializedCapacity: nn) { _, used in used = nn }
+            var highH = [Float](unsafeUninitializedCapacity: nn) { _, used in used = nn }
+            let reachX = max(1, min(16, Int((25 / dx).rounded())))
+            let reachY = max(1, min(16, Int((25 / dy).rounded())))
+            field.withUnsafeBufferPointer { fBuf in
+                lowH.withUnsafeMutableBufferPointer { lBuf in
+                    highH.withUnsafeMutableBufferPointer { hBuf in
+                        let f = fBuf.baseAddress!, lo = lBuf.baseAddress!, hi = hBuf.baseAddress!
+                        // Horizontal spread: contiguous rows
+                        for l in 0..<n {
+                            let row = f + l * n, outLo = lo + l * n, outHi = hi + l * n
+                            for i in 0..<n {
+                                var x = Float.infinity, y = -Float.infinity
+                                var j = max(0, i - reachX)
+                                let jEnd = min(n - 1, i + reachX)
+                                while j <= jEnd {
+                                    let v = row[j]
+                                    if v < x { x = v }
+                                    if v > y { y = v }
+                                    j += 2
+                                }
+                                outLo[i] = x
+                                outHi[i] = y
                             }
-                            row.update(from: line, count: n)
                         }
                     }
                 }
             }
+            height = [Float](unsafeUninitializedCapacity: nn) { dstBuf, used in
+                let dst = dstBuf.baseAddress!
+                var loRow = [Float](repeating: 0, count: n)
+                var hiRow = [Float](repeating: 0, count: n)
+                lowH.withUnsafeBufferPointer { lBuf in
+                    highH.withUnsafeBufferPointer { hBuf in
+                        loRow.withUnsafeMutableBufferPointer { lrBuf in
+                            hiRow.withUnsafeMutableBufferPointer { hrBuf in
+                                let lo = lBuf.baseAddress!, hi = hBuf.baseAddress!
+                                let lr = lrBuf.baseAddress!, hr = hrBuf.baseAddress!
+                                // Vertical spread: row-major so inner loop over x is contiguous!
+                                for y in 0..<n {
+                                    let j0 = max(0, y - reachY)
+                                    let jEnd = min(n - 1, y + reachY)
+                                    let r0Lo = lo + j0 * n, r0Hi = hi + j0 * n
+                                    lr.update(from: r0Lo, count: n)
+                                    hr.update(from: r0Hi, count: n)
+                                    var j = j0 + 2
+                                    while j <= jEnd {
+                                        let rLo = lo + j * n, rHi = hi + j * n
+                                        for x in 0..<n {
+                                            if rLo[x] < lr[x] { lr[x] = rLo[x] }
+                                            if rHi[x] > hr[x] { hr[x] = rHi[x] }
+                                        }
+                                        j += 2
+                                    }
+                                    let outRow = dst + y * n
+                                    for x in 0..<n { outRow[x] = hr[x] - lr[x] }
+                                }
+                            }
+                        }
+                    }
+                }
+                used = nn
+            }
         }
 
-        // Vertical pass (cache-friendly: transpose or process all n columns per row with running sums!)
-        do {
-            let reach = max(1, min(8, Int((6 / dy).rounded())))
-            let invW: Float = 1.0 / Float(2 * reach + 1)
-            var sums = [Float](repeating: 0, count: n)
-            field.withUnsafeMutableBufferPointer { fBuf in
+        // …smoothed, twice each way, using O(N) sliding-window box filter!
+        func smoothField(_ arr: inout [Float], metres: Float) {
+            let reachX = max(1, min(8, Int((metres / dx).rounded())))
+            let invWX: Float = 1.0 / Float(2 * reachX + 1)
+            let reachY = max(1, min(8, Int((metres / dy).rounded())))
+            let invWY: Float = 1.0 / Float(2 * reachY + 1)
+            arr.withUnsafeMutableBufferPointer { fBuf in
                 tmp.withUnsafeMutableBufferPointer { tBuf in
                     sums.withUnsafeMutableBufferPointer { sBuf in
                         let f = fBuf.baseAddress!, dst = tBuf.baseAddress!, s = sBuf.baseAddress!
+                        // Horizontal pass (rows contiguous in memory)
+                        for l in 0..<n {
+                            let row = f + l * n
+                            for _ in 0..<2 {
+                                var sum = row[0] * Float(reachX + 1)
+                                for d in 1...reachX { sum += row[d] }
+                                dst[0] = sum * invWX
+                                for i in 1..<n {
+                                    let addIdx = i + reachX < n ? i + reachX : n - 1
+                                    let subIdx = i - 1 - reachX >= 0 ? i - 1 - reachX : 0
+                                    sum += row[addIdx] - row[subIdx]
+                                    dst[i] = sum * invWX
+                                }
+                                row.update(from: dst, count: n)
+                            }
+                        }
+                        // Vertical pass (row-major running sums across all n columns)
+                        let w0 = Float(reachY + 1)
                         for _ in 0..<2 {
-                            // Initialize sums for row 0 across all n columns (contiguous!)
-                            let r0 = f
-                            let w0 = Float(reach + 1)
-                            for x in 0..<n { s[x] = r0[x] * w0 }
-                            for d in 1...reach {
+                            for x in 0..<n { s[x] = f[x] * w0 }
+                            for d in 1...reachY {
                                 let rd = f + d * n
                                 for x in 0..<n { s[x] += rd[x] }
                             }
-                            for x in 0..<n { dst[x] = s[x] * invW }
+                            for x in 0..<n { dst[x] = s[x] * invWY }
                             for y in 1..<n {
-                                let addRow = f + (y + reach < n ? y + reach : n - 1) * n
-                                let subRow = f + (y - 1 - reach >= 0 ? y - 1 - reach : 0) * n
+                                let addRow = f + (y + reachY < n ? y + reachY : n - 1) * n
+                                let subRow = f + (y - 1 - reachY >= 0 ? y - 1 - reachY : 0) * n
                                 let outRow = dst + y * n
                                 for x in 0..<n {
                                     let v = s[x] + addRow[x] - subRow[x]
                                     s[x] = v
-                                    outRow[x] = v * invW
+                                    outRow[x] = v * invWY
                                 }
                             }
                             f.update(from: dst, count: nn)
@@ -396,74 +455,138 @@ nonisolated struct LandMesh: Sendable {
             }
         }
 
+        smoothField(&field, metres: 6)
+        var even: [Float] = []
+        if isNear {
+            even = field
+            smoothField(&even, metres: 20)
+        }
+
         // (from afar a cell is a whole flank: there the relief stays as crisp as it was measured)
         let soft = 0.6 * max(0, min(1, (12 - max(dx, dy)) / 8))
 
         // Precompute the 97×97 slope grid once (instead of 4 finite differences per vertex!)
-        let slopes = [SIMD2<Float>](unsafeUninitializedCapacity: nn) { sDst, sUsed in
-            let sP = sDst.baseAddress!
-            let invDx = 1.0 / dx, inv2Dx = 0.5 / dx
-            let invDy = 1.0 / dy, inv2Dy = 0.5 / dy
-            field.withUnsafeBufferPointer { fBuf in
-                let f = fBuf.baseAddress!
-                for y in 0..<n {
-                    let row = f + y * n
-                    let oRow = f + (y > 0 ? y - 1 : 0) * n
-                    let sRow = f + (y < side ? y + 1 : side) * n
-                    let yScale = (y > 0 && y < side) ? inv2Dy : invDy
-                    let outRow = sP + y * n
-                    outRow[0] = SIMD2((row[1] - row[0]) * invDx, (oRow[0] - sRow[0]) * yScale)
-                    for x in 1..<side {
-                        outRow[x] = SIMD2((row[x + 1] - row[x - 1]) * inv2Dx, (oRow[x] - sRow[x]) * yScale)
+        let invDx = 1.0 / dx, inv2Dx = 0.5 / dx
+        let invDy = 1.0 / dy, inv2Dy = 0.5 / dy
+        func computeSlopes(_ src: [Float]) -> [SIMD2<Float>] {
+            [SIMD2<Float>](unsafeUninitializedCapacity: nn) { sDst, sUsed in
+                let sP = sDst.baseAddress!
+                src.withUnsafeBufferPointer { fBuf in
+                    let f = fBuf.baseAddress!
+                    for y in 0..<n {
+                        let row = f + y * n
+                        let oRow = f + (y > 0 ? y - 1 : 0) * n
+                        let sRow = f + (y < side ? y + 1 : side) * n
+                        let yScale = (y > 0 && y < side) ? inv2Dy : invDy
+                        let outRow = sP + y * n
+                        outRow[0] = SIMD2((row[1] - row[0]) * invDx, (oRow[0] - sRow[0]) * yScale)
+                        for x in 1..<side {
+                            outRow[x] = SIMD2((row[x + 1] - row[x - 1]) * inv2Dx, (oRow[x] - sRow[x]) * yScale)
+                        }
+                        outRow[side] = SIMD2((row[side] - row[side - 1]) * invDx, (oRow[side] - sRow[side]) * yScale)
                     }
-                    outRow[side] = SIMD2((row[side] - row[side - 1]) * invDx, (oRow[side] - sRow[side]) * yScale)
                 }
-            }
-            sUsed = nn
-        }
-
-        // Fast skip if no grid cell exceeds slope threshold (50° when soft==0, ~3.6° when soft>0)
-        var maxG2: Float = 0
-        slopes.withUnsafeBufferPointer { sBuf in
-            let sP = sBuf.baseAddress!
-            for i in 0..<nn {
-                let g = sP[i], g2 = g.x * g.x + g.y * g.y
-                if g2 > maxG2 { maxG2 = g2 }
+                sUsed = nn
             }
         }
+        let slopes = computeSlopes(field)
         let minG2: Float = soft > 0 ? 0.004 : 1.418
-        guard maxG2 > minG2 else { return }
 
-        let pCount = points.count
-        points.withUnsafeMutableBufferPointer { pBuf in
-            let p = pBuf.baseAddress!
+        if !isNear {
+            // Fast skip if no grid cell exceeds slope threshold
+            var maxG2: Float = 0
             slopes.withUnsafeBufferPointer { sBuf in
                 let sP = sBuf.baseAddress!
-                for i in 0..<pCount {
-                    let px = p[i].x, py = p[i].y
-                    if px == 0 || px == 32767 || py == 0 || py == 32767 { continue }
-                    let u = Float(px) * invStep, v = Float(py) * invStep
-                    let xi = Int(u), yi = Int(v)
-                    let x = xi < side ? xi : side - 1
-                    let y = yi < side ? yi : side - 1
-                    let fx = u - Float(x), fy = v - Float(y)
-                    let row0 = sP + y * n + x
-                    let row1 = row0 + n
-                    let g0 = row0[0] + (row0[1] - row0[0]) * fx
-                    let g1 = row1[0] + (row1[1] - row1[0]) * fx
-                    let g = g0 + (g1 - g0) * fy
-                    let g2 = g.x * g.x + g.y * g.y
-                    if g2 <= minG2 { continue }
-                    let up = 1.0 / (1.0 + g2).squareRoot()
-                    let t = max(0, min(1, (0.643 - up) / 0.18))
-                    let s = max(0, min(1, (0.998 - up) / 0.03))
-                    let much = max(t * t * (3 - 2 * t), soft * s)
-                    if much <= 0 { continue }
-                    let old = SIMD2<Float>(Float(p[i].lean.x), Float(p[i].lean.y)) * (1.0 / 127.0)
-                    var new = old * (1 - much) - g * (up * much)
-                    let l2 = new.x * new.x + new.y * new.y
-                    if l2 > 1 { new /= l2.squareRoot() }
-                    p[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+                for i in 0..<nn {
+                    let g = sP[i], g2 = g.x * g.x + g.y * g.y
+                    if g2 > maxG2 { maxG2 = g2 }
+                }
+            }
+            guard maxG2 > minG2 else { return }
+
+            let pCount = points.count
+            points.withUnsafeMutableBufferPointer { pBuf in
+                let p = pBuf.baseAddress!
+                slopes.withUnsafeBufferPointer { sBuf in
+                    let sP = sBuf.baseAddress!
+                    for i in 0..<pCount {
+                        let px = p[i].x, py = p[i].y
+                        if px == 0 || px == 32767 || py == 0 || py == 32767 { continue }
+                        let u = Float(px) * invStep, v = Float(py) * invStep
+                        let xi = Int(u), yi = Int(v)
+                        let x = xi < side ? xi : side - 1
+                        let y = yi < side ? yi : side - 1
+                        let fx = u - Float(x), fy = v - Float(y)
+                        let row0 = sP + y * n + x
+                        let row1 = row0 + n
+                        let g0 = row0[0] + (row0[1] - row0[0]) * fx
+                        let g1 = row1[0] + (row1[1] - row1[0]) * fx
+                        let g = g0 + (g1 - g0) * fy
+                        let g2 = g.x * g.x + g.y * g.y
+                        if g2 <= minG2 { continue }
+                        let up = 1.0 / (1.0 + g2).squareRoot()
+                        let t = max(0, min(1, (0.643 - up) / 0.18))
+                        let s = max(0, min(1, (0.998 - up) / 0.03))
+                        let much = max(t * t * (3 - 2 * t), soft * s)
+                        if much <= 0 { continue }
+                        let old = SIMD2<Float>(Float(p[i].lean.x), Float(p[i].lean.y)) * (1.0 / 127.0)
+                        var new = old * (1 - much) - g * (up * much)
+                        let l2 = new.x * new.x + new.y * new.y
+                        if l2 > 1 { new /= l2.squareRoot() }
+                        p[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+                    }
+                }
+            }
+        } else {
+            let evenSlopes = computeSlopes(even)
+            let pCount = points.count
+            points.withUnsafeMutableBufferPointer { pBuf in
+                let p = pBuf.baseAddress!
+                slopes.withUnsafeBufferPointer { sBuf in
+                    evenSlopes.withUnsafeBufferPointer { esBuf in
+                        height.withUnsafeBufferPointer { hBuf in
+                            let sP = sBuf.baseAddress!, esP = esBuf.baseAddress!, hP = hBuf.baseAddress!
+                            for i in 0..<pCount {
+                                let px = p[i].x, py = p[i].y
+                                if px == 0 || px == 32767 || py == 0 || py == 32767 { continue }
+                                let u = Float(px) * invStep, v = Float(py) * invStep
+                                let xi = Int(u), yi = Int(v)
+                                let x = xi < side ? xi : side - 1
+                                let y = yi < side ? yi : side - 1
+                                let fx = u - Float(x), fy = v - Float(y)
+                                let cellOff = y * n + x
+                                let row0 = sP + cellOff
+                                let row1 = row0 + n
+                                let g0 = row0[0] + (row0[1] - row0[0]) * fx
+                                let g1 = row1[0] + (row1[1] - row1[0]) * fx
+                                var g = g0 + (g1 - g0) * fy
+                                let k = max(0, min(1, (10 - hP[cellOff]) * 0.2))
+                                if k > 0 {
+                                    let eRow0 = esP + cellOff
+                                    let eRow1 = eRow0 + n
+                                    let e0 = eRow0[0] + (eRow0[1] - eRow0[0]) * fx
+                                    let e1 = eRow1[0] + (eRow1[1] - eRow1[0]) * fx
+                                    g += (e0 + (e1 - e0) * fy - g) * k
+                                    let upK = 1.0 / (1.0 + g.x * g.x + g.y * g.y).squareRoot()
+                                    let oldK = SIMD2<Float>(Float(p[i].lean.x), Float(p[i].lean.y)) * (1.0 / 127.0)
+                                    let newK = oldK * (1 - k) - g * (upK * k)
+                                    p[i].lean = SIMD2(Int8((newK.x * 127).rounded()), Int8((newK.y * 127).rounded()))
+                                }
+                                let g2 = g.x * g.x + g.y * g.y
+                                if g2 <= minG2 { continue }
+                                let up = 1.0 / (1.0 + g2).squareRoot()
+                                let t = max(0, min(1, (0.643 - up) / 0.18))
+                                let s = max(0, min(1, (0.998 - up) / 0.03))
+                                let much = max(t * t * (3 - 2 * t), soft * s)
+                                if much <= 0 { continue }
+                                let old = SIMD2<Float>(Float(p[i].lean.x), Float(p[i].lean.y)) * (1.0 / 127.0)
+                                var new = old * (1 - much) - g * (up * much)
+                                let l2 = new.x * new.x + new.y * new.y
+                                if l2 > 1 { new /= l2.squareRoot() }
+                                p[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+                            }
+                        }
+                    }
                 }
             }
         }

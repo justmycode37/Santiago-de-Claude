@@ -80,7 +80,7 @@ def escalators(b):
             sec = lambda y, a, c: [(x, y, v + a) for x, v in t] + [(x, y, v + c) for x, v in t[::-1]]
             b.rings([sec(y, 0, -0.25 if b.lod < 2 else -3.5) for y in (y0, y1)], 'zinc', 0, cap0='zinc', cap1='zinc')
             if b.lod == 2: continue
-            b.rings([sec(y, -0.25, -3.0) for y in (y0 + 0.35, y1 - 0.35)], 'glass', 0, cap0='glass', cap1='glass')
+            b.rings([sec(y, -0.25, -3.0) for y in (y0 + 0.35, y1 - 0.35)], 'glass-wall', 0, cap0='glass-wall', cap1='glass-wall')
             b.rings([sec(y, -3.0, -3.55) for y in (y0 + 0.2, y1 - 0.2)], 'steel', 0, cap0='steel', cap1='steel')
 
 

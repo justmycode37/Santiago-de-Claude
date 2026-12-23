@@ -34,6 +34,10 @@ enum LiveScenes {
             Task { try? await Task.sleep(for: .seconds(12)); tracking?.pretendLeftOff() }
             await start(app, trip)
         },
+        "tracking-gone": { app, trip in
+            Task { try? await Task.sleep(for: .seconds(12)); tracking?.pretendLeftOff(isGone: true) }
+            await start(app, trip)
+        },
         "tracking-elsewhere": { app, trip in
             Task { try? await Task.sleep(for: .seconds(12)); app.popToRoot(); app.detent = .half }
             await all["tracking-ride"]!(app, trip)

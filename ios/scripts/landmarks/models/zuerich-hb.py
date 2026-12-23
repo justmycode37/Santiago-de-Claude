@@ -202,6 +202,7 @@ def front_attic(b):
         # the bell gable in the middle
         b.box(63.1, -1.55, 426.6, 64.75, 1.55, 427.7, S); lantern(b, 63.1, -1.55, 64.75, 1.55, 427.7, 432.3, 1.6, 3.8, ends=True)
         if b.lod == 0:
+            b.face([(63.62, -0.95, 427.75), (63.62, 0.95, 427.75), (63.62, 0.95, 429.93), (63.62, -0.95, 429.93)], S)          # what one sees through the arch: the gable of the hall's roof
             for z, r in ((428.4, 0.62), (430.0, 0.45)): b.lathe(63.9, 0, [(0, z), (r, z), (r * 0.72, z + r * 0.8), (r * 0.45, z + r * 1.5), (0, z + r * 1.65)], 'bronze', 12)
             for z in (429.4, 430.7): b.box(63.8, -0.8, z, 64.0, 0.8, z + 0.15, 'steel', bottom=True)
         b.hull([(x, y, z) for x in (62.8, 65.1) for y, z in ((-2.0, 432.3), (2.0, 432.3), (-2.0, 432.68), (2.0, 432.68), (0, 433.4))], S); 

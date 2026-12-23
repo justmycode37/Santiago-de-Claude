@@ -17,10 +17,12 @@ import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } fr
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LANGS, mask, same, unmask, values } from "./strings.mjs";
 
 const ios = join(dirname(fileURLToPath(import.meta.url)), ".."), app = join(ios, "Santiago");
+// (what stands outside the app: its texts are translated here too, and each extension gets a small catalog of its own)
+const SHARED = join(ios, "SantiagoShared"), EXTENSIONS = ["SantiagoWidgets", "SantiagoShare"];
 const CATALOG = join(app, "Resources/Localizable.xcstrings"), LIST = join(app, "Resources/Data/Strings/app-strings.json");
-const LANGS = ["de", "fr", "it"];
 const SINGULAR = {
   stops: "stop", trips: "trip", events: "event", months: "month", days: "day", hours: "hour", minutes: "minute", changes: "change",
   coaches: "coach", places: "place", results: "result", stations: "station", vehicles: "vehicle", floors: "floor", steps: "step",
@@ -32,30 +34,15 @@ const args = process.argv.slice(2), read = (p) => JSON.parse(readFileSync(p, "ut
 const filesIn = (dir, ending) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(ending)).map((f) => join(dir, f));
 const catalog = read(CATALOG);
 
-// ---- a text as the web app's files have it: what is filled in and the numbers as {1}, {2} …
-const FORMAT = /%%|%(\d+\$)?(@|[-+0 #]*\d*(?:\.\d+)?(?:hh|h|ll|l|q|z|t|j)?[diouxXeEfgGaAcs])|(?<![\p{L}\d{])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu;
-function mask(s) {
-  const held = [];
-  let n = 0;
-  const text = s.replace(FORMAT, (m, at, kind) => (m === "%%" ? "%" : `{${held.push(kind ? `%${at ? parseInt(at) : ++n}$${kind}` : m)}}`));
-  return { text, held, format: held.some((h) => h.startsWith("%")) };
-}
-function unmask(t, { held, format }) {
-  for (let i = 1; i <= held.length; i++) if (t.split(`{${i}}`).length !== 2) return null;
-  return (format ? t.replaceAll("%", "%%") : t).replace(/\{(\d+)\}/g, (m, i) => held[i - 1] ?? m);
-}
 const web = Object.fromEntries(LANGS.map((l) => [l, read(join(ios, `../src/i18n/${l}.json`))]));
+/** French with the space it has before ? ! : ; and inside « », one that does not break the line. */
+const spaced = (s) => s.replace(/\s*([?!;»])(?!\p{L})|\s*(:)(?=\s|$)/gu, "\u00a0$1$2").replace(/«\s*/g, "«\u00a0");
 const fromWeb = (l, s) => {
   // (the same words whether the apostrophe is straight or curly)
   const m = mask(s), t = web[l][m.text] ?? web[l][m.text.replaceAll("'", "’")] ?? web[l][m.text.replaceAll("’", "'")];
-  return typeof t === "string" ? unmask(t, m) : null;
+  const own = typeof t === "string" ? unmask(t, m) : null;
+  return own && l === "fr" ? spaced(own) : own;
 };
-/** Nothing in it to translate: a number with its unit, a sign, a code. */
-function same(s) {
-  const t = mask(s).text;
-  const words = t.replace(/\{\d+\}/g, "").replace(/\b(?:km\/h|km|kg|kWh|min|CHF|m|h|s)\b/g, "");
-  return !/\p{L}/u.test(words) || /^[\p{Lu}\d{}\s·/-]{1,8}$/u.test(t);
-}
 
 const COUNTED = new RegExp(`%(?:\\d+\\$)?(?:lld|ld|d) (?:[a-z]+ ){0,2}?(${Object.keys(SINGULAR).join("|")})\\b`);
 /** The English forms of a text that counts; null for the others. */
@@ -72,6 +59,12 @@ function save() {
   const list = Object.keys(strings).filter((k) => !same(k)).map((k) => JSON.stringify({ key: k, ...forms(k) }));
   writeFileSync(LIST, "[\n" + list.join(",\n") + "\n]\n");
 }
+const catalogOf = (x) => join(ios, x, "Localizable.xcstrings");
+/** An extension's catalog: its texts as the app's has them. */
+function writeExtension(x, keys) {
+  const strings = Object.fromEntries([...keys].sort().map((k) => [k, catalog.strings[k] ?? {}]));
+  writeFileSync(catalogOf(x), JSON.stringify({ sourceLanguage: "en", strings, version: "1.0" }, null, 2) + "\n");
+}
 const missing = (l) => Object.keys(catalog.strings).filter((k) => !same(k) && !catalog.strings[k].localizations?.[l]);
 
 function showMissing(only) {
@@ -81,7 +74,6 @@ function showMissing(only) {
 }
 
 function add(file) {
-  const kinds = (s) => (s.match(/%(?:\d+\$)?(@|(?:\.\d+)?[a-z]+)/g) ?? []).map((x) => x.replace(/^%\d+\$/, "%")).sort().join();
   let n = 0;
   for (const [key, tr] of Object.entries(read(file))) {
     if (!catalog.strings[key]) {
@@ -91,7 +83,7 @@ function add(file) {
     for (const [l, t] of Object.entries(tr)) {
       const parts = typeof t === "string" ? [t] : [t.one, t.other];
       if (parts.some((p) => !p)) continue;
-      if (kinds(parts.at(-1)) !== kinds(key)) {
+      if (String(values(parts.at(-1))) !== String(values(key))) {
         console.error(`${l}: other places than the English: ${key} → ${parts.at(-1)}`);
         continue;
       }
@@ -100,6 +92,7 @@ function add(file) {
     }
   }
   save();
+  for (const x of EXTENSIONS) if (existsSync(catalogOf(x))) writeExtension(x, Object.keys(read(catalogOf(x)).strings));
   console.log(`${n} added`);
 }
 
@@ -109,11 +102,17 @@ function sync() {
   const built = process.env.SANTIAGO_DERIVED ?? join(homedir(), `Library/Developer/Xcode/DerivedData/Santiago-${key}`);
   const files = filesIn(join(built, "Build/Intermediates.noindex/Santiago.build"), ".stringsdata");
   if (!files.length) throw new Error("no build yet: scripts/dev.sh build");
-  const sources = filesIn(app, ".swift").map((f) => realpathSync(f)), there = new Set(sources), inCode = new Set();
+  const sources = [app, SHARED, ...EXTENSIONS.map((x) => join(ios, x))].flatMap((d) => filesIn(d, ".swift")).map((f) => realpathSync(f)), there = new Set(sources), inCode = new Set();
+  const own = Object.fromEntries(EXTENSIONS.map((x) => [x, new Set()]));
   for (const f of files) {
-    const d = read(f);
+    const d = read(f), extension = EXTENSIONS.find((x) => f.includes(`/${x}.build/`));
     // (the compiler may have come by another way to the same file: /tmp is /private/tmp)
-    if (existsSync(d.source) && there.has(realpathSync(d.source))) for (const s of d.tables?.Localizable ?? []) if (s.key.trim()) inCode.add(s.key);
+    if (!existsSync(d.source) || !there.has(realpathSync(d.source))) continue;
+    for (const s of d.tables?.Localizable ?? []) {
+      if (!s.key.trim()) continue;
+      inCode.add(s.key);
+      if (extension) own[extension].add(s.key);
+    }
   }
   const code = sources.map((f) => readFileSync(f, "utf8")).join("\n");
   // words of a table ("Fare optimizer"), which the code hands to AppText.string: those the web app has too are found here,
@@ -143,6 +142,7 @@ function sync() {
     }
   }
   save();
+  for (const x of EXTENSIONS) writeExtension(x, own[x]);
   // (a text that counts reads "1 events" without a form for one)
   for (const [k, e] of Object.entries(catalog.strings))
     if (forms(k)) for (const l of LANGS) if (e.localizations?.[l]?.stringUnit) console.log(`${l}: no form for one: ${k}`);

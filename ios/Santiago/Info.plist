@@ -32,6 +32,29 @@
 			</array>
 		</dict>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>app.omniroute.santiago</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>santiago</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>app.omniroute.santiago.geo</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>geo</string>
+			</array>
+		</dict>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationCategoryType</key>
@@ -42,6 +65,8 @@
 	<dict>
 		<key>FollowJourney</key>
 		<string>With your exact position Santiago can tell you when to turn, board and get off on this journey.</string>
+		<key>PlanJourney</key>
+		<string>With your exact position the journey starts where you are, not somewhere in the area.</string>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Santiago uses your location to plan journeys from where you are, follow your route and show nearby stops.</string>
