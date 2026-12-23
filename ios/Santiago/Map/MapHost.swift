@@ -33,6 +33,8 @@ final class MapHost: NSObject {
             self?.refreshTheme()
         }
         for n in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] { NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: n, object: nil) }
+        view.handle.onZoom = { [weak self] in self?.zoom(by: $0) }
+        view.handle.onMove = { [weak self] in self?.pan($0) ?? false }
         addGestures()
     }
 
@@ -144,6 +146,7 @@ final class MapHost: NSObject {
         let r = seenRect, size = view.credit.bounds.size
         view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
         view.credit.isHidden = r.height < size.height + 8
+        view.handle.frame = r
     }
 
     // MARK: Moving the camera
@@ -760,6 +763,26 @@ final class MapHost: NSObject {
     private func box(of r: CGRect) -> GeoBox {
         let corners = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)]
         return GeoBox(corners.map(view.coordinate)) ?? GeoBox(center: frame.center, latitudeDelta: 0.01, longitudeDelta: 0.01)
+    }
+
+    // MARK: VoiceOver
+
+    /// (as a pinch does: what is followed is followed on)
+    private func zoom(by steps: Double) {
+        model.gesture(.zoom)
+        let now = frame, zoom = min(max((now.zoom + steps).rounded(), MapZoom.min), MapZoom.max)
+        perform({ [unowned self] in Camera(center: now.center, zoom: zoom, heading: now.heading, pitch: model.in3D ? lie(at: zoom) : now.pitch) }, duration: 0.3, curve: .smooth)
+    }
+
+    /// Two thirds of what is seen on, that way on the screen.
+    private func pan(_ way: CGVector) -> Bool {
+        guard isReady else { return false }
+        endFollow(.none)
+        model.gesture(.pan)
+        let r = freeRect, now = frame, to = view.coordinate(at: CGPoint(x: r.midX + way.dx * r.width * 2 / 3, y: r.midY + way.dy * r.height * 2 / 3))
+        guard CLLocationCoordinate2DIsValid(to) else { return false }
+        perform({ Camera(center: to, zoom: now.zoom, heading: now.heading, pitch: now.pitch) }, duration: 0.3, curve: .smooth)
+        return true
     }
 
     // MARK: Touches

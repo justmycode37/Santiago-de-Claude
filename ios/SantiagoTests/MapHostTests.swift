@@ -173,6 +173,18 @@ struct MapHostTests {
         #expect(model.shownStops == .all)
     }
 
+    @Test func voiceOverMovesAndZoomsTheMap() async {
+        #expect(await until { layer.settled > 0 })
+        let map = host.view.handle
+        #expect(map.isAccessibilityElement && map.accessibilityTraits.contains(.adjustable))
+        map.accessibilityIncrement()
+        #expect(await until { abs(model.zoom - 16) < 0.01 })
+        map.accessibilityDecrement()
+        #expect(await until { abs(model.zoom - 15) < 0.01 && abs(model.center.longitude - Self.hb.longitude) < 1e-4 })
+        #expect(map.accessibilityScroll(.left))
+        #expect(await until { model.center.longitude > Self.hb.longitude + 0.002 && abs(model.center.latitude - Self.hb.latitude) < 1e-4 })
+    }
+
     @Test func voiceOverOpensAThingOrPicksItsPlace() {
         host.activated("a", of: layer.surface, at: Self.hb)
         #expect(layer.tapped == ["a"])
