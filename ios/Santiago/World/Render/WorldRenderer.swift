@@ -39,6 +39,8 @@ final class WorldRenderer {
     /// The world covers the whole map (true), or the flat one is needed again (false): never called from within a frame.
     var covering: (Bool) -> Void = { _ in }
     private var covers = false
+    /// Degrees of tilt the flat map is needed again below, and hidden above.
+    private static let hides = 6.0...8.0
     /// Frames the flat map has to come back in before the world fades.
     private var wait = 0
     /// Off for pictures and with nothing moving: the world is there at once.
@@ -144,13 +146,16 @@ final class WorldRenderer {
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear), goal = isShown ? 1.0 : 0.0
-        if goal == 0, covers { wait = 3; cover(false) }
+        // The flat map is back under the world a few degrees before it is seen: it reads a part of its tiles again (6 of 27, measured).
+        let hides = camera.pitch > (covers ? Self.hides.lowerBound : Self.hides.upperBound)
+        if goal == 0, covers { wait = 3 }
+        if goal == 0 || !hides, covers { cover(false) }
         if wait > 0 { wait -= 1; again = true } else if blend != goal {
             let by = fades ? min(step, 0.05) / Self.fade : 1
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
             again = again || blend != goal
         }
-        if blend == 1, goal == 1, !covers { cover(true) }
+        if blend == 1, goal == 1, hides, !covers { cover(true) }
         guard blend > 0, let targets = targets(pixels) else { if again || !settled { wantsFrame() }; return }
 
         for p in parts { p.before(commands, frame, context) }

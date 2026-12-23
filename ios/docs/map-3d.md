@@ -24,7 +24,8 @@ from zoom 14, one button for 2D and 3D), so the budgets hold for the normal case
   buildings, are multiplied by a factor that grows from 0 at 2° to 1 at 15°**, so the land rises as the map tilts and nothing is seen
   double. (Drawn at its full height at once, land 1,500 m above the middle would sit 65 pt off the flat map before any tilt.)
 - After the fade MapLibre's layers are taken out through `minimumZoomLevel`, not `visibility`: a visibility change makes it throw its tiles away
-  and parse them again on the way back (`fill_layer_impl.cpp`, `TilePyramid::update`). To be proven by a test.
+  and parse them again on the way back (`fill_layer_impl.cpp`, `TilePyramid::update`). Measured (scene `world-hide`, 27 tiles, hidden for 2 s): by zoom nothing is loaded
+  again and 6 are parsed, by visibility 9 are loaded and 10 parsed. For those 6 the flat map comes back under the world at 6° already, and goes above 8°.
 - MapLibre's own 3D terrain is not used: it is on an unreleased branch, adds some 600 MB of memory by its authors' own
   measurement, and does not stand buildings of ours on the land.
 - The world is drawn into its own targets (4× MSAA, reversed-Z float depth, both memoryless) in `preDrawInMapView`, where the command buffer is open and no

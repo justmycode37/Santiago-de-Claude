@@ -95,7 +95,11 @@ enum WorldScenes {
         app.map.setCamera(pitch: c.pitch, duration: 0.8)
         label(host)
         clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated {
-            guard let r = renderer(app), let f = r.frame else { note.text = "no frame"; return }
+            guard let r = renderer(app) else { note.text = "no renderer"; return }
+            guard let f = r.frame else {
+                note.text = "no frame yet: \(r.camera == nil ? "not asked for one" : "asked, tilt \(Int(r.camera?.pitch ?? 0))"), \(r.isBuilt ? "built" : "building")\n" + r.troubles.joined(separator: "\n").prefix(400)
+                return
+            }
             let c = r.context, counts = c.feed.counts
             var lines = [String(format: "blend %.2f  z %.2f  %.0f°  plane %.0f m  raised %.0f", r.blend, f.zoom, f.pitch, f.shift, r.raised)]
             lines.append(String(format: "%d k triangles  main %.2f ms  gpu %.1f ms", c.triangles / 1000, r.cpu * 1000, r.gpu.ring.gpuTime * 1000))

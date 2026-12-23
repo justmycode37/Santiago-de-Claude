@@ -81,7 +81,9 @@ final class BuildingPart: WorldPart {
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
             if !c.fade.isGone(now), frame.sees(low: box.low, high: box.high) { seen.append((c.away, c.triangles)) }
         }
-        tight = BuildingDetail.tight(seen, focal: frame.focal, most: Budget.triangles.buildings, now: tight)
+        // (the land and the landmarks are counted by now; the trees come after)
+        let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
+        tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
         for c in store.cells.values {
             let stands = c.fade.level != nil
             // (what is there stays a little longer than what is not there comes)

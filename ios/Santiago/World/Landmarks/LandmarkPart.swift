@@ -88,6 +88,7 @@ final class LandmarkPart: WorldPart {
                 world.replace(s.entry.replaces)
             } else { s.fade.go(to: Self.name(l), at: now) }
             let changes = s.fade.isMoving(now)
+            if !changes, best == model.meshes.count - 1, l == best { keep(s, world) { $0 == best } }
             moving = moving || changes
             guard frame.sees(low: low, high: high) else { continue }
             let t = Float(s.fade.share(now))
@@ -177,12 +178,14 @@ final class LandmarkPart: WorldPart {
     /// Levels that are not drawn now go.
     func shrink() {
         guard let world else { return }
-        for s in list {
-            guard var m = s.model else { continue }
-            for (i, mesh) in m.meshes.enumerated() where i != s.fade.level?.rawValue && i != s.fade.before?.rawValue {
-                if let mesh { world.gpu.arena.give(mesh.slice, after: world.gpu.ring.frame); m.meshes[i] = nil }
-            }
-            s.model = m
+        for s in list { keep(s, world) { $0 == s.fade.level?.rawValue || $0 == s.fade.before?.rawValue } }
+    }
+
+    /// The other levels go.
+    private func keep(_ s: Standing, _ world: WorldContext, _ which: (Int) -> Bool) {
+        guard let all = s.model?.meshes else { return }
+        for (i, mesh) in all.enumerated() where !which(i) {
+            if let mesh { world.gpu.arena.give(mesh.slice, after: world.gpu.ring.frame); s.model?.meshes[i] = nil }
         }
     }
 }

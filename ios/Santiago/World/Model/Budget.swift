@@ -25,7 +25,7 @@ nonisolated struct Budget: Sendable {
 
     /// Triangles in one frame: of all parts, and of the land and the buildings. Beyond the first the chip's own memory may
     /// not hold them, and a frame would be lost.
-    static let triangles = (all: 700_000, land: 380_000, buildings: 260_000)
+    static let triangles = (all: 700_000, land: 380_000, buildings: 260_000, trees: 160_000)
 
     /// What the phone asks for by itself: a warm one or one that saves power starts further down, with fewer frames.
     enum Strain: Int, Sendable { case none, some, much }
