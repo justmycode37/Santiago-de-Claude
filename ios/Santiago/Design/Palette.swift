@@ -18,6 +18,8 @@ enum Palette {
     static let alert = Color(light: 0xA8456B, dark: 0xE28CAD)
     /// Tight changes: tang, deepened for text on white.
     static let warn = Color(light: 0xA64826, dark: 0xFF7241)
+    /// Live data, open now: the system's green, as signs and the web app have it.
+    static let live = Color(light: 0x1B7F4B, dark: 0x4CC38A)
     /// The walk on the map.
     static let walk = sun
     /// Map pins.

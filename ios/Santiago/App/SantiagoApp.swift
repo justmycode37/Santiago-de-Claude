@@ -17,6 +17,9 @@ struct SantiagoApp: App {
                 .liveStores(app)
                 .tint(Palette.accent)
                 .preferredColorScheme(colorScheme)
+                #if DEBUG
+                .task { await DebugScene.run(app) }
+                #endif
         }
     }
 
