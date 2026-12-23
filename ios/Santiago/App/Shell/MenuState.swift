@@ -140,7 +140,7 @@ struct MenuSwipe: UIGestureRecognizerRepresentable {
 
         /// A list waits until it is known that the movement is not across. (That is known at once.)
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            other is UIPanGestureRecognizer && other.view is UIScrollView
+            (isAllowed || menu?.isOpen == true) && other is UIPanGestureRecognizer && other.view is UIScrollView
         }
     }
 }
