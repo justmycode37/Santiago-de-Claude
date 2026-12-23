@@ -102,7 +102,7 @@ struct FareSuggestionsScreen: View {
     }
 
     private func cost(_ offer: FareOffer) -> some View {
-        Text(verbatim: offer.cost.chf).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit()
+        Text(verbatim: offer.cost.chf).font(.title.bold()).monospacedDigit()
     }
 
     private func price(_ offer: FareOffer) -> some View {
@@ -123,7 +123,7 @@ struct FareSuggestionsScreen: View {
         Section {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: r.monthlySpend.chf).font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
+                    Text(verbatim: r.monthlySpend.chf).font(.title3.bold()).monospacedDigit()
                     Text("in estimated route tickets on \(r.dayCount) days").font(.subheadline).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
