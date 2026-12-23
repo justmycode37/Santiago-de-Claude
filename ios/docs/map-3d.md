@@ -181,6 +181,9 @@ in the app, so they are there first. `ios/docs/landmarks.md` has the method, the
 ### Bridges, walls, platforms
 Next after the buildings, from swissTLM3D: bridges, viaducts and retaining walls, then platforms and their roofs, in the same neutrals.
 
+What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it stands, never the land itself: a station's rails (`WorldRails`), else a deck
+(`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.
+
 ### Vehicles
 Drawn by the world **in both views**. As Core Animation layers of the flat map 200 of them take the main thread from 2.1–4.8 to 4.1–9.8 ms a frame, the largest share of all.
 - Instanced, and moved on the graphics chip between two places with their times: the main thread only hands over what changed.
