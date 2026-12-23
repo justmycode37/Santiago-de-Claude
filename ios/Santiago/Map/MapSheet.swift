@@ -46,12 +46,18 @@ struct MapSheet: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
         .onChange(of: app.mapPath.first, initial: true) { _, now in if let now { first = now } }
         // (the card grows and shrinks: any height but the other two is the top one)
-        .presentationDetents([.peek, .half, top], selection: Binding { app.detent == .large ? top : app.detent } set: { app.detent = $0 == .peek || $0 == .half ? $0 : .large })
+        .presentationDetents([.peek, .half, top], selection: Binding { app.detent == .large ? top : app.detent } set: { rest($0 == .peek || $0 == .half ? $0 : .large) })
         .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? top : .half))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
-        .sensoryFeedback(.selection, trigger: app.detent)
         .softEdges()
+    }
+
+    /// The finger has let it go there.
+    private func rest(_ detent: PresentationDetent) {
+        guard detent != app.detent else { return }
+        Haptics.play(.snap)
+        app.detent = detent
     }
 
     @ViewBuilder private var ground: some View {
