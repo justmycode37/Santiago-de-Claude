@@ -4,11 +4,12 @@ import numpy as np
 from .materials import MATERIALS, rgb
 from .ray import Scene
 
-LOOKS = {
-    'light': dict(sky=(243, 244, 245), land=(232, 232, 228), other=(248, 248, 246), sun=0.30, amb=0.92, line=0.13),
-    'dark': dict(sky=(24, 25, 27), land=(33, 34, 35), other=(58, 60, 62), sun=0.36, amb=0.88, line=0.2),
-    'satellite': dict(sky=(214, 222, 230), land=(128, 132, 112), other=(190, 184, 174), sun=0.45, amb=0.76, line=0.16),
+LOOKS = {  # drawn light and dark: the app's own tones and light (WorldLook in World/Render/WorldPart.swift), without cast shadows
+    'light': dict(sky=(243, 242, 240), land=(243, 242, 240), wall=(239, 237, 233), other=(251, 250, 248), sunlight=0.34, foot=0.17, line=0.05),
+    'dark': dict(sky=(25, 26, 26), land=(25, 26, 26), wall=(52, 53, 54), other=(65, 66, 67), sunlight=0.30, foot=0.4, line=0.12),
+    'satellite': dict(sky=(214, 222, 230), land=(128, 132, 112), wall=(190, 184, 174), other=(178, 160, 148), sun=0.45, amb=0.76, line=0.16),
 }
+DRAWN = (-0.45, 0.54, 0.95)  # towards the sun (east, north, up) in the drawn map: from the north-west, as on relief maps
 SUN = (215.0, 42.0)  # azimuth, height
 
 
@@ -52,16 +53,21 @@ def plain_layer(T, colour):
     return dict(tris=T, colour=colour)
 
 
-def picture(layers, cam, w=1500, h=1000, look='light', aa=True, sun=SUN, shadow=True):
-    """layers: model_layer / plain_layer dicts. Returns an RGB array."""
+def picture(layers, cam, w=1500, h=1000, look='light', aa=True, sun=SUN, shadow=True, turn=0.0):
+    """layers: model_layer / plain_layer dicts. Returns an RGB array. turn: of the frame they are in (`axis`), so that the drawn map's light comes
+    from where it comes from in the app; sun and shadow count for the satellite look only."""
     k = LOOKS[look]; tone_at = {'light': 1, 'dark': 2, 'satellite': 3}[look]; table = np.array([rgb(m[tone_at]) for m in MATERIALS], float); gloss = np.array([m.gloss for m in MATERIALS]); course = np.array([m.course for m in MATERIALS])
     layers = [l for l in layers if len(l['tris'])]; T = np.concatenate([l['tris'] for l in layers]).astype(np.float32); n = len(T); fn = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]).astype(np.float64); fn /= np.maximum(1e-12, np.linalg.norm(fn, axis=1))[:, None]
     N = np.repeat(fn[:, None], 3, 1); C = np.zeros((n, 3)); G = np.zeros(n); K = np.zeros(n); A = np.ones((n, 3)); own = np.zeros(n, bool); at = 0
     for l in layers:
         m = len(l['tris']); q = slice(at, at + m); at += m
         if 'mat' in l: C[q] = table[l['mat']] * (1 + l['tone'][:, None] / 250.0); G[q] = gloss[l['mat']]; K[q] = course[l['mat']]; A[q] = l['shade']; N[q] = l['normals']; own[q] = True
-        else: C[q] = l['colour'] if not isinstance(l['colour'], str) else k[l['colour']]
-    s = Scene(T); a, e = map(math.radians, sun); L = np.array([math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)]); sky = np.array(k['sky'], float)
+        else:
+            C[q] = l['colour'] if not isinstance(l['colour'], str) else k[l['colour']]
+            if l['colour'] == 'other': C[q] = np.where((fn[q, 2] > 0.32)[:, None], C[q], k['wall'])
+    s = Scene(T); a, e = map(math.radians, sun); L = np.array([math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)]); drawn = 'sunlight' in k
+    if drawn: gloss = gloss * 0; G[:] = 0; shadow = False; L = np.array(DRAWN) / np.linalg.norm(DRAWN); c_, s_ = math.cos(math.radians(turn)), math.sin(math.radians(turn)); L = np.array([L[0] * c_ + L[1] * s_, -L[0] * s_ + L[1] * c_, L[2]])
+    sky = np.array(k['sky'], float)
 
     def shot(px, py):
         o, d = cam.rays(px, py, w, h); p, t, u, v = s.hit(o, d); out = np.tile(sky, (len(p), 1)); ok = p >= 0
@@ -70,10 +76,10 @@ def picture(layers, cam, w=1500, h=1000, look='light', aa=True, sun=SUN, shadow=
         nn[back & ~own[q]] *= -1; g = np.where((back & ~own[q])[:, None], -fn[q], fn[q]); ao = A[q, 0] * (1 - u[:, 0] - v[:, 0]) + A[q, 1] * u[:, 0] + A[q, 2] * v[:, 0]; P = o[ok] + dd * t[ok][:, None]; lit = np.maximum(0, nn @ L)
         if shadow:
             f = np.nonzero((lit > 0) & (g @ L > 0))[0]; lit[(g @ L) <= 0] = 0; hid = s.blocked(P[f] + g[f] * 0.03 + L * 0.02, np.broadcast_to(L, (len(f), 3))); lit[f[hid]] = 0
-        amb = k['amb'] * (0.88 + 0.12 * nn[:, 2]) * (0.50 + 0.50 * ao); c = C[q].copy(); z = K[q]
+        amb = k.get('amb', 1) * (0.88 + 0.12 * nn[:, 2]) * (0.50 + 0.50 * ao); c = C[q].copy(); z = K[q]
         if (z > 0).any():
             px_m = t[ok] * (2 * math.tan(math.radians(cam.fov) / 2) / h) if not cam.level else np.full(len(q), cam.level / h); r = np.where(z > 0, z, 1); ph = np.abs((P[:, 2] / r) % 1 - 0.5) * r; wide = np.maximum(0.025, px_m * 0.7); on = (z > 0) & (np.abs(nn[:, 2]) < 0.6); c *= (1 - np.where(on, k['line'] * 1.6 * np.clip(1 - np.abs(r / 2 - ph) / wide, 0, 1) * np.clip(1.6 - px_m / (r * 0.25), 0, 1), 0))[:, None]
-        c = c * (amb + k['sun'] * lit)[:, None]; cos = np.abs((nn * dd).sum(1)); mir = G[q] * (0.25 + 0.75 * (1 - cos) ** 3); up = dd - 2 * (dd * nn).sum(1)[:, None] * nn; refl = sky * np.clip(0.55 + 0.6 * up[:, 2], 0.45, 1.05)[:, None]
+        c = c * ((1 - k['sunlight'] * (0.5 - 0.5 * (nn @ L))) * (0.5 + 0.5 * ao) if drawn else amb + k['sun'] * lit)[:, None]; cos = np.abs((nn * dd).sum(1)); mir = G[q] * (0.25 + 0.75 * (1 - cos) ** 3); up = dd - 2 * (dd * nn).sum(1)[:, None] * nn; refl = sky * np.clip(0.55 + 0.6 * up[:, 2], 0.45, 1.05)[:, None]
         c = c * (1 - mir)[:, None] + refl * mir[:, None]; c[back & own[q]] = (255, 0, 200); out[ok] = c; return out, p
 
     X, Y = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5); img, p = shot(X.ravel(), Y.ravel()); img = img.reshape(h, w, 3); p = p.reshape(h, w)

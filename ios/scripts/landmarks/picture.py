@@ -5,6 +5,8 @@
   picture.py <id> --from 215,30          one view: seen from azimuth 215, 30 degrees above (--fov 28, --zoom 2 --at x,y,z nearer)
   picture.py <id> --eye x,y,z --at x,y,z --fov 40
   picture.py <id> --view front           photo | model | half and half, of a view in views/<id>.json
+  picture.py <id> --set <folder>         the four pictures everybody shows: landmark-<id>-photo.png (the first saved view), -above1, -above2 (from the
+                                         south-west and north-east) and -dark.png beside its neighbours
   picture.py <id> --solve front --photo 27 --points "712,322=0,27.3,571.3; …"   finds where photo 27 was taken from
   picture.py <id> --flat front --wall x0,y0,x1,y1 --z 542,566    the photo straightened onto a wall, with metres along (u) and up:
                                          sizes and places of windows are read off here
@@ -58,7 +60,12 @@ def joined():
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('id'); a.add_argument('--from', dest='frm'); a.add_argument('--eye'); a.add_argument('--at'); a.add_argument('--fov', type=float, default=28); a.add_argument('--zoom', type=float, default=1); a.add_argument('--view'); a.add_argument('--solve'); a.add_argument('--photo', type=int); a.add_argument('--points'); a.add_argument('--flat'); a.add_argument('--wall'); a.add_argument('--z')
-    a.add_argument('--look', default='light'); a.add_argument('--level', type=int, default=0); a.add_argument('--around', action='store_true'); a.add_argument('--quick', action='store_true'); a.add_argument('--out'); a.add_argument('--size', default='1500x1000'); a.add_argument('--crop', help='x0,y0,x1,y1 of the photo, 0 to 1'); a = a.parse_args(joined()); w, h = map(int, a.size.split('x')); nums = lambda s: [float(q) for q in s.split(',')]
+    a.add_argument('--set'); a.add_argument('--look', default='light'); a.add_argument('--level', type=int, default=0); a.add_argument('--around', action='store_true'); a.add_argument('--quick', action='store_true'); a.add_argument('--out'); a.add_argument('--size', default='1500x1000'); a.add_argument('--crop', help='x0,y0,x1,y1 of the photo, 0 to 1'); a = a.parse_args(joined()); w, h = map(int, a.size.split('x')); nums = lambda s: [float(q) for q in s.split(',')]
+    if a.set:
+        import subprocess, sys
+        v = next(iter(views(a.id)), None); runs = ([['photo', '--view', v]] if v else print('  no saved view of a photo yet (--solve)') or []) + [['above1', '--from', '215,25', '--zoom', '1.25'], ['above2', '--from', '35,32', '--zoom', '1.25', '--around'], ['dark', '--from', '150,22', '--zoom', '1.25', '--around', '--look', 'dark']]
+        for r in [subprocess.Popen([sys.executable, __file__, a.id, *r[1:], '--out', f'{a.set}/landmark-{a.id}-{r[0]}.png']) for r in runs]: r.wait()
+        return
     t = Truth(a.id); ax, ay, tr = t.l.get('axis') or (0, 0, 0); c, s = math.cos(math.radians(tr)), math.sin(math.radians(tr)); R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]); own = lambda P: (np.asarray(P, float) - [ax, ay, 0]) @ R; tag = a.view or a.solve or a.flat or (a.frm or 'sheet').replace(',', '-'); out = a.out or str(t.d / f'picture-{tag}.png'); vs = views(a.id)
     photo = lambda v: Image.open(t.d / 'photos' / v['file']).convert('RGB')
     if a.solve:
@@ -81,8 +88,8 @@ def main():
         _, others = t.survey(); rest = [render.plain_layer(own(t.land(2)), 'land'), render.plain_layer(own(others), 'other')]
     lo, hi = L['tris'].reshape(-1, 3).min(0), L['tris'].reshape(-1, 3).max(0); lo[2] = max(lo[2], float(np.nanmin(t.height(0, 0))) - 2) if hi[2] - lo[2] < 60 else lo[2]; sun = (render.SUN[0] + tr, render.SUN[1])
     if a.view:
-        v = vs[a.view]; ph = photo(v); k = min(1.0 * w / ph.width, 1400 / ph.height); W, H = int(ph.width * k), int(ph.height * k); ph = ph.resize((W, H), Image.LANCZOS); cam = camera(v['camera']); az = v['camera'][3]; m = Image.fromarray(render.picture(M + rest, cam, W, H, a.look, sun=(v.get('sun') or [az + 180 - 40, 40]))); half = Image.blend(ph, m, 0.5)
-        if a.crop: b = nums(a.crop); b = (int(b[0] * W), int(b[1] * H), int(b[2] * W), int(b[3] * H)); f = min(1500 / (b[2] - b[0]), 1400 / (b[3] - b[1])); W, H = int((b[2] - b[0]) * f), int((b[3] - b[1]) * f); src = photo(v); g = src.width / ph.width; ph = src.crop(tuple(int(q * g) for q in b)).resize((W, H), Image.LANCZOS); cw, ch = int(m.width * f), int(m.height * f); m = Image.fromarray(render.picture(M + rest, cam, cw, ch, a.look, sun=(v.get('sun') or [az + 180 - 40, 40]))).crop(tuple(int(q * f) for q in b)).resize((W, H)); half = Image.blend(ph, m, 0.5)
+        v = vs[a.view]; ph = photo(v); k = min(1.0 * w / ph.width, 1400 / ph.height); W, H = int(ph.width * k), int(ph.height * k); ph = ph.resize((W, H), Image.LANCZOS); cam = camera(v['camera']); az = v['camera'][3]; m = Image.fromarray(render.picture(M + rest, cam, W, H, a.look, turn=tr, sun=(v.get('sun') or [az + 180 - 40, 40]))); half = Image.blend(ph, m, 0.5)
+        if a.crop: b = nums(a.crop); b = (int(b[0] * W), int(b[1] * H), int(b[2] * W), int(b[3] * H)); f = min(1500 / (b[2] - b[0]), 1400 / (b[3] - b[1])); W, H = int((b[2] - b[0]) * f), int((b[3] - b[1]) * f); src = photo(v); g = src.width / ph.width; ph = src.crop(tuple(int(q * g) for q in b)).resize((W, H), Image.LANCZOS); cw, ch = int(m.width * f), int(m.height * f); m = Image.fromarray(render.picture(M + rest, cam, cw, ch, a.look, turn=tr, sun=(v.get('sun') or [az + 180 - 40, 40]))).crop(tuple(int(q * f) for q in b)).resize((W, H)); half = Image.blend(ph, m, 0.5)
         sheet = Image.new('RGB', (W * 3 + 16, H), 'white')
         for i, p in enumerate((ph, m, half)): sheet.paste(p, (i * (W + 8), 0))
         sheet.thumbnail((3000, 1600)); sheet.save(out); print(out, sheet.size); return
@@ -91,11 +98,11 @@ def main():
         else:
             az, el = nums(a.frm); cam = render.around(lo, hi, az, el, a.fov, aspect=w / h)
             if a.zoom != 1 or a.at: at = np.array(nums(a.at)) if a.at else (lo + hi) / 2; cam = render.Camera(at + (cam.eye - cam.look) / a.zoom, at, a.fov)
-        Image.fromarray(render.picture(M + rest, cam, w, h, a.look, sun=sun)).save(out); print(out); return
+        Image.fromarray(render.picture(M + rest, cam, w, h, a.look, turn=tr, sun=sun)).save(out); print(out); return
     W, H = 760, 520; sheet = Image.new('RGB', (W * 4, H * 4), 'white'); shots = [render.around(lo, hi, z, 28, aspect=W / H) for z in range(0, 360, 45)] + [render.level(lo, hi, z, aspect=W / H) for z in (0, 90, 180, 270)] + [render.level(lo, hi, 'top', aspect=W / H)]
-    for i, q in enumerate(shots): sheet.paste(Image.fromarray(render.picture(M + (rest if i < 8 else []), q, W, H, a.look, sun=sun if i < 8 or i == 12 else ((i - 8) * 90 + 30, 45))), ((i % 4) * W, (i // 4) * H))
+    for i, q in enumerate(shots): sheet.paste(Image.fromarray(render.picture(M + (rest if i < 8 else []), q, W, H, a.look, turn=tr, sun=sun if i < 8 or i == 12 else ((i - 8) * 90 + 30, 45))), ((i % 4) * W, (i // 4) * H))
     for i, (lv, lk) in enumerate(((0, 'dark'), (0, 'satellite'), (1, 'light')) if not a.quick else ()):
-        Q = dict(slm.read(fr.OUT / f'{a.id}.slm')['levels'][lv]); Q['tris'] = own(Q['tris']); Q['normals'] = Q['normals'] @ R; sheet.paste(Image.fromarray(render.picture([render.model_layer(Q)], shots[3], W, H, lk, sun=sun)), ((1 + i) * W, 3 * H))
+        Q = dict(slm.read(fr.OUT / f'{a.id}.slm')['levels'][lv]); Q['tris'] = own(Q['tris']); Q['normals'] = Q['normals'] @ R; sheet.paste(Image.fromarray(render.picture([render.model_layer(Q)], shots[3], W, H, lk, turn=tr, sun=sun)), ((1 + i) * W, 3 * H))
     sheet.save(out); print(out, sheet.size)
 
 
