@@ -188,17 +188,17 @@ final class AppModel {
     /// A page is chosen: what was open on it is there again; chosen once more, its first screen.
     func show(_ to: AppPage) {
         if page == to {
-            let had = isTripOpen
+            let had = hasTripAnywhere
             popToRoot()
             // (its line would stay on the map, and the next search start from it)
-            if had, journeys.followedID == nil, !isTripOpen { journeys.end() }
+            if had, journeys.followedID == nil, !hasTripAnywhere { journeys.end() }
         }
         page = to
         searching = false
     }
 
     /// The trip's journeys, or the page of the one under way, are open on one of the pages.
-    private var isTripOpen: Bool { paths.everywhere.contains { route in if case .tracking = route { true } else { route.isTrip } } }
+    private var hasTripAnywhere: Bool { paths.everywhere.contains { route in if case .tracking = route { true } else { route.isTrip } } }
 
     /// "Show on map": the trip that is open goes on over the map.
     func showOnMap() {
