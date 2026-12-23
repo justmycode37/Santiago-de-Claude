@@ -85,18 +85,33 @@ struct CardAction: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).frame(height: 22)
-                    .contentTransition(.symbolEffect(.replace))
-                Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(Palette.accentInk))
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        Button(action: action) { CardActionLabel(title, symbol: symbol, prominent: prominent) }
+            .buttonStyle(PressFade())
+    }
+}
+
+/// How a `CardAction` looks, for what is not a plain button (a `ShareLink`, a `Menu`).
+struct CardActionLabel: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    var prominent = false
+
+    init(_ title: LocalizedStringKey, symbol: String, prominent: Bool = false) {
+        self.title = title
+        self.symbol = symbol
+        self.prominent = prominent
+    }
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).frame(height: 22)
+                .contentTransition(.symbolEffect(.replace))
+            Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .buttonStyle(PressFade())
+        .foregroundStyle(prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(Palette.accentInk))
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
