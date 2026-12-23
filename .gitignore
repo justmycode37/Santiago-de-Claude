@@ -34,3 +34,6 @@ tools/ar-test-engine.log
 .cache/
 
 archive/livemap/measure/recordings/
+
+# Locally signed Android builds
+*.apk

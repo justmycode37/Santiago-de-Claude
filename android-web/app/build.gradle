@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'app.omniroute.santiago'
+    compileSdk = 37
+    buildFeatures { buildConfig = true }
+    defaultConfig {
+        applicationId = 'app.omniroute.santiago.web'
+        minSdk = 26
+        targetSdk = 37
+        versionCode = 2
+        versionName = '1.1'
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+    testOptions.unitTests.includeAndroidResources = true
+    sourceSets.main.assets.srcDir('build/webAssets')
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    implementation project(':capacitor-android')
+    implementation 'androidx.appcompat:appcompat:1.8.0'
+    implementation 'androidx.core:core:1.19.1'
+}
+
+def webAssets = tasks.register('webAssets', Exec) {
+    workingDir rootDir.parentFile
+    commandLine 'node', 'android-web/assets.mjs'
+}
+tasks.named('preBuild').configure { dependsOn webAssets }
