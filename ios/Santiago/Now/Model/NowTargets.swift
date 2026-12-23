@@ -72,7 +72,8 @@ nonisolated enum NowTargets {
         old.compactMap { o in new.first { $0.id == o.id } } + new.filter { n in !old.contains { $0.id == n.id } }
     }
 
-    private static func isSame(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool {
+    /// One place, perhaps under two names.
+    static func isSame(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool {
         HistoryRules.samePlace(a, b) || a.position.metres(to: b.position) < sameM
     }
 

@@ -10,20 +10,25 @@ struct NowPage: View {
     @State private var store: NowStore?
     @State private var nearby = NearbyDepartures()
 
-    /// It is looked at: only then it asks for anything.
-    private var isOnShow: Bool { app.page == .now && app.path.isEmpty && scene == .active }
+    /// A missing Home or Work is not asked for any more.
+    @AppStorage("santiago.now.enough-places") private var hasEnough = false
+
+    /// It is looked at, with nothing over it: only then it asks for anything, and only then your position is sent (Settings › Privacy).
+    private var isOnShow: Bool {
+        app.page == .now && app.path.isEmpty && scene == .active && !app.searching && !app.showSettings && !app.showAR && app.station3D == nil
+    }
 
     var body: some View {
         PageFrame("Now") {
             if let store {
-                TimelineView(.periodic(from: .now, by: 5)) { _ in cards(store, now: AppClock.now.timeIntervalSince1970) }
+                TimelineView(.animation(minimumInterval: 5, paused: !isOnShow)) { _ in cards(store, now: AppClock.now.timeIntervalSince1970) }
             }
             PaceNotice()
-            if !needsLocation { NearbyDeparturesView(model: nearby).padding(.top, 10) }
+            if !needsLocation { NearbyDeparturesView(model: nearby, isOnShow: isOnShow).padding(.top, 10) }
         }
         .refreshable {
             await store?.refresh(all: true)
-            await nearby.refresh(near: app.here, me: app.location.location, directory: app.stops, force: true)
+            await nearby.refresh(near: app.location.goodFix?.coordinate, directory: app.stops, force: true)
         }
         .task(id: isOnShow) {
             let store = store ?? NowScenes.stand(app, search) ?? NowStore(app: app, search: search)
@@ -34,8 +39,8 @@ struct NowPage: View {
         .onChange(of: app.mapPath) { old, path in search.mapReturn?.moved(from: old, to: path, willReturn: vehicles.stopFollowing) }
     }
 
-    /// Nobody knows where you are, and it can be asked for.
-    private var needsLocation: Bool { NowScenes.hidesLocation || (app.location.location == nil && !app.location.isAuthorized) }
+    /// The app may not know where you are, and it can be asked for.
+    private var needsLocation: Bool { NowScenes.hidesLocation || (!app.location.isAuthorized && store?.here == nil) }
 
     @ViewBuilder private func cards(_ store: NowStore, now: Double) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -44,12 +49,21 @@ struct NowPage: View {
                     askForLocation()
                 }
             } else {
-                ForEach(store.cards) { c in LeaveCard(card: c, now: now, isOnline: store.isOnline, store: store) }
+                if store.isRough {
+                    QuietRow(symbol: "location", title: Text("Your exact location is needed"), detail: Text("The app only knows roughly where you are. To say when to leave it needs “Precise Location”.")) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                } else if store.here == nil, store.isOnline {
+                    QuietLine(text: Text("Finding where you are…"), symbol: "location").padding(.bottom, 4)
+                }
+                ForEach(store.cards) { c in LeaveCard(card: c, shown: store.shown(c, now: now), now: now, store: store) }
             }
             if store.missing.count == 2 {
                 QuietRow(symbol: AppSymbol.house, title: Text("Add Home and Work")) { search.startAssigning(.home) }
-            } else if let role = store.missing.first {
-                QuietRow(symbol: role.icon.symbol, title: role == .home ? Text("Set home") : Text("Set work")) { search.startAssigning(role) }
+            } else if let role = store.missing.first, !hasEnough {
+                QuietRow(symbol: role.icon.symbol, title: role == .home ? Text("Set home") : Text("Set work"), putAway: { withAnimation(.smooth) { hasEnough = true } }) {
+                    search.startAssigning(role)
+                }
             }
         }
         .padding(.top, needsLocation || store.cards.isEmpty ? 8 : 0) // (a row without a card's edge, right under the heading)
@@ -66,30 +80,33 @@ struct NowPage: View {
 /// "Work · Bus 107 · Bay T · there 08:15 · Leave in 6 min".
 struct LeaveCard: View {
     let card: NowStore.Card
+    let shown: NowShown
     let now: Double
-    let isOnline: Bool
     let store: NowStore
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var place: AppPlace { card.target.to.searchResult.appPlace }
-    private var next: NowOption? { NowOption.next(card.options, now: now) }
 
     var body: some View {
-        let next = next, isLarge = typeSize.isAccessibilitySize
-        Button { search.plan(to: place) } label: {
+        let isLarge = typeSize.isAccessibilitySize
+        Button { search.leave(for: place) } label: {
             // (very large text: how soon stands under the name)
             let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
             layout {
                 Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     name.font(.title3.weight(.semibold)).lineLimit(isLarge ? 4 : 2)
-                    detail(next)
+                    detail
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if let next { LeaveIn(option: next, now: now) } else if card.asked == nil, !card.failed, isOnline { ProgressView() }
+                switch shown {
+                case .option(let next, _, let isDim): LeaveIn(option: next, now: now).opacity(isDim ? 0.35 : 1)
+                case .searching: ProgressView()
+                default: EmptyView()
+                }
             }
             .padding(18)
             .frame(minHeight: 84)
@@ -98,7 +115,7 @@ struct LeaveCard: View {
         }
         .buttonStyle(PressFade())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: spoken(next)))
+        .accessibilityLabel(Text(verbatim: spoken))
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Shows the connections")
         .accessibilityActions { actions }
@@ -125,43 +142,48 @@ struct LeaveCard: View {
     }
     private var name: Text { Text(verbatim: title) }
 
-    /// The first ride and its platform; without a connection from when it is; else why there is nothing.
-    @ViewBuilder private func detail(_ next: NowOption?) -> some View {
+    /// The first ride and its platform, and when you are there; else why there is nothing.
+    @ViewBuilder private var detail: some View {
         Group {
-            if let next {
-                if let line = next.lineText {
-                    Text(verbatim: [line, next.insteadOf == nil ? next.platform : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
-                    if next.insteadOf != nil, let quay = next.quayText {
-                        Label { Text(verbatim: quay) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
+            switch shown {
+            case .option(let next, let note, let isDim):
+                Group {
+                    if let line = next.lineText {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(verbatim: [line, next.insteadOf == nil ? next.platform : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
+                            DelayText(minutes: next.late)
+                        }
+                        if next.insteadOf != nil, let quay = next.quayText {
+                            Label { Text(verbatim: quay) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
+                        }
                     }
-                } else { Text("On foot") }
-                Text("there \(SwissTime.clock(UInt32(next.arrive)))").monospacedDigit()
-                if isStale { Text("No connection · as of \(asOf)") }
-            } else if !isOnline || card.failed {
-                Text(isOnline ? "Connections unavailable right now" : "No connection")
-            } else if card.hasNoWay {
-                Text("No connection found right now")
+                    Text(verbatim: [String(localized: "there \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText].compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
+                }
+                .opacity(isDim ? 0.5 : 1)
+                if let note { Text(verbatim: note.text) }
+            case .noWay: Text("No connection found right now")
+            case .noInternet: Text("No internet connection")
+            case .failed: Text("Connections could not be loaded")
+            case .finding, .searching: EmptyView()
             }
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)
     }
 
-    private var isStale: Bool { !isOnline || card.failed }
-    private var asOf: String { SwissTime.clock(card.asked.map { UInt32($0) } ?? 0) }
-
-    private func spoken(_ next: NowOption?) -> String {
-        guard let next else {
-            return [title, card.asked == nil && !card.failed && isOnline ? String(localized: "Searching…")
-                : !isOnline ? String(localized: "No connection") : card.failed ? String(localized: "Connections unavailable right now") : String(localized: "No connection found right now")]
-                .joined(separator: ". ")
+    private var spoken: String {
+        let says: [String?] = switch shown {
+        case .option(let next, let note, let isDim):
+            [next.spokenWhen(now: now),
+             [next.lineText, next.quayText, next.late > 0 ? SheetTime.spoken(late: next.late) : nil].compactMap(\.self).joined(separator: ", "),
+             String(localized: "arrive \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText, note?.text, isDim ? String(localized: "Searching…") : nil]
+        case .finding: [String(localized: "Finding where you are…")]
+        case .searching: [String(localized: "Searching…")]
+        case .noWay: [String(localized: "No connection found right now")]
+        case .noInternet: [String(localized: "No internet connection")]
+        case .failed: [String(localized: "Connections could not be loaded")]
         }
-        let m = NowOption.minutes(next.leave, now: now)
-        let when = m.map { $0 == 0 ? String(localized: "Leave now") : String(localized: "Leave in \(SwissTime.shortDuration($0 * 60))") }
-            ?? String(localized: "Leave at \(SwissTime.clock(UInt32(next.leave)))")
-        return [title, when, [next.lineText ?? String(localized: "On foot"), next.quayText].compactMap(\.self).joined(separator: ", "),
-                String(localized: "arrive \(SwissTime.clock(UInt32(next.arrive)))"), isStale ? String(localized: "No connection · as of \(asOf)") : nil]
-            .compactMap(\.self).joined(separator: ". ")
+        return ([title] + says).compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ". ")
     }
 
     @ViewBuilder private var actions: some View {
@@ -182,23 +204,26 @@ struct LeaveCard: View {
     private func remove() {
         switch card.target.source {
         case .savedPlace(let id): if let s = search.saved.list.first(where: { $0.id == id }) { search.removeSaved(s) }
-        case .savedJourney(let id): if let t = search.savedTrips?.list().first(where: { $0.id == id }) { search.removeTrip(t) }
-        case .history(let id): search.history.remove(id)
+        case .savedJourney(let id): 
+            if let t = search.savedTrips?.list().first(where: { $0.id == id }) { search.removeTrip(t) }
+            search.history.remove(place: card.target.to) // (else the card would be back at once, from there)
+        case .history: search.history.remove(place: card.target.to)
         }
         store.forget(card.id)
     }
 }
 
-/// "Leave in" and, large, how soon: the one thing the page is opened for.
+/// "Leave in" and, large, how soon: the one thing the page is opened for. A walk: how long it takes.
 struct LeaveIn: View {
     let option: NowOption
     let now: Double
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let m = NowOption.minutes(option.leave, now: now)
+        // (on foot all the way it is always time to leave: large is how long it takes)
+        let m = option.isWalk ? max(1, Int(((option.arrive - option.leave) / 60).rounded(.up))) : NowOption.minutes(option.leave, now: now)
         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
-            (m == nil ? Text("Leave at") : m == 0 ? Text("Leave") : Text("Leave in")).font(.subheadline).foregroundStyle(.secondary)
+            (option.isWalk ? Text("On foot") : m == nil ? Text("Leave at") : m == 0 ? Text("Leave") : Text("Leave in")).font(.subheadline).foregroundStyle(.secondary)
             Group {
                 if let m { m == 0 ? Text("Now") : Text("\(m) min") } else { Text(verbatim: SwissTime.clock(UInt32(option.leave))) }
             }
@@ -210,39 +235,71 @@ struct LeaveIn: View {
     }
 }
 
-/// One line that offers something, without a card's weight.
+/// One line that offers something, without a card's weight. `putAway`: a ✕ at its end, for who does not want it.
 struct QuietRow: View {
     let symbol: String
     let title: Text
     var detail: Text?
+    var putAway: (() -> Void)?
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(symbol: symbol).font(.system(size: 20)).frame(width: 30).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    title.font(.body.weight(.medium))
-                    if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }
+        HStack(spacing: 0) {
+            Button(action: action) {
+                HStack(spacing: 14) {
+                    Image(symbol: symbol).font(.system(size: 20)).frame(width: 30).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        title.font(.body.weight(.medium))
+                        if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if putAway == nil { Image(systemName: "chevron.forward").font(.footnote.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true) }
                 }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.forward").font(.footnote.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                .padding(.vertical, 8)
+                .frame(minHeight: 56)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
-            .frame(minHeight: 56)
-            .contentShape(Rectangle())
+            .buttonStyle(PressFade())
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            if let putAway {
+                Button(action: putAway) {
+                    Image(systemName: "xmark").font(.footnote.weight(.medium)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(PressFade())
+                .padding(.trailing, -15) // (its ✕ stands where the others have their arrow)
+                .accessibilityLabel("Don’t show this again")
+            }
         }
-        .buttonStyle(PressFade())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .padding(.horizontal, 18)
+    }
+}
+
+private extension NowShown.Note {
+    /// "No internet · as of 14:05"
+    var text: String {
+        let t = SwissTime.clock(UInt32(asked))
+        return switch why {
+        case .old: String(localized: "As of \(t)")
+        case .noInternet: String(localized: "No internet · as of \(t)")
+        case .failed: String(localized: "Not updated · as of \(t)")
+        }
     }
 }
 
 private extension NowOption {
     /// "Bay T"; where it is another one today, "Bay U, not T".
     var quayText: String? { platform.map { p in insteadOf.map { "\(p), \(String(localized: "not \($0)"))" } ?? p } }
+
+    /// "1 change"; nil for a direct one.
+    var changesText: String? { changes < 1 ? nil : changes == 1 ? String(localized: "1 change") : String(localized: "\(changes) changes") }
+
+    func spokenWhen(now: Double) -> String {
+        if isWalk { return String(localized: "On foot · \(SwissTime.shortDuration(Int(arrive - leave)))") }
+        return NowOption.minutes(leave, now: now).map { $0 == 0 ? String(localized: "Leave now") : String(localized: "Leave in \(SwissTime.shortDuration($0 * 60))") }
+            ?? String(localized: "Leave at \(SwissTime.clock(UInt32(leave)))")
+    }
 
     /// "Bus 107", "IC 1".
     var lineText: String? {

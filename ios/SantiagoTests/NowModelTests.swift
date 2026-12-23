@@ -71,7 +71,9 @@ final class NowModelTests: XCTestCase {
 
     // MARK: Connections
 
-    private func option(_ leave: Double, _ arrive: Double) -> NowOption { NowOption(leave: leave, arrive: arrive) }
+    private func option(_ leave: Double, _ arrive: Double) -> NowOption {
+        NowOption(leave: leave, arrive: arrive, line: .init(category: "B", number: "10", operator: "", to: ""))
+    }
 
     func testTheFirstToArriveOfThoseThatCanBeReached() {
         let all = [option(100, 900), option(200, 800), option(300, 800), option(600, 1500)]
@@ -96,5 +98,52 @@ final class NowModelTests: XCTestCase {
         XCTAssertTrue(NowOption.isDue([option(10, 900)], asked: 0, now: 50), "gone")
         XCTAssertFalse(NowOption.isDue([], asked: 0, now: 50), "no way there: not at every look")
         XCTAssertTrue(NowOption.isDue(all, asked: 500, now: 100), "the clock was set back")
+    }
+
+    func testAWalkLeavesWheneverYouDo() {
+        let walk = NowOption(leave: 0, arrive: 600)
+        let later = NowOption.next([walk], now: 300)
+        XCTAssertEqual([later?.leave, later?.arrive], [300, 900])
+        XCTAssertEqual(NowOption.next([walk, option(400, 800)], now: 300)?.arrive, 800, "the bus is there first")
+        XCTAssertFalse(NowOption.isDue([walk], asked: 0, now: 60), "it has not gone")
+    }
+
+    func testMovedGoesBeforeTheRestButNotAtEveryStep() {
+        let all = [option(1000, 1900)]
+        XCTAssertTrue(NowOption.isDue(all, asked: 0, tried: 0, moved: 250, now: 16), "somewhere else: not after the 20 seconds only")
+        XCTAssertFalse(NowOption.isDue(all, asked: 0, tried: 10, moved: 900, now: 16), "in a train: not again at once")
+        XCTAssertFalse(NowOption.isDue([], asked: nil, tried: 0, moved: nil, now: 19), "no answer: it rests")
+        XCTAssertTrue(NowOption.isDue([], asked: nil, tried: 0, moved: nil, now: 20))
+        XCTAssertFalse(NowOption.isDue(all, asked: 0, tried: 0, moved: 150, now: 60))
+    }
+
+    // MARK: What a card says
+
+    private func shown(asked: Double? = 0, from: LatLon? = nil, failed: Bool = false, here: LatLon?? = nil, isOnline: Bool = true, now: Double = 60, none: Bool = false) -> NowShown {
+        NowShown.of(none ? [] : [option(1000, 1900)], asked: asked, from: from ?? bern, failed: failed, here: here ?? bern, isOnline: isOnline, now: now)
+    }
+    private var bus: NowOption { option(1000, 1900) }
+
+    func testAnswersSayTheirAge() {
+        XCTAssertEqual(shown(), .option(bus, note: nil, isDim: false))
+        XCTAssertEqual(shown(now: 200), .option(bus, note: .init(why: .old, asked: 0), isDim: false), "older than three minutes")
+        XCTAssertEqual(shown(here: .some(nil)), .option(bus, note: .init(why: .old, asked: 0), isDim: false), "nobody knows whether you are still there")
+        XCTAssertEqual(shown(isOnline: false), .option(bus, note: .init(why: .noInternet, asked: 0), isDim: false))
+        XCTAssertEqual(shown(failed: true), .option(bus, note: .init(why: .failed, asked: 0), isDim: false))
+    }
+
+    func testAnAnswerForSomewhereElseIsPaleOrGone() {
+        XCTAssertEqual(shown(from: LatLon(lat: 46.9520, lon: 7.4390)), .option(bus, note: nil, isDim: true), "300 m from here")
+        XCTAssertEqual(shown(from: LatLon(lat: 47.3779, lon: 8.5403)), .searching)
+        XCTAssertEqual(shown(from: LatLon(lat: 47.3779, lon: 8.5403), isOnline: false), .noInternet)
+    }
+
+    func testWithoutAnAnswer() {
+        XCTAssertEqual(shown(asked: nil, here: .some(nil), none: true), .finding)
+        XCTAssertEqual(shown(asked: nil, none: true), .searching)
+        XCTAssertEqual(shown(asked: nil, failed: true, none: true), .failed)
+        XCTAssertEqual(shown(asked: nil, here: .some(nil), isOnline: false, none: true), .noInternet)
+        XCTAssertEqual(shown(none: true), .noWay)
+        XCTAssertEqual(shown(now: 2000), .searching, "all of them have gone")
     }
 }

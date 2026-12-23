@@ -47,15 +47,15 @@ import XCTest
 
     func testAKeptBoardIsShownAsOldWhileANewOneIsOnItsWay() async {
         let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
-        await m.refresh(near: bern, me: nil, directory: stops)
+        await m.refresh(near: bern, directory: stops)
         XCTAssertEqual(shown(m), "live")
         stops.names = ["b"]
-        await m.refresh(near: away, me: nil, directory: stops)
+        await m.refresh(near: away, directory: stops)
         // back at the first stop five minutes later, and the answer takes its time
         time += 300
         stops.names = ["a"]
         await boards.hold(true)
-        let refresh = Task { await m.refresh(near: bern, me: nil, directory: stops) }
+        let refresh = Task { await m.refresh(near: bern, directory: stops) }
         while await boards.count == 0 { await Task.yield() }
         XCTAssertEqual(m.stops.first?.id, "a")
         XCTAssertEqual(shown(m), "old")
@@ -66,12 +66,36 @@ import XCTest
 
     func testWithoutAnAnswerTheLastBoardStaysWithItsTime() async {
         let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
-        await m.refresh(near: bern, me: nil, directory: stops)
+        await m.refresh(near: bern, directory: stops)
         await boards.fail(true)
-        await m.refresh(near: bern, me: nil, directory: stops, force: true)
+        await m.refresh(near: bern, directory: stops, force: true)
         XCTAssertEqual(shown(m), "old")
         await boards.fail(false)
-        await m.refresh(near: bern, me: nil, directory: stops, force: true)
+        await m.refresh(near: bern, directory: stops, force: true)
         XCTAssertEqual(shown(m), "live")
+    }
+
+    func testLeavingThePageIsNoFailure() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await boards.hold(true)
+        let refresh = Task { await m.refresh(near: bern, directory: stops) }
+        while await boards.count == 0 { await Task.yield() }
+        refresh.cancel()
+        await boards.answer()
+        await refresh.value
+        XCTAssertEqual(shown(m), "loading")
+        await boards.hold(false)
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(shown(m), "live", "asked again at once")
+    }
+
+    func testBeforeTheFirstFixItLoads() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await m.refresh(near: nil, directory: stops)
+        XCTAssertEqual(m.phase, .loading)
+        XCTAssertFalse(m.isStarted)
+        await m.refresh(near: bern, directory: stops)
+        await m.refresh(near: nil, directory: stops, force: true)
+        XCTAssertEqual(shown(m), "live", "without one later: the stops of before")
     }
 }
