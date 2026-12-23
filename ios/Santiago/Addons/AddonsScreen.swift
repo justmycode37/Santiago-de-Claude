@@ -66,7 +66,7 @@ struct AddonDetailScreen: View {
             if !addon.needs.isEmpty {
                 Section {
                     ForEach(addon.needs, id: \.self) { need in
-                        SettingLabel(title: need.title, note: need.note, symbol: need.symbol, color: need.color)
+                        SettingLabel(title: need.title, note: need.note(addon), symbol: need.symbol, color: need.color)
                     }
                 } header: { Text("What it needs") }
             }
@@ -164,8 +164,12 @@ struct AddonPreferences: View {
                 SettingToggle(title: "First-person walk-through", note: "The 3D station view offers a walk-through from your eye level.",
                               symbol: "eye.fill", isOn: $store.settings.firstPerson)
             } header: { Text("Settings") }
-        case .ar:
+        case .ar, .hiking:
             EmptyView()
+        case .ski:
+            OutdoorSettings(sport: .ski)
+        case .mtb:
+            OutdoorSettings(sport: .mtb)
         case .events:
             Section {
                 SettingToggle(title: "Community events", note: "Show events on the map.", symbol: "calendar", color: .tang, isOn: layerBinding(.events))
