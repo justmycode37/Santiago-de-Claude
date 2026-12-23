@@ -15,11 +15,7 @@ enum DebugScene {
 
     /// The scenes by name. A feature's own are added in `all` below, one line each.
     static let scenes: [String: Run] = [
-        "home": { _, _ in },
-        "home-peek": { app, _ in app.detent = .peek },
-        "home-full": { app, _ in app.detent = .large },
-        "menu": { app, _ in app.menuOpen = true },
-        "search-empty": { app, _ in app.searching = true; app.detent = .large },
+        "search-empty": { app, _ in app.searching = true },
         "first-start": { app, _ in app.askingLocation = true },
         "departures": { app, uic in
             app.open(.departures(AppPlace(id: "stop:\(uic)", name: "Bern", coordinate: .init(latitude: 46.9488, longitude: 7.4391), kind: .stop,
@@ -33,7 +29,8 @@ enum DebugScene {
             for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
         },
-    ].merging(MapScenes.all) { a, _ in a }
+    ].merging(ShellScenes.all) { a, _ in a }
+        .merging(MapScenes.all) { a, _ in a }
         .merging(JourneyScenes.all) { a, _ in a }
         .merging(SearchScenes.all) { a, _ in a }
         .merging(ARScenes.all) { a, _ in a }
@@ -47,8 +44,9 @@ enum DebugScene {
         noteWhetherCovered()
         // as --lang says, whatever an earlier picture chose; one that is not the app's own has to be chosen
         app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
-        try? await Task.sleep(for: .milliseconds(700)) // the sheet is up
+        try? await Task.sleep(for: .milliseconds(700)) // the pages are up
         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
+        if ShellScenes.all[requested.name] == nil { app.page = .map } // (those of the shell choose their page)
         await scene(app, requested.argument)
     }
 
