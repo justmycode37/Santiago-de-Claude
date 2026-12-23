@@ -51,7 +51,6 @@ struct MapSheet: View {
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
         .sensoryFeedback(.selection, trigger: app.detent)
-        .softEdges()
     }
 
     @ViewBuilder private var ground: some View {

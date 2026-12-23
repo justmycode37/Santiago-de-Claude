@@ -8,7 +8,7 @@ same features, words, numbers and thresholds, shown the way an Apple app would s
 
 | Folder | What it holds |
 |---|---|
-| `Santiago/App` | Entry point, `AppModel`, the root view, the sheet's navigation, `DebugScene` |
+| `Santiago/App` | Entry point, `AppModel`, the frame (`Shell/`: pages, tabs, strip, side menu, [layout.md](layout.md)), `DebugScene` |
 | `Santiago/Design` | Palette, Liquid Glass controls, rows, headers: every screen is made of these |
 | `Santiago/Core` | Settings, location, clock, places, networking and disk cache shared by features |
 | `Santiago/Kante` | The engine client; `Generated/` comes from `kante/proto` |
@@ -39,7 +39,7 @@ The app should feel as if Apple had made it: the map is the app, and glass float
   rows. Use the system's own first: `.buttonStyle(.glass)` / `.glassProminent`, toolbars, `GlassEffectContainer` for groups
   that sit together, `glassEffect(_:in:)` for a custom shape. No glass on glass, no custom blur or shadow under it. The
   sheet has no background of its own at partial height, so it is glass; at full height the system makes it opaque.
-- **Structure**: one map, one sheet that is always there with a `NavigationStack`, full-screen covers only for the AR
+- **Structure**: three pages, one of them the map with a sheet while something is in it, each with a `NavigationStack`, full-screen covers only for the AR
   camera, 3D stations and the tour. Settings is a sheet of its own. A pushed card has its title and a round close button
   (`SheetHeader`); swipe back works everywhere.
 - **Type**: the system's text styles with Dynamic Type, up to the accessibility sizes (layouts turn vertical with

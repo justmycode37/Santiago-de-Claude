@@ -24,6 +24,7 @@ struct Station3DCard: View {
                 .opacity(min(1, max(0, (height - guide - 12) / 40)))
         }
         .scrollBounceBehavior(.basedOnSize)
+        .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) {
             Station3DGuide(store: store, done: done)
                 .padding(.horizontal, 20)
@@ -33,7 +34,6 @@ struct Station3DCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { guide = $0 }
         }
-        .scrollEdgeEffectStyle(.soft, for: .all)
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea(edges: .bottom)
         .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.bottom] } action: { height = $0[0] + $0[1]; safeBottom = $0[1] }
