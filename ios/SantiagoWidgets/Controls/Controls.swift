@@ -17,7 +17,7 @@ struct SearchControl: ControlWidget {
 struct TripHomeControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "app.omniroute.santiago.control.home") {
-            ControlWidgetButton(action: TripHomeIntent()) { Label { Text(verbatim: OutsideStore.shared.state.words.tripHome) } icon: { Image(systemName: "house") } }
+            ControlWidgetButton(action: TripHomeIntent()) { Label { Text(verbatim: OutsideStore.shared.state.words.tripHome) } icon: { Image(symbol: AppSymbol.house) } }
         }
         .displayName("Trip home")
         .description("Plans the trip home from where you are.")

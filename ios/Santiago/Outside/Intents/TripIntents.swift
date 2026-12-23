@@ -78,7 +78,7 @@ struct SantiagoShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: TripHomeIntent(), phrases: [
             "Take me home with \(.applicationName)", "Trip home with \(.applicationName)", "Plan my trip home in \(.applicationName)",
-        ], shortTitle: "Trip home", systemImageName: "house")
+        ], shortTitle: "Trip home", systemImageName: "house") // (only the system's symbols can stand here)
         AppShortcut(intent: TripToWorkIntent(), phrases: [
             "Take me to work with \(.applicationName)", "Trip to work with \(.applicationName)", "Plan my trip to work in \(.applicationName)",
         ], shortTitle: "Trip to work", systemImageName: "briefcase")

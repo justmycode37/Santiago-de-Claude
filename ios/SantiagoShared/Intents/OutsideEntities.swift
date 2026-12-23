@@ -8,7 +8,7 @@ struct SavedPlaceEntity: AppEntity, IndexedEntity {
     let place: OutsidePlace
     var id: String { place.id }
     var displayRepresentation: DisplayRepresentation {
-        DisplayRepresentation(title: "\(place.title)", subtitle: place.detail.isEmpty ? nil : "\(place.detail)", image: .init(systemName: place.symbol))
+        DisplayRepresentation(title: "\(place.title)", subtitle: place.detail.isEmpty ? nil : "\(place.detail)", image: AppSymbol.isOwn(place.symbol) ? .init(named: place.symbol, isTemplate: true) : .init(systemName: place.symbol))
     }
 }
 

@@ -6,7 +6,7 @@ enum QuickActions {
 
     static func item(_ s: IconShortcut) -> UIApplicationShortcutItem {
         let url = s.link.url.absoluteString
-        return UIApplicationShortcutItem(type: "app.omniroute.santiago.\(url)", localizedTitle: s.title, localizedSubtitle: nil, icon: UIApplicationShortcutIcon(systemImageName: s.symbol),
+        return UIApplicationShortcutItem(type: "app.omniroute.santiago.\(url)", localizedTitle: s.title, localizedSubtitle: nil, icon: AppSymbol.isOwn(s.symbol) ? UIApplicationShortcutIcon(templateImageName: s.symbol) : UIApplicationShortcutIcon(systemImageName: s.symbol),
                                          userInfo: [address: url as NSString])
     }
 

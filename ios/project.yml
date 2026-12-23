@@ -69,6 +69,12 @@ targets:
         group: SantiagoExtensions
       - path: Santiago/Core/Model/PlatformPack.swift
         group: SantiagoExtensions
+      - path: Santiago/App/Model/AppSymbol.swift
+        group: SantiagoExtensions
+      - path: Santiago/Design/Symbols.swift
+        group: SantiagoExtensions
+      - path: Santiago/Resources/Assets.xcassets # (the app's own symbols)
+        group: SantiagoExtensions
       - path: Santiago/Resources/Data/Journey/journey-line-colors.json
         group: SantiagoExtensions
         buildPhase: resources

@@ -20,7 +20,7 @@ nonisolated struct PlaceShown: Hashable, Sendable, Identifiable {
         func role(_ r: OutsidePlace.Role, _ title: String, _ symbol: String, _ link: OutsideLink) -> PlaceShown {
             state.places.first { $0.role == r }.map(PlaceShown.init) ?? PlaceShown(unset: title, symbol: symbol, link: link, words: state.words)
         }
-        let first = [role(.home, state.words.home, "house", .home), role(.work, state.words.work, "briefcase", .work)]
+        let first = [role(.home, state.words.home, AppSymbol.house, .home), role(.work, state.words.work, "briefcase", .work)]
         return Array((first + state.places.filter { $0.role == .star }.map(PlaceShown.init)).prefix(limit))
     }
 }
@@ -30,7 +30,7 @@ private struct PlaceSign: View {
     let place: PlaceShown
     let size: CGFloat
     var body: some View {
-        Image(systemName: place.symbol)
+        Image(symbol: place.symbol)
             .font(.system(size: size * 0.4))
             .foregroundStyle(place.isSet ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             .frame(width: size, height: size)

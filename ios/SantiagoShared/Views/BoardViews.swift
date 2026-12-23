@@ -215,7 +215,13 @@ struct BoardRectangle: View {
                     Text(verbatim: d.cancelled ? shown.words.cancelled : d.to).foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: 0)
                     if d.late > 0, !d.cancelled { Text(verbatim: "+\(d.late)").fixedSize() }
-                    if let p = d.platform, !d.cancelled { Text(verbatim: d.planned == nil ? p : "!\(p)").fontWeight(.semibold).fixedSize() }
+                    if let p = d.platform, !d.cancelled {
+                        HStack(spacing: 1) {
+                            if d.planned != nil { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
+                            Text(verbatim: p).fontWeight(.semibold)
+                        }
+                        .fixedSize()
+                    }
                 }
                 .font(.footnote)
                 .accessibilityElement(children: .ignore)

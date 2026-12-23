@@ -155,7 +155,7 @@ private struct SavePlaceMenu: View {
                 Menu { choices(saved) } label: { RoundGlassLabel(saved == nil ? "star" : "star.fill", isOn: saved != nil) } primaryAction: { search.toggleStar(place) }
             } else {
                 // (Home and Work are changed in the menu: a tap opens it)
-                Menu { choices(saved) } label: { RoundGlassLabel(saved?.role == .home ? "house.fill" : "briefcase.fill", isOn: true) }
+                Menu { choices(saved) } label: { RoundGlassLabel(saved?.role == .home ? AppSymbol.houseFilled : "briefcase.fill", isOn: true) }
             }
         }
         .buttonStyle(PressFade())
@@ -170,7 +170,7 @@ private struct SavePlaceMenu: View {
         case .fav: Button("Remove from saved places", systemImage: "star.slash", role: .destructive) { search.toggleStar(place) }
         case .home, .work: if let saved { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(saved) } }
         }
-        if saved?.role != .home { Button("Set as Home", systemImage: "house") { search.setRole(.home, place) } }
+        if saved?.role != .home { Button { search.setRole(.home, place) } label: { Label("Set as Home", symbol: AppSymbol.house) } }
         if saved?.role != .work { Button("Set as Work", systemImage: "briefcase") { search.setRole(.work, place) } }
     }
 }

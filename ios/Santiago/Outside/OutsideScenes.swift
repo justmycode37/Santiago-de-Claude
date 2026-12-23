@@ -77,7 +77,7 @@ private struct WidgetWall: View {
 
     var body: some View {
         let words = OutsideWords.own, isClear = mode != .fullColor
-        let places = [("Home", "Kramgasse 49, Bern", "house", OutsidePlace.Role.home), ("Work", "Technoparkstrasse 1, Zürich", "briefcase", .work), ("Climbing", "", "dumbbell.fill", .star), ("Zytglogge", "", "star.fill", .star)]
+        let places = [("Home", "Kramgasse 49, Bern", AppSymbol.house, OutsidePlace.Role.home), ("Work", "Technoparkstrasse 1, Zürich", "briefcase", .work), ("Climbing", "", "dumbbell.fill", .star), ("Zytglogge", "", "star.fill", .star)]
             .enumerated().map { PlaceShown(OutsidePlace(id: "\($0.offset)", role: $0.element.3, title: AppText.string($0.element.0), detail: $0.element.1, symbol: $0.element.2)) }
         ScrollView {
             VStack(spacing: 18) {
