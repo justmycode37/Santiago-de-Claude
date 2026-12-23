@@ -58,7 +58,7 @@ struct MapPage: View {
 
     /// (while the sheet is pulled down again, the map behind it moves)
     private var isCovered: Bool {
-        app.page != .map || app.searching || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
+        app.page != .map || app.searching || app.menu.isOpen || app.showAR || app.station3D != nil || outdoors.openMap != nil || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
     }
 
     /// (not under a sheet: over its upper edge a strip of the map is seen)
