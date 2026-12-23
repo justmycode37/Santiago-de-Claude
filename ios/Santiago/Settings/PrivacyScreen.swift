@@ -3,8 +3,17 @@ import SwiftUI
 /// Settings › Privacy: what stays on the iPhone, what the server gets, what a shared journey keeps, and every other host.
 /// The base is the web app's notice (index.html #privacyPage); what differs here is written for this app.
 struct PrivacyScreen: View {
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(Outdoors.self) private var outdoors: Outdoors?
+
     var body: some View {
         GroupedList {
+            if let app, let outdoors {
+                let measuring = [outdoors.ski, outdoors.bike].filter { $0.saysItMeasures(app.location) }
+                if !measuring.isEmpty {
+                    Section { ForEach(measuring, id: \.sport) { SportMeasuringRow(store: $0).padding(.vertical, 2) } }
+                }
+            }
             Section {
                 paragraph("There is no account, no advertising and no analytics. To plan a journey the app has to send some things over the internet. This page lists all of them.")
             }
@@ -49,6 +58,7 @@ struct PrivacyScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("A link you open, such as a ticket at sbb.ch, takes you to that website with the journey it is for.").wholeText()
                     Text("Your position comes from your iPhone, and only after you allow it there. While you follow a journey it is also read with the screen locked, until you arrive or end it.").wholeText()
+                    Text("If you switch on speed tracking in the Ski areas or Mountain biking add-on, your position is also read with the screen locked while you are in such an area. That ends when you leave it, when nothing was measured for a while, or when you stop it on the area’s card or here.").wholeText()
                 }
             }
         }
