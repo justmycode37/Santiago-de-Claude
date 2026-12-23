@@ -10,7 +10,7 @@ actor IndoorSession {
     typealias Fix = StationFollower.Fix
     struct GPS: Sendable { var xy: Station3D.XY; var accuracy: Double; var course: Double?; var at: Double }
 
-    static let farM = 300.0, signRepeatS = 15.0, gpsFreshS = 60.0, longGapS = 3.0
+    static let farM = 300.0, signRepeatS = 15.0, gpsFreshS = 60.0, longGapS = 3.0, worstCompass = 60.0
 
     private let model: Station3D.Model
     private let graph: IndoorModel
@@ -46,7 +46,11 @@ actor IndoorSession {
         if now - taken < Self.gpsFreshS { live = true }
     }
 
-    func compass(_ deg: Double, accuracy: Double?, now: Double) { motion.compass(deg, accuracy: accuracy, t: now) }
+    func compass(_ deg: Double, accuracy: Double?, now: Double) {
+        // (disturbed, or wrong by so much that it says nothing)
+        if let accuracy, accuracy < 0 || accuracy > Self.worstCompass { return }
+        motion.compass(deg, accuracy: accuracy, t: now)
+    }
 
     func moved(t: Double, dt: Double, gravity: SIMD3<Double>, acceleration: SIMD3<Double>, rotation: SIMD3<Double>) {
         heard(t)

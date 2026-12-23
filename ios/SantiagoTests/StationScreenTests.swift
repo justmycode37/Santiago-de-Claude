@@ -224,6 +224,19 @@ final class StationScreenTests: XCTestCase {
         XCTAssertNotNil(a); XCTAssertNil(b, "the same sign a moment ago"); XCTAssertNotNil(c)
     }
 
+    func testADisturbedCompassSaysNothing() async {
+        let s = IndoorSession(model, day: "2026-12-08"), here = model.toCoordinate(XY(0, -40))
+        func heading(at t: Double) async -> Double? {
+            await s.gps(latitude: here.latitude, longitude: here.longitude, accuracy: 6, course: 90, at: t, now: t)
+            return await s.news(now: t)?.heading
+        }
+        await s.compass(200, accuracy: -1, now: 1)
+        await s.compass(200, accuracy: 90, now: 1)
+        let without = await heading(at: 1); XCTAssertEqual(without, 90, "the way you go, by GPS")
+        await s.compass(200, accuracy: 12, now: 2)
+        let with = await heading(at: 2); XCTAssertEqual(with, 200)
+    }
+
     /// The coaches of a train without its layout: sector A comes first, and each sector's letter once.
     func testARowOfCoachesStartsAtSectorA() {
         func coach(_ n: Int, _ sector: String) -> TrainCoach { TrainCoach(id: "\(n)", pos: n, number: n, sectors: sector.isEmpty ? [] : [sector], classes: .second, kind: .coach, length: 26.5) }

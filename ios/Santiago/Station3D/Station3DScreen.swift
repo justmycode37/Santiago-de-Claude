@@ -65,7 +65,7 @@ struct Station3DScreen: View {
         }
         .onChange(of: rest) { _, r in if !store.isBusy { r.save() } }
         .onChange(of: location.location, initial: true) { _, l in if let l, -l.timestamp.timeIntervalSinceNow < 60 { IndoorNavigator.shared.feed(l) } }
-        .onChange(of: location.heading) { _, h in if let h { IndoorNavigator.shared.feed(heading: h) } }
+        .onChange(of: location.heading) { _, h in if let h { IndoorNavigator.shared.feed(heading: h, accuracy: location.headingAccuracy) } }
         .onDisappear { store.close() }
         .sensoryFeedback(.selection, trigger: store.state.step)
         .statusBarHidden(false)

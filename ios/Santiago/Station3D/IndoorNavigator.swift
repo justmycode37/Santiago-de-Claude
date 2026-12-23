@@ -68,10 +68,11 @@ final class IndoorNavigator {
         Task { await session.gps(latitude: c.latitude, longitude: c.longitude, accuracy: fix.horizontalAccuracy, course: fix.course, at: t - age, now: t) }
     }
 
-    func feed(heading: Double) {
+    /// `accuracy`: how far off the compass says it may be, in degrees; below zero while it is disturbed.
+    func feed(heading: Double, accuracy: Double?) {
         guard let session else { return }
         let t = now
-        Task { await session.compass(heading, accuracy: nil, now: t) }
+        Task { await session.compass(heading, accuracy: accuracy, now: t) }
     }
 
     /// A sign the camera read; kept for the station's view for two minutes where none is open.
