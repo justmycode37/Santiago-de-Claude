@@ -3473,7 +3473,6 @@
       }
     },
     "ATLAS platform length · Position and width schematic": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -15816,6 +15815,28 @@
         }
       }
     },
+    "Heights are schematic": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Höhen schematisch"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hauteurs schématiques"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altezze schematiche"
+          }
+        }
+      }
+    },
     "Heliport": {
       "extractionState": "manual",
       "localizations": {
@@ -17044,6 +17065,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Include CHF %1$lld per l’abbonamento metà-prezzo annuale."
+          }
+        }
+      }
+    },
+    "Includes swissTLM3D": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enthält swissTLM3D"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contient swissTLM3D"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include swissTLM3D"
+          }
+        }
+      }
+    },
+    "Includes track mapped under construction": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enthält als im Bau erfasste Gleise"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contient des voies cartographiées comme étant en construction"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Include binari mappati come in costruzione"
           }
         }
       }
@@ -20130,7 +20195,6 @@
       }
     },
     "Mapped platform lines shown at schematic width": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -20153,7 +20217,6 @@
       }
     },
     "Mapped platform outlines": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -26483,7 +26546,6 @@
     },
     "Platform changed: %@ instead of %@": {},
     "Platform edges shown at schematic width": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -26550,7 +26612,6 @@
       }
     },
     "Platform outlines unavailable · Boarding locations shown": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -38341,7 +38402,6 @@
       }
     },
     "Trackside paving traced from aerial imagery · Platform boundary unknown": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
