@@ -6,12 +6,13 @@ grid: posts every 14.3 m from the middle pier, which are also the places of the 
 Looked at, Wikimedia Commons: "Kirchenfeldbrücke Bern 20230530 0219" (Tilman2007, CC BY-SA 4.0), "Bern-Kirchenfeldbruecke-msu-2024--2834" (Matthias Süßen,
 CC BY-SA 4.0), "Kirchenfeldbrücke-up" (Alexey M., CC BY-SA 4.0), "Kirchenfeldbruecke.20210811 140655" (Rc1959, CC BY-SA 4.0), "Kirchenfeldbrücke Bern
 KGS-Nr- 701" 1 and 2 (Lightshaper, CC BY-SA 3.0), "Bern Kirchenfeldbruecke vom Muenster" (WillYs Fotowerkstatt, CC BY 3.0); more in the views file.
-Left out: the safety nets and their ropes beside the bridge, the tram's wires.
+Left out: the safety nets and their ropes beside the bridge, the tram's wire along it.
 Own frame: y along the bridge to the old town (north), x to the east; the deck falls evenly to the south."""
 import math
 import numpy as np
 
-IGNORE = []
+IGNORE = [([(-3.3, 118.5), (2.9, 118.5), (2.9, 131), (-3.3, 131)], 538.2, 544, 'a tram stood here when the scan was flown: roof at 540.8, 3.4 m over the rails, pantograph at 543.3'),
+          ([(6.2, -99), (9, -99), (9, -95), (6.2, -95)], 533.75, 535, 'twigs of a tree on the bank: a loose cloud over the railing and beside it')]
 IRON, STONE = 'steel', 'concrete'
 END_S, END_N = -107.6, 127.3
 MID, BAY = 18.4, 14.3                                            # the middle pier; posts, columns, masts
@@ -184,8 +185,10 @@ def things(b):
         for s in (-1, 1):
             for k in range(-6, 7, 2): y = MID + k * BAY; b.lathe(s * 6.86, y, [(0.13, deck(y) - 3.0), (0.12, deck(y) + 3), (0.07, deck(y) + 7.95), (0, deck(y) + 7.97)], IRON, b.pick(6, 12), 60)
             if b.lod: continue
+            for k in range(-6, 7, 2):                             # half a wire from mast to mast, the lamp over the middle of the road
+                y = MID + k * BAY; z = deck(y); b.beam((s * 6.86, y, z + 7.6), (s * 0.3, y, z + 7.12), 0.05, 0.05, IRON, caps=False); s > 0 or b.box(-0.35, y - 0.17, z + 6.95, 0.35, y + 0.17, z + 7.14, 'white-metal', bottom=True)
             for k in range(-4, 4):
                 for j in (1, 2):
                     y = MID + (k + j / 3) * 2 * BAY
-                    if not -90 < y < 96: continue
+                    if not -90 < y < 126: continue
                     z = deck(y); b.lathe(s * 6.86, y, [(0.055, z - 0.4), (0.04, z + 3.45)], IRON, 4); b.lathe(s * 6.86, y, [(0.06, z + 3.4), (0.17, z + 3.85), (0.15, z + 3.95), (0, z + 4.02)], 'white-metal', 5)

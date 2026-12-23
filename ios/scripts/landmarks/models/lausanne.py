@@ -12,7 +12,6 @@ from kit.build import Opening as O, rect
 from kit.station import slab, arc, dial, sbb
 
 IGNORE = [(-108, -89, 90, -41, 'trains, masts and wires under and over the platform hall'), (-108, -36, 109, -28.4, 'the roof of platform 1, which belongs to the platforms')]
-UNSURVEYED = [(-108.6, -7.2, 109.6, 8, 'the canopies along the square, which the survey does not have')]
 S, T = 'molasse', 'tile-brown'
 YN, YS, G = -6.3, -28.2, 446.8
 WEST, EAST = ((-95.0, 7.35), (-71.6, 7.25)), (78.95, 9.45)      # pavilions: middle, half their width

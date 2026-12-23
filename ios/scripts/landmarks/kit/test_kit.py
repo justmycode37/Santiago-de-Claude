@@ -87,6 +87,44 @@ class Kit(unittest.TestCase):
         true = (gx > 5) & (gx < 15) & (gy > 4) & (gy < 16); far = lambda m: float(np.median(check.outline(m, scan, step))); self.assertLess(far(true), 0.15)
         survey = check.moved(true, 0.5, -0.5, step); self.assertGreater(far(survey), 0.3); self.assertLess(far(check.moved(survey, -0.5, 0.5, step)), 0.15); self.assertGreater(far((gx > 5.6) & (gx < 14.4) & (gy > 4.6) & (gy < 15.4)), 0.3)
 
+    def test_only_what_passed_is_in_the_apps_list(self):
+        import make
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'OUT', Path(d)), mock.patch.object(frame, 'PASSED', Path(d) / 'passed'):
+            b = lambda lod: slm.level(self.box(lod)); l = frame.landmark('eth'); ids = lambda: [q['id'] for q in json.loads((Path(d) / 'landmarks.json').read_text())['landmarks']]
+            write = lambda foot: (slm.write(Path(d) / 'eth.slm', l, [b(0), b(1), b(2)], foot), make.index()); write(450.0); self.assertEqual(ids(), [])
+            frame.note('eth', True); make.index(); self.assertEqual(ids(), ['eth']); write(451.0); self.assertEqual(ids(), [])  # (built anew: to be checked again)
+            frame.note('eth', True); (Path(d) / 'eth.slm').unlink(); make.index(); self.assertEqual(ids(), []); frame.note('eth', False); self.assertFalse(frame.passed('eth'))
+
+    def box(self, lod): b = build.Builder(lod); b.box(-3, -2, 450, 3, 2, 460, 'bern'); return b
+
+    def test_the_committed_list_is_whole(self):
+        for q in json.loads((frame.OUT / 'landmarks.json').read_text())['landmarks']: self.assertTrue(frame.passed(q['id']), q['id']); self.assertEqual((frame.OUT / f"{q['id']}.slm").stat().st_size, q['bytes'])
+
+    def test_open_parts_need_a_reason_and_the_scan(self):
+        import check
+        from scipy.spatial import cKDTree
+        self.assertEqual(check.open_parts({}), ({}, [])); self.assertEqual(check.open_parts(dict(outline={'open': {'deck': 'no survey draws it'}})), ({'deck': 'no survey draws it'}, [])); self.assertEqual(check.against_scan(dict(outline={'open': {'deck': 'so'}})), (False, []))
+        for wrong in ([], ['deck'], {}, {'deck': ''}, {'deck': None}): use, bad = check.open_parts(dict(outline={'open': wrong})); self.assertEqual(use, {}); self.assertEqual(len(bad), 1)
+        x, y = (q.ravel() for q in np.meshgrid(np.arange(0, 10, 0.4), np.arange(0, 10, 0.4))); tree = cKDTree(np.stack([x, y, np.full(len(x), 5.0)], 1)); self.assertEqual(check.borne_out(x + 0.2, y, np.full(len(x), 5.1), tree), 1.0)
+        self.assertLess(check.borne_out(x + 5, y, np.full(len(x), 5.0), tree), check.SEEN); self.assertEqual(check.borne_out(x, y, np.full(len(x), 6.0), tree), 0.0); self.assertEqual(check.borne_out(x[:0], y[:0], y[:0], tree), 0.0)
+        l = dict(replaces=['x'], outline={'open': {'deck': 'so', 'wall': 'so', 'gone': 'so'}}); res = dict(open={'deck': 0.9, 'wall': 0.5, 'gone': None}, outline=dict(median=0.1))
+        with tempfile.TemporaryDirectory() as d: bad = [q for q in check.verdict(res, None, l, Path(d)) if 'open' in q]
+        self.assertEqual(len(bad), 2); self.assertIn('wall', bad[0]); self.assertIn('gone', bad[1])
+
+    def test_what_lies_under_plants_is_not_expected_in_the_scan(self):
+        import check
+        scan = np.array([[0, 0, 5.0], [0.2, 0, 8.0], [5, 0, 5.0], [10, 0, 5.1], [15, 0, 9.0]]); cls = np.array([6, 3, 6, 3, 1])  # a creeper above, nothing, a plant no higher than the deck, a mast
+        self.assertEqual(check.overgrown(np.array([0, 5.0, 10, 15]), np.zeros(4), np.full(4, 5.0), scan, cls).tolist(), [True, False, False, False]); self.assertFalse(check.overgrown(np.zeros(1), np.zeros(1), np.zeros(1), scan, np.full(5, 6)).any())
+
+    def test_land_lowered_under_a_hollow_building(self):
+        from kit.truth import Truth
+        hole = dict(max=3.0, polygon=[[-4, -4], [4, -4], [4, 4], [-4, 4]], why='a hump in the terrain'); self.assertEqual(frame.lowered_land({}), (None, [])); self.assertEqual(frame.lowered_land(dict(ground=hole)), (hole, []))
+        for wrong in (dict(max=None), dict(max=True), dict(polygon=[[0, 0], [1, 1]]), dict(polygon=[[0, 0], [1, 1], [2]]), dict(why=' ')): use, bad = frame.lowered_land(dict(ground={**hole, **wrong})); self.assertIsNone(use); self.assertEqual(len(bad), 1)
+        with tempfile.TemporaryDirectory() as d:
+            np.savez(Path(d) / 'ground.npz', z=np.full((41, 41), 5.0), x0=-10.0, y0=-10.0, step=0.5); t = Truth.__new__(Truth); t.d, t.l = Path(d), dict(ground=hole); self.assertEqual(t.height([0, 7], [0, 7]).tolist(), [3.0, 5.0])
+            T = t.land(4); c = T.mean(1); area = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])[:, 2].sum() / 2; self.assertAlmostEqual(float(area), 400.0, 3); inside = np.abs(c[:, :2]).max(1) < 3.4; self.assertLess(c[inside, 2].max(), 3.001); self.assertGreater(c[np.abs(c[:, :2]).max(1) > 4.6, 2].min(), 4.999)
+            t.l = dict(ground={**hole, 'max': 9.0}); self.assertEqual(t.height(0, 0).tolist(), [5.0])
+
     def test_a_moved_landmark_is_noticed(self):
         l = dict(id='a', lat=47.1234567, lon=8.1, radius=50)
         with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'SHARED', Path(d)):

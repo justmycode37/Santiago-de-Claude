@@ -20,7 +20,6 @@ def polar(r, s): return (CX + r * math.sin(s / 393), CY - r * math.cos(s / 393))
 
 ring_ = lambda r0, r1, s0, s1: [polar(r1, s0 + (s1 - s0) * i / 12) for i in range(13)] + [polar(r0, s1 - (s1 - s0) * i / 12) for i in range(13)]
 IGNORE = [(ring_(392.3, 404, 55, 175), 415.0, 470, 'the building site of 2024 beside and over the glass roof'), (ring_(376, 386.9, -100, 175), 418.0, 440, 'the creeper on the pergola, the shrubs behind it and people on the promenade')]
-UNSURVEYED = [(-140, 16.5, 140, 80, 'the promenade and the pergola, which the survey does not have'), (30, -10, 45, 30, 'the footbridge, which the survey does not have')]
 
 
 def build(b):
