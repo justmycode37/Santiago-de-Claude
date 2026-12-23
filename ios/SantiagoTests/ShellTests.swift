@@ -74,3 +74,44 @@ struct MenuProgressTests {
         #expect(MenuProgress.begins(CGPoint(x: -300, y: 0), isOpen: false, isRightToLeft: true))
     }
 }
+
+@MainActor struct EdgeReachTests {
+    @Test func staysBehindWhatStandsThere() {
+        let foot = EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: 54)
+        #expect(EdgeReach.top.end < 62 + 6 + RoundGlassButton.size) // sharp beside the round buttons
+        #expect(EdgeReach.top.full < 54) // full only behind the clock
+        #expect(foot.end == ShellSize.tabs + ShellSize.gap + 27) // from the strip's middle
+        #expect(foot.full < ShellSize.tabs)
+    }
+
+    @Test func comesInSoftly() {
+        let s = EdgeReach.Span(end: 118, full: 30)
+        #expect(s.share(at: 118) == 0 && s.share(at: 30) == 1 && s.share(at: 0) == 1)
+        #expect(s.share(at: 110) < 0.03)
+        #expect(EdgeReach.Span(end: 0, full: 0).share(at: 0) == 0)
+    }
+}
+
+struct MenuVeilTests {
+    @Test func growsTowardsTheWords() {
+        #expect(MenuVeil.colour(at: 1) == 0.12)
+        #expect(abs(MenuVeil.colour(at: 0) - 0.78) < 1e-9)
+        let all = stride(from: 0.0, through: 1, by: 0.02).map(MenuVeil.colour(at:))
+        #expect(zip(all, all.dropFirst()).allSatisfy { $0 >= $1 })
+    }
+
+    @Test func theBlursAddUp() {
+        let all = MenuVeil.blurs.map { $0.radius * $0.radius }.reduce(0, +).squareRoot()
+        #expect(abs(all - MenuVeil.radius.upperBound) < 1)
+        // only the first is there at the far side
+        #expect(MenuVeil.blurs.map { EdgeReach.part(MenuVeil.share(at: 1), from: $0.from, to: $0.to) } == [1, 0, 0])
+        #expect(MenuVeil.blurs.map { EdgeReach.part(MenuVeil.share(at: 0), from: $0.from, to: $0.to) } == [1, 1, 1])
+    }
+
+    @Test func thePageIsSoftBeforeTheWordsSide() {
+        let away = MenuVeil.parts(0), all = MenuVeil.parts(1), half = MenuVeil.parts(0.5)
+        #expect(away.soft == 0 && away.deep == 0)
+        #expect(all.soft == 1 && all.deep == 1)
+        #expect(half.soft == 1 && half.deep > 0.2 && half.deep < 0.6)
+    }
+}
