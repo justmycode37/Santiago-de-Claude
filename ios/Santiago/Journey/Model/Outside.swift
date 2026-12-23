@@ -97,6 +97,7 @@ nonisolated struct Shelter: Sendable {
     }()
 
     init(covers: [String: (Cover, Double?)]) { self.storage = .dictionary(covers) }
+    private init(storage: Storage) { self.storage = storage }
 
     /// SHL1 compressed packed shelter binary (`journey-shelter.bin`).
     init?(binary data: Data) {
@@ -163,7 +164,7 @@ nonisolated struct Shelter: Sendable {
                     out[quay.isEmpty ? "\(stop)" : "\(stop):\(quay)"] = (cover, Double(refuge))
                 }
             }
-            storage = .dictionary(out)
+            self.init(covers: out)
             return
         }
         self.init(packedBytes: Data(packed.utf8))
@@ -206,7 +207,7 @@ nonisolated struct Shelter: Sendable {
                 i = lineEnd + 1
             }
         }
-        storage = .indexed(packed: packedBytes, stopIDs: stopIDs, starts: starts, ends: ends)
+        self.init(storage: .indexed(packed: packedBytes, stopIDs: stopIDs, starts: starts, ends: ends))
     }
 
     @inline(__always)

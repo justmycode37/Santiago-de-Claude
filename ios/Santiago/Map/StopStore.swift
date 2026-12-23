@@ -26,11 +26,22 @@ final class StopStore: StopDirectory {
 
     /// The nearest stops within a kilometre (the web's NEAREST_M), by their nearest edge.
     func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] {
-        guard let pack = await load()?.pack else { return [] }
-        return pack.stops(near: c, within: 1000).prefix(count).map { near in
-            let e = near.stop.edges[near.edge]
-            return NearbyStop(id: String(near.stop.uic), name: near.stop.name, coordinate: e.coordinate, distance: near.distance)
+        if PerfFlags.useOld {
+            guard let pack = await load()?.pack else { return [] }
+            return pack.stops(near: c, within: 1000).prefix(count).map { near in
+                let e = near.stop.edges[near.edge]
+                return NearbyStop(id: String(near.stop.uic), name: near.stop.name, coordinate: e.coordinate, distance: near.distance)
+            }
         }
+        // Only PlatformPack is needed here; don't block nearby departures behind StopIndex construction.
+        let pack = index?.pack ?? (await PlatformStore.shared.pack())
+        guard let pack else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            pack.stops(near: c, within: 1000).prefix(count).map { near in
+                let e = near.stop.edges[near.edge]
+                return NearbyStop(id: String(near.stop.uic), name: near.stop.name, coordinate: e.coordinate, distance: near.distance)
+            }
+        }.value
     }
 }
 

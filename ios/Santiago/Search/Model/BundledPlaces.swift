@@ -53,7 +53,7 @@ nonisolated enum BundledPlaces {
     }
 
     /// The words of a kind of place and of its group.
-    private struct KindWords { var label: [String], group: [String] }
+    fileprivate struct KindWords { var label: [String], group: [String] }
     private static func words(of c: MapPlaceCategory) -> KindWords {
         KindWords(label: Folding.words(c.label).map(Folding.stem), group: c.mapGroup.map { Folding.words($0.label).map(Folding.stem) } ?? [])
     }

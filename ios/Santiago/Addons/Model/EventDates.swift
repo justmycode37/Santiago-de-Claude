@@ -326,9 +326,9 @@ nonisolated enum EventDates {
         return months[w] ?? (w.hasPrefix("jui") ? nil : months[String(w.prefix(3))])
     }
 
-    private nonisolated(unsafe) static let spanRegex = try! NSRegularExpression(pattern: #"(\d{1,2})\.? (\p{L}{3,10}\.?) (\d{4})"#)
-    private nonisolated(unsafe) static let yearRegex = try! NSRegularExpression(pattern: #"\b(?:19|20)\d\d\b"#)
-    private nonisolated(unsafe) static let dateRegex = try! NSRegularExpression(pattern: #"(\d{1,2}\.? [^\s\d·–-]+) \d{4}\b"#)
+    private static let spanRegex = try! NSRegularExpression(pattern: #"(\d{1,2})\.? (\p{L}{3,10}\.?) (\d{4})"#)
+    private static let yearRegex = try! NSRegularExpression(pattern: #"\b(?:19|20)\d\d\b"#)
+    private static let dateRegex = try! NSRegularExpression(pattern: #"(\d{1,2}\.? [^\s\d·–-]+) \d{4}\b"#)
 
     /// The days the text names: its first date and, after a dash, its last. Both nil for "Tuesdays, 09:30" (it recurs).
     static func span(_ when: String) -> (start: Date, end: Date)? {

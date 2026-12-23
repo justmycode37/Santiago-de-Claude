@@ -130,7 +130,7 @@ nonisolated struct AppLanguage: Hashable, Identifiable, Sendable {
             }
             names[lang.code] = localized
             pairs.append((lang, localized))
-            let own = ownNames[lang.code] ?? nil ?? ""
+            let own = (ownNames[lang.code] ?? nil) ?? ""
             keys[lang.code] = fold("\(lang.code) \(lang.englishName) \(localized) \(own)")
         }
         pairs.sort { $0.1.compare($1.1, locale: loc) == .orderedAscending }

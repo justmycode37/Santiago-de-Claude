@@ -17,7 +17,7 @@ final class Outdoors {
         ski = SportStore(.ski, you: you)
         bike = SportStore(.mtb, you: you)
         func trip(_ store: SportStore) -> SportTripPlanner {
-            SportTripPlanner(store: store, plan: SportTripPlanner.engine(app), onDetour: app.journeys.timesOnDetour) { app.journeys.take($0) }
+            SportTripPlanner(store: store, plan: SportTripPlanner.engine(app), onDetour: { app.journeys.timesOnDetour($0) }) { app.journeys.take($0) }
         }
         skiTrip = trip(ski)
         bikeTrip = trip(bike)

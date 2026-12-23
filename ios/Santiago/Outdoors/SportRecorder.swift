@@ -34,9 +34,9 @@ final class SportRecorder {
         self.defaults = defaults
         file = folder.appendingPathComponent("\(sport.rawValue)-history.json")
         tracker = SportTracker(sport)
-        if PerfFlags.useOld { _ = loadHistory() }
         isOn = defaults.bool(forKey: "santiago.\(sport.rawValue).track")
         paceName = defaults.string(forKey: "santiago.\(sport.rawValue).pace") ?? ""
+        if PerfFlags.useOld { _ = loadHistory() }
     }
 
     private func loadHistory() -> SportHistory {
