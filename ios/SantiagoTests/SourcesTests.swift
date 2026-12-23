@@ -44,7 +44,7 @@ struct SourcesTests {
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"], "MenuMeter.swift": ["leg"],
-            "ShaderTimes.swift": ["report"],
+            "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = [

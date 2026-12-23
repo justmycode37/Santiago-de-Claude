@@ -29,7 +29,8 @@ enum DebugScene {
             for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
         },
-    ].merging(ShellScenes.all) { a, _ in a }
+    ].merging(ExploreScenes.all) { a, _ in a }
+        .merging(ShellScenes.all) { a, _ in a }
         .merging(MapScenes.all) { a, _ in a }
         .merging(JourneyScenes.all) { a, _ in a }
         .merging(SearchScenes.all) { a, _ in a }
