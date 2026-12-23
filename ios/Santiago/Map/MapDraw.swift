@@ -117,14 +117,14 @@ extension MapIcon {
     /// A place of the map (toilet, fountain, pharmacy …), or where events are: its glyph on a small white disc; the chosen one
     /// on the accent.
     static func place(symbol: String, count: Int = 0, selected: Bool = false, size: CGFloat = 22) -> MapIcon {
-        MapIcon(key: "place|\(symbol)|\(count)|\(selected)|\(Int(size))", size: CGSize(width: size, height: size), bleed: 6) { g, r, theme in
+        MapIcon(key: "place|\(symbol)|\(count)|\(selected)|\(size)", size: CGSize(width: size, height: size), bleed: 6) { g, r, theme in
             let c = CGPoint(x: r.midX, y: r.midY)
             if selected {
                 MapDraw.shadow(g, blur: 2.5, y: 0.5, alpha: 0.18) { MapDraw.disc(g, c, r.width / 2, theme.accent) }
             } else {
                 MapDraw.sheet(g, r, radius: r.width / 2, theme)
             }
-            MapDraw.symbol(symbol, at: c, size: r.width * 0.48, weight: .medium, selected ? theme.onAccent : theme.ink)
+            MapDraw.symbol(symbol, at: c, size: (size * 0.48 * 2).rounded() / 2, weight: .medium, selected ? theme.onAccent : theme.ink)
             guard count > 1 else { return }
             let f = MapDraw.font(9.5, .semibold), w = max(14, MapDraw.width("\(count)", f) + 7)
             let b = CGRect(x: r.maxX - w / 2 - 2, y: r.minY - 5, width: w, height: 14)
@@ -190,7 +190,7 @@ extension MapIcon {
     /// Up or down to another level, by stairs, lift …
     static func level(_ l: JourneyMapParts.Level) -> MapIcon {
         let f = MapDraw.font(12, .semibold), w = MapDraw.width(l.level, f) + 41
-        let glyph = switch l.way { case .stairs: "figure.stairs"; case .escalator: "escalator"; case .lift: "arrow.up.arrow.down.square"; case .ramp: "figure.walk" }
+        let glyph = switch l.way { case .stairs: "figure.stairs"; case .escalator: "arrow.up.right"; case .lift: "arrow.up.arrow.down.square"; case .ramp: "figure.walk" }
         return MapIcon(key: "level|\(l.up)|\(l.level)|\(l.way)", size: CGSize(width: w, height: 20), bleed: 4, anchor: CGPoint(x: -5 / w, y: 0.5)) { g, r, theme in
             MapDraw.sheet(g, r, radius: 6, theme)
             MapDraw.symbol(glyph, at: CGPoint(x: r.minX + 12, y: r.midY), size: 10, theme.ink)

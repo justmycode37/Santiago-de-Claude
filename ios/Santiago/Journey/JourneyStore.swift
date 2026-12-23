@@ -40,8 +40,9 @@ final class JourneyStore {
         var meetings: [String: Meeting] = [:]
         /// "More ways to meet" is open.
         var all = false
-        /// No start is known yet: the traveller picks one.
+        /// No start is known yet: the traveller picks one. Asked once by itself; put aside, the trip's card has it.
         var needsStart = false
+        var askedForStart = false
     }
 
     // MARK: State
@@ -772,6 +773,13 @@ final class JourneyStore {
     }
     func showAllMeetings() { join?.all = true }
     /// The traveller has picked where they start, "Your location" (`app.from` is nil) as well: `plan()` no longer waits for it.
+    /// Whether the search for a start opens by itself now.
+    func asksForStart() -> Bool {
+        guard let j = join, j.needsStart, !j.askedForStart else { return false }
+        join?.askedForStart = true
+        return true
+    }
+
     func startPicked() {
         guard join?.needsStart == true else { return }
         join?.needsStart = false

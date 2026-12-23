@@ -14,6 +14,8 @@ final class JourneyMapLayer: MapLayer {
     /// The stop on the way that was asked for, and the trip of the friend who is joined.
     private var via: (name: String, coordinate: CLLocationCoordinate2D)?
     private var friend: [[CLLocationCoordinate2D]] = []
+    /// You are where it starts: your dot is there, and no pin.
+    private var isAtStart = false
 
     init(app: AppModel, tracking: TrackingStore) {
         self.app = app
@@ -23,6 +25,11 @@ final class JourneyMapLayer: MapLayer {
     func attach(to surface: MapSurface) {
         self.surface = surface
         surface.observe { [weak self] in self?.read() }
+        surface.observe { [weak self] in // (read by itself: a new position draws nothing again)
+            guard let self, let here = app.location.location?.coordinate else { return }
+            position = here
+            if atStart != isAtStart { drawMarkers() }
+        }
     }
 
     func detach() { surface = nil }
@@ -37,6 +44,9 @@ final class JourneyMapLayer: MapLayer {
         }
         return open ? app.journeys.selected : nil
     }
+
+    private var position: CLLocationCoordinate2D?
+    private var atStart: Bool { parts?.start.flatMap { start in position.map { LiveGeo.distM($0, start) <= 60 } } ?? false }
 
     private func read() {
         let journey = shown
@@ -176,8 +186,8 @@ final class JourneyMapLayer: MapLayer {
                 out.append(m)
             }
         }
-        // (where you are there is already your dot)
-        if let start = parts.start, app.location.location.map({ LiveGeo.distM($0.coordinate, start) > 60 }) ?? true {
+        isAtStart = atStart
+        if let start = parts.start, !isAtStart {
             var m = MapMarker(id: "start", coordinate: start, icon: .start)
             m.band = .stops
             m.order = 0.7

@@ -281,7 +281,7 @@ extension MapIcon {
     /// Holds a name and shows nothing itself.
     static let nothing = MapIcon(key: "nothing", size: CGSize(width: 2, height: 2)) { _, _, _ in }
 
-    /// An area or one of its places: a plain symbol, on the map's own ground so that it can be read; the open one in the accent.
+    /// An area or one of its places: a sign like the map's other places, the open one in the accent.
     static func sport(_ symbol: String, isOpen: Bool, size: CGFloat) -> MapIcon {
         .place(symbol: symbol, selected: isOpen, size: size)
     }
