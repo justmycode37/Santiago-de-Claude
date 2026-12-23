@@ -5,17 +5,20 @@ import simd
 
 /// Draws a page of the ground, away from the main thread.
 actor GroundDrawing {
-    /// A tile read, and which of its areas and lines each layer of the style takes.
+    /// A tile read, and which of its areas and lines each layer of the style takes: light and dark have layers of their own.
     private final class Read {
         let tile: VectorTile
-        var takes: [Int: [Int32]] = [:], used = 0
+        var takes: [Bool: [Int: [Int32]]] = [:], used = 0
         init(_ t: VectorTile) { tile = t }
     }
     private struct Name: Hashable { var key: TileKey, relief: Bool }
 
-    private var styles: [Bool: GroundStyle] = [:]
+    /// By whether it is the dark one; read when first needed.
+    private var styles: [Bool: GroundStyle]
     private var read: [Name: Read] = [:]
     private var count = 0
+
+    init(_ styles: [Bool: GroundStyle] = [:]) { self.styles = styles }
 
     /// Pixels of a page for a point of the flat map, and how much the map's zoom is below the page's level: a page is seen where one of its pixels covers one or two of
     /// the screen's, this is between the two.
@@ -32,7 +35,7 @@ actor GroundDrawing {
 
     func map(_ page: TileKey, dark: Bool, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        if styles[dark] == nil { styles[dark] = Self.style(dark: dark); read = [:] }
+        if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
         guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
         count += 1
         let up = max(0, Int(page.level) - 14), key = GroundPages.parent(page, up: up)
@@ -45,12 +48,12 @@ actor GroundDrawing {
         }
         let tiles = ["base": open(base, false), "relief": open(relief, true)]
         while read.count > 8, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
-        Self.draw(page, up: up, style, memory.to) { tiles[$0] ?? nil }
+        Self.draw(page, up: up, style, dark, memory.to) { tiles[$0] ?? nil }
         Self.water(memory.to, style.water)
         return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
 
-    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
+    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
         let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below, space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
@@ -65,13 +68,13 @@ actor GroundDrawing {
         for (i, l) in style.layers.enumerated() where zoom >= l.least && zoom < l.most {
             if Task.isCancelled { return }
             guard let read = tile(l.source), let layer = read.tile.layers[l.from] else { continue }
-            let takes = read.takes[i] ?? {
+            let takes = read.takes[dark]?[i] ?? {
                 let list = layer.features.indices.compactMap { k -> Int32? in
                     let f = layer.features[k]
                     if l.isArea, f.kind != .area { return nil }
                     return l.filter.map { $0.value(GroundStyle.Scene(zoom: zoom, layer: layer, feature: f)).isTrue } ?? true ? Int32(k) : nil
                 }
-                read.takes[i] = list
+                read.takes[dark, default: [:]][i] = list
                 return list
             }()
             guard !takes.isEmpty else { continue }
