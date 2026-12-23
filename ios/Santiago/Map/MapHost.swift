@@ -642,6 +642,8 @@ final class MapHost: NSObject {
     private var namesQueued = false
     private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
+    /// Seconds from one layout to the next while the map moves: names come and go in 0.2 s, more often is not seen.
+    private static let namesOften = 0.1
 
     /// Where the names and signs are that go before the vehicles' labels: of what is chosen, and the traveller's own. Points of the map's view, as of the last layout.
     private(set) var firstLabels: [CGRect] = []
@@ -653,7 +655,7 @@ final class MapHost: NSObject {
         guard !namesQueued else { return }
         namesQueued = true
         Task { @MainActor [weak self] in
-            if self?.isMoving == true { try? await Task.sleep(for: .milliseconds(16)) }
+            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + Self.namesOften - CACurrentMediaTime()))) }
             self?.namesQueued = false
             self?.placeNames()
         }
