@@ -50,7 +50,7 @@ final class GroundPicture {
         if self.kind != kind {
             self.kind = kind
             pages.clear()
-            maker.clear()
+            maker.clear(keeping: true)
         }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
         var left = isBusy ? 1 : Self.looks, late = false

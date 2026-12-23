@@ -40,12 +40,13 @@ final class GroundMaker {
         return free.count == 3
     }
 
-    func clear() {
+    /// - Parameter keeping: the tiles stay: light and dark are drawn from the same ones, and who looks at the photos for a moment comes back.
+    func clear(keeping: Bool = false) {
         free += ready.map(\.buffer)
         ready = []
         making.values.forEach { $0.cancel() }
         making = [:]
-        tiles = [:]
+        if !keeping { tiles = [:] }
         turn += 1
         seen = -1
         (wanted, missing, step) = ([], [:], .make)
