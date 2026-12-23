@@ -48,13 +48,17 @@ final class ScanSessionTests: XCTestCase {
         s.findCandidates()
         await s.useText(layout.text, tap: false, layout: layout, shotHeading: nil, now: 100)
         let edge = s.candidates.first { $0.uic == uic }.flatMap { c in
-            s.edge(c, 100).flatMap { e in e.why.hasSuffix("read") ? (c.stop.edges[e.index].key.isEmpty ? c.stop.edges[e.index].ref.isEmpty ? "#\(e.index)" : c.stop.edges[e.index].ref : c.stop.edges[e.index].key) : nil }
+            s.edge(c, 100).flatMap { e in e.why == .platformRead || e.why == .destinationRead ? (c.stop.edges[e.index].key.isEmpty ? c.stop.edges[e.index].ref.isEmpty ? "#\(e.index)" : c.stop.edges[e.index].ref : c.stop.edges[e.index].key) : nil }
         }
         return (s.candidates.filter { s.recognised($0, 100) == .sign }.map(\.uic), edge)
     }
 
     func testRecognisesTheSameStopsAsTheWeb() async throws {
-        let signs: [Sign] = try RepoFiles.json("ios/SantiagoTests/Fixtures/scan-signs.json")
+        var signs: [Sign] = try RepoFiles.json("ios/SantiagoTests/Fixtures/scan-signs.json")
+        #if DEBUG
+        // (all of them take most of a minute without the optimiser: scripts/test-ar-bench.sh reads them all)
+        signs = signs.enumerated().filter { $0.offset % 5 == 0 }.map(\.element)
+        #endif
         for p in signs {
             let r = try await Self.judge(p.lines.map(\.seen), width: p.width, height: p.height, uic: p.uic, at: .init(latitude: p.gps[1], longitude: p.gps[0]))
             XCTAssertEqual(Set(r.recognised), Set(p.recognised), "photo \(p.id)")

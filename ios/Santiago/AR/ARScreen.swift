@@ -86,6 +86,7 @@ struct ARScreen: View {
         }
         #if DEBUG
         s.sceneBoard = ARScenes.current?.board
+        if UserDefaults.standard.bool(forKey: "ar.diagnostics") { s.developer = true } // dev.sh shot … -- -ar.diagnostics YES
         #endif
         s.start()
         store = s
@@ -123,7 +124,7 @@ private struct CameraAccessPage: View {
                 if !restricted {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    } label: { Text("Open Settings").frame(maxWidth: .infinity).padding(.vertical, 4) }
+                    } label: { Text("Open Settings").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
                         .buttonStyle(.glassProminent)
                         .controlSize(.large)
                         .padding(.top, 16)
@@ -203,7 +204,7 @@ struct ARLiveView: View {
     @ViewBuilder private var pictures: some View {
         ZStack {
             #if DEBUG
-            if let scene = ARScenes.current { StillCameraView(scene: scene, events: events) } else { camera }
+            if let scene = ARScenes.current { StillCameraView(scene: scene, events: events).onAppear { plain = true } } else { camera }
             #else
             camera
             #endif
@@ -223,7 +224,7 @@ struct ARLiveView: View {
 
     @ViewBuilder private var camera: some View {
         if plain { PlainCameraView(torch: torch, events: events).id(attempt) }
-        else { ARCameraView(arrowBearing: store.arrowBearing, torch: torch, events: events).id(attempt) }
+        else { ARCameraView(arrowBearing: found ? nil : store.arrowBearing, torch: torch, events: events).id(attempt) }
     }
 
     // MARK: On the picture
@@ -231,7 +232,7 @@ struct ARLiveView: View {
     @ViewBuilder private func marks(_ fit: ScreenFit?, in size: CGSize) -> some View {
         ZStack {
             if let fit {
-                if let s = store.sign { SignOutline(mark: s, frame: fit.rect(s.box), screen: size, dims: store.isScan).offset(offset(store.signShift, fit)) }
+                if let s = store.sign, store.vehicles.isEmpty || !typeSize.isAccessibilitySize { SignOutline(mark: s, frame: fit.rect(s.box), screen: size, dims: store.isScan).offset(offset(store.signShift, fit)) }
                 ForEach(store.vehicles) { v in
                     VehicleOutline(mark: v, frame: fit.rect(v.box), screen: size)
                         .animation(still ? nil : .smooth(duration: 0.3), value: v)
@@ -243,7 +244,7 @@ struct ARLiveView: View {
                 }
             }
             ForEach(store.tags) { TagView(tag: $0).position(x: $0.x * size.width, y: $0.y * size.height).transition(.opacity) }
-            if plain, let turn = store.turn { FlatArrow(turn: turn).position(x: size.width / 2, y: size.height * 0.3) }
+            if plain, !found, let turn = store.turn { FlatArrow(turn: turn).position(x: size.width / 2, y: size.height * 0.64) }
         }
         .animation(still ? nil : .smooth(duration: 0.25), value: store.vehicles.map(\.id))
         .animation(still ? nil : .smooth(duration: 0.25), value: store.tags.map(\.id))
@@ -258,8 +259,11 @@ struct ARLiveView: View {
         GlassEffectContainer(spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 GlassRound("xmark", label: store.isScan ? "Close scan" : "Close AR camera", action: close)
-                Group { if let s = store.status { StatusPill(title: s.title, detail: s.detail) } }
-                    .frame(maxWidth: .infinity, minHeight: 48)
+                ZStack {
+                    Color.clear.frame(height: 48)
+                    if let s = store.status { StatusPill(title: s.title, detail: s.detail) }
+                }
+                .frame(maxWidth: .infinity)
                 if store.isScan {
                     if store.photo != nil { GlassRound("camera.fill", label: "Use the camera again") { store.use(nil) } }
                     else {
@@ -287,12 +291,15 @@ struct ARLiveView: View {
         .controlSize(.small)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .glassEffect(.overPicture, in: .rect(cornerRadius: 18))
     }
 
     private var guidance: some View {
-        GuidanceCard(phase: store.phase, title: store.title, subtitle: store.subtitle, turn: store.turn, mine: store.vehicles.contains { $0.kind == .green })
+        GuidanceCard(phase: store.phase, title: store.title, subtitle: store.subtitle, turn: store.turn, mine: found)
     }
+
+    /// The traveller's own vehicle is on the picture: the way is not needed any more.
+    private var found: Bool { store.vehicles.contains { $0.kind == .green } }
 
     private func show(_ uic: Int, _ edge: Int?) {
         Task {

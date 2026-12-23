@@ -94,9 +94,26 @@ final class ScanSession {
     }
 
     struct Conflict { var stop: PlatformStop; var what: String; var distance: Double; var at: Double }
-    struct EdgeGuess: Equatable { var index: Int; var why: String; var maybe = false }
+    struct EdgeGuess: Equatable { var index: Int; var why: Why; var maybe = false }
+
+    /// How an edge is known.
+    enum Why: Sendable {
+        case platformRead, destinationRead, onlySide
+        /// The stop has no other.
+        case onlyOne
+
+        func said(destination: String?) -> String {
+            switch self {
+            case .platformRead: return String(localized: "Platform sign read")
+            case .destinationRead: return destination.map { String(localized: "Destination read “\($0)”") } ?? String(localized: "Destination read")
+            case .onlySide: return String(localized: "Only side in view")
+            case .onlyOne: return ""
+            }
+        }
+    }
+
     struct Side { var mine: Int; var other: Int; var confidence: Double; var across: Double; var near: Double }
-    struct Standing: Equatable { var index: Int?; var other: Int?; var why = ""; var maybe = false; var unsure = false }
+    struct Standing: Equatable { var index: Int?; var other: Int?; var maybe = false; var unsure = false }
     struct RouteLive: Equatable {
         enum State { case approaching, atStop, departed }
         var key: String; var at: Double; var found: Bool; var edge: Int?; var exact = false; var state: State?; var etaS: Double?
@@ -253,7 +270,7 @@ final class ScanSession {
         let all = SignText.norm(text).split(separator: " ").map(String.init)
         let tokens = all.filter { $0.count >= 2 || $0.first!.isASCIIDigit }
         guard !tokens.isEmpty else {
-            if tap { say("No text found there. Move closer to the sign.") }
+            if tap { say(String(localized: "No text found there. Move closer to the sign.")) }
             return
         }
         let located = here != nil, mine = generation
@@ -293,7 +310,7 @@ final class ScanSession {
             let earlier = bySign ? candidates.filter { c in !all.contains(c.uic) && fresh(evidence(c.uic).ocrAt, Self.readFreshS, now) } : []
             candidates = Array((found + earlier).prefix(12))
             bySign = true
-            if name == nil { say("Several stop names fit what was read (signs also list destinations). Turn on location to know which one is here.") }
+            if name == nil { say(String(localized: "Several stop names fit what was read (signs also list destinations). Turn on location to know which one is here.")) }
         }
         let region = name.flatMap { n in layout.flatMap { l in n.box.map { SignText.signRegion(l, name: $0, height: n.height) } } }
         let signWords: [String]
@@ -331,7 +348,7 @@ final class ScanSession {
                 conflict = Conflict(stop: h.candidate.stop, what: h.what, distance: metres(h.candidate.stop), at: now)
                 if let box = h.box, let layout {
                     highlight = Highlight(box: SignText.signRegion(layout, name: box, height: h.height), name: box,
-                                          label: SignText.shortName(h.candidate.stop.name), note: " · not here", at: now, heading: shotHeading,
+                                          label: SignText.shortName(h.candidate.stop.name), note: String(localized: " · not here"), at: now, heading: shotHeading,
                                           uic: h.candidate.uic, kind: .conflict)
                 }
             }
@@ -343,7 +360,8 @@ final class ScanSession {
                                   uic: n.candidate.uic, kind: ev.ocrUnique && ev.ocrStrong && n.score >= 0.8 ? .recognised : .plain)
         }
         if tap, hits.isEmpty, conflict == nil {
-            say("No stop nearby has the name read on that sign: “\(String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60)))”")
+            let read = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
+            say(String(localized: "No stop nearby has the name read on that sign: “\(read)”"))
         }
     }
 
@@ -429,13 +447,13 @@ final class ScanSession {
     /// Which edge the camera looks at.
     func edge(_ c: Candidate, _ now: Double) -> EdgeGuess? {
         let ev = evidence(c.uic)
-        if let e = ev.edgeOcr, fresh(ev.edgeOcrAt, Self.edgeFreshS, now) { return EdgeGuess(index: e, why: "Platform sign read") }
-        if let e = ev.edgeDest, fresh(ev.edgeDestAt, Self.edgeFreshS, now) { return EdgeGuess(index: e, why: "Destination read", maybe: ev.edgeDestWeak) }
-        if c.stop.edges.count == 1 { return EdgeGuess(index: 0, why: "") }
+        if let e = ev.edgeOcr, fresh(ev.edgeOcrAt, Self.edgeFreshS, now) { return EdgeGuess(index: e, why: .platformRead) }
+        if let e = ev.edgeDest, fresh(ev.edgeDestAt, Self.edgeFreshS, now) { return EdgeGuess(index: e, why: .destinationRead, maybe: ev.edgeDestWeak) }
+        if c.stop.edges.count == 1 { return EdgeGuess(index: 0, why: .onlyOne) }
         if let look = heading, let pos = here, look.accuracy <= 30 {
             let half = fieldOfView / 2, offs = c.stop.edges.map { Self.angle(GuidanceMath.bearing(pos.coordinate, $0.coordinate), look.degrees) }
             let seen = offs.indices.filter { offs[$0] <= half }
-            if seen.count == 1, offs.indices.allSatisfy({ $0 == seen[0] || offs[$0] > half + 25 }) { return EdgeGuess(index: seen[0], why: "Only side in view", maybe: true) }
+            if seen.count == 1, offs.indices.allSatisfy({ $0 == seen[0] || offs[$0] > half + 25 }) { return EdgeGuess(index: seen[0], why: .onlySide, maybe: true) }
         }
         return nil
     }
@@ -469,26 +487,26 @@ final class ScanSession {
     /// Which side of the road the traveller is on.
     func standing(_ c: Candidate, _ seen: EdgeGuess?) -> Standing? {
         guard let sd = side(c) else { return c.stop.edges.count == 1 ? Standing(index: 0) : nil }
-        if sd.confidence >= 1.5 { return Standing(index: sd.mine, other: sd.other, why: "GPS") }
+        if sd.confidence >= 1.5 { return Standing(index: sd.mine, other: sd.other) }
         if let seen, !seen.maybe, seen.index == sd.mine || seen.index == sd.other, let look = heading, !still, let pos = here {
             let o = c.stop.edges[seen.index]
             if let b = o.bearing, Self.angle(look.degrees, (b + 90).truncatingRemainder(dividingBy: 360)) < 40,
                GuidanceMath.distance(pos.coordinate, o.coordinate) > max(sd.across * 0.6, pos.accuracy) {
-                return Standing(index: seen.index == sd.mine ? sd.other : sd.mine, other: seen.index, why: "You look across the road at its sign", maybe: true)
+                return Standing(index: seen.index == sd.mine ? sd.other : sd.mine, other: seen.index, maybe: true)
             }
         }
-        return sd.confidence >= 0.8 ? Standing(index: sd.mine, other: sd.other, why: "GPS", maybe: true) : Standing(unsure: true)
+        return sd.confidence >= 0.8 ? Standing(index: sd.mine, other: sd.other, maybe: true) : Standing(unsure: true)
     }
 
     /// "Bay B (towards Wabern)", "the stop towards Wabern", "one side of the stop".
     func edgeName(_ c: Candidate, _ i: Int) -> String {
-        var to = ""
+        var to: String?
         if let l = linesOf(c.uic)?.first(where: { $0.edge == i && !$0.destinations.isEmpty }) {
-            to = "towards " + l.destinations.prefix(2).map(SignText.shortName).joined(separator: ", ")
-        } else if let d = evidence(c.uic).departures?.first(where: { $0.edges.first == i }) { to = "towards " + SignText.shortName(d.to) }
+            to = l.destinations.prefix(2).map(SignText.shortName).joined(separator: ", ")
+        } else if let d = evidence(c.uic).departures?.first(where: { $0.edges.first == i }) { to = SignText.shortName(d.to) }
         let ref = c.stop.edges.indices.contains(i) ? c.stop.edges[i].ref : ""
-        if !ref.isEmpty { return "\(c.stop.mode.edgeWord) \(ref)" + (to.isEmpty ? "" : " (\(to))") }
-        return to.isEmpty ? "one side of the stop" : "the stop \(to)"
+        if !ref.isEmpty { return "\(c.stop.mode.edgeWord) \(ref)" + (to.map { " (" + String(localized: "towards \($0)") + ")" } ?? "") }
+        return to.map { String(localized: "the stop towards \($0)") } ?? String(localized: "one side of the stop")
     }
 
     // MARK: The next ride, live
@@ -566,14 +584,14 @@ nonisolated extension PlatformStop.Mode {
     /// What a stop of its kind is called.
     var stopWord: String {
         switch self {
-        case .train: "Train station"
-        case .tram: "Tram stop"
-        case .bus: "Bus stop"
-        case .boat: "Boat pier"
-        case .cable: "Cable car"
+        case .train: String(localized: "Train station")
+        case .tram: String(localized: "Tram stop")
+        case .bus: String(localized: "Bus stop")
+        case .boat: String(localized: "Boat pier")
+        case .cable: String(localized: "Cable car")
         }
     }
 
     /// What its edges are called.
-    var edgeWord: String { self == .train || self == .cable ? "Platform" : self == .boat ? "Pier" : "Bay" }
+    var edgeWord: String { self == .train || self == .cable ? String(localized: "Platform") : self == .boat ? String(localized: "Pier") : String(localized: "Bay") }
 }

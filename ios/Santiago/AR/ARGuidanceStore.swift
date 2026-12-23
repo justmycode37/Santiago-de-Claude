@@ -123,6 +123,8 @@ final class ARGuidanceStore {
     @ObservationIgnored private var saidTracks: [Int: String] = [:]
     @ObservationIgnored private var recognisedUIC: Int?
     @ObservationIgnored private var routeBusy = false
+    /// What a model said when it failed (developer mode).
+    @ObservationIgnored private var trouble: String?
     @ObservationIgnored private var detectMs: [Double] = []
     @ObservationIgnored private var readMs: [Double] = []
     @ObservationIgnored private var network: NWPathMonitor?
@@ -394,6 +396,7 @@ final class ARGuidanceStore {
             self.detecting = false
             guard case .success(let found) = result else {
                 self.detectFails += 1
+                if case .failure(let e) = result { self.trouble = "detector: \(e.localizedDescription)" }
                 if self.detectFails >= 3 { self.lastDetect = Self.now() + 15 } // opened again then
                 return
             }
@@ -470,7 +473,11 @@ final class ARGuidanceStore {
             let result = await Result.of { try await PhotoReader.shared.fingerprint(frame) }
             guard let self else { return }
             (self.reading, self.lastPhoto) = (false, Self.now())
-            guard case .success(let q) = result else { self.photoFails += 1; return }
+            guard case .success(let q) = result else {
+                self.photoFails += 1
+                if case .failure(let e) = result { self.trouble = "photos: \(e.localizedDescription)" }
+                return
+            }
             if g == self.generation { self.scan.comparePhotos(q, now: Self.now()) }
         }
     }
@@ -701,6 +708,7 @@ final class ARGuidanceStore {
         if isScan { line += "\nstops near: \(scan.candidates.count)" }
         else if ls.isEmpty { line += "\nno vehicles" }
         else { line += "\n" + ls.map { "#\($0.track) \($0.kind.rawValue) \($0.reason)" }.joined(separator: " · ") }
+        if let trouble { line += "\n" + trouble }
         if diagnostics != line { diagnostics = line }
     }
 

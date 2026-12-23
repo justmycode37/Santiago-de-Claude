@@ -2,6 +2,11 @@ import SwiftUI
 
 // What lies on the camera's picture and floats over it.
 
+extension Glass {
+    /// Glass over the camera: darkened a little, since plain glass turns light over a bright sky and white text on it is lost.
+    static var overPicture: Glass { .regular.tint(.black.opacity(0.42)) }
+}
+
 /// A round button of glass over the picture.
 struct GlassRound: View {
     let symbol: String
@@ -30,7 +35,7 @@ struct GlassRound: View {
             .contentTransition(.symbolEffect(.replace))
             .frame(width: 48, height: 48)
             .contentShape(Circle())
-            .glassEffect(on ? .regular.tint(.white).interactive() : .regular.interactive(), in: Circle())
+            .glassEffect(on ? .regular.tint(.white).interactive() : .overPicture.interactive(), in: Circle())
     }
 }
 
@@ -47,7 +52,7 @@ struct StatusPill: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 7)
         .frame(minHeight: 48)
-        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+        .glassEffect(.overPicture, in: .rect(cornerRadius: 24))
         .accessibilityElement(children: .combine)
     }
 }
@@ -61,7 +66,7 @@ struct NoticePill: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
-            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .glassEffect(.overPicture, in: .rect(cornerRadius: 22))
     }
 }
 
@@ -104,7 +109,7 @@ struct GuidanceCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 30))
+        .glassEffect(.overPicture, in: .rect(cornerRadius: 30))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text([title, subtitle, turn.map(GuidanceMath.turnWords) ?? ""].filter { !$0.isEmpty }.joined(separator: ". ")))
         .accessibilityAddTraits(.updatesFrequently)
@@ -249,17 +254,32 @@ struct TapRing: View {
     }
 }
 
-/// The way, flat over the picture: without ARKit there is no ground to lay it on.
+/// The way, drawn as if it lay on the ground: the chevrons `WayArrow` lays there with ARKit.
 struct FlatArrow: View {
     let turn: Double
 
     var body: some View {
-        Image(systemName: "location.north.fill")
-            .font(.system(size: 72, weight: .bold))
-            .foregroundStyle(Palette.walk)
-            .rotationEffect(.degrees(turn))
-            .rotation3DEffect(.degrees(55), axis: (1, 0, 0), perspective: 0.6)
-            .shadow(color: .black.opacity(0.6), radius: 6, y: 2)
-            .accessibilityHidden(true)
+        VStack(spacing: -14) {
+            ForEach(0..<3) { i in
+                Chevron()
+                    .fill(Palette.walk)
+                    .overlay { Chevron().stroke(Color(hex: 0x344D77), style: StrokeStyle(lineWidth: 3, lineJoin: .round)) }
+                    .frame(width: 104, height: 74)
+                    .opacity(0.5 + 0.25 * Double(i))
+            }
+        }
+        .rotationEffect(.degrees(turn))
+        .rotation3DEffect(.degrees(58), axis: (1, 0, 0), perspective: 0.7)
+        .shadow(color: .black.opacity(0.5), radius: 5, y: 3)
+        .accessibilityHidden(true)
+    }
+
+    private struct Chevron: Shape {
+        func path(in r: CGRect) -> Path {
+            Path { p in
+                p.addLines([(0.5, 0), (1, 0.62), (1, 1), (0.5, 0.4), (0, 1), (0, 0.62)].map { CGPoint(x: r.minX + $0.0 * r.width, y: r.minY + $0.1 * r.height) })
+                p.closeSubpath()
+            }
+        }
     }
 }

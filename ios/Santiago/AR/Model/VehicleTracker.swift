@@ -587,7 +587,7 @@ nonisolated final class VehicleSession {
         if out.filter({ $0.kind == .green }).count > 1 {
             for i in out.indices where out[i].kind == .green {
                 out[i].kind = .neutral
-                out[i].text = "Display: \(display(ride.line, ride.destination))"
+                out[i].text = String(localized: "Display: \(display(ride.line, ride.destination))")
                 out[i].reason = "multiple_matching_vehicles"
             }
         }
@@ -619,11 +619,11 @@ nonisolated final class VehicleSession {
             case .match:
                 let text = display(ride.line, ride.destination)
                 let why = board == nil ? "no_board" : !fresh ? "board_stale" : !board!.complete ? "board_incomplete" : plausibleRuns().why
-                if !why.isEmpty { label(.neutral, "Display: \(text)", why) }
-                else { label(.green, "Your \(ride.mode ?? "ride") \(text)", d.reason) }
+                if !why.isEmpty { label(.neutral, String(localized: "Display: \(text)"), why) }
+                else { label(.green, String(localized: "Your \(ride.mode ?? "ride") \(text)"), d.reason) }
             case .wrong:
                 let other = d.other?.name ?? ""
-                let text = d.reason == "out_of_service" ? "Not in service" : !other.isEmpty ? "Not yours: \(other)" : "Not yours"
+                let text = d.reason == "out_of_service" ? String(localized: "Not in service") : !other.isEmpty ? String(localized: "Not yours: \(other)") : String(localized: "Not yours")
                 func onBoard(_ c: DisplayCandidate) -> Bool {
                     board?.entries.contains { !$0.cancelled && !$0.line.isEmpty && !$0.headsign.isEmpty
                         && DisplayCandidate.sameDisplay(DisplayCandidate(line: $0.line, destination: $0.headsign), c) } ?? false
@@ -634,7 +634,7 @@ nonisolated final class VehicleSession {
                 if !why.isEmpty {
                     let neutral = !other.isEmpty || d.reason == "out_of_service"
                     label(neutral ? .neutral : .none,
-                          !other.isEmpty ? "Display: \(other)" : d.reason == "out_of_service" ? "Display: not in service" : "", why)
+                          !other.isEmpty ? String(localized: "Display: \(other)") : d.reason == "out_of_service" ? String(localized: "Display: not in service") : "", why)
                 } else {
                     label(.red, text, d.reason)
                 }
@@ -658,15 +658,15 @@ nonisolated final class VehicleSession {
     /// The rider's run: when it comes and from where. Timing lives here, never on a vehicle.
     func banner(_ now: Double) -> (text: String, state: BannerState) {
         let head = display(ride.line, ride.destination)
-        let planned = ride.dep.map { " · planned \(SwissClock.hm($0))" } ?? ""
-        if !boardFresh(now) { return ("\(head)\(planned) · live times unavailable", .noLive) }
-        guard let e = riderRun(now) else { return ("\(head)\(planned) · not on the live board", .notOnBoard) }
-        if e.cancelled { return ("\(head) · cancelled", .cancelled) }
+        let planned = ride.dep.map { " · " + String(localized: "planned \(SwissClock.hm($0))") } ?? ""
+        if !boardFresh(now) { return ("\(head)\(planned) · " + String(localized: "live times unavailable"), .noLive) }
+        guard let e = riderRun(now) else { return ("\(head)\(planned) · " + String(localized: "not on the live board"), .notOnBoard) }
+        if e.cancelled { return ("\(head) · " + String(localized: "cancelled"), .cancelled) }
         let eta = e.etaS.map { $0 - (now - board!.at) }
         var quay = ""
-        if let q = ride.quayID, let eq = e.quayID, eq != q, let label = e.quayLabel, !label.isEmpty { quay = " · leaves from \(label) today" }
-        if e.state == .departed || (eta ?? 0) < -90 { return ("\(head) · has left\(quay)", .departed) }
-        let when = e.state == .atStop || (eta.map { $0 <= 30 } ?? false) ? "at the stop now" : eta.map { "in \(Int(($0 / 60).rounded())) min" } ?? ""
+        if let q = ride.quayID, let eq = e.quayID, eq != q, let label = e.quayLabel, !label.isEmpty { quay = " · " + String(localized: "leaves from \(label) today") }
+        if e.state == .departed || (eta ?? 0) < -90 { return ("\(head) · " + String(localized: "has left") + quay, .departed) }
+        let when = e.state == .atStop || (eta.map { $0 <= 30 } ?? false) ? String(localized: "at the stop now") : eta.map { String(localized: "in \(Int(($0 / 60).rounded())) min") } ?? ""
         return ("\(head)\(when.isEmpty ? "" : " · " + when)\(quay)", .live)
     }
 
