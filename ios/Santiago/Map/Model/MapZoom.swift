@@ -63,6 +63,20 @@ extension ZoomCurve: ExpressibleByFloatLiteral, ExpressibleByIntegerLiteral {
     init(integerLiteral value: Int) { self.init(Double(value)) }
 }
 
+/// From which zoom to which a thing is on the map, as the web's `minzoom` and `maxzoom`: there from the first on, gone at
+/// the second.
+nonisolated struct ZoomSpan: Hashable, Sendable {
+    var from = 0.0
+    var to = Double.infinity
+
+    static let all = ZoomSpan()
+
+    init(from: Double = 0, to: Double = .infinity) { self.from = from; self.to = to }
+
+    /// (a camera sent to zoom 17 may come to rest a hair before it)
+    func contains(_ zoom: Double) -> Bool { zoom >= from - 0.01 && zoom < to - 0.01 }
+}
+
 /// A box in degrees.
 nonisolated struct GeoBox: Hashable, Sendable {
     var west: Double
@@ -108,12 +122,14 @@ nonisolated struct GeoBox: Hashable, Sendable {
 
 /// Where the camera goes so that a box fits the free part of the map.
 nonisolated enum MapFit {
+    /// How far down the world a latitude is on the map: 0 at the top, 1 at the bottom.
+    static func mercatorY(_ lat: Double) -> Double { 0.5 - log(tan(.pi / 4 + lat * .pi / 360)) / (2 * .pi) }
+
     /// - Parameters:
     ///   - width: points free for the box, across and down
     ///   - maxZoom: never closer than this (one stop would fill the screen otherwise)
     static func camera(for box: GeoBox, width: Double, height: Double, maxZoom: Double) -> (center: CLLocationCoordinate2D, zoom: Double) {
-        func mercY(_ lat: Double) -> Double { 0.5 - log(tan(.pi / 4 + lat * .pi / 360)) / (2 * .pi) }
-        let top = mercY(box.north), bottom = mercY(box.south), y = (top + bottom) / 2
+        let top = mercatorY(box.north), bottom = mercatorY(box.south), y = (top + bottom) / 2
         let lat = (2 * atan(exp((0.5 - y) * 2 * .pi)) - .pi / 2) * 180 / .pi
         // (the world is 512 · 2^zoom points across)
         let across = (box.east - box.west) / 360, down = bottom - top
