@@ -110,6 +110,13 @@ nonisolated struct LandmarkFile: Sendable {
         return (vertices, indices)
     }
 
+    /// What a level covers, seen from above.
+    func footprint(_ v: [LandmarkVertex], _ i: [UInt32]) -> Footprint? {
+        let s = Self.stretch(latitude: origin.latitude)
+        func at(_ k: Int) -> SIMD2<Double> { let c = v[Int(i[k])]; return SIMD2(Double(middle.x + step * Float(c.x)), Double(middle.y + step * Float(c.y))) * s }
+        return Footprint(LocalFrame(origin), stride(from: 0, to: i.count - 2, by: 3).lazy.map { (at($0), at($0 + 1), at($0 + 2)) })
+    }
+
     /// Whether 16 bits are enough for a level's corners.
     func isNarrow(_ i: Int) -> Bool { levels.indices.contains(i) && !levels[i].wide }
 

@@ -46,9 +46,9 @@ nonisolated struct TreeFile: Sendable {
                   let n = (table["INSTANCES_LENGTH"] as? NSNumber)?.intValue, n >= 0, n < 200_000 else { throw Failure.damaged }
             func offset(_ k: String) -> Int? { ((table[k] as? [String: Any])?["byteOffset"] as? NSNumber)?.intValue }
             guard n > 0 else { return }
-            guard let position = offset("POSITION"), position >= 0, position + n * 12 <= ftBin else { throw Failure.damaged }
+            guard let position = offset("POSITION"), position >= 0, position <= ftBin - n * 12 else { throw Failure.damaged }
             let scale = offset("SCALE")
-            if let scale, scale < 0 || scale + n * 4 > ftBin { throw Failure.damaged }
+            if let scale, scale < 0 || scale > ftBin - n * 4 { throw Failure.damaged }
             let middle = (table["RTC_CENTER"] as? [NSNumber])?.map(\.doubleValue) ?? [0, 0, 0]
             guard middle.count == 3 else { throw Failure.damaged }
             let names = btJSON > 0 ? try JSONSerialization.jsonObject(with: p.sub(body + ftBin, btJSON)) as? [String: Any] : nil

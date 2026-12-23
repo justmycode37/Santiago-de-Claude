@@ -80,9 +80,10 @@ enum WorldShaders {
         float2 p = float2(i & 1, i >> 1) * 2;
         return { float4(p.x * 2 - 1, 1 - p.y * 2, 1, 1), p * part };
     }
-    fragment float4 composeFragment(Out in [[stage_in]], texture2d<float> picture [[texture(0)]], constant float& blend [[buffer(0)]]) {
+    fragment float4 composeFragment(Out in [[stage_in]], texture2d<float> picture [[texture(0)]], constant float& blend [[buffer(0)]], constant float2& last [[buffer(1)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
-        return picture.sample(s, in.uv) * blend;
+        // (what lies beyond the share that is drawn into is an older frame's)
+        return picture.sample(s, min(in.uv, last)) * blend;
     }
     """
 }

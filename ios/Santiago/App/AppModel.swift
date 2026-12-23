@@ -20,6 +20,8 @@ enum SheetRoute: Hashable {
     case addons
     /// A live vehicle's card (`tripID|serviceDate`).
     case vehicle(String)
+    /// The vehicles of the line searched for (`LiveVehiclesStore.line`).
+    case line
     /// The ski, bike and hiking add-ons' screens.
     case outdoor(OutdoorRoute)
 }
@@ -53,6 +55,8 @@ final class AppModel {
     var sheetHeight: CGFloat = 0
     /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (App/TopBar.swift); 0 without one.
     var topCard: CGFloat = 0
+    /// How high what to do now is while a journey is followed: the sheet's lowest height there leaves room for it.
+    var nowHeight: CGFloat = 0
     /// What the trip's card opens, over the sheet: a place for one of its ends, the time or the options.
     var tripSheet: TripSheet?
     /// The ••• button is fanned out.
@@ -76,6 +80,8 @@ final class AppModel {
     var showAR = false
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
     var arContext: ARGuidanceContext?
+    /// The station shown in 3D over everything (`open(.station3D…)` sets it).
+    var station3D: Station3DRequest?
 
     /// The trip's two ends; nil `from` = my location.
     var from: AppPlace?
@@ -100,6 +106,12 @@ final class AppModel {
     }
 
     func open(_ route: SheetRoute) {
+        // (a station in 3D is a page of its own over the map, not one of the sheet's)
+        switch route {
+        case .station3D(let id): return station3D = Station3DRequest(stationID: id, explore: true)
+        case .station3DWalk(let request): return station3D = request
+        default: break
+        }
         path.append(route)
         if detent == .peek { detent = .half }
         searching = false

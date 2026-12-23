@@ -48,6 +48,7 @@ MATERIALS = [
     _('blue-roof',  '#F9F8F6', '#444546', '#647F9B', 0.10, 0,    'painted blue'),
     _('black',      '#A4A4A7', '#292A2C', '#2E3033', 0.10, 0,    'black panels and dials'),
     _('door',       '#C4C4C6', '#323335', '#6B4F3A', 0.05, 0,    'doors and gates of dark wood'),
+    _('glass-wall', '#ECEBE8', '#404142', '#58807A', 0.55, 0,    'a façade that is glass all over: a wall in the drawn map, one step darker than plaster; greenish glass on the satellite map (Prime Tower)'),
 ]
 INDEX = {m.name: i for i, m in enumerate(MATERIALS)}
 

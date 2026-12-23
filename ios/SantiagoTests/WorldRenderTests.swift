@@ -7,9 +7,8 @@ import Testing
 @testable import Santiago
 
 /// The world drawn into a picture: the shaders compile, and things are where the camera has them.
-struct WorldRenderTests {
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct WorldRenderTests {
     private func grid(_ picture: (WorldPicture) async throws -> Void) async throws {
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
         let p = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
             $0.add(GridPart(CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391), height: 540))
         }
@@ -18,7 +17,6 @@ struct WorldRenderTests {
 
     /// A mistake in a shader shows here, not on a phone: every part of the app's world is built.
     @Test func everyPartIsBuilt() async throws {
-        guard MTLCreateSystemDefaultDevice() != nil else { return }
         let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { WorldParts.add(to: $0) }
         let p = try #require(made)
         #expect(p.renderer.isBuilt && p.renderer.troubles == [])
@@ -57,6 +55,36 @@ struct WorldRenderTests {
             @MainActor func red(_ height: Double) throws -> Bool { let v = p.colour(try #require(f.point(f.metres(at, height: 540 + height)))); return v.x > 0.4 && v.y < 0.3 && v.z < 0.3 }
             #expect(try red(3) && red(50) && red(96) && !red(108))
         }
+    }
+
+    /// What a frame on its way still reads is free after it, and then the memory goes back to the system: blocks nothing is in any more, and the pictures it draws into.
+    @MainActor @Test func aWarningGivesMemoryBack() async throws {
+        try await grid { @MainActor p in
+            let c = p.camera(46.9489, 7.4391, 16, 60), arena = p.renderer.gpu.arena
+            await p.draw(c)
+            let slice = try #require(arena.take(1 << 20)), held = arena.held
+            // (given back in the frame that is not even begun yet: nothing may take it before that one is done)
+            arena.give(slice, after: p.renderer.gpu.ring.frame + 1)
+            p.renderer.shrink()
+            #expect(arena.held == held && arena.used >= 1 << 20)
+            await p.draw(c)
+            p.renderer.shrink()
+            for _ in 0..<200 where arena.held > 0 { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(arena.held == 0 && arena.used == 0)
+            // …and the world is there again in the next frame.
+            #expect(await p.draw(c).error == nil)
+        }
+    }
+
+    /// Too much for the chip's own memory: less is drawn, for a while with a copy outside; and it is said once, not for ever.
+    @Test func aLostFrameTakesAStepDown() {
+        var b = Budget()
+        b.lost()
+        #expect(b.step == 1)
+        for _ in 0..<600 { b.frame(interval: 1 / 60, due: 1 / 60) }
+        #expect(b.step == 1, "not back up within ten seconds")
+        for _ in 0..<2400 { b.frame(interval: 1 / 60, due: 1 / 60) }
+        #expect(b.step == 0)
     }
 
     @Test func flatThereIsNoWorld() async throws {

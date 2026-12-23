@@ -12,7 +12,8 @@ from kit.build import Opening as O, rect, offset
 from kit.station import slab, dial, sbb
 
 IGNORE = [(-52, -1.7, 56, 13, 'inside the front hall: the laser goes through its glass roof'), ([(-42, -181), (52, -181), (52, -29), (-42, -29)], 430, 445.4, 'tie rods, wires and lamps in the platform hall'),
-          (-47.2, -183, -44.6, -36.2, 'the wall of the neighbouring building'), (-67, -40, -53.4, -36.2, 'the neighbouring building'), (50.9, -39, 70, -34.9, 'the neighbouring building'), (50.9, -39, 55.6, -31, 'the neighbouring building'), (49, -184, 54, -179.5, 'the neighbouring building')]
+          (-47.2, -183, -44.6, -36.2, 'the wall of the neighbouring building'), (-67, -40, -53.4, -36.2, 'the neighbouring building'), (50.9, -39, 70, -34.6, 'the neighbouring building'), (50.9, -39, 55.6, -31, 'the neighbouring building'), (49, -184, 54, -179.5, 'the neighbouring building'),
+          ([(49, -184), (56, -184), (56, -34), (49, -34)], 446.5, 475, 'the neighbouring building stands over the edge of the hall'), ([(-54, -41), (-46, -41), (-46, -38), (-54, -38)], 450, 470, 'the neighbouring building')]
 
 
 def build(b):
@@ -43,10 +44,10 @@ COLUMN = [(435.7, 9.4, 10.7), (439.0, 9.7, 10.95), (442.0, 10.3, 11.75), (444.0,
 
 def front(b):
     with b.part('front-glass'):
-        g0, g1 = (8.9, 435.7), (10.2, 445.45)
+        g0, g1 = (8.9, 435.7), (10.2, 445.52)
         b.face([(east(g0[0]), *g0), (west(g0[0]), *g0), (west(g1[0]), *g1), (east(g1[0]), *g1)], 'glass', tone=-6)
         for e in (west, east):
-            q = [(e(y) + (0.12 if e is west else -0.12), y, z) for y, z in [(-1.6, 435.7), g0, g1, (8.1, 445.85), (4.5, 446.85), (-1.6, 448.6)]]; b.face(q if e is east else q[::-1], 'glass', tone=6)
+            q = [(e(y) + (0.02 if e is west else -0.02), y, z) for y, z in [(-1.6, 435.7), g0, g1, (8.1, 445.85), (4.5, 446.85), (-1.6, 448.6)]]; b.face(q if e is east else q[::-1], 'glass', tone=6)
             if b.lod == 0:
                 for y, z in ((0.4, 448.0), (2.8, 447.3), (5.2, 446.7), (7.6, 446.1)): x = e(y); b.box(min(x, x - 0.3 if e is east else x + 0.3), y - 0.06, 435.7, max(x, x - 0.3 if e is east else x + 0.3) + 0.1, y + 0.06, z, 'white-metal', top=False)
     with b.part('front-roof'):
@@ -96,12 +97,12 @@ def long(b):
             b.rings([[(*p, TOP + 0.45) for p in e], [(*p, TOP + 0.45) for p in i], [(*p, TOP) for p in i]], G, closed=False)
     with b.part('ledges'):
         if b.lod < 2:
-            for z in (457.3, 453.95, 450.25): b.prism(so + [(x, y + 0.1) for x, y in inner[::-1]], z - 0.22, z, 'concrete', bottom=True)
+            for z in (457.3, 453.95, 450.25)[:b.pick(3, 2, 0)]: b.prism(so + [(x, y + 0.1) for x, y in inner[::-1]], z - 0.22, z, 'concrete', bottom=True)
     with b.part('top-storey'):
         core = [(x, y + 1.3) for x, y in so] + [(64.0, -17.5), (63.8, -12.2)] + [(x * 0.985, y - 1.8) for x, y in no[::-1]] + [(-59.8, -18)]
         b.prism(core, TOP, 460.3, 'glass', top=False, tone=4); up = [(x, y + 0.02) for x, y in so] + [(65.6, -17.8), (65.4, -10.9)] + [(x, y - 1.5) for x, y in no[::-1]] + [(-61.4, -18)]
         if b.lod < 2: b.prism(lens, 460.15, 460.45, 'white-metal', bottom=True)
-        b.prism(up, 460.4 if b.lod < 2 else 460.2, 460.8, 'white-metal', top='gravel')
+        b.prism(up, 460.4 if b.lod < 2 else 460.2, 460.8, 'white-metal', top='gravel', bottom=b.lod == 2)
         if b.lod == 0:
             q = [(x * 0.985, y - 1.8) for x, y in NORTH]
             for i in range(38): x = -56 + i * 3.1; y = between(q, x); b.box(x - 0.09, y - 0.05, TOP, x + 0.09, y + 0.3, 460.2, 'white-metal', top=False)
@@ -113,7 +114,7 @@ def long(b):
             b.hull([(x, y, 460.7) for x, y in e] + [(x, y, h0 + (h1 - h0) * abs(x - x0) / abs(x1 - x0)) for x, y in e], 'white-metal')
         for q in ((-36, -18.5, -33.4, -13.7, 463.15), (-40.3, -17.9, -38.1, -15.6, 463.2), (-27, -17, -25, -15.2, 461.6), (-21, -16.3, -19, -14.8, 461.6), (-1.6, -12.6, -0.4, -8, 462.2), (-0.4, -13, 5, -12, 462.2), (5.5, -15, 21, -13.4, 462.7), (8.8, -16.3, 10.6, -11.8, 463.0), (21.6, -14, 24, -11, 463.0), (25.2, -14.2, 26.6, -10.6, 463.0), (27.4, -14.4, 29.2, -12.6, 462.8), (33.6, -16.8, 35.4, -15.2, 463.2), (35.4, -16.8, 45, -15.2, 462.5), (15, -17.4, 33.6, -15.05, 461.8), (45.2, -19.4, 57, -17.5, 461.5), (-56.8, -20.8, -45.3, -17.1, 461.7), (30, -10.2, 32.6, -9.5, 463.2), (17.5, -13.4, 19.5, -12.5, 463.2), (-55.8, -10.6, -54.9, -9.6, 462.6)) if b.lod == 0 else ((-36, -18.5, -33.4, -13.7, 463.1), (5.5, -16.8, 45, -13.4, 462.4), (21.6, -14.2, 29.2, -11, 463), (45.2, -19.4, 57, -17.5, 461.5), (-56.8, -20.8, -45.3, -17.1, 461.7)): b.box(*q[:2], 460.75, *q[2:4], q[4], 'aluminium')
         for f in ((-7.7, 0.0026), (-18.0, 0.0012)) if b.lod == 0 else ():                      # two rows of upright solar panels that follow the bend
-            for i in range(14): x0, x1 = -42 + i * 6.3, -42 + i * 6.3 + 6.3; y0, y1 = (f[0] - f[1] * (x - 1) ** 2 for x in (x0, x1)); b.beam((x0, y0, 462.3), (x1, y1, 462.3), 0.08, 2.1, 'blue-roof'); b.box(x0 + 3, (y0 + y1) / 2 - 0.05, 460.7, x0 + 3.1, (y0 + y1) / 2 + 0.05, 461.6, 'steel')
+            for i in range(14): x0, x1 = -42 + i * 6.3, -42 + i * 6.3 + 6.3; y0, y1 = (f[0] - f[1] * (x - 1) ** 2 for x in (x0, x1)); b.beam((x0, y0, 462.3), (x1, y1, 462.3), 0.08, 2.1, 'blue-roof'); b.box(x0 + 3, (y0 + y1) / 2 + 0.08, 460.7, x0 + 3.1, (y0 + y1) / 2 + 0.18, 461.6, 'steel')
 
 
 def corners(b):
@@ -135,7 +136,7 @@ def corners(b):
         if b.lod < 2: b.prism(offset(hi, 0.1), 449.3, 449.62, 'concrete', bottom=True)
         # the glass roof between the bent front and the platform hall
         z = lambda y: 444.5 + (y + 29.5) * 0.31; X = b.pick([-53 + 3.6 * i for i in range(30)], [-53, -30, -10, 10, 30, 51.4], [-53, 0, 51.4]); yn = lambda x: between([(p, q + 0.35) for p, q in SOUTH], x)
-        for i, (x0, x1) in enumerate(zip(X, X[1:])): b.face([(x0, -29.5, z(-29.5)), (x1, -29.5, z(-29.5)), (x1, yn(x1), z(yn(x1))), (x0, yn(x0), z(yn(x0)))], 'white-metal')
+        for i, (x0, x1) in enumerate(zip(X, X[1:])): b.face([(x0, -29.5, z(-29.5)), (x1, -29.5, z(-29.5)), (x1, yn(x1), z(yn(x1))), (x0, yn(x0), z(yn(x0)))], 'white-metal'); b.lod < 2 and b.face([(x0, yn(x0), z(yn(x0)) - 0.1), (x1, yn(x1), z(yn(x1)) - 0.1), (x1, -29.5, z(-29.5) - 0.1), (x0, -29.5, z(-29.5) - 0.1)], 'white-metal'); b.lod < 2 and b.face([(x0, -29.5, z(-29.5) - 0.1), (x1, -29.5, z(-29.5) - 0.1), (x1, -29.5, z(-29.5)), (x0, -29.5, z(-29.5))], 'white-metal')
         if b.lod == 0:
             for x0, x1 in zip(X, X[1:]):
                 c = [(x0 + 1.0, -29.2), (x1 - 1.0, -29.2), (x1 - 1.0, yn(x1 - 1.0) - 0.45), (x0 + 1.0, yn(x0 + 1.0) - 0.45)]; b.rings([[(x, y, z(y) + d) for x, y in c] for d in (-0.02, 0.14)], 'white-metal'); b.face([(x, y, z(y) + 0.14) for x, y in c], 'glass-roof')
@@ -154,7 +155,7 @@ def vault(b, x0, x1, y0, y1, crown=CZ, n=10, skylight=False):
     ring = e(-0.16)[::-1] + e(0) if b.lod < 2 else [(x0, VZ - 0.5), (x1, VZ - 0.5)] + e(0)
     b.rings([[(x, y, z) for x, z in ring] for y in (y1, y0)], 'zinc', 30, cap0='zinc', cap1='zinc')
     if skylight:
-        p = [(3.4, 448.3), (3.4, 448.9), (2.1, 449.42), (0, 449.76), (-2.1, 449.42), (-3.4, 448.9), (-3.4, 448.3)] if b.lod == 0 else [(3.4, 448.3), (3.4, 448.9), (0, 449.8), (-3.4, 448.9), (-3.4, 448.3)]
+        p = [(3.4, 448.54), (3.4, 448.9), (2.1, 449.42), (0, 449.76), (-2.1, 449.42), (-3.4, 448.9), (-3.4, 448.54)] if b.lod == 0 else [(3.4, 448.54), (3.4, 448.9), (0, 449.8), (-3.4, 448.9), (-3.4, 448.54)]
         q = [[(m + x, y, z) for x, z in p] for y in (S1, S0)]; b.rings([q[0][1:-1], q[1][1:-1]], 'glass-roof', closed=False)
         for j in (0, -2): b.rings([k[j:j + 2] if j == 0 else k[-2:] for k in q], 'zinc', closed=False)
         b.face(q[0][::-1], 'zinc'); b.face(q[1], 'zinc')
@@ -179,7 +180,7 @@ def hall(b):
 # -- the old portal
 
 def portal(b):
-    S, G = 'molasse', 'granite'; n = b.pick(24, 9, 4)
+    S, G = 'molasse', 'granite'; n = b.pick(24, 8, 3)
     with b.at(2.2, 0), b.part('portal'):
         a, c = (0, 63.2), (-10, 63.2)                       # u to the west (left when seen from the south: it is symmetric)
         arc = lambda r, z, m=n: [(r * math.cos(math.pi * i / m), z + r * math.sin(math.pi * i / m)) for i in range(m + 1)]
@@ -187,8 +188,8 @@ def portal(b):
         body = Polygon([(8.0, 444.9)] + arc(8.0, 445.2) + [(-8.0, 444.9)]).difference(Polygon([(5.05, 444.0)] + arc(5.05, 444.95) + [(-5.05, 444.0)]))
         slab(b, a, c, body, -4.4, 0, G)
         if b.lod < 2:
-            slab(b, a, c, ring(5.02, 444.96, 5.7, 444.96), -0.3, 0.14, S, back=False) if b.lod == 0 else None; slab(b, a, c, ring(6.95, 444.96, 7.6, 445.2), -0.2, 0.22, S, back=False)
-            for d0, d1 in ((-0.2, 0.8), (-4.8, -4.2)): slab(b, a, c, ring(7.95, 445.2, 8.5, 445.2), d0, d1, S, back=b.lod == 0)
+            slab(b, a, c, ring(5.02, 444.96, 5.7, 444.96), -0.3, 0.14, S, back=False) if b.lod == 0 else None; b.lod == 0 and slab(b, a, c, ring(6.95, 444.96, 7.6, 445.2), -0.2, 0.22, S, back=False)
+            for d0, d1 in ((-0.2, 0.8), (-4.8, -4.2)): slab(b, a, c, ring(7.95, 445.2, 8.5, 445.2), d0, d1, S)
         if b.lod == 0:
             P, _ = b.on_wall(a, c)
             for i in range(19):
@@ -200,7 +201,7 @@ def portal(b):
         slab(b, a, c, w, -2.6, -0.4, S); slab(b, a, c, box(-5.85, 444.0, 5.85, 444.95), -2.8, -0.1, S); b.lod < 2 and slab(b, a, c, box(-5.85, 444.62, 5.85, 444.97), -3.1, 0.25, S)
         for m in (-5.65, -1.935, 1.935, 5.65):
             k = 0.35 if abs(m) > 5 else 0.62
-            for y in (62.2, 61.05): b.lod < 2 and b.column(m, y, 437.0, 440.92, 0.33, 'red-stone' if b.lod == 0 else S, 'corinthian' if b.lod == 0 else 'doric', b.pick(14, 5))
+            for y in (62.2, 61.05): b.lod < 2 and b.column(m, y, 437.0 if b.lod == 0 else 436.94, 440.92, 0.33, 'red-stone' if b.lod == 0 else S, 'corinthian' if b.lod == 0 else 'doric', b.pick(14, 5))
             if b.lod == 2: b.box(m - 0.35, 60.7, 435.6, m + 0.35, 62.5, 441, S, top=False); continue
             b.box(m - k, 60.5, 435.6, m + k, 62.85, 437.0, G)
         if b.lod == 0:

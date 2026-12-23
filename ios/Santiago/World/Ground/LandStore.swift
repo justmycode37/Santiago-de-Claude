@@ -116,6 +116,8 @@ final class LandStore {
 nonisolated struct LandSource: TileSource {
     let name = "land", version = LandMesh.version
     let limit = 250_000_000
+    /// (its heights are looked up in the tile itself for as long as it stands)
+    var isMapped: Bool { true }
     /// (a file that is always there: 403 means "no such tile" as well as "not now")
     func proof(_ key: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/layer.json") }
     func url(_ k: TileKey) -> URL? {

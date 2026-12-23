@@ -126,8 +126,8 @@ struct MapHostTests {
     }
 
     private final class World: MapWorld {
-        let identifier: String
-        init(_ name: String) { identifier = name }
+        let identifier: String, highestPitch: Double
+        init(_ name: String, most: Double = MapZoom.pitch) { (identifier, highestPitch) = (name, most) }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
         var landVersion = 0, sea: Double?, looks = 0, blend = 1.0
         func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return sea }
@@ -138,7 +138,7 @@ struct MapHostTests {
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
         func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
         func fly(to c: CLLocationCoordinate2D, takes: Double) {}
-        var highestPitch: Double { MapZoom.pitch }
+        func stop() {}
         func themeChanged(_ t: MapTheme) {}
         func shapesChanged() {}
     }
@@ -246,6 +246,17 @@ struct MapHostTests {
         try await Task.sleep(for: .milliseconds(250))
         model.setCamera(zoom: 15.1, duration: 0)
         #expect(await until { b.view == nil })
+    }
+
+    /// A mountain is in the way of the eye while the map is on its way somewhere: it arrives, and only then the tilt gives way.
+    @Test func theLandDoesNotEndAMove() async {
+        #expect(await until { layer.settled > 0 })
+        host.world = World("one", most: 40)
+        let to = Self.c(8.5480, 47.3820)
+        model.setCamera(center: to, zoom: 16, pitch: 55, duration: 0.6)
+        #expect(await until { abs(host.view.map.centerCoordinate.latitude - to.latitude) < 1e-5 && abs(host.view.map.centerCoordinate.longitude - to.longitude) < 1e-5 && abs(host.view.map.zoomLevel - 16) < 0.01 })
+        #expect(await until { host.view.map.camera.pitch < 41 })
+        host.world = nil
     }
 
     @Test func aShapeLooksAsItWasAskedTo() async throws {
