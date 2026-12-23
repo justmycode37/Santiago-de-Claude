@@ -111,6 +111,11 @@ class Kit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d: bad = [q for q in check.verdict(res, None, l, Path(d)) if 'open' in q]
         self.assertEqual(len(bad), 2); self.assertIn('wall', bad[0]); self.assertIn('gone', bad[1])
 
+    def test_what_lies_under_plants_is_not_expected_in_the_scan(self):
+        import check
+        scan = np.array([[0, 0, 5.0], [0.2, 0, 8.0], [5, 0, 5.0], [10, 0, 5.1], [15, 0, 9.0]]); cls = np.array([6, 3, 6, 3, 1])  # a creeper above, nothing, a plant no higher than the deck, a mast
+        self.assertEqual(check.overgrown(np.array([0, 5.0, 10, 15]), np.zeros(4), np.full(4, 5.0), scan, cls).tolist(), [True, False, False, False]); self.assertFalse(check.overgrown(np.zeros(1), np.zeros(1), np.zeros(1), scan, np.full(5, 6)).any())
+
     def test_land_lowered_under_a_hollow_building(self):
         from kit.truth import Truth
         hole = dict(max=3.0, polygon=[[-4, -4], [4, -4], [4, 4], [-4, 4]], why='a hump in the terrain'); self.assertEqual(frame.lowered_land({}), (None, [])); self.assertEqual(frame.lowered_land(dict(ground=hole)), (hole, []))

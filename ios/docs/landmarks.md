@@ -49,7 +49,7 @@ Everything shared lies in `~/Library/Caches/santiago-landmarks/<id>/`: `points.n
   the same way in several slices on every side; the numbers say where the survey lies seen from the scan. Without a reason and numbers, or if moving the survey back does not
   bring it nearer to the scan, the check fails. Not a way round a wrong outline.
   `"open": {"terraces": "why"}` in `outline` (alone, or beside the other fields) leaves a part of the model, by the name its script gives it, out of the comparison of outlines
-  only: terraces and decks that no survey draws. The scan must have at least 80 % of its top within half a metre, the closed rest must still pass, and everything else measures it.
+  only: terraces, decks and canopies that no survey draws. It is the only way to say that the survey has no outline somewhere. The scan must have at least 80 % of its top within half a metre (what lies under plants does not count, but at least half must lie open), the closed rest must still pass, and everything else measures it.
 - `ground: {"max": 3558, "polygon": [[east, north], …], "why": "…"}` where swisstopo's terrain has a hump inside a hollow building and would poke through its walls: inside the
   polygon (metres east and north of the landmark's origin, like the first two of `axis`) the drawn land is never higher than `max` metres above sea. The tools and the app read
   it. Keep the polygon about 0.3 m inside walls or the edge of a deck, so that no gap opens outside. Never to hide a wrong height of the model.

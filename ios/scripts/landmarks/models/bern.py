@@ -11,7 +11,6 @@ from kit.build import Opening as O, rect, offset
 
 IGNORE = [(-30.5, -46, 29, -40.7, 'umbrellas on the square'), (-22.5, 22.8, 22.5, 27, 'fans of the cooling plant: the model has them as plain boxes'),
           (62.5, 139.5, 71, 143.5, 'something thin 15 m above the footway, gone in the photo of 2024'), (16, 68.5, 19, 71.5, 'a lamp on the car park'), (50, 129, 53.5, 132.5, 'the side of the car park'), (53, 134.5, 55.5, 137.5, 'the wall towards the tracks')]
-UNSURVEYED = [(-67, 22, -30.6, 44, 'the roof towards the post buses, which the survey does not have'), (6, -43, 31.5, -36.5, 'the terrace of the restaurant, which the survey does not have')]
 X, YS, YN = 29.5, -37.8, 37.8                       # the glass skin
 BOT, TOP = 549.1, 562.7
 FLOORS = (550.2, 553.8, 557.5, 561.05)
@@ -65,8 +64,9 @@ def lower(b):
     with b.part('terrace'):
         S = 'concrete'
         b.box(WW - 0.4, -37.1, 544.55, E0 + 0.45, WS + 0.3, 545.25, S, bottom=True)                       # over the shops on the left
-        b.prism([(E1 - 0.5, WS + 0.3), (E1 - 0.5, -40.5), (28.3, -40.5), (28.3, WS + 0.3)], 544.75, 545.3, S, bottom=True)   # the terrace of the restaurant
         b.box(WE - 0.1, -26.6, 544.55, 30.5, 19.0, 545.25, S, bottom=True)                                 # along the Bollwerk
+    with b.part('restaurant terrace'):
+        b.prism([(E1 - 0.5, WS + 0.3), (E1 - 0.5, -40.5), (28.3, -40.5), (28.3, WS + 0.3)], 544.75, 545.3, 'concrete', bottom=True)
         b.prism([(E1 - 0.4, -36.3), (E1 - 0.4, -40.42), (28.2, -40.42), (28.2, -36.3), (28.12, -36.3), (28.12, -40.34), (E1 - 0.32, -40.34), (E1 - 0.32, -36.3)], 545.28, 546.35, 'glass-roof')
         for i in range(12) if b.lod == 0 else (): x = E1 - 0.36 + i * 1.88; b.box(x - 0.04, -40.47, 545.28, x + 0.04, -40.38, 546.38, 'steel')
         for i in range(3):                                                                                 # its awnings
