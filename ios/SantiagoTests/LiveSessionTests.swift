@@ -267,7 +267,9 @@ final class LiveSessionTests: XCTestCase {
     func testTheLiveActivityLeadsBackToTheJourney() async throws {
         await leaveOff { _ in .gone }
         let live = LiveServices(app: app, notices: notices, defaults: defaults)
+        app.showSettings = true
         live.openTracking()
+        XCTAssertFalse(app.showSettings, "it is not left behind another screen")
         XCTAssertNil(live.tracking.leftOff, "it is looked for")
         live.appeared()
         XCTAssertNil(live.tracking.leftOff)
