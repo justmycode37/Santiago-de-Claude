@@ -59,6 +59,17 @@ final class OutdoorsGpxTests: XCTestCase {
         XCTAssertEqual(n.name, "A &#9999999; &toString; b")
     }
 
+    /// Text in CDATA is escaped, but that does not make a large file many times as large.
+    func testALotOfCdata() throws {
+        let many = String(repeating: "&<trkpt>", count: 200_000), started = now()
+        let g = try XCTUnwrap(gpx("<metadata><name><![CDATA[Up & down]]></name><desc><![CDATA[\(many)]]></desc></metadata><trk><trkseg>\(two)</trkseg></trk>"))
+        XCTAssertEqual(g.name, "Up & down")
+        XCTAssertEqual(g.points.count, 2)
+        XCTAssertLessThan(now() - started, 5)
+        let x = Array("<desc><![CDATA[\(many)]]></desc>".utf8)
+        XCTAssertLessThan(Gpx.cleaned(x).count, x.count + 1_000_010)
+    }
+
     func testNames() {
         for (body, want) in [
             ("<metadata><author><name>Max</name></author></metadata>", ""), (#"<metadata><link href="a"/><name>Gurten</name><link href="b"><text>B</text></link></metadata>"#, "Gurten"),
@@ -306,17 +317,6 @@ final class OutdoorsHikeTests: XCTestCase {
         }
         let answer = Data(#"[{"alts":{"COMB":1e20},"dist":0},{"alts":{"COMB":500},"dist":10},{"alts":{"DTM2":-1e308},"dist":20}]"#.utf8)
         XCTAssertEqual(try Wanderland.heights(answer).map(\.height), [500])
-    }
-
-    /// Text in CDATA is escaped, but that does not make a large file many times as large.
-    func testALotOfCdata() throws {
-        let many = String(repeating: "&<trkpt>", count: 200_000), started = now()
-        let g = try XCTUnwrap(gpx("<metadata><name><![CDATA[Up & down]]></name><desc><![CDATA[\(many)]]></desc></metadata><trk><trkseg>\(two)</trkseg></trk>"))
-        XCTAssertEqual(g.name, "Up & down")
-        XCTAssertEqual(g.points.count, 2)
-        XCTAssertLessThan(now() - started, 5)
-        let x = Array("<desc><![CDATA[\(many)]]></desc>".utf8)
-        XCTAssertLessThan(Gpx.cleaned(x).count, x.count + 1_000_010)
     }
 
     func testImportsAndKeeps() throws {
