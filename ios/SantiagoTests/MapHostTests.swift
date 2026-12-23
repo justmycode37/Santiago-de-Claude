@@ -83,6 +83,16 @@ struct MapHostTests {
         #expect(await until { host.view.board.subviews.isEmpty })
     }
 
+    @Test func whatOnlyTurnsIsOnlyTurned() async throws {
+        #expect(await until { layer.settled > 0 })
+        layer.surface.setMarkers([marker("cone") { $0.rotation = 10 }])
+        let cone = try #require(layer.surface.markers["cone"])
+        #expect(await until { cone.view != nil })
+        layer.surface.setMarkers([marker("cone") { $0.rotation = 100 }])
+        let icon = try #require(cone.view?.subviews.last)
+        #expect(cone.marker.rotation == 100 && abs(atan2(icon.transform.b, icon.transform.a) - 100 * .pi / 180) < 0.001)
+    }
+
     @Test func markersGlide() async throws {
         layer.surface.setMarkers([marker("a")])
         let a = try #require(layer.surface.markers["a"]), to = Self.c(8.5410, 47.3779)

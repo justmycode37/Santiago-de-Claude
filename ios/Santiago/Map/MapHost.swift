@@ -35,6 +35,7 @@ final class MapHost: NSObject {
         for n in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] { NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: n, object: nil) }
         view.handle.onZoom = { [weak self] in self?.zoom(by: $0) }
         view.handle.onMove = { [weak self] in self?.pan($0) ?? false }
+        NotificationCenter.default.addObserver(self, selector: #selector(shortOfMemory), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         addGestures()
     }
 
@@ -338,6 +339,7 @@ final class MapHost: NSObject {
     let warmUp = MapWarmUp()
     private var warmed = false
 
+    @objc private func shortOfMemory() { spare = [] }
     @objc private func cameBack() { refreshTheme(comingBack: true) }
 
     func styleChanged() { refreshTheme() }
@@ -434,6 +436,13 @@ final class MapHost: NSObject {
             }
             let old = a.marker
             guard old != m else { continue }
+            var same = old
+            same.rotation = m.rotation
+            if same == m, old.rotation != nil, m.rotation != nil { // (the cone, with each turn of the phone)
+                a.marker = m
+                a.view?.turned(heading: frame.heading)
+                continue
+            }
             changed = true
             a.marker = m
             a.zoomed(frame.zoom)
