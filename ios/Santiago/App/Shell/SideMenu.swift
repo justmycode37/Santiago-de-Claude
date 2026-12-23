@@ -8,14 +8,14 @@ struct SideMenu: View {
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
     @Environment(\.layoutDirection) private var direction
 
+    private var isMirrored: Bool { direction == .rightToLeft }
+
     var body: some View {
-        let p = menu.progress, away = still ? 0 : (p - 1) * 170 * (direction == .rightToLeft ? -1 : 1)
+        let p = menu.progress, away = still ? 0 : (p - 1) * 110 * (isMirrored ? -1 : 1)
         ZStack {
-            ground.opacity(p).contentShape(Rectangle()).onTapGesture { menu.close() }.accessibilityHidden(true)
-            SideMenuList(menu: menu)
-                .offset(x: away)
-                .opacity(p)
-            VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu) }.opacity(max(0, p * 2 - 1))
+            ground.opacity(MenuPart.ground.isLeftOut ? 0 : p).contentShape(Rectangle()).onTapGesture { menu.close() }.accessibilityHidden(true)
+            if !MenuPart.list.isLeftOut { SideMenuList(menu: menu).modifier(MenuSlide(x: away).ignoredByLayout()).opacity(p) }
+            if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu) }.opacity(max(0, p * 2 - 1)) }
         }
         .allowsHitTesting(menu.isOpen)
         .accessibilityHidden(!menu.isOpen)
@@ -27,7 +27,7 @@ struct SideMenu: View {
     @ViewBuilder private var ground: some View {
         if isOpaque { Palette.sheet.ignoresSafeArea() } else {
             LinearGradient(stops: [.init(color: Palette.sheet.opacity(0.9), location: 0.25), .init(color: Palette.sheet.opacity(0.7), location: 0.6), .init(color: Palette.sheet.opacity(0.3), location: 1)],
-                           startPoint: .leading, endPoint: .trailing)
+                           startPoint: isMirrored ? .trailing : .leading, endPoint: isMirrored ? .leading : .trailing) // (a gradient does not turn round by itself)
                 .ignoresSafeArea()
         }
     }
@@ -113,6 +113,7 @@ struct MenuRow: View {
     let symbol: String
     var isLarge = false
     let action: () -> Void
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
     init(_ title: LocalizedStringKey, symbol: String, isLarge: Bool = false, action: @escaping () -> Void) {
         (self.title, self.symbol, self.isLarge, self.action) = (title, symbol, isLarge, action)
@@ -121,10 +122,10 @@ struct MenuRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                Image(symbol: symbol).font(isLarge ? .title3.weight(.medium) : .body).frame(width: 28).accessibilityHidden(true)
+                Image(symbol: symbol).font(isLarge ? .title3.weight(.medium) : .body).frame(width: 28 * scale).accessibilityHidden(true)
                 Text(title).font(isLarge ? .title3.weight(.semibold) : .body)
             }
-            .frame(maxWidth: .infinity, minHeight: isLarge ? 50 : 44, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: (isLarge ? 50 : 44) * max(1, scale * 0.8), alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFade())

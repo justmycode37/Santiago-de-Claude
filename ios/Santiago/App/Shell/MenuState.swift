@@ -44,9 +44,29 @@ struct MenuBlur: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .blur(radius: menu.progress * 16)
+            .blur(radius: MenuPart.blur.isLeftOut ? 0 : menu.progress * 16)
             .accessibilityHidden(menu.isOpen)
     }
+}
+
+/// What the menu is made of while it moves. In the scene "menu-meter" each can be left out, to see what it costs
+/// (`-- -santiago.menu-without list,foot`).
+enum MenuPart: String {
+    case blur, ground, list, foot
+
+    #if DEBUG
+    private static let without = Set((UserDefaults.standard.string(forKey: "santiago.menu-without") ?? "").split(separator: ",").map(String.init))
+    var isLeftOut: Bool { Self.without.contains(rawValue) }
+    #else
+    var isLeftOut: Bool { false }
+    #endif
+}
+
+/// Moves what it is on across without a new layout: nothing in the menu is placed again while a finger moves it.
+struct MenuSlide: GeometryEffect {
+    var x: CGFloat
+    var animatableData: CGFloat { get { x } set { x = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: x, y: 0)) }
 }
 
 /// The finger that brings the menu in from anywhere on the page, and out again. UIKit's own recognizer: it lets lists scroll, and a row
