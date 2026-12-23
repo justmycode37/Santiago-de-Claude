@@ -63,7 +63,9 @@ final class JourneyStore {
     var via: JourneyVia?
     /// A part of the chosen journey the traveller is looking at (its index in `Journey.parts`); the map keeps its
     /// colour and fades the rest. nil: the whole journey.
-    var focusedPart: Int?
+    var focusedPart: Int? { didSet { if focusedPart != nil { fitted = nil } } }
+    /// What the map was last fitted to (`JourneyFit`); nil once a step had the camera.
+    @ObservationIgnored var fitted: String?
     /// More journeys before and after these can be asked for.
     var canEarlier: Bool { result?.earlier != nil }
     var canLater: Bool { result?.later != nil }

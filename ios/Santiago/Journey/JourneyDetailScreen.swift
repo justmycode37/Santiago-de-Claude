@@ -38,7 +38,7 @@ struct JourneyDetailScreen: View {
             }
         }
         .safeAreaBar(edge: .top, spacing: 0) {
-            JourneyHeader(title: title, onBack: { if !app.path.isEmpty { app.path.removeLast() } }) { store.end(); app.popToRoot() }
+            JourneyHeader(title: title, onBack: { if case .journeyDetail = app.path.last { app.path.removeLast() } }) { store.end(); app.popToRoot() }
         }
         .ownHeader()
         .onAppear {

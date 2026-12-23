@@ -15,10 +15,14 @@ struct JourneysScreen: View {
     @State private var showOthers = false
     @State private var refreshing = false
     @State private var share: JourneySharing.Share?
-    /// What the map was last fitted to (`JourneyFit`).
-    @State private var fitted: String?
+    /// Not shown yet: whatever the map showed before, it is fitted to the trip.
+    @State private var isNew = true
     @Namespace private var marks
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    /// There is something to go back to: a place, a board or an event the way was asked from.
+    private var hasBack: Bool { (app.path.firstIndex(of: .journeys) ?? 0) > 0 }
 
     /// What decides that the journeys are planned again: the two ends, as chosen.
     private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)" }
@@ -36,9 +40,10 @@ struct JourneysScreen: View {
         }
         .sceneScroll()
         .safeAreaBar(edge: .top, spacing: 0) {
-            JourneyHeader(title: store.join == nil ? Text("Journeys") : Text("Join this trip")) { store.end(); app.popToRoot() }
+            JourneyHeader(title: store.join == nil ? Text("Journeys") : Text("Join this trip"),
+                          onBack: hasBack ? { if app.path.last == .journeys { app.path.removeLast() } } : nil) { store.end(); app.popToRoot() }
         }
-        .ownHeader(swipesBack: false)
+        .ownHeader(swipesBack: hasBack) // (from the first screen of the trip only ✕ leads out: it ends the trip)
         .refreshable {
             refreshing = true
             await store.refresh()
@@ -46,10 +51,15 @@ struct JourneysScreen: View {
         }
         .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
-        .onAppear { onFoot = store.selected?.isWalkOnly == true; fitSelected() }
+        .onAppear {
+            onFoot = store.selected?.isWalkOnly == true
+            if isNew { (isNew, store.fitted) = (false, nil) }
+            fitSelected()
+        }
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }
+        .onChange(of: app.path.last) { _, last in if last == .journeys { fitSelected() } }
         .animation(.snappy(duration: 0.25), value: store.phase)
     }
 
@@ -258,10 +268,11 @@ struct JourneysScreen: View {
     private var fitKey: String? { store.phase == .loaded ? JourneyFit.key(trip: store.tripNumber, journey: store.selected) : nil }
 
     /// The map shows the chosen journey whole: for a new trip and for another journey, not for a refresh of the times
-    /// and not while a step has the camera.
+    /// and not while a step has the camera; back from one it is shown whole again.
     private func fitSelected() {
-        guard JourneyFit.shouldFit(last: fitted, key: fitKey, focused: store.focusedPart != nil), let j = store.selected else { return }
-        fitted = fitKey
+        let looksAtStep = store.focusedPart != nil && app.path.last != .journeys
+        guard JourneyFit.shouldFit(last: store.fitted, key: fitKey, focused: looksAtStep), let j = store.selected else { return }
+        store.fitted = fitKey
         JourneyMapLayer.fit(j, app: app)
     }
 }
