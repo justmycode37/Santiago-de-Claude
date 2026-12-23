@@ -1,6 +1,6 @@
 # Santiago (native iOS)
 
-The Santiago de Claude app rewritten in Swift: SwiftUI, MapKit and the team's Kante engine over gRPC-Web.
+The Santiago de Claude app rewritten in Swift: SwiftUI, swisstopo's map drawn by MapLibre, and the team's Kante engine over gRPC-Web.
 
 Open `Santiago.xcodeproj` in Xcode 26 and run the **Santiago** scheme (iOS 18+). The project is generated from
 `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`xcodegen` in this folder); source folders are

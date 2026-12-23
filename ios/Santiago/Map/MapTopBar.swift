@@ -1,57 +1,50 @@
 import SwiftUI
 
-/// What stands over the map at the top of the screen: the trip's card while journeys or a journey are open, under way the bar of the
-/// trip, and at the end the map's round buttons. The sheet stops below the card.
+/// What stands over the map at the top of the screen: the trip's card while journeys or a journey are open, over the guide the bar of the
+/// trip, what the app asks on the way, and at the end the map's round buttons. The sheet stops below the card, and below the bar.
 struct MapTopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @Environment(\.accessibilityReduceMotion) private var still
-    /// The lower edges of the trip's card and of the bar under way, each while it is up (one goes while the other comes).
+    /// The lower edges of the trip's card and of the bar under way, each while it is up (one goes while the other comes), and of the
+    /// question under it; 0 without one.
     @State private var card: CGFloat = 0
     @State private var pill: CGFloat = 0
+    @State private var question: CGFloat = 0
 
-    private var following: (plan: TripPlan, line: TripLine)? {
-        guard case .tracking = app.mapPath.last, let plan = tracking.plan, let line = TripLine(plan) else { return nil }
-        return (plan, line)
-    }
+    /// The guide is open; else the strip has the trip (App/Shell/Strip.swift).
+    private var isGuiding: Bool { if case .tracking? = app.mapPath.last { return tracking.isTracking }; return false }
 
     var body: some View {
-        let following = following
         HStack(alignment: .top, spacing: 10) {
-            ZStack(alignment: .top) {
-                if app.showsTrip {
-                    TripCard()
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { card = $0 }
-                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
-                } else if let following {
-                    FollowedTrip(plan: following.plan, line: following.line)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pill = $0 }
-                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
-                } else {
-                    SearchAreaButton().padding(.top, 4)
+            VStack(spacing: 8) {
+                ZStack(alignment: .top) {
+                    if app.showsTrip {
+                        TripCard()
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { card = $0 }
+                            .transition(slide)
+                    } else if isGuiding {
+                        TripPill()
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pill = $0 }
+                            .transition(slide)
+                    } else {
+                        SearchAreaButton().padding(.top, 4)
+                    }
                 }
+                TripQuestions().onGeometryChange(for: CGFloat.self) { $0.size.height > 0 ? $0.frame(in: .global).maxY : 0 } action: { question = $0 }
             }
             .frame(maxWidth: .infinity)
             MapControls()
         }
         .animation(.smooth(duration: 0.35), value: app.mapPath.last)
-        .onChange(of: app.showsTrip ? card : following != nil ? pill : 0, initial: true) { _, edge in app.topCard = edge }
+        .animation(.smooth(duration: 0.35), value: tracking.isTracking)
+        .onChange(of: edge, initial: true) { _, y in app.topCard = y }
     }
-}
 
-/// The bar of the trip that is being followed. (A view of its own: where you are is read every second.)
-private struct FollowedTrip: View {
-    let plan: TripPlan
-    let line: TripLine
-
-    @Environment(AppModel.self) private var app
-    @Environment(TrackingStore.self) private var tracking
-
-    var body: some View {
-        JourneyPill(line: line, at: TripLine.time(of: tracking.place, on: plan, now: tracking.now)) {
-            if case .tracking = app.mapPath.last { app.paths[.map].removeLast() }
-        }
+    private var edge: CGFloat {
+        tracking.isAsking && question > 0 ? question : app.showsTrip ? card : isGuiding ? pill : 0
     }
+    private var slide: AnyTransition { still ? .opacity : .move(edge: .top).combined(with: .opacity) }
 }
 
 /// The trip on glass over the map: where from, where to, when (`TripEditor`).

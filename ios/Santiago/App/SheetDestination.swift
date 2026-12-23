@@ -19,6 +19,7 @@ struct SheetDestination: View {
         case .addons: AddonsScreen()
         case .vehicle(let key): VehicleCardScreen(key: key)
         case .stations3D: StationsScreen()
+        case .line: LineCardScreen()
         case .outdoor(let route): OutdoorDestination(route: route)
         case .explore(let list): ExploreListScreen(list: list)
         }

@@ -1,301 +1,202 @@
 import SwiftUI
 
-/// Following a journey (docs/journeys.md "Following a trip", src/app/tracking.ts, live-line.ts): what to do now at the top (the walk
-/// to the platform, when it leaves, where to get off), the steps with their live times and platforms, and the buttons to take the map
-/// back or stop. The map follows you, turned the way you face, while this screen is open and you have not moved the map.
+/// The followed journey in the sheet: at its lowest what to do now, very large, and the buttons; pulled up, when it is there and every step
+/// with its live times. The trip on one line floats over the map (`TripPill`). Leaving this screen does not end following: "End" does.
 struct TrackingScreen: View {
     let journeyID: String
 
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
-
-    private var plan: TripPlan? { tracking.journeyID == journeyID ? tracking.plan : nil }
+    @Environment(ReminderCenter.self) private var reminders
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var focus: StepFocus?
+    /// It was followed here: that it is not any more means that it has ended.
+    @State private var wasFollowed = false
 
     var body: some View {
         Group {
-            if let plan {
-                content(plan)
-            } else if tracking.isTracking == false, app.journeys.journey(id: journeyID) == nil {
-                ContentUnavailableView("Journey not available", systemImage: "tram.fill",
-                                       description: Text("It is not among the journeys offered any more. Go back and choose another."))
-            } else {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
-            }
-        }
-        .navigationTitle(Text("Following"))
-        .navigationBarTitleDisplayMode(.inline)
-        // (it goes on when this screen is left: the strip has it then, on every page; "Stop" ends it)
-        .onAppear { tracking.start(journeyID: journeyID) }
-    }
-
-    // MARK: Content
-
-    private func content(_ plan: TripPlan) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                NowCard(plan: plan, tracking: tracking)
-                if tracking.gpsOff {
-                    Notice(text: "Location is off: the trip is followed by its timetable. Turn it on in Settings to follow where you are.")
-                }
-                if let next = NextRide.after(plan: plan, tracking: tracking) { next }
-                controls(plan)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(plan.steps, id: \.index) { st in
-                        StepRow(plan: plan, step: st, tracking: tracking)
+            if tracking.follows(journeyID), let trip = tracking.trip {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        VStack(alignment: .leading, spacing: 20) {
+                            if let g = tracking.guidance { NowHead(guidance: g) }
+                            hint
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }
+                        VStack(alignment: .leading, spacing: 14) {
+                            TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
+                            steps(trip)
+                        }
+                        // (at the lowest height only what to do now)
+                        .opacity(app.detent == .peek && !size.isAccessibilitySize ? 0 : 1)
+                        .animation(.smooth(duration: 0.25), value: app.detent)
                     }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 26)
+                    .padding(.bottom, 24)
                 }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
+                .sceneScroll()
+                .softEdges()
+                .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
+            } else if wasFollowed {
+                SheetNote("This journey has ended", symbol: "flag.checkered").frame(maxHeight: .infinity, alignment: .top)
+            } else if app.journeys.journey(id: journeyID) == nil {
+                SheetNote("This journey is no longer offered", detail: Text("Go back and choose another one."), symbol: "tram")
+                    .frame(maxHeight: .infinity, alignment: .top)
+            } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
         }
-        .softEdges()
+        // (the way back is on the bar over the map; VoiceOver has its own gesture for it)
+        .toolbar(tracking.follows(journeyID) ? .hidden : .automatic, for: .navigationBar)
+        .accessibilityAction(.escape) { if app.mapPath.last == .tracking(journeyID) { app.paths[.map].removeLast() } }
+        .onAppear {
+            if !wasFollowed { tracking.start(journeyID: journeyID) }
+            wasFollowed = wasFollowed || tracking.follows(journeyID)
+            app.detent = .peek
+        }
+        .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
+        .onChange(of: focus) { _, f in show(f) }
+        .onDisappear {
+            app.journeys.focusedPart = nil
+            if app.detent == .peek, !app.mapPath.isEmpty { app.detent = .half }
+        }
     }
 
-    private func controls(_ plan: TripPlan) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                if !tracking.following {
-                    Button { tracking.follow() } label: { Label("Back to where you are", systemImage: "location.fill") }
-                        .buttonStyle(.borderedProminent)
-                }
-                if tracking.status?.replan == true {
-                    Button { tracking.replanFromHere() } label: { Label("Replan", systemImage: "arrow.triangle.2.circlepath") }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Palette.alert)
-                }
-                if tracking.track?.arrived == true {
-                    Button { finish() } label: { Label("Done", systemImage: "checkmark") }
-                        .buttonStyle(.borderedProminent)
-                } else {
-                    Button(role: .destructive) { finish() } label: { Label("Stop", systemImage: "xmark") }
-                        .buttonStyle(.bordered)
-                }
-            }
-        }
+    private func steps(_ trip: JourneyTimeline) -> some View {
+        var c = SheetContext(app: app, store: app.journeys, journey: trip.journey, now: Date(timeIntervalSince1970: tracking.now))
+        (c.riding, c.firstUnboarded) = (tracking.riding, tracking.firstUnboarded)
+        return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.place?.i)
     }
 
-    private func finish() {
+    /// What keeps the app from saying where to go and when to get off, and the way to change it; the first one that is so.
+    @ViewBuilder private var hint: some View {
+        if tracking.gpsOff {
+            hint("Location is off: the journey is followed by its timetable.", "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
+        } else if tracking.gpsRough {
+            hint("Precise location is off: the journey is followed by its timetable.", "Allow it for now") { app.location.askForPrecise() }
+        } else if reminders.isDenied, app.settings.settings.alightBuzz || app.settings.settings.tripNotice {
+            hint("Notifications are off: with the app closed nothing tells you when to get off.", "Turn them on in Settings") { open(UIApplication.openNotificationSettingsURLString) }
+        }
+    }
+    private func hint(_ text: LocalizedStringKey, _ button: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+            Button(button, action: action).buttonStyle(.chip())
+        }
+    }
+    private func open(_ settings: String) { if let url = URL(string: settings) { openURL(url) } }
+
+    private func end() {
         tracking.stop()
-        app.path.removeAll { $0 == .tracking(journeyID) }
+        leave()
+    }
+    private func leave() { app.paths[.map].removeAll { $0 == .tracking(journeyID) } }
+
+    /// A step on the map; the map comes back to the traveller with "Recenter".
+    private func show(_ f: StepFocus?) {
+        guard let trip = tracking.trip else { return }
+        guard let f else {
+            app.journeys.focusedPart = nil
+            tracking.camera.start()
+            return
+        }
+        app.journeys.focusedPart = trip.part(ofStep: f.step)
+        tracking.camera.pause()
+        if app.detent == .large { app.detent = .half }
+        if let n = f.direction, case let all = trip.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
+            app.map.fit(all[n].coordinates, maxZoom: 18.5)
+        } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
+            app.map.show(at, zoom: 18)
+        } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: 17) }
     }
 }
 
-// MARK: The top
-
-/// What the trip says now, in a line: "120 m to Platform 7 · S1 in 4 min", "S1 Next stop: Bern · get off", "Off the route · 80 m away".
-private struct NowCard: View {
-    let plan: TripPlan
-    let tracking: TrackingStore
+/// Over the steps: how long still, when it is there and where.
+private struct TripArrival: View {
+    let trip: JourneyTimeline
+    @Environment(TrackingStore.self) private var tracking
 
     var body: some View {
-        let s = tracking.status
-        VStack(alignment: .leading, spacing: 8) {
-            if let s {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    sentence(s)
-                }
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(s.kind == .off ? Palette.alert : .primary)
-                if s.late > 0 {
-                    Label("\(s.late) min late", systemImage: "clock.badge.exclamationmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.warn)
-                }
-                if let c = s.platformChange {
-                    Label("Platform changed: \(TripStatusBuilder.platformNumber(c.now)) instead of \(TripStatusBuilder.platformNumber(c.planned))", systemImage: "arrow.triangle.swap")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.warn)
-                }
-                if let h = s.hurry {
-                    Text(h.text).font(.subheadline.weight(.semibold)).foregroundStyle(h.level == .late ? Palette.alert : h.level == .tight ? Palette.warn : .secondary)
-                }
-                Text(caption(s)).font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text(waitingText).font(.title3.weight(.semibold))
-                Text("Following starts half an hour before the trip.").font(.caption).foregroundStyle(.secondary)
+        let late = Int(((trip.end - Double(trip.journey.arr)) / 60).rounded())
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: left).font(.title2.bold()).contentTransition(.numericText())
+            WrapLayout(spacing: 6, lineSpacing: 2) {
+                Text(verbatim: "\(Guidance.clock(trip.end)) · \(trip.destination)").fixedSize(horizontal: false, vertical: true)
+                DelayText(minutes: late)
             }
+            .foregroundStyle(.secondary)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(background(s), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder private func sentence(_ s: TripStatus) -> some View {
-        if !s.lead.isEmpty { Text(s.lead) }
-        if let r = s.rideStep, plan.steps.indices.contains(r), let line = plan.steps[r].shown { LineBadge(line) }
-        if !s.text.isEmpty { Text(s.text) }
-    }
-
-    private func caption(_ s: TripStatus) -> String {
-        switch s.kind {
-        case .off: "Tap Replan for a new way from where you are."
-        case .gps: tracking.track?.arrived == true ? "" : "By your position"
-        case .estimated: "From the live timetable"
-        }
-    }
-
-    private var waitingText: String {
-        guard let first = plan.firstTime else { return "Waiting for the trip" }
-        return "Starts at \(SwissTime.clock(UInt32(max(0, first))))"
-    }
-
-    private func background(_ s: TripStatus?) -> Color {
-        guard let s else { return Color(.secondarySystemBackground) }
-        if s.kind == .off { return Palette.alert.opacity(0.16) }
-        if s.alight { return Palette.warn.opacity(0.18) }
-        return Palette.accent.opacity(0.12)
+    private var left: String {
+        if tracking.isArrived { return String(localized: "You have arrived") }
+        if trip.start - tracking.now > 60 { return String(localized: "Starts at \(Guidance.clock(trip.start))") }
+        return String(localized: "\(SwissTime.shortDuration(Int(max(60, trip.end - max(tracking.now, trip.start))))) to go")
     }
 }
 
-/// What comes after: the next ride, when there is one beyond the one in the card.
-private struct NextRide: View {
-    let step: TripStep
-    let tracking: TrackingStore
+// MARK: - The buttons
 
-    static func after(plan: TripPlan, tracking: TrackingStore) -> NextRide? {
-        guard let t = tracking.place ?? tracking.track.map({ TripPlace(i: $0.i, kmIn: $0.kmIn) }), plan.steps.indices.contains(t.i) else { return nil }
-        // the ride after the one shown in the card: from the ride under way, else the one after the next
-        let current = plan.steps[t.i]
-        guard let ride = current.isRide ? plan.nextRide(after: t.i) : plan.nextRide(after: t.i).flatMap({ plan.nextRide(after: $0.index) }) else { return nil }
-        return NextRide(step: ride, tracking: tracking)
-    }
+/// They float at the foot of the sheet, what scrolls blurs out under them: the end, the way back to where you are (or, when the journey no
+/// longer works, first of all another one, filled), and ••• with the rest.
+private struct TripButtons: View {
+    let trip: JourneyTimeline
+    let onEnd: () -> Void
 
-    var body: some View {
-        HStack(spacing: 8) {
-            Text("Then").font(.subheadline).foregroundStyle(.secondary)
-            if let line = step.shown { LineBadge(line) }
-            VStack(alignment: .leading, spacing: 0) {
-                Text("to \(step.headsign)").font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text("\(step.stops.first?.name ?? "") · \(SwissTime.clock(UInt32(max(0, step.departs ?? 0))))")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer()
-            if let c = TripStatusBuilder.platformChange(step) {
-                Text("Pl. \(TripStatusBuilder.platformNumber(c.now))").font(.caption.weight(.semibold)).foregroundStyle(Palette.warn)
-            }
-        }
-        .padding(10)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-}
-
-// MARK: The steps
-
-private struct StepRow: View {
-    let plan: TripPlan
-    let step: TripStep
-    let tracking: TrackingStore
-
-    private var current: Int? { tracking.place?.i }
-    private var isCurrent: Bool { current == step.index && tracking.track?.arrived != true }
-    private var isPast: Bool { (current.map { $0 > step.index } ?? false) || tracking.track?.arrived == true }
+    @Environment(AppModel.self) private var app
+    @Environment(TrackingStore.self) private var tracking
+    @Environment(\.openURL) private var openURL
+    @State private var shareSheet: ShareItems?
+    @State private var shareFailed = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            marker
-            VStack(alignment: .leading, spacing: 4) {
-                if step.isRide { ride } else { walk }
+        FootBar(title: title, isBusy: tracking.isReplanning, action: main) {
+            if !tracking.isArrived {
+                glass(Text("End"), action: onEnd).accessibilityLabel("End following")
+                if title == nil, tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff, !tracking.gpsRough {
+                    glass(Text("Recenter")) { tracking.camera.start() }.accessibilityLabel("Back to where you are")
+                }
             }
-            .padding(.bottom, 14)
-            Spacer(minLength: 0)
+            if title == nil { Spacer(minLength: 0) }
+            more
         }
-        .opacity(isPast ? 0.5 : 1)
-        .accessibilityElement(children: .combine)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .animation(.snappy(duration: 0.3), value: tracking.camera.state)
+        .animation(.snappy(duration: 0.3), value: tracking.guidance?.replan)
+        .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
+        .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("The engine could not keep the journey for a link. Try again in a moment.") }
     }
 
-    /// The bar beside the steps: the line's colour for a ride, sun for a walk; a ring where you are.
-    private var marker: some View {
-        let color: Color = step.shown.map { LineColors.color(for: $0).stroke } ?? Palette.walk
-        return VStack(spacing: 0) {
-            ZStack {
-                Circle().fill(isCurrent ? color : Color.clear).frame(width: 14, height: 14)
-                Circle().strokeBorder(color, lineWidth: 2).frame(width: 14, height: 14)
-            }
-            Rectangle().fill(color.opacity(step.isRide ? 1 : 0.7)).frame(width: step.isRide ? 4 : 2).frame(maxHeight: .infinity)
-        }
-        .frame(width: 16)
+    /// The one filled button, where there is one thing to do.
+    private var title: LocalizedStringKey? {
+        if tracking.isArrived { return "Done" }
+        if tracking.isReplanning { return "Looking for another way…" }
+        return tracking.guidance?.replan == true ? "Find another way" : nil
+    }
+    private func main() { if tracking.isArrived { onEnd() } else { tracking.replan() } }
+
+    private func glass(_ title: Text, action: @escaping () -> Void) -> some View {
+        Button(action: action) { title.fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6) }
+            .floating()
     }
 
-    // A walk or a change
-
-    @ViewBuilder private var walk: some View {
-        HStack(spacing: 6) {
-            Image(systemName: step.kind == .change ? "arrow.left.arrow.right" : "figure.walk")
-            Text(walkTitle).font(.subheadline.weight(.semibold))
+    private var more: some View {
+        Menu {
+            if !tracking.isArrived { Button("Replan", systemImage: "arrow.triangle.2.circlepath") { tracking.replan() }.disabled(tracking.isReplanning) }
+            Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
+            if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
+        } label: {
+            RoundGlassLabel("ellipsis")
         }
-        if let line = walkDetail { Text(line).font(.caption).foregroundStyle(.secondary) }
-        if tracking.rerouted[step.index] != nil {
-            Label("From where you are", systemImage: "arrow.turn.up.right").font(.caption).foregroundStyle(.secondary)
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("More")
     }
 
-    private var walkTitle: String {
-        if step.kind == .change {
-            return plan.nextRide(after: step.index).map { "Change to \(TripStatusBuilder.boardName($0))" } ?? "Change"
-        }
-        if step.isFinal { return "Walk to \(plan.destinationName.isEmpty ? "your destination" : plan.destinationName)" }
-        return plan.nextRide(after: step.index).map { "Walk to \(TripStatusBuilder.boardName($0))" } ?? "Walk"
-    }
-
-    private var walkDetail: String? {
-        var parts: [String] = []
-        if step.walkS > 0 { parts.append(SwissTime.shortDuration(Int(step.walkS))) }
-        if isCurrent, let t = tracking.place { parts.append("\(TripStatusBuilder.distance(max(0, plan.lens[step.index] - t.kmIn) * 1000)) to go") }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    // A ride
-
-    @ViewBuilder private var ride: some View {
-        HStack(spacing: 8) {
-            if let line = step.shown { LineBadge(line) }
-            Text("to \(step.headsign)").font(.subheadline.weight(.semibold)).lineLimit(1)
-        }
-        if step.cancelled { Text("Cancelled").font(.caption.weight(.semibold)).foregroundStyle(Palette.alert) }
-        let shown = shownStops
-        ForEach(Array(shown.enumerated()), id: \.offset) { _, row in
-            HStack(spacing: 8) {
-                Text(row.time).font(.caption.monospacedDigit()).frame(width: 44, alignment: .leading)
-                    .foregroundStyle(row.late > 0 ? Palette.warn : .secondary)
-                Text(row.name).font(.caption.weight(row.emphasis ? .semibold : .regular)).lineLimit(1)
-                if row.late > 0 { Text("+\(row.late)").font(.caption2.weight(.bold)).foregroundStyle(Palette.warn) }
-                Spacer(minLength: 0)
-                if let p = row.platform { Text(p).font(.caption2.weight(.semibold)).foregroundStyle(row.platformChanged ? Palette.warn : .secondary) }
-            }
-            .opacity(row.passed ? 0.45 : 1)
-        }
-    }
-
-    private struct Row {
-        var name: String
-        var time: String
-        var late: Int
-        var platform: String?
-        var platformChanged: Bool
-        var emphasis: Bool
-        var passed: Bool
-    }
-
-    /// The boarding stop, the stops still ahead if you are on the ride (the next one marked), and where it ends.
-    private var shownStops: [Row] {
-        let kmIn = isCurrent ? (tracking.place?.kmIn ?? 0) : -1
-        let stops = step.stops
-        let onIt = isCurrent && kmIn > 0.05
-        let next = onIt ? stops.firstIndex { $0.km > kmIn + 0.03 } : nil
-        var out: [Row] = []
-        for (k, s) in stops.enumerated() {
-            let first = k == 0, last = k == stops.count - 1
-            // (between: the next stop or two while you are on the ride)
-            let between = onIt && !first && !last && (next.map { k == $0 || k == $0 + 1 } ?? false)
-            guard first || last || between else { continue }
-            let t = first ? s.expectedDep : s.expectedArr
-            out.append(Row(name: s.name, time: SwissTime.clock(UInt32(max(0, t ?? 0))), late: first ? s.delayDepMin : s.delayArrMin,
-                           platform: first ? platformText(s) : nil, platformChanged: first && s.plannedPlatform != nil,
-                           emphasis: first || last || k == next, passed: first && onIt))
-        }
-        return out
-    }
-
-    private func platformText(_ s: TripStop) -> String? {
-        let p = TripStatusBuilder.platformNumber(s.platform == "–" ? "" : s.platform)
-        return p.isEmpty ? nil : (step.mode == .train ? "Pl. \(p)" : p)
+    private func share() async {
+        if let link = await app.journeys.share(trip.journey) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
     }
 }
