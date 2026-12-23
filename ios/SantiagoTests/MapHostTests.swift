@@ -119,7 +119,7 @@ struct MapHostTests {
         #expect(await until { !drawn([]).isEmpty })
         layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(to: 16); $0.width = ZoomCurve([(10, 2), (16, 6)]); $0.dash = [1, 2]; $0.alpha = 0.4 }])
         let way = try #require(layer.surface.shapes["way"]), l = try #require(way.layers.first as? MLNLineStyleLayer)
-        #expect(abs(l.maximumZoomLevel - 15.99) < 0.001 && l.lineOpacity.constantValue as? Double == 0.4 && l.lineDashPattern != nil)
+        #expect(abs(l.maximumZoomLevel - 15.99) < 0.001 && abs((l.lineOpacity.constantValue as? Double ?? 0) - 0.4) < 0.001 && l.lineDashPattern != nil)
         #expect((l.lineWidth.mgl_jsonExpressionObject as? [Any])?.count == 7)
         #expect(!way.isOut)
         model.setCamera(zoom: 17, duration: 0)

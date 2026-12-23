@@ -106,7 +106,7 @@ final class MapHost: NSObject {
         }
         // What was in the middle stays there: with the finger on the sheet at once, else as smoothly as the sheet.
         let jump = abs(now.bottom - was.bottom) + abs(now.top - was.top)
-        map.setContentInset(now, animated: jump > 40 && !UIAccessibility.isReduceMotionEnabled, completionHandler: nil)
+        map.setContentInset(now, animated: jump > 40 && view.window != nil && !UIAccessibility.isReduceMotionEnabled, completionHandler: nil)
         if jump <= 40 { moved() }
         settleSoon()
     }
