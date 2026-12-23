@@ -157,7 +157,7 @@ def wing_roof(b):
         far = AXES + [-49.8, -53.7, -57.6]
         for x, y, f in [(x, UF + 0.12, 180) for x in AXES] + [(x, PF + 0.12, 180) for x in far[-3:]] + [(x, B - 0.15, 0) for x in far] + [(PX0 + 0.12, y, 270) for y in (2.9, 6.9, 11.0, 15.1)]:
             if b.lod: far_dormer(b, x, y, f); continue
-            b.dormer(x, y, f, 687.95, 1.25, 1.6, 2.6, 'slate', 'slate', 'round', over=0.1, win=(0.95, 1.3), bars=None)
+            b.dormer(x, y, f, 687.95, 1.25, 1.6, 2.6, 'slate', 'slate', 'round', over=0.05, win=(0.95, 1.3), bars=None)
         if b.lod == 0:
             for x in AXES: b.dormer(x, 8.3, 180, 691.95, 0.85, 0.85, 1.2, 'slate', 'slate', 'eye', over=0.08); b.dormer(x, 15.8, 0, 691.95, 0.85, 0.85, 1.2, 'slate', 'slate', 'eye', over=0.08)
 

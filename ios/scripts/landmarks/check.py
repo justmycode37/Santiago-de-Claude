@@ -19,7 +19,7 @@ from kit.truth import Truth
 from make import index, module
 
 
-LIMITS = dict(scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), flicker=(0.5, 1.0, 9.0))  # metres, and m² by level
+LIMITS = dict(scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), flicker=(0.5, 1.0, 9.0), out=0.3)  # metres, and m² by level
 SEEN = 0.8  # share of an open part's top that must lie within `top` metres of scan points
 
 
@@ -82,6 +82,11 @@ def moved(m, east, north, step):
     return ndimage.shift(m.astype(np.uint8), (north / step, east / step), order=0).astype(bool)
 
 
+def sticks_out(levels):
+    """How far each coarser level reaches beyond the box of level 0, in metres: what only shows from far must not stand out of the building."""
+    B = [(p.min(0), p.max(0)) for p in (np.asarray(t, np.float64).reshape(-1, 3) for t in levels)]; return [max(0.0, float(max((hi - B[0][1]).max(), (B[0][0] - lo).max()))) for lo, hi in B[1:]]
+
+
 def verdict(res, mod, l, d):
     """What is not good enough yet, in words."""
     bad = []; say = lambda ok, text: None if ok else bad.append(text); L = LIMITS
@@ -94,6 +99,7 @@ def verdict(res, mod, l, d):
     if 'survey_moved' in w: say(w['survey_moved'] < w['survey'], f"`survey_offset_m` is not borne out: moved back by it the survey lies {w['survey_moved']:.2f} m from the scan's outline, as it is {w['survey']:.2f} m")
     if 'outline' in res: say(res['outline']['median'] <= L['outline'], f"outline: median {res['outline']['median']:.2f} m, at most {L['outline']}")
     elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
+    for k, v in enumerate(res.get('out', []), 1): say(v <= L['out'], f'level {k} reaches {v:.2f} m beyond level 0, at most {L["out"]}')
     for i in getattr(mod, 'IGNORE', []): say(isinstance(i[-1], str) and i[-1], f'IGNORE {i[:4]} has no reason')
     p = d / 'make.json'; m = json.loads(p.read_text()) if p.exists() else None; say(m, 'make.py has not run')
     if m and m.get('file') != fr.digest(l['id']): bad.append('make.json is not about this .slm (built elsewhere since, or by an older kit): run make.py, then check.py at once'); m = None
@@ -199,6 +205,7 @@ def main():
         if k in res: print(f'  {k}: {rnd(res[k])}')
     if 'model_to_survey' in res.get('outline', {}): print(f"  note: the outline is measured against the scan ({t.l['outline']['why']}); to the survey it is {res['outline']['model_to_survey']:.2f} m")
     for q in res.get('tops', []): print(f"  top {q['x']:7.1f} {q['y']:7.1f}: scan {q['scan']:.2f}, model {q['model']:.2f}, {q['error']:+.2f}{'   LOOK' if abs(q['error']) > 0.5 else ''}")
+    res['out'] = sticks_out([q['tris'] for q in slm.read(fr.OUT / f'{a.id}.slm')['levels']])
     bad = verdict(res, mod, t.l, t.d); fr.note(a.id, not bad); index(); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)
 
 

@@ -100,8 +100,8 @@ def walkway(b, outer, width, walk, foot, mat, sill=0.95, thick=0.55, over=None, 
     return I
 
 
-def corbels(b, path, walk, over, pitch, mat, drop=0.95, w=0.3, first=0.4, closed=False):
-    """The stones that carry a parapet standing out: one every `pitch` metres, seen from near only."""
+def corbels(b, path, walk, over, pitch, mat, drop=0.95, w=0.3, first=0.4, closed=False, top=False):
+    """The stones that carry a parapet standing out: one every `pitch` metres, seen from near only; top: nothing lies on them."""
     if b.lod: return
     out, under = over; p = [*path, path[0]] if closed else path; L = lengths(p); W = [*walk, walk[0]] if closed and isinstance(walk, (list, tuple)) else walk if isinstance(walk, (list, tuple)) else [walk] * len(p)
     k = max(1, round((L[-1] - 2 * first) / pitch)); h = [(-out, 0), (-0.04, 0), (-0.04, -0.3 * drop), (-0.45 * out, -0.68 * drop), (-out, -drop)]
@@ -109,6 +109,7 @@ def corbels(b, path, walk, over, pitch, mat, drop=0.95, w=0.3, first=0.4, closed
         s = first + (L[-1] - 2 * first) * m / k; i = max(j for j in range(len(L) - 1) if L[j] <= s + 1e-6); P, l = b.on_wall(p[i], p[i + 1]); u = s - L[i]; z = W[i] + (W[i + 1] - W[i]) * u / l - under
         A, C = ([P(u + e * w / 2, z + q, d) for d, q in h] for e in (-1, 1)); b.face(A[::-1], mat); b.face(C, mat)
         for j in range(1, 4): b.face([A[j], A[j + 1], C[j + 1], C[j]], mat)
+        if top: b.face([A[0], A[1], C[1], C[0]], mat); b.face([A[4], A[0], C[0], C[4]], mat)
 
 
 def terrace(b, q, walk, foot, mat, sill=0.95, thick=0.55, over=None, n=3, w=1.2, h=1.45, tail=True, pitch=0.8):
