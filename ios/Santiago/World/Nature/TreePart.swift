@@ -28,11 +28,11 @@ final class TreePart: WorldPart {
     /// Metres from the eye within which there are trees, at the best quality.
     static let reach = 2400.0
     /// Triangles of trees: what land and buildings leave of all there may be, between these.
-    static let share = 60_000...260_000
-    /// Metres from the eye up to which a tile's trees have the first and the second fineness, when there is room.
-    static let forms = [240.0, 900.0]
-    /// The least of these distances, as a share: only then are trees seen from less far.
-    static let coarsest = 0.35
+    static let share = 60_000...150_000
+    /// Metres from the eye up to which a tile's trees have the first, second and third fineness; beyond, each is a lid.
+    static let forms = [150.0, 320, 1000]
+    /// The least of these distances, as a share: only then are trees seen from less far. And the most, where few trees are in view.
+    static let coarsest = 0.35, finest = 2.0
 
     private var groves: [TileKey: Grove] = [:], bytes = 0
     private var nothing: Set<TileKey> = []
@@ -49,7 +49,7 @@ final class TreePart: WorldPart {
     private var placing = 0
     private weak var gpu: WorldGPU?
     private(set) var triangles = 0
-    /// Below 1 while there are too many trees: first they are coarser from nearer on, then they are seen from less far.
+    /// Less while there are too many trees: first they are coarser from nearer on, then they are seen from less far.
     private(set) var fine = 1.0, thin = 1.0
     var limit = 24 << 20
 
@@ -67,7 +67,7 @@ final class TreePart: WorldPart {
     }
     @concurrent private nonisolated static func meshes() async -> ([TreeShape.Point], [UInt16], [(first: Int, count: Int, points: Int, each: Int)]) {
         var points: [TreeShape.Point] = [], triangles: [UInt16] = [], spans: [(first: Int, count: Int, points: Int, each: Int)] = []
-        for m in [TreeShape.mesh(sides: 14, rings: 8, trunk: 8), TreeShape.mesh(sides: 10, rings: 4, trunk: 5)] {
+        for m in [TreeShape.near, TreeShape.middle, TreeShape.coarse].map({ TreeShape.mesh(sides: $0.sides, at: $0.rings, trunk: $0.trunk) }) {
             spans.append((triangles.count, m.triangles.count, points.count, m.each))
             points += m.points
             triangles += m.triangles
@@ -80,7 +80,7 @@ final class TreePart: WorldPart {
 
     /// How many of a tile's trees there can be at a distance: they are sorted by how far each is seen.
     private static func count(_ s: Seen, _ reach: Double) -> Int { s.away >= reach ? 0 : min(s.grove.count, Int(Double(s.grove.count) * min(1, (1 - s.away / reach) / 0.7 + 0.02)) + 1) }
-    private static func form(_ away: Double, _ fine: Double) -> Int { away < forms[0] * fine ? 0 : away < forms[1] * fine ? 1 : 2 }
+    private static func form(_ away: Double, _ fine: Double) -> Int { forms.firstIndex { away < $0 * fine } ?? forms.count }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         let feed = world.feed, gpu = world.gpu
@@ -109,19 +109,19 @@ final class TreePart: WorldPart {
 
         // As far and as fine as there is room for them, a little more or less in each frame.
         let most = min(Self.share.upperBound, max(Self.share.lowerBound, Budget.triangles.all - 20_000 - world.triangles))
-        func cost(_ thin: Double, _ fine: Double) -> Int { seen.reduce(0) { let f = Self.form($1.away, fine); return $0 + Self.count($1, full * thin) * (spans[f].count / 3 + (f < 2 ? 2 : 0)) } }
+        func cost(_ thin: Double, _ fine: Double) -> Int { seen.reduce(0) { let f = Self.form($1.away, fine); return $0 + Self.count($1, full * thin) * (spans[f].count / 3 + (f < Self.forms.count ? 2 : 0)) } }
         func fit(_ low: Double, _ high: Double, _ cost: (Double) -> Int) -> Double {
             if cost(high) <= most { return high }
             var (low, high) = (low, high)
             for _ in 0..<7 { let m = (low + high) / 2; if cost(m) > most { high = m } else { low = m } }
             return low
         }
-        let sharp = fit(Self.coarsest, 1) { cost(top, $0) }, goal = sharp > Self.coarsest * 1.02 ? top : fit(0.2, top) { cost($0, sharp) }
+        let sharp = fit(Self.coarsest, Self.finest) { cost(top, $0) }, goal = sharp > Self.coarsest * 1.02 ? top : fit(0.2, top) { cost($0, sharp) }
         // (over what there is room for at once; back only when it is worth it)
         func ease(_ v: inout Double, _ goal: Double, _ top: Double) {
             if goal < v { v = max(goal, v * 0.96); moving = moving || goal < v } else if goal > v * 1.05 || goal == top { v = min(goal, v * 1.02); moving = moving || v < goal }
         }
-        ease(&fine, sharp, 1)
+        ease(&fine, sharp, Self.finest)
         ease(&thin, goal, top)
 
         if !seen.isEmpty, let room = gpu.ring.room(seen.count, of: TreeShader.Grove.self) {
@@ -134,10 +134,10 @@ final class TreePart: WorldPart {
                 var u = TreeShader.Grove(place: s.place, heights: SIMD4(Float(frame.up(g.span.low) - frame.eye.z), Float((g.span.high - g.span.low) * frame.rise), Float(frame.rise), Float(reach)))
                 (u.shown, u.settled, u.slack) = (Float(shown * shown * (3 - 2 * shown)), Float(t * t * (3 - 2 * t)), Float(slack))
                 (u.points, u.each) = (UInt32(spans[form].points), UInt32(spans[form].each))
-                u.shade = Float(1 / (Self.forms[1] * fine))
+                u.shade = Float(1 / (Self.forms[2] * fine))
                 room.values[draws.count] = u
                 draws.append(Draw(grove: g, uniform: room.offset + draws.count * MemoryLayout<TreeShader.Grove>.stride, count: n, form: form))
-                triangles += n * (spans[form].count / 3 + (form < 2 ? 2 : 0))
+                triangles += n * (spans[form].count / 3 + (form < Self.forms.count ? 2 : 0))
             }
         }
         world.triangles += triangles
@@ -218,7 +218,7 @@ final class TreePart: WorldPart {
         TreeStand.place(trees, low: low, range: range, rect: rect, span: span, sheets: sheets, houses: houses)
     }
     @concurrent private nonisolated static func outlines(_ blob: TileBlob, _ key: TileKey) async -> TreeHouses {
-        VectorSource.tile(blob, names: ["building"]).map { TreeHouses($0, key) } ?? TreeHouses()
+        VectorSource.tile(blob, names: ["building", "transportation"]).map { TreeHouses($0, key) } ?? TreeHouses()
     }
 
     /// The new places, in memory of their own: the last frames still read the old ones.
@@ -242,8 +242,8 @@ final class TreePart: WorldPart {
         e.setVertexBuffer(world.gpu.ring.buffer, offset: 0, index: 3)
         var now = -1
         for d in draws {
-            guard let slice = d.grove.slice, pass == .solid || d.form < 2 else { continue }
-            let kind = pass == .decal ? 2 : d.form == 2 ? 1 : 0
+            guard let slice = d.grove.slice, pass == .solid || d.form < Self.forms.count else { continue }
+            let kind = pass == .decal ? 2 : d.form == Self.forms.count ? 1 : 0
             if kind != now { e.setRenderPipelineState([near, far, shade][kind]); now = kind }
             e.setVertexBufferOffset(d.uniform, index: 3)
             e.setVertexBuffer(slice.buffer, offset: slice.offset, index: 4)
