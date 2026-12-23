@@ -1,5 +1,6 @@
 // Train coach formations (Kante GetFormation + transport.opendata.ch fallback) and class occupancy forecasts.
 import type { Code } from '@connectrpc/connect';
+import { destinationKey } from './train-split.ts';
 import { CODE } from './kante-api.ts';
 import { swissParts } from './swiss-time.ts';
 import type { StationRouteEndpoint } from './station-route.ts';
@@ -11,7 +12,7 @@ export interface RideEnd {
 }
 export interface Station3DTrain {
   id: string; mode: 'train' | 'tram' | 'bus' | 'other'; role: 'board' | 'alight'; board: RideEnd; alight: RideEnd; through: boolean; chain?: Station3DTrain[] | null;
-  number: string; trip?: string; tripDate?: string; operator: string; category: string; line: string; headsign: string;
+  number: string; trip?: string; tripDate?: string; operator: string; category: string; line: string; headsign: string; section?: string;
   date: string; dep: number | null; delayS?: number | null; uic: string; ref: string; sectors: string; toUic?: string; toName?: string; occupancy?: TrainShown['crowd'];
 }
 export const endOf = (t: Station3DTrain): RideEnd => (t.role === 'board' ? t.board : t.alight);
@@ -183,10 +184,24 @@ export async function formationFor(
     : m === 'failed' ? (got.missing === 'none' || got.missing === 'failed' || got.missing === 'nokey' ? 'failed' : got.missing)
     : got.missing === 'failed' || got.missing === 'none' ? got.missing : 'operator' };
 }
-export const coachesAt = (f: FormationGot, t: Station3DTrain): Pick<TrainShown, 'coaches' | 'unplacedCoaches' | 'missing' | 'availableFrom'> =>
-  ((toUic) => ((coaches) => (coaches && !coaches.some((c) => c.sectors.length) ? { coaches: null, unplacedCoaches: coaches, missing: 'unplaced' as const }
-    : coaches ? { coaches } : { coaches: null, missing: f.formation || f.tripStops ? 'none' as const : f.missing || 'none', availableFrom: f.availableFrom }))(
-    f.tripStops ? parseTripFormation(f.tripStops, t.uic, toUic) : parseFormation(f.formation, t.uic, toUic, t.role === 'alight')))(t.role === 'board' ? t.toUic : null);
+export function coachesAt(f: FormationGot, t: Station3DTrain): Pick<TrainShown, 'coaches' | 'unplacedCoaches' | 'missing' | 'availableFrom'> {
+  const toUic = t.role === 'board' ? t.toUic : null;
+  const coaches = f.tripStops ? parseTripFormation(f.tripStops, t.uic, toUic) : parseFormation(f.formation, t.uic, toUic, t.role === 'alight');
+  if (!coaches) return { coaches: null, missing: f.formation || f.tripStops ? 'none' : f.missing || 'none', availableFrom: f.availableFrom };
+  // A formation may end at the split. Reaching that station alone never identifies the right section.
+  if (t.role === 'board' && t.section) {
+    const goal = destinationKey(t.section);
+    for (const c of coaches) c.reaches = c.reaches !== false && !!c.goesTo && destinationKey(c.goesTo) === goal;
+  }
+  return coaches.some((c) => c.sectors.length) ? { coaches } : { coaches: null, unplacedCoaches: coaches, missing: 'unplaced' };
+}
+// A sector can straddle two coupled units. Only direct riders to sectors exclusive to their section.
+export function sectionSectors(coaches: TrainCoach[]) {
+  if (coaches.some((c) => !c.sectors.length)) return [];
+  const usable = (c: TrainCoach) => c.reaches && !c.closed && (c.kind === 'coach' || c.kind === 'sleeper');
+  const other = new Set(coaches.filter((c) => !c.reaches).flatMap((c) => c.sectors));
+  return [...new Set(coaches.filter(usable).flatMap((c) => c.sectors))].filter((s) => !other.has(s)).sort();
+}
 export function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false): Promise<TrainShown> {
   const id = [t.id, t.role, t.operator, t.line, t.number, t.trip, t.tripDate, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic].join('|');
   const crowdId = [t.board.uic, t.dep, t.role === 'board' || t.through ? t.number : '', t.line, JSON.stringify(t.occupancy || null)].join('|');
@@ -205,7 +220,7 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false)
 export function coachesFor(coaches: TrainCoach[], cls: 1 | 2, wheelchair: boolean): { picks: number[]; missing: TrainPickMissing | null } {
   let pool = coaches.map((c, i) => ({ c, i })).filter(({ c }) => !c.closed && !/^(loco|luggage|other|restaurant)$/.test(c.kind) && c.sectors.length);
   if (pool.some(({ c }) => c.reaches === true)) pool = pool.filter(({ c }) => c.reaches === true);
-  else if (new Set(coaches.map((c) => c.goesTo).filter(Boolean)).size > 1) return { picks: [], missing: 'portion' };
+  else if (coaches.some((c) => c.reaches === false) || new Set(coaches.map((c) => c.goesTo).filter(Boolean)).size > 1) return { picks: [], missing: 'portion' };
   if (!(pool = pool.filter(({ c }) => c.cls === 12 || c.cls === cls || (cls === 2 && c.declassed))).length) return { picks: [], missing: 'class' };
   if (wheelchair && !(pool = pool.filter(({ c }) => c.wheelchair)).length) return { picks: [], missing: 'wheelchair' };
   return { picks: pool.map(({ i }) => i), missing: null };

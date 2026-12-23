@@ -772,7 +772,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
       wheelchair: [`No ${k} class coach with wheelchair spaces is listed for this train${near ? `${lead};` : ':'} ask the staff on the platform.`],
       unreachable: [`None of its ${k} class coaches can be walked to from here${lead}.`],
       unmatched: [`None of its ${k} class coaches is listed both here and at `, asWritten(t.alight.name), '.'],
-      portion: ['The train splits on the way', ...(!near ? [' (to ', asWritten(parts.join(' and ')), ')'] : []),
+      portion: t.section ? ['Check the coach displays.'] : ['The train splits on the way', ...(!near ? [' (to ', asWritten(parts.join(' and ')), ')'] : []),
         ' and its data does not say which part stops at ', asWritten(t.alight.name), ': check the signs on the platform.'],
     };
     return (code && map[code]) || [];
@@ -807,7 +807,8 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
     const fb = !board && s.coaches ? 'Which coach you are in is known only for a ride on one train from where you got on.' : 'No order of its coaches is published for this train.';
     lines.push(el('b', null, `${board ? 'Stops' : 'Arrives'} in ${r}`), '. ' + ((s.missing && SECTOR_MISSING_WHY[s.missing]) || fb));
   } else if (!cars.length) lines.push('Where on the platform it stops is not known.');
-  if (lines.length) card.append(div('stv-train-sum', typeof lines[0] === 'string' ? lines[0] : lines[0].textContent || ''), div('stv-train-text', ...lines));
+  if (board && t.section && !coach) lines.unshift(el('b', null, 'Board the section for ', asWritten(t.section)), '. ');
+  if (lines.length) card.append(div('stv-train-sum', typeof lines[0] === 'string' ? lines[0] : lines[0].cloneNode(true)), div('stv-train-text', ...lines));
   if (s?.crowd) card.append(div('stv-train-crowd',
     ...([[1, s.crowd.first], [2, s.crowd.second]] as const).filter(([, v]) => !!v).map(([kk, v]) => el('span', 'stv-crowd-item' + (kk === classNow ? ' mine' : ''),
       Object.assign(elA('i', 'stv-crowd stv-crowd-' + v!, { 'aria-hidden': 'true' }, el('s'), el('s'), el('s')), { title: CROWD_TEXT[v!] }),

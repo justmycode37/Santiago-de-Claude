@@ -1,7 +1,8 @@
+import { trainSplit } from '../train-split.ts';
 import { KANTE } from '../engine.ts';
 import { KanteJourney, viaLeftOut, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { loadTrain, type TrainCoach, type TrainCrowd, type TrainShown } from '../train-formation.ts';
+import { loadTrain, sectionSectors, type TrainCoach, type TrainCrowd, type TrainShown } from '../train-formation.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab, type JourneyVia } from './state.ts';
@@ -99,7 +100,9 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
     return el.replaceChildren(capDiv('No coach order or crowding forecast is published for this train'));
   const status = coaches ? heading : pending ? `Coach order is published about 3 hours before the train starts${avail ? ` (from ${avail})` : ''}`
     : failed ? (retrying ? 'Loading coach order…' : 'Coach order couldn’t be loaded') : 'No coach order is published for this train';
+  const section = data.train.section, sectors = section && data.coaches ? sectionSectors(data.coaches) : [];
   el.replaceChildren(
+    ...(section && sectors.length ? [capDiv(bold(nameSpan(section)), ' · ', sp(null, sectors.length === 1 ? 'Sector' : 'Sectors'), ' ', nameSpan(sectors.join(', ')))] : []),
     capDiv(status, (failed || pending) && !retrying ? retryBtn() : null),
     ...(coaches ? [Object.assign(attrs(dv('coach-order', coaches.map(coachCell)), { role: 'list', 'aria-label': heading }), { tabIndex: 0 })] : []),
     crowd ? dv('coach-caption crowd-forecast', 'Expected crowding', crowdLevel('1st', crowd.first), crowdLevel('2nd', crowd.second))
@@ -813,8 +816,9 @@ function rideBlock(st: JourneyRideStep, i: number) {
     aboard ? tlName(h('strong', null, 'Already on ', kBadge(j)), sm('tl-cue', 'since ', nameSpan(stopName(s.from)))) : tlName(h('strong', null, slashBreaks(stopName(s.from)))),
     aboard ? null : kPlat(quayOf(st, 'dep'))));
   const trouble = rideTrouble(s, (n) => rideTrip(s, n, true)), headway = headwayText(s);
+  const split = trainSplit(s.legs);
   const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)))
-    .map((l) => ({ k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));
+    .map((l) => ({ split: l === split?.next, k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));
   const vs = viaAt(), viaK = vs && vs.i === i && vs.k && vs.k < list.length - 1 ? vs.k : undefined, viaCall = viaK != null ? list[viaK] : null;
   const shown = turns.filter((t) => t.k >= lo && t.k < hi), goesOn = turns.filter((t) => !shown.includes(t));
   const lineAt = (k: number) => turns.filter((t) => t.k <= k).pop()?.line || j;
@@ -835,8 +839,11 @@ function rideBlock(st: JourneyRideStep, i: number) {
   const q = quayOf(st, 'dep'), access = SETTINGS.prefs().stepFree && s.from.quay?.access, warning = q.planned || !q.edge || (access && !ACCESS[access]?.ok);
   li.append(tlRow('', tlTime(), tlRail('ride'),
     dv('tl-main', trouble ? dv('spare missed', kIcon('alert', 15), trouble === 'cancelled' ? bold('Cancelled')
-      : bold('No longer stops at ', nameSpan(stopName(s[trouble])))) : null, rideLine(st, i), warning ? stand : null,
-      goesOn.map((g) => qLine(false, null, sp(null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
+      : bold('No longer stops at ', nameSpan(stopName(s[trouble])))) : null, rideLine(st, i),
+      split && !trouble ? qLine(true, 'alert', sp('train-split', boarding ? 'Board the section for ' : 'Stay in the section for ',
+        bold(nameSpan(split.destination)), '. ', sp(null, 'Train splits at ', nameSpan(split.at)), '.')) : null,
+      warning ? stand : null,
+      goesOn.filter((g) => !g.split).map((g) => qLine(false, null, sp(null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
       viaCall ? qLine(false, 'stay', sp(null, 'Via'), nameSpan(stopName(viaCall)), bold(fmtTime(callAt(viaCall)))) : null,
       ...meetLine(s),
       boarding && headway ? qLine(false, 'clock', headway) : null, dv('ride-sum', first.sum, liveTag),
@@ -847,7 +854,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     const next = part(n + 1), head = attrs(sp('ride-head', slashBreaks(t.to)), { translate: 'no' });
     li.append(
       lineVars(tlRow('turn', callTime(list[t.k], 'arr', true), lineVars(tlRail('ride turn', h('i', 'tl-stay', kIcon('stay', 15))), lineAt(t.k - 1)),
-        tlName(h('strong', 'stay-head', 'Stay on board'), sp('stay-at', 'at ', bold(nameSpan(stopName(list[t.k])))))), t.line),
+        tlName(h('strong', 'stay-head', sp(null, 'Stay on board')), sp('stay-at', t.split ? 'Train splits at ' : 'at ', bold(nameSpan(stopName(list[t.k])))))), t.line),
       lineVars(tlRow('', tlTime(), tlRail('ride'), dv('tl-main', dv('ride-line follow then', kBadge(t.line, 'lg'), kIcon('go', 14), head), dv('ride-sum', next.sum))), t.line),
       ...next.rows);
   });
