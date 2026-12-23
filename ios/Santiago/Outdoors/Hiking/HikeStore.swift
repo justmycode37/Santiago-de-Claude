@@ -217,7 +217,7 @@ final class HikeStore {
         guard let hike = shown else { return }
         let flipped = hike.reversed
         guard !hike.isYours || change({ $0.map { $0.id == hike.id ? flipped : $0 } }, of: hike.id, failing: String(localized: "Could not save that on this device.")) else { return }
-        shown = flipped
+        (shown, touched) = (flipped, nil)
         if let profile { heights = .known(profile.reversed) } else if heights == .loading { measure(flipped) }
     }
 
