@@ -1,32 +1,31 @@
 import SwiftUI
 import UIKit
 
-/// Santiago's colours: the four of the palette (navy, rose, sun, tang) and the roles built on them, light and dark,
-/// as the web app's CSS tokens (index.html :root). Neutrals stay the system's. Sun is kept for walks on the map, so
-/// ride lines use navy, rose and tang only; glyphs on a sun tile are navy, never white.
+/// The app's colours, few and the system's own: one accent, greys for the rest (`.primary`, `.secondary`, the system's fills),
+/// and red, orange and green only where they say something. A transport line has the colour it is known by (`LineColors`).
+/// Symbols are plain SF Symbols in one colour, without a coloured tile or disc behind them. docs/design.md.
 enum Palette {
-    static let navy = Color(light: 0x344D77, dark: 0x4A6AA3)
-    static let rose = Color(hex: 0xC55A82)
-    static let sun = Color(hex: 0xFFD34B)
-    static let tang = Color(hex: 0xFF7241)
+    /// What can be tapped or is chosen: buttons, links, the way on the map.
+    static let accent = Color(.systemBlue)
+    /// The accent as text or outline.
+    static let accentInk = Color(.systemBlue)
+    /// Late, cancelled, not possible. (Red, orange and green are the system's for text: its own ones are too light on white.)
+    static let alert = Color(light: 0xD70015, dark: 0xFF6961)
+    /// A tight change, a notice.
+    static let warn = Color(light: 0xC93400, dark: 0xFFB340)
+    /// Live, open now, works.
+    static let live = Color(light: 0x248A3D, dark: 0x30DB5B)
+    /// Walks, in the timeline and on the map.
+    static let walk = Color(.systemGray)
+    /// Where the way ends, on the map.
+    static let pin = Color(.systemRed)
+    /// A place's sign on the map, whatever its kind: the glyph says which.
+    static let marker = Color(.systemGray)
 
-    /// Accent fill: buttons, switches, sliders.
-    static let accent = navy
-    /// Accent as text or outline.
-    static let accentInk = Color(light: 0x344D77, dark: 0x9DB4DD)
-    /// Delays and late times: rose, deepened for text on white.
-    static let alert = Color(light: 0xA8456B, dark: 0xE28CAD)
-    /// Tight changes: tang, deepened for text on white.
-    static let warn = Color(light: 0xA64826, dark: 0xFF7241)
-    /// Live data, open now: the system's green, as signs and the web app have it.
-    static let live = Color(light: 0x1B7F4B, dark: 0x4CC38A)
-    /// The walk on the map.
-    static let walk = sun
-    /// Map pins.
-    static let pin = tang
-
-    /// The three ride colours, in order, for lines without a colour of their own.
-    static let rideColors: [Color] = [navy, rose, tang]
+    @available(*, deprecated, message: "accent, or a grey") static let navy = accent
+    @available(*, deprecated, message: "alert where it is one, else a grey") static let rose = alert
+    @available(*, deprecated, message: "walk, or a grey") static let sun = Color(.systemGray3)
+    @available(*, deprecated, message: "warn where it is one, else a grey") static let tang = warn
 }
 
 extension Color {
