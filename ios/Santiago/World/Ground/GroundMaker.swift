@@ -15,7 +15,7 @@ final class GroundMaker {
         var last: Int { GroundPages.last }
     }
 
-    private struct Tile { var blob: TileBlob, used: Int }
+    private final class Tile { let blob: TileBlob; var used: Int; init(_ blob: TileBlob, _ used: Int) { (self.blob, self.used) = (blob, used) } }
     /// The tiles as they came, by source and place.
     private var tiles: [TileQueue.Job: Tile] = [:]
     private var nothing: Set<TileQueue.Job> = []
@@ -64,7 +64,7 @@ final class GroundMaker {
                 sources.append(feed.add(s) { [weak self] key, blob in
                     guard let self else { return }
                     let job = TileQueue.Job(source: sources[i], key: key)
-                    if let blob { tiles[job] = Tile(blob: blob, used: world.gpu.ring.frame) } else { nothing.insert(job) }
+                    if let blob { tiles[job] = Tile(blob, world.gpu.ring.frame) } else { nothing.insert(job) }
                     version += 1
                 })
             }
@@ -82,14 +82,14 @@ final class GroundMaker {
         // (what nobody wants any more is given up)
         for (k, t) in making where !wishes.contains(where: { $0.key == k }) { t.cancel() }
         let due = frame.time - asked > 0.1 || seen != version
-        if due { for w in wishes where !free.isEmpty && making.count < 2 && making[w.key] == nil && !ready.contains(where: { $0.key == w.key }) {
+        if due { for w in wishes.prefix(24) where !free.isEmpty && making.count < 2 && making[w.key] == nil && !ready.contains(where: { $0.key == w.key }) {
             if needs(kind, w.key).allSatisfy({ tiles[$0] != nil || nothing.contains($0) }) { make(kind, w.key, free.removeLast(), feed) }
         } }
         if due {
             (asked, seen) = (frame.time, version)
             var list: [TileQueue.Job: Float] = [:]
             for w in wishes.prefix(48) { for j in needs(kind, w.key) {
-                if tiles[j] != nil { tiles[j]!.used = count } else if !nothing.contains(j) { list[j] = min(list[j] ?? .infinity, w.rank) }
+                if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { list[j] = min(list[j] ?? .infinity, w.rank) }
             } }
             // (what is wanted often stays the same for a while)
             let keys = Set(list.keys)

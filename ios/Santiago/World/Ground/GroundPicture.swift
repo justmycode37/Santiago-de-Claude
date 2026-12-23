@@ -18,9 +18,9 @@ final class GroundPicture {
     private var offset = 0
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
-    /// How high the land in a page is, as far as it was known when `land` was that old.
-    private var heights: [TileKey: (Double, Double)] = [:]
-    private var land = -1
+    /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
+    private var heights: [TileKey: (low: Double, high: Double, version: Int)] = [:]
+    static let looks = 6
 
     init(memory: Int = 48 << 20) {
         self.memory = memory
@@ -51,21 +51,26 @@ final class GroundPicture {
             pages.clear()
             maker.clear()
         }
-        if land != store.version {
-            // (only what the last tile lies under is looked up again)
-            if land == store.version - 1, let new = store.changed, heights.count < 2000 { heights = heights.filter { !GroundPages.rect($0.key).meets(new) } } else { heights.removeAll(keepingCapacity: true) }
-            land = store.version
-        }
+        if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
+        var left = Self.looks, late = false
+        let version = store.version, metre = frame.anchor.metre
         pages.choose(frame, sharp: sharp, count: world.gpu.ring.frame, bounds: kind.bounds, most: kind.last) { [self] k in
-            if let h = heights[k] { return h }
-            let r = GroundPages.rect(k), half = r.width / frame.anchor.metre / 2
+            let old = heights[k]
+            if let old, old.version == version { return (old.low, old.high) }
+            let r = GroundPages.rect(k), half = r.width / metre / 2
+            guard half < 5000 else { return (150, 4700) }
+            if left == 0 {
+                late = true
+                // (one that was never looked up lies within what is above it)
+                return old.map { ($0.low, $0.high) } ?? heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? (150, 4700)
+            }
+            left -= 1
             let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
-            let h = half < 5000 ? store.height(at: middle) : nil
-            let out = h.map { (max(150, $0 - half), min(4700, $0 + half)) } ?? (150, 4700)
-            heights[k] = out
+            let out = store.height(at: middle).map { (max(150, $0 - half), min(4700, $0 + half)) } ?? (150, 4700)
+            heights[k] = (out.0, out.1, version)
             return out
         }
-        let again = maker.prepare(kind, pages.wishes, frame, world) || pages.moving
+        let again = maker.prepare(kind, pages.wishes, frame, world) || pages.moving || late
         write(frame, world)
         return again
     }
@@ -95,6 +100,7 @@ final class GroundPicture {
         h.plain = world.look.isDark ? SIMD4(WorldLook.rgb(0x151515), 1) : SIMD4(WorldLook.rgb(0xF8F8F8), 1)
         h.near = Float(pages.near / Double(1 << GroundPages.first))
         h.finest = Int32(pages.finest)
+        h.high = Float(frame.eye.z + frame.shift * frame.rise)
         // (the land and its pictures end some way beyond the border: there it goes over into the air)
         let ends = kind.map { $0.bounds.common(LandGrid.ends) } ?? LandGrid.ends, a = frame.anchor
         h.ends = SIMD4<Float>(SIMD4((ends.west - a.x) / a.metre - frame.eye.x, (a.y - ends.south) / a.metre - frame.eye.y, (ends.east - a.x) / a.metre - frame.eye.x, (a.y - ends.north) / a.metre - frame.eye.y))
