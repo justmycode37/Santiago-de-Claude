@@ -63,7 +63,7 @@ struct FareSuggestionsScreen: View {
                     Label {
                         Text("Estimated savings of \(savings.chf) over \(period) compared with buying the same route tickets.")
                     } icon: { Image(systemName: "arrow.down.circle") }
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Palette.live)
                         .padding(.top, 4)
                 }
             }
