@@ -21,14 +21,18 @@ nonisolated struct Budget: Sendable {
         Quality(resolution: 0.85, isLight: true),
         Quality(resolution: 0.7, isLight: true),
         Quality(resolution: 0.7, isLight: true, radius: 0.7),
+        Quality(resolution: 0.7, isLight: true, radius: 0.5, error: 5.5),
         Quality(resolution: 0.7, isLight: true, radius: 0.5, error: 7),
     ]
 
     /// Triangles in one frame: of all parts, and of the land and the buildings. Beyond the first the chip's own memory may
     /// not hold them, and a frame would be lost.
     static let triangles = (all: 700_000, land: 380_000, buildings: 260_000, trees: 160_000)
-    /// The same of lighter land.
-    static let light = (land: 220_000, trees: 80_000)
+    /// How often the graphics chip is told to draw something in one frame, over all passes: all of Zürich at zoom 14 takes 800,
+    /// half a millisecond of the main thread. With less the town ends at a line half-way up the picture.
+    static let calls = 900
+    /// The same where less is drawn.
+    static let light = (land: 220_000, trees: 80_000, calls: 450)
 
     /// What the phone asks for by itself: a warm one or one that saves power starts further down, with fewer frames.
     enum Strain: Int, Sendable { case none, some, much }
@@ -52,15 +56,16 @@ nonisolated struct Budget: Sendable {
     ///   - interval: seconds since the frame before
     ///   - due: seconds there should have been (1/120, or 1/60 on a slower screen)
     ///   - gpu: seconds the world took of the graphics chip, when known
-    ///   - loads: tiles were handed over in it: that it is late says nothing about what is drawn
+    ///   - loads: tiles were handed over in it: that it is late says nothing about what is drawn, neither that it is too much nor that it is not
     /// - Returns: whether the quality is another one now
     @discardableResult mutating func frame(interval: Double, due: Double, gpu: Double? = nil, loads: Bool = false) -> Bool {
         // (a pause is not a late frame)
         guard interval < 0.25 else { return false }
-        let isLate = interval > due * 1.5 && !loads || (gpu ?? 0) > due
-        frames += 1
         sinceUp += interval
-        if isLate { late += 1; calm = 0 } else { calm += interval }
+        let isSlow = interval > due * 1.5, isMuch = (gpu ?? 0) > due
+        if isSlow, loads, !isMuch { return false }
+        frames += 1
+        if isSlow || isMuch { late += 1; calm = 0 } else { calm += interval }
         if late >= 4, step < Self.steps.count - 1 {
             // (it did not last: longer until the next try)
             patience = sinceUp < 6 ? min(60, patience * 2) : 4
@@ -86,6 +91,12 @@ nonisolated struct Budget: Sendable {
         step -= 1
         (frames, late, calm, sinceUp) = (0, 0, 0, 0)
         return true
+    }
+    /// A frame was lost, for the chip's own memory did not hold what was in it: less at once, and not soon more again.
+    mutating func lost() {
+        step = min(step + 1, Self.steps.count - 1)
+        patience = min(60, max(30, patience * 2))
+        (frames, late, calm, sinceUp) = (0, 0, 0, 0)
     }
     /// Less than there could be is drawn: worth another frame at rest.
     var isLow: Bool { step > floor }

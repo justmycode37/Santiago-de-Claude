@@ -12,6 +12,8 @@ final class StationPart: WorldPart {
         var land: [TileKey] = [], version = -1
         /// How much higher it counts as being than the land that hides it: more while the land there is only roughly known.
         var before = Float(StationPart.before)
+        /// Where its own houses and roofs are.
+        var place: Footprint?
         init(row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head) {
             (self.row, self.frame, self.level, self.slice, self.mesh) = (row, frame, level, slice, mesh)
             fades = mesh.pieces.map { _ in StationFade() }
@@ -33,12 +35,19 @@ final class StationPart: WorldPart {
         }
     }
 
-    let file: StationFile?
-    /// Buildings a landmark may stand for.
-    private let apart: Set<UInt64>
-    /// The surveyed buildings each station draws itself.
-    private let keys: [Int: [UInt64]]
-    private let letters = StationLetters()
+    /// What is read before the first frame, away from the main thread.
+    nonisolated private struct Read: Sendable {
+        let file: StationFile
+        /// Buildings a landmark may stand for.
+        let apart: Set<UInt64>
+        /// The surveyed buildings each station draws itself.
+        let keys: [Int: [UInt64]]
+        let letters: StationLetters?
+    }
+    private let source: @Sendable () -> StationFile?, landmarks: @Sendable () -> Set<UInt64>
+    private var read: Read?
+    var file: StationFile? { read?.file }
+    private var letters: StationLetters? { read?.letters }
     private var picture: (any MTLTexture)?
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, tail: (any MTLRenderPipelineState)?, well: (any MTLRenderPipelineState)?
     private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
@@ -46,6 +55,10 @@ final class StationPart: WorldPart {
     private var gpu: WorldGPU?
 
     private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
+    /// How large each is that has been made once, and when there last was no room for one.
+    private var sizes: [Int: Int] = [:], full = -Double.infinity
+    /// Those the land did not reach yet, and which land that was: they are tried again on another.
+    private var early: [Int: Int] = [:]
     private(set) var bytes = 0
     /// Stops of trams, buses and boats, kept without heights: laid on the land, again when finer land has come, and seen from less far.
     private let onLand: Bool
@@ -57,22 +70,25 @@ final class StationPart: WorldPart {
     /// Stops wait for land that is at most this far off, metres.
     private static let rough = 12.0
 
-    init(file: StationFile? = .bundled(), apart: Set<UInt64> = StationPart.landmarks(), onLand: Bool = false) {
-        (self.file, self.apart, self.onLand) = (file, apart, onLand)
-        keys = Dictionary(grouping: file?.own ?? []) { $0.row }.mapValues { $0.map(\.key) }
+    init(file: @escaping @Sendable () -> StationFile? = { .bundled() }, apart: @escaping @Sendable () -> Set<UInt64> = { StationPart.landmarks() }, onLand: Bool = false) {
+        (source, landmarks, self.onLand) = (file, apart, onLand)
+    }
+    @concurrent nonisolated private static func open(_ file: @Sendable () -> StationFile?, _ apart: @Sendable () -> Set<UInt64>) async -> Read? {
+        file().map { f in Read(file: f, apart: apart(), keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }, letters: StationLetters()) }
     }
 
     /// The stops of trams, buses and boats.
-    static func stops() -> StationPart { StationPart(file: .bundled("stops"), apart: [], onLand: true) }
+    static func stops() -> StationPart { StationPart(file: { .bundled("stops") }, apart: { [] }, onLand: true) }
 
     /// What the landmarks in the app stand for.
-    static func landmarks() -> Set<UInt64> {
+    nonisolated static func landmarks() -> Set<UInt64> {
         guard let list = LandmarkPart.bundled("landmarks.json").flatMap({ try? LandmarkIndex($0) }) else { return [] }
         return Set(list.landmarks.flatMap(\.replaces).map { BuildingMesh.key($0) }).subtracting([0])
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        guard file != nil else { return }
+        read = await Self.open(source, landmarks)
+        guard read != nil else { return }
         let l = try await gpu.library(StationShader.source)
         solid = try await gpu.pipeline(l, "stationVertex", "stationFragment")
         fading = try await gpu.pipeline(l, "stationVertex", "stationFading")
@@ -131,6 +147,7 @@ final class StationPart: WorldPart {
         }
         world.triangles += triangles
         self.triangles = triangles
+        world.calls += numbers.calls
         if moving { isStale = true }
         return moving || waits
     }
@@ -148,7 +165,7 @@ final class StationPart: WorldPart {
     }
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
-        guard let file, let gpu else { return }
+        guard let read, let gpu else { return }
         let now = frame.time
         chosen = (frame.eye, frame.look, frame.up(0), now)
         isStale = false
@@ -173,33 +190,34 @@ final class StationPart: WorldPart {
                 let l = stands ? StationDetail.level(away: min(s.aways[i], most * 0.9), focal: frame.focal, tight: tight, now: s.fades[i].level) ?? .far : nil
                 if stands != s.isUp { s.fades[i] = StationFade(at: l) } else { s.fades[i].go(to: l, at: now) }
             }
-            if stands != s.isUp { s.isUp = stands; world.replace(station: keys[s.row] ?? [], stands) }
+            if stands != s.isUp { s.isUp = stands; world.replace(station: s.row, read.keys[s.row] ?? [], stands, by: s.place) }
             if s.away < most * 1.1 { s.wanted = now }
         }
-        guard coming.count < 3 else { return }
+        guard coming.count < 3, now - full > 2 else { return }
+        let room = limit - bytes + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
         let land = onLand ? (world.ground as? LandPart)?.store : nil
         if onLand {
             guard let land else { return }
             // (also what is not in view: laid on rough land it may be so far off that it never would be)
             var due: (station: Standing, away: Double)?
             for s in standing.values where s.version != land.version && !coming.contains(s.row) {
-                let r = file.rows[s.row], away = simd_length(SIMD2(r.frame.x - ex, r.frame.y - ey)) / frame.anchor.metre - r.reach
+                let r = read.file.rows[s.row], away = simd_length(SIMD2(r.frame.x - ex, r.frame.y - ey)) / frame.anchor.metre - r.reach
                 guard away < most else { continue }
-                if land.sheets(in: Self.square(r)).map(\.key) == s.land { s.version = land.version; continue }
+                if land.sheets(in: Self.square(r)).map(\.key) == s.land || early[s.row] == land.version { s.version = land.version; continue }
                 if due.map({ away < $0.away }) ?? true { due = (s, away) }
             }
             if let s = due?.station {
                 coming.insert(s.row)
-                Task { await fetch(s.row, file, gpu, land.sheets(in: Self.square(file.rows[s.row])), land.version) }
+                fetch(s.row, read, gpu, world, land.sheets(in: Self.square(read.file.rows[s.row])), land.version)
                 return
             }
         }
         var next: (row: Int, away: Double)?
-        for (i, r) in file.rows.enumerated() {
+        for (i, r) in read.file.rows.enumerated() {
             let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
-            guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i) else { continue }
-            // (the first land there is may be hundreds of metres off)
-            if let land, (land.off(at: r.place) ?? .infinity) > Self.rough { continue }
+            guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i), sizes[i] ?? 0 <= room else { continue }
+            // (the first land there is may be hundreds of metres off, or not reach it yet)
+            if let land, early[i] == land.version || (land.off(at: r.place) ?? .infinity) > Self.rough { continue }
             let level = onLand ? world.height(at: r.place) ?? r.level : r.level, up = frame.up(level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
             // (what lies behind comes after what is seen)
             let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
@@ -208,11 +226,11 @@ final class StationPart: WorldPart {
             if next.map({ rank < $0.away }) ?? true { next = (i, rank) }
         }
         guard let next else { return }
-        let sheets = land?.sheets(in: Self.square(file.rows[next.row]))
+        let sheets = land?.sheets(in: Self.square(read.file.rows[next.row]))
         if let sheets, sheets.isEmpty { return }
         coming.insert(next.row)
         isStale = true
-        Task { await fetch(next.row, file, gpu, sheets, land?.version ?? 0) }
+        fetch(next.row, read, gpu, world, sheets, land?.version ?? 0)
     }
 
     private static func square(_ r: StationFile.Row) -> MercatorRect {
@@ -221,20 +239,30 @@ final class StationPart: WorldPart {
     }
 
     /// `land`: what it is laid on, nil where it has its own heights.
-    private func fetch(_ row: Int, _ file: StationFile, _ gpu: WorldGPU, _ land: [LandSheet]?, _ version: Int) async {
-        defer { coming.remove(row); isStale = true }
-        guard let made = await Self.make(row, file, letters?.letters ?? [:], apart, land) else { broken.insert(row); return }
-        // (the land there is does not reach it yet)
-        guard let mesh = made.mesh else { return }
+    private func fetch(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ world: WorldContext, _ land: [LandSheet]?, _ version: Int) {
+        Task {
+            await bring(row, read, gpu, land, version)
+            coming.remove(row)
+            isStale = true
+            // (also when it did not come: another one may, on a map that stands still)
+            world.feed.arrived()
+        }
+    }
+
+    private func bring(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ land: [LandSheet]?, _ version: Int) async {
+        let file = read.file
+        guard let made = await Self.make(row, file, read.letters?.letters ?? [:], read.apart, land) else { broken.insert(row); return }
+        guard let mesh = made.mesh else { early[row] = version; return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
-        while bytes + head.bytes > limit { guard drop(gpu, now: now) else { return } }
+        sizes[row] = head.bytes
+        while bytes + head.bytes > limit { guard drop(gpu, now: now) else { full = now; return } }
         var slice = gpu.arena.take(head.bytes)
         while slice == nil, drop(gpu, now: now) { slice = gpu.arena.take(head.bytes) }
-        guard let slice else { return }
+        guard let slice else { full = now; return }
         bytes += slice.bytes
         await Self.copy(mesh, head, Place(to: slice.contents))
         let s = Standing(row: row, frame: file.rows[row].frame, level: made.level, slice: slice, mesh: head)
-        (s.wanted, s.began, s.land, s.version) = (now, now, land?.map(\.key) ?? [], version)
+        (s.wanted, s.began, s.place, s.land, s.version) = (now, now, made.place, land?.map(\.key) ?? [], version)
         if let old = standing[row] {  // on finer land now
             (s.away, s.isUp, s.wanted, s.began) = (old.away, old.isUp, old.wanted, old.began)
             if old.fades.count == s.fades.count { (s.fades, s.aways) = (old.fades, old.aways) }
@@ -246,14 +274,21 @@ final class StationPart: WorldPart {
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ land: [LandSheet]?) async -> (mesh: WorldStationMesh?, level: Double)? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ land: [LandSheet]?) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?)? {
         guard var plan = try? file.plan(row) else { return nil }
-        var level = file.rows[row].level
+        let r = file.rows[row]
+        var level = r.level
         if let land {
-            guard let laid = plan.laid(on: land, round: file.rows[row].frame) else { return (nil, level) }
+            guard let laid = plan.laid(on: land, round: r.frame) else { return (nil, level, nil) }
             (plan, level) = laid
         }
-        return (WorldStationMesh(plan, reach: Float(file.rows[row].reach), letters: letters, apart: apart), level)
+        // (what it has of its own of the surveyed buildings)
+        let own = plan.bodies.filter { $0.key != 0 && !apart.contains($0.key) && [.roof, .hall, .house].contains($0.kind) }
+        let place = Footprint(r.frame, own.lazy.flatMap { b in stride(from: 0, to: b.corners.count - 2, by: 3).map { k in
+            func at(_ i: Int) -> SIMD2<Double> { let p = b.points[Int(b.corners[i])]; return SIMD2(Double(p.x), Double(p.y)) }
+            return (at(k), at(k + 1), at(k + 2))
+        } })
+        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart), level, place)
     }
 
     @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {
@@ -262,8 +297,9 @@ final class StationPart: WorldPart {
         m.mouths.withUnsafeBytes { if let b = $0.baseAddress { (p.to + h.mouths).copyMemory(from: b, byteCount: $0.count) } }
     }
 
+    private func isIdle(_ s: Standing, _ now: Double) -> Bool { now - s.wanted > 1 && !s.isUp }
     private func drop(_ gpu: WorldGPU, now: Double) -> Bool {
-        guard let s = standing.values.filter({ now - $0.wanted > 1 && !$0.isUp }).min(by: { $0.wanted < $1.wanted }) else { return false }
+        guard let s = standing.values.filter({ isIdle($0, now) }).min(by: { $0.wanted < $1.wanted }) else { return false }
         standing[s.row] = nil
         bytes -= s.slice.bytes
         gpu.arena.give(s.slice, after: gpu.ring.frame)

@@ -23,6 +23,14 @@ nonisolated enum BuildingDetail {
         return isPast(r.middle, now.map { $0 != .near }) ? .middle : .near
     }
 
+    /// How far away cells are drawn for them to be `most` at most, metres; infinite when all may be.
+    /// - Parameter now: what it was: it goes out again only when there is clearly room
+    static func within(_ away: [Double], most: Int, now: Double) -> Double {
+        let there = away.count { $0 <= now }
+        if there <= most, now == .infinity || there > most * 3 / 4 { return now }
+        return away.count <= most ? .infinity : most > 0 ? away.sorted()[most - 1] : 0
+    }
+
     /// How much sooner the coarser levels have to come for the cells in view to stay within `most` triangles.
     /// - Parameters:
     ///   - cells: how far away each is, and its triangles at each level

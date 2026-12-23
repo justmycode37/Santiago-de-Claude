@@ -40106,6 +40106,28 @@
         }
       }
     },
+    "The format in which the shapes of swisstopo’s 3D buildings are packed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Format, in dem die Formen der 3D-Gebäude von swisstopo gepackt sind."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le format dans lequel les formes des bâtiments 3D de swisstopo sont compressées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il formato in cui sono compresse le forme degli edifici 3D di swisstopo."
+          }
+        }
+      }
+    },
     "The entrance %@": {
       "localizations": {
         "de": {
@@ -47643,6 +47665,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lavoro e formazione"
+          }
+        }
+      }
+    },
+    "Written anew in Swift, and only the part that reads them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Swift neu geschrieben, und nur der Teil, der sie liest."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réécrit en Swift, et seulement la partie qui les lit."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riscritto in Swift, e solo la parte che le legge."
           }
         }
       }

@@ -30,7 +30,8 @@ nonisolated struct QuantizedMesh: Sendable {
             }
             func float(_ o: Int) -> Float { Float(bitPattern: UInt32(littleEndian: b.loadUnaligned(fromByteOffset: o, as: UInt32.self))) }
             let low = float(24), high = float(28), n = try u32()
-            guard low.isFinite, high.isFinite, n > 2, n < 1 << 20, at + n * 6 <= bytes else { throw Failure.damaged }
+            // (broken heights would be slopes of no number)
+            guard low >= -1000, high <= 10_000, high >= low, n > 2, n < 1 << 20, at + n * 6 <= bytes else { throw Failure.damaged }
             func deltas() throws -> [UInt16] {
                 var value = 0, bad = false
                 let from = at

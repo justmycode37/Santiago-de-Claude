@@ -70,6 +70,25 @@ import Testing
         }
     }
 
+    /// Heights no mountain has, or upside down: refused, not made into slopes of no number.
+    @Test func brokenHeightsAreRefused() {
+        for (low, high) in [(-3e38, 3e38), (0, 20_000), (900, 100), (0, Float.nan), (-Float.infinity, 0)] as [(Float, Float)] {
+            var d = Self.tile(3, low: 0, high: 100) { x, _ in 100 * x }
+            d.replaceSubrange(24..<32, with: [low, high].flatMap { v in withUnsafeBytes(of: v) { Array($0) } })
+            #expect(throws: QuantizedMesh.Failure.self) { try QuantizedMesh(d) }
+        }
+    }
+
+    /// What lies on the disk is not trusted either: a triangle with a corner that is not there.
+    @Test func aKeptTileWithAWrongCornerIsRefused() throws {
+        let k = TileKey(13, 8530, 6232), good = try LandMesh(QuantizedMesh(Self.tile(4, low: 0, high: 100) { x, _ in 100 * x }), k).blob()
+        #expect(LandSheet(k, good) != nil && good.size(3) > 40)
+        var bad = good.data
+        let at = good.offset(3)
+        bad[at + 20] = 0xff; bad[at + 21] = 0xff
+        #expect(try LandSheet(k, TileBlob(bad)) == nil)
+    }
+
     /// Cut off anywhere, or with any byte wrong, a tile is refused or read: never a crash.
     @Test func brokenTilesDoNotCrash() {
         let good = Self.tile(5, low: 0, high: 100, normals: true) { x, _ in 100 * x }

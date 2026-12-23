@@ -62,12 +62,14 @@ final class WorldContext {
     var quality = Budget.Quality()
     /// Triangles the parts have drawn in this frame, for the numbers; each part keeps to its own share of `Budget.triangles`.
     var triangles = 0
+    /// How often the parts tell the graphics chip to draw in this frame, over all passes: `Budget.calls` at most. Who comes last makes do with what is left.
+    var calls = 0
     /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
     func soon(_ seconds: Double) { pause = min(pause ?? seconds, seconds) }
     fileprivate(set) var pause: Double?
-    func begin() { (triangles, pause) = (0, nil) }
+    func begin() { (triangles, calls, pause) = (0, 0, nil) }
 
-    /// Fewer and only the nearest tiles: little data to use, or a phone in a pocket.
+    /// Fewer and only the nearer tiles: the phone is asked to use little data (Low Data Mode).
     var lean = false
 
     /// The buildings of swisstopo's that something of ours stands in the place of (`BuildingMesh.key` of their ids): they are left
@@ -76,17 +78,23 @@ final class WorldContext {
     private(set) var replaced: Set<UInt64> = []
     /// Those of them a landmark stands for: a station leaves them out of its own, too.
     private(set) var landmarked: Set<UInt64> = []
-    private var stationed: Set<UInt64> = []
-    func replace(_ ids: [String], _ isThere: Bool = true) {
-        let keys = ids.map(BuildingMesh.key).filter { $0 != 0 }
+    /// Who stands there, by its name, and a number that changes with it.
+    private(set) var replacing: [String: Replacing] = [:]
+    private(set) var replacings = 0
+    func replace(_ ids: [String], _ isThere: Bool = true, by place: Footprint? = nil) {
+        let keys = Set(ids.map(BuildingMesh.key)).subtracting([0])
         if isThere { landmarked.formUnion(keys) } else { landmarked.subtract(keys) }
-        replaced = landmarked.union(stationed)
+        replace("landmark " + ids.joined(), isThere ? Replacing(keys: keys, place: place) : nil)
     }
     /// The same for the roofs, halls and houses a station draws itself while it stands.
-    func replace(station keys: [UInt64], _ isThere: Bool) {
+    func replace(station row: Int, _ keys: [UInt64], _ isThere: Bool, by place: Footprint? = nil) {
         guard !keys.isEmpty else { return }
-        if isThere { stationed.formUnion(keys) } else { stationed.subtract(keys) }
-        replaced = landmarked.union(stationed)
+        replace("station \(row)", isThere ? Replacing(keys: Set(keys), place: place) : nil)
+    }
+    private func replace(_ name: String, _ by: Replacing?) {
+        replacing[name] = by
+        replaced = replacing.values.reduce(into: []) { $0.formUnion($1.keys) }
+        replacings += 1
     }
 
     init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed) = (gpu, feed) }
