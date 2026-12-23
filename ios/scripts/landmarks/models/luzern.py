@@ -8,27 +8,14 @@ eaves 457.9, top storey 460.9, crowns of the platform hall 449.0, raised hand of
 Not known: the walls of the inner yard behind the west corner. The front hall's opening into the ground below the square is left out."""
 import math
 from shapely.geometry import Polygon, box
-from kit.build import Opening as O, rect, offset, circle
+from kit.build import Opening as O, rect, offset
+from kit.station import slab, dial, sbb
 
 IGNORE = [(-52, -1.7, 56, 13, 'inside the front hall: the laser goes through its glass roof'), (-42, -181, 52, -29, 'tie rods and lamps in the platform hall')]
 
 
 def build(b):
     front(b); long(b); corners(b); hall(b); portal(b)
-
-
-# -- what the kit does not have
-
-def slab(b, a, c, poly, d0, d1, mat, back=True, tone=None):
-    """A flat shape (u, z) on the wall a→c, from d0 to d1 in front of it, with its holes."""
-    P, _ = b.on_wall(a, c)
-    for g in (poly.geoms if hasattr(poly, 'geoms') else [poly]):
-        from shapely.geometry.polygon import orient
-        g = orient(g); R = [list(r.coords)[:-1] for r in (g.exterior, *g.interiors)]
-        b.face([P(u, z, d1) for u, z in R[0]], mat, [[P(u, z, d1) for u, z in r] for r in R[1:]], tone)
-        if back: b.face([P(u, z, d0) for u, z in R[0]][::-1], mat, [[P(u, z, d0) for u, z in r][::-1] for r in R[1:]], tone)
-        for r in R:
-            for (u, z), (v, w) in zip(r, r[1:] + r[:1]): b.add([P(u, z, d1), P(u, z, d0), P(v, w, d0), P(v, w, d1)], [(0, 1, 2), (0, 2, 3)], mat, tone=tone)
 
 
 def west(y): return -51.0 - 0.115 * (y + 1.8)
@@ -77,19 +64,7 @@ def front(b):
             if b.lod == 0: b.lathe(x, 13.32, [(0.09, 435.7), (0.09, 444.8)], 'steel', 6, 60)
     if b.lod < 2:
         with b.part('front-signs'):
-            a, c = (3.2, 10.55), (1.2, 10.55); z, r, n = 442.35, 0.68, b.pick(24, 10); P, _ = b.on_wall(a, c)
-            b.rings([[P(1 + r * 1.04 * math.cos(math.tau * i / n), z + r * 1.04 * math.sin(math.tau * i / n), d) for i in range(n)][::-1] for d in (0.22, -0.9)], 'white-metal', 40); b.clock(a, c, 1, z, r, ring='white-metal', proud=0.18)
-            b.block((4.5, 10.3), (0, 10.3), 0.2, 1.65, 440.95, 441.5, 0.35, 'red'); P, _ = b.on_wall((4.5, 10.3), (0, 10.3)); s = 1.85
-            for w in ('SBB', 'CFF', 'FFS') if b.lod == 0 else ():
-                for ch in w: letter(b, P, ch, s, 441.02, 0.26, 0.4); s += 0.3
-                s += 0.12
-
-
-STROKES = {'S': ((0, 0, 1, .2), (0, .4, 1, .6), (0, .8, 1, 1), (0, .6, .22, .8), (.78, .2, 1, .4)), 'B': ((0, 0, .22, 1), (.22, 0, 1, .2), (.22, .4, 1, .6), (.22, .8, 1, 1), (.8, .2, 1, .4), (.8, .6, 1, .8)), 'C': ((0, 0, 1, .2), (0, .8, 1, 1), (0, .2, .22, .8)), 'F': ((0, 0, .22, 1), (.22, .8, 1, 1), (.22, .4, .9, .6))}
-
-
-def letter(b, P, ch, u, z, w, h):
-    for x0, y0, x1, y1 in STROKES[ch]: b._block(P, u + w * x0, u + w * x1, z + h * y0, z + h * y1, 0.35, 'white-metal', back=0.1)
+            dial(b, (3.2, 10.55), (1.2, 10.55), 1, 442.35, 0.68, 0.22, 0.9); sbb(b, (4.5, 10.3), (0, 10.3), 0.2, 441.0, 0.42, 0.35, 3.4, back=0.1)
 
 
 # -- the long building
@@ -230,7 +205,7 @@ def portal(b):
         if b.lod < 2:
             for m in (-1.9, 1.9): b.column(m, 62.0, 445.0, 449.7, 0.27, S, 'corinthian' if b.lod == 0 else 'tuscan', b.pick(12, 6))
             slab(b, a, c, box(-2.4, 449.4, 2.4, 449.95).intersection(Polygon(arc(5.05, 444.95))), -1.6, -0.8, S) if b.lod == 0 else None
-            z, r, m = 447.0, 0.7, b.pick(24, 10); P, _ = b.on_wall((1, 62.4), (-1, 62.4)); b.rings([[P(1 + r * 1.04 * math.cos(math.tau * i / m), z + r * 1.04 * math.sin(math.tau * i / m), d) for i in range(m)][::-1] for d in (0.0, -1.25)], 'white-metal', 40); b.clock((1, 62.4), (-1, 62.4), 1, z, r, ring='white-metal', proud=0.0)
+            dial(b, (1, 62.4), (-1, 62.4), 1, 447.0, 0.7, 0.04, 1.25)
         for s in (-1, 1):
             with b.at(0, 0, mirror=s < 0): pier(b, S, G)
     with b.at(2.2, 0), b.part('zeitgeist'):

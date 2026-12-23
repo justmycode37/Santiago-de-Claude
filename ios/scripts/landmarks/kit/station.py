@@ -1,0 +1,44 @@
+"""What stations have in common: flat shapes on a wall (arches, gables, canopies in section), round clocks that hang free, the railways' lettering."""
+import math
+from shapely.geometry import Polygon
+from shapely.geometry.polygon import orient
+
+
+def slab(b, a, c, poly, d0, d1, mat, back=True, front=True, tone=None):
+    """A flat shape (u, z) on the wall a→c (as `Builder.wall`: outside on the right), from d0 to d1 in front of it, with its holes."""
+    P, _ = b.on_wall(a, c); poly = poly if hasattr(poly, 'geom_type') else Polygon(poly)
+    for g in (poly.geoms if hasattr(poly, 'geoms') else [poly]):
+        if g.geom_type != 'Polygon' or g.is_empty: continue
+        g = orient(g); R = [list(r.coords)[:-1] for r in (g.exterior, *g.interiors)]
+        if front: b.face([P(u, z, d1) for u, z in R[0]], mat, [[P(u, z, d1) for u, z in r] for r in R[1:]], tone)
+        if back: b.face([P(u, z, d0) for u, z in R[0]][::-1], mat, [[P(u, z, d0) for u, z in r][::-1] for r in R[1:]], tone)
+        for r in R:
+            for (u, z), (v, w) in zip(r, r[1:] + r[:1]): b.add([P(u, z, d1), P(u, z, d0), P(v, w, d0), P(v, w, d1)], [(0, 1, 2), (0, 2, 3)], mat, tone=tone)
+
+
+def arc(r, z=0.0, n=12, u=0.0, h=None):
+    """Half a circle over (u, z) from right to left, as points (u, z); h: its height, if it is flatter or steeper."""
+    return [(u + r * math.cos(math.pi * i / n), z + (h or r) * math.sin(math.pi * i / n)) for i in range(n + 1)]
+
+
+def dial(b, a, c, u, z, r, depth=0.2, back=0.0, time=(10, 9), ring='white-metal'):
+    """A station clock as a drum, `depth` thick in front of the wall and reaching `back` behind it."""
+    if b.lod == 2: b.clock(a, c, u, z, r, proud=depth); return
+    P, _ = b.on_wall(a, c); n = b.pick(28 if r > 0.9 else 20, 12); k = r * 1.04
+    b.rings([[P(u + k * math.cos(math.tau * i / n), z + k * math.sin(math.tau * i / n), d) for i in range(n)][::-1] for d in (depth, -back)], ring, 40); b.clock(a, c, u, z, r, ring=ring, time=time, proud=depth - 0.04)
+
+
+STROKES = {'S': ((0, 0, 1, .2), (0, .4, 1, .6), (0, .8, 1, 1), (0, .6, .22, .8), (.78, .2, 1, .4)), 'B': ((0, 0, .22, 1), (.22, 0, 1, .2), (.22, .4, 1, .6), (.22, .8, 1, 1), (.8, .2, 1, .4), (.8, .6, 1, .8)),
+           'C': ((0, 0, 1, .2), (0, .8, 1, 1), (0, .2, .22, .8)), 'F': ((0, 0, .22, 1), (.22, .8, 1, 1), (.22, .4, .9, .6))}
+
+
+def sbb(b, a, c, u, z, h, depth=0.2, box=3.0, order=('SBB', 'CFF', 'FFS'), back=0.0, mat='white-metal'):
+    """The red box with the railways' letters beside it, h high, beginning at u; returns where it ends."""
+    if b.lod == 2: return u
+    P, _ = b.on_wall(a, c); b._block(P, u, u + box * h, z - h * 0.1, z + h * 1.1, depth, 'red', back=back); s = u + box * h + 0.35 * h
+    for w in order if b.lod == 0 else ():
+        for ch in w:
+            for x0, y0, x1, y1 in STROKES[ch]: b._block(P, s + 0.62 * h * x0, s + 0.62 * h * x1, z + h * y0, z + h * y1, depth, mat, back=back)
+            s += 0.76 * h
+        s += 0.24 * h
+    return s
