@@ -8,7 +8,7 @@ work="${TMPDIR:-/tmp}/santiago-settings-logic-$(echo "$here" | shasum | cut -c1-
 rm -rf "$work/Sources" "$work/Tests"
 mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests"
 S="$here/Santiago"
-for f in Core/SettingsStore.swift Core/AppPlace.swift Kante/KanteHelpers.swift Kante/Generated \
+for f in Core/SettingsStore.swift Core/AppPlace.swift Kante/KanteHelpers.swift Kante/Generated Map/Model/MapZoom.swift \
          Addons/Addon.swift Addons/Addons.swift Addons/Places Addons/Events Addons/Fares Settings/WalkPace.swift Settings/AppLanguage.swift Onboarding/DemoRoute.swift; do
   [ -e "$S/$f" ] || continue
   mkdir -p "$work/Sources/Santiago/$(dirname "$f")"

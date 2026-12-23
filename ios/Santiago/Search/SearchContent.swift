@@ -6,7 +6,6 @@ import SwiftUI
 struct SearchContent: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
-    @Environment(PlacesStore.self) private var places
     @State private var confirmClear = false
 
     var body: some View {
@@ -19,7 +18,6 @@ struct SearchContent: View {
                 emptySearch
             }
         }
-        .onAppear { search.use(places) }
         .confirmationDialog("Clear what you searched for?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear search history", role: .destructive) { search.history.clear() }
         } message: {

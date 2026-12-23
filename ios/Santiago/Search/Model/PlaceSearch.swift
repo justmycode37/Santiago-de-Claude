@@ -17,7 +17,15 @@ nonisolated struct SearchArea: Hashable, Sendable {
 }
 
 nonisolated extension GeoBox {
-    init(around p: LatLon, km: Double) { self.init(lon: p.lon, lat: p.lat, km: km) }
+    init(around p: LatLon, km: Double) {
+        let h = km / 111.32, w = h / max(cos(p.lat * .pi / 180), 0.01)
+        self.init(west: p.lon - w, south: p.lat - h, east: p.lon + w, north: p.lat + h)
+    }
+
+    /// The part of it in the other box; without room (west after east) when they do not meet.
+    func clipped(to b: GeoBox) -> GeoBox {
+        GeoBox(west: max(west, b.west), south: max(south, b.south), east: min(east, b.east), north: min(north, b.north))
+    }
 }
 
 /// Places by name or kind: the engine's own when it can (its tags search), else Photon, OpenStreetMap's API and Wikidata

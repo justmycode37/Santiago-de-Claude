@@ -128,18 +128,8 @@ extension SearchStore {
 
     // MARK: The map
 
-    /// Shows the places: the camera takes them all in, a little above the middle (the sheet covers the lower part).
-    func fit(_ places: [SearchResult]) {
-        guard let app, !places.isEmpty else { return }
-        let lats = places.map(\.position.lat), lons = places.map(\.position.lon)
-        let span = max((lats.max()! - lats.min()!) * 1.5, (lons.max()! - lons.min()!) * 1.5, 0.006)
-        let center = CLLocationCoordinate2D(latitude: (lats.max()! + lats.min()!) / 2 - span * 0.2, longitude: (lons.max()! + lons.min()!) / 2)
-        withAnimation { app.camera = .region(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span))) }
-    }
-
-    func focusAbove(_ p: LatLon) {
-        app?.focus(CLLocationCoordinate2D(latitude: p.lat - 0.0016, longitude: p.lon), span: 0.01)
-    }
+    /// Shows the places: the camera takes them all in.
+    func fit(_ places: [SearchResult]) { if !places.isEmpty { app?.map.fit(places.map(\.coordinate), maxZoom: 16) } }
 
     static let onlySwitzerland = "Pins can only be placed in Switzerland."
 

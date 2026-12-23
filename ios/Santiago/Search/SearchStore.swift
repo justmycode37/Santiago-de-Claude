@@ -37,8 +37,8 @@ final class SearchStore {
     /// A dropped pin's name once it is known: the card shows this in place of the pin it was opened with.
     var renamed: [String: AppPlace] = [:]
 
-    /// Finds the platforms of a station for "Bern Gleis 7"; set by whoever has them.
-    @ObservationIgnored var platforms: KanteSearch.PlatformFinder?
+    /// Finds the platforms of a station for "Bern Gleis 7", once the stops that come with the app are read.
+    @ObservationIgnored private var platforms: KanteSearch.PlatformFinder?
     /// Shows a line's vehicles on the map; the line rows are offered once this is set.
     @ObservationIgnored var openLine: ((LineSearch.Group) -> Void)?
 
@@ -88,6 +88,10 @@ final class SearchStore {
         }
         session = makeSession(.to)
         Task { [engine] in await engine.ready() }
+        Task { [weak self] in
+            if let pack = await PlatformStore.shared.pack() { self?.platforms = KanteSearch.finder(pack) }
+        }
+        app.map.onUserGesture(self) { [weak self] gesture in if gesture == .pan || gesture == .zoom { self?.mapMovedByHand() } }
     }
 
     /// The map's places answer in the search too.
@@ -122,7 +126,7 @@ final class SearchStore {
     var context: SearchContext {
         guard let app else { return .bern }
         let start = app.from.map { LatLon($0.coordinate) }, gps = app.location.location.map { LatLon($0.coordinate) }
-        guard let r = app.visibleRegion else {
+        guard let r = app.map.region else {
             let c = SearchContext(around: LatLon(app.here))
             return SearchContext(gps: gps, center: c.center, view: c.view, start: start)
         }
@@ -301,7 +305,7 @@ final class SearchStore {
     func openCard(_ r: SearchResult) {
         guard let app else { return }
         cardOpened(r)
-        focusAbove(r.position)
+        app.map.show(r.coordinate)
         if case .place = app.path.last { app.path.removeLast() }
         app.open(.place(r.appPlace))
     }

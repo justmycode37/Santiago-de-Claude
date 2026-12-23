@@ -66,20 +66,20 @@ final class PlacesStore {
     /// The map settled, or the layers changed: load what is needed and choose the icons.
     /// - Parameters:
     ///   - region: what the map shows; nil → nothing
+    ///   - zoom: the map's zoom
     ///   - hidden: the groups switched off (`Settings.mapHidden`)
     ///   - enabled: whether the Places add-on is on
-    func update(region: MKCoordinateRegion?, hidden: [String], enabled: Bool) {
+    func update(region: MKCoordinateRegion?, zoom: Double, hidden: [String], enabled: Bool) {
         viewTask?.cancel()
         let groups = Set(MapGroup.placeGroups.filter { !hidden.contains($0.rawValue) })
         guard enabled, let region, !groups.isEmpty,
-              PlaceLayout.shows(longitudeDelta: region.span.longitudeDelta) else {
+              zoom >= PlaceLayout.minZoom else {
             if !shown.isEmpty { shown = [] }
             return
         }
         let view = GeoBox(center: region.center, latitudeDelta: region.span.latitudeDelta, longitudeDelta: region.span.longitudeDelta)
         let around = GeoBox(center: region.center, latitudeDelta: region.span.latitudeDelta,
                             longitudeDelta: region.span.longitudeDelta, margin: 0.25)
-        let zoom = PlaceLayout.zoom(longitudeDelta: region.span.longitudeDelta)
         viewTask = Task { [weak self] in
             guard let self else { return }
             let keys = await self.loadBox(around)

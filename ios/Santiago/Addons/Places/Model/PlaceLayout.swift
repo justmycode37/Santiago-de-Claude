@@ -5,7 +5,7 @@ import Foundation
 /// Where icons would crowd, the higher-ranked ones are placed first and the rest appear as you zoom in
 /// (src/extensions/places/index.ts).
 nonisolated enum PlaceLayout {
-    /// Places show from this zoom (web zoom levels: 256-point tiles).
+    /// Places show from this zoom (the web map's, `MapZoom`).
     static let minZoom = 12.5
     /// The most icons at once.
     static let maxIcons = 90
@@ -13,12 +13,6 @@ nonisolated enum PlaceLayout {
     static let iconSize = 26.0
     /// Names show under the icons from this zoom.
     static let labelZoom = 18.0
-
-    /// The web zoom level of a map that shows `longitudeDelta` degrees across `width` points.
-    static func zoom(longitudeDelta: Double, width: Double = 390) -> Double {
-        guard longitudeDelta > 0 else { return 22 }
-        return log2(360 * width / (256 * longitudeDelta))
-    }
 
     /// The room each icon keeps around it, in points: it shrinks with zoom (13 → 16, 17 → 8, 18.5 → 3).
     static func spacing(zoom: Double) -> Double {
@@ -28,11 +22,6 @@ nonisolated enum PlaceLayout {
             return a.1 + (b.1 - a.1) * (zoom - a.0) / (b.0 - a.0)
         }
         return stops[stops.count - 1].1
-    }
-
-    /// Whether places are drawn at all for a view this wide.
-    static func shows(longitudeDelta: Double, width: Double = 390) -> Bool {
-        zoom(longitudeDelta: longitudeDelta, width: width) >= minZoom - 0.5
     }
 
     /// The places to draw: those of the groups shown inside `box`, thinned so no two icons are closer than `spacing`

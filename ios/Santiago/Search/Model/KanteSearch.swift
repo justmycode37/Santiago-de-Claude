@@ -155,6 +155,15 @@ nonisolated enum KanteSearch {
     /// Finds the platform `ref` (as typed) of a station of the engine (its id); nil when it is not known.
     typealias PlatformFinder = @Sendable (_ stationID: String, _ ref: String) -> Platform?
 
+    /// Finds platforms in the stops that come with the app.
+    static func finder(_ pack: PlatformPack) -> PlatformFinder {
+        { id, ref in
+            let key = PlatformPack.platformKey(ref)
+            guard let stop = pack.stop(id: id), let e = stop.edges.first(where: { $0.key == key }) else { return nil }
+            return Platform(stop: stop.name, ref: e.ref, mode: "\(stop.mode)", position: LatLon(e.coordinate))
+        }
+    }
+
     private static let platformMode = ["train": "Train", "tram": "Tram", "bus": "Bus", "boat": "Boat", "cable": "Cable car"]
 
     static func result(_ p: Platform, from: LatLon) -> SearchResult {

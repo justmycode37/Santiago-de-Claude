@@ -175,6 +175,19 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertFalse(none.answered)
     }
 
+    func testAPlatformOfAStation() async throws {
+        let file = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { $0 + "/Stops/platforms.bin" }
+            ?? URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data/Stops/platforms.bin").path
+        let pack = try XCTUnwrap(PlatformStore.unpack(try Data(contentsOf: URL(fileURLWithPath: file))))
+        engine.answers { r in r.q == "Bern" ? [enginePlace("st:Parentch:1:sloid:7000", "Bern", lon: 7.4391, kind: .station) { $0.modes = [.rail] }] : [] }
+        let base = session().env
+        let s = SearchSession(env: .init(places: base.places, tiles: base.tiles, platforms: { KanteSearch.finder(pack) }, context: base.context))
+        await search(s, "Bern Gleis 7")
+        XCTAssertEqual(s.results.prefix(2).map(\.title), ["Bern, platform 7", "Bern"])
+        XCTAssertEqual(s.results.first?.subtitle.hasPrefix("Train · "), true)
+        XCTAssertNil(KanteSearch.finder(pack)("st:Parentch:1:sloid:7000", "99"))
+    }
+
     func testWhereTheSearchMeasuresFrom() {
         let view = SearchArea(west: 7.4, south: 46.9, east: 7.5, north: 47)
         var c = SearchContext(gps: LatLon(lat: 46.95, lon: 7.41), center: here, view: view, start: LatLon(lat: 46.91, lon: 7.49))

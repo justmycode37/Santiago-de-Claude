@@ -108,10 +108,8 @@ final class PlacesTests: XCTestCase {
     // MARK: Zoom and thinning
 
     func testZoomOfAView() {
-        // a 390-point-wide view of 0.0879° is zoom 14 on the web's 256-point tiles
-        XCTAssertEqual(PlaceLayout.zoom(longitudeDelta: 360 * 390 / (256 * 16384)), 14, accuracy: 1e-9)
-        XCTAssertTrue(PlaceLayout.shows(longitudeDelta: 0.06))
-        XCTAssertFalse(PlaceLayout.shows(longitudeDelta: 1))
+        // a 390-point-wide view of 0.0167° is zoom 14 on the web's 512-point tiles
+        XCTAssertEqual(MapZoom.zoom(longitudeDelta: 360 * 390 / (512 * 16384), width: 390), 14, accuracy: 1e-9)
     }
 
     func testSpacingShrinksWithZoom() {
