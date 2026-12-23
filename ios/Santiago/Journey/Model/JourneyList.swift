@@ -40,6 +40,8 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     var meeting: Meeting?
     /// "Tomorrow", above the first row of another day.
     var day: String?
+    /// How full its fullest train is expected to be, where that is worth a word (`Crowding.row`).
+    var crowd: Int?
 
     var flagText: String? { flag.map { $0 == .tight ? "Tight connection" : "Missed connection" } }
 }
@@ -107,7 +109,7 @@ nonisolated extension JourneyTimeline {
             gone: cancelled || (!c.onboard && secs < -45), arrive: SwissTime.clock(UInt32(max(0, end))), chain: chain(showLong: true),
             duration: SwissTime.shortDuration(Int((t1 - t0).rounded())), changes: Self.changesText(rides.count), board: board, flag: notes.flag,
             alert: notes.alert.map { ($0.text, $0.severity) },
-            outside: c.lessOutside ? "\(OutsideModel.outside(of: journey, shelter: c.shelter).minutes) min outside" : nil, meeting: c.meeting)
+            outside: c.lessOutside ? "\(OutsideModel.outside(of: journey, shelter: c.shelter).minutes) min outside" : nil, meeting: c.meeting, crowd: c.onboard ? nil : Crowding.row(rides))
     }
 
     /// "Leave in 5 min" and the platform of the first ride.
@@ -169,4 +171,49 @@ nonisolated enum JourneyListModel {
         return "\(what)."
     }
     private static func lowercased(_ day: String) -> String { ["Today", "Tomorrow", "Yesterday"].contains(day) ? day.lowercased() : day }
+}
+
+nonisolated extension JourneyChain {
+    /// "Walk 5 minutes, Train IC 8, via Olten".
+    var spoken: String {
+        var parts = items.map { item -> String in
+            switch item {
+            case .walk(let minutes, let over): return "Walk \(minutes) \(minutes == 1 ? "minute" : "minutes")" + (over ? ", longer than your maximum walk" : "")
+            case .ride(let line): return "\(line.mode.word) \(line.label)"
+            case .via(let name, _): return "via \(name)"
+            }
+        }
+        if more > 0 { parts.append("and \(more) more") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+nonisolated extension JourneyRowModel {
+    /// The row in one sentence, for VoiceOver.
+    var spoken: String {
+        var out = [title, "arrive \(arrive)", chain.spoken, duration, changes]
+        if let board {
+            out.append(["Board \(board.clock)", board.late > 0 ? "\(board.late) minutes late" : nil, board.platform.spoken].compactMap { $0 }.joined(separator: ", "))
+        }
+        if let flagText { out.append(flagText) }
+        if let alert { out.append(alert.text) }
+        if let crowd { out.append("Crowding \(Crowding.word(crowd))") }
+        if let outside { out.append(outside) }
+        if let meeting { out.append("Meet at \(meeting.stop), \(SwissTime.clock(UInt32(max(0, meeting.at)))), \(meeting.text)") }
+        return out.filter { !$0.isEmpty }.joined(separator: ". ")
+    }
+}
+
+/// The two trips of a meeting on one scale of time, as shares of the width: theirs above, yours joining it.
+nonisolated struct JoinScale: Equatable, Sendable {
+    var theirsStart: Double, mineStart: Double, meet: Double, end: Double
+
+    /// `all`: the meetings of the rows shown, which share the scale.
+    init?(_ m: Meeting, among all: [Meeting]) {
+        let list = all.isEmpty ? [m] : all
+        let t0 = list.map { min($0.mineStart, $0.theirsStart) }.min()!, t1 = list.map(\.until).max()!
+        guard t1 > t0 else { return nil }
+        func x(_ t: Double) -> Double { min(1, max(0, (t - t0) / (t1 - t0))) }
+        (theirsStart, mineStart, meet, end) = (x(m.theirsStart), x(m.mineStart), x(m.at), x(m.until))
+    }
 }

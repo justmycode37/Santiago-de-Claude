@@ -97,3 +97,17 @@ nonisolated struct JourneyTimeQuery: Equatable, Sendable {
         return "\(arriveBy ? "Arrive by" : "Leave") \(SwissTime.clock(date.kanteSeconds))\(day)"
     }
 }
+
+nonisolated extension JourneyTimeQuery {
+    /// The days the timetable has, whole; nil while the engine has not said.
+    static func covered(validFrom: String, validTo: String) -> ClosedRange<Date>? {
+        guard let a = SwissTime.moment(date: validFrom, time: "00:00"), let b = SwissTime.moment(date: validTo, time: "23:59"), a < b else { return nil }
+        return a...b
+    }
+
+    /// The time the sheet opens with: the one asked for, else what the journey on show says for this way of asking, else now.
+    static func proposal(arriveBy: Bool, asked: JourneyTimeQuery, start: Double?, end: Double?, now: Date) -> Date {
+        if let date = asked.date, asked.arriveBy == arriveBy { return date }
+        return (arriveBy ? end : start).map { Date(timeIntervalSince1970: $0) } ?? asked.date ?? now
+    }
+}

@@ -64,6 +64,14 @@ nonisolated struct JourneyVia: Hashable, Codable, Sendable {
     static let longestStay = 43_200
 
     var isValid: Bool { place.isValid && (0...Self.longestStay).contains(stayS) }
+
+    /// The stays offered, in seconds: none to three hours, and the one of a link where it is another.
+    static func stays(with own: Int? = nil) -> [Int] {
+        let all = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180].map { $0 * 60 }
+        return own.map { all.contains($0) ? all : (all + [$0]).sorted() } ?? all
+    }
+    /// "No stay", "30 min"; on the chip "Stay 30 min".
+    static func stayText(_ s: Int, chip: Bool = false) -> String { s <= 0 ? "No stay" : (chip ? "Stay " : "") + SwissTime.shortDuration(s) }
 }
 
 nonisolated struct SharedJourney: Hashable, Sendable {
