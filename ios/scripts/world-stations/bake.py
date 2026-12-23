@@ -16,10 +16,11 @@ LANDMARK_OF = {}
 def bake(s):
     c = rasters.crop(s['key'], rasters.area(s)); core = shapely.union_all([p for p, under in s['platforms'] if not under]); note = {}
     if core.is_empty: core = shapely.MultiPoint([(x, y) for x, y, *_ in s['places']]).buffer(6)
-    ts = shape.tracks(c, core); rail = shape.Rail(ts); plats = [p for whole, under in s['platforms'] for q in shape.split(whole, ts) if (p := shape.platform(c, q, rail)) is not None and not (under and p['seen'] < .5)]
+    ts = shape.tracks(c, core); rail = shape.Rail(ts); pieces = [(q, under) for whole, under in s['platforms'] for q in shape.split(whole, ts)]; plats = [p for q, under in pieces if (p := shape.platform(c, q, rail)) is not None and not (under and p['seen'] < .5)]
     beside = []
-    if not s['platforms'] and ts:
+    if not pieces and ts:
         more, beside = spare.polygons(s, core, rail); plats = [p for whole in more for q in shape.split(whole, ts) if (p := shape.platform(c, q, rail)) is not None]
+    stairs = [shape.evened(p, rail) for p in plats]; plats = [p for p, f in zip(plats, stairs) if f is None]; beside += [f for f in stairs if f is not None]
     flights, lifts = ways.flights(s, c, plats, ts, rail, core); flights += beside; decks = ways.decks(c, core, ts, rail)
     wells = [q['line'].buffer(q['width'] / 2 + .2, cap_style='flat') for q in flights] + [shapely.Point(l['xy']).buffer(1.7) for l in lifts]; taken = shapely.union_all(wells) if wells else shapely.Polygon()
     bs = shape.bodies(c, s['key'], plats, ts, rail, ways.glass(core)); houses = shapely.union_all([b['outline'] for b in bs if b['kind'] == 'house']) if any(b['kind'] == 'house' for b in bs) else shapely.Polygon()

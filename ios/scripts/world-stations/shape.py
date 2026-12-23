@@ -4,7 +4,7 @@ import numpy as np, shapely
 from scipy.ndimage import median_filter, uniform_filter1d
 from shapely import STRtree
 import buildings, rasters
-from catalogue import rails, rail_tree
+from catalogue import INDOORS, rails, rail_tree
 from sources import SRC
 
 HEAD = .17          # the rail's head over the bed the scan sees
@@ -118,11 +118,17 @@ class Rail:
 
 
 def split(poly, ts):
-    """The pieces of a platform a track runs through."""
-    lines = [shapely.LineString(t['xyz'][:, :2]) for t in ts if not t['street']]; flat = shapely.make_valid(shapely.force_2d(poly))
-    if sum(l.intersection(flat.buffer(-.2)).length for l in lines) < 4: return [poly]
-    z = float(np.median(shapely.get_coordinates(poly, include_z=True)[:, 2])) if poly.has_z else None; q = [p for p in shapely.get_parts(flat.difference(shapely.union_all([l.buffer(1.52, cap_style='flat') for l in lines]))) if p.geom_type == 'Polygon' and p.area > 6 and not p.buffer(-.35).is_empty]
-    return [shapely.force_3d(p, z) if z is not None else p for p in q] if sum(p.area for p in q) > .3 * flat.area else [poly]
+    """The pieces of a platform a track runs through: never the track itself. (Small stations' are surveyed right across it.)"""
+    flat = shapely.make_valid(shapely.force_2d(poly)); z = float(np.median(shapely.get_coordinates(poly, include_z=True)[:, 2])) if poly.has_z else None; lines = []
+    for t in ts:
+        l = shapely.LineString(t['xyz'][:, :2])
+        if t['street'] or not l.intersects(flat): continue
+        # (one that crosses over or under it is on another level)
+        if z is not None and abs(float(np.interp(l.project(flat.representative_point()), shapely.line_locate_point(l, shapely.points(t['xyz'][:, :2])), t['xyz'][:, 2])) - z) > 2.2: continue
+        lines.append((l, 1.35 if t['gauge'] < 1.2 else 1.52))
+    if sum(l.intersection(flat.buffer(-.2)).length for l, _ in lines) < 4: return [poly]
+    q = [p for p in shapely.get_parts(flat.difference(shapely.union_all([l.buffer(w, cap_style='flat') for l, w in lines]))) if p.geom_type == 'Polygon' and p.area > 6 and not p.buffer(-.35).is_empty]
+    return [shapely.force_3d(p, z) if z is not None else p for p in q]
 
 
 def platform(c, poly, rail, edge=2.4):
@@ -151,7 +157,10 @@ def platform(c, poly, rail, edge=2.4):
     v = over[ok & (over > -.25) & (over < 1.35)]; seen = len(v) / max(1, len(p)); level = float(np.median(v)) if len(v) > 8 else None
     if sbb is not None: h = sbb if level is None or abs(level - sbb) > .22 else (level + sbb) / 2
     else: h = np.clip(level, .05, 1.1) if level is not None else .35
-    if ok.sum() > 20 and np.median(over[ok]) > 3.0: return None
+    # (below a deck the scan sees only the deck)
+    indoors = [t for t in rail.ts if t['kind'] == INDOORS]; covered = bool(indoors) and np.median(over[ok]) > 3 and shapely.union_all([shapely.LineString(t['xyz'][:, :2]) for t in indoors]).distance(poly) < 3 if ok.any() else False
+    if ok.sum() > 20 and np.median(over[ok]) > 3.0 and not covered: return None
+    if covered and sbb is None: h = .55 if indoors[0]['gauge'] > 1.2 else .35
     slope = ramps(poly, p, g - zr - h) if len(rail.ts) else None
     if slope is not None: poly = slope[0]
     rings = []; flags = []
@@ -167,11 +176,46 @@ def platform(c, poly, rail, edge=2.4):
     # What is far from the survey's own height, or without one from the ground, followed the wrong track.
     for r in rings:
         there = survey[np.hypot(r[:, None, 0] - survey[None, :, 0], r[:, None, 1] - survey[None, :, 1]).argmin(1), 2] if survey is not None else rasters.sample(c, 'ground', r[:, 0], r[:, 1]) + .1
-        off = np.isfinite(there) & (np.abs(r[:, 2] - there) > 1.3)
+        off = np.isfinite(there) & (np.abs(r[:, 2] - there) > 1.3) & (not covered)
         if off.mean() > .5 and np.isfinite(there).all(): r[:, 2] = there
         elif off.any() and off.mean() <= .5:  # (a few of them: as high as the ones before and after)
             d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(r[:, :2], axis=0).T))]); long = d[-1] + np.hypot(*(r[0, :2] - r[-1, :2])); r[off, 2] = np.interp(d[off], d[~off], r[~off, 2], period=max(long, .1))
-    return dict(poly=poly, rings=rings, edges=flags, over=float(h), sbb=sbb, seen=seen, measured=level)
+    return dict(poly=poly, rings=rings, edges=flags, over=float(h), sbb=sbb, seen=seen, measured=level, own=own)
+
+
+def step_of(ring):
+    """The highest step in a platform's outline: what rises by more than 0.4 m and one in three."""
+    q = np.vstack([ring, ring[:1]]); z = np.abs(np.diff(q[:, 2])); far = np.hypot(*np.diff(q[:, :2], axis=0).T); hit = (z > .4) & (z / np.maximum(.5, far) > .35); return float(z[hit].max()) if hit.any() else 0.
+
+
+def onward(x, q):
+    """A track's height beside places, going on as steep as it ends for 25 m: a funicular is often surveyed only up to its station's door."""
+    line = shapely.LineString(x[:, :2]); at = shapely.line_locate_point(line, shapely.points(q)); d = shapely.line_locate_point(line, shapely.points(x[:, :2])); z = np.interp(at, d, x[:, 2])
+    for end, back, m in ((0, 1, at < 1e-6), (-1, -2, at > line.length - 1e-6)):
+        e = x[end] - x[back]; l = np.hypot(*e[:2]); far = np.clip((q - x[end, :2]) @ e[:2] / l, 0, 25); z = np.where(m, z + e[2] / l * far, z)
+    return z
+
+
+def evened(p, rail):
+    """A platform has no steps. Beside a steep track it is a flight of stairs (returned as one), else as high as its track, or an even slope where none is near."""
+    ring = p['rings'][0]
+    if step_of(ring) == 0: return None
+    r = shapely.get_coordinates(shapely.minimum_rotated_rectangle(p['poly']))[:4]; e = np.diff(np.vstack([r, r[:1]]), axis=0); l = np.hypot(*e.T); k = int(l.argmax()); mid = (r[0] + r[2]) / 2; d = rail.at(mid[None]); k = k if not np.isfinite(d[1][0]) or l[k] > 3 * l[(k + 1) % 4] else max((0, 1), key=lambda i: abs(e[i] @ d[3][0]) / l[i]); u = e[k] / l[k]; long, wide = l[k], l[(k + 1) % 4]
+    at = np.linspace(-long / 2 + .2, long / 2 - .2, max(3, int(long / 3) + 2)); q = mid + u * at[:, None]; away, z, of, way = rail.at(q); near = np.isfinite(z) & (away < wide / 2 + 4)
+    # (one track for all of it: the one most of it is beside)
+    if near.any():
+        t = rail.ts[int(np.bincount(of[near]).argmax())]; z = onward(t['xyz'], q) + p['over']; along = abs(float((way[near] @ u).mean()))
+        fall = abs(z[-1] - z[0]) / max(long, 1)
+        # (a track on another level says nothing about it)
+        if np.isfinite(p['own']) and abs(np.median(z) - p['own']) > 1.6: z = np.full(len(z), p['own']); fall = 0.
+        if fall >= .12 and along > .7:
+            xyz = np.column_stack([q, z]); xyz = xyz if z[0] >= z[-1] else xyz[::-1]
+            return dict(kind='stairs', xyz=xyz, width=float(np.clip(p['poly'].area / long, 1.2, 6.)), steps=max(2, int(round(abs(z[-1] - z[0]) / .17))), well=False, line=shapely.LineString(xyz[:, :2]))
+        a, b = np.polyfit(at, z, 1) if fall < .12 else (0., float(np.median(z)))
+    else:
+        x = (ring[:, :2] - mid) @ u; b = float(np.median(ring[:, 2])); ok = np.abs(ring[:, 2] - b) < 1.; a, b = np.polyfit(x[ok], ring[ok, 2], 1) if ok.sum() > 3 and np.ptp(x[ok]) > .5 * long else (0., b); a = float(np.clip(a, -.1, .1))
+    for i in p['rings']: i[:, 2] = b + a * ((i[:, :2] - mid) @ u)
+    return None
 
 
 def ramps(poly, p, d, zone=16.):
