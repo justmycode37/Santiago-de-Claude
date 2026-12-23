@@ -32,6 +32,8 @@ nonisolated final class VehicleLayout {
         var shown: VehicleMotion.Shown
         /// Each part's rear and front; nil where the way it lies on is not known: a dot.
         var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)]?
+        /// Which parts are in a tunnel.
+        var tunnel: [Bool] = []
         /// Metres a second.
         var speed: Double
     }
@@ -39,6 +41,8 @@ nonisolated final class VehicleLayout {
     enum Seen { case yes, near, no }
 
     let bodies: VehicleBodies
+    /// nil until they are read.
+    var tunnels: RailTunnels?
     private(set) var shown: [String: VehicleMotion.Shown] = [:]
 
     private struct Held { var back: Double; var speed: Double; var inset: Double }
@@ -129,7 +133,8 @@ nonisolated final class VehicleLayout {
                 cars.append((LiveGeo.pointAt(body, cum, km: at * scale), LiveGeo.pointAt(body, cum, km: (at + part) * scale)))
                 at += part + P.v.make.gap
             }
-            return Placed(vehicle: P.v, shown: P.s, cars: cars, speed: u)
+            let under = P.v.make.rail ? tunnels.map { t in cars.map { t.isUnder($0.0, $0.1) } } : nil
+            return Placed(vehicle: P.v, shown: P.s, cars: cars, tunnel: under ?? [], speed: u)
         }
     }
 

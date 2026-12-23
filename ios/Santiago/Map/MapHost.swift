@@ -39,6 +39,7 @@ final class MapHost: NSObject {
         view.cameraBoundary = MKMapView.CameraBoundary(coordinateRegion: MKCoordinateRegion(
             center: world.center, span: MKCoordinateSpan(latitudeDelta: world.north - world.south, longitudeDelta: world.east - world.west)))
         view.register(MarkerView.self, forAnnotationViewWithReuseIdentifier: MarkerView.reuse)
+        view.register(GroundView.self, forAnnotationViewWithReuseIdentifier: GroundView.reuse)
         view.onLayout = { [weak self] in self?.laidOut() }
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { [weak self] (_: MapCanvasView, _) in
             self?.refreshTheme()
@@ -547,6 +548,11 @@ extension MapHost: MKMapViewDelegate {
     }
 
     func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+        if annotation is GroundAnnotation {
+            let v = mapView.dequeueReusableAnnotationView(withIdentifier: GroundView.reuse, for: annotation) as? GroundView
+            v?.update()
+            return v
+        }
         guard let a = annotation as? MarkerAnnotation else { return nil } // (the user's dot is MapKit's)
         let v = mapView.dequeueReusableAnnotationView(withIdentifier: MarkerView.reuse, for: a) as? MarkerView
         v?.update(theme: theme, heading: frame.heading, animated: false)
