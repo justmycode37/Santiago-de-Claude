@@ -7,13 +7,17 @@ import Testing
 struct SourcesTests {
     struct Source: Sendable { var name: String; var lines: [String] }
 
-    static let app: [Source] = {
-        let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago")
+    static let app = read("Santiago")
+    /// What the widgets and the share sheet are made of.
+    static let outside = ["SantiagoShared", "SantiagoWidgets", "SantiagoShare"].flatMap(read)
+
+    private static func read(_ folder: String) -> [Source] {
+        let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: folder)
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
         return files.filter { $0.pathExtension == "swift" }.compactMap { url in
             (try? String(contentsOf: url, encoding: .utf8)).map { Source(name: url.lastPathComponent, lines: $0.components(separatedBy: "\n")) }
         }
-    }()
+    }
 
     /// SwiftUI looks these up in the language the app started in, so the words must go through `Text("…")`
     /// (Design/LocalizedControls.swift).
@@ -117,11 +121,11 @@ struct SourcesTests {
 
     /// Every website the code names is on the privacy page, or on its list of plain links.
     @Test func thePrivacyPageNamesEveryHost() throws {
-        try #require(Self.app.count > 100)
+        try #require(Self.app.count > 100 && Self.outside.count > 5)
         let address = try Regex(#"(?:https?|wss?)://([A-Za-z0-9.-]+\.[a-z]{2,})"#)
         let told = Set([PrivacyNotice.server] + (PrivacyNotice.others + PrivacyNotice.fallbacks).flatMap(\.domains) + PrivacyNotice.links)
         var named: Set<String> = []
-        for s in Self.app {
+        for s in Self.app + Self.outside {
             for (i, line) in s.lines.enumerated() where line.contains("://") && !line.contains("xmlns=") && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                 for m in line.matches(of: address) {
                     let host = String(m.output[1].substring ?? "").lowercased()
