@@ -12,7 +12,8 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `via`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
 | `SavedJourneyStore.swift` | The journeys kept on the device (`app.journeys.saved`) |
 | `Views/TripEditor.swift` | The trip on the card at the top of the screen (`TripCard` in `App/TopBar.swift`): from, via, to, time, options. `TripSheets` presents what it opens (`app.tripSheet`) |
-| `JourneysScreen.swift` | The trip's journeys (`Views/JourneyRow`), saved ones, joining, every state without journeys |
+| `TimetablePage.swift` | What the timetable's page has of its own (see below): `PageBar`, `PageTitle`, `TimetableStart`, `TimetableRow` |
+| `JourneysScreen.swift` | The trip's journeys, over the map (`Views/JourneyRow`) and on the page (`isPage`), saved ones, joining, every state without journeys |
 | `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom (`JourneyActions`) Start, round buttons for the ticket, sharing and saving, and ••• with the rest: join, calendar, AR, fare |
 | `Views/JourneyHeader.swift` | The head of both: the name, the round arrow, the round ✕; `ownHeader()` takes the navigation bar away and keeps the swipe back |
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
@@ -25,6 +26,12 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s |
 | `JourneyScenes.swift` | The scenes for pictures (DEBUG) |
 | `../Map/Layers/JourneyMapLayer.swift` | The chosen journey on the map |
+
+**On a page or over the map.** The same two screens, by `EnvironmentValues.page`. "Where to?" from Now and Explore opens the timetable: a large heading, the trip's
+ends on a card, chips for when, via and options, and the connections below, from when to when first. While no destination is chosen there are the saved
+places and the latest searches (`TimetableOffers`); picking one keeps the time that is set. A connection is a page too, and what needs the map goes there
+with the trip: the round map button, a step that is tapped (`store.stepWanted`), Start. Going back from the timetable ends the trip, as ✕ and pulling the sheet down do
+over the map (`JourneyLinks`, `PagePaths.isLeft`).
 
 The model, by what it answers:
 

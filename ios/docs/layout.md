@@ -37,7 +37,8 @@ Below: **From here**, the departures of the nearest stops as they are today. Fir
 Pull to refresh; minutes go on by themselves; offline what is known, and said so.
 
 **Where to? from Now** opens the **timetable** page: from, to and swap, chips for when, via and options, below them the connections. Nothing chosen yet: saved and
-recent places under the field. A connection opens as a page; "Show on map" and Start go to the map.
+recent places under the field. A connection opens as a page; the round map button, a tap on one of its steps and Start go to the map. The arrow back
+from the timetable ends the trip.
 
 ## Map
 
@@ -75,4 +76,4 @@ Right to left everything is mirrored, the swipe too.
 - Now and Explore have a `NavigationStack` of their own (`app.paths[.now]`), the map's is the sheet's. `app.open(_:)` is still the only way to open something: a route that needs the
   map (`SheetRoute.needsMap`: a guide, a vehicle, slopes, a hike's way) goes to the Map page and its sheet, any other opens on the page that is on show.
 - The strip asks `StripContent` (search or trip) and knows nothing of tracking itself.
-- Scenes for pictures: `now`, `now-first`, `timetable`, `map`, `explore`, `side-menu`, `side-menu:0.5` (half way), `strip-trip`.
+- Scenes for pictures: `now`, `now-first`, `timetable` (and `-start`, `-journey`, `-none`), `map`, `explore`, `side-menu`, `side-menu:0.5` (half way), `strip-trip`.
