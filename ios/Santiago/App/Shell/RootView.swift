@@ -6,8 +6,6 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
-    /// How much of the screen is below the safe area.
-    @State private var foot: CGFloat = 34
 
     private var sheetIsUp: Bool { app.sheetIsUp(search) }
 
@@ -15,7 +13,7 @@ struct RootView: View {
         ZStack(alignment: .bottom) {
             pages.ignoresSafeArea(.keyboard)
             if app.searching { SearchPageView().transition(.opacity).zIndex(1) }
-            ShellFoot(foot: foot, isAway: sheetIsUp).zIndex(2)
+            ShellFoot(foot: app.footInset, isAway: sheetIsUp).zIndex(2)
         }
         .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).ignoresSafeArea(.keyboard) } }
         .animation(.smooth(duration: 0.32), value: app.searching)
@@ -24,7 +22,7 @@ struct RootView: View {
         .modifier(UnderMenu(menu: app.menu))
         .overlay { SideMenu(menu: app.menu) }
         .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { if $0 < 60 { foot = $0 } } // (more is the keyboard)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { if $0 < 60 { app.footInset = $0 } } // (more is the keyboard)
         .modifier(MapSheetHost(isWanted: sheetIsUp))
         .stationsAhead(app)
         .outdoorNotices()
@@ -81,6 +79,7 @@ struct ShellFoot: View {
     /// The sheet over the map has the foot of the screen.
     let isAway: Bool
     @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(TrackingStore.self) private var tracking
 
     /// (a page that was opened has its own content there; the trip under way is on every one)
@@ -91,7 +90,7 @@ struct ShellFoot: View {
             if showsStrip {
                 Strip()
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.stripHeight = $0 }
-                    .transition(.opacity.combined(with: .offset(y: 24)))
+                    .transition(still ? .opacity : .opacity.combined(with: .offset(y: 24)))
             }
             if !app.searching { PageTabs().transition(.opacity) }
         }
@@ -100,7 +99,7 @@ struct ShellFoot: View {
         .frame(maxWidth: .infinity)
         .animation(.smooth(duration: 0.28), value: showsStrip)
         .opacity(isAway || app.askingLocation ? 0 : 1)
-        .offset(y: isAway ? 40 : 0)
+        .offset(y: isAway && !still ? 40 : 0)
         .allowsHitTesting(!isAway && !app.askingLocation)
         .accessibilityHidden(isAway || app.askingLocation)
     }
@@ -158,7 +157,7 @@ private struct ShellNotices: ViewModifier {
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
-        let foot = app.searching ? app.stripHeight + 16 : ShellSize.tabs + ShellSize.gap + (app.path.isEmpty ? app.stripHeight : 0) - 24
+        let foot = app.searching ? app.stripHeight + 16 : ShellSize.tabs + ShellSize.gap + (app.path.isEmpty ? app.stripHeight : 0) + 10 - app.footInset
         content.searchNotices(isOn: isOn, foot: foot).journeyNotices(isOn: isOn, foot: foot)
     }
 }
