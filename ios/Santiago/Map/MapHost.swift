@@ -196,12 +196,16 @@ final class MapHost: NSObject {
     /// Fingers move the map now.
     private var isHeld: Bool { [pan, pinch, turn].contains { $0.state == .began || $0.state == .changed } }
 
+    /// With Reduce Motion only what follows something glides, and only as far as that moves: how the map lies changes at once, or the land
+    /// would grow out of it and sink again. (Fingers that tilt the map move it themselves.)
+    nonisolated static func isCalm(_ curve: MapModel.Curve, from pitch: Double, to: Double) -> Bool { curve == .linear && abs(to - pitch) < 1 }
+
     private func perform(_ make: @escaping () -> Camera, duration: TimeInterval, curve: MapModel.Curve) {
         // What follows something waits while the traveller zooms: the next second it goes on from there.
         if curve == .linear, isHeld { return }
         let to = make()
         // (nobody sees it, or nobody wants to: MapLibre moves only what is on a screen)
-        guard duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || curve == .linear else { move = nil; place(to); return }
+        guard duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || Self.isCalm(curve, from: frame.pitch, to: to.pitch) else { move = nil; place(to); return }
         let metres = LiveGeo.distM(frame.center, to.center), screens = metres / max(frame.metresPerPoint * view.bounds.height, 1)
         // Far away: a flight, out and in again.
         let flying = curve == .smooth && (screens > 3 || abs(to.zoom - frame.zoom) > 4), time = flying ? max(duration, 1.2) : duration

@@ -16,6 +16,8 @@ final class TreePart: WorldPart {
         var slice: WorldArena.Slice?, count = 0, born = 0.0, placed = 0.0
         /// What they were placed on: the version of the land, its tiles, and the houses once all of them are known.
         var version = -1, land: [TileKey] = [], houses: [TreeHouses]?, isPlacing = false, asked: Double
+        /// When there last was no memory for them.
+        var full = -Double.infinity
         /// It was given up: what is still being placed for it is of no use.
         var isGone = false
         init(_ trees: [TreeFile.Tree], _ head: [Float], _ rect: MercatorRect, used: Int, asked: Double) {
@@ -205,6 +207,7 @@ final class TreePart: WorldPart {
                 if g.slice != nil, g.version == store.version { return nil }
             }
         }
+        if now - g.full < 2 { return 2.01 - (now - g.full) }
         guard !g.isPlacing, placing < 2 else { return nil }
         let sheets = store.sheets(in: g.rect), keys = sheets.map(\.key), version = store.version
         guard !sheets.isEmpty else { return nil }
@@ -236,7 +239,8 @@ final class TreePart: WorldPart {
     /// The new places, in memory of their own: the last frames still read the old ones.
     private func write(_ stands: [TreeStand], _ g: Grove, _ gpu: WorldGPU) {
         let now = ProcessInfo.processInfo.systemUptime, old = g.slice, size = max(1, stands.count) * MemoryLayout<TreeStand>.stride
-        guard let slice = gpu.arena.take(size) else { return }
+        // (no room: once more in two seconds)
+        guard let slice = gpu.arena.take(size) else { (g.version, g.land, g.full) = (-1, [], now); return }
         let to = slice.contents.bindMemory(to: TreeStand.self, capacity: max(1, stands.count))
         // (they glide from where they stood, as the land does)
         let from = old.map { $0.contents.bindMemory(to: TreeStand.self, capacity: max(1, g.count)) }, same = g.count == stands.count

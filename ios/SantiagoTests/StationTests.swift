@@ -55,6 +55,22 @@ import Testing
         #expect(throws: StationFile.Failure.self) { try WorldStationPlan(&r) }
     }
 
+    /// The journey's line and the vehicles lie on the rails, not on the land as it is drawn.
+    @Test func theHeightOfARailIsKnown() throws {
+        func track(_ line: [SIMD3<Float>]) -> WorldStationPlan.Track { .init(line: line, gauge: 1.435, onBridge: false, rack: false, funicular: false, inStreet: false, wires: [], fades: (false, false)) }
+        let f = LocalFrame(CLLocationCoordinate2D(latitude: 46.949, longitude: 7.439))
+        let r = StationRails([track([[-100, 0, 1], [0, 0, 1], [100, 0, 3]]), track([[-100, 4, 2], [100, 4, 2]])], frame: f, level: 540)
+        func up(_ x: Double, _ y: Double) -> Double? { r.height(at: f.place(SIMD2(x, y))) }
+        #expect(abs((up(-50, 0) ?? 0) - 541) < 0.01 && abs((up(50, 1) ?? 0) - 542) < 0.01)
+        #expect(abs((up(50, 3) ?? 0) - 542) < 0.01, "the nearer of two")
+        #expect(up(0, 2) == nil && up(0, 40) == nil && up(103, 0) == nil && up(9000, 0) == nil)
+        guard let file = try Self.file else { return }
+        for i in file.rows.indices.filter({ $0 % 100 == 0 }) {
+            let plan = try file.plan(i), row = file.rows[i], all = StationRails(plan.tracks, frame: row.frame, level: row.level)
+            for t in plan.tracks { for p in t.line where abs(p.x) < 4000 && abs(p.y) < 4000 { #expect(all.height(at: row.frame.place(SIMD2(Double(p.x), Double(p.y)))) != nil, "\(plan.name)") } }
+        }
+    }
+
     @Test func aStationHasLessFromAfar() {
         let far = StationDetail.reach, f = StationDetail.focal
         #expect(StationDetail.level(away: 100, focal: f, tight: 1, now: nil) == .near)

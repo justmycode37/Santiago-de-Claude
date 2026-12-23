@@ -50,7 +50,7 @@ refuses what is damaged.
   only, and pixels whose ray does not pass the mouth are dropped. So the steps are seen in front of the land and never beside it.
 - **On the land**: heights come from the raster swisstopo's terrain is made from, and bodies go 1.5 m into the ground. For what hides what, all of a station counts as 1.25 m higher
   (`StationPart.before`, `forward` in `StationShader`; up to 5 m while the land there is still coarse), so that the simplified land does not poke through. The way a ray saves by that depends on the ray
-  alone, so a station's own things keep their order; vehicles on its tracks have to do the same.
+  alone, so a station's own things keep their order. The journey's line on its tracks does the same, and lies on the rails' own height (`StationRails`, asked by `WorldContext.way`), not on the drawn land.
 - **The ends** of the tracks fade into the lines the ground pages draw.
 - Text on signs is quads from one picture of letters made at launch.
 

@@ -152,6 +152,7 @@ final class WorldRenderer {
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
+        makeRoom(began)
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear), goal = isShown ? 1.0 : 0.0
         // The flat map is back under the world a few degrees before it is seen: it reads a part of its tiles again (6 of 27, measured).
         let hides = camera.pitch > (covers ? Self.hides.lowerBound : Self.hides.upperBound)
@@ -201,6 +202,17 @@ final class WorldRenderer {
         cpu = CACurrentMediaTime() - began
         numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
     }
+
+    /// The land and the buildings keep what they can have again up to limits of their own, together all there is: whoever comes later finds
+    /// no room. Then both give a block's worth back, every two seconds at most, and a map that stands still goes on until all have asked again.
+    private func makeRoom(_ now: Double) {
+        if gpu.arena.isShort, now - roomAt > 2 {
+            (gpu.arena.isShort, roomAt) = (false, now)
+            parts.forEach { $0.makeRoom(WorldArena.block) }
+        }
+        if gpu.arena.isShort || now - roomAt < 2.5 { context.soon(0.25) }
+    }
+    private var roomAt = -Double.infinity
 
     private func cover(_ all: Bool) {
         covers = all
@@ -254,6 +266,7 @@ final class WorldRenderer {
 
     /// The system is short of memory.
     func shrink() {
+        context.isSeen = blend > 0
         parts.forEach { $0.shrink() }
         targets = nil
         free()

@@ -209,7 +209,6 @@ list until it passes again. Commit the `.slm`, its `passed/<id>.txt` and the lis
 | `jungfraujoch` | Jungfraujoch, Sphinx, Fieschertal | the Sphinx on its rock; the research station below stays swisstopo's |
 | `schilthorn` | Schilthorn, Piz Gloria, Mürren | the revolving restaurant |
 | `oberhofen` | Schloss Oberhofen, Oberhofen | castle in the lake |
-| `chillon` | 0.06 / 0.45 m (scan of 2024) | 0.20 m | 15,499 / 3,030 / 506 | 141 kB | swisstopo; photos in `views/chillon.json`, others named in the model | passed; the court side of the northern wings is in no photo, and the outer wall between the northern and the middle tower stands behind trees; spikes and the flagpole on the roofs are from photos |
 
 **Group 5: central Switzerland and Ticino**
 
@@ -308,6 +307,7 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `zuerich-hb` ★ | 0.05 / 0.36 m (scan of 2024) | 0.20 m | 38,354 / 6,070 / 589 | 170 kB | swisstopo; photos in `views/zuerich-hb.json`, others named in the model | passed; west wall of the hall over the cross hall, west side of the south wing, undersides and columns of the shed, doors of the portico and heights of the flagpoles not verified |
 | `opernhaus` | 0.07 / 0.41 m (scan of 2024) | 0.22 m | 20,790 / 3,145 / 395 | 120 kB | swisstopo; photos in `views/opernhaus.json`, others named in the model | passed; the back only from a photo of 1891, the west side assumed like the east; reliefs, busts, inscriptions and the forecourt's stairs left out |
 | `berner-muenster` | 0.09 / 0.47 m (scan of 2023, without the scaffolds on it) | 0.10 m | 19,743 / 3,051 / 518 | 146 kB | swisstopo; photos in `views/berner-muenster.json` | passed; the north aisle is the picture of the south one, two of its bays stood under a scaffold; tracery and balustrades simplified |
+| `chillon` | 0.06 / 0.45 m (scan of 2024) | 0.20 m | 15,499 / 3,030 / 506 | 141 kB | swisstopo; photos in `views/chillon.json`, others named in the model | passed; the court side of the northern wings is in no photo, and the outer wall between the northern and the middle tower stands behind trees; spikes and the flagpole on the roofs are from photos |
 
 | `berner-muenster` | 0.09 / 0.47 m (scan of 2023, without the scaffolds on it) | 0.10 m | 19,764 / 3,048 / 518 | 146 kB | swisstopo; photos in `views/berner-muenster.json` | passed; the north aisle is the picture of the south one, two of its bays stood under a scaffold; tracery and balustrades simplified |
 | `zytglogge` | 0.06 / 0.20 m (scan of 2023) | 0.10 m | 4,639 / 965 / 349 | 37 kB | swisstopo; photo in `views/zytglogge.json` | passed; south side not seen in any photo |

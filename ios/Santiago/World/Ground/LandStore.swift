@@ -94,6 +94,9 @@ final class LandStore {
         drop(to: size, gpu)
     }
 
+    /// So many bytes less, as far as they are not on the screen.
+    func makeRoom(_ size: Int, _ gpu: WorldGPU) { drop(to: bytes - size, gpu) }
+
     /// Metres above the sea on the finest mesh there is; nil where there is no land (yet).
     func height(at p: CLLocationCoordinate2D) -> Double? { Self.height(at: p, slots) }
     nonisolated static func height(at p: CLLocationCoordinate2D, _ slots: [TileKey: LandSlot]) -> Double? {
