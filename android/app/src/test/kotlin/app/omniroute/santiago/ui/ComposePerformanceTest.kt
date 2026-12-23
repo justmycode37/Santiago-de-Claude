@@ -1,7 +1,15 @@
 package app.omniroute.santiago.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewParent
 import android.view.ViewTreeObserver
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -19,6 +27,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -45,6 +54,7 @@ import app.omniroute.santiago.search.msUntilNextMinute
 import app.omniroute.santiago.search.rememberOpeningHoursMinuteTick
 import app.omniroute.santiago.search.searchPalette
 import app.omniroute.santiago.storage.GlassAppearance
+import app.omniroute.santiago.system.Fix
 import app.omniroute.santiago.ui.glass.GlassHost
 import app.omniroute.santiago.ui.glass.GlassRegistry
 import app.omniroute.santiago.ui.glass.LocalGlassRegistry
@@ -124,8 +134,9 @@ class ComposePerformanceTest {
         ui.onRoot().fetchSemanticsNode()
     }
 
-    private fun mountSantiago() {
-        host.get().setContent {
+    private fun mountSantiago(around: ViewGroup? = null) {
+        val view = ComposeView(host.get())
+        view.setContent {
             GlassHost {
                 registry = LocalGlassRegistry.current
                 CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -137,6 +148,8 @@ class ComposePerformanceTest {
                 }
             }
         }
+        around?.addView(view)
+        host.get().setContentView(around ?: view)
         ui.waitForIdle()
         ui.mainClock.autoAdvance = false
         repeat(4) { frame() }
@@ -183,6 +196,45 @@ class ComposePerformanceTest {
         val panDraws = drawCount - panDrawStart
         println("PERF_METRIC home_pan_zoom recomps=$panRecomps draws=$panDraws glass=$glassCalls")
         assertEquals("Pan/zoom inside z=13..15 must not recompose MapWorkspace", 0L, panRecomps)
+    }
+
+    @Test
+    fun aLocationFixDoesNotDrawTheWindowAgain() {
+        // Robolectric never draws the window. What asks for it is an invalidation that reaches the view around Compose,
+        // and that comes only from views that have been drawn since the last one.
+        var asked = 0
+        val around = object : FrameLayout(host.get()) {
+            override fun onDescendantInvalidated(child: View, target: View) {
+                asked++
+                super.onDescendantInvalidated(child, target)
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun invalidateChildInParent(location: IntArray?, dirty: Rect?): ViewParent? {
+                asked++
+                @Suppress("DEPRECATION")
+                return super.invalidateChildInParent(location, dirty)
+            }
+        }
+        mountSantiago(around)
+        ui.mainClock.advanceTimeBy(1600)
+        val canvas = Canvas(Bitmap.createBitmap(412, 892, Bitmap.Config.ARGB_8888))
+        fun fix(second: Int) {
+            ui.runOnUiThread { around.draw(canvas) }
+            ui.runOnUiThread {
+                model.fix = Fix(coord(47.3782, 8.5402), 5f, SystemClock.elapsedRealtime() + second, null, null)
+            }
+            repeat(3) { frame() }
+        }
+        fix(0)
+        repeat(20) { frame() }
+        assertTrue("The start has to be counted", asked > 0)
+        val recomps = recomposerChanges()
+        asked = 0
+        for (second in 1..5) fix(second)
+        println("PERF_METRIC home_fix recomps=${recomposerChanges() - recomps} asked=$asked")
+        assertTrue("The fixes have to arrive", recomposerChanges() > recomps)
+        assertEquals("Nothing on the screen changed, so nothing may be drawn", 0, asked)
     }
 
     @Test

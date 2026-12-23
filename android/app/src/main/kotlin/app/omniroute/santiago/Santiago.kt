@@ -814,21 +814,30 @@ private fun StationNavigation(model: Planner, panel: Panel.Station) {
 /** How the planner stood when Search covered the map: it is still in sight while the two change places. */
 private class PlannerLook(var pane: Dp, var end: Dp, var planOpen: Boolean, var journey: Boolean)
 
-/** Layout-phase end padding so animating [end] never recomposes [MapWorkspace]. */
-private fun Modifier.animatedEndPadding(end: () -> Dp): Modifier = layout { measurable, constraints ->
-    val endPx = end().roundToPx().coerceAtLeast(0)
-    val placeable = measurable.measure(constraints.offset(horizontal = -endPx))
-    layout(constraints.constrainWidth(placeable.width + endPx), placeable.height) {
-        placeable.placeRelative(0, 0)
+/**
+ * Padding at the end that is read while laying out, so that animating [end] never recomposes [MapWorkspace]. It stays
+ * one object while [end] does: a new one would lay out and draw the whole window again with every location fix.
+ */
+@Composable
+private fun Modifier.animatedEndPadding(end: () -> Dp): Modifier = this then remember(end) {
+    Modifier.layout { measurable, constraints ->
+        val endPx = end().roundToPx().coerceAtLeast(0)
+        val placeable = measurable.measure(constraints.offset(horizontal = -endPx))
+        layout(constraints.constrainWidth(placeable.width + endPx), placeable.height) {
+            placeable.placeRelative(0, 0)
+        }
     }
 }
 
-/** Layout-phase top padding so animating [top] never recomposes [MapWorkspace] or [MapButtons]. */
-private fun Modifier.animatedTopPadding(top: () -> Dp): Modifier = layout { measurable, constraints ->
-    val topPx = top().roundToPx().coerceAtLeast(0)
-    val placeable = measurable.measure(constraints.offset(vertical = -topPx))
-    layout(placeable.width, constraints.constrainHeight(placeable.height + topPx)) {
-        placeable.placeRelative(0, topPx)
+/** The same at the top, for [MapButtons]. */
+@Composable
+private fun Modifier.animatedTopPadding(top: () -> Dp): Modifier = this then remember(top) {
+    Modifier.layout { measurable, constraints ->
+        val topPx = top().roundToPx().coerceAtLeast(0)
+        val placeable = measurable.measure(constraints.offset(vertical = -topPx))
+        layout(placeable.width, constraints.constrainHeight(placeable.height + topPx)) {
+            placeable.placeRelative(0, topPx)
+        }
     }
 }
 
