@@ -57,7 +57,7 @@ final class EdgeBlurView: UIView {
 
     private let edge: VerticalEdge
     /// Each comes in over a part of the edge's own curve.
-    private let blurs: [(view: HeldBlur, from: CGFloat, to: CGFloat)] = [(HeldBlur(radius: EdgeReach.radius * 0.4), 0, 0.5), (HeldBlur(radius: EdgeReach.radius), 0.3, 1)]
+    private let blurs: [(view: HeldBlur, from: CGFloat, to: CGFloat)] = [(HeldBlur(radius: EdgeReach.radius * 0.4, isStill: true), 0, 0.5), (HeldBlur(radius: EdgeReach.radius, isStill: true), 0.3, 1)]
 
     init(_ edge: VerticalEdge) {
         self.edge = edge
