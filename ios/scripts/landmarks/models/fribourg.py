@@ -7,11 +7,12 @@ Own frame: x along the square, y towards the tracks; x 0 is the middle of the ar
 right pavilion 644.8, tower house 646.05, platform roof 633.8, vaults 628.75.
 Not known: the side towards the tracks and the wall under the platform roof beyond the house."""
 import math
+IGNORE = [([(-85, 5), (-60, 5), (-60, 14.2), (-85, 14.2)], 634.2, 660, 'the round building next door'), ([(-3, 9), (4, 9), (4, 13), (-3, 13)], 643, 652, 'a beam of the overhead line')]
 from kit.build import Opening as O, rect
 from kit.station import slab, dial, sbb, rim, hip
 
 W, S, T, Z, G = 'plaster', 'limestone', 'tile', 'zinc', 622.4
-EAVE = [(-41.2, -5.05), (-22.6, -5.05), (-19.5, -1.8), (-19.5, 9.7), (-45.3, 9.7), (-45.3, -1.4)]
+EAVE = [(-41.2, -5.05), (-22.6, -5.05), (-19.5, -1.8), (-19.5, 10.06), (-45.3, 10.06), (-45.3, -1.4)]
 KICK = [(-40.6, -3.5), (-23.4, -3.5), (-21.7, -1.5), (-21.7, 7.7), (-42.8, 7.7), (-42.8, -1.2)]
 TOWER = [(-40.9, -4.3), (-22.9, -4.3), (-20.22, -1.5), (-20.22, 14.2), (-26.6, 14.2), (-26.6, 10.0), (-37.3, 10.0), (-37.3, 14.3), (-44.55, 14.3), (-44.55, -1.1)]
 RIGHT = rect(20.75, -0.6, 32.75, 14.0)
@@ -60,8 +61,8 @@ def middle(b):
             b.block(a, c, 7.1 - 2.4, 7.1 + 2.4, 636.55, 636.7, 0.2, S)
     with b.part('middle-roof'):
         hip(b, [(-27.35, YC - 0.75, 24, 14.8, 636.42), (-23.4, 10.75, 26, 10.8, 640.62)], T)
-        for s in (-1, 1): p = [(0, YC - 0.95, 639.63), (s * 7.75, YC - 0.95, 636.41), (s * 7.75, YC - 0.6, 636.41), (0, 10.0, 639.63)]; b.face(p[::s], T)
-        if b.lod < 2: b.lathe(0, 10.9, [(0.12, 640.3), (0.12, 641.2), (0.07, 641.3), (0.05, 644.2)], 'steel', 5, 60); b.box(-17.8, 11.4, 638.0, -16.6, 12.2, 641.2, W)
+        for s in (-1, 1): p = [(0, YC - 0.12, 639.6), (s * 7.75, YC - 0.12, 636.38), (s * 7.75, YC - 0.1, 636.38), (0, 10.0, 639.6)]; b.face(p[::s], T)
+        if b.lod < 2: b.box(-17.6, 10.6, 638.0, -16.0, 11.4, 641.55, W)
 
 
 def small_dormer(b, x, y, z, face, w=1.15, h=1.0, d=1.7):
@@ -79,9 +80,9 @@ def tower(b):
         for i, (a, c) in enumerate(zip(TOWER, TOWER[1:] + TOWER[:1])):
             l = math.dist(a, c); n = {0: 5, 1: 1, 2: 5, 8: 4, 9: 1}.get(i, 1 if l < 5 else 3); us = [l * (k + 0.5) / n for k in range(n)]; us = us if i != 2 else [2.0, 5.2, 8.0]
             ops = [w for u in us for w in (win(b, u, 633.3), win(b, u, 630.0, 1.15, 1.85))] + ([O(u, 624.3, 1.9, 3.5, 'arch', depth=0.4) for u in us] if i in (0, 1, 8, 9) else [])
-            b.wall(a, c, 628.2, 635.9, W, [o for o in ops if o.z > 628.2]); b.wall(a, c, G, 628.2, S, [o for o in ops if o.z < 628.2])
+            b.wall(a, c, 628.2, 636.42 if i in (4, 5, 6) else 635.9, W, [o for o in ops if o.z > 628.2]); b.wall(a, c, G, 628.2, S, [o for o in ops if o.z < 628.2])
             if b.lod < 2 and i in (0, 1, 8, 9): b.block(a, c, 0, l, 628.1, 628.45, 0.1, S)
-        cornice(b, TOWER, closed=True)
+        cornice(b, TOWER[7:] + TOWER[:5])
     with b.part('tower-roof'):
         a, c = (-36.8, 2.38, 646.05), (-27.3, 2.38, 646.05); b.rings([[(*p, 636.43) for p in EAVE], [(*p, 638.4) for p in KICK], [a, c, c, c, a, a]] if b.lod < 2 else [[(*p, 636.43) for p in EAVE], [a, c, c, c, a, a]], T, 5)
         hip(b, [(-45.3, 4.0, -36.6, 15.0, 636.44), (-40.95, 6.4, -40.9, 11.1, 640.75)], T)
@@ -90,7 +91,7 @@ def tower(b):
         small_dormer(b, -21.9, -2.6, 637.35, 136); small_dormer(b, -42.6, -2.55, 637.35, 222); small_dormer(b, -20.9, 3.2, 637.3, 90)
         if b.lod < 2: b.box(-30.6, 2.9, 643.0, -29.8, 3.6, 647.1, W); b.box(-25.7, 11.1, 637.0, -25.0, 11.8, 641.4, W)
         if b.lod == 0:
-            for x in (-36.8, -27.3): b.lathe(x, 2.38, [(0.16, 645.9), (0.1, 646.3), (0.16, 646.5), (0.02, 647.2)], Z, 6, 50)
+            for x in (-36.8, -27.3): b.lathe(x, 2.38, [(0.16, 645.9), (0.08, 646.2), (0.02, 646.5)], Z, 6, 50)
 
 
 def right(b):
@@ -105,7 +106,7 @@ def right(b):
         for x in (24.6, 28.9): small_dormer(b, x, -0.35, 637.25, 180)
         for y in (2.3, 5.3, 8.3, 11.3): small_dormer(b, 32.5, y, 637.25, 90)
         small_dormer(b, 21.0, 3.2, 637.25, 270)
-        if b.lod == 0: b.lathe(26.7, 6.6, [(0.5, 643.6), (0.5, 644.9), (0.6, 645.0), (0.1, 645.6), (0.02, 646.6)], Z, 8, 50)
+        if b.lod == 0: b.lathe(26.7, 6.6, [(0.5, 643.6), (0.5, 644.8), (0.1, 645.1), (0.02, 645.4)], Z, 8, 50)
 
 
 def vaults(b):
