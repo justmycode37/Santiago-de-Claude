@@ -21,14 +21,14 @@ struct LanguageScreen: View {
                 } header: {
                     Text("All languages")
                 } footer: {
-                    Text("Languages other than English, German, French and Italian are translated by Google. It gets the app’s own words, never a place, a name or what you type.")
+                    Text("Languages other than English, German, French and Italian are translated automatically by Google Translate. It gets the app’s own words, never a place, a name or what you type.")
                 }
             }
         }
         .overlay { if found.isEmpty { ContentUnavailableView("No language found", systemImage: "globe", description: Text("Check the spelling, or search in English.")) } }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search languages"))
         .autocorrectionDisabled()
-        .safeAreaInset(edge: .bottom) { status }
+        .safeAreaBar(edge: .bottom) { status }
         .navigationTitle(Text("Language"))
         .navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.selection, trigger: current.code)

@@ -25,7 +25,7 @@ const SINGULAR = {
   stops: "stop", trips: "trip", events: "event", months: "month", days: "day", hours: "hour", minutes: "minute", changes: "change",
   coaches: "coach", places: "place", results: "result", stations: "station", vehicles: "vehicle", floors: "floor", steps: "step",
   metres: "metre", people: "person", journeys: "journey", stretches: "stretch", departures: "departure", rides: "ride", tickets: "ticket",
-  walks: "walk", lifts: "lift", runs: "run", photos: "photo", reminders: "reminder", years: "year", seconds: "second", trains: "train",
+  walks: "walk", lifts: "lift", runs: "run", photos: "photo", reminders: "reminder", years: "year", dates: "date", seconds: "second", trains: "train",
   platforms: "platform", options: "option", seats: "seat", others: "other", levels: "level", routes: "route", tours: "tour", trails: "trail",
 };
 const args = process.argv.slice(2), read = (p) => JSON.parse(readFileSync(p, "utf8"));
@@ -143,6 +143,9 @@ function sync() {
     }
   }
   save();
+  // (a text that counts reads "1 events" without a form for one)
+  for (const [k, e] of Object.entries(catalog.strings))
+    if (forms(k)) for (const l of LANGS) if (e.localizations?.[l]?.stringUnit) console.log(`${l}: no form for one: ${k}`);
   console.log(`${Object.keys(catalog.strings).length} texts, ${added} new, ${removed} gone; without a translation: ` + LANGS.map((l) => `${l} ${missing(l).length}`).join(", "));
 }
 

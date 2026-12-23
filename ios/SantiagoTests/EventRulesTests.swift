@@ -52,8 +52,38 @@ struct EventRulesTests {
         let now = at("2026-11-20T12:00:00Z")
         let german = EventDates.text("23 Nov 2026 · 14:00–16:00", locale: Locale(identifier: "de"), now: now)
         #expect(german.hasPrefix("Mo") && german.hasSuffix("· 14:00–16:00") && !german.contains("2026"))
-        #expect(EventDates.text("3 Mar 2027 · 9:30–11:00", locale: Locale(identifier: "en"), now: now).contains("2027"))
+        #expect(!EventDates.text("3 Mar 2027 · 9:30–11:00", locale: Locale(identifier: "en"), now: now).contains("2027"))
+        #expect(EventDates.text("3 Nov 2027 · 9:30–11:00", locale: Locale(identifier: "en"), now: now).contains("2027"))
+        #expect(EventDates.text("3 Nov 2025 · 9:30–11:00", locale: Locale(identifier: "en"), now: now).contains("2025"))
         #expect(EventDates.text("Tuesdays, 09:30–11:30", locale: Locale(identifier: "de"), now: now) == "Tuesdays, 09:30–11:30")
+    }
+
+    @Test func theRhythmInTheLanguageOfTheApp() {
+        let german = Locale(identifier: "de")
+        for (words, day) in [("Tuesdays in even-numbered weeks, 11:30–12:30", "Dienstag"), ("Every other Monday 18:00–20:00", "Montag"),
+                             ("Mon 11:45–13:00 or Wed 12:05–13:15", "Montag 11:45–13:00"), ("Mon, Wed & Thu 09:00–12:00", "Montag, Mittwoch"),
+                             ("Second and fourth Tuesday 18:00–20:00", "Dienstag"), ("Tuesdays 14:00–16:00 outside school holidays", "Dienstag 14:00–16:00")] {
+            let text = EventPhrases.rhythm(words, locale: german)
+            #expect(text.contains(day) && text != words)
+        }
+        #expect(EventPhrases.rhythm("Tuesdays, 09:30–11:30", locale: Locale(identifier: "fr")) == "Mardi, 09:30–11:30")
+        #expect(EventPhrases.rhythm("Mondays 09:00–11:00", locale: Locale(identifier: "en")) == "Mondays 09:00–11:00")
+        for own in ["Mi. 17.30-19.00", "Lundi et jeudi de 9h30 à 11h30", "Montag und Mittwoch, 18.30–20.30 Uhr"] { #expect(EventPhrases.rhythm(own, locale: german) == own) }
+    }
+
+    /// Our own sentences are English; what the organisers wrote is not, but for a name here and there.
+    @Test func everySentenceOfOursIsKnown() throws {
+        let file = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
+            .appending(path: "../Santiago/Resources/Data/Events/community-events.json").standardizedFileURL
+        let events = try JSONDecoder().decode([CommunityEvent].self, from: Data(contentsOf: file))
+        #expect(events.count > 500)
+        let english = #/(?i)\b(the|and|with|of|any|anyone|for|people|women|migrants?|learners?|learning|adults|refugees|newcomers|residents|players|athletes|free|fees?|visit|registration|required|register|contact the|plus|appointments|weekly|times?|timetable|ask|daily|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|wed|thu|tue)\b/#
+        for text in Set(events.flatMap { [$0.cost, $0.attendance, $0.audience] }) where text.contains(english) {
+            #expect(EventPhrases.known(text) != nil, "\(text)")
+        }
+        for when in Set(events.filter { $0.firstDay == nil }.map(\.when)) where when.contains(english) {
+            #expect(EventPhrases.isKnownRhythm(when), "\(when)")
+        }
     }
 
     @Test func theLinkOpensTheEventInTheWebApp() {
