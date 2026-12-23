@@ -17,7 +17,7 @@ enum PrivacyNotice {
     static let others: [PrivacyHost] = [
         .init(name: "Apple", domains: [], gets: "Draws the map. It gets the parts of the map you look at, under Apple’s own privacy policy."),
         .init(name: "GitHub", domains: ["justmycode37.github.io"],
-              gets: "Hosts the app’s data. Some requests tell where you look or travel: the places around the middle of the map, and the 3D models and photos of stations near your journey."),
+              gets: "Hosts the app’s data. Some requests tell where you look or travel: the places around the middle of the map, the 3D models and photos of stations near your journey, and the pictures of events, the nearest first. For the camera it is also asked for photos to compare with, of the area around you in squares about 2 km wide."),
         .init(name: "Wikimedia", domains: ["commons.wikimedia.org", "upload.wikimedia.org"],
               gets: "Holds the photos of places and stops. It gets which photos you load. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same."),
         .init(name: "Opendata.ch", domains: ["transport.opendata.ch"],
