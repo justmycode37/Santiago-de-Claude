@@ -109,7 +109,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
         request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Content-Type")
         request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Accept")
         request.setValue("1", forHTTPHeaderField: "X-Grpc-Web")
-        let payload: Data = try message.serializedData()
+        let payload: Data = try EngineTime.at(AppClock.shared.simS, message).serializedData()
         var body = Data([0])
         var length = UInt32(payload.count).bigEndian
         body.append(Data(bytes: &length, count: 4))
@@ -120,6 +120,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
 
     private func check(_ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else { throw KanteError(reason: .down) }
+        AppClock.shared.note(header: http.value(forHTTPHeaderField: "Date"))
         // A trailers-only answer carries its status in the headers.
         if let status = http.value(forHTTPHeaderField: "grpc-status"), let code = Int(status), code != 0 {
             let message = http.value(forHTTPHeaderField: "grpc-message")?.removingPercentEncoding

@@ -92,4 +92,18 @@ struct ClockTests {
         clock.note(header: "nonsense")
         #expect(abs(clock.seconds - (hands.wall + 600)) < 1)
     }
+
+    /// src/engine.ts: a simulated time goes with what depends on the time, unless the question has its own.
+    @Test func theEngineIsAskedForTheSimulatedTime() {
+        #expect(EngineTime.at(42, Kante_V1_DeparturesRequest()).time == 42)
+        #expect(EngineTime.at(42, Kante_V1_DeparturesRequest.with { $0.time = 7 }).time == 7)
+        #expect(EngineTime.at(42, Kante_V1_TripRequest()).t == 42)
+        #expect(EngineTime.at(42, Kante_V1_VehiclesRequest()).t == 42)
+        #expect(EngineTime.at(42, Kante_V1_DueRequest()).t == 42)
+        #expect(EngineTime.at(42, Kante_V1_PlanRequest()).time == 42)
+        #expect(!EngineTime.at(42, Kante_V1_PlanRequest.with { $0.page = "later" }).hasTime)
+        #expect(EngineTime.at(42, Kante_V1_WalkRequest()).time == 42)
+        #expect(!EngineTime.at(nil, Kante_V1_WalkRequest()).hasTime)
+        #expect(EngineTime.at(42, Kante_V1_SearchRequest.with { $0.q = "Bern" }).q == "Bern")
+    }
 }
