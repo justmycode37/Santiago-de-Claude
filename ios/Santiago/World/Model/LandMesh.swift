@@ -22,7 +22,7 @@ nonisolated struct LandMesh: Sendable {
         var low: Float = 0, high: Float = 0
     }
 
-    static let version = 5
+    static let version = 6
     static let side = 4, full: Float = 32767, hang: UInt16 = 0x8000
 
     var low: Float, range: Float
@@ -116,8 +116,8 @@ nonisolated struct LandMesh: Sendable {
     }
 
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
-    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. The shape stays as it is, and so does everything
-    /// less steep. Points at the tile's edge keep theirs, which the neighbour has too.
+    /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
+    /// ridges and edges are rounded by the light and slopes are quiet. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
     static func calm(_ points: inout [Point], _ triangles: [UInt32], range: Float, wide: Double, tall: Double) {
         guard Double(range) > min(wide, tall) / 40 else { return }
         let side = 96, n = side + 1, step = full / Float(side), scale = range / 65535
@@ -156,6 +156,8 @@ nonisolated struct LandMesh: Sendable {
         }
         smooth(1, n, dx)
         smooth(n, 1, dy)
+        // (from afar a cell is a whole flank: there the relief stays as crisp as it was measured)
+        let soft = 0.6 * max(0, min(1, (12 - max(dx, dy)) / 8))
         // …and how they lean there.
         func slope(_ x: Int, _ y: Int) -> SIMD2<Float> {
             let (w, e, o, s) = (max(0, x - 1), min(side, x + 1), max(0, y - 1), min(side, y + 1))
@@ -164,7 +166,7 @@ nonisolated struct LandMesh: Sendable {
         for i in points.indices where points[i].x > 0 && points[i].x < 32767 && points[i].y > 0 && points[i].y < 32767 {
             let (u, v) = (Float(points[i].x) / step, Float(points[i].y) / step), x = min(side - 1, Int(u)), y = min(side - 1, Int(v)), (fx, fy) = (u - Float(x), v - Float(y))
             let g = (slope(x, y) * (1 - fx) + slope(x + 1, y) * fx) * (1 - fy) + (slope(x, y + 1) * (1 - fx) + slope(x + 1, y + 1) * fx) * fy
-            let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), much = t * t * (3 - 2 * t)
+            let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), s = max(0, min(1, (0.998 - up) / 0.03)), much = max(t * t * (3 - 2 * t), soft * s)
             guard much > 0 else { continue }
             let old = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127
             var new = old * (1 - much) - g * up * much
