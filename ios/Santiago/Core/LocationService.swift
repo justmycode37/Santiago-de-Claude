@@ -6,6 +6,8 @@ import UIKit
 @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var location: CLLocation?
+    /// How old the fix is, in seconds (by the phone's own clock, which stamps the fixes: `AppClock` may be at another time).
+    var fixAge: TimeInterval? { location.map { -$0.timestamp.timeIntervalSinceNow } }
     /// Degrees clockwise from true north, nil when unknown.
     private(set) var heading: CLLocationDirection?
     /// How far off the heading can be, degrees; negative while the compass is disturbed, nil before it has said anything.

@@ -477,6 +477,27 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.plans.count, 3, "a time was picked")
     }
 
+    /// A fix carries the phone's time, the app may be at another one (a test time, or the phone's clock is off).
+    func testAFixIsFreshWhateverTimeTheAppIsAt() async {
+        app.from = nil
+        app.location.simulate(bern.coordinate)
+        engine.now = Date(timeIntervalSinceNow: 5 * 86400)
+        engine.plan = { [engine] _ in
+            var j = Fx.direct("a", dep: 10)
+            let by = UInt32(engine!.now.timeIntervalSince1970) + 600 - j.dep
+            (j.dep, j.arr) = (j.dep + by, j.arr + by)
+            for i in j.legs.indices { j.legs[i].ride.from.dep += by; j.legs[i].ride.to.arr += by }
+            return .with { $0.journeys = [j] }
+        }
+        await plan()
+        engine.now += 700
+        let asked = Date.now
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 2)
+        XCTAssertLessThan(Date.now.timeIntervalSince(asked), 5, "it waited for a new fix")
+    }
+
     func testComingBackAsksForTheLiveTimesAtOnce() async {
         answer(Fx.direct("a", dep: 10))
         await plan()

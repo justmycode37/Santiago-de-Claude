@@ -547,7 +547,7 @@ final class JourneyStore {
     func cameOnline() async {
         if isFailed, canRetry { plan() } else { await returned() }
     }
-    private var isHereNow: Bool { app.location.location.map { now().timeIntervalSince($0.timestamp) < 90 } ?? false }
+    private var isHereNow: Bool { app.location.fixAge.map { $0 < 90 } ?? false }
     private var isListGone: Bool {
         let detail = app.path.contains { route in switch route { case .journeyDetail, .tracking: return true; default: return false } }
         return phase == .loaded && query.isNow && shared == nil && sharedBySender == nil && join == nil && onboardJourney == nil && !detail
