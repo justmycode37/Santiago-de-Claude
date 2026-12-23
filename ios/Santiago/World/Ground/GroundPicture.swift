@@ -43,8 +43,9 @@ final class GroundPicture {
 
     /// - Parameters:
     ///   - store: whose heights say where a page is
+    ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
     /// - Returns: whether another frame has to follow
-    func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore) -> Bool {
+    func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
         let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark)
         if self.kind != kind {
             self.kind = kind
@@ -52,7 +53,7 @@ final class GroundPicture {
             maker.clear()
         }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
-        var left = Self.looks, late = false
+        var left = isBusy ? 1 : Self.looks, late = false
         let version = store.version, metre = frame.anchor.metre
         pages.choose(frame, sharp: sharp, count: world.gpu.ring.frame, bounds: kind.bounds, most: kind.last) { [self] k in
             let old = heights[k]
@@ -70,7 +71,7 @@ final class GroundPicture {
             heights[k] = (out.0, out.1, version)
             return out
         }
-        let again = maker.prepare(kind, pages.wishes, frame, world) || pages.moving || late
+        let again = maker.prepare(kind, pages.wishes, frame, world, isBusy: isBusy) || pages.moving || late
         write(frame, world)
         return again
     }

@@ -23,6 +23,9 @@ final class GroundMaker {
     private var kind: Kind?
     private var wanted: Set<TileQueue.Job> = [], told = 0.0
     private var asked = 0.0, version = 0, seen = -1
+    /// What a frame does at most one of: begin a page, find out which tiles are missing, ask for them.
+    private enum Step { case make, look, ask }
+    private var step = Step.make, missing: [TileQueue.Job: Float] = [:]
     private var free: [any MTLBuffer] = [], leaving: [(buffer: any MTLBuffer, frame: Int)] = []
     private var ready: [(key: TileKey, buffer: any MTLBuffer)] = []
     private var making: [TileKey: Task<Void, Never>] = [:]
@@ -45,7 +48,7 @@ final class GroundMaker {
         tiles = [:]
         turn += 1
         seen = -1
-        wanted = []
+        (wanted, missing, step) = ([], [:], .make)
         told = 0
     }
 
@@ -57,7 +60,7 @@ final class GroundMaker {
         return page.level < 10 ? [TileQueue.Job(source: sources[1], key: k)] : [TileQueue.Job(source: sources[1], key: k), TileQueue.Job(source: sources[2], key: k)]
     }
 
-    func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext) -> Bool {
+    func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool) -> Bool {
         let feed = world.feed, count = world.gpu.ring.frame
         if sources.isEmpty {
             func add(_ s: any TileSource, _ i: Int) {
@@ -81,24 +84,33 @@ final class GroundMaker {
 
         // (what nobody wants any more is given up)
         for (k, t) in making where !wishes.contains(where: { $0.key == k }) { t.cancel() }
-        let due = frame.time - asked > 0.1 || seen != version
-        if due { for w in wishes.prefix(24) where !free.isEmpty && making.count < 2 && making[w.key] == nil && !ready.contains(where: { $0.key == w.key }) {
-            if needs(kind, w.key).allSatisfy({ tiles[$0] != nil || nothing.contains($0) }) { make(kind, w.key, free.removeLast(), feed) }
-        } }
-        if due {
-            (asked, seen) = (frame.time, version)
-            var list: [TileQueue.Job: Float] = [:]
+        // One thing in a frame, and none in one in which the land asks for its tiles: together they were the longest frames there are.
+        let due = step != .make || frame.time - asked > 0.1 || seen != version
+        if due, !isBusy { switch step {
+        case .make:
+            var began = false
+            if !free.isEmpty, making.count < 2, let w = wishes.prefix(24).first(where: { w in making[w.key] == nil && !ready.contains { $0.key == w.key } && needs(kind, w.key).allSatisfy { tiles[$0] != nil || nothing.contains($0) } }) {
+                make(kind, w.key, free.removeLast(), feed)
+                began = true
+            }
+            // (perhaps there is another one to begin)
+            if !began || free.isEmpty || making.count >= 2 { step = .look } else { seen = -1 }
+        case .look:
+            (asked, seen, step) = (frame.time, version, .ask)
+            missing.removeAll(keepingCapacity: true)
             for w in wishes.prefix(48) { for j in needs(kind, w.key) {
-                if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { list[j] = min(list[j] ?? .infinity, w.rank) }
+                if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
             } }
+        case .ask:
+            step = .make
             // (what is wanted often stays the same for a while)
-            let keys = Set(list.keys)
+            let keys = Set(missing.keys)
             if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
-                feed.want(s, list.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
+                feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
             } }
             if tiles.count > 400 { for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used }).prefix(tiles.count - 300) { tiles[k] = nil } }
-        }
-        return !due && !wishes.isEmpty || !ready.isEmpty
+        } }
+        return step != .make || !wishes.isEmpty && (isBusy || !due) || !ready.isEmpty
     }
 
     /// Gives the next page that is ready and still wanted to `take`, which says whether it had room for it.
