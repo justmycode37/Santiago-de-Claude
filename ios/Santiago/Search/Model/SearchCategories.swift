@@ -69,13 +69,49 @@ nonisolated enum SearchCategories {
         return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], order(hour: hour).compactMap { byKey($0) } + (hiking ? [hikes] : []))
     }
 
+    private struct PrecomputedCategory: Sendable {
+        var category: SearchCategory
+        var foldedLabel: String
+        var foldedWords: [String]
+    }
+    private static let precomputed: [PrecomputedCategory] = (newcomer + core + [hikes]).map {
+        PrecomputedCategory(category: $0, foldedLabel: Folding.fold($0.label), foldedWords: $0.words.map(Folding.fold))
+    }
+    private static let byPlaceLabel: [String: SearchCategory] = {
+        var map: [String: SearchCategory] = [:]
+        for c in newcomer + core {
+            if let q = c.query, let m = PlaceCategory.match(q), map[m.label] == nil { map[m.label] = c }
+        }
+        return map
+    }()
+
     /// What was typed, as a category: ours by name or word, else any kind of place the place search knows ("dentist").
     static func forText(_ text: String, events: Bool = true, hiking: Bool = false) -> SearchCategory? {
+        if PerfFlags.useOld {
+            let q = PlaceCategory.strippingNearPhrase(Folding.fold(text))
+            if q.utf16.count < 3 { return nil }
+            for c in all(events: events) + (hiking ? [hikes] : []) where Folding.fold(c.label) == q || c.words.contains(where: { Folding.fold($0) == q || (q.utf16.count >= 5 && Folding.fold($0).hasPrefix(q)) }) { return c }
+            guard let matched = PlaceCategory.match(text) else { return nil }
+            if let ours = all().first(where: { $0.query.flatMap { PlaceCategory.match($0) }?.label == matched.label }) { return ours }
+            return SearchCategory(key: "q:" + Folding.fold(matched.label), label: matched.label, icon: SearchKind.other.icon,
+                                  query: PlaceCategory.withoutNearPhrase(text))
+        }
         let q = PlaceCategory.strippingNearPhrase(Folding.fold(text))
-        if q.utf16.count < 3 { return nil }
-        for c in all(events: events) + (hiking ? [hikes] : []) where Folding.fold(c.label) == q || c.words.contains(where: { Folding.fold($0) == q || (q.utf16.count >= 5 && Folding.fold($0).hasPrefix(q)) }) { return c }
+        let qLen = q.utf16.count
+        if qLen < 3 { return nil }
+        for item in precomputed {
+            let c = item.category
+            if !events && c.opensEvents { continue }
+            if !hiking && c.opensHikes { continue }
+            if item.foldedLabel == q { return c }
+            if !item.foldedWords.isEmpty {
+                for w in item.foldedWords {
+                    if w == q || (qLen >= 5 && w.hasPrefix(q)) { return c }
+                }
+            }
+        }
         guard let matched = PlaceCategory.match(text) else { return nil }
-        if let ours = all().first(where: { $0.query.flatMap { PlaceCategory.match($0) }?.label == matched.label }) { return ours }
+        if let ours = byPlaceLabel[matched.label] { return ours }
         return SearchCategory(key: "q:" + Folding.fold(matched.label), label: matched.label, icon: SearchKind.other.icon,
                               query: PlaceCategory.withoutNearPhrase(text))
     }

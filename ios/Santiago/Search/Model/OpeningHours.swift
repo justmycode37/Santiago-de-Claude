@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// OpenStreetMap's `opening_hours`, the common part of it: whether a place is open now, and until when. A port of
 /// src/opening-hours.ts, which documents what is understood: '24/7', rules separated by ';' (a later rule replaces an
@@ -116,7 +117,7 @@ nonisolated enum OpeningHours {
     /// An open interval in minutes from its day's midnight (the end may pass 1440).
     struct Span: Equatable, Sendable { var a: Int; var b: Int }
 
-    struct Hours {
+    struct Hours: Sendable {
         var week: [[Span]]
         var holiday: [Span]?
         var later: Set<Int>
@@ -254,7 +255,278 @@ nonisolated enum OpeningHours {
         return any ? hours : nil
     }
 
-    static func hours(_ value: String?) -> Hours? { (try? parse(value)) ?? nil }
+    private static let hoursCache = Mutex<[String: Hours?]>([:])
+
+    /// Fast pure-UTF8 parser for common OSM opening_hours (zero NSRegularExpression overhead), plus Mutex cache.
+    private static func parseFast(_ value: String) throws -> Hours? {
+        // Normalize whitespace and surrounding spaces around '-' / '–' (preserving "PH -1 day" / "PH +1 day").
+        let v = normalizeFast(value)
+        if v.isEmpty { return nil }
+        if v == "24/7" { return Hours(week: Array(repeating: [Span(a: 0, b: 1440)], count: 7), holiday: nil, later: []) }
+        var hours = Hours(week: Array(repeating: [], count: 7), holiday: nil, later: [])
+        var any = false
+        for part in v.split(separator: ";", omittingEmptySubsequences: false) {
+            for (i, rule) in try splitRulesFast(part).enumerated() {
+                let (dayPrefix, rest) = splitDayPrefixFast(rule)
+                if dayPrefix == nil && any { throw Unreadable() }
+                let (days, special) = try dayPrefix.map { try parseDaysFast($0) } ?? (Array(0..<7), [])
+                let holiday = special.contains(.holiday)
+                let what = trimASCII(rest)
+                let times: [Span]
+                if isOffWord(what) { times = [] } else if let t = parseTimesFast(what) { times = t } else { throw Unreadable() }
+                func set(_ had: [Span]?) -> [Span] { i > 0 && !times.isEmpty ? merged((had ?? []) + times) : times }
+                if holiday && i == 0 { hours.later.removeAll() }
+                for d in days {
+                    hours.week[d] = set(hours.week[d])
+                    if holiday { hours.later.remove(d) } else if hours.holiday != nil { hours.later.insert(d) }
+                }
+                if special.contains(.eve) { hours.eve = set(hours.eve) }
+                if special.contains(.morrow) { hours.morrow = set(hours.morrow) }
+                if holiday {
+                    hours.holiday = set(hours.holiday)
+                    if i > 0 { for d in 0..<7 { hours.later.insert(d) } }
+                }
+                any = true
+            }
+        }
+        return any ? hours : nil
+    }
+
+    private static func normalizeFast(_ value: String) -> String {
+        var s = value
+        return s.withUTF8 { buf in
+            var collapsed: [UInt8] = []
+            collapsed.reserveCapacity(buf.count)
+            var space = false
+            var i = 0
+            while i < buf.count {
+                let b = buf[i]
+                if b == 32 || b == 9 || b == 10 || b == 13 {
+                    space = true; i += 1
+                } else if b == 0xE2 && i + 2 < buf.count && buf[i + 1] == 0x80 && buf[i + 2] == 0x93 {
+                    // en-dash '–' -> '-'
+                    if space && !collapsed.isEmpty { collapsed.append(32) }
+                    space = false
+                    collapsed.append(45)
+                    i += 3
+                } else {
+                    if space && !collapsed.isEmpty { collapsed.append(32) }
+                    space = false
+                    collapsed.append(b)
+                    i += 1
+                }
+            }
+            // Strip spaces around '-' except keep "PH -".
+            var out: [UInt8] = []
+            out.reserveCapacity(collapsed.count)
+            var j = 0
+            while j < collapsed.count {
+                if collapsed[j] == 45 { // '-'
+                    let keepSpaceBefore = out.count >= 3 && out[out.count - 1] == 32 && out[out.count - 2] == 72 && out[out.count - 3] == 80 // "PH "
+                    if !keepSpaceBefore && out.last == 32 { out.removeLast() }
+                    out.append(45)
+                    j += 1
+                    if j < collapsed.count && collapsed[j] == 32 { j += 1 }
+                } else {
+                    out.append(collapsed[j])
+                    j += 1
+                }
+            }
+            return String(decoding: out, as: UTF8.self)
+        }
+    }
+
+    @inline(__always)
+    private static func dayCode(_ a: UInt8, _ b: UInt8) -> Int? {
+        switch (UInt16(a) << 8) | UInt16(b) {
+        case 0x4D6F: return 0 // Mo
+        case 0x5475: return 1 // Tu
+        case 0x5765: return 2 // We
+        case 0x5468: return 3 // Th
+        case 0x4672: return 4 // Fr
+        case 0x5361: return 5 // Sa
+        case 0x5375: return 6 // Su
+        default: return nil
+        }
+    }
+
+    @inline(__always)
+    private static func startsWithDayFast(_ s: Substring) -> Bool {
+        let u = s.utf8
+        guard u.count >= 2 else { return false }
+        let i0 = u.startIndex, i1 = u.index(after: i0)
+        let a = u[i0], b = u[i1]
+        let isDay = (a == 80 && b == 72) || dayCode(a, b) != nil
+        guard isDay else { return false }
+        let i2 = u.index(after: i1)
+        if i2 == u.endIndex { return true }
+        let c = u[i2]
+        // word boundary: not ASCII letter/digit/'_'
+        return !((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95)
+    }
+
+    private static func hasDigitOrOffFast(_ s: String) -> Bool {
+        for b in s.utf8 where b >= 48 && b <= 57 { return true }
+        let lo = s.lowercased()
+        return lo.contains("off") || lo.contains("closed")
+    }
+
+    private static func splitRulesFast(_ part: Substring) throws -> [String] {
+        var rules: [String] = []
+        var cur = ""
+        for raw in part.split(separator: ",", omittingEmptySubsequences: false) {
+            let piece = trimASCII(raw)
+            if piece.isEmpty { throw Unreadable() }
+            if !cur.isEmpty && startsWithDayFast(piece) && hasDigitOrOffFast(cur) {
+                rules.append(cur)
+                cur = String(piece)
+            } else {
+                cur = cur.isEmpty ? String(piece) : "\(cur),\(piece)"
+            }
+        }
+        if !cur.isEmpty { rules.append(cur) }
+        return rules
+    }
+
+    @inline(__always)
+    private static func trimASCII(_ s: Substring) -> Substring {
+        var start = s.startIndex, end = s.endIndex
+        while start < end && (s[start] == " " || s[start] == "\t") { start = s.index(after: start) }
+        while end > start && (s[s.index(before: end)] == " " || s[s.index(before: end)] == "\t") { end = s.index(before: end) }
+        return s[start..<end]
+    }
+
+    /// Consumes `^(dayItem(?:,dayItem)*)?\s*(.*)$` without regex.
+    private static func splitDayPrefixFast(_ rule: String) -> (Substring?, Substring) {
+        let u = rule.utf8
+        var idx = u.startIndex
+        func consumeDayItem(from p: String.UTF8View.Index) -> String.UTF8View.Index? {
+            guard u.distance(from: p, to: u.endIndex) >= 2 else { return nil }
+            let p1 = u.index(after: p), p2 = u.index(after: p1)
+            let a = u[p], b = u[p1]
+            if a == 80 && b == 72 { // "PH"
+                // Optional " [+-]1 day(s)?"
+                if p2 < u.endIndex && u[p2] == 32 {
+                    let p3 = u.index(after: p2)
+                    if p3 < u.endIndex && (u[p3] == 43 || u[p3] == 45) {
+                        let rem = rule[u.index(after: p3)...]
+                        if rem.hasPrefix("1 days") { return rule.utf8.index(u.index(after: p3), offsetBy: 6) }
+                        if rem.hasPrefix("1 day") { return rule.utf8.index(u.index(after: p3), offsetBy: 5) }
+                    }
+                }
+                return p2
+            }
+            guard dayCode(a, b) != nil else { return nil }
+            if p2 < u.endIndex && u[p2] == 45 { // '-'
+                let p3 = u.index(after: p2)
+                if u.distance(from: p3, to: u.endIndex) >= 2 {
+                    let p4 = u.index(after: p3)
+                    if dayCode(u[p3], u[p4]) != nil { return u.index(after: p4) }
+                }
+            }
+            return p2
+        }
+        guard var endDays = consumeDayItem(from: idx) else {
+            while idx < u.endIndex && (u[idx] == 32 || u[idx] == 9) { idx = u.index(after: idx) }
+            return (nil, rule[idx...])
+        }
+        while endDays < u.endIndex && u[endDays] == 44 { // ','
+            let next = u.index(after: endDays)
+            guard let more = consumeDayItem(from: next) else { break }
+            endDays = more
+        }
+        // Day list must be followed by whitespace or end-of-string (so "Mo-Fr08:00" stays valid like regex `\\s*`).
+        var restStart = endDays
+        while restStart < u.endIndex && (u[restStart] == 32 || u[restStart] == 9) { restStart = u.index(after: restStart) }
+        return (rule[rule.startIndex..<endDays], rule[restStart...])
+    }
+
+    private static func parseDaysFast(_ s: Substring) throws -> (days: [Int], special: Set<Special>) {
+        var out: [Int] = [], special: Set<Special> = []
+        for part in s.split(separator: ",", omittingEmptySubsequences: false) {
+            if part.hasPrefix("PH") {
+                special.insert(part == "PH" ? .holiday : part.contains("-") ? .eve : .morrow)
+                continue
+            }
+            let u = part.utf8
+            guard u.count == 2 || (u.count == 5 && u[u.index(u.startIndex, offsetBy: 2)] == 45) else { throw Unreadable() }
+            let i0 = u.startIndex, i1 = u.index(after: i0)
+            guard let a = dayCode(u[i0], u[i1]) else { throw Unreadable() }
+            let b: Int
+            if u.count == 5 {
+                let i3 = u.index(i0, offsetBy: 3), i4 = u.index(after: i3)
+                guard let endDay = dayCode(u[i3], u[i4]) else { throw Unreadable() }
+                b = endDay
+            } else {
+                b = a
+            }
+            var d = a
+            while true {
+                if !out.contains(d) { out.append(d) }
+                if d == b { break }
+                d = (d + 1) % 7
+            }
+        }
+        return (out, special)
+    }
+
+    @inline(__always)
+    private static func isOffWord(_ s: Substring) -> Bool {
+        let n = s.utf8.count
+        if n == 3 { return s.caseInsensitiveCompare("off") == .orderedSame }
+        if n == 6 { return s.caseInsensitiveCompare("closed") == .orderedSame }
+        return false
+    }
+
+    private static func parseTimesFast(_ s: Substring) -> [Span]? {
+        var out: [Span] = []
+        for raw in s.split(separator: ",", omittingEmptySubsequences: false) {
+            let part = trimASCII(raw)
+            let u = part.utf8
+            var i = u.startIndex
+            let end = u.endIndex
+            func readHour() -> Int? {
+                guard i < end && u[i] >= 48 && u[i] <= 57 else { return nil }
+                var v = Int(u[i] - 48); i = u.index(after: i)
+                if i < end && u[i] >= 48 && u[i] <= 57 { v = v * 10 + Int(u[i] - 48); i = u.index(after: i) }
+                return v
+            }
+            func readMin() -> Int? {
+                guard u.distance(from: i, to: end) >= 2 else { return nil }
+                let b0 = u[i], i1 = u.index(after: i), b1 = u[i1]
+                guard b0 >= 48 && b0 <= 57 && b1 >= 48 && b1 <= 57 else { return nil }
+                i = u.index(after: i1)
+                return Int(b0 - 48) * 10 + Int(b1 - 48)
+            }
+            guard let h1 = readHour(), i < end && u[i] == 58 else { return nil }
+            i = u.index(after: i)
+            guard let m1 = readMin(), i < end && u[i] == 45 else { return nil }
+            i = u.index(after: i)
+            guard let h2 = readHour(), i < end && u[i] == 58 else { return nil }
+            i = u.index(after: i)
+            guard let m2 = readMin() else { return nil }
+            if i < end && u[i] == 43 { i = u.index(after: i) } // optional '+'
+            guard i == end else { return nil }
+            let a = h1 * 60 + m1
+            var b = h2 * 60 + m2
+            if m1 > 59 || m2 > 59 || a >= 24 * 60 || b > 48 * 60 { return nil }
+            if b <= a { b += 24 * 60 }
+            out.append(Span(a: a, b: b))
+        }
+        return merged(out)
+    }
+
+    static func hours(_ value: String?) -> Hours? {
+        guard let value, !value.isEmpty else { return nil }
+        if PerfFlags.useOld { return (try? parse(value)) ?? nil }
+        if let hit = hoursCache.withLock({ $0[value] }) { return hit }
+        let parsed = (try? parseFast(value)) ?? nil
+        hoursCache.withLock { cache in
+            if cache.count >= 512 { cache.removeAll(keepingCapacity: true) }
+            cache[value] = .some(parsed)
+        }
+        return parsed
+    }
 
     /// The week of a value, or nil when it has more than this file understands.
     static func week(_ value: String?) -> [[Span]]? { hours(value)?.week }
@@ -294,7 +566,10 @@ nonisolated enum OpeningHours {
         return Day(spans: usual, holiday: false)
     }
 
-    private static func hhmm(_ min: Int) -> String { String(format: "%02d:%02d", (min / 60) % 24, min % 60) }
+    private static func hhmm(_ min: Int) -> String {
+        let h = (min / 60) % 24, m = min % 60
+        return String(decoding: [UInt8(48 + h / 10), UInt8(48 + h % 10), 58, UInt8(48 + m / 10), UInt8(48 + m % 10)], as: UTF8.self)
+    }
 
     /// Open or closed at `now` (Swiss wall clock), or nil.
     static func openState(_ value: String?, now: WallClock = WallClock(AppClock.now)) -> State? {

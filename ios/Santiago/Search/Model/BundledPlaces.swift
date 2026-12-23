@@ -74,34 +74,82 @@ nonisolated enum BundledPlaces {
         let toilets: [LatLon]
         /// The places of each kind.
         let ofKind: [Int: [Int]]
-        /// The folded names one after the other, a zero after each, and where each starts.
+        /// Compact array-indexed kind buckets (faster than dictionary lookup).
+        private let kindBuckets: [[Int32]]
+        /// Only non-empty folded names packed contiguously with trailing 0 bytes, plus byte starts & entry indices.
         private let bytes: [UInt8]
         private let starts: [Int]
+        private let namedIdx: [Int32]
 
         init(_ places: [MapPlace]) {
-            entries = places.map { Entry(place: $0, name: $0.row.name.map(Folding.fold) ?? "") }
-            toilets = places.filter { $0.category.group == "toilets" }.map { LatLon(lat: $0.row.lat, lon: $0.row.lon) }
-            ofKind = Dictionary(grouping: places.indices) { places[$0].row.cat }
-            var bytes: [UInt8] = [], starts: [Int] = []
-            for e in entries {
-                starts.append(bytes.count)
-                bytes += e.name.utf8
-                bytes.append(0)
+            let n = places.count
+            var entries: [Entry] = []
+            entries.reserveCapacity(n)
+            var toilets: [LatLon] = []
+            var maxCat = -1
+            for p in places where p.row.cat > maxCat { maxCat = p.row.cat }
+            var buckets = [[Int32]](repeating: [], count: max(0, maxCat + 1))
+            var bytes: [UInt8] = [], starts: [Int] = [], namedIdx: [Int32] = []
+            bytes.reserveCapacity(n * 12)
+            starts.reserveCapacity(n / 2 + 1)
+            namedIdx.reserveCapacity(n / 2 + 1)
+
+            if PerfFlags.useOld {
+                for p in places { entries.append(Entry(place: p, name: p.row.name.map(Folding.fold) ?? "")) }
+                toilets = places.filter { $0.category.group == "toilets" }.map { LatLon(lat: $0.row.lat, lon: $0.row.lon) }
+                ofKind = Dictionary(grouping: places.indices) { places[$0].row.cat }
+                for (i, e) in entries.enumerated() {
+                    starts.append(bytes.count)
+                    namedIdx.append(Int32(i))
+                    bytes += e.name.utf8
+                    bytes.append(0)
+                }
+                (self.entries, self.toilets, self.kindBuckets, self.bytes, self.starts, self.namedIdx) = (entries, toilets, [], bytes, starts, namedIdx)
+                return
             }
-            (self.bytes, self.starts) = (bytes, starts)
+
+            for i in 0..<n {
+                let p = places[i]
+                let folded = p.row.name.map(Folding.fold) ?? ""
+                entries.append(Entry(place: p, name: folded))
+                if p.category.group == "toilets" { toilets.append(LatLon(lat: p.row.lat, lon: p.row.lon)) }
+                let cat = p.row.cat
+                if cat >= 0 { buckets[cat].append(Int32(i)) }
+                if !folded.isEmpty {
+                    starts.append(bytes.count)
+                    namedIdx.append(Int32(i))
+                    bytes.append(contentsOf: folded.utf8)
+                    bytes.append(0)
+                }
+            }
+            self.entries = entries
+            self.toilets = toilets
+            self.ofKind = [:]
+            self.kindBuckets = buckets
+            self.bytes = bytes
+            self.starts = starts
+            self.namedIdx = namedIdx
+        }
+
+        func indices(ofKind cat: Int) -> [Int32] {
+            if !kindBuckets.isEmpty {
+                return cat >= 0 && cat < kindBuckets.count ? kindBuckets[cat] : []
+            }
+            return (ofKind[cat] ?? []).map(Int32.init)
         }
 
         /// The places with all the words in their name.
         func named(_ words: [String]) -> [Int] {
-            guard let longest = words.max(by: { $0.utf8.count < $1.utf8.count }), !longest.isEmpty else { return [] }
+            guard !starts.isEmpty, let longest = words.max(by: { $0.utf8.count < $1.utf8.count }), !longest.isEmpty else { return [] }
             let rest = words.filter { $0 != longest }, needle = Array(longest.utf8)
             var found: [Int] = []
             bytes.withUnsafeBytes { all in
                 var at = 0
                 while at < all.count, let hit = memmem(all.baseAddress! + at, all.count - at, needle, needle.count) {
-                    let i = entry(at: UnsafeRawPointer(hit) - all.baseAddress!)
-                    if rest.allSatisfy(entries[i].name.contains) { found.append(i) }
-                    at = i + 1 < starts.count ? starts[i + 1] : all.count
+                    let pos = entry(at: UnsafeRawPointer(hit) - all.baseAddress!)
+                    let i = Int(namedIdx[pos])
+                    if rest.isEmpty || rest.allSatisfy(entries[i].name.contains) { found.append(i) }
+                    at = pos + 1 < starts.count ? starts[pos + 1] : all.count
                 }
             }
             return found
@@ -111,7 +159,7 @@ nonisolated enum BundledPlaces {
         private func entry(at byte: Int) -> Int {
             var (low, high) = (0, starts.count - 1)
             while low < high {
-                let mid = (low + high + 1) / 2
+                let mid = (low + high + 1) >> 1
                 if starts[mid] <= byte { low = mid } else { high = mid - 1 }
             }
             return low
@@ -120,16 +168,24 @@ nonisolated enum BundledPlaces {
 
     /// The places loaded so far.
     struct Index: Sendable {
-        var kinds: [MapPlaceCategory] = []
+        var kinds: [MapPlaceCategory] = [] { didSet { precomputedKindWords = kinds.map(BundledPlaces.words) } }
         var tiles: [Tile] = []
+        fileprivate var precomputedKindWords: [KindWords] = []
         static let empty = Index()
+
+        init(kinds: [MapPlaceCategory] = [], tiles: [Tile] = []) {
+            self.kinds = kinds
+            self.tiles = tiles
+            self.precomputedKindWords = kinds.map(BundledPlaces.words)
+        }
     }
 
     /// The places for a text: up to 6 of a kind within 10 km and up to 5 by name; with an `area`, up to 40 of each in it.
     static func search(_ text: String, in index: Index, from: LatLon, area: SearchArea? = nil, now: OpeningHours.WallClock = .init(AppClock.now)) -> Matches {
         let plain = plainWords(text)
         if index.kinds.isEmpty || plain.isEmpty { return Matches() }
-        let tokens = kindTokens(plain), kindWords = index.kinds.map(words)
+        let tokens = kindTokens(plain)
+        let kindWords = PerfFlags.useOld ? index.kinds.map(words) : index.precomputedKindWords
         func whole(_ label: [String]) -> Bool { tokens.allSatisfy(label.contains) }
         var cats = kindWords.indices.filter { fits(tokens, kindWords[$0].label) || fits(tokens, kindWords[$0].group) }
         // the start of a kind that is a whole word of a place's name ("post" is one, "bar" of "Barbara" is not)
@@ -141,7 +197,8 @@ nonisolated enum BundledPlaces {
             cats = cats.filter { index.kinds[$0].rank < 5 || typed(kindWords[$0].label) }
         }
         let wanted = Set(cats)
-        var out = Matches(toilets: !cats.isEmpty && cats.allSatisfy { index.kinds[$0].group == "toilets" }, toiletSpots: index.tiles.flatMap(\.toilets))
+        let isToilets = !cats.isEmpty && cats.allSatisfy { index.kinds[$0].group == "toilets" }
+        var out = Matches(toilets: isToilets, toiletSpots: (PerfFlags.useOld || isToilets) ? index.tiles.flatMap(\.toilets) : [])
         let customers = !cats.isEmpty && cats.allSatisfy { index.kinds[$0].label == "Customer toilet" }
         /// A toilet everybody may use, unless a café's was asked for.
         func forAll(_ p: MapPlace) -> Bool {
@@ -149,34 +206,173 @@ nonisolated enum BundledPlaces {
             return customers && k == "customers"
         }
         func at(_ e: Tile.Entry) -> LatLon { LatLon(lat: e.place.row.lat, lon: e.place.row.lon) }
-        var kinds: [(e: Tile.Entry, km: Double)] = [], names: [(e: Tile.Entry, km: Double, starts: Bool)] = []
-        let byName = plain.joined().utf8.count >= 3
-        for t in index.tiles {
-            for i in wanted.flatMap({ t.ofKind[$0] ?? [] }).sorted() where forAll(t.entries[i].place) {
-                let e = t.entries[i], p = at(e)
-                if let area { if area.contains(p) { kinds.append((e, from.km(to: p))) } }
-                else { let km = from.km(to: p); if km <= 10 { kinds.append((e, km)) } }
+
+        if PerfFlags.useOld {
+            var kinds: [(e: Tile.Entry, km: Double)] = [], names: [(e: Tile.Entry, km: Double, starts: Bool)] = []
+            let byName = plain.joined().utf8.count >= 3
+            for t in index.tiles {
+                for i in wanted.flatMap({ t.ofKind[$0] ?? [] }).sorted() where forAll(t.entries[i].place) {
+                    let e = t.entries[i], p = at(e)
+                    if let area { if area.contains(p) { kinds.append((e, from.km(to: p))) } }
+                    else { let km = from.km(to: p); if km <= 10 { kinds.append((e, km)) } }
+                }
+                for i in byName ? t.named(plain) : [] {
+                    let e = t.entries[i]
+                    if wanted.contains(e.place.row.cat) || e.place.category.group == "transit" || namedByPlace.contains(e.place.category.label) { continue }
+                    if let a = e.place.row.details?.a, Folding.fold(a).hasPrefix(e.name) { continue }
+                    let p = at(e)
+                    if area?.contains(p) ?? true { names.append((e, from.km(to: p), e.name.hasPrefix(plain[0]))) }
+                }
             }
-            for i in byName ? t.named(plain) : [] {
-                let e = t.entries[i]
-                if wanted.contains(e.place.row.cat) || e.place.category.group == "transit" || namedByPlace.contains(e.place.category.label) { continue }
-                if let a = e.place.row.details?.a, Folding.fold(a).hasPrefix(e.name) { continue }
-                let p = at(e)
-                if area?.contains(p) ?? true { names.append((e, from.km(to: p), e.name.hasPrefix(plain[0]))) }
-            }
+            out.kinds = kinds.stableSorted { $0.km < $1.km }.prefix(area == nil ? 6 : 40).map { result($0.e.place, km: $0.km, now: now) }
+            out.names = names.stableSorted { $0.starts != $1.starts ? $0.starts : $0.km < $1.km }.prefix(area == nil ? 5 : 40).map { result($0.e.place, km: $0.km, now: now) }
+            return out
         }
-        out.kinds = kinds.stableSorted { $0.km < $1.km }.prefix(area == nil ? 6 : 40).map { result($0.e.place, km: $0.km, now: now) }
-        out.names = names.stableSorted { $0.starts != $1.starts ? $0.starts : $0.km < $1.km }.prefix(area == nil ? 5 : 40).map { result($0.e.place, km: $0.km, now: now) }
+
+        // Fast path: bounding-box pre-filter + equirectangular top-K cutoff before Haversine & address folding!
+        let cosLat = cos(from.lat * .pi / 180)
+        let maxDLat = 10.0 / 111.0 + 0.002 // conservative bound for 10 km
+        let maxDLon = maxDLat / max(0.2, cosLat)
+        let kindLimit = area == nil ? 6 : 40
+        let nameLimit = area == nil ? 5 : 40
+        @inline(__always) func approxDeg2(_ lat: Double, _ lon: Double) -> Double {
+            let dy = lat - from.lat, dx = (lon - from.lon) * cosLat
+            return dx * dx + dy * dy
+        }
+
+        // Kinds: keep top `kindLimit` by cheap distance, computing exact Haversine only for in-box entries.
+        var kinds: [(e: Tile.Entry, km: Double)] = []
+        if !wanted.isEmpty {
+            let sortedCats = cats.sorted()
+            var worstKm = area == nil ? 10.0 : Double.infinity
+            var worstDeg2 = Double.infinity
+            for t in index.tiles {
+                // Fast single-cat iteration avoids allocating & sorting a flatMapped index array.
+                let indices: [Int32]
+                if sortedCats.count == 1 {
+                    indices = t.indices(ofKind: sortedCats[0])
+                } else {
+                    var merged: [Int32] = []
+                    for c in sortedCats { merged.append(contentsOf: t.indices(ofKind: c)) }
+                    merged.sort()
+                    indices = merged
+                }
+                for idx32 in indices {
+                    let e = t.entries[Int(idx32)]
+                    let lat = e.place.row.lat, lon = e.place.row.lon
+                    if let area {
+                        guard lon >= area.west && lon <= area.east && lat >= area.south && lat <= area.north else { continue }
+                    } else {
+                        guard abs(lat - from.lat) <= maxDLat && abs(lon - from.lon) <= maxDLon else { continue }
+                    }
+                    let d2 = approxDeg2(lat, lon)
+                    if kinds.count >= kindLimit && d2 > worstDeg2 { continue }
+                    guard forAll(e.place) else { continue }
+                    let km = from.km(to: LatLon(lat: lat, lon: lon))
+                    if area == nil && km > 10 { continue }
+                    if kinds.count < kindLimit {
+                        kinds.append((e, km))
+                        if kinds.count == kindLimit {
+                            kinds.sort { $0.km < $1.km }
+                            worstKm = kinds.last!.km
+                            let wDeg = (worstKm + 0.2) / 111.0
+                            worstDeg2 = wDeg * wDeg
+                        }
+                    } else if km < worstKm {
+                        // Insert maintaining sorted order (stable for equal km: only strictly smaller replaces).
+                        var pos = kinds.count - 1
+                        while pos > 0 && km < kinds[pos - 1].km {
+                            kinds[pos] = kinds[pos - 1]
+                            pos -= 1
+                        }
+                        kinds[pos] = (e, km)
+                        worstKm = kinds.last!.km
+                        let wDeg = (worstKm + 0.2) / 111.0
+                        worstDeg2 = wDeg * wDeg
+                    }
+                }
+            }
+            if kinds.count < kindLimit { kinds = kinds.stableSorted { $0.km < $1.km } }
+        }
+
+        // Names: track top `nameLimit` with starts-prefix priority and cheap distance rejection before `Folding.fold(a)`!
+        let byName = plain.reduce(0) { $0 + $1.utf8.count } >= 3
+        var names: [(e: Tile.Entry, km: Double, starts: Bool)] = []
+        if byName {
+            let p0 = plain[0]
+            var startTop: [(e: Tile.Entry, km: Double)] = []
+            var otherTop: [(e: Tile.Entry, km: Double)] = []
+            var startWorstDeg2 = Double.infinity, otherWorstDeg2 = Double.infinity
+            for t in index.tiles {
+                for i in t.named(plain) {
+                    let e = t.entries[i]
+                    if wanted.contains(e.place.row.cat) || e.place.category.group == "transit" || namedByPlace.contains(e.place.category.label) { continue }
+                    let lat = e.place.row.lat, lon = e.place.row.lon
+                    if let area { guard lon >= area.west && lon <= area.east && lat >= area.south && lat <= area.north else { continue } }
+                    let starts = e.name.hasPrefix(p0)
+                    if !starts && startTop.count >= nameLimit { continue }
+                    let d2 = approxDeg2(lat, lon)
+                    if starts {
+                        if startTop.count >= nameLimit && d2 > startWorstDeg2 { continue }
+                    } else {
+                        let need = nameLimit - startTop.count
+                        if otherTop.count >= need && d2 > otherWorstDeg2 { continue }
+                    }
+                    if let a = e.place.row.details?.a, Folding.fold(a).hasPrefix(e.name) { continue }
+                    let km = from.km(to: LatLon(lat: lat, lon: lon))
+                    if starts {
+                        if startTop.count < nameLimit {
+                            startTop.append((e, km))
+                            if startTop.count == nameLimit {
+                                startTop = startTop.stableSorted { $0.km < $1.km }
+                                let wDeg = (startTop.last!.km + 0.2) / 111.0
+                                startWorstDeg2 = wDeg * wDeg
+                            }
+                        } else if km < startTop.last!.km {
+                            var pos = startTop.count - 1
+                            while pos > 0 && km < startTop[pos - 1].km { startTop[pos] = startTop[pos - 1]; pos -= 1 }
+                            startTop[pos] = (e, km)
+                            let wDeg = (startTop.last!.km + 0.2) / 111.0
+                            startWorstDeg2 = wDeg * wDeg
+                        }
+                    } else {
+                        if otherTop.count < nameLimit {
+                            otherTop.append((e, km))
+                            if otherTop.count == nameLimit {
+                                otherTop = otherTop.stableSorted { $0.km < $1.km }
+                                let wDeg = (otherTop.last!.km + 0.2) / 111.0
+                                otherWorstDeg2 = wDeg * wDeg
+                            }
+                        } else if km < otherTop.last!.km {
+                            var pos = otherTop.count - 1
+                            while pos > 0 && km < otherTop[pos - 1].km { otherTop[pos] = otherTop[pos - 1]; pos -= 1 }
+                            otherTop[pos] = (e, km)
+                            let wDeg = (otherTop.last!.km + 0.2) / 111.0
+                            otherWorstDeg2 = wDeg * wDeg
+                        }
+                    }
+                }
+            }
+            if startTop.count < nameLimit { startTop = startTop.stableSorted { $0.km < $1.km } }
+            if otherTop.count < nameLimit { otherTop = otherTop.stableSorted { $0.km < $1.km } }
+            names = startTop.map { ($0.e, $0.km, true) } + otherTop.prefix(max(0, nameLimit - startTop.count)).map { ($0.e, $0.km, false) }
+        }
+        out.kinds = kinds.map { result($0.e.place, km: $0.km, now: now) }
+        out.names = names.map { result($0.e.place, km: $0.km, now: now) }
         return out
     }
 
-    private static let digit = Rx("[0-9]")
-
     static func result(_ p: MapPlace, km: Double, now: OpeningHours.WallClock = .init(AppClock.now)) -> SearchResult {
         let x = p.row.details ?? MapPlaceDetails(), label = p.category.label, open = OpeningHours.openState(x.h, now: now)
-        let street = x.a?.components(separatedBy: ",")[0] ?? ""
+        let street: String
+        if let a = x.a {
+            street = a.firstIndex(of: ",").map { String(a[..<$0]) } ?? a
+        } else {
+            street = ""
+        }
+        let hasDigit = street.utf8.contains { $0 >= 48 && $0 <= 57 }
         var r = SearchResult(id: "map:\(p.id)", title: p.title, kind: .other, origin: .place, position: LatLon(lat: p.row.lat, lon: p.row.lon), distance: km * 1000)
-        r.subtitle = [p.row.name == nil ? "" : label, Distance.engine(km * 1000), digit.test(street) ? street : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        r.subtitle = [p.row.name == nil ? "" : label, Distance.engine(km * 1000), hasDigit ? street : ""].filter { !$0.isEmpty }.joined(separator: " · ")
         r.category = label
         r.address = x.a ?? ""
         for (key, value) in [(PlaceInfo.openingHours, x.h), (PlaceInfo.phone, x.p), (PlaceInfo.website, x.u)] { r.info[key] = value }

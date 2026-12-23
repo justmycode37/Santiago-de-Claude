@@ -40,14 +40,40 @@ nonisolated enum KanteSearch {
         ("toilet", .toilet), ("peak|summit|mountain|viewpoint", .mountain), ("park|forest|lake|nature", .nature),
     ]
 
+    private static func poiKind(for what: String) -> SearchKind {
+        guard !what.isEmpty else { return .other }
+        if PerfFlags.useOld {
+            return poiKinds.first(where: { what.range(of: $0.0, options: [.regularExpression, .caseInsensitive]) != nil })?.1 ?? .other
+        }
+        let s = what.lowercased()
+        if s.contains("pharm") || s.contains("hospital") || s.contains("doctor") || s.contains("clinic") || s.contains("dentist") { return .health }
+        if s.contains("restaurant") || s.contains("fast food") || s.contains("food") { return .food }
+        if s.contains("cafe") || s.contains("café") || s.contains("bakery") || s.contains("ice cream") { return .cafe }
+        if s.contains("bar") || s.contains("pub") { return .bar }
+        if s.contains("shop") || s.contains("supermarket") || s.contains("store") || s.contains("market") || s.contains("kiosk") { return .shop }
+        if s.contains("hotel") || s.contains("hostel") || s.contains("guest") { return .bed }
+        if s.contains("atm") || s.contains("cash") || s.contains("bank") { return .money }
+        if s.contains("toilet") { return .toilet }
+        if s.contains("peak") || s.contains("summit") || s.contains("mountain") || s.contains("viewpoint") { return .mountain }
+        if s.contains("park") || s.contains("forest") || s.contains("lake") || s.contains("nature") { return .nature }
+        return .other
+    }
+
     /// The engine's PoiInfo as the keys of `PlaceInfo`, without what is empty.
     static func info(_ i: Kante_V1_PoiInfo) -> [String: String] {
-        let pairs: [(String, String)] = [
-            (PlaceInfo.cuisine, i.cuisine), (PlaceInfo.diet, i.diet), (PlaceInfo.openingHours, i.openingHours), (PlaceInfo.website, i.website),
-            (PlaceInfo.phone, i.phone), (PlaceInfo.image, i.image), (PlaceInfo.wikidata, i.wikidata), (PlaceInfo.brandWikidata, i.brandWikidata),
-            (PlaceInfo.stars, i.stars), (PlaceInfo.wheelchair, i.wheelchair), (PlaceInfo.logo, i.logo),
-        ]
-        return Dictionary(uniqueKeysWithValues: pairs.filter { !$0.1.isEmpty })
+        var out: [String: String] = [:]
+        if !i.cuisine.isEmpty { out[PlaceInfo.cuisine] = i.cuisine }
+        if !i.diet.isEmpty { out[PlaceInfo.diet] = i.diet }
+        if !i.openingHours.isEmpty { out[PlaceInfo.openingHours] = i.openingHours }
+        if !i.website.isEmpty { out[PlaceInfo.website] = i.website }
+        if !i.phone.isEmpty { out[PlaceInfo.phone] = i.phone }
+        if !i.image.isEmpty { out[PlaceInfo.image] = i.image }
+        if !i.wikidata.isEmpty { out[PlaceInfo.wikidata] = i.wikidata }
+        if !i.brandWikidata.isEmpty { out[PlaceInfo.brandWikidata] = i.brandWikidata }
+        if !i.stars.isEmpty { out[PlaceInfo.stars] = i.stars }
+        if !i.wheelchair.isEmpty { out[PlaceInfo.wheelchair] = i.wheelchair }
+        if !i.logo.isEmpty { out[PlaceInfo.logo] = i.logo }
+        return out
     }
 
     /// One of the engine's places as a row.
@@ -79,7 +105,7 @@ nonisolated enum KanteSearch {
             let what = parts.first ?? ""
             let whereText = parts.dropFirst().joined(separator: " · ")
             let known = p.hasIcon ? engineIcon(p.icon) : (icon: nil, kind: nil)
-            r.kind = known.kind ?? poiKinds.first(where: { what.range(of: $0.0, options: [.regularExpression, .caseInsensitive]) != nil })?.1 ?? .other
+            r.kind = known.kind ?? poiKind(for: what)
             r.iconOverride = known.icon
             r.info = info(p.info)
             r.photo = [p.info.image, p.info.logo].first { !$0.isEmpty }

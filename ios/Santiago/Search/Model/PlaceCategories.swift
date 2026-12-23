@@ -58,14 +58,69 @@ nonisolated struct PlaceCategory: Sendable {
     ]
 
     private static let folded: [[(word: String, folded: String)]] = all.map { $0.words.map { ($0, Folding.fold($0)) } }
+    private static let exactIndex: [String: Int] = {
+        var map: [String: Int] = [:]
+        map.reserveCapacity(320)
+        for (i, ws) in folded.enumerated() {
+            for w in ws where map[w.folded] == nil { map[w.folded] = i }
+        }
+        return map
+    }()
+    /// Sorted by folded word for O(log N) prefix search, preserving first category index on tie.
+    private static let prefixList: [(folded: String, utf16Count: Int, catIndex: Int)] = {
+        var list: [(String, Int, Int)] = []
+        list.reserveCapacity(320)
+        for (i, ws) in folded.enumerated() {
+            for w in ws { list.append((w.folded, w.word.utf16.count, i)) }
+        }
+        list.sort { a, b in a.0 != b.0 ? a.0 < b.0 : a.2 < b.2 }
+        return list
+    }()
+
     private static let nearby = Rx(#"\s*\b(near me|nearby|near by|around me|close by|close to me|in der nahe|in meiner nahe|pres de moi|vicino)\s*\z"#)
     private static let articles = Rx("^(the |a |an |some )")
     private static let nearest = Rx("^(closest|nearest|next|nachste[rsn]?|naechste[rsn]?) ")
     /// The words that ask for what is near, in the text as typed ("closest pharmacy", "toilet near me").
     private static let nearPhrase = Rx(#"^(closest|nearest|next|n[aä]chste[rsn]?)\s+|\s+(near me|nearby|in der n[aä]he)\z"#, ignoringCase: true)
 
+    private static let nearbySuffixes = ["near me", "nearby", "near by", "around me", "close by", "close to me", "in der nahe", "in meiner nahe", "pres de moi", "vicino"]
+    private static let articlePrefixes = ["the ", "a ", "an ", "some "]
+    private static let nearestPrefixes = ["closest ", "nearest ", "next ", "nachste ", "nachster ", "nachstes ", "nachsten ", "naechste ", "naechster ", "naechstes ", "naechsten "]
+
+    private static func stripFoldedNear(_ s: String) -> String {
+        var t = s[...]
+        // Strip nearby suffix (with word boundary before it)
+        for suf in nearbySuffixes where t.hasSuffix(suf) {
+            let before = t.index(t.endIndex, offsetBy: -suf.count)
+            if before == t.startIndex {
+                t = t[..<before]; break
+            }
+            let prev = t[t.index(before: before)]
+            if !(prev.isASCII && (prev.isLetter || prev.isNumber || prev == "_")) {
+                var cut = before
+                while cut > t.startIndex && t[t.index(before: cut)] == " " { cut = t.index(before: cut) }
+                t = t[..<cut]; break
+            }
+        }
+        for pre in articlePrefixes where t.hasPrefix(pre) { t = t.dropFirst(pre.count); break }
+        for pre in nearestPrefixes where t.hasPrefix(pre) { t = t.dropFirst(pre.count); break }
+        return String(t)
+    }
+
     /// The text without "closest …" / "… near me" (empty when that is all of it).
-    static func strippingNearPhrase(_ text: String) -> String { nearPhrase.replace(text, "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    static func strippingNearPhrase(_ text: String) -> String {
+        if !PerfFlags.useOld {
+            // Fast path: check first ASCII char and last ASCII char before touching NSRegularExpression.
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return "" }
+            let first = trimmed.utf8.first!
+            let maybePrefix = first == 99 || first == 67 || first == 110 || first == 78 // c/C/n/N
+            let last = trimmed.utf8.last!
+            let maybeSuffix = last == 101 || last == 69 || last == 121 || last == 89 // e/E/y/Y (me, nearby, nähe)
+            if !maybePrefix && !maybeSuffix { return trimmed }
+        }
+        return nearPhrase.replace(text, "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// `strippingNearPhrase`, or the text as it is when nothing else is left.
     static func withoutNearPhrase(_ text: String) -> String {
@@ -76,11 +131,32 @@ nonisolated struct PlaceCategory: Sendable {
     /// The category a text asks for: "restaurant", "Apotheke", "closest toilet", and while typing a start of one ("restau"),
     /// long enough not to be the start of a name by chance; `whole`: only a whole word of one.
     static func match(_ text: String, whole: Bool = false) -> PlaceCategory? {
-        let q = nearest.replace(articles.replace(nearby.replace(Folding.fold(text), ""), ""), "")
+        if PerfFlags.useOld {
+            let q = nearest.replace(articles.replace(nearby.replace(Folding.fold(text), ""), ""), "")
+            if q.isEmpty { return nil }
+            let n = q.utf16.count
+            let i = folded.firstIndex { ws in ws.contains { $0.folded == q } }
+                ?? (n >= 4 && !whole ? folded.firstIndex { ws in ws.contains { $0.word.utf16.count > n && $0.folded.hasPrefix(q) } } : nil)
+            return i.map { all[$0] }
+        }
+        let q = stripFoldedNear(Folding.fold(text))
         if q.isEmpty { return nil }
+        if let hit = exactIndex[q] { return all[hit] }
         let n = q.utf16.count
-        let i = folded.firstIndex { ws in ws.contains { $0.folded == q } }
-            ?? (n >= 4 && !whole ? folded.firstIndex { ws in ws.contains { $0.word.utf16.count > n && $0.folded.hasPrefix(q) } } : nil)
-        return i.map { all[$0] }
+        guard n >= 4 && !whole else { return nil }
+        // Binary search `prefixList` for first entry >= q, then pick minimum `catIndex` among all prefix matches.
+        var lo = 0, hi = prefixList.count
+        while lo < hi {
+            let mid = (lo + hi) >> 1
+            if prefixList[mid].folded < q { lo = mid + 1 } else { hi = mid }
+        }
+        var bestCat = Int.max
+        var k = lo
+        while k < prefixList.count && prefixList[k].folded.hasPrefix(q) {
+            let item = prefixList[k]
+            if item.utf16Count > n && item.catIndex < bestCat { bestCat = item.catIndex }
+            k += 1
+        }
+        return bestCat < all.count ? all[bestCat] : nil
     }
 }

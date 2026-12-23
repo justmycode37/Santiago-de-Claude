@@ -63,13 +63,27 @@ nonisolated struct SavedPlace: Codable, Hashable, Identifiable, Sendable {
 /// The places you keep: Home, Work and the ones you star (src/saved-places.ts). Unlike the search history they do not
 /// depend on "Remember searches": you saved them on purpose, and clearing the history leaves them.
 nonisolated struct SavedLog: Sendable {
-    var items: [SavedPlace] = [] { didSet { list = Self.listed(items) } }
+    var items: [SavedPlace] = [] { didSet { rebuild() } }
     /// Every saved place: Home, Work, then the starred ones in your order, else as you starred them.
-    private(set) var list: [SavedPlace]
+    private(set) var list: [SavedPlace] = []
+    /// Pre-tokenized folded words for each saved place (name + title + english role).
+    private var baseWords: [[String]] = []
 
     init(items: [SavedPlace] = []) {
         self.items = items
-        list = Self.listed(items)
+        rebuild()
+    }
+
+    private mutating func rebuild() {
+        let sorted = Self.listed(items)
+        list = sorted
+        baseWords = sorted.map { e in
+            var w: [String] = []
+            if e.role != .fav { w.append(e.role.rawValue) }
+            if let name = e.name { w.append(contentsOf: HistoryRules.words(name)) }
+            w.append(contentsOf: HistoryRules.words(e.p.title))
+            return w
+        }
     }
 
     /// At most this many starred places.
@@ -114,9 +128,27 @@ nonisolated struct SavedLog: Sendable {
     func matching(_ typed: String, _ n: Int, roleNames: [SavedRole: String] = [:]) -> [SavedPlace] {
         let words = HistoryRules.words(typed)
         if words.isEmpty { return [] }
-        return Array(list.filter { e in
-            HistoryRules.matches(words, [e.role == .fav ? "" : "\(e.role.rawValue) \(roleNames[e.role] ?? "")", e.name ?? "", e.p.title].joined(separator: " "))
-        }.prefix(n))
+        if PerfFlags.useOld {
+            return Array(list.filter { e in
+                HistoryRules.matches(words, [e.role == .fav ? "" : "\(e.role.rawValue) \(roleNames[e.role] ?? "")", e.name ?? "", e.p.title].joined(separator: " "))
+            }.prefix(n))
+        }
+        var out: [SavedPlace] = []
+        let homeExtra = roleNames[.home].map(HistoryRules.words) ?? []
+        let workExtra = roleNames[.work].map(HistoryRules.words) ?? []
+        for i in list.indices {
+            let e = list[i]
+            let bw = baseWords[i]
+            let extra = e.role == .home ? homeExtra : e.role == .work ? workExtra : []
+            let ok = words.allSatisfy { w in
+                bw.contains { Folding.starts($0, with: w) } || extra.contains { Folding.starts($0, with: w) }
+            }
+            if ok {
+                out.append(e)
+                if out.count >= n { break }
+            }
+        }
+        return out
     }
 
     /// For the history's lists: an entry that is not a saved place. A saved place that is also recent is offered once, as saved.

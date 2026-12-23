@@ -150,6 +150,7 @@ final class SearchSession {
     /// Clears the rows and forgets what is under way.
     private func reset() {
         searchID += 1
+        if !PerfFlags.useOld { running?.task.cancel() }
         running = nil
         results = []
         placeCategory = nil
@@ -172,6 +173,7 @@ final class SearchSession {
     /// The field was left or a row taken: what comes in now is not shown.
     func stop() {
         typing?.cancel()
+        if !PerfFlags.useOld { running?.task.cancel(); running = nil }
         searchID += 1
         typeAheadOff()
     }
@@ -210,6 +212,7 @@ final class SearchSession {
     func searchAgain() { if text.utf16.count >= 2, !results.isEmpty { start(text) } }
 
     private func start(_ q: String) {
+        if !PerfFlags.useOld { running?.task.cancel() }
         searchID += 1
         isDone = false
         answeredText = nil
@@ -261,7 +264,7 @@ final class SearchSession {
 
     private func run(_ q: String, id: Int) async {
         // (a letter typed since makes the rows those of another text, also before the search for it starts)
-        func stale() -> Bool { id != searchID || q != text }
+        func stale() -> Bool { id != searchID || q != text || (!PerfFlags.useOld && Task.isCancelled) }
         ahead.asks = 0
         let context = env.context(), origin = context.origin(for: field)
         if field == .via, !engine.has("via_place") {
@@ -301,6 +304,15 @@ final class SearchSession {
         }
         let engineNames = engine.knowsNames
         var swiss: Task<Void, Never>? = engineNames ? nil : askSwisstopo()
+        var late: Task<Void, Never>?, tilesLate: Task<Void, Never>?
+        var rest: [Task<Void, Never>] = []
+        defer {
+            if !PerfFlags.useOld, Task.isCancelled || stale() {
+                online.cancel(); near.cancel(); tiles.cancel(); swiss?.cancel()
+                late?.cancel(); tilesLate?.cancel()
+                for t in rest { t.cancel() }
+            }
+        }
         let kante = await kanteRows(remote, from: origin)
         a.sources.kante = kante
         if engineNames {
@@ -325,7 +337,7 @@ final class SearchSession {
         show(final: allIn())
         if let kante { Task { await fillPhotos(of: kante, id: id) } }
         // what is not in yet joins the list as it comes
-        let late = a.tilesDone ? nil : Task {
+        late = a.tilesDone ? nil : Task {
             if !hadNear {
                 await near.value
                 if stale() || a.tilesDone { return }
@@ -333,13 +345,13 @@ final class SearchSession {
                 if !stale() { show(final: false) }
             }
         }
-        let tilesLate = a.tilesDone ? nil : Task {
+        tilesLate = a.tilesDone ? nil : Task {
             await tiles.value
             if stale() { return }
             a.sources.local = await matches(q, from: origin)
             if !stale() { show(final: allIn()) }
         }
-        let rest = [a.swissDone ? nil : swiss, a.onlineDone ? nil : online].compactMap { $0 }.map { task in
+        rest = [a.swissDone ? nil : swiss, a.onlineDone ? nil : online].compactMap { $0 }.map { task in
             Task {
                 await task.value
                 if !stale(), tilesLate == nil || a.tilesDone { show(final: allIn()) }

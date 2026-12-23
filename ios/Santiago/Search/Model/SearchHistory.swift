@@ -133,20 +133,55 @@ nonisolated enum HistoryRules {
 
     /// The grey line without what was true only then and there: "Café · 120 m · ★ 4.5 · Open · Kramgasse 12" → "Café · Kramgasse 12".
     static func stableSubtitle(_ sub: String) -> String {
-        sub.components(separatedBy: " · ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { x in
-            !x.isEmpty
-                && x.range(of: "^\\d+(?:[.,]\\d+)?\\s?k?m$", options: [.regularExpression, .caseInsensitive]) == nil
-                && !x.hasPrefix("★")
-                && x.range(of: "^(open|closed)(\\s+now)?$", options: [.regularExpression, .caseInsensitive]) == nil
+        if PerfFlags.useOld {
+            return sub.components(separatedBy: " · ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { x in
+                !x.isEmpty
+                    && x.range(of: "^\\d+(?:[.,]\\d+)?\\s?k?m$", options: [.regularExpression, .caseInsensitive]) == nil
+                    && !x.hasPrefix("★")
+                    && x.range(of: "^(open|closed)(\\s+now)?$", options: [.regularExpression, .caseInsensitive]) == nil
+            }.joined(separator: " · ")
+        }
+        return sub.components(separatedBy: " · ").map { $0.trimmingCharacters(in: .whitespaces) }.filter { x in
+            !x.isEmpty && !x.hasPrefix("★") && !isDistancePart(x) && !isOpenStatusPart(x)
         }.joined(separator: " · ")
+    }
+
+    private static func isDistancePart(_ s: String) -> Bool {
+        var copy = s
+        return copy.withUTF8 { b in
+            let n = b.count
+            guard n >= 2, b[0] >= 48 && b[0] <= 57 else { return false }
+            var i = 1
+            while i < n && b[i] >= 48 && b[i] <= 57 { i += 1 }
+            if i < n && (b[i] == 46 || b[i] == 44) { // '.' or ','
+                i += 1
+                let ds = i
+                while i < n && b[i] >= 48 && b[i] <= 57 { i += 1 }
+                guard i > ds else { return false }
+            }
+            if i < n && (b[i] == 32 || b[i] == 9) { i += 1 }
+            if i < n && (b[i] == 107 || b[i] == 75) { i += 1 } // 'k'/'K'
+            return i + 1 == n && (b[i] == 109 || b[i] == 77) // 'm'/'M'
+        }
+    }
+
+    private static func isOpenStatusPart(_ s: String) -> Bool {
+        let lo = s.lowercased()
+        if lo == "open" || lo == "closed" { return true }
+        if lo.hasPrefix("open") { return lo.dropFirst(4).trimmingCharacters(in: .whitespaces) == "now" && lo.dropFirst(4).first?.isWhitespace == true }
+        if lo.hasPrefix("closed") { return lo.dropFirst(6).trimmingCharacters(in: .whitespaces) == "now" && lo.dropFirst(6).first?.isWhitespace == true }
+        return false
     }
 
     static func words(_ s: String) -> [String] { Folding.anyWords(s) }
 
     /// Every typed word starts a word of the text ("zur hb" → "Zürich HB").
     static func matches(_ typed: [String], _ text: String) -> Bool {
-        let tw = words(text)
-        return typed.allSatisfy { w in tw.contains { Folding.starts($0, with: w) } }
+        matchesWords(typed, words(text))
+    }
+
+    static func matchesWords(_ typed: [String], _ tw: [String]) -> Bool {
+        typed.allSatisfy { w in tw.contains { Folding.starts($0, with: w) } }
     }
 
     private static var seq = 0
@@ -161,7 +196,22 @@ nonisolated enum HistoryRules {
 /// What you searched for: the places you picked, the categories you opened and the trips you planned between two places
 /// you picked (src/search-history.ts; docs/search-history.md has the rules). A value type, so the rules can be tested.
 nonisolated struct HistoryLog: Sendable {
-    var entries: [HistoryEntry] = []
+    var entries: [HistoryEntry] = [] { didSet { rebuildIndex() } }
+    /// Cached deduplicated, newest-first list + pre-tokenized title words for O(1) keystroke matching.
+    private(set) var list: [HistoryEntry] = []
+    private var titleWords: [[String]] = []
+
+    init(entries: [HistoryEntry] = []) {
+        self.entries = entries
+        rebuildIndex()
+    }
+
+    private mutating func rebuildIndex() {
+        var seen = Set<String>()
+        let sorted = entries.filter { seen.insert($0.id).inserted }.sorted { $0.t > $1.t }
+        list = sorted
+        titleWords = sorted.map { HistoryRules.words($0.item.title) }
+    }
 
     /// At most this many entries are kept.
     static let maxEntries = 40
@@ -176,12 +226,6 @@ nonisolated struct HistoryLog: Sendable {
 
     /// How much an entry is used now: its uses, each counting half as much every half-life.
     static func score(_ e: HistoryEntry, now: Double) -> Double { e.s * pow(0.5, max(0, now - e.t) / halfLife) }
-
-    /// Every kept entry, newest first.
-    var list: [HistoryEntry] {
-        var seen = Set<String>()
-        return entries.filter { seen.insert($0.id).inserted }.sorted { $0.t > $1.t }
-    }
 
     static func clean(_ item: HistoryItem) -> HistoryItem? {
         switch item {
@@ -261,11 +305,22 @@ nonisolated struct HistoryLog: Sendable {
     func matching(_ typed: String, _ n: Int, filter: Filter = { _ in true }, now: Double) -> [HistoryEntry] {
         let words = HistoryRules.words(typed)
         if words.isEmpty { return [] }
-        return Array(list.filter { filter($0) && HistoryRules.matches(words, $0.item.title) }
-            .sorted { a, b in
-                let x = Self.score(a, now: now), y = Self.score(b, now: now)
-                return x != y ? x > y : a.t > b.t
-            }.prefix(n))
+        if PerfFlags.useOld {
+            var seen = Set<String>()
+            let slowList = entries.filter { seen.insert($0.id).inserted }.sorted { $0.t > $1.t }
+            return Array(slowList.filter { filter($0) && HistoryRules.matches(words, $0.item.title) }
+                .sorted { a, b in
+                    let x = Self.score(a, now: now), y = Self.score(b, now: now)
+                    return x != y ? x > y : a.t > b.t
+                }.prefix(n))
+        }
+        var matched: [(entry: HistoryEntry, score: Double)] = []
+        for i in list.indices {
+            guard HistoryRules.matchesWords(words, titleWords[i]), filter(list[i]) else { continue }
+            matched.append((list[i], Self.score(list[i], now: now)))
+        }
+        matched.sort { $0.score != $1.score ? $0.score > $1.score : $0.entry.t > $1.entry.t }
+        return matched.prefix(n).map(\.entry)
     }
 
     mutating func remove(_ id: String) { entries.removeAll { $0.id == id } }
