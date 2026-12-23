@@ -98,7 +98,7 @@ struct EventsScreen: View {
         withAnimation(first ? nil : .snappy) { list = result }
         ready = true
         // the search's language courses: the map goes to the nearest where it shows none
-        if first, topic != nil, let near = result.min(by: { $0.km < $1.km }), near.km > 2 { app.focus(near.event.place.coordinate, span: 0.02) }
+        if first, topic != nil, let near = result.min(by: { $0.km < $1.km }), near.km > 2 { app.map.show(near.event.place.coordinate, zoom: 14) }
     }
 
     nonisolated static func arrange(_ events: [CommunityEvent], query: String, range: (from: Date, to: Date)?, order: Order,

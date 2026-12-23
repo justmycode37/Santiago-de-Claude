@@ -49,8 +49,6 @@ struct Settings: Codable, Equatable, Sendable {
     /// Events and places: the map groups switched off (all but events, toilets and drinking water at first).
     var mapHidden: [String] = MapGroup.defaultHidden
     var liveVehicles = false
-    /// The route drawn at its heights when the map is tilted: through a station's floors, rides in tunnels under the land.
-    var stations3dMap = true
     /// Buildings in 3D when the map is tilted.
     var buildings3d = true
     /// Two fingers turn the map (else they only zoom and tilt it).
@@ -96,7 +94,7 @@ struct Settings: Codable, Equatable, Sendable {
         if let hidden = try? c.decodeIfPresent([String].self, forKey: .mapHidden) {
             mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
         }
-        liveVehicles = v(.liveVehicles, d.liveVehicles); stations3dMap = v(.stations3dMap, d.stations3dMap)
+        liveVehicles = v(.liveVehicles, d.liveVehicles)
         buildings3d = v(.buildings3d, d.buildings3d); twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
         alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
         firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)

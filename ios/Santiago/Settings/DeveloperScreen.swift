@@ -135,7 +135,7 @@ struct DrawWalkScreen: View {
 
     var body: some View {
         MapReader { map in
-            Map(initialPosition: app.visibleRegion.map { .region($0) } ?? .automatic) {
+            Map(initialPosition: app.map.region.map { .region($0) } ?? .automatic) {
                 if points.count > 1 { MapPolyline(coordinates: points).stroke(Palette.walk, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)) }
                 ForEach(points.indices, id: \.self) { i in
                     Annotation("", coordinate: points[i]) {

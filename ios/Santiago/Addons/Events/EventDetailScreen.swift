@@ -35,7 +35,7 @@ struct EventDetailScreen: View {
             }
             .navigationTitle(Text(LocalizedStringKey(event.cat.label)))
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { app.focus(event.place.coordinate, span: 0.01) }
+            .onAppear { app.map.show(event.place.coordinate) }
             .onDisappear { finding?.cancel(); finding = nil }
             .sheet(isPresented: $addingToCalendar) { CalendarEditor(event: event).ignoresSafeArea() }
             .translationPresentation(isPresented: $translating, text: [event.title, event.about, event.audience].joined(separator: "\n\n"))

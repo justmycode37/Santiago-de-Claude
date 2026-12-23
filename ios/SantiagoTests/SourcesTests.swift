@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import Foundation
 import Testing
 @testable import Santiago
@@ -7,7 +8,7 @@ struct SourcesTests {
     struct Source: Sendable { var name: String; var lines: [String] }
 
     static let app: [Source] = {
-        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago")
+        let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago")
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
         return files.filter { $0.pathExtension == "swift" }.compactMap { url in
             (try? String(contentsOf: url, encoding: .utf8)).map { Source(name: url.lastPathComponent, lines: $0.components(separatedBy: "\n")) }
@@ -37,7 +38,7 @@ struct SourcesTests {
                 for m in line.matches(of: address) {
                     let host = String(m.output[1].substring ?? "").lowercased()
                     named.insert(host)
-                    #expect(told.contains(host), "\(s.name):\(i + 1) \(host) is not in PrivacyNotice (Settings/PrivacyScreen.swift)")
+                    #expect(told.contains(host), "\(s.name):\(i + 1) \(host) is not in PrivacyNotice (Settings/Model/PrivacyNotice.swift)")
                 }
             }
         }

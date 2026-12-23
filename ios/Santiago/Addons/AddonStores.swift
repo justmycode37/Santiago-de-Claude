@@ -31,7 +31,7 @@ struct AddonStores: ViewModifier {
 
     private var mapState: MapState {
         let s = app.settings.settings
-        return MapState(region: app.visibleRegion.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
+        return MapState(region: app.map.region.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
                         placesOn: addons.isEnabled(.places), eventsOn: addons.isEnabled(.events),
                         topic: topic, events: events.all.count, clock: app.clockEra)
     }
@@ -65,9 +65,10 @@ struct AddonStores: ViewModifier {
 
     private func refreshMap() {
         let s = app.settings.settings
-        places.update(region: app.visibleRegion, hidden: s.mapHidden, enabled: addons.isEnabled(.places))
+        places.update(region: app.map.region, zoom: app.map.zoom, hidden: s.mapHidden, enabled: addons.isEnabled(.places))
         // (the listings are read beside the main thread first: `mapState` changes when they are there)
-        events.update(region: app.visibleRegion, settings: s, enabled: addons.isEnabled(.events) && !events.all.isEmpty, topic: topic)
+        events.update(region: app.map.region, zoom: app.map.zoom, settings: s, enabled: addons.isEnabled(.events) && !events.all.isEmpty,
+                      topic: topic)
     }
 }
 

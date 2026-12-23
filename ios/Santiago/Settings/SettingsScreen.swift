@@ -252,9 +252,6 @@ struct SettingsScreen: View {
             SettingToggle(title: "Live vehicles",
                           note: s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : "Show nearby vehicles when zoomed in.",
                           symbol: "bus.fill", color: .rose, isOn: s.liveVehicles)
-            SettingToggle(title: "Your route in 3D when tilted",
-                          note: "Your walk through stations at its floors’ heights, and rides through tunnels under the land. Off: the tilted map shows the route as the flat map does.",
-                          symbol: "cube.transparent.fill", color: .tang, isOn: s.stations3dMap)
             SettingToggle(title: "Buildings in 3D", note: "Buildings stand up when the map is tilted.", symbol: "building.2.fill", isOn: s.buildings3d)
             SettingToggle(title: "Turn the map with two fingers", note: "Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.",
                           symbol: "arrow.trianglehead.clockwise.rotate.90", isOn: s.twoFingerTurn)

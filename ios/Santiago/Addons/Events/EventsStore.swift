@@ -98,14 +98,14 @@ final class EventsStore {
     }
 
     /// Chooses the venues to draw for what the map shows: those of "Events for you", or of a topic while its list is open.
-    func update(region: MKCoordinateRegion?, settings: Settings, enabled: Bool, topic: EventTopic? = nil, now: Date = AppClock.now) {
+    func update(region: MKCoordinateRegion?, zoom: Double, settings: Settings, enabled: Bool, topic: EventTopic? = nil,
+                now: Date = AppClock.now) {
         guard enabled, let region, topic != nil || !settings.mapHidden.contains(MapGroup.events.rawValue),
-              PlaceLayout.shows(longitudeDelta: region.span.longitudeDelta) else {
+              zoom >= PlaceLayout.minZoom else {
             if !venues.isEmpty { venues = [] }
             return
         }
         let box = GeoBox(center: region.center, latitudeDelta: region.span.latitudeDelta, longitudeDelta: region.span.longitudeDelta)
-        let zoom = PlaceLayout.zoom(longitudeDelta: region.span.longitudeDelta)
         let list = topic.map { about($0, now: now) } ?? visible(for: settings, now: now)
         venues = Self.venues(of: list, in: box, zoom: zoom, limit: topic == nil ? 60 : 6)
         self.zoom = zoom
