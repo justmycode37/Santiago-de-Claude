@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// The side menu (docs/layout.md): its words slide in over the page, which blurs behind them. No panel and no edge.
@@ -52,10 +53,11 @@ private struct SideMenuList: View {
                 }
                 SideMenuTrips(menu: menu)
                 heading("More")
-                MenuRow("AR camera", symbol: "camera.viewfinder") { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } }
                 MenuRow("Stations in 3D", symbol: "cube.transparent") { menu.close(); with(.station3D) { app.open(.stations3D) } }
+                if Self.hasCamera { MenuRow("AR camera", symbol: "camera.viewfinder") { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } } }
                 MenuRow("Follow a train", symbol: "tram") { menu.close(); followATrain() }
                 MenuRow("Saved places", symbol: "star") { menu.close(); search.page = .saved }
+                MenuRow("Events", symbol: "calendar") { menu.close(); with(.events) { app.open(.events) } }
                 if let here = outdoors.mapHere { // (of the slopes you are on)
                     MenuRow("Piste map", symbol: "map") { menu.close(); outdoors.open(here.map, of: here.area, openURL) }
                         .accessibilityHint(here.map.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
@@ -73,6 +75,15 @@ private struct SideMenuList: View {
     }
 
     private func heading(_ title: LocalizedStringKey) -> some View { MenuHeading(title) }
+
+    /// (what the phone cannot do is not in the menu; the simulator shows it for the pictures)
+    private static let hasCamera: Bool = {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        AVCaptureDevice.default(for: .video) != nil
+        #endif
+    }()
 
     /// What an add-on shows; one that is off is offered instead.
     private func with(_ addon: Addon, _ show: () -> Void) {

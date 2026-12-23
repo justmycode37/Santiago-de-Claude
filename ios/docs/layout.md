@@ -36,8 +36,10 @@ be reached any more; "from here" is where you are. A tap opens its connections, 
 Below: **From here**, the departures of the nearest stops as they are today. First day: one quiet row "Add Home and Work", then the departures.
 Pull to refresh; minutes go on by themselves; offline what is known, and said so.
 
-**Where to? from Now** opens the **timetable** page: from, to and swap, chips for when, via and options, below them the connections. Nothing chosen yet: saved and
-recent places under the field. A connection opens as a page; "Show on map" and Start go to the map.
+**Where to?** is the same search on every page: the strip itself becomes the field and moves up to the keyboard, what is found stands over it. What differs is where it leads.
+On **Now and Explore** a destination opens the **timetable** page: from, to and swap, chips for when, via and options, below them the connections. A connection opens as a
+page; "Show on map" and Start go to the map. The arrow at the strip's end opens the timetable with nothing chosen. Places found by kind ("Restaurants") are shown on the map
+from every page, as their list is one with it.
 
 ## Map
 
@@ -58,8 +60,9 @@ As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywher
 **stays where it is and blurs** the further the menu is in, more at the left; the menu's texts slide in over it. Not a panel, no edge, no shadow.
 
 - Now, Map, Explore (large)
-- **Trips**: under way (with a dot), planned, saved; the latest five, then "All trips"
-- **More**: AR camera, Stations in 3D, Follow a train, Saved places, Piste maps (when there are any near), Add-ons
+- **Trips**: the one under way first, with a dot and what comes next; then the saved ones and those searched for lately, five in all; "All trips" when more are saved
+- **More**: Stations in 3D, AR camera, Follow a train, Saved places, Events, the piste map (while you are on the slopes), Add-ons. An add-on that is off
+  opens its page to turn it on; what the phone cannot do is left out.
 - At the bottom, floating: **New trip** (the one filled capsule) and on one piece of glass search, light or dark, settings (a clear gear)
 
 The switch shows what a tap switches **to**: a sun while the app is dark, a moon while it is light. The symbol turns into the other, the whole app fades over and the menu
