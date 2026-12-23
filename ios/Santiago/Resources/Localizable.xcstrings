@@ -3251,7 +3251,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Community-Anlässe und Angebote in der ganzen Schweiz als Karten auf der Karte, mit eigener Seite und Verbindung dorthin. Ergänzt die Suche für Neuzugezogene um «Sprachkurse» und die Einstellungen um Filter für Anlässe."
+            "value": "Community-Anlässe und Angebote in der ganzen Schweiz als Einträge auf der Karte, mit eigener Seite und Verbindung dorthin. Ergänzt die Suche für Neuzugezogene um «Sprachkurse» und die Einstellungen um Filter für Anlässe."
           }
         },
         "fr": {
@@ -19089,7 +19089,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ja, zeig es mir"
+            "value": "Ja, zeigen Sie es mir"
           }
         },
         "fr": {

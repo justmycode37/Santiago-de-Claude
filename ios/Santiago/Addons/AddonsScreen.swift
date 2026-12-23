@@ -61,7 +61,7 @@ struct AddonDetailScreen: View {
             }
             if addons.isEnabled(addon) { AddonPreferences(addon: addon) }
             Section {
-                Text(addon.details)
+                Text(addon.details).wholeText()
             } header: { Text("About this add-on") }
             if !addon.needs.isEmpty {
                 Section {
@@ -100,7 +100,7 @@ private struct AddonHead<Control: View>: View {
             AddonIcon(addon: addon, size: size)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: addon.name).font(large ? .title2.bold() : .body.weight(.semibold))
-                Text(addon.summary).font(large ? .subheadline : .footnote).foregroundStyle(.secondary)
+                Text(addon.summary).font(large ? .subheadline : .footnote).foregroundStyle(.secondary).wholeText()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             control()

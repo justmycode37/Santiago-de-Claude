@@ -32,7 +32,7 @@ struct SettingLabel: View {
             if let symbol, !typeSize.isAccessibilitySize { SettingIcon(symbol: symbol, color: color) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(.primary)
-                if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                if let note { Text(note).font(.footnote).foregroundStyle(.secondary).wholeText() }
                 if let value { value.foregroundStyle(.secondary) }
             }
         }

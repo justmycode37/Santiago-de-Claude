@@ -29,9 +29,9 @@ struct EventsScreen: View {
             }
             if !addons.isEnabled(.events) {
                 Section {
-                    Label("Community events is off. Switch it on in Add-ons to see events on the map.", systemImage: "puzzlepiece.extension")
-                        .font(.subheadline)
-                    Button("Add-ons") { app.openSettings(at: .addon(.events)) }.tint(Palette.accentInk)
+                    Text("Community events is off. Switch it on in Add-ons to see events on the map.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Button { app.openSettings(at: .addon(.events)) } label: { Text("Add-ons").foregroundStyle(Palette.accentInk) }
                 }
                 .listRowBackground(Color.clear)
             }

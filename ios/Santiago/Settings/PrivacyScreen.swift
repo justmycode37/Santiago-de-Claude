@@ -43,8 +43,8 @@ struct PrivacyScreen: View {
             } header: { Text("Only when our server has no answer") }
             Section {} footer: {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("A link you open, such as a ticket at sbb.ch, takes you to that website with the journey it is for.")
-                    Text("Your position comes from your iPhone, and only after you allow it there.")
+                    Text("A link you open, such as a ticket at sbb.ch, takes you to that website with the journey it is for.").wholeText()
+                    Text("Your position comes from your iPhone, and only after you allow it there.").wholeText()
                 }
             }
         }
@@ -52,14 +52,13 @@ struct PrivacyScreen: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// (its whole height: a list otherwise cuts some of them short after a change of language)
-    private func paragraph(_ text: LocalizedStringKey) -> some View { Text(text).fixedSize(horizontal: false, vertical: true) }
+    private func paragraph(_ text: LocalizedStringKey) -> some View { Text(text).wholeText() }
 
     private func row(_ host: PrivacyHost) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: host.name).font(.headline)
             if !host.domains.isEmpty { Text(verbatim: host.domains.joined(separator: "\n")).font(.caption.monospaced()).foregroundStyle(.secondary) }
-            Text(host.gets).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Text(host.gets).font(.subheadline).wholeText()
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)

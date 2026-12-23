@@ -3,7 +3,7 @@ import SwiftUI
 /// Settings › Acknowledgements: whose data, photos, models and code the app has, each with its notice and licence.
 struct AcknowledgementsScreen: View {
     var body: some View {
-        List {
+        GroupedList {
             Section("Data and photos") { ForEach(Acknowledgement.data, content: row) }
             Section { ForEach(Acknowledgement.software, content: row) } header: { Text("Software and models") } footer: {
                 Text("The texts and pictures of events belong to their organisers, piste maps to the ski areas.")
@@ -24,10 +24,10 @@ struct AcknowledgementScreen: View {
     @State private var licence: [LicenceText.Paragraph] = []
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
-                Text(item.use)
-                if let change = item.change { Text(change) }
+                Text(item.use).wholeText()
+                if let change = item.change { Text(change).wholeText() }
             }
             Section {
                 VStack(alignment: .leading, spacing: 4) {
