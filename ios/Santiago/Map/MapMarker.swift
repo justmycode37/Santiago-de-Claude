@@ -116,7 +116,7 @@ struct MapNameStyle: Hashable {
         let id = "\(text)|\(hashValue)|\(theme.night)|\(theme.satellite)|\(theme.textScale)" as NSString
         if let hit = Self.cache.object(forKey: id) { return hit }
         let (base, area) = lay(text, theme)
-        let halo = theme.satellite ? UIColor(white: 0, alpha: 0.6) : theme.dark ? UIColor(hex: 0x151515).withAlphaComponent(0.55) : UIColor(white: 1, alpha: 0.9)
+        let halo = theme.satellite ? UIColor(white: 0, alpha: 0.6) : theme.dark ? UIColor(hex: 0x151515).withAlphaComponent(0.85) : UIColor(white: 1, alpha: 0.9)
         var edge = base
         edge[.foregroundColor] = nil
         edge[.strokeWidth] = 2 * Self.halo / (size * theme.textScale) * 100

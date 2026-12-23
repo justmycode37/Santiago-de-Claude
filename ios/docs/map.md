@@ -111,7 +111,7 @@ with all it drew.
 - `zooms` of a marker or shape (`ZoomSpan(from: 14, to: 17)`, as the web's `minzoom` and `maxzoom`): it fades in and out at
   those while the map is moved, without the layer choosing again.
 - What makes room for a layer that shows something to look at (a journey, a hike, a piste map):
-  `surface.setQuiet(true)` greys Apple's map, `surface.setStops(.edges)` leaves of the stops only the numbered platforms from
+  `surface.setStops(.edges)` leaves of the stops only the numbered platforms from
   near, `.none` nothing; `nil` takes it back. It ends by itself with the layer. `app.map.shownStops` says what is left.
 
 ### Icons and names
@@ -213,15 +213,18 @@ made by `scripts/build-platforms.sh` from the web app's data) and is read once, 
 
 ## Look
 
-The app's own signs are quiet: grey on a small white sheet (dark: charcoal) with a thin edge; the accent (`Palette.accent`) for stops,
-pins and what is chosen; colour only for lines. Glyphs are plain SF Symbols. `MapTheme` has the tones (`sign`, `edge`, `ink`, `accent`,
-`onAccent`), `MapDraw.swift` the signs. A stop is a dot, a station a small sign with a train; a walk is a row of dots, fainter below
-ground and where the way is only a guess. Unlike on the web a roof over a walk is not marked, and walks have no arrows.
+The map is to look like Santiago's, not like Apple Maps: a pale ground with few names, and on it what matters to a traveller.
 
-Apple's map with realistic elevation (`MKStandardMapConfiguration`), or its satellite pictures with names
-(`MKHybridMapConfiguration`); the choice is kept, as the web app's `mapView`. Of Apple's places only those are shown that
-say where you are: parks, castles, museums, stadiums, hospitals, airports … No stops (ours are better), shops or
-restaurants (the Places add-on's groups).
+- The ground is Apple's map in its muted look, light and dark, with none of its places (`.excludingAll`), or its satellite pictures
+  with names; the choice is kept, as the web app's `mapView`. Both have realistic elevation.
+- A station is a small square, a stop a dot, both in the accent with the name beside them in the same colour.
+- The way ends at a filled drop with a hole and starts at an outlined one (`MapIcon.end`, `.start`); a drop with a glyph is
+  something found.
+- A ride is one plain line; only a colour that would not stand out has an outline. Its stops are white rings, the platform is a
+  small dark plate. A walk is a row of dots, fainter below ground and where the way is only a guess. Unlike on the web a roof over
+  a walk is not marked, and walks have no arrows.
+- Everything else (places, levels, platform numbers) is a glyph on a small white sheet (dark: charcoal) with a thin edge. `MapTheme`
+  has the tones (`sign`, `edge`, `ink`, `accent`, `onAccent`), `MapDraw.swift` the signs.
 
 What the web app draws by itself for 3D (`docs/map-terrain.md`), MapKit brings:
 
@@ -239,7 +242,7 @@ Not here:
   drawn in one style from end to end; its vehicle shows where it is in a tunnel (see Vehicles). A *walk* below ground is fainter, with its portals: the engine
   knows its levels.
 - **Lines shifted by depth when tilted**: MapKit's overlays lie on the ground.
-- **The washed-out map behind a journey** is MapKit's muted map instead, at every zoom; on satellite pictures there is none.
+- **The washed-out map behind a journey** is not needed: the ground is always pale. On satellite pictures there is none.
 
 ## Your location
 

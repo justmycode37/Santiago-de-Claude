@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// The map's own signs are few and quiet: what is not a stop is grey on a small white sheet (dark: on charcoal) with a thin
-/// edge; stops, pins and what is chosen have the accent. Only lines have colours of their own.
+/// edge; stops with their names, pins and what is chosen have the accent. Only lines have colours of their own.
 extension MapTheme {
     private func tone(_ c: Color) -> UIColor { UIColor(c).resolvedColor(with: traits) }
     /// What a sign lies on, and the thin line round it.
@@ -70,21 +70,47 @@ enum MapDraw {
 }
 
 extension MapIcon {
-    /// A pin: a disc with a glyph and a small tip that stands on the spot.
-    static func pin(symbol: String, fill: Color = Palette.accent, key: String = "") -> MapIcon {
-        MapIcon(key: "pin|\(key)|\(symbol)", size: CGSize(width: 32, height: 38), bleed: 8, anchor: CGPoint(x: 0.5, y: 1)) { g, r, theme in
-            let c = CGPoint(x: r.midX, y: r.minY + 16), radius: CGFloat = 16
-            let disc = CGPath(ellipseIn: CGRect(x: c.x - radius, y: c.y - radius, width: 2 * radius, height: 2 * radius), transform: nil), tip = CGMutablePath()
-            tip.move(to: CGPoint(x: c.x - radius * 0.42, y: c.y + radius * 0.86))
-            tip.addQuadCurve(to: CGPoint(x: c.x, y: r.maxY), control: CGPoint(x: c.x - 2, y: c.y + radius + 1))
-            tip.addQuadCurve(to: CGPoint(x: c.x + radius * 0.42, y: c.y + radius * 0.86), control: CGPoint(x: c.x + 2, y: c.y + radius + 1))
-            tip.closeSubpath()
+    /// Santiago's pin: a drop whose tip stands on the spot. The way ends at the filled one with a hole and starts at the
+    /// outlined one; one with a glyph is something found.
+    static func pin(symbol: String) -> MapIcon { drop(key: symbol, height: 38) { _, c, r, theme in MapDraw.symbol(symbol, at: c, size: r, theme.onAccent) } }
+    static let end = drop(key: "|end", height: 36) { g, c, r, theme in
+        MapDraw.disc(g, c, r * 0.375, theme.onAccent)
+    }
+    static let start = drop(key: "|start", height: 30, outlined: true) { g, c, r, theme in
+        MapDraw.ring(g, c, r * 0.36, 2, theme.accent)
+    }
+
+    private static func drop(key: String, height: CGFloat, outlined: Bool = false, _ inside: @escaping (CGContext, CGPoint, CGFloat, MapTheme) -> Void) -> MapIcon {
+        // (20 units high, the head's radius is 8)
+        let u = height / 20
+        return MapIcon(key: "pin|\(key)", size: CGSize(width: 16 * u, height: height), bleed: 8, anchor: CGPoint(x: 0.5, y: 1)) { g, r, theme in
+            func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.midX + x * u, y: r.minY + y * u) }
+            let p = CGMutablePath(), c = at(0, 8)
+            p.move(to: at(-8, 8))
+            p.addArc(center: c, radius: 8 * u, startAngle: .pi, endAngle: 0, clockwise: false)
+            p.addCurve(to: at(0.9, 19.7), control1: at(8, 13), control2: at(2.6, 18.2))
+            p.addQuadCurve(to: at(-0.9, 19.7), control: at(0, 20.3))
+            p.addCurve(to: at(-8, 8), control1: at(-2.6, 18.2), control2: at(-8, 13))
+            p.closeSubpath()
             MapDraw.shadow(g, blur: 4, y: 1.5, alpha: 0.25) {
-                g.addPath(disc.union(tip))
-                g.setFillColor(UIColor(fill).resolvedColor(with: theme.traits).cgColor)
+                g.addPath(p)
+                g.setFillColor(theme.accent.cgColor)
                 g.fillPath()
             }
-            MapDraw.symbol(symbol, at: c, size: 15, theme.onAccent)
+            if outlined {
+                // the drop itself, less its outline
+                g.saveGState()
+                g.addPath(p)
+                g.clip()
+                g.addPath(p.copy(strokingWithWidth: 4, lineCap: .round, lineJoin: .round, miterLimit: 10))
+                g.addRect(r.insetBy(dx: -8, dy: -8))
+                g.clip(using: .evenOdd)
+                g.setFillColor(theme.sign.cgColor)
+                g.addPath(p)
+                g.fillPath()
+                g.restoreGState()
+            }
+            inside(g, c, 8 * u, theme)
         }
     }
 
@@ -118,10 +144,12 @@ extension MapIcon {
         }
     }
 
-    /// A station: a train on a small sign.
-    static let station = MapIcon(key: "station", size: CGSize(width: 19, height: 19), bleed: 4) { g, r, theme in
-        MapDraw.shadow(g, blur: 2.5, y: 0.5, alpha: 0.2) { MapDraw.pill(g, r, radius: 5.5, theme.accent) }
-        MapDraw.symbol("tram.fill", at: CGPoint(x: r.midX, y: r.midY), size: 10.5, weight: .medium, theme.onAccent)
+    /// A station: a small square.
+    static func station(_ size: CGFloat) -> MapIcon {
+        MapIcon(key: "station", size: CGSize(width: size, height: size), bleed: 2) { g, r, theme in
+            MapDraw.shadow(g, blur: 1.5, y: 0, alpha: 0.2) { MapDraw.pill(g, r, radius: 2.5, theme.sign) }
+            MapDraw.pill(g, r.insetBy(dx: 1.5, dy: 1.5), radius: 1, theme.accent)
+        }
     }
 
     /// A platform, bay or pier: its number; without one a dot.
@@ -146,15 +174,16 @@ extension MapIcon {
         }
     }
 
-    /// Where a ride is boarded: "Platform 7".
+    /// Where a ride is boarded: "Platform 7", on a small dark plate as at the station.
     static func board(_ label: String, noun: String) -> MapIcon {
-        let big = MapDraw.font(15, .bold), small = MapDraw.font(12, .medium), h: CGFloat = 26
-        let lw = MapDraw.width(label, big), nw = noun.isEmpty ? 0 : MapDraw.width(noun, small) + 5
+        let big = MapDraw.font(17, .bold), small = MapDraw.font(12, .semibold), h: CGFloat = 28
+        let lw = MapDraw.width(label, big), nw = noun.isEmpty ? 0 : MapDraw.width(noun, small) + 6
         return MapIcon(key: "board|\(label)|\(noun)", size: CGSize(width: max(h, lw + nw + 18), height: h), bleed: 6) { g, r, theme in
-            MapDraw.sheet(g, r, radius: 8, theme)
+            MapDraw.shadow(g, blur: 3, y: 1, alpha: 0.25) { MapDraw.pill(g, r, radius: 6, theme.dark ? theme.edge : theme.sign) }
+            MapDraw.pill(g, r.insetBy(dx: 1, dy: 1), radius: 5, UIColor(hex: 0x151515))
             let x = r.midX - (lw + nw) / 2
-            if !noun.isEmpty { MapDraw.text(noun, at: CGPoint(x: x, y: r.midY + 0.5), small, theme.ink) }
-            MapDraw.text(label, at: CGPoint(x: x + nw, y: r.midY), big, theme.accent)
+            if !noun.isEmpty { MapDraw.text(noun, at: CGPoint(x: x, y: r.midY + 1), small, .white) }
+            MapDraw.text(label, at: CGPoint(x: x + nw, y: r.midY), big, .white)
         }
     }
 
@@ -170,8 +199,8 @@ extension MapIcon {
         }
     }
 
-    /// Where the journey starts, and the door it ends at.
-    static let start = stopDot(15), door = stopDot(10)
+    /// The door the journey ends at.
+    static let door = stopDot(10)
 
     /// Where a walk goes below ground.
     static let portal = MapIcon(key: "portal", size: CGSize(width: 14, height: 13)) { g, r, theme in

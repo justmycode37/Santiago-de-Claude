@@ -16,7 +16,6 @@ final class MapHost: NSObject {
     /// Each level's shapes, lowest first, as they lie on the map.
     private var placed: [MKOverlayLevel: [PlacedShape]] = [:]
     private var byOverlay: [ObjectIdentifier: PlacedShape] = [:]
-    private var quiet: Set<ObjectIdentifier> = []
     private var stops: [ObjectIdentifier: MapStops] = [:]
 
     init(model: MapModel) {
@@ -193,22 +192,17 @@ final class MapHost: NSObject {
         refreshTheme()
     }
 
-    /// Apple's places that say where you are and do not compete with ours: no stops (we draw them), no shops or restaurants.
-    private static let landmarks = MKPointOfInterestFilter(including: [
-        .park, .nationalPark, .beach, .marina, .campground, .castle, .fortress, .landmark, .nationalMonument, .museum, .theater, .musicVenue,
-        .stadium, .university, .library, .zoo, .aquarium, .amusementPark, .fairground, .planetarium, .airport, .hospital, .conventionCenter,
-    ])
-
+    /// Apple's map is only the ground: pale, and with none of its places.
     private func configure() {
         switch model.style {
         case .standard:
-            let c = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: quiet.isEmpty ? .default : .muted)
-            c.pointOfInterestFilter = Self.landmarks
+            let c = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .muted)
+            c.pointOfInterestFilter = .excludingAll
             c.showsTraffic = false
             view.preferredConfiguration = c
         case .satellite:
             let c = MKHybridMapConfiguration(elevationStyle: .realistic)
-            c.pointOfInterestFilter = Self.landmarks
+            c.pointOfInterestFilter = .excludingAll
             c.showsTraffic = false
             view.preferredConfiguration = c
         }
@@ -218,12 +212,6 @@ final class MapHost: NSObject {
     func optionsChanged() {
         view.showsBuildings = model.buildings // (a new configuration brings them back)
         view.isRotateEnabled = model.turns
-    }
-
-    func setQuiet(_ on: Bool, by surface: MapSurface) {
-        let was = quiet.isEmpty
-        if on { quiet.insert(ObjectIdentifier(surface)) } else { quiet.remove(ObjectIdentifier(surface)) }
-        if was != quiet.isEmpty { configure() }
     }
 
     func setStops(_ left: MapStops?, by surface: MapSurface) {

@@ -40,7 +40,7 @@ final class StopsMapLayer: MapLayer {
             let stop = index.pack.stop(at: Int(e.stop)), id = "stop:\(stop.uic)", rail = e.mode == .train
             let named = rail || z >= StopIndex.signZoom, middle = e.coordinate
             var name = left == .all && named ? stop.name : nil
-            var style = MapNameStyle(size: rail ? 13 : 11, weight: rail ? .semibold : .medium, ink: rail ? 0x151515 : 0x444444, darkInk: rail ? 0xFFFFFF : 0xE5E5E5, maxWidth: 130, lines: 2,
+            var style = MapNameStyle(size: rail ? 13 : 11, weight: rail ? .semibold : .medium, ink: 0x176B87, darkInk: 0x65B5CE, maxWidth: 130, lines: 2,
                                      sides: [.right, .below, .left, .above])
             var signShown = true
             if near {
@@ -70,9 +70,7 @@ final class StopsMapLayer: MapLayer {
                 if !signShown { name = nil }
             }
             guard signShown else { continue }
-            // (from far only the large stations have a sign)
-            let sign = rail && (z >= 14 || e.minZoom <= 10)
-            var m = MapMarker(id: id, coordinate: middle, icon: sign ? .station : .stopDot(named ? 10 : 7))
+            var m = MapMarker(id: id, coordinate: middle, icon: rail ? .station(z >= 14 ? 12 : 10) : .stopDot(named ? 9 : 7))
             m.name = name
             m.nameStyle = style
             m.importance = Double(n)

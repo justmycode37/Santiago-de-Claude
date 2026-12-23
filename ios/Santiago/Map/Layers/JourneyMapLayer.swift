@@ -51,7 +51,6 @@ final class JourneyMapLayer: MapLayer {
         } else {
             parts = nil
         }
-        surface?.setQuiet(parts != nil)
         surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
         drawLines()
         drawMarkers()
@@ -74,8 +73,10 @@ final class JourneyMapLayer: MapLayer {
             switch l.kind {
             case .ride:
                 let bg = l.color?.bg ?? LineColors.fallbackNavy.bg
-                add("edge", Self.edge(bg), .init([(10, 8), (17, 10)]), dim: 0.5, order: 1)
-                add("line", UIColor(hex: bg), .init([(10, 5.5), (17, 7)]), order: 2)
+                if JourneyMapParts.edge(bg, dark: false) != nil || JourneyMapParts.edge(bg, dark: true) != nil {
+                    add("edge", Self.edge(bg), .init([(10, 9), (17, 10.5)]), dim: 0.5, order: 1)
+                }
+                add("line", UIColor(hex: bg), .init([(10, 6.5), (17, 8)]), order: 2)
             // walks are dots, fainter below ground and where the way is only a guess
             case .walk: add("line", Self.walk, Self.dots, order: 4, dash: Self.apart)
             case .under: add("line", Self.walk, Self.dots, on: 0.5, order: 4, dash: Self.apart)
@@ -86,10 +87,10 @@ final class JourneyMapLayer: MapLayer {
         surface?.setShapes(shapes)
     }
 
-    /// A line's outline, light and dark: one colour for each line, so that an unchanged outline is equal to the last one.
+    /// The outline of a line that needs one, light and dark: one colour for each line, so that an unchanged outline is equal to the last one.
     private static func edge(_ bg: UInt32) -> UIColor {
         if let hit = edges[bg] { return hit }
-        let c = UIColor { UIColor(hex: JourneyMapParts.edge(bg, dark: $0.userInterfaceStyle == .dark)) }
+        let c = UIColor { JourneyMapParts.edge(bg, dark: $0.userInterfaceStyle == .dark).map { UIColor(hex: $0) } ?? .clear }
         edges[bg] = c
         return c
     }
@@ -154,7 +155,8 @@ final class JourneyMapLayer: MapLayer {
                 out.append(m)
             }
         }
-        if let start = parts.start {
+        // (where you are there is already your dot)
+        if let start = parts.start, app.location.location.map({ LiveGeo.distM($0.coordinate, start) > 60 }) ?? true {
             var m = MapMarker(id: "start", coordinate: start, icon: .start)
             m.band = .stops
             m.order = 0.7
@@ -162,7 +164,7 @@ final class JourneyMapLayer: MapLayer {
             out.append(m)
         }
         if let end = parts.end {
-            var m = MapMarker(id: "end", coordinate: end, icon: .pin(symbol: "mappin", fill: Palette.pin, key: "end"))
+            var m = MapMarker(id: "end", coordinate: end, icon: .end)
             m.name = endName
             m.spoken = endName
             m.nameStyle = MapNameStyle(size: 13, weight: .semibold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
