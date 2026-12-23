@@ -262,8 +262,8 @@ final class StationSceneController {
         trains.flatMap { t in
             let on = t.layout.cars.filter { t.targets.contains($0.idx) }, end = t.role == .board ? route?.points.last : route?.points.first
             // (which coach is not known: the part of it next to the way, not all of a train of 400 m)
-            let near = end.map { e in t.layout.cars.sorted { Plane.length(($0.a + $0.b) / 2, e.xy) < Plane.length(($1.a + $1.b) / 2, e.xy) }.prefix(2) }
-            return (on.isEmpty ? near.map(Array.init) ?? t.layout.cars : on).flatMap { c in [plan.scene(c.a, plan.z(t.layout.level), lift: 4.6), plan.scene(c.b, plan.z(t.layout.level))] }
+            let near = end.map { e in t.layout.cars.filter { Plane.distance(e.xy, $0.a, $0.b) < 60 } }
+            return (on.isEmpty ? near ?? t.layout.cars : on).flatMap { c in [plan.scene(c.a, plan.z(t.layout.level), lift: 4.6), plan.scene(c.b, plan.z(t.layout.level))] }
         }
     }
 
