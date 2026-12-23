@@ -36,14 +36,16 @@ final class JourneyMapLayer: MapLayer {
     func cameraSettled(_ viewport: MapViewport) { drawMarkers() }
 
     private var shown: Journey? {
-        let open = app.mapPath.contains { route in
-            switch route {
-            case .journeys, .journeyDetail, .tracking: return true
-            default: return false
-            }
-        }
-        // (under way its line stays on the map, whatever else is open)
-        return open ? app.journeys.selected : tracking.journey
+        isFollowed = Self.showsFollowed(app.mapPath, hasSelected: app.journeys.selected != nil, isFollowing: tracking.journey != nil)
+        return isFollowed ? tracking.journey : app.mapPath.contains(where: \.isTrip) ? app.journeys.selected : nil
+    }
+    /// It is the journey as it is followed, which the planner may have forgotten by now.
+    private var isFollowed = false
+
+    /// Under way its line stays on the map, whatever else is open but a journey of the planner's.
+    nonisolated static func showsFollowed(_ path: [SheetRoute], hasSelected: Bool, isFollowing: Bool) -> Bool {
+        let top = path.last { route in if case .tracking = route { true } else { route.isTrip } }
+        return isFollowing && (top?.isTrip != true || !hasSelected)
     }
 
     private var position: CLLocationCoordinate2D?
@@ -51,10 +53,12 @@ final class JourneyMapLayer: MapLayer {
 
     private func read() {
         let journey = shown
-        focus = app.journeys.focusedPart
-        endName = app.journeys.plannedTo?.shownName ?? String(localized: "Destination")
-        via = journey == nil ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
-        friend = journey == nil ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
+        // (what the planner has beside it may be another trip's)
+        let isPlanned = !isFollowed || journey.flatMap { app.journeys.journey(id: $0.id) } != nil
+        focus = isFollowed && app.journeys.selected?.id != journey?.id ? nil : app.journeys.focusedPart
+        endName = (isFollowed ? tracking.plan?.destinationName : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
+        via = journey == nil || !isPlanned ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
+        friend = journey == nil || !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
             if tracking.journeyID == journey.id {

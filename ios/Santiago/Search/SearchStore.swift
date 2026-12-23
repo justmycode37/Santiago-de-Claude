@@ -490,6 +490,7 @@ extension SavedTrips {
 }
 
 extension AppModel: TripHost {
+    var isTripOpen: Bool { path.contains(where: \.isTrip) }
     func resetTime() { (journeys.query, journeys.via) = (.init(), nil) }
 }
 

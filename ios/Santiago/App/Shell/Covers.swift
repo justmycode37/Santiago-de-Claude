@@ -106,8 +106,8 @@ extension AppModel {
     func sheetPulledDown(_ search: SearchStore) {
         guard page == .map else { return }
         if search.pickingOnMap != nil { search.leavePicking() }
-        if mapPath.contains(.journeys) { journeys.end() }
-        paths[.map] = []
+        // (under way it goes on in the strip, and the map is what was wanted)
+        if case .tracking = mapPath.last { paths[.map] = [] } else if mapPath.contains(where: \.isTrip) { closeTrip() } else { paths[.map] = [] }
         search.closeList()
     }
 }
