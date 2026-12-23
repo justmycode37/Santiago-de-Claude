@@ -91,18 +91,35 @@ Shaders are text in Swift, made into programs as the app starts: the Mac needs n
 mistake in one fails a test and is not first seen on a phone.
 
 ### The land
-A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine: a tile is only left for its
-children when all of them are there, so there is never a hole. The error is **measured per tile while decoding** (the file's own number is nominal, twice the measured one in the
-Alps), 4 px at first, finer where the budget allows; at most 600,000 triangles of land, big tiles cut into 4 × 4 parts for culling.
-The meshes stay irregular (a 65 × 65 grid would be 13 m off at the Matterhorn): each vertex also carries its parent's height there, and the two are blended **by distance**, not by time.
-Within a level the edges fit (≤ 0.12 m); between levels there are steps of up to 27 m, so skirts are as deep as the measured step.
+A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 600,000 triangles
+of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lauterbrunnen, level 13, worst percent: 9 m off, an even grid of 129 × 129 points 91 m).
+
+- **A missing child leaves only its quarter to its parent**, cut out with two clip planes. The other three show at once, and there is never a hole. (At first
+  a tile was to wait for all four: at the edge of the data, and on a slow connection, that keeps large areas coarse.)
+- **How far a level reaches** comes from its nominal error × 0.7, the same for all its tiles. Measured, 95 of 100 points are within 0.55 … 0.9 of the nominal error nearly
+  everywhere, and with one reach a level neighbours always blend at the same distance.
+- Each vertex carries its parent's height and slope there. Between levels they are blended **by distance**; a tile that has just come in also starts on its parent and
+  leaves it **within 0.25 s**. By distance alone, a tile that arrives late would jump.
+- Within a level the edges fit (≤ 0.12 m); between levels there are steps of up to 27 m, so skirts are as deep as the measured step.
+- The shade's normals are evened out on walls steeper than some 60°, where swisstopo's points alternate between the upper and the lower edge. The shape is left alone.
+
 Out to the horizon, with haze that hides where data ends. An overview of all of Switzerland (z ≤ 9, a few MB) is in the app: the
 first tilt shows mountains at once, and without a connection.
 
 ### What lies on the land
-A **ground clipmap**: some 7 square textures of 1,024 px (39 MB with mipmaps; one or two of 2,048 only if sharpness asks for it), each covering twice the width of the one before, updated only where the
-view moved to. The fine ones lie between the screen's lower edge and its middle, where the nearest ground is, not round the middle. The land's shader takes the finest that covers a point. Fixed memory, no seams, no textures per tile, and roofs read the
-same texture from above: with satellite pictures every roof has its real photo, at no extra cost. 
+**Pages**: a quadtree of 512 px squares on Mercator's map, of the level the screen needs at each place, all in one texture array with mipmaps. (First
+planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60° of tilt it is too coarse, as a tilted view needs its sharpness in a long wedge, not in a square:)
+
+| 60° of tilt, flat ground | Memory | Pixels of the screen a texel covers: worst, 90 of 100 |
+|---|---|---|
+| 7 rings of 1,024 px | 39 MB | 5.6, 4.3 |
+| 7 rings of 2,048 px | 157 MB | 2.8 |
+| 34 pages | 48 MB | 2.0 |
+| 46 pages | 64 MB | 1.5 |
+
+- 48 MB at 60 Hz, 64 MB on a Pro, taken at the start and never more. A margin round each page, so that anisotropic filtering shows no seams.
+- Few pages are drawn in a frame (2 at first, to be measured), none while frames are late. Until a page is complete its parent is shown, then the two are blended: never white, never empty.
+- One lookup from a place to its page, used by the land and by the roofs: with satellite pictures every roof has its real photo, at no extra cost.
 
 The normal map in it is **a small vector renderer of its own** and a milestone of its own: MapLibre hands out no decoded tiles. About 12 classes of areas and lines from the flat
 map's colour table, widths in metres with a least width in pixels (or roads would change width from ring to ring), drawn on the GPU, without names. Satellite comes from SWISSIMAGE tiles.
@@ -148,7 +165,7 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 When frames get late, in this order and with slow returns: world resolution 100 → 70 %, far trees, shadow, radius of buildings, screen error of the
 land. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
 
-Frames are measured round the wait for the drawable, which `preDrawInMapView` already contains. In the background the rings and meshes are let go. GPU times, heat and memory count only from a real iPhone 15;
+Frames are measured round the wait for the drawable, which `preDrawInMapView` already contains. In the background the pages and meshes are let go. GPU times, heat and memory count only from a real iPhone 15;
 until then the renderer runs on macOS into a texture, with fixed cameras and stored tiles, as the test of its pictures.
 
 ## Rules

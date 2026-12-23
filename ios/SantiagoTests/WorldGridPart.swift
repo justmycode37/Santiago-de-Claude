@@ -1,14 +1,13 @@
-#if DEBUG
+// LOGIC_TEST
 import CoreLocation
 import Metal
 import simd
+@testable import Santiago
 
 /// A coloured grid of 100 metres on a plane, and a post of 100 metres at its middle: shows that the world is where the map is.
 final class GridPart: WorldPart, WorldGround {
     private var plane: (any MTLRenderPipelineState)?, post: (any MTLRenderPipelineState)?
     private let middle: LocalFrame, level: Double
-    /// Where the scenes want it, until the land is there.
-    static var site = (middle: CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391), height: 540.0)
     var isThere: Bool { true }
 
     init(_ middle: CLLocationCoordinate2D, height: Double = 0) { (self.middle, level) = (LocalFrame(middle), height) }
@@ -61,4 +60,3 @@ final class GridPart: WorldPart, WorldGround {
     }
     """
 }
-#endif

@@ -28,10 +28,10 @@ enum WorldScenes {
         },
     ]
 
-    private static func camera(_ s: String) -> (center: CLLocationCoordinate2D, zoom: Double, pitch: Double, heading: Double, height: Double) {
+    private static func camera(_ s: String) -> (center: CLLocationCoordinate2D, zoom: Double, pitch: Double, heading: Double) {
         let n = s.split(separator: ",").compactMap { Double($0) }
         func at(_ i: Int, _ other: Double) -> Double { n.indices.contains(i) ? n[i] : other }
-        return (CLLocationCoordinate2D(latitude: at(0, 46.5935), longitude: at(1, 7.9091)), at(2, 14.2), at(3, 60), at(4, 180), at(5, 800))
+        return (CLLocationCoordinate2D(latitude: at(0, 46.5935), longitude: at(1, 7.9091)), at(2, 14.2), at(3, 60), at(4, 180))
     }
 
     private static func renderer(_ app: AppModel) -> WorldRenderer? { (app.map.host?.world as? WorldMap)?.renderer }
@@ -44,9 +44,7 @@ enum WorldScenes {
         app.settings.settings.liveVehicles = false
         app.map.style = .standard
         guard let host = app.map.host else { return }
-        // latitude, longitude, zoom, tilt, direction, height of the test grid
         let c = camera(at)
-        GridPart.site = (c.center, c.height)
         if host.world == nil { host.world = WorldMap(host, device: MTLCreateSystemDefaultDevice()) }
         app.map.move(center: c.center, zoom: c.zoom, heading: c.heading, pitch: 0, duration: 0)
         try? await Task.sleep(for: .seconds(1.5))
