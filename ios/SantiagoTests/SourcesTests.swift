@@ -37,6 +37,7 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"],
+            "WorldScenes.swift": ["text", "tried"],
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = [

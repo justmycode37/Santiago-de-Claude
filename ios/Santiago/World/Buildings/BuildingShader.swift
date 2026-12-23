@@ -11,7 +11,6 @@ enum BuildingShader {
         /// Metres above the building's foot.
         float height;
         float tint [[flat]];
-        float isStation [[flat]];
     };
 
     inline float3 cornerOf(constant Place& place, Corner c) { return place.at(float3(c.x, c.y, c.z) * 0.1); }
@@ -26,9 +25,10 @@ enum BuildingShader {
         o.at = info.flags & hidden ? float4(0, 0, 0, 1) : clipOf(w, o.p);
         o.height = c.z * 0.1 - info.foot;
         o.tint = float((info.key * 2654435761u) >> 24) / 255 - 0.5;
-        o.isStation = info.flags & station ? 1 : 0;
         return o;
     }
+
+    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.396, 0.710, 0.808) : float3(0.090, 0.420, 0.529); }
 
     inline float4 buildingColour(Out in, constant World& w) {
         // The faces are flat: their direction is that of the pixels next to each other, with the heights as they really are.
@@ -36,9 +36,13 @@ enum BuildingShader {
         n = dot(n, in.p * up) > 0 ? -n : n;
         // (light from all of the sky, more from the sun's side: walls in the shade differ from each other too)
         float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
+        // Houses of a few pixels would flicker between white roofs and grey walls: far away the two come closer to each other.
+        float calm = 0.6 * smoothstep(0.5, 2.0, length(in.p) / w.focal);
+        isRoof = mix(isRoof, 0.6, calm);
+        light = mix(light, 0.5 + 0.5 * w.sun.z, calm);
         float3 c = mix(w.wall.rgb, w.roof.rgb, isRoof) * (1 + in.tint * 0.035);
-        c = mix(c, c * float3(0.72, 0.86, 0.92), in.isStation * 0.55);
-        c *= 1 - w.sun.w * (1 - light);
+        // (a flat roof has the colour it is given)
+        c = min(c * (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (0.5 - 0.5 * w.sun.z)), 1.0);
         // It is darker where a wall meets the ground: that is what makes a house stand on it.
         c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.height) / 3.5);
         return float4(hazed(w, c, in.p), 1);
@@ -51,20 +55,23 @@ enum BuildingShader {
         return buildingColour(in, w);
     }
 
-    struct Line { float4 at [[position]]; float3 p; float shown; };
+    struct Line { float4 at [[position]]; float3 p; float shown; float isStation [[flat]]; };
 
-    /// The edges of roofs and walls, close by.
+    /// The edges of roofs and walls, close by. A station has them in petrol; its faces stay neutral, as blue roofs beside a river look like water.
     vertex Line edgeVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]],
                            device const Corner* corners [[buffer(3)]], device const Info* infos [[buffer(4)]]) {
         Corner c = corners[i];
         Line o;
         o.p = cornerOf(place, c);
-        o.at = infos[c.building & 0x7fff].flags & hidden ? float4(0, 0, 0, 1) : clipOf(w, o.p);
+        uint flags = infos[c.building & 0x7fff].flags;
+        o.at = flags & hidden ? float4(0, 0, 0, 1) : clipOf(w, o.p);
         // (a little nearer than the faces it lies between)
         o.at.z *= 1.0012;
-        o.shown = place.a * saturate(1.4 - length(o.p) / 550);
+        o.isStation = flags & station ? 1 : 0;
+        // (a station's are seen from further away)
+        o.shown = place.a * saturate(1.4 - length(o.p) / mix(550.0, 1100.0, o.isStation));
         return o;
     }
-    fragment float4 edgeFragment(Line in [[stage_in]], constant World& w [[buffer(0)]]) { return float4(hazed(w, w.edge.rgb, in.p), 1) * in.shown; }
+    fragment float4 edgeFragment(Line in [[stage_in]], constant World& w [[buffer(0)]]) { return float4(hazed(w, mix(w.edge.rgb, petrol(w), in.isStation), in.p), 1) * in.shown; }
     """
 }

@@ -36,6 +36,8 @@ nonisolated struct MapCamera: Sendable, Equatable {
         (self.middle, self.zoom, self.pitch, self.bearing, self.fieldOfView, self.size, self.projection) = (middle, zoom, pitch, bearing, fieldOfView, size, projection)
     }
 
+    /// Metres from the eye to the middle of the map.
+    static func away(_ c: MapCamera) -> Double { Double(c.size.height) / 2 / tan(c.fieldOfView * .pi / 360) / pointsPerMetre(c.middle.latitude, c.zoom) }
     static func pointsPerMetre(_ latitude: Double, _ zoom: Double) -> Double { 512 * pow(2, zoom) / (LocalFrame.equatorM * cos(latitude * .pi / 180)) }
 }
 
@@ -189,6 +191,8 @@ nonisolated struct WorldAnchor: Sendable {
     private var known = false, place = CLLocationCoordinate2D()
     private var flight: (from: Double, to: Double, began: Double, takes: Double)?
     private var due: Rest?
+    /// The height in the middle is not finely known yet: the plane goes along with what is known of it.
+    private(set) var isLoose = true
 
     /// The anchor goes along when the map is this far away, metres.
     static let reach = 4000.0
@@ -205,8 +209,11 @@ nonisolated struct WorldAnchor: Sendable {
     mutating func fly(to height: Double, at time: Double, takes: Double) { flight = (shift, height, time, max(0.01, takes)) }
 
     /// - Parameter land: the height of the land at a place, metres above the sea; nil where it is not known yet
+    /// - Parameter isClear: whether the land in the middle is known finely enough. Coarse land is off by hundreds of metres: from there the
+    ///   plane follows as finer land comes, and only then it stands still
+    /// - Parameter isShown: the world is seen: the plane does not jump then
     /// - Returns: the frame, and whether the plane is where it should be: otherwise another one has to follow
-    mutating func frame(for camera: MapCamera, scale: Double, time: Double, step: Double, land: (CLLocationCoordinate2D) -> Double?) -> (WorldFrame, settled: Bool) {
+    mutating func frame(for camera: MapCamera, scale: Double, time: Double, step: Double, isClear: Bool = true, isShown: Bool = true, land: (CLLocationCoordinate2D) -> Double?) -> (WorldFrame, settled: Bool) {
         var at = frame ?? LocalFrame(camera.middle)
         if simd_length(at.metres(camera.middle)) > Self.reach { at = LocalFrame(camera.middle) }
         frame = at
@@ -214,19 +221,25 @@ nonisolated struct WorldAnchor: Sendable {
             // (the map has gone where `rest` said: the plane goes with it, in the same frame)
             if abs(d.latitude - camera.middle.latitude) < 1e-7, abs(d.longitude - camera.middle.longitude) < 1e-7 { shift = d.shift; due = nil }
         }
+        var stray = 0.0
         // As long as the world is flat nobody sees the plane move: it goes along. So it does with a leap to another place.
         let isFlat = WorldFrame.rise(pitch: camera.pitch) == 0, leapt = known && flight == nil && simd_length(LocalFrame(place).metres(camera.middle)) > 20_000
         if let f = flight {
             let t = min(1, (time - f.began) / f.takes)
             shift = f.from + (f.to - f.from) * t * t * (3 - 2 * t)
-            if t >= 1 { flight = nil }
-        } else if isFlat || leapt || !known, let h = land(camera.middle) { (shift, known) = (h, true) }
+            if t >= 1 { (flight, isLoose) = (nil, true) }
+        } else if let h = land(camera.middle) {
+            if leapt || !known { isLoose = true }
+            if isFlat || leapt || !known || (isLoose && !isShown) { (shift, known) = (h, true) } else if isLoose { shift += (h - shift) * (1 - exp(-min(step, 0.1) / 0.1)) }
+            stray = isLoose ? abs(h - shift) : 0
+            if isClear, stray < 0.05 { isLoose = false }
+        }
         place = camera.middle
         // The last resort, softly: out of the way of land that comes near, and back down more slowly; never inside it.
         let under = Self.under(WorldFrame(camera, anchor: at, shift: shift), land: land), room = Self.clearance * 0.8
         raised = max(under - room, raised + (under - raised) * (1 - exp(-min(step, 0.1) / (under > raised ? 0.08 : 0.4))))
         if under == 0, raised < 0.05 { raised = 0 }
-        return (WorldFrame(camera, anchor: at, shift: shift, raised: raised, scale: scale, time: time, step: step), flight == nil && abs(raised - under) < 0.05)
+        return (WorldFrame(camera, anchor: at, shift: shift, raised: raised, scale: scale, time: time, step: step), flight == nil && stray < 0.05 && abs(raised - under) < 0.05)
     }
 
     /// How far the eye would be inside the land with some room: only where `highest(…)` was not enough.
@@ -239,7 +252,7 @@ nonisolated struct WorldAnchor: Sendable {
     /// plane go with it, so that the picture stays the same to the pixel. The caller moves the map there without an animation.
     /// - Returns: nil: it is right as it is, or the middle is sky
     mutating func rest(_ camera: MapCamera, land: (CLLocationCoordinate2D) -> Double?) -> Rest? {
-        guard let at = frame, flight == nil, camera.pitch > WorldFrame.flat else { return nil }
+        guard let at = frame, flight == nil, !isLoose, camera.pitch > WorldFrame.flat else { return nil }
         let f = WorldFrame(camera, anchor: at, shift: shift)
         // (the middle of the map, wherever on the screen edges set aside put it)
         guard let p = f.point(SIMD3(at.metres(camera.middle), 0)), let hit = f.meet(p, land: land) else { return nil }

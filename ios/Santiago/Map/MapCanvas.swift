@@ -10,6 +10,9 @@ final class MapCanvasView: UIView {
     var onLayout: (() -> Void)?
 
     init() {
+        #if DEBUG
+        ShaderTimes.watch()
+        #endif
         // (it starts with a size, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
         map = GroundMap(frame: CGRect(x: 0, y: 0, width: 402, height: 874), styleJSON: MapStyle.empty)
         super.init(frame: map.frame)
@@ -63,7 +66,12 @@ final class GroundMap: MLNMapView {
     var onFrame: (() -> Void)?
 
     /// (MapLibre calls this in every frame, before it draws, to move views to where the camera is in that frame)
-    override func updateUserLocationAnnotationView() { onFrame?() }
+    override func updateUserLocationAnnotationView() {
+        onFrame?()
+        #if DEBUG
+        MapCost.drawingSince = CACurrentMediaTime()
+        #endif
+    }
 }
 
 final class MarkerBoard: UIView {

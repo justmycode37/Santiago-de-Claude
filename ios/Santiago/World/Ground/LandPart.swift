@@ -21,6 +21,7 @@ final class LandPart: WorldPart, WorldGround {
 
     var isThere: Bool { !tree.runs.isEmpty }
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
+    func off(at p: CLLocationCoordinate2D) -> Double? { store.off(at: p) }
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu

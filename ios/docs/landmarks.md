@@ -1,0 +1,224 @@
+# Landmarks: models of the important buildings
+
+![The Bundeshaus in the drawn map, light and dark, among its ordinary neighbours](images/landmark-style.jpg)
+
+**The style comes first.** Shapes as close to reality as possible, colours as in our drawn map: whitish in light mode, grey-black in dark mode. No green
+domes, no gold, no coloured shields. A building is recognised by its outline, by depth and by light: the recess of a window, the shade
+under a cornice, an arch, a column. What it is made of (copper, sandstone, tile) shows on the satellite map only. The materials do this by themselves
+(`kit/materials.py`): **always give the true material**, never one because its grey looks nicer.
+
+Close up a landmark must be clearly better than swisstopo's own model of it, also while it is unfinished. If it is not, leave it out.
+
+## Rules
+
+- **`check.py` decides, not the eye.** A model is done when it says PASSED; see the limits below.
+- What is left out of the measuring (`IGNORE`) is written down with its reason, and the reason is measured, not guessed.
+- Photos are only looked at. Their address, author and licence go into the notes of the model's script and `views/<id>.json`; the pictures stay out of the
+  repository and are never a texture. **Nothing from Google Earth, Google Maps, Apple Maps or other closed 3D services**, neither shape nor picture.
+- Measurements come from open data, or from published figures with the source named in the script.
+- The cache holds at most about 300 MB for each building (it is usually under 30). When a building is done, delete its `photos/`; the crops may stay.
+- One Mac with 16 GB of memory: one `make.py` at a time, nothing big left running.
+
+## Set up
+
+```sh
+cd ios/scripts/landmarks
+PY=$(./setup.sh)                       # Python with its packages, once for all, outside the repository
+$PY fetch.py <id>                      # or --group 3; measured data for each landmark in landmarks.json
+```
+
+Everything shared lies in `~/Library/Caches/santiago-landmarks/<id>/`: `points.npz` (laser scan swissSURFACE3D), `surface.npz`, `ground.npz` (0.5 m rasters),
+`above.jpg` (SWISSIMAGE 10 cm), `buildings.npz` (swissBUILDINGS3D with the ids), `photos/`, `report.png`. `--again` fetches anew, for instance after moving the origin
+or widening the radius.
+
+`landmarks.json`: `id`, `name`, `place`, `lat`/`lon` (the model's origin), `radius` (metres of data round it), `group`, and
+
+- `axis: [x, y, turn]`: where the building's own frame lies: its middle, and how many degrees its walls are turned counter-clockwise. Set this first. All tools
+  then speak in metres along the building's walls.
+- `replaces`: the `gml:id`s of the surveyed buildings that are not drawn where the model stands (`buildings.json`; both sets, `sb3_0` and `sb2_0`, are in there). Only
+  what the model really contains, and all of it. The given ones are a first guess: check them.
+- `great: true` for the three with the big budget. `unsurveyed: "a bridge: …"` where there is no surveyed building.
+
+## Step by step
+
+The order inside each building: **outline and heights, roof, storeys and windows, then ornament.** Stop anywhere and it is still a good model.
+
+1. **Look at the measurements.** `look.py <id> top`, then `look.py <id> 180 --what scan` and the other three sides; `--box` cuts a piece out. Read off the axis, the outline, eaves, ridges
+   and tops. The scan has heights to a few centimetres; the surveyed building simplifies, but its corners in the plan are good.
+2. **Photos.** `photos.py <id> --category "…"`. Take those that show whole fronts, and one from the air if there is any. Published dimensions, floors, bays, statues: a web search.
+3. **Where a photo was taken from.** `picture.py <id> --solve front --photo 27 --points "712,322=0,27.3,571.3; …"` with at least five points whose place the scan gives (corners of cornices,
+   ridges, not all on one wall). Good: under 5 px each. From then on `--view front` lays the model over the photo.
+4. **Read off the windows.** `picture.py <id> --flat front --wall x0,y0,x1,y1 --z 542,566` straightens the photo onto a wall with a grid in metres.
+5. **Write `models/<id>.py`** with `build(b)`; `models/bundeshaus.py` is the example. Look with `picture.py <id> --quick --from 215,30`.
+6. **`make.py <id>`** writes the file for the app and tells what is wrong; **`check.py <id>`** measures. Turn the building round: every side, from the air and from the ground.
+   Anything pink is a missing face or one seen from behind.
+7. Compare with the photos again, with somebody else's eyes: what would tell a local that this is not it? Several rounds.
+8. **`picture.py <id> --set <folder>`** makes the four pictures everybody shows: over the photo, twice from above, and dark among the neighbours. Fill in the table at the end.
+
+## The kit
+
+Metres; x to the east, y to the north (of the building's own frame), z in metres above sea. `from kit.build import *`; everything is a method of `b`, documented in `kit/build.py`:
+
+| For | Methods |
+|---|---|
+| Frames, parts | `at(x, y, z, turn, mirror)`, `part(name)`, `pick(near, middle, far)` |
+| Solids | `box`, `prism`, `loft`, `morph`, `lathe`, `ball`, `beam`, `tube`, `hull`, `rings`, `flat`, `face` |
+| Walls | `wall(a, c, z0, z1, mat, openings)` (outside on the right, going from a to c), `bow` (bent), `Opening`, `twin`, `block`, `pilaster`, `curtain` (glass and slabs of towers) |
+| Mouldings | `cornice`, `band`, `sweep`, `raking`, `balustrade`, `rail`, `stairs` |
+| Roofs | `roof(outline, z, pitch)`: any outline, one pitch or one for each edge, 90 is a gable; `pyramid`, `dormer`, `chimney` |
+| Ornament | `column` (doric, ionic, corinthian), `statue`, `urn`, `finial`, `cross`, `clock`, `flag` |
+
+- **Let solids run into each other** instead of cutting them to fit: faces nobody can see are taken out. But never two faces in the same plane: 5 cm apart or they flicker.
+- Close what is open: soffits under eaves, ends of walls, the back of a parapet, the roof up to the tower beside it.
+- Three levels: `b.lod` 0 near, 1 middle, 2 far. Most methods leave out by themselves what is too small; own small things go under `if b.lod == 0`. Level 2 is the outline: what is
+  recognised from 1 km. Its walls get the tone of their windows by themselves.
+- The three levels must keep the same outline, or the building jumps.
+- Improve the kit where it lacks something, in its own small commit, and run `$PY -m unittest kit.test_kit`. Do not change what others use without need, and never the order of the materials.
+
+## The limits
+
+| | At most |
+|---|---|
+| Scan to model | median 0.3 m, 95 % 1.0 m |
+| Model (seen from above) to scan | median 0.3 m |
+| Outline against the survey | median 0.3 m |
+| Each top (spire, cross, corner tower) | 0.5 m |
+| Faces seen from behind | 0.5 m² near, 1.0 m² middle, the mean of 90 directions |
+| Flicker (different tones in one plane) | 0.5 m² near, 1.0 m² middle |
+| Loose pieces, exclusions without a reason | none |
+| Triangles, near / middle / far | 20,000 / 3,000 / 500; the three marked ★ 40,000 / 6,000 / 600 |
+
+**The budget is a limit, not a goal**: most need 8,000 to 20,000. Several landmarks can stand in one picture, on a phone that also draws the town, and the whole set ships
+with the app (under 25 MB for all). Thin first what nobody sees: backs of balusters, undersides, faces of statues, the pieces of round things (`n`).
+
+A building younger than the scan (`check.py` names its year) cannot be measured there: take the official height and plan, name the source in the script, and say so in the table.
+
+## The file: `<id>.slm`
+
+Little endian. `kit/slm.py` writes it, `World/Model/LandmarkFile.swift` reads it.
+
+| Part | Bytes | Content |
+|---|---|---|
+| Head | 80 | `SLM1`; version, number of levels (UInt16); longitude, latitude (Float64); foot, top, reach (Float32, metres; foot is the ground at the origin); middle (3 × Float32), step (Float32); box, low and high (6 × Float32); number of ids, 0 (UInt16) |
+| Level, each | 28 | vertices, indices (UInt32); error in metres (Float32: 0.03, 0.35, 1.5); place, packed size, raw size, bytes for each index that suffice (UInt32) |
+| Ids | 16 each | what it replaces, as UUIDs |
+| Data | | each level by itself, deflate |
+
+A vertex is 12 bytes: x, y, z (Int16; place = middle + step · value), material, shade (UInt8), normal (3 × Int8, 127 = 1), tone (UInt8, 128 = none, a step is 1/250 of the brightness). Before packing, vertices are differences to the one before, byte plane by byte plane (x low, x high, y low … z high, material,
+shade, normal x, y, z, tone), then the indices as zig-zag differences in four planes.
+
+`Resources/Landmarks/landmarks.json` lists all of them with place, foot, top, reach, size and `replaces`, and the materials.
+
+**For the renderer**
+
+- x and y are true metres. The world's are those of Mercator's map: multiply by `LandmarkFile.stretch(latitude:)`, or the model is up to 0.2 m off in 100 m. z is metres above sea.
+- Drawn map: tone of the material × (1 + tone/250) × the buildings' light (half Lambert, `WorldLook.sunlight`) × (0.5 + 0.5 · shade). `gloss` is for the satellite map only. A plain wall in the open has a shade of nearly 1, so
+  it is as light as an ordinary building's.
+- `course` > 0: a fine joint every so many metres of height on upright faces, faded out before it is finer than a pixel.
+- The surveyed buildings go (`world.replace`) in the same frame in which the model is first drawn.
+
+## The list
+
+**Group 0: the first two (made with the workshop)**
+
+| id | What | To look for |
+|---|---|---|
+| `bundeshaus` ★ | Bundeshaus, Bern | parliament |
+| `bundeshaus-west` | Bundeshaus West, Bern | the oldest wing (1857), round arches |
+| `bundeshaus-ost` | Bundeshaus Ost, Bern | its mirror of 1892 |
+| `eth` ★ | ETH Hauptgebäude, Zürich | Semper's building with Gull's dome |
+
+**Group 1: Zürich**
+
+| id | What | To look for |
+|---|---|---|
+| `grossmuenster` | Grossmünster, Zürich | two towers with their neo-Gothic tops, Romanesque nave |
+| `zuerich-hb` ★ | Zürich Hauptbahnhof, Zürich | the 1871 hall and its triumphal arch, the big shed, the entrances; great |
+| `andreasturm` | Andreasturm, Zürich | 80 m, stepped, façade in a fine grid |
+| `prime-tower` | Prime Tower, Zürich | 126 m, widens upwards, greenish glass |
+| `fraumuenster` | Fraumünster, Zürich | one slender spire, Gothic choir |
+| `st-peter-zuerich` | St. Peter, Zürich | the largest dial of a church in Europe (8.7 m) |
+| `landesmuseum` | Landesmuseum, Zürich | castle-like wings and tower; the concrete addition of 2016 |
+| `opernhaus` | Opernhaus, Zürich | neo-baroque front, figures; the addition behind |
+| `uni-zuerich` | Universität Zürich, Kollegiengebäude, Zürich | the tower with its dome beside the ETH |
+
+**Group 2: the east**
+
+| id | What | To look for |
+|---|---|---|
+| `kathedrale-st-gallen` | Stiftskirche und Stiftsbezirk, St. Gallen | baroque twin towers, the abbey round the court |
+| `einsiedeln` | Kloster Einsiedeln, Einsiedeln | the abbey church inside the square of the monastery |
+| `landwasserviadukt` | Landwasserviadukt, Filisur | six arches, 65 m high, in a curve of 100 m radius into the tunnel |
+| `munot` | Munot, Schaffhausen | round fortress with its tower |
+| `rapperswil` | Schloss Rapperswil, Rapperswil | castle on a triangle with three towers |
+| `saentis` | Säntis, Gipfelgebäude und Sendeturm, Säntis | the mast (123.5 m) and the summit buildings |
+| `uetliberg` | Uetliberg, Aussichtsturm und Kulm, Zürich | steel tower on three legs, the mast is separate |
+| `kathedrale-chur` | Kathedrale und bischöfliches Schloss, Chur | cathedral and bishop's castle |
+| `schloss-tarasp` | Schloss Tarasp, Scuol | castle on its rock |
+
+**Group 3: Basel and the north-west**
+
+| id | What | To look for |
+|---|---|---|
+| `basler-muenster` | Basler Münster, Basel | red sandstone, two unequal spires, patterned roof |
+| `roche-tuerme` | Roche-Türme (Bau 1 und 2), Basel | 205 m and 178 m, stepped white slabs |
+| `basel-sbb` | Bahnhof Basel SBB, Basel | the hall of 1907 with its two clock towers, the Passerelle |
+| `basel-rathaus` | Rathaus, Basel | red front, tower and bay |
+| `solothurn-st-ursen` | St.-Ursen-Kathedrale, Solothurn | early classical, stairs, tower 66 m |
+| `goetheanum` | Goetheanum, Dornach | sculptural concrete |
+| `messe-basel` | Messe Basel, Halle 1 und Messeturm, Basel | the woven aluminium halls with the round opening; Messeturm 105 m |
+| `lenzburg` | Schloss Lenzburg, Lenzburg | castle ring on its hill |
+| `spalentor` | Spalentor, Basel | square gate tower between two round ones |
+
+**Group 4: Bern and the Oberland**
+
+| id | What | To look for |
+|---|---|---|
+| `berner-muenster` | Berner Münster, Bern | the spire (100 m), buttresses |
+| `zytglogge` | Zytglogge, Bern | clock tower, spired roof |
+| `kaefigturm` | Käfigturm, Bern | gate tower |
+| `heiliggeistkirche` | Heiliggeistkirche, Bern | baroque church by the station |
+| `kirchenfeldbruecke` | Kirchenfeldbrücke, Bern | two iron arches of 81 m |
+| `schloss-thun` | Schloss Thun, Thun | keep with four corner turrets |
+| `jungfraujoch` | Jungfraujoch, Sphinx und Berghaus, Fieschertal | the Sphinx on its rock and the building below |
+| `schilthorn` | Schilthorn, Piz Gloria, Mürren | the revolving restaurant |
+| `oberhofen` | Schloss Oberhofen, Oberhofen | castle in the lake |
+
+**Group 5: central Switzerland and Ticino**
+
+| id | What | To look for |
+|---|---|---|
+| `kapellbruecke` | Kapellbrücke und Wasserturm, Luzern | the covered wooden bridge with its bend and the octagonal tower |
+| `kkl` | KKL, Luzern | the great flat roof far over the water |
+| `bellinzona-castelgrande` | Castelgrande, Bellinzona | two tall towers, walls on the rock |
+| `bellinzona-montebello` | Castello di Montebello, Bellinzona | castle in rings on the slope |
+| `bellinzona-sasso-corbaro` | Castello di Sasso Corbaro, Bellinzona | square castle on top |
+| `hofkirche` | Hofkirche St. Leodegar, Luzern | two needle spires |
+| `jesuitenkirche` | Jesuitenkirche, Luzern | two onion domes by the river |
+| `pilatus` | Pilatus Kulm, Pilatus | the round hotel and Pilatus-Kulm |
+| `verzasca` | Staumauer Contra (Verzasca), Gordola | slender arch dam, 220 m high, 380 m long |
+
+**Group 6: the west and Valais**
+
+| id | What | To look for |
+|---|---|---|
+| `chillon` | Château de Chillon, Veytaux | castle on its rock in the lake |
+| `lausanne-cathedrale` | Cathédrale, Lausanne | lantern tower, belfry, rose |
+| `geneve-st-pierre` | Cathédrale Saint-Pierre, Genève | classical portico, two square towers, green spire |
+| `fribourg-cathedrale` | Cathédrale Saint-Nicolas, Fribourg | one Gothic tower without a spire, 76 m |
+| `palais-des-nations` | Palais des Nations, Genève | long classical blocks round the court |
+| `grande-dixence` | Barrage de la Grande Dixence, Hérémence | gravity dam, 285 m high, 700 m long |
+| `valere` | Basilique et château de Valère, Sion | fortified church on its hill |
+| `gruyeres` | Château de Gruyères, Gruyères | castle at the end of the ridge |
+| `neuchatel-collegiale` | Château et collégiale, Neuchâtel | castle and church with two spires |
+| `rolex-learning-center` | Rolex Learning Center, EPFL, Ecublens | one waving slab with round holes |
+
+★ great budget. Within each group the first are the most important.
+
+## State
+
+| id | Scan to model, median / 95 % | Outline, median | Triangles | Size | Sources, licences | Open |
+|---|---|---|---|---|---|---|
+| `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 52,844 / 5,932 / 1,131 | 330 kB | swisstopo; photos in `views/bundeshaus.json` | too many triangles; 0.83 m² of hairline gaps |
+
+Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.

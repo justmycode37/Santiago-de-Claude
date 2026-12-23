@@ -8,7 +8,7 @@ final class MapGround {
     let content = StillLayer()
     /// What VoiceOver finds on it, inside the view it is given.
     var elements: ((UIView) -> [UIAccessibilityElement])?
-    private var place: CLLocationCoordinate2D
+    private(set) var place: CLLocationCoordinate2D
     let view = GroundView()
     private unowned let host: MapHost
 
