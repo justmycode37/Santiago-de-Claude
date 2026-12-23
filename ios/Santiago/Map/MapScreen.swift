@@ -23,6 +23,7 @@ struct MapScreen: View {
             } action: { screen = $0 }
             .overlay(alignment: .topTrailing) { MapControls().padding(.trailing, 12).padding(.top, 8) }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
+            .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate) } }
             .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in app.map.showsUser = may }
@@ -37,6 +38,11 @@ struct MapScreen: View {
         return UIEdgeInsets(top: screen.top, left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.5) + 4, right: screen.trailing)
     }
 
+    /// (while the sheet is pulled down again, the map behind it moves)
+    private var isCovered: Bool {
+        app.showAR || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetHeight >= screen.height - screen.top - 24)
+    }
+
     private func addLayers() {
         guard app.map.layers.isEmpty else { return }
         search.attach(app)
@@ -44,8 +50,13 @@ struct MapScreen: View {
         if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
         app.map.add(JourneyMapLayer(app: app, tracking: tracking))
         app.map.add(PlacesMapLayer(app: app, places: places, events: events))
-        app.map.add(LiveVehiclesLayer(app: app, store: live))
+        app.map.add(VehicleLayer(source: live))
         app.map.add(SearchPinsLayer(store: search, map: app.map))
+        Task { [live, stops = app.stops as? StopStore] in
+            async let index = stops?.load()
+            async let tunnels = RailTunnels.load()
+            await live.know(index, tunnels)
+        }
     }
 }
 

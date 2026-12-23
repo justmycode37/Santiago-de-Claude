@@ -13,6 +13,10 @@ nonisolated struct StopIndex: Sendable {
         /// The middle of its edges.
         var lon: Double
         var lat: Double
+        /// What its edges span.
+        var span: GeoBox
+        /// Another stop's sign stands where this one's would. Only close in, where its edges are drawn all the same.
+        var isCrowded = false
         var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
     }
 
@@ -34,12 +38,18 @@ nonisolated struct StopIndex: Sendable {
         for s in 0..<pack.count {
             let edges = pack.edges(at: s)
             guard !edges.isEmpty else { continue }
-            var x = 0.0, y = 0.0
-            for e in edges { x += Double(pack.x[e]); y += Double(pack.y[e]) }
+            var x = 0.0, y = 0.0, west = Int32.max, east = Int32.min, south = Int32.max, north = Int32.min
+            for e in edges {
+                let (ex, ey) = (Int32(pack.x[e]), Int32(pack.y[e]))
+                x += Double(ex)
+                y += Double(ey)
+                (west, east, south, north) = (min(west, ex), max(east, ex), min(south, ey), max(north, ey))
+            }
+            let span = GeoBox(west: Double(west) / 1e5, south: Double(south) / 1e5, east: Double(east) / 1e5, north: Double(north) / 1e5)
             let mode = pack.mode(at: s), n = edges.count
             let zoom = Self.minZoom(mode, edges: n)
             let kind = mode == .train ? 0 : mode == .boat || mode == .cable ? 1 : 2
-            list.append((kind * 1000 - min(n, 999), Entry(stop: Int32(s), mode: mode, minZoom: zoom, lon: x / Double(n) / 1e5, lat: y / Double(n) / 1e5)))
+            list.append((kind * 1000 - min(n, 999), Entry(stop: Int32(s), mode: mode, minZoom: zoom, lon: x / Double(n) / 1e5, lat: y / Double(n) / 1e5, span: span)))
         }
         entries = list.sorted { ($0.rank, $0.entry.stop) < ($1.rank, $1.entry.stop) }.map(\.entry)
     }
@@ -59,13 +69,17 @@ nonisolated struct StopIndex: Sendable {
         return zoom < signZoom ? 14 : 24
     }
 
-    /// The stops to draw in a box: the more important first, none on top of another.
+    /// The stops to draw in a box: the more important first, none on top of another. Where each edge is drawn, every stop
+    /// with an edge that may be in the box: a large station's platforms are in view while its middle is not.
     func select(in box: GeoBox, zoom: Double, limit: Int = limit) -> [Entry] {
         guard zoom >= Self.minZoom else { return [] }
         let perDegree = MapZoom.tile * pow(2, zoom) / 360, squeeze = 1 / max(0.2, cos(box.center.latitude * .pi / 180)), cell = 44.0
         var taken: [Int64: [(x: Double, y: Double, room: Double)]] = [:], out: [Entry] = []
         func key(_ x: Int, _ y: Int) -> Int64 { Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) }
-        for e in entries where zoom >= e.minZoom && e.lon >= box.west && e.lon <= box.east && e.lat >= box.south && e.lat <= box.north {
+        let near = zoom >= Self.edgeZoom - 0.01 // (where `fit` stops)
+        for var e in entries where zoom >= e.minZoom {
+            let s = near ? e.span : GeoBox(west: e.lon, south: e.lat, east: e.lon, north: e.lat)
+            guard s.east >= box.west, s.west <= box.east, s.north >= box.south, s.south <= box.north else { continue }
             let x = e.lon * perDegree, y = e.lat * perDegree * squeeze, room = Self.room(e.mode, zoom: zoom)
             let cx = Int((x / cell).rounded(.down)), cy = Int((y / cell).rounded(.down))
             var free = true
@@ -74,8 +88,9 @@ nonisolated struct StopIndex: Sendable {
                     for t in taken[key(cx + i, cy + j)] ?? [] where hypot(t.x - x, t.y - y) < min(room, t.room) { free = false; break search }
                 }
             }
-            guard free else { continue }
-            taken[key(cx, cy), default: []].append((x, y, room))
+            guard free || near else { continue }
+            e.isCrowded = !free
+            if free { taken[key(cx, cy), default: []].append((x, y, room)) }
             out.append(e)
             if out.count >= limit { break }
         }

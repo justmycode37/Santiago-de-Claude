@@ -1,0 +1,167 @@
+import CoreLocation
+import MapKit
+import Testing
+import UIKit
+@testable import Santiago
+
+/// The vehicles on the map view, without a window: where their layers are is where MapKit has the ground.
+@Suite(.serialized)
+struct VehicleLayerTests {
+    private final class Source: VehicleSource {
+        var vehicles: [MapVehicle] = []
+        let layout = VehicleLayout()
+        var isStale = false, focusedVehicle: String?, openVehicle: String?, showsAtAnyZoom = false
+        func engineNow() -> Double { 0 }
+        func sectors(at edge: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] { [] }
+        func vehicleTapped(_ id: String) { openVehicle = id }
+    }
+
+    private static let hb = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+    private static func at(_ east: Double, _ north: Double) -> CLLocationCoordinate2D { LiveGeo.offset(hb, east: east, north: north) }
+
+    private let model = MapModel(defaults: UserDefaults(suiteName: "vehicle-layer-tests")!), source = Source()
+    private let host: MapHost, layer: VehicleLayer
+    private let screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+
+    init() {
+        layer = VehicleLayer(source: source)
+        host = model.hostView()
+        host.view.frame = screen.bounds
+        model.insets = .zero
+    }
+
+    /// Vehicles that stand still, half-way between two stops 400 m apart on a street from west to east.
+    private func start(_ places: [String: CLLocationCoordinate2D], mode: Kante_V1_Mode = .tram, zoom: Double, pitch: Double = 0, heading: Double = 0, headsign: String = "") async {
+        source.vehicles = places.sorted { $0.key < $1.key }.map { id, c in
+            let a = LiveGeo.offset(c, east: -200, north: 0), b = LiveGeo.offset(c, east: 200, north: 0)
+            let hop = VehicleHop(from: a, to: b, dep: -5e8, arr: 5e8, nextSeq: 2, way: HopWayData(path: Polyline.encode([a, c, b], precision: Polyline.hopPrecision)), mode: mode)
+            return MapVehicle(id: id, hop: hop, make: .of(mode: mode, category: mode == .rail ? "IC" : "T", operator: "", name: "8"), line: ShownLine(category: "T", number: "8"), headsign: headsign)
+        }
+        model.setCamera(center: Self.hb, zoom: zoom, heading: heading, pitch: pitch, duration: 0)
+        model.add(layer)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        _ = await until { layer.debugContent != nil && model.viewport != nil }
+    }
+
+    private func until(_ what: () -> Bool) async -> Bool {
+        for _ in 0..<150 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+        return what()
+    }
+
+    private func mapHas(_ c: CLLocationCoordinate2D) -> CGPoint { host.view.convert(c, toPointTo: host.view) }
+
+    /// How far a tap in the middle of a vehicle is off it; nil: it is not there.
+    private func off(_ id: String, _ c: CLLocationCoordinate2D) -> Double? { layer.hits(at: mapHas(c)).first { $0.target == id }?.distance }
+
+    // MARK: On the ground
+
+    @Test func theyStayOnTheGroundHoweverFarTheMapGoes() async {
+        let far = Self.at(1500, 0)
+        await start(["here": Self.hb, "there": far], zoom: 16)
+        #expect(off("here", Self.hb) == 0 && off("there", far) == nil)
+        // more than a screen at once: nothing waits for the map to come to rest
+        for x in stride(from: 0.0, through: 1500, by: 100) { model.setCamera(center: Self.at(x, 0), duration: 0) }
+        #expect(await until { off("there", far) == 0 && off("here", Self.hb) == nil })
+    }
+
+    @Test func theyStayOnItWhileItIsTiltedAndLaidFlat() async {
+        await start(["a": Self.at(20, 60), "b": Self.at(-30, -50)], zoom: 17, pitch: 60, heading: 30)
+        model.setCamera(pitch: 0, duration: 0.5)
+        var worst = 0.0
+        for _ in 0..<30 {
+            guard let p = host.projection() else { continue }
+            for c in [Self.at(20, 60), Self.at(-30, -50)] { let a = mapHas(c); if let b = p.point(c) { worst = max(worst, hypot(a.x - b.x, a.y - b.y)) } else { worst = .infinity } }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(worst < 0.5)
+        #expect(await until { host.frame.pitch == 0 && off("a", Self.at(20, 60)) == 0 })
+    }
+
+    // MARK: Behind the camera
+
+    @Test func noPartComesFromBehindTheCamera() async throws {
+        // a train of 300 metres, its front in the middle, its rear end behind the camera (190 metres back)
+        await start(["train": Self.at(-140, 0)], mode: .rail, zoom: 19, pitch: 60, heading: 90)
+        let (content, _) = try #require(layer.debugContent)
+        #expect(await until { !parts(content).isEmpty })
+        let seen = parts(content), all = source.vehicles[0].make.parts.count
+        #expect(!seen.isEmpty && seen.count < all, "\(seen.count) of \(all)")
+        // (its way goes straight up the middle of the screen: mirrored parts would be above the horizon)
+        let front = seen.map(\.minY).min() ?? 0
+        #expect(seen.allSatisfy { $0.minX > -400 && $0.maxX < 400 } && front > -200, "\(seen)")
+    }
+
+    /// The frames of the parts that are drawn, as large as they come out.
+    private func parts(_ content: CALayer) -> [CGRect] {
+        // (a car's picture lies in the roofs, in the vehicle's body, in the sheet's bodies)
+        var level = [content]
+        for _ in 0..<4 { level = level.flatMap { (l: CALayer) -> [CALayer] in l.sublayers ?? [] } }
+        return level.filter { !$0.isHidden && $0.contents != nil }.map(\.frame)
+    }
+
+    // MARK: Come and go
+
+    @Test func theOthersComeBackWhenTheMapIsFurtherAway() async {
+        let other = Self.at(60, 60)
+        await start(["mine": Self.hb, "other": other], zoom: 16)
+        source.focusedVehicle = "mine"
+        layer.themeChanged(host.theme) // (drawn again)
+        #expect(off("other", other) == 0 && spoken() == ["mine"])
+        model.setCamera(zoom: 14.5, duration: 0)
+        #expect(await until { host.frame.zoom < 14.6 && spoken().sorted() == ["mine", "other"] })
+    }
+
+    @Test func outsideTheirZoomTheyAreGoneAtOnce() async {
+        await start(["a": Self.hb], zoom: 14.5)
+        #expect(layer.debugContent != nil)
+        model.setCamera(zoom: 13.6, duration: 0)
+        #expect(await until { host.frame.zoom < 13.7 })
+        #expect(await until { layer.debugContent == nil })
+        model.setCamera(zoom: 14.5, duration: 0)
+        #expect(await until { off("a", Self.hb) == 0 })
+        // a journey's own rides are there at any
+        source.showsAtAnyZoom = true
+        model.setCamera(zoom: 12, duration: 0)
+        #expect(await until { host.frame.zoom < 12.1 && off("a", Self.hb) == 0 })
+    }
+
+    @Test func whereTheyAreCloseOnlySomeSayWhereTheyGo() async {
+        let to = "Zürich, Bahnhofplatz"
+        await start(["a": Self.hb, "b": Self.at(6, 4), "c": Self.at(0, -60)], zoom: 17, headsign: to)
+        #expect(await until { layer.signed.count == 2 })
+        #expect(layer.signed.contains("c"))
+        source.openVehicle = "b"
+        layer.themeChanged(host.theme)
+        #expect(layer.signed == ["b", "c"])
+    }
+
+    // MARK: Taps and VoiceOver
+
+    private func elements() -> [UIAccessibilityElement] {
+        let v = host.view.annotations.compactMap { ($0 as? GroundAnnotation).flatMap { host.view.view(for: $0) } }.first
+        return v?.accessibilityElements as? [UIAccessibilityElement] ?? []
+    }
+    private func spoken() -> [String] {
+        let ids = source.vehicles.map(\.id)
+        return elements().compactMap { e in ids.first { id in layer.isElement(e, of: id) } }
+    }
+
+    @Test func voiceOverHasTheNearestFirstAndKeepsThem() async throws {
+        await start(["far": Self.at(60, 100), "near": Self.at(5, 0), "out": Self.at(900, 0)], zoom: 16)
+        #expect(await until { spoken() == ["near", "far"] })
+        let was = elements(), before = was[0].accessibilityFrame
+        model.setCamera(center: Self.at(0, 40), duration: 0)
+        #expect(await until { was[0].accessibilityFrame.midY > before.midY + 10 }, "its frame goes with the map")
+        #expect(elements().allSatisfy { e in was.contains { $0 === e } })
+        #expect(was[0].accessibilityActivate() && source.openVehicle == "near")
+    }
+
+    @Test func theOpenOneLiesOnTop() async {
+        await start(["a": Self.hb, "b": Self.at(2, 0)], zoom: 15.2)
+        source.openVehicle = "b"
+        layer.themeChanged(host.theme)
+        let hits = layer.hits(at: mapHas(Self.hb))
+        #expect(hits.count == 2 && MapTapPicker.pick(hits)?.target == "b")
+    }
+}

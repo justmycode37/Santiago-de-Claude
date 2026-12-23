@@ -43,7 +43,7 @@ struct SourcesTests {
             "JourneyDetailScreen.swift", "JoinTrip.swift", "JourneyList.swift", "JourneyLive.swift", "JourneyNotes.swift", "JourneyShare.swift",
             "JourneySheet.swift", "JourneyTime.swift", "JourneyTrip.swift", "QuayText.swift", "WalkParts.swift", // Journey
             "LiveText.swift", "TripStatus.swift", "OnboardCard.swift", "TrackingScreen.swift", // Live
-            "StopStore.swift", // Map
+            // Map
             "LineSearch.swift", "OpeningHours.swift", "PlaceList.swift", "PlaceSearch.swift", "SavedPlaces.swift", "SearchSession.swift", // Search
             "Hike.swift", "HikeStore.swift", "SportAreas.swift", "SportStore.swift", "SportText.swift", "SportTripPlanner.swift", "TripAddons.swift", // Outdoors
             "CoachStripView.swift", "Station3DCatalog.swift", "Station3DScreen.swift", "Station3DViewModel.swift", "StationRouterRoute.swift",

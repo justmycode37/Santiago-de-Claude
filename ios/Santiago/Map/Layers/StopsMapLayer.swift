@@ -50,8 +50,9 @@ final class StopsMapLayer: MapLayer {
                     return CGFloat((r * 2).rounded() / 2)
                 }
                 let away = stop.edges.map { LiveGeo.distM($0.coordinate, middle) * perMetre }
-                let closest = away.indices.min { away[$0] < away[$1] }
-                signShown = left == .all && (away.min() ?? .infinity) > 26
+                signShown = left == .all && !e.isCrowded && (away.min() ?? .infinity) > 26 && view.bounds.contains(middle)
+                // (the name goes to an edge in view: a large station's middle may be far outside)
+                let closest = away.indices.filter { view.bounds.contains(stop.edges[$0].coordinate) }.min { away[$0] < away[$1] }
                 for (k, edge) in stop.edges.enumerated() where box.contains(edge.coordinate) {
                     var m = MapMarker(id: "\(id)#\(k)", coordinate: edge.coordinate, icon: .edge(edge.ref, radius: radius(edge.ref)))
                     m.band = .stops
