@@ -55,6 +55,7 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var lastFollowMove = Date.distantPast
     @ObservationIgnored private var active = true
+    @ObservationIgnored private let makes = VehicleMakes()
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
 
     init(app: AppModel, kante: KanteClient = .shared, clock: EngineClock = EngineClock()) {
@@ -207,7 +208,7 @@ final class LiveVehiclesStore {
         }
         for v in list { answers[v.tripKey] = v }
         vehicles = MapVehicle.merge(vehicles, list.map { v in
-            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: .of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
+            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
                        line: ShownLine(v.line, to: v.headsign), headsign: v.headsign,
                        live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable, extra: v.extra)
         })
