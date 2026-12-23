@@ -111,6 +111,7 @@ final class WorldMap: MapWorld {
         Task(priority: .background) {
             try? await Task.sleep(for: .seconds(20))
             await BuildingSets.ask(TileFeed.web)
+            await DatedSet.askAll(TileFeed.web)
         }
     }
 

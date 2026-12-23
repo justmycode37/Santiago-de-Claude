@@ -28,8 +28,13 @@ nonisolated struct GroundPages: Sendable {
         var born: Double?
         /// The frame it was last of use.
         var used: Int
+        /// What it shows (light, dark, satellite), and the frame that copied it.
+        var look = 0, made = 0
     }
     struct Wish: Sendable { var key: TileKey, rank: Float }
+
+    /// What the pages are to show. Those that show something else stay until their own picture has come, each in its place.
+    private(set) var look = 0
 
     /// By layer.
     private(set) var layers: [Page?]
@@ -53,6 +58,8 @@ nonisolated struct GroundPages: Sendable {
     private(set) var finest = 0
     private var version = 0
     private var stack: [TileKey] = []
+    /// There are pages of another look.
+    private var isMixed = false
 
     init(count: Int) { layers = Array(repeating: nil, count: min(254, count)) }
 
@@ -65,6 +72,7 @@ nonisolated struct GroundPages: Sendable {
     /// Metres from the eye within which level 0 would be sharp enough: half of it for each level more.
     static func distance(_ frame: WorldFrame, sharp: Double) -> Double { frame.focal * frame.scale / sharp / Double(side) / frame.anchor.metre }
 
+    /// Which pages this frame is made of and which are missing. `fill` comes after it, once the frame has taken a layer for what is ready.
     /// - Parameters:
     ///   - sharp: pixels of the screen a pixel of the ground may cover
     ///   - count: the frame's number
@@ -94,18 +102,44 @@ nonisolated struct GroundPages: Sendable {
             wanted += 1
             if let i = home[k] {
                 layers[i]!.used = count
-                if let b = layers[i]!.born, frame.time - b < Self.fade { moving = true }
-            } else { wishes.append(Wish(key: k, rank: TileQueue.rank(away: away) * (isGround ? 0.05 : 1))) }
+                if let b = layers[i]!.born, frame.time - b < Self.fade { moving = true; hold(k, count) }
+                // (another look: there is something to be seen, so the nearest first)
+                if layers[i]!.look != look { wishes.append(Wish(key: k, rank: TileQueue.rank(away: away))) }
+            } else {
+                hold(k, count)
+                wishes.append(Wish(key: k, rank: TileQueue.rank(away: away) * (isGround ? 0.05 : 1)))
+            }
+        }
+        // (all that is seen is there: what still has the old look must not come up later)
+        if isMixed, wishes.isEmpty {
+            isMixed = false
+            for i in layers.indices where layers[i].map({ $0.look != look }) ?? false { free(i) }
         }
         wishes.sort { $0.rank < $1.rank }
         let load = Double(wanted) / Double(layers.count)
         if load > 1 { strain = min(4, strain * 1.03); moving = moving || strain < 4 } else if load < 0.75, strain > 1 { strain = max(1, strain * 0.99) }
-        fill(frame)
     }
 
-    /// A layer for a page that is about to be made: a free one, or that of the page that was of no use for longest. nil: all of them are on the screen.
+    /// What is seen where a page is missing or still fades in, the next one above it that is there, is the last to go.
+    private mutating func hold(_ k: TileKey, _ count: Int) {
+        var up = k
+        while Int(up.level) > Self.first {
+            up = Self.parent(up)
+            if let i = home[up], layers[i]!.born != nil { layers[i]!.used = max(layers[i]!.used, count - 1); return }
+        }
+    }
+
+    private mutating func free(_ i: Int) {
+        guard let p = layers[i] else { return }
+        home[p.key] = nil
+        layers[i] = nil
+        version += 1
+    }
+
+    /// A layer for a page whose picture is copied in this frame: its own if it shows another look, a free one, or that of the page that was of no use for
+    /// longest. nil: all of them are on the screen. Always before `fill`: then the frame's table does not name the page that had it any more.
     mutating func take(_ k: TileKey, count: Int) -> Int? {
-        guard home[k] == nil else { return nil }
+        if let i = home[k] { return layers[i]!.look == look ? nil : i }
         var best: Int?
         for i in layers.indices {
             guard let p = layers[i] else { best = i; break }
@@ -113,29 +147,36 @@ nonisolated struct GroundPages: Sendable {
         }
         guard let i = best else { return nil }
         if let old = layers[i] { home[old.key] = nil }
-        layers[i] = Page(key: k, born: nil, used: count)
+        layers[i] = Page(key: k, born: nil, used: count, look: look)
         home[k] = i
         version += 1
         return i
     }
 
-    /// Its picture is in the layer from the frame of this time on.
-    mutating func made(_ k: TileKey, at time: Double) {
+    /// A page that was taken for a frame that did not come to copy it: its layer is free again.
+    mutating func leave(_ k: TileKey) { if let i = home[k], layers[i]!.born == nil { free(i) } }
+
+    /// Its picture is in the layer from the frame of this time on; one that was there in another look does not fade in again.
+    mutating func made(_ k: TileKey, at time: Double, count: Int = 0) {
         guard let i = home[k] else { return }
-        layers[i]!.born = time
+        layers[i]!.born = layers[i]!.born ?? time
+        (layers[i]!.look, layers[i]!.made) = (look, count)
         version += 1
     }
 
-    /// All pictures are of another kind now (dark, satellite): they are made anew.
-    mutating func clear() {
-        layers = Array(repeating: nil, count: layers.count)
-        home = [:]
-        version += 1
+    /// A frame was lost, and what it was to copy with it: those pages are made again.
+    mutating func lost(_ count: Int) { for i in layers.indices where layers[i].map({ $0.born != nil && $0.made == count }) ?? false { free(i) } }
+
+    /// The pages are to show something else now.
+    mutating func show(_ look: Int) {
+        self.look = look
+        isMixed = true
     }
 
     func has(_ k: TileKey) -> Bool { home[k] != nil }
 
-    private mutating func fill(_ frame: WorldFrame) {
+    /// Writes the table for this frame.
+    mutating func fill(_ frame: WorldFrame) {
         let x = frame.anchor.x + frame.eye.x * frame.anchor.metre, y = frame.anchor.y - frame.eye.y * frame.anchor.metre
         for i in 0..<Self.levels {
             let n = Double(1 << (Self.first + i))

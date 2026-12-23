@@ -71,7 +71,7 @@ if __name__ == '__main__':
     files = sorted((CACHE / 'baked').glob('*.pickle')); files = [f for f in files if not a.which or f.stem in a.which]; tops, kerbs, roofs, say = [], [], [], []
     with Pool(a.jobs) as pool:
         for t, k, r, s in pool.imap_unordered(one, files, chunksize=8): tops += t; kerbs += k; roofs += r; say += s
-    m, e = np.array(tops).T; q = lambda v: ' '.join(f'{x:.2f}' for x in np.percentile(np.abs(v), [50, 90, 95, 99]))
+    m, e = np.array(tops).T; q = lambda v: ' '.join(f'{x:.2f}' for x in np.percentile(np.abs(v), [50, 90, 95, 99])) if len(v) else 'none'
     print(len(files), 'stations; off by, metres: half, 90, 95, 99 % under'); print('platform tops:', q(m), f'({len(m)} platforms, mean {m.mean():+.2f})'); print('within a platform:', q(e)); print('platform edges:', q(kerbs), f'({len(kerbs)} of SBB\'s points)'); print('roofs:', q(roofs), f'({len(roofs)})')
     (CACHE / ('check.txt' if not a.which else 'check-some.txt')).write_text('\n'.join(map(str, sorted(say, key=lambda r: (r[0], -abs(r[1]))))))
     for what, n in collections.Counter(r[0] for r in say).most_common(): print(f'{n:5} {what}:', '; '.join(f'{r[2]} {r[1]}' for r in sorted([r for r in say if r[0] == what], key=lambda r: -abs(r[1]))[:a.worst]))

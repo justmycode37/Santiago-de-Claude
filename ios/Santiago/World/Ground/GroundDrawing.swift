@@ -91,6 +91,7 @@ actor GroundDrawing {
                 c.setLineJoin(l.join == "round" ? .round : l.join == "bevel" ? .bevel : .miter)
                 c.setMiterLimit(2)
             }
+            let bend = l.bend / metres
             for k in takes {
                 let f = layer.features[Int(k)], low = at(f.low), high = at(f.high), room = 40.0
                 guard high.x > -room, high.y > -room, low.x < Double(n) + room, low.y < Double(n) + room else { continue }
@@ -100,6 +101,8 @@ actor GroundDrawing {
                 var width = 0.0
                 if !l.isArea {
                     width = (l.width.value(scene).number ?? 0) * points
+                    if let wide = l.metres?.value(scene).number { width = max(l.thinnest, wide / metres + l.more) }
+                    if let r = l.round, r.filter?.value(scene).isTrue ?? true, let inner = r.width.value(scene).number, inner > 0 { width = inner * points + l.more }
                     // (never thinner for it than a line that is still seen: from afar it stays as the flat map has it)
                     if let widest = l.widest { width = min(width, max(widest / metres, 1.8)) }
                     // (a soft line is as much lighter as it is wider)
@@ -109,8 +112,10 @@ actor GroundDrawing {
                 }
                 guard v.w > 0.01 else { continue }
                 c.beginPath()
+                let soft = bend > 0.7 ? CGMutablePath() : nil
                 for r in f.lines {
                     let points = layer.lines[r]
+                    if let soft { Self.bent(points, layer.points, bend, tight: 3 / metres, isRing: f.kind == .area, soft, at); if f.kind == .area { soft.closeSubpath() }; continue }
                     c.move(to: at(layer.points[points.lowerBound]))
                     // (what is nearer than a third of a pixel is the same point)
                     var last = layer.points[points.lowerBound]
@@ -122,6 +127,7 @@ actor GroundDrawing {
                     }
                     if f.kind == .area { c.closePath() }
                 }
+                if let soft { c.addPath(soft) }
                 if l.isArea {
                     c.setFillColor(colour(v))
                     c.fillPath()
@@ -133,6 +139,30 @@ actor GroundDrawing {
                 }
             }
         }
+    }
+
+    /// A line or a ring whose corners are bends, of at most `bend` pixels before and after each; where it turns by more than some 75° of `tight`: that is a corner, and only its tip goes.
+    nonisolated static func bent(_ range: Range<Int>, _ all: [SIMD2<Int32>], _ bend: Double, tight: Double, isRing: Bool, _ c: CGMutablePath, _ at: (SIMD2<Int32>) -> CGPoint) {
+        guard range.count > (isRing ? 2 : 1) else { return }
+        func point(_ i: Int) -> SIMD2<Double> { let p = at(all[i]); return SIMD2(p.x, p.y) }
+        let first = point(range.lowerBound), n = range.count
+        var a = isRing ? point(range.upperBound - 1) : first, p = isRing ? first : point(range.lowerBound + 1)
+        let start = isRing ? (a + p) / 2 : first
+        c.move(to: CGPoint(x: start.x, y: start.y))
+        for j in (isRing ? 0 : 1)..<(isRing ? n : n - 1) {
+            let b = j + 1 < n ? point(range.lowerBound + j + 1) : first
+            let u = a - p, v = b - p, lu = simd_length(u), lv = simd_length(v)
+            if lu < 0.3 || lv < 0.3 { if lv >= 0.3 || lu >= 0.3, lu >= 0.3 { c.addLine(to: CGPoint(x: p.x, y: p.y)); a = p }; p = b; continue }
+            let turn = -simd_dot(u, v) / (lu * lv), d = min(turn < 0.26 ? min(tight, bend) : bend, lu / 2, lv / 2)
+            // (as good as straight on)
+            if turn > 0.9999 || d < 0.4 { c.addLine(to: CGPoint(x: p.x, y: p.y)) } else {
+                let from = p + u / lu * d, to = p + v / lv * d
+                c.addLine(to: CGPoint(x: from.x, y: from.y))
+                c.addQuadCurve(to: CGPoint(x: to.x, y: to.y), control: CGPoint(x: p.x, y: p.y))
+            }
+            (a, p) = (p, b)
+        }
+        if !isRing { c.addLine(to: CGPoint(x: p.x, y: p.y)) }
     }
 
     /// The fourth byte of each pixel says "water": those that have its colour.

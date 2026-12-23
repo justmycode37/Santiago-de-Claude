@@ -146,3 +146,4 @@ if __name__ == '__main__':
         if done[0] % 50 == 0: print(done, len(every), round(time.time() - began), 's', flush=True)
     with ThreadPoolExecutor(5) as pool: list(pool.map(one, every))
     print('done', done, round(time.time() - began), 's')
+    if done[1]: sys.exit(f'{done[1]} stations are missing: run it again')

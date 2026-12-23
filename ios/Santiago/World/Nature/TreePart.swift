@@ -16,6 +16,8 @@ final class TreePart: WorldPart {
         var slice: WorldArena.Slice?, count = 0, born = 0.0, placed = 0.0
         /// What they were placed on: the version of the land, its tiles, and the houses once all of them are known.
         var version = -1, land: [TileKey] = [], houses: [TreeHouses]?, isPlacing = false, asked: Double
+        /// It was given up: what is still being placed for it is of no use.
+        var isGone = false
         init(_ trees: [TreeFile.Tree], _ head: [Float], _ rect: MercatorRect, used: Int, asked: Double) {
             (self.trees, low, range, tallest, self.rect, self.used, self.asked) = (trees, head[0], head[1], head[2], rect, used, asked)
             span = (Double(head[0]) - 80, Double(head[0] + head[1]) + 80)
@@ -52,6 +54,8 @@ final class TreePart: WorldPart {
     /// Less while there are too many trees: first they are coarser from nearer on, then they are seen from less far.
     private(set) var fine = 1.0, thin = 1.0
     var limit = 24 << 20
+    /// For the tests: placing a tile's trees takes until this returns.
+    var slowly: (() async -> Void)?
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
@@ -105,7 +109,7 @@ final class TreePart: WorldPart {
         // (from high above there is none near enough)
         if frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, ground, full, gpu.ring.frame) }
         var moving = false
-        if let land { for s in seen where settle(s, land.store, frame.time, gpu, feed) { moving = true } }
+        if let land { for s in seen { if let wait = settle(s, land.store, frame.time, gpu, feed) { world.soon(wait) } } }
 
         // As far and as fine as there is room for them, a little more or less in each frame.
         let most = min(world.quality.isLight ? Budget.light.trees : Self.share.upperBound, max(Self.share.lowerBound, Budget.triangles.all - 20_000 - world.triangles))
@@ -184,10 +188,10 @@ final class TreePart: WorldPart {
     }
 
     /// Puts a tile's trees on the land and beside the houses, away from the main thread, again when finer land has come.
-    /// - Returns: whether it waits for something
-    private func settle(_ s: Seen, _ store: LandStore, _ now: Double, _ gpu: WorldGPU, _ feed: TileFeed) -> Bool {
+    /// - Returns: the seconds until it has to be looked at again although nothing has come. (All else it waits for wakes the map.)
+    private func settle(_ s: Seen, _ store: LandStore, _ now: Double, _ gpu: WorldGPU, _ feed: TileFeed) -> Double? {
         let g = s.grove
-        guard g.version != store.version || g.houses == nil else { return false }
+        guard g.version != store.version || g.houses == nil else { return nil }
         var all = g.houses ?? [], hasAll = true
         if g.houses == nil {
             let m = Self.maps(g.rect)
@@ -196,24 +200,31 @@ final class TreePart: WorldPart {
                 if let h = houses[k] { all.append(h) } else { hasAll = false; mapWishes[k] = min(mapWishes[k] ?? .infinity, TileQueue.rank(away: s.away) * 1.4) }
             } }
             // (without a connection they come without: later is better than never)
-            if !hasAll, now - g.asked < 4 || g.slice != nil && g.version == store.version { return g.slice == nil }
+            if !hasAll {
+                if now - g.asked < 4 { return g.slice == nil ? 4.01 - (now - g.asked) : nil }
+                if g.slice != nil, g.version == store.version { return nil }
+            }
         }
-        guard !g.isPlacing, placing < 2 else { return true }
+        guard !g.isPlacing, placing < 2 else { return nil }
         let sheets = store.sheets(in: g.rect), keys = sheets.map(\.key), version = store.version
-        guard !sheets.isEmpty else { return true }
-        if keys == g.land, g.houses != nil || !hasAll { g.version = version; return false }
+        guard !sheets.isEmpty else { return nil }
+        if keys == g.land, g.houses != nil || !hasAll { g.version = version; return nil }
         g.isPlacing = true
         placing += 1
         Task {
+            await slowly?()
             let stands = await Self.place(g.trees, g.low, g.range, g.rect, g.span, sheets, all)
             placing -= 1
             g.isPlacing = false
-            (g.version, g.land) = (version, keys)
-            if hasAll { g.houses = all }
-            write(stands, g, gpu)
+            if !g.isGone {
+                (g.version, g.land) = (version, keys)
+                if hasAll { g.houses = all }
+                write(stands, g, gpu)
+            }
+            // (the next one's turn)
             feed.arrived()
         }
-        return true
+        return nil
     }
     @concurrent private nonisolated static func place(_ trees: [TreeFile.Tree], _ low: Float, _ range: Float, _ rect: MercatorRect, _ span: (low: Double, high: Double), _ sheets: [LandSheet], _ houses: [TreeHouses]) async -> [TreeStand] {
         TreeStand.place(trees, low: low, range: range, rect: rect, span: span, sheets: sheets, houses: houses)
@@ -263,7 +274,9 @@ final class TreePart: WorldPart {
     }
 
     private func drop(_ key: TileKey, _ gpu: WorldGPU) {
-        guard let g = groves.removeValue(forKey: key), let s = g.slice else { return }
+        guard let g = groves.removeValue(forKey: key) else { return }
+        g.isGone = true
+        guard let s = g.slice else { return }
         gpu.arena.give(s, after: gpu.ring.frame)
         bytes -= s.bytes
         g.slice = nil
@@ -281,9 +294,11 @@ final class TreePart: WorldPart {
 
 /// swisstopo's vegetation: every tree of Switzerland, from its laser scan.
 nonisolated struct TreeSource: TileSource {
-    let name = "trees", version = 1
-    let limit = 60_000_000
-    func proof(_ key: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/tileset.json") }
-    func url(_ k: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/10/\(k.x)/\(k.y).i3dm") }
+    var dated = DatedSet.trees, web = TileFeed.web
+    let name = "trees", limit = 60_000_000
+    var version: Int { dated.start.day * 100 + 1 }
+    func proof(_ key: TileKey) -> URL? { dated.proof }
+    func refused(_ key: TileKey) { dated.lost(web) }
+    func url(_ k: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/\(dated.now.day)/10/\(k.x)/\(k.y).i3dm") }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try TreeFile(data, key).blob() }
 }
