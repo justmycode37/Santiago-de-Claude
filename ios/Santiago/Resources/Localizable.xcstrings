@@ -4583,7 +4583,6 @@
       }
     },
     "Bar": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -5078,7 +5077,6 @@
       }
     },
     "Bike rental": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -5146,7 +5144,6 @@
       }
     },
     "Bike shop": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -6664,7 +6661,6 @@
       }
     },
     "Chair lift": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -7825,7 +7821,6 @@
       }
     },
     "Closed": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -13240,7 +13235,6 @@
       }
     },
     "Funicular": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -17545,7 +17539,6 @@
       }
     },
     "Lifts are usually closed now.": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -19410,7 +19403,6 @@
       }
     },
     "Mountain hut": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -22455,7 +22447,6 @@
       }
     },
     "Open": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -23870,7 +23861,6 @@
       }
     },
     "Place": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -25531,7 +25521,6 @@
       }
     },
     "Relaxed": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -25930,7 +25919,6 @@
       }
     },
     "Restaurant": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -29076,7 +29064,6 @@
       }
     },
     "Ski area": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -33606,28 +33593,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ticino"
-          }
-        }
-      }
-    },
-    "Ticket": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Billett"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Billet"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Biglietto"
           }
         }
       }
