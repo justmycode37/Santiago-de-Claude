@@ -6,6 +6,7 @@
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]
 #   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
+#   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
 #   scripts/dev.sh gen                         the Xcode project again from project.yml
 #
 # `shot` uses the last build: run `build` first after a change. What follows `--` goes to the app as launch arguments
@@ -45,6 +46,14 @@ cmd="${1:-}"; shift || true
 case "$cmd" in
 gen) cd "$here" && xcodegen --quiet ;;
 build) xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "$@" build | summary ;;
+archive)
+  out="${1:-$dd/Santiago.xcarchive}"
+  xcb -configuration Release -destination 'generic/platform=iOS' -archivePath "$out" CODE_SIGNING_ALLOWED=NO archive | sed 's/ARCHIVE/BUILD (archive)/' | summary
+  a="$out/Products/Applications/Santiago.app"; [ -d "$a" ] || exit 1
+  for f in PrivacyInfo.xcprivacy Assets.car Info.plist; do [ -e "$a/$f" ] || echo "MISSING: $f"; done
+  for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName ITSAppUsesNonExemptEncryption; do
+    printf '%s: ' "$k"; plutil -extract "$k" raw "$a/Info.plist"; done
+  du -sh "$a" ;;
 test)
   in_slot; id=$(device $SLOT)
   xcb -destination "id=$id" "$@" test | summary 120 ;;
@@ -80,5 +89,5 @@ for f in t["frames"][:14]: print("  ",b["usedImages"][f["imageIndex"]].get("name
   fi
   xcrun simctl io "$id" screenshot "$out" >/dev/null 2>&1 && sips -Z 1300 "$out" >/dev/null && echo "$out"
   xcrun simctl terminate "$id" $bundle 2>/dev/null; true ;;
-*) sed -n 2,16p "$0"; exit 2 ;;
+*) sed -n 2,17p "$0"; exit 2 ;;
 esac
