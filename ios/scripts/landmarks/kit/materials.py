@@ -2,7 +2,8 @@
 
 The drawn map is whitish in light and grey-black in dark mode, and so are the landmarks: no hues there, only the steps between wall, roof,
 window and opening, near the tones of the ordinary buildings (walls #EFEDE9 and #343536, roofs #FBFAF8 and #414243). What a building is
-made of shows in the third tone, for the satellite map. All are sRGB. `gloss` 0–1 is how much sky a face mirrors, on the satellite map only. `course` > 0 are the horizontal joints of dressed stone or boards every so many metres, drawn by the shader (no triangles)."""
+made of shows in the third tone, for the satellite map. All are sRGB. `gloss` 0–1 is how much sky a face mirrors, on the satellite map only. `course` would be the horizontal joints of
+dressed stone, drawn by the shader; it is 0 everywhere: no drawn lines on buildings, surfaces are calm."""
 from collections import namedtuple
 
 Material = namedtuple('Material', 'name light dark satellite gloss course what')
@@ -10,14 +11,14 @@ _ = Material
 MATERIALS = [
     _('plaster',    '#F1F0ED', '#444546', '#DDD9CF', 0.00, 0,    'white or pale plaster'),
     _('bern',       '#EFEEEB', '#424344', '#B3B29D', 0.00, 0,    'Bernese sandstone, greenish grey'),
-    _('bern-rustic','#ECEBE8', '#3F4041', '#A9A793', 0.00, 0.62, 'the same, dressed in courses (plinths, ground floors)'),
+    _('bern-rustic','#ECEBE8', '#3F4041', '#A9A793', 0.00, 0,    'the same, dressed in courses (plinths, ground floors)'),
     _('molasse',    '#EFEEEB', '#434445', '#B9B09C', 0.00, 0,    'yellowish-grey sandstone (Zürich, Lausanne, Fribourg)'),
-    _('molasse-rustic', '#ECEBE8', '#404142', '#ACA38F', 0.00, 0.62, 'the same in courses'),
+    _('molasse-rustic', '#ECEBE8', '#404142', '#ACA38F', 0.00, 0,    'the same in courses'),
     _('limestone',  '#F0EFEC', '#454647', '#CFC6B2', 0.00, 0,    'Jura limestone, warm white'),
-    _('limestone-rustic', '#EDECE9', '#424344', '#C1B8A4', 0.00, 0.62, 'the same in courses'),
+    _('limestone-rustic', '#EDECE9', '#424344', '#C1B8A4', 0.00, 0,    'the same in courses'),
     _('red-stone',  '#ECEBE8', '#3F4041', '#AD7264', 0.00, 0,    'red sandstone (Basel)'),
     _('granite',    '#EDECE9', '#404142', '#A8A8A6', 0.00, 0,    'granite and gneiss, grey'),
-    _('rubble',     '#EBEAE7', '#3F4041', '#A39B8B', 0.00, 0.45, 'rough stone walls of castles and viaducts'),
+    _('rubble',     '#EBEAE7', '#3F4041', '#A39B8B', 0.00, 0,    'rough stone walls of castles and viaducts'),
     _('concrete',   '#EEEDEA', '#424344', '#BBBAB5', 0.00, 0,    'concrete'),
     _('brick',      '#EBEAE7', '#3E3F40', '#9F6A56', 0.00, 0,    'brick'),
     _('copper',     '#FBFAF8', '#474849', '#7FA997', 0.05, 0,    'copper with green patina'),
