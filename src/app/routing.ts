@@ -1,4 +1,5 @@
 import { dropPadding } from './map.ts';
+import { lineDrawn } from './quick-line.ts';
 import { refreshOverlays } from './overlays.ts';
 import { destMarker, startMarker } from './search.ts';
 import { clearPlacePins, render } from './search-pins.ts';
@@ -94,6 +95,7 @@ export function stationWalk(st: FootStep, plan: StationWalkPlan, asPlanned?: boo
 }
 async function routeStationWalk(st: FootStep, plan: StationWalkPlan, asPlanned?: boolean): Promise<StationWalkParts | null> {
   const lines = st.lines.map((l) => l.slice()), ends = st.ends || [], model = await Station3D.loadData(plan.key).catch(() => null);
+  if (model) await lineDrawn();
   if (model) await new Promise((done) => (document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0))));
   let route = null;
   if (model) try { route = stationRouter()!.route(model, plan.from, plan.to, s3Prefs(st)); } catch { route = null; }

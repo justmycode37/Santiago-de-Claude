@@ -8,7 +8,7 @@
 // The build writes this script in ES2015 (scripts/build.mts), so that such a browser can read it.
 import { MESSAGES, failureFor, messageLanguage } from '../start-failure.ts';
 import type { Failure, StartEvent } from '../start-failure.ts';
-import { LANGUAGE } from '../storage-names.ts';
+import { LANGUAGE, MAP_PICTURE } from '../storage-names.ts';
 
 (function () {
   const root = document.documentElement;
@@ -23,7 +23,7 @@ import { LANGUAGE } from '../storage-names.ts';
     } catch (e) { return !(e instanceof SyntaxError); }
   })();
 
-  const webgl2 = (() => {
+  const probe = () => {
     try {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 1;
@@ -32,7 +32,12 @@ import { LANGUAGE } from '../storage-names.ts';
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
       return !!gl;
     } catch (e) { return false; }
-  })();
+  };
+  // Making a context waits for the graphics process, some 100 ms and more in which nothing is painted. A phone that has kept a
+  // picture of the map (src/app/map-picture.ts) has drawn one: it is asked only if the page does not start.
+  let drewBefore = false;
+  try { drewBefore = !!localStorage.getItem(MAP_PICTURE); } catch (e) {}
+  let webgl2 = drewBefore || probe();
 
   const show = (failure: Failure) => {
     shown = failure;
@@ -67,6 +72,7 @@ import { LANGUAGE } from '../storage-names.ts';
   };
 
   const react = (event: StartEvent) => {
+    if (drewBefore && event !== 'load' && !root.hasAttribute('data-started')) webgl2 = probe();
     const f = failureFor({ modern, webgl2, started: root.hasAttribute('data-started'), recovering: root.hasAttribute('data-recovering'), shown }, event);
     if (f) show(f);
   };

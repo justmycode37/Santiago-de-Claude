@@ -15,7 +15,9 @@ each end, flat or tilted.
   terrain mesh. Directional hillshading reveals slopes on the tilted vector map. Satellite imagery carries its own
   shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt: from
   1.5 s after the map first settles (`warmDem()`), not before, so its tiles (some 200 kB for a phone's screen) do not
-  hold up the first map. A tilt before that loads them at once.
+  hold up the first map. A tilt before that loads them at once. While the flat map zooms the source is held (`holdDem()`)
+  and asks for nothing: a flight across the country fetched megabytes of terrain at every zoom it passed. 1.5 s after the
+  map comes to rest, from zoom 12, it goes on.
 - **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles). The terrain
   model is coarser than that at street level, so the grid is 16 from zoom 15 and 32 further out, on the 512 px drape
   tiles below: about 50 m a square at zoom 15 (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins
@@ -65,7 +67,7 @@ each end, flat or tilted.
   shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
   the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
   from the features would make MapLibre lay the whole route out again in its worker (`journey-map.ts tiltRoute`).
-- **The local terrain, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `terrain.ts`
+- **The local terrain, fetched ahead:** 1.5 s after the map settles somewhere new (from zoom 12; what is still waiting is dropped when it moves on), `terrain.ts`
   (`areaTiles()`) quietly fetches the terrain tiles the first tilted view of that place draws, two at a time:
   MapLibre's coarse tile (zoom 5, which it asks for at every first tilt), the 3 × 3 round the middle at the zoom it
   draws the terrain at near (one coarser than the map), and one zoom lower the tiles under those and two tiles

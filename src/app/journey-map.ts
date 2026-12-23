@@ -6,6 +6,7 @@ import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import type { Theme } from '../theme.ts';
 import { Mode } from '../kante-api.ts';
+import { endQuickLine, handOver } from './quick-line.ts';
 
 export interface RouteFeatureProps {
   name?: string; next?: boolean; showAt?: number; alighting?: boolean; transfer?: boolean; edge?: string; dedge?: string;
@@ -248,4 +249,5 @@ export function setRoute(steps: JourneyStep[]) {
     ({ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { kind: 'friend', step: -1 } })));
   ROUTE_FC.features = features;
   map.getSource<maplibregl.GeoJSONSource>('route')?.setData(ROUTE_FC);
+  features.length ? handOver() : endQuickLine();
 }
