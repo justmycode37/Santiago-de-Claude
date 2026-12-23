@@ -17,12 +17,12 @@ nonisolated struct TripLine: Equatable, Sendable {
     /// Unix seconds, live.
     var departure: Double
     var arrival: Double
-    /// The arrival is a minute or more later than planned.
-    var isLate = false
+    /// How many minutes later than planned it arrives; 0 on time or early.
+    var late = 0
 
     /// - Parameter rides: with their live times, in order
-    init(departure: Double, arrival: Double, isLate: Bool = false, rides: [(line: ShownLine, start: Double, end: Double)]) {
-        (self.departure, self.isLate) = (departure, isLate)
+    init(departure: Double, arrival: Double, late: Int = 0, rides: [(line: ShownLine, start: Double, end: Double)]) {
+        (self.departure, self.late) = (departure, max(0, late))
         var at = departure
         for r in rides {
             let a = max(at, r.start), b = max(a, r.end)
@@ -75,7 +75,7 @@ nonisolated extension TripLine {
             guard let line = s.shown, let a = s.departs ?? s.t0, let b = s.arrives ?? s.t1 else { return nil }
             return (line, a, b)
         }
-        self.init(departure: first, arrival: last, isLate: (plan.steps.last(where: \.isRide)?.rideTo?.delayArrMin ?? 0) >= 1, rides: rides)
+        self.init(departure: first, arrival: last, late: plan.steps.last(where: \.isRide)?.rideTo?.delayArrMin ?? 0, rides: rides)
     }
 
     /// The time on the trip that a place on it stands for: GPS and the vehicle know better than the clock how far along you are.
