@@ -123,6 +123,21 @@ struct DelayText: View {
     }
 }
 
+/// "Share journey" and "Save journey" in a menu.
+struct JourneyKeepItems: View {
+    let journey: Journey
+    @Binding var share: JourneySharing.Share?
+
+    @Environment(JourneyStore.self) private var store
+
+    var body: some View {
+        Button("Share journey", systemImage: "square.and.arrow.up") { share = .init { await store.share(journey) } }.disabled(share != nil)
+        if let saved = store.isSaved(journey) {
+            Button(saved ? "Remove from saved journeys" : "Save journey", systemImage: saved ? "bookmark.slash" : "bookmark") { store.toggleSaved(journey) }
+        }
+    }
+}
+
 /// "less exposure to the weather", "3 min to spare", a warning: an icon and a line that may wrap.
 struct QuietLine: View {
     let text: Text

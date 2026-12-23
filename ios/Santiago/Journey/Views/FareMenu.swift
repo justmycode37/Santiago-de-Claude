@@ -85,7 +85,7 @@ private struct FareSheet: View {
             }
             .navigationTitle(Text("Trip fares"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
         .onAppear { amount = proposal(half: half) }
         .sensoryFeedback(.success, trigger: outcome) { _, now in now == .saved || now == .updated }

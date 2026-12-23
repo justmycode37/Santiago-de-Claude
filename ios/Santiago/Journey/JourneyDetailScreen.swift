@@ -220,10 +220,7 @@ private struct JourneyActions: View {
     @ViewBuilder private var more: some View {
         if joins {
             if canStart { Button("Start journey", systemImage: "location") { start() } }
-            Button("Share journey", systemImage: "square.and.arrow.up", action: shareIt).disabled(share != nil)
-            if store.draft != nil {
-                Button(store.isSaved ? "Remove from saved journeys" : "Save journey", systemImage: store.isSaved ? "bookmark.slash" : "bookmark") { store.toggleSaved() }
-            }
+            JourneyKeepItems(journey: journey, share: $share)
         }
         if store.canJoin, store.shared == nil { Button("Join this trip", systemImage: "person.2") { join() } }
         Button("Add to calendar", systemImage: "calendar.badge.plus") { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) }

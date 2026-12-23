@@ -209,10 +209,7 @@ struct JourneysScreen: View {
             if !row.gone {
                 Button("Start journey", systemImage: "location") { store.select(j); app.open(.journeyDetail(j.id)); app.open(.tracking(j.id)) }
             }
-            Button("Share journey", systemImage: "square.and.arrow.up") { share = .init { await store.share(j) } }
-            if let saved = store.isSaved(j) {
-                Button(saved ? "Remove from saved journeys" : "Save journey", systemImage: saved ? "bookmark.slash" : "bookmark") { store.toggleSaved(j) }
-            }
+            JourneyKeepItems(journey: j, share: $share)
         }
     }
 
