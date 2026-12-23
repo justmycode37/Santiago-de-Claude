@@ -54,6 +54,8 @@ final class StationPart: WorldPart {
     /// How much higher than it is a station counts for what hides what (`forward` in the shader), at least: the land's mesh has the platforms
     /// in it, one slope with the tracks beside them, so it lies up to a platform's height over the ballast. What drives on the tracks takes the same.
     static let before = 1.25
+    /// Stops wait for land that is at most this far off, metres.
+    private static let rough = 12.0
 
     init(file: StationFile? = .bundled(), apart: Set<UInt64> = StationPart.landmarks(), onLand: Bool = false) {
         (self.file, self.apart, self.onLand) = (file, apart, onLand)
@@ -178,11 +180,17 @@ final class StationPart: WorldPart {
         let land = onLand ? (world.ground as? LandPart)?.store : nil
         if onLand {
             guard let land else { return }
-            for s in standing.values where s.isUp && s.version != land.version && !coming.contains(s.row) {
-                let sheets = land.sheets(in: Self.square(file.rows[s.row]))
-                if sheets.map(\.key) == s.land { s.version = land.version; continue }
+            // (also what is not in view: laid on rough land it may be so far off that it never would be)
+            var due: (station: Standing, away: Double)?
+            for s in standing.values where s.version != land.version && !coming.contains(s.row) {
+                let r = file.rows[s.row], away = simd_length(SIMD2(r.frame.x - ex, r.frame.y - ey)) / frame.anchor.metre - r.reach
+                guard away < most else { continue }
+                if land.sheets(in: Self.square(r)).map(\.key) == s.land { s.version = land.version; continue }
+                if due.map({ away < $0.away }) ?? true { due = (s, away) }
+            }
+            if let s = due?.station {
                 coming.insert(s.row)
-                Task { await fetch(s.row, file, gpu, sheets, land.version) }
+                Task { await fetch(s.row, file, gpu, land.sheets(in: Self.square(file.rows[s.row])), land.version) }
                 return
             }
         }
@@ -190,6 +198,8 @@ final class StationPart: WorldPart {
         for (i, r) in file.rows.enumerated() {
             let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
             guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i) else { continue }
+            // (the first land there is may be hundreds of metres off)
+            if let land, (land.off(at: r.place) ?? .infinity) > Self.rough { continue }
             let level = onLand ? world.height(at: r.place) ?? r.level : r.level, up = frame.up(level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
             // (what lies behind comes after what is seen)
             let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
