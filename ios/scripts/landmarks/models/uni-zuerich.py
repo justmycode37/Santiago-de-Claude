@@ -208,7 +208,7 @@ def portal(b):
         b.rings([[(x, y, z) for x, z in o] for y in (y1, back)], C, 40, closed=False)
         b.rings([[(x, y, z) for x, z in q] for y in (y0 - 0.02, y1)], S, 40, closed=False)
         for (o0, o1), (q0, q1) in zip(zip(o, o[1:]), zip(q, q[1:])): b.face([(o0[0], y1, o0[1]), (q0[0], y1, q0[1]), (q1[0], y1, q1[1]), (o1[0], y1, o1[1])], S)
-        b.face([(x, y0, z) for x, z in q][::-1], S)
+        b.face([(x, y0, z) for x, z in [(q[0][0], 459.9), *q, (q[-1][0], 459.9)]][::-1], S)
         for s in (-1, 1):
             x0, x1 = sorted((PX + s * 2.78, PX + s * R)); b.box(x0, y0 - 0.02, 458.9, x1, y1, 460.12, S, bottom=True)
             if b.lod < 2: b.sweep([(x0, y1), (x0, y0), (x1, y0), (x1, y1)], [(-0.02, 459.55), (0.2, 459.75), (0.2, 460.0), (-0.02, 460.1)], S, closed=False); b.block((x1, y1), (x0, y1), 0, x1 - x0, 459.7, 460.05, 0.2, S)
@@ -309,7 +309,7 @@ def apse(b):
                 with b.at(cx, cy, 0, turn=a):
                     b.box(R - 0.3, -1.45, 453.2, R + 0.32, 1.45, 455.95, S, bottom=True); b.box(R - 0.3, -1.65, 455.95, R + 0.5, 1.65, 456.25, S, bottom=True)
                     for s in (-1, 1): y0, y1 = sorted((s * 1.02, s * 1.5)); b.box(R - 0.3, y0, 449.0, R + 0.4, y1, 453.2, S)
-        b.sweep(arc(R, 44.6), [(-0.05, 467.1), (0.2, 467.15), (0.3, 467.4), (0.8, 467.75), (0.85, 468.05)] if near else [(-0.05, 467.2), (0.85, 468.0)], S, closed=False)
+        b.sweep(arc(R, 44.6), [(-0.05, 467.1), (0.2, 467.15), (0.3, 467.4), (0.8, 467.72), (0.9, 467.95), (0.9, 468.12), (0.6, 468.22)] if near else [(-0.05, 467.2), (0.88, 467.95), (0.6, 468.2)], S, closed=False)
     with b.part('roof of the apse'):
         z, xr = 478.57, 36.5; r2 = 7.1; e2 = z - 0.85 * r2; rr = 6.25; zz = z - 0.85 * rr
         low = [(9.67, 468.02), (9.1, 468.5), (8.2, 469.3), (7.6, 470.6), (r2, e2)]; low = low if near else [low[0], low[2], low[4]] if b.lod == 1 else [low[0], low[4]]
