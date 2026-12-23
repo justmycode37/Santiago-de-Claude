@@ -280,16 +280,25 @@ final class HikeStore {
         // (a file still in iCloud is fetched first)
         var result = Reading.failed(String(localized: "No track found in that file.")), problem: NSError?
         NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &problem) { url in
-            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > Hike.maxFileBytes {
+            guard let data = try? firstBytes(of: url, Hike.maxFileBytes + 1) else { return }
+            if data.count > Hike.maxFileBytes {
                 result = .failed(String(localized: "That file is too big for a hike."))
-            } else if let data = try? Data(contentsOf: url), data.count <= Hike.maxFileBytes,
-                      let hike = Hike(gpx: data, fileName: url.lastPathComponent, id: UUID().uuidString.lowercased()) {
+            } else if let hike = Hike(gpx: data, fileName: url.lastPathComponent, id: UUID().uuidString.lowercased()) {
                 result = .hike(hike)
             }
         }
         // (a copy the system made for us can go; any other file is the traveller's own, opened where it is)
         if url.resolvingSymlinksInPath().deletingLastPathComponent().path == inbox.resolvingSymlinksInPath().path { try? FileManager.default.removeItem(at: url) }
         return result
+    }
+
+    /// A file's first bytes, at most `max`: its size is not always known, nor always true.
+    nonisolated static func firstBytes(of url: URL, _ max: Int) throws -> Data {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var data = Data()
+        while data.count < max, let more = try file.read(upToCount: min(max - data.count, 4_000_000)), !more.isEmpty { data += more }
+        return data
     }
 
     private func keep(_ hike: Hike) {
