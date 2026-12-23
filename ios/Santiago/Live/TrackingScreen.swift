@@ -165,6 +165,7 @@ struct TripBarView: View {
             context.fill(Path(ellipseIn: CGRect(x: here - 4, y: y - 4, width: 8, height: 8)), with: blue)
         }
         .frame(height: 36)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge) // (the names stand over the line)
         .padding(.horizontal, -TripBar.pad)
         .accessibilityElement()
         .accessibilityLabel("Along the journey")

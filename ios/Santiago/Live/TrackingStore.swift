@@ -46,6 +46,7 @@ final class TrackingStore {
     @ObservationIgnored private let clock: EngineClock
     @ObservationIgnored private let engine: JourneyEngine
     @ObservationIgnored private var follower: TripFollower?
+    @ObservationIgnored private let activity = TripActivity()
     @ObservationIgnored private var watch: WalkWatch?
     @ObservationIgnored private var ride = RideWatch()
     /// The journey as it was planned: what the map draws where nothing has moved.
@@ -69,6 +70,7 @@ final class TrackingStore {
     @ObservationIgnored private var near: [String: RideWatch.NearTrip] = [:]
     /// The app is out of sight.
     @ObservationIgnored private(set) var isHidden = false
+    @ObservationIgnored private var keepsScreenOn = false { didSet { if keepsScreenOn != oldValue { UIApplication.shared.isIdleTimerDisabled = keepsScreenOn } } }
 
     init(app: AppModel, live: LiveVehiclesStore, reminders: ReminderCenter, clock: EngineClock = EngineClock(), engine: JourneyEngine? = nil) {
         (self.app, self.live, self.reminders, self.clock) = (app, live, reminders, clock)
@@ -128,6 +130,7 @@ final class TrackingStore {
     /// The journey is followed no more: background location and the reminders for getting off end, the map is the traveller's again.
     func stop() {
         guard journeyID != nil else { return }
+        activity.end(hasArrived: arrivedAt != nil, tripEnd: trip?.end ?? 0, now: now)
         session += 1
         loop?.cancel()
         for t in tasks.values { t.cancel() }
@@ -139,7 +142,7 @@ final class TrackingStore {
         app.journeys.followedID = nil
         app.location.onFix = nil
         app.location.setTracking(.off)
-        UIApplication.shared.isIdleTimerDisabled = false
+        keepsScreenOn = false
         reminders.run(reminders.rules.stop())
         live.watch(trips: nil)
         live.mineKey = nil
@@ -174,7 +177,7 @@ final class TrackingStore {
         if f.isOver(arrivedAt: arrivedAt, now: now) { return stop() }
         app.location.setTracking(f.gpsMode(isHidden: isHidden, now: now))
         app.location.setHeading(!isHidden)
-        UIApplication.shared.isIdleTimerDisabled = f.keepsScreenOn(now: now)
+        keepsScreenOn = f.keepsScreenOn(now: now)
 
         let g = f.guidance(now: now, edges: edges), at = f.progress(now: now), step = place?.i
         if guidance != g { guidance = g }
@@ -196,7 +199,10 @@ final class TrackingStore {
             app.journeys.followed(f.trip)
         }
         reminders.run(reminders.rules.syncStops(f, wanted: settings.tripNotice, now: now))
-        if let g { tell(g, f) }
+        if let g {
+            tell(g, f)
+            if settings.tripNotice { activity.show(f, g, now: now, isVisible: !isHidden) } else { activity.end() }
+        }
         watchVehicles(f, now: now)
         lookForAnotherRide()
     }
@@ -426,6 +432,13 @@ final class TrackingStore {
         }
     }
     func answerVia(_ yes: Bool) { question?.answer(yes) }
+
+    /// "Next" on the Live Activity.
+    func lookAhead() {
+        guard let f = follower else { return }
+        activity.lookAhead(from: guidance?.step ?? place?.i ?? 0, in: f)
+        update()
+    }
 
     // MARK: The map
 

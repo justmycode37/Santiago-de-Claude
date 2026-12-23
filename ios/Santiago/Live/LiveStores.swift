@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 /// Puts the live features' stores into the environment and keeps the vehicles in step with the camera, Settings and the app's
 /// state. One line in SantiagoApp: `.liveStores(app)`.
@@ -42,6 +43,8 @@ struct LiveStores: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { vehicles.setActive(true); tracking.setHidden(false) } else if phase == .background { vehicles.setActive(false); tracking.setHidden(true) }
             }
+            // (a tap on the Live Activity)
+            .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in openTracking() }
             // the time to leave moves with the live times, and goes with the trip it is about
             .onChange(of: leaveTimes) { _, _ in if let t = leaveTrip { reminders.syncLeave(t) } }
             .onChange(of: app.journeys.plannedTo?.name) { _, to in reminders.planned(to: to) }
@@ -50,8 +53,16 @@ struct LiveStores: ViewModifier {
                 (LiveScenes.tracking, LiveScenes.vehicles, LiveScenes.onboard) = (tracking, vehicles, onboard)
                 #endif
                 vehicles.update()
+                TripActivityActions.end = { [tracking] in tracking.isTracking ? tracking.stop() : TripActivity.endOrphans() }
+                TripActivityActions.next = { [tracking] in tracking.lookAhead() }
+                if !tracking.isTracking { TripActivity.endOrphans() }
                 reminders.acted = { kind, action, trip in acted(kind, action, trip) }
             }
+    }
+
+    private func openTracking() {
+        guard let id = tracking.journeyID, app.path.last != .tracking(id) else { return }
+        app.open(.tracking(id))
     }
 
     private struct LeaveTimes: Equatable { var leave: Double?; var ride: Double? }
@@ -71,8 +82,7 @@ struct LiveStores: ViewModifier {
             if action == .start { app.open(.tracking(j.id)) } else if app.detent == .peek { app.detent = .half }
             return
         }
-        guard let id = tracking.journeyID else { return }
-        if app.path.last != .tracking(id) { app.open(.tracking(id)) }
+        openTracking()
         if action == .replan { tracking.replan() }
     }
 }

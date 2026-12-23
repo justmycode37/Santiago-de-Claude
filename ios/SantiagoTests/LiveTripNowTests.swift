@@ -1,0 +1,74 @@
+// LOGIC_TEST
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+/// What the Live Activity says of the followed journey: its step, the clock that runs by itself, a look at the steps to come.
+final class LiveTripNowTests: XCTestCase {
+    private typealias T = Town
+    private let start = Town.noon
+    /// 300 m to the bus, 4 km with it in 400 s, 200 m on foot.
+    private func traveller() -> Traveller {
+        let q = T.stop(1, "q", "Bern, Zytglogge", T.at(300, 0), at: start + 360, live: true, label: "B"), r = T.stop(3, "r", "Bern, Ostring", T.at(4300, 0), at: start + 760, live: true)
+        return Traveller([T.walk(.access, [T.at(0, 0), T.at(300, 0)], dep: start + 60, seconds: 230, to: q), T.ride("10", q, r),
+                          T.walk(.egress, [T.at(4300, 0), T.at(4300, 200)], dep: start + 760, seconds: 154, from: r)], to: "Home", pin: T.at(4300, 200))
+    }
+    private func now(_ m: Traveller) throws -> TripNow {
+        TripNow(m.f, try XCTUnwrap(m.f.guidance(now: m.now)), now: m.now)
+    }
+
+    func testTheClockRunsDownToTheDepartureThenToTheArrival() throws {
+        var m = traveller()
+        for s in stride(from: 0.0, through: 100, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }
+        let walk = try now(m)
+        XCTAssertEqual(walk.tone, .walk)
+        XCTAssertEqual(walk.symbol, "figure.walk")
+        XCTAssertEqual(walk.until, Date(timeIntervalSince1970: start + 360))
+        XCTAssertNotNil(walk.distance)
+        for s in stride(from: 110.0, through: 230, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }
+        for s in stride(from: 0.0, through: 60, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
+        let ride = try now(m)
+        XCTAssertEqual(ride.badge?.label, "10")
+        XCTAssertEqual(ride.until, Date(timeIntervalSince1970: start + 760))
+        XCTAssertTrue(ride.counts(now: Date(timeIntervalSince1970: m.now)))
+        XCTAssertFalse(ride.counts(now: Date(timeIntervalSince1970: start + 761)))
+        for s in stride(from: 70.0, through: 400, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
+        for s in stride(from: 0.0, through: 150, by: 10) { m.fix(4300, 200 * s / 150, start + 760 + s) }
+        let there = try now(m)
+        XCTAssertEqual(there.tone, .arrived)
+        XCTAssertNil(there.until)
+    }
+
+    func testNoClockRunsInTheWayOfWhatIsWrong() throws {
+        var m = traveller()
+        m.fix(0, 0, start + 60)
+        m.live { $0.cancelled = true }
+        m.wait(until: start + 70)
+        let n = try now(m)
+        XCTAssertEqual(n.tone, .trouble)
+        XCTAssertNil(n.until)
+        XCTAssertNil(TripNow.until(m.f, now: m.now))
+    }
+
+    func testAStepToComeIsShownWithItsTimeAndPlatform() throws {
+        let m = traveller()
+        let ride = try XCTUnwrap(TripNow(ahead: 1, of: m.f))
+        XCTAssertTrue(ride.isAhead)
+        XCTAssertNil(ride.until)
+        XCTAssertEqual(ride.badge?.label, "10")
+        XCTAssertTrue(try XCTUnwrap(ride.detail).contains(Guidance.clock(start + 360)))
+        XCTAssertEqual(ride.next, "Get off at Bern, Ostring")
+        XCTAssertEqual(TripNow(ahead: 2, of: m.f)?.title, "Walk to Home")
+        XCTAssertNil(TripNow(ahead: 9, of: m.f))
+    }
+
+    func testDistancesChangeInStepsWorthAnUpdate() {
+        XCTAssertEqual([4, 87, 212, 233, 1449].map(TripNow.rounded), [0, 90, 200, 250, 1400])
+    }
+
+    func testItAllFitsInWhatALiveActivityMayHold() throws {
+        var m = traveller()
+        m.fix(0, 0, start + 60)
+        XCTAssertLessThan(try JSONEncoder().encode(now(m)).count, 2000) // (4 KB with the attributes)
+    }
+}

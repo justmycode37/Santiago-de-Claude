@@ -59,9 +59,11 @@ archive)
   out="${1:-$dd/Santiago.xcarchive}"
   xcb -configuration Release -destination 'generic/platform=iOS' -archivePath "$out" CODE_SIGNING_ALLOWED=NO archive | sed 's/ARCHIVE/BUILD (archive)/' | summary
   a="$out/Products/Applications/Santiago.app"; [ -d "$a" ] || exit 1
-  for f in PrivacyInfo.xcprivacy Assets.car Info.plist; do [ -e "$a/$f" ] || echo "MISSING: $f"; done
+  for f in PrivacyInfo.xcprivacy Assets.car Info.plist PlugIns/SantiagoWidgets.appex/SantiagoWidgets; do [ -e "$a/$f" ] || echo "MISSING: $f"; done
   for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName ITSAppUsesNonExemptEncryption; do
     printf '%s: ' "$k"; plutil -extract "$k" raw "$a/Info.plist"; done
+  for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do # (the App Store takes only the app's own version)
+    printf 'widgets %s: ' "$k"; plutil -extract "$k" raw "$a/PlugIns/SantiagoWidgets.appex/Info.plist"; done
   du -sh "$a" ;;
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary
