@@ -92,7 +92,7 @@ import Testing
         }
     }
 
-    /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north,metres it is panned there from the west (else it jumps)", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`.
+    /// `STATION_LOOK`: "name light|dark Station_name,zoom,pitch,bearing,metres east,metres north,metres it is panned there from the west (else it jumps)", one a line, or latitude/longitude for the name; into the folder `STATION_SHOTS`. `STATION_WITHOUT=trees` tells what is a tree.
     @Test @MainActor func pictures() async throws {
         guard let list = Self.environment["STATION_LOOK"], let folder = Self.environment["STATION_SHOTS"], let file = try Self.file else { return }
         GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
@@ -101,7 +101,7 @@ import Testing
         let feed = Self.feed
         let part = StationPart(file: { file }), few = Self.stops, stops = few.map { f in StationPart(file: { f }, apart: { [] }, onLand: true) }
         let made = await WorldPicture(size: CGSize(width: 600, height: 600), scale: 2, feed: feed) {
-            $0.add(LandPart()); $0.add(part); if let stops { $0.add(stops) }; $0.add(BuildingPart()); $0.add(TreePart())
+            $0.add(LandPart()); $0.add(part); if let stops { $0.add(stops) }; $0.add(BuildingPart()); if Self.environment["STATION_WITHOUT"] != "trees" { $0.add(TreePart()) }
         }
         let p = try #require(made)
         for t in p.renderer.troubles { print("TROUBLE \(t.prefix(1500))") }
