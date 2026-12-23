@@ -1,0 +1,54 @@
+import SwiftUI
+
+extension EnvironmentValues {
+    /// The page a screen is on: on the map it stands in the sheet, on the others it fills the screen.
+    @Entry var page = AppPage.map
+}
+
+/// Now or Explore with what is opened from it: a navigation of its own (`app.paths[page]`).
+struct PageStack<Root: View>: View {
+    let page: AppPage
+    @ViewBuilder let root: () -> Root
+    @Environment(AppModel.self) private var app
+    @Environment(TrackingStore.self) private var tracking
+
+    var body: some View {
+        NavigationStack(path: Binding { app.paths[page] } set: { app.paths[page] = $0 }) {
+            root()
+                .id(app.clockEra)
+                .containerBackground(Palette.sheet, for: .navigation)
+                .toolbar(.hidden, for: .navigationBar)
+                .navigationDestination(for: SheetRoute.self) { route in
+                    SheetDestination(route: route)
+                        .safeAreaPadding(.bottom, ShellSize.tabs - 24 + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0))
+                        .containerBackground(Palette.sheet, for: .navigation)
+                }
+        }
+        .background(Palette.sheet.ignoresSafeArea())
+        .softEdges()
+        .environment(\.page, page)
+    }
+}
+
+/// The first screen of Now and of Explore: its name, large, and what scrolls under the round buttons and the strip.
+struct PageFrame<Content: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder let content: () -> Content
+    @Environment(AppModel.self) private var app
+
+    init(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) { (self.title, self.content) = (title, content) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader).padding(.bottom, 12)
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+        }
+        .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: RoundGlassButton.size + 6) } // (the round buttons)
+        .safeAreaPadding(.bottom, ShellSize.tabs + ShellSize.gap + app.stripHeight)
+    }
+}

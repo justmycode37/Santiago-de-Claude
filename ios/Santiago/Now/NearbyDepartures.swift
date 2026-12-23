@@ -137,7 +137,7 @@ extension LargeHeading where Trailing == EmptyView {
     init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
 }
 
-/// "Nearby departures" on the home sheet.
+/// "Nearby departures" on Now.
 struct NearbyDeparturesView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scene
@@ -164,7 +164,7 @@ struct NearbyDeparturesView: View {
             }
         }
         .task(id: key) {
-            guard scene == .active, app.detent != .peek else { return }
+            guard scene == .active, app.page == .now else { return }
             while !Task.isCancelled {
                 await model.refresh(near: middle, me: app.location.location, directory: app.stops)
                 try? await Task.sleep(for: .seconds(10))
@@ -172,11 +172,11 @@ struct NearbyDeparturesView: View {
         }
     }
 
-    private var middle: CLLocationCoordinate2D { app.map.region?.center ?? app.here }
+    private var middle: CLLocationCoordinate2D { app.here }
 
-    /// Asked again when the map has moved, the sheet opens or the app comes back.
+    /// Asked again when you have moved, the page opens or the app comes back.
     private var key: String {
-        String(format: "%.4f %.4f", middle.latitude, middle.longitude) + "\(app.detent == .peek)\(scene == .active)\(app.stops == nil)"
+        String(format: "%.4f %.4f", middle.latitude, middle.longitude) + "\(app.page == .now)\(scene == .active)\(app.stops == nil)"
     }
 }
 
