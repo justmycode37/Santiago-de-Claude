@@ -14,8 +14,10 @@ final class WorldLayer: MLNCustomStyleLayer {
         MainActor.assumeIsolated {
             guard let renderer, let commands = self.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
             let m = context.projectionMatrix
+            // (tilt and field of view come in radians, whatever MapLibre 7.1.0's header says; the direction in degrees)
+            let degrees = 180 / Double.pi
             let camera = MapCamera(
-                middle: context.centerCoordinate, zoom: context.zoomLevel, pitch: context.pitch, bearing: context.direction, fieldOfView: context.fieldOfView, size: context.size,
+                middle: context.centerCoordinate, zoom: context.zoomLevel, pitch: context.pitch * degrees, bearing: context.direction, fieldOfView: context.fieldOfView * degrees, size: context.size,
                 projection: simd_double4x4(SIMD4(m.m00, m.m01, m.m02, m.m03), SIMD4(m.m10, m.m11, m.m12, m.m13), SIMD4(m.m20, m.m21, m.m22, m.m23), SIMD4(m.m30, m.m31, m.m32, m.m33)))
             let rate = mapView.window?.screen.maximumFramesPerSecond ?? 60
             renderer.prepare(camera, commands, pixels: SIMD2(Int(size.width), Int(size.height)), due: 1 / Double(rate))
