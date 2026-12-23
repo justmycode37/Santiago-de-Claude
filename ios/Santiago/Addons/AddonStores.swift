@@ -2,8 +2,7 @@ import MapKit
 import SwiftUI
 
 /// Puts the add-on stores into the environment, feeds the walking-pace measuring and keeps what they draw on the map in step with the camera, the settings
-/// and which add-ons are on. One line in SantiagoApp: `.addonStores(app)`. It also applies the interface language chosen in
-/// Settings (the environment's locale), so every `Text("…")` that has a translation shows it.
+/// and which add-ons are on. One line in SantiagoApp: `.addonStores(app)`.
 struct AddonStores: ViewModifier {
     let app: AppModel
     @State private var addons = Addons()
@@ -25,7 +24,7 @@ struct AddonStores: ViewModifier {
 
     private var mapState: MapState {
         let s = app.settings.settings
-        return MapState(region: app.visibleRegion.map(RegionKey.init), hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
+        return MapState(region: app.visibleRegion.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
                         placesOn: addons.isEnabled(.places), eventsOn: addons.isEnabled(.events))
     }
 
@@ -36,7 +35,6 @@ struct AddonStores: ViewModifier {
             .environment(places)
             .environment(fares)
             .environment(pace)
-            .environment(\.locale, AppLanguage.locale(app.settings.settings.language))
             .onChange(of: mapState) { _, _ in refreshMap() }
             // "Adjust to how I walk": the location fixes measure the pace while the app is open
             .onChange(of: app.location.location) { _, fix in
@@ -49,6 +47,7 @@ struct AddonStores: ViewModifier {
                 fares.keeping = { [addons, app] in addons.isEnabled(.fares) && app.settings.settings.fareTracking }
                 refreshMap()
                 // the check made at every start: does the usual pace fit another stop of the speed slider?
+                pace.dropStaleNotice(on: app.settings.settings.autoSpeed, current: app.settings.settings.walkKmh)
                 if app.settings.settings.autoSpeed, let kmh = pace.check(current: app.settings.settings.walkKmh) {
                     app.settings.settings.walkKmh = kmh
                 }
@@ -63,7 +62,7 @@ struct AddonStores: ViewModifier {
 }
 
 extension View {
-    /// The add-on stores, the map layers' loading and the interface language (see `AddonStores`).
+    /// The add-on stores, and the map layers' loading (see `AddonStores`).
     func addonStores(_ app: AppModel) -> some View { modifier(AddonStores(app: app)) }
 }
 

@@ -38,9 +38,9 @@ struct EventsScreen: View {
             }
         }
         .listStyle(.insetGrouped)
-        .navigationTitle("Events")
+        .navigationTitle(Text("Events"))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Search events")
+        .searchable(text: $query, prompt: Text("Search events"))
         .onAppear { events.loadIfNeeded() }
     }
 

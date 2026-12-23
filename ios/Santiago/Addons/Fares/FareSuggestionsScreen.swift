@@ -30,7 +30,7 @@ struct FareSuggestionsScreen: View {
             }
             if !status.isEmpty { Section { Text(status).font(.footnote) } }
         }
-        .navigationTitle("Fare suggestions")
+        .navigationTitle(Text("Fare suggestions"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { draft = fares.profile }
     }
@@ -42,7 +42,7 @@ struct FareSuggestionsScreen: View {
         let r = fares.recommendation()
         if let best = r.ranked.first {
             let months = fares.profile.months ?? 1
-            let period = months == 1 ? store.t("1 month") : String(format: store.t("%lld months"), months)
+            let period = months == 1 ? AppText.string("1 month") : String(format: AppText.string("%lld months"), months)
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(r.ranked.count > 1 ? "Suggested for your second-class trips" : "Your second-class ticket estimate")
@@ -158,7 +158,7 @@ struct FareSuggestionsScreen: View {
             }
         }
         Button("Save profile") {
-            status = fares.setProfile(draft) ? store.t("Travel profile saved.") : store.t("Could not save your travel profile.")
+            status = fares.setProfile(draft) ? AppText.string("Travel profile saved.") : AppText.string("Could not save your travel profile.")
             draft = fares.profile
         }
         .buttonStyle(.borderedProminent)
@@ -181,8 +181,8 @@ struct FareSuggestionsScreen: View {
         } else {
             ForEach(fares.trips) { trip in TripFareRow(trip: trip) { status = $0 } }
             Button("Clear trip history", role: .destructive) { clearAll = true }
-                .confirmationDialog("Remove all confirmed trips from this device?", isPresented: $clearAll, titleVisibility: .visible) {
-                    Button("Clear all trips", role: .destructive) { fares.clear(); status = store.t("Trip history cleared.") }
+                .confirmationDialog(Text("Remove all confirmed trips from this device?"), isPresented: $clearAll, titleVisibility: .visible) {
+                    Button("Clear all trips", role: .destructive) { fares.clear(); status = AppText.string("Trip history cleared.") }
                 }
         }
     }
@@ -207,10 +207,10 @@ private struct TripFareRow: View {
             }
             HStack {
                 Button("Save fares") {
-                    report(fares.update(id: trip.id, fare: fare, halfFare: half) ? store.t("Fares saved.") : store.t("Could not save fares."))
+                    report(fares.update(id: trip.id, fare: fare, halfFare: half) ? AppText.string("Fares saved.") : AppText.string("Could not save fares."))
                 }
                 .buttonStyle(.bordered)
-                Button("Remove", role: .destructive) { fares.remove(id: trip.id); report(store.t("Trip removed.")) }
+                Button("Remove", role: .destructive) { fares.remove(id: trip.id); report(AppText.string("Trip removed.")) }
                     .buttonStyle(.bordered)
                     .accessibilityLabel("Remove \(trip.from) to \(trip.to) on \(trip.date)")
             }
