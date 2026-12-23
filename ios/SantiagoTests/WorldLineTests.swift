@@ -50,6 +50,15 @@ struct WorldLineTests {
         #expect(c.count <= WorldLines.most && c.count(where: \.starts) == 3000)
     }
 
+    /// The direction tells a bridge from the one it crosses.
+    @Test func aCornerKnowsWhereTheLineGoes() throws {
+        let l = Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(0, 500), Self.at(500, 500)], [Self.at(900, 0), Self.at(800, 0)]]))
+        let second = try #require(l.corners.lastIndex(where: \.starts))
+        #expect(l.toward(0).y > 1 && abs(l.toward(0).x) < 0.1, "north")
+        #expect(l.toward(second - 1).x > 1 && abs(l.toward(second - 1).y) < 0.1, "east, up to its last corner")
+        #expect(l.toward(second).x < -1 && l.toward(l.corners.count - 1).x < -1, "west")
+    }
+
     // MARK: Tunnels
 
     /// Under a mountain of 900 m from 500 to 560 m: straight, and never above the land.
@@ -74,7 +83,7 @@ struct WorldLineTests {
     }
 
     /// `look`: gets the picture and where on the screen a place is.
-    private func draw(_ lines: [LinePart.Line], pitch: Double = 60, zoom: Double = 16, _ look: (WorldPicture, (Double, Double, Double) throws -> CGPoint) throws -> Void) async throws {
+    private func draw(_ lines: [LinePart.Line], pitch: Double = 60, zoom: Double = 16, decks: (any WorldDecks)? = nil, _ look: (WorldPicture, (Double, Double, Double) throws -> CGPoint) throws -> Void) async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let part = LinePart()
         part.lines = lines
@@ -84,6 +93,7 @@ struct WorldLineTests {
         }
         let p = try #require(made), c = p.camera(Self.bern.latitude, Self.bern.longitude, zoom, pitch)
         #expect(p.renderer.troubles == [])
+        p.renderer.context.decks = decks
         for _ in 0..<200 where !part.isSettled { await p.draw(c); try await Task.sleep(for: .milliseconds(5)) }
         let out = await p.draw(c), f = try #require(p.renderer.frame)
         #expect(out.error == nil && part.isSettled)
@@ -106,6 +116,22 @@ struct WorldLineTests {
         try await draw([Self.line(WorldLine(ways: [[Self.at(3, -200), Self.at(3, -5)]]), SIMD4(0, 0, 1, 0.5))]) { p, at in
             let on = p.colour(try at(3, -40, 0)), beside = p.colour(try at(12, -40, 0))
             #expect(on.z > beside.z * 0.5 + 0.4 && on.x < beside.x)
+        }
+    }
+
+    /// 60 m over the ground on a bridge, and on the ground where it is a path.
+    @Test func aBridgeCarriesTheLine() async throws {
+        final class Bridge: WorldDecks {
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { way == .rail && abs(toward.x) > abs(toward.y) ? (600, 1) : nil }
+        }
+        let bridge = Bridge(), way = WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]])
+        for on in [WorldWay.rail, .path] {
+            var way = way
+            way.on = on
+            try await draw([Self.line(way)], decks: bridge) { p, at in
+                let high = p.colour(try at(-60, 40, 60)), low = p.colour(try at(-60, 40, 0))
+                #expect((high.z > 0.9 && high.x < 0.1) == (on == .rail) && (low.z > 0.9 && low.x < 0.1) == (on == .path), "\(on): \(high), \(low)")
+            }
         }
     }
 

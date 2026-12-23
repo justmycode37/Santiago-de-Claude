@@ -193,7 +193,7 @@ final class WorldMap: MapWorld {
             guard let c = s.stroke?.resolvedColor(with: t.traits) else { return nil }
             // (the way itself, not its drawn part: the dots stay where they are as one goes along it)
             var way = WorldLine(ways: o.rings.isEmpty ? o.lines : o.rings)
-            if case .line(let all) = s.geometry { way = WorldLine(ways: [all], trim: s.trim, tunnels: s.tunnels) }
+            if case .line(let all) = s.geometry { way = WorldLine(ways: [all], trim: s.trim, tunnels: s.tunnels, on: s.on) }
             var (r, g, b, a) = (CGFloat(), CGFloat(), CGFloat(), CGFloat())
             c.getRed(&r, green: &g, blue: &b, alpha: &a)
             let ink = SIMD4(Float(r), Float(g), Float(b), Float(a * s.alpha))

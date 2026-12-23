@@ -212,6 +212,7 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
   second is the line itself, where one sees it. Nothing is read back from the depth.
 - **In a tunnel** a ride goes straight from portal to portal through the mountain, a little stronger than behind a house, with a small sign at both ends. `RailTunnels.stretches` finds where:
   OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out.
+- **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
 - **Corners** are chosen away from the main thread by how far they are from the eye (`WorldLines`), 12 000 at most, and once more when the eye has gone a tenth of its distance. Their
   heights are looked up for 0.1 ms in a frame; until then the old ones are drawn.
 - **Width** is the flat map's in the middle of the screen, about half of it far away.

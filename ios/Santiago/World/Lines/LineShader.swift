@@ -18,6 +18,8 @@ enum LineShader {
         var x: Float, y: Float, z: Float
         /// Metres along the line.
         var along: Float
+        /// How much nearer to the eye than it is it counts as being, metres (`WorldContext.before`).
+        var before: Float
         /// Which look; `starts` and `under` are bits of it.
         var look: UInt32
         static let starts: UInt32 = 1 << 31, under: UInt32 = 1 << 30
@@ -27,7 +29,7 @@ enum LineShader {
     static let hidden: Float = 0.36, under: Float = 0.6
 
     static let source = """
-    struct Corner { packed_float3 at; float along; uint look; };
+    struct Corner { packed_float3 at; float along, before; uint look; };
     struct Look { float4 colour; float width, dash, period, round; };
     struct Out {
         float4 at [[position]];
@@ -94,8 +96,8 @@ enum LineShader {
         o.half_ = wide / 2;
         o.look = a.look & kLook;
         o.under = (a.look & kUnder) && (b.look & kUnder) ? 1 : 0;
-        // It lies on the land, whose mesh is a little off far away: tested that much nearer to the eye than it is.
-        float nearer = min(c.w * 0.5, 1.5 + c.w * 0.01);
+        // It lies on the land, whose mesh is a little off, far away more: tested that much nearer to the eye than it is.
+        float nearer = min(c.w * 0.5, (atB ? b : a).before + 0.5 + c.w * 0.01);
         o.at = float4(c.xy + offset / half_ * c.w, c.z * c.w / (c.w - nearer), c.w);
         return o;
     }

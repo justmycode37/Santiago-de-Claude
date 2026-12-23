@@ -113,7 +113,7 @@ final class JourneyMapLayer: MapLayer {
                 func part(_ id: String, _ trim: ClosedRange<Double>?, done: Bool) {
                     shapes.append(MapShape(id: "\(l.id)\(name)\(id)", geometry: .line(l.coordinates), stroke: color, width: width,
                                            alpha: JourneyMapParts.strength(done: done, step: l.step, focus: focus, dim: dim, on: on),
-                                           dash: dash, cap: cap, band: .journey, trim: trim, tunnels: tunnels[l.id] ?? [], order: order))
+                                           dash: dash, cap: cap, band: .journey, trim: trim, tunnels: tunnels[l.id] ?? [], on: l.way, order: order))
                 }
                 if l.passed > 0 { part("done", l.passed < 1 ? 0...l.passed : nil, done: true) }
                 if l.passed < 1 { part("", l.passed > 0 ? l.passed...1 : nil, done: false) }

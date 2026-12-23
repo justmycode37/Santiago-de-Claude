@@ -9,9 +9,11 @@ nonisolated struct WorldLine: Sendable, Equatable {
     var trim: ClosedRange<Double>?
     /// The parts in a tunnel, in the same shares: they go straight from portal to portal, not over the hill.
     var tunnels: [ClosedRange<Double>] = []
+    /// What it goes on: over a valley the bridges for that carry it.
+    var on = WorldWay.path
 
     static func == (a: Self, b: Self) -> Bool {
-        a.trim == b.trim && a.tunnels == b.tunnels && a.ways.count == b.ways.count
+        a.trim == b.trim && a.tunnels == b.tunnels && a.on == b.on && a.ways.count == b.ways.count
             && zip(a.ways, b.ways).allSatisfy { p, q in p.count == q.count && zip(p, q).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude } }
     }
 }
@@ -105,6 +107,14 @@ nonisolated struct WorldLines: Sendable {
     }
 
     // MARK: Heights
+
+    /// Where the line goes at a corner, east and north, of any length.
+    func toward(_ i: Int) -> SIMD2<Double> {
+        let goesOn = i + 1 < corners.count && !corners[i + 1].starts, a = goesOn ? i : i - 1
+        guard goesOn || !corners[i].starts else { return .zero }
+        let d = (corners[a + 1].at - corners[a].at) * LocalFrame.equatorM
+        return SIMD2(d.x, -d.y)
+    }
 
     /// Metres of rock over a line in a tunnel, and how far from the portal it is that deep.
     static let cover = 4.0, ramp = 60.0

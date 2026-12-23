@@ -26,6 +26,13 @@ nonisolated struct JourneyMapParts: Sendable {
         var color: LineColor?
         /// What a ride goes with: its tunnels are those of its rails.
         var mode: LineMode?
+        var way: WorldWay {
+            switch mode {
+            case .train, .tram, .cable: .rail
+            case .bus: .road
+            case .boat, nil: .path
+            }
+        }
 
         static func == (a: Line, b: Line) -> Bool {
             a.id == b.id && a.kind == b.kind && a.step == b.step && a.passed == b.passed && a.color == b.color && a.coordinates.count == b.coordinates.count
