@@ -308,12 +308,12 @@ final class LiveSessionTests: XCTestCase {
     func testAStationsOwnWayFoundOnTheWay() async throws {
         let gate = Rides(), bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), t = now + 1200
         let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
-        restart { asks in
+        restart(ways: { asks in
             _ = await gate.trip(.with { $0.id = "ways" })
             var out: [StationAsk: StationWay] = [:]
             for a in asks { out[a] = await StationWay.find(a, stations: stations) { _ in .with { $0.durationS = 200; $0.distanceM = 260 } } }
             return out
-        }
+        })
         let start = CLLocationCoordinate2D(latitude: 46.9461, longitude: 7.4391)
         let ride = Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: UInt32(t), pos: bern),
                            to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: UInt32(t + 3000), pos: Town.at(90_000, 0)))
