@@ -219,15 +219,9 @@ struct SettingsScreen: View {
 
     private func speedSection(_ s: Binding<Settings>) -> some View {
         Section {
-            SpeedSlider(kmh: Binding(get: { s.wrappedValue.walkKmh }, set: { v in
-                s.wrappedValue.walkKmh = v
-                pace.forget() // you set the speed yourself: measure afresh from here
-            }))
+            SpeedSlider(kmh: s.walkKmh)
             SettingToggle(title: "Adjust to how I walk", note: "Use my measured pace.", symbol: "figure.walk.motion",
-                          isOn: Binding(get: { s.wrappedValue.autoSpeed }, set: {
-                              s.wrappedValue.autoSpeed = $0
-                              if !$0 { pace.forget() } // switched off: delete what was measured
-                          }))
+                          isOn: s.autoSpeed)
         } header: {
             Text("Walking speed").id(SettingsPlace.speed)
         } footer: {
@@ -296,7 +290,9 @@ struct SettingsScreen: View {
         Section {
             SettingToggle(title: "Developer mode", note: "Show diagnostics and testing tools.", symbol: "hammer.fill", isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
                 withAnimation { s.wrappedValue.devOptions = on }
-                if !on, fares.hasDummy { fares.setDummy(false) }
+                guard !on else { return }
+                if fares.hasDummy { fares.setDummy(false) }
+                AppClock.shared.stop()
             }))
             if s.wrappedValue.devOptions {
                 NavigationLink(value: SettingsPlace.developer) { SettingLabel(title: "Testing tools", symbol: "testtube.2", color: .rose) }

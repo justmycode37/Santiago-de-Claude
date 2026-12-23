@@ -110,6 +110,33 @@ final class WalkPaceTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: WalkPace.key))
     }
 
+    /// src/walk-pace.ts: whoever changes the speed or switches it off, what was measured goes; the check's own change keeps it.
+    func testAChangeOfTheSettingsDeletesWhatWasMeasured() {
+        var on = Settings()
+        on.autoSpeed = true
+        func after(_ change: (inout Settings) -> Void) -> WalkPace {
+            let (pace, _) = store()
+            pace.log(metres: 1083, kmh: 6.5)
+            var new = on
+            change(&new)
+            pace.settingsChanged(from: on, to: new)
+            return pace
+        }
+        XCTAssertTrue(after { $0.walkKmh = 3 }.data.walks.isEmpty)
+        XCTAssertTrue(after { $0.autoSpeed = false }.data.walks.isEmpty)
+        XCTAssertFalse(after { $0.stepFree = true }.data.walks.isEmpty)
+
+        let (pace, _) = store()
+        pace.log(metres: 1083, kmh: 6.5)
+        var checked = on
+        checked.walkKmh = pace.check(current: on.walkKmh)!
+        pace.settingsChanged(from: on, to: checked)
+        XCTAssertFalse(pace.data.walks.isEmpty)
+        XCTAssertNotNil(pace.data.notice)
+        pace.settingsChanged(from: checked, to: on) // back by hand
+        XCTAssertTrue(pace.data.walks.isEmpty)
+    }
+
     func testALoggedWalkIsKeptInStretches() {
         let (pace, _) = store()
         pace.log(metres: 1000, kmh: 6) // 600 s: four stretches of 150 s

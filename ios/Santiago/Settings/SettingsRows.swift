@@ -100,10 +100,9 @@ struct SettingToggle: View {
     }
 }
 
-/// The walking speed as the web page's slider: five stops from Slow to Fast, a tap or a drag picks the nearest.
+/// The walking speed as the web page's slider: five stops from Slow to Fast.
 struct SpeedSlider: View {
     @Binding var kmh: Double
-    @State private var lastIndex = -1
 
     private var index: Int { PaceDecision.stopIndex(kmh) }
     private let stops = Settings.speedPresets
@@ -112,59 +111,33 @@ struct SpeedSlider: View {
         "A careful pace, or with small children", "A stroll", "The pace timetables assume", "Walking with a purpose", "Almost a jog",
     ]
 
+    /// The stops lie evenly, though the speeds do not.
+    private var stop: Binding<Double> {
+        Binding(get: { Double(index) }, set: { v in
+            let to = stops[min(stops.count - 1, max(0, Int(v.rounded())))].kmh
+            if to != kmh { kmh = to }
+        })
+    }
+
     var body: some View {
         VStack(spacing: 12) {
             VStack(spacing: 2) {
                 Text(LocalizedStringKey(stops[index].label)).font(.title2.bold()).foregroundStyle(Palette.accentInk)
+                    .contentTransition(.opacity)
                 Text(Self.notes[index]).font(.footnote).foregroundStyle(.secondary)
             }
-            HStack(spacing: 10) {
+            .animation(.snappy(duration: 0.2), value: index)
+            .accessibilityHidden(true)
+            Slider(value: stop, in: 0...Double(stops.count - 1), step: 1) {
+                Text("Walking speed")
+            } minimumValueLabel: {
                 Text("Slow").font(.caption).foregroundStyle(.secondary)
-                track
+            } maximumValueLabel: {
                 Text("Fast").font(.caption).foregroundStyle(.secondary)
-            }
+            } tick: { SliderTick($0) }
+                .accessibilityValue(Text(LocalizedStringKey(stops[index].label)))
+                .sensoryFeedback(.selection, trigger: index)
         }
         .padding(.vertical, 6)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Walking speed")
-        .accessibilityValue(Text(LocalizedStringKey(stops[index].label)))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: set(index + 1)
-            case .decrement: set(index - 1)
-            @unknown default: break
-            }
-        }
-    }
-
-    private var track: some View {
-        GeometryReader { geo in
-            let knob: CGFloat = 28, width = max(geo.size.width - knob, 1)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color(.tertiarySystemFill)).frame(height: 8)
-                Capsule().fill(Palette.accent).frame(width: width * CGFloat(index) / CGFloat(stops.count - 1) + knob / 2, height: 8)
-                ForEach(stops.indices, id: \.self) { i in
-                    Circle().fill(i <= index ? Color.white.opacity(0.9) : Color(.systemGray3)).frame(width: 5, height: 5)
-                        .offset(x: knob / 2 + width * CGFloat(i) / CGFloat(stops.count - 1) - 2.5)
-                }
-                Circle().fill(Color.white).overlay(Circle().strokeBorder(Palette.accent, lineWidth: 3))
-                    .frame(width: knob, height: knob).shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-                    .offset(x: width * CGFloat(index) / CGFloat(stops.count - 1))
-            }
-            .frame(height: 32)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { g in
-                let f = min(1, max(0, (g.location.x - knob / 2) / width))
-                set(Int((f * CGFloat(stops.count - 1)).rounded()))
-            })
-        }
-        .frame(height: 32)
-    }
-
-    private func set(_ i: Int) {
-        let i = min(stops.count - 1, max(0, i))
-        guard stops[i].kmh != kmh else { return }
-        kmh = stops[i].kmh
-        UISelectionFeedbackGenerator().selectionChanged()
     }
 }
