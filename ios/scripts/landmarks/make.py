@@ -86,8 +86,8 @@ def make(id, quick=False, parts=False):
     if quick: return levels[0]
     n, size = slm.write(fr.OUT / f'{id}.slm', l, levels, foot); index(); print(f'  {size / 1000:.0f} kB ({", ".join(f"{z / 1000:.0f}" for _, _, z in n)}), {time.time() - t0:.0f} s')
     bad = dict(budget=list(most), behind=[], flicker=[], triangles=[len(L['tris']) for L in levels])
-    for lod, L in enumerate(levels[:2]):
-        f = flicker(L)
+    for lod, L in enumerate(levels):
+        f = flicker(L) if lod < 2 else {}  # (from far nothing flickers that much)
         for (a, c), (m2, at) in list(f.items())[:12]: print(f'  FLICKER level {lod}: {a} | {c}: {m2:.2f} m² near {np.round(mine(at), 1).tolist()}')
         m2, rows = inside_out(L, foot, mine); print(f'  seen from behind, level {lod}: {m2:.2f} m²'); bad['behind'].append(round(m2, 2)); bad['flicker'].append(round(sum(v[0] for v in f.values()), 2))
         for a, what, looks, at, d in rows[:10]: print(f'    INSIDE OUT {a:.2f} m²: {what}, a face that looks {looks}, near {at}, seen from {d}')

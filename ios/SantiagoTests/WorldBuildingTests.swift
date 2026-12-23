@@ -18,13 +18,11 @@ import Testing
         #expect(m.keys.allSatisfy { $0 != 0 })
         // Every number points at something that is there.
         for p in m.parts {
-            for (span, count) in [(p.near, m.indices.count), (p.middle, m.indices.count), (p.far, m.indices.count), (p.block, m.indices.count), (p.vertices, m.vertices.count), (p.infos, m.infos.count),
-                                  (p.edges, m.edges.count), (p.feet, m.feet.count)] { #expect(span.range.upperBound <= count) }
+            for (span, count) in [(p.near, m.indices.count), (p.middle, m.indices.count), (p.far, m.indices.count), (p.block, m.indices.count), (p.vertices, m.vertices.count), (p.infos, m.infos.count)] { #expect(span.range.upperBound <= count) }
             for s in [p.near, p.middle, p.far, p.block] {
                 #expect(s.count % 3 == 0)
                 #expect(m.indices[s.range].allSatisfy { UInt32($0) < p.vertices.count })
             }
-            #expect(m.edges[p.edges.range].allSatisfy { UInt32($0) < p.vertices.count })
             #expect(m.vertices[p.vertices.range].allSatisfy { UInt32($0.building & ~BuildingVertex.foot) < p.infos.count })
             // Coarser is never more.
             #expect(p.near.count >= p.middle.count && p.middle.count >= p.far.count && p.block.count > 0)

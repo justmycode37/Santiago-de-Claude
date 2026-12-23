@@ -8,7 +8,8 @@ fixed budgets: a frame never waits for the network, a decoder or a memory alloca
 frames do.
 
 **The style stays the map's own**: whitish in light mode, grey-black in dark. The drawn view is the main one and satellite only a second. True are the shapes, not
-the photo: land, roofs, walls, bridges and vehicles are in the palette's neutrals, light and dark, without pictures of roofs. The map opens in 3D (about 45° at home
+the photo: land, roofs, walls, bridges and vehicles are in the palette's neutrals, light and dark, without pictures of roofs. Buildings have no drawn lines at all: each face is one
+calm tone, and light alone gives them their form. The map opens in 3D (about 45° at home
 from zoom 14, one button for 2D and 3D), so the budgets hold for the normal case and not for a special one.
 
 ## One map, two pictures
@@ -138,13 +139,23 @@ Names are ours too in the world: placed at the land's height, with collisions an
 - The rules learned on the web hold (`docs/map-terrain.md`): cells picked by nearness, faces welded, walls on terraces, the journey seen through buildings in its way.
   But buildings stand **at their true height**: the web's feet on the drawn land go, walls are only made longer downwards, with land of z 15 or finer under them.
 - To scale, always: the land is not exaggerated (the web's 1.3 goes), so slopes, roofs and terraces fit each other.
-- **Every building of swissBUILDINGS3D, not a choice**: from zoom 14.5 each in a simple form, from 16 with its full roof. No holes in a town. Where the limit of
+- **Every building of swissBUILDINGS3D, not a choice**: from zoom 13.7 each in a simple form, from 16 with its full roof. No holes in a town. Where the limit of
   triangles bites, the far ones get simpler; they do not vanish. The cells are those the view covers, up to 7,600 m from the eye, and 500 m round the middle ahead of time.
 - Four levels in one file: all faces; corners within 1.2 m made one; within 3.5 m; and for the far ones the outline on a 6.5 m grid, small houses as a box along
   their longest wall. A cell changes where that is some 1.5 points on the screen, sooner when the cells in view have more than 260,000 triangles
   together (`BuildingDetail`). Levels and arrivals change by a dithered crossfade, never by a jump.
-- Colour: roofs and walls in the neutrals of the map, light and dark. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in
-  the photo (the Prime Tower's roof lies 14 m beside its foot) and get their mean colour.
+- **No lines on them**, near or far, light or dark: their form comes from light alone. swisstopo's walls and roofs come in many small pieces, so what is one face is
+  worked out while a tile is made (`BuildingFaces`): points within 30 cm become one, triangles that look the same way within 8° are one face with one tone, a face too small
+  to be seen as one (1.5 m², 70 cm across) takes its neighbour's, and only the narrow strips of a round roof have their light run into each other. Each corner carries its
+  face's direction; the coarser levels keep the directions of the first, so a change of level changes no tone.
+- What would be a line by accident is none either. The side of a pillar or a ledge up to 1.3 m wide has the tone of its wall, a step in a roof below 70 cm that of the roof.
+  Walls that are indoors on both sides (`BuildingRoofs`: a roof over them 0.7, 2 and 3.5 m away to either side), between two houses or inside one, are left out: they end exactly
+  in the roofs and fronts and dotted lines through them. A wall that is partly indoors is drawn five pixels' breadth further back, the others 1.5, and roofs are half a pixel wider.
+- That made the towns cheaper too: without the pass for the lines and the hidden walls Bern by the station has 146,000 triangles instead of 203,000,
+  the old town at zoom 17 168,000 instead of 305,000, 2.2 ms instead of 3.6 on the graphics chip of a Mac.
+- Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station has a light petrol
+  tint, all of it the same. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in the photo (the Prime Tower's roof lies 14 m beside
+  its foot) and get their mean colour.
 - A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 96 MB are kept.
 - Baked contact shade everywhere. A soft shadow from one sun only once a phone has shown there is room for it, and none in satellite, whose photos have their own.
 
@@ -185,7 +196,8 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | At rest | no frames drawn, except for vehicles that move in view |
 
 When frames get late, in this order and with slow returns: world resolution 100 → 70 %, far trees, shadow, radius of buildings, screen error of the
-land. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
+land. A frame that is late as it took in new tiles does not count, unless the graphics chip was late too, nor does the first second of the world. At rest the detail comes back within a
+second or two, as time without frames counts as calm (`Budget.rest`), more slowly on a phone that did not keep up with it before. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz. The state is worked out in `Budget`, a pure function of measured frames, tested.
 
 Frames are measured round the wait for the drawable, which `preDrawInMapView` already contains. In the background the pages and meshes are let go. GPU times, heat and memory count only from a real iPhone 15;
 until then the renderer runs on macOS into a texture, with fixed cameras and stored tiles, as the test of its pictures.
