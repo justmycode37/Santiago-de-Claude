@@ -76,7 +76,8 @@ struct LanguageTests {
     @Test(arguments: [
         ("Board %@", "Ride departs at {1}"), ("Bay %@", "Bus platform {1}"), ("Platform %@", "Train platform {1}"), ("From other platforms:", "From other train platforms:"),
         ("Walk to tram platform B", "Walk to tram platform B"), ("Platform changed: %@ instead of %@", "Train platform changed: {1} instead of {2}"),
-        ("Change at the same bay", "Change at the same bus platform"), ("Coaches of the train", "Carriages of the train"), ("Leave now", "Leave now"),
+        ("Change at the same bay", "Change at the same bus platform"), ("Coaches of the train", "Carriages of the train"), ("Leave now", "Depart now"),
+        ("Leave in %@", "Departure within {1}"), ("Leaves %@", "Departure at {1}"), ("Leaves towards the north", "Leaves towards the north"),
         ("Coach order is published about 3 hours before the train starts", "The positions of the train carriages are published about {1} hours before the train starts"),
     ])
     func asksInClearerWords(_ text: String, _ asked: String) { #expect(TranslationText.mask(text).text == asked) }

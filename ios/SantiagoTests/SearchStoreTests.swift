@@ -256,7 +256,7 @@ final class SearchStoreTests: XCTestCase {
         }
     }
 
-    /// A place on the map without a name has what it is as its title, in every language.
+    /// A place on the map without a name has what it is as its title, in every language; so has a card its bay.
     func testAPlaceWithoutANameIsCalledWhatItIs() {
         let before = AppText.shared.table
         defer { AppText.shared.table = before }
@@ -264,11 +264,12 @@ final class SearchStoreTests: XCTestCase {
         func name(_ own: String?) -> String {
             MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: own, details: nil), category: kind).appPlace(sources: []).name
         }
-        for (code, words) in [("de", "Öffentliches WC"), ("fr", "Toilettes publiques"), ("it", "WC pubblico")] {
+        for (code, words, quay) in [("de", "Öffentliches WC", "Kante T"), ("fr", "Toilettes publiques", "Quai T"), ("it", "WC pubblico", "Corsia T")] {
             let language = AppLanguage.of(code)!
             AppText.shared.table = .init(language: language, bundle: LanguageFiles.standard.bundle(language))
             XCTAssertEqual(name(nil), words)
             XCTAssertEqual(name("Bahnhof WC"), "Bahnhof WC")
+            XCTAssertEqual(NowOption.Quay(kind: .bay, label: "T").title, quay, "on the cards of Now")
         }
     }
 

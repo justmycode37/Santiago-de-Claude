@@ -56,7 +56,8 @@ final class NowStoreTests: XCTestCase {
         let o = next(s)
         XCTAssertEqual(o.flatMap { NowOption.minutes($0.leave, now: answers.now.timeIntervalSince1970) }, 7, "the train leaves in ten, the walk to it in seven")
         XCTAssertEqual(o?.line?.category, "IC")
-        XCTAssertEqual(o?.platform, "Platform 7")
+        XCTAssertEqual(o?.quay, .init(kind: .platform, label: "7"))
+        XCTAssertEqual(o?.quay?.text, "Platform 7")
     }
 
     func testItIsNotAskedWhileItIsFresh() async {

@@ -7,14 +7,26 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
     var arrive: Double
     /// The first ride, "Bus 107"; nil on foot all the way.
     var line: Line?
-    /// "Platform 7", "Bay T"; and the one the timetable had, where it is another.
-    var platform: String?
-    var insteadOf: String?
+    /// Where the first ride leaves from, where that is known.
+    var quay: Quay?
     /// The first ride leaves this many minutes late.
     var late = 0
     var changes = 0
 
     struct Line: Hashable, Codable, Sendable { var category: String; var number: String; var `operator`: String; var to: String }
+
+    /// Platform 7, bay T. The word is looked up where it is shown: an answer is kept, and the language can change meanwhile.
+    struct Quay: Hashable, Codable, Sendable {
+        var kind: QuayText.Kind
+        var label: String
+        /// The one the timetable had, where it is another today.
+        var planned: String?
+
+        /// "Bay T", in the words of the departures below the cards.
+        var title: String { "\(kind.word) \(label)" }
+        /// "Bay T"; where it is another one today, "Bay U, not T".
+        var text: String { planned.map { "\(title), \(String(localized: "not \($0)"))" } ?? title }
+    }
 
     /// Under this many seconds late it can still be reached.
     static let grace = 30.0
@@ -71,8 +83,8 @@ nonisolated extension NowOption {
         arrive = t.end
         guard let first else { return }
         line = Line(category: first.line.category, number: first.line.number, operator: first.line.operator, to: first.line.to)
-        let quay = QuayInfo(first, arrival: false)
-        (platform, insteadOf) = (quay.title, quay.planned)
+        let q = QuayInfo(first, arrival: false)
+        if !q.label.isEmpty { quay = Quay(kind: q.kind, label: q.label, planned: q.planned) }
         late = max(0, first.from.lateMinutes(arrival: false))
         changes = t.rides.count - 1
     }
