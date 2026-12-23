@@ -64,6 +64,12 @@ nonisolated struct VehicleHop: Sendable {
     var point: CLLocationCoordinate2D?
     var onward: OnwardHop?
     var mode: Kante_V1_Mode = .bus
+    /// The way it came to the stop it stands at or leaves: its rear end still lies on it.
+    var behind: HopWayData?
+    /// It drives on after this hop (its front may reach beyond the stop).
+    var goesOn = false
+    /// The line's name, for where that line halts at a tram stop.
+    var lineName = ""
 
     /// It stands at a stop (the hop goes nowhere).
     var standing: Bool { from.latitude == to.latitude && from.longitude == to.longitude }
@@ -89,6 +95,8 @@ nonisolated struct VehicleHop: Sendable {
         onward = v.hasOnward && v.onward.hasTo ? OnwardHop(nextSeq: Int(v.onward.nextSeq), to: v.onward.to.coordinate, dep: Double(v.onward.dep),
                                                            arr: Double(v.onward.arr), way: v.onward.hasWay ? HopWayData(v.onward.way) : HopWayData()) : nil
         mode = v.line.mode
+        behind = v.hasBehind ? HopWayData(v.behind) : nil
+        lineName = v.line.name
     }
 }
 
@@ -193,6 +201,7 @@ nonisolated enum VehicleMotion {
             s.point = v.way?.path != nil ? point(v, share: 1, paths: paths) : stop
             s.frac = nil
             s.t = nil
+            s.behind = v.way?.path != nil ? v.way : nil
             s.way = nil
             return s
         }
@@ -207,6 +216,8 @@ nonisolated enum VehicleMotion {
         n.way = o.way
         n.point = nil
         n.onward = nil
+        n.goesOn = true
+        if !v.standing { n.behind = v.way?.path != nil ? v.way : nil }
         return n
     }
 
@@ -220,6 +231,8 @@ nonisolated enum VehicleMotion {
         var coordinate: CLLocationCoordinate2D
         var speed: Double
         var heading: Double?
+        /// The hop it was shown on before this one.
+        var before: VehicleHop?
     }
 
     static let glideS = 3.0, jumpS = 60.0
@@ -315,8 +328,15 @@ nonisolated enum VehicleMotion {
             }
         }
         f = clamp01(f)
+        // (the hop before, while it is this one's: a train's rear end is still on it)
+        var before: VehicleHop?
+        if let s {
+            if sameHop(s.hop, rec) { before = s.before }
+            else if !s.hop.standing, same(s.hop.to, rec.from) { before = s.hop }
+            else if s.hop.standing, same(s.hop.from, rec.from) { before = s.before }
+        }
         let at = rec.standing ? (rec.point ?? rec.from) : point(rec, share: f, paths: paths)
-        return Shown(hop: rec, f: f, coordinate: at, speed: speed, heading: heading(rec, share: f, paths: paths))
+        return Shown(hop: rec, f: f, coordinate: at, speed: speed, heading: heading(rec, share: f, paths: paths), before: before)
     }
 
     /// Km of its way sent (its way's `path`) left beyond share `f` (the way's whole length unknown: as if it were 1 km).
