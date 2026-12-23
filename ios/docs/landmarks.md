@@ -317,5 +317,6 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 
 | `lausanne` | 0.12 / 0.42 m (scan of 2025) | 0.20 m | 13,924 / 2,610 / 524 | 67 kB | swisstopo; photo in `views/lausanne.json` | passed; the ground floor towards the tracks is assumed; the roof of platform 1 is not in here |
 | `luzern` | 0.07 / 0.36 m (scan of 2020) | 0.22 m | 13,482 / 3,142 / 516 | 74 kB | swisstopo; photo in `views/luzern.json` | passed; the walls of the inner yard behind the west corner are assumed; the opening of the front hall into the ground is left out |
+| `st-gallen` | 0.10 / 0.49 m (scan of 2024) | 0.10 m | 18,631 / 3,139 / 507 | 95 kB | swisstopo; photos named in the model | passed; the lower storeys of the wing towards the square, the side towards the tracks and the space under the glass hall are assumed |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.
