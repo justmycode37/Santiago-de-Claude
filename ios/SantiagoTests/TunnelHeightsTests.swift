@@ -5,7 +5,7 @@ import Testing
 @testable import Santiago
 
 /// The heights of rails in tunnels: straight between the portals, whatever OpenStreetMap cut them into.
-struct TunnelHeightsTests {
+nonisolated struct TunnelHeightsTests {
     private static let frame = LocalFrame(CLLocationCoordinate2D(latitude: 46.6, longitude: 8.6))
     private static func at(_ x: Double, _ y: Double = 0) -> CLLocationCoordinate2D { frame.place(SIMD2(x, y)) }
     /// Land that rises by one metre in ten to the east, with a mountain on it.
@@ -13,7 +13,10 @@ struct TunnelHeightsTests {
 
     @Test func straightFromPortalToPortal() throws {
         var t = TunnelHeights(trains: [[Self.at(0), Self.at(4000), Self.at(10_000)]])
-        for x in [0.0, 1234, 4000, 9000, 10_000] { #expect(try abs(#require(t.height(at: Self.at(x, 1), .rail, version: 1, land: Self.land)) - (500 + x / 10)) < 0.5) }
+        for x in [0.0, 1234, 4000, 9000, 10_000] {
+            let h = t.height(at: Self.at(x, 1), .rail, version: 1, land: Self.land)
+            #expect(try abs(#require(h) - (500 + x / 10)) < 0.5)
+        }
         #expect(t.height(at: Self.at(5000, 9), .rail, version: 1, land: Self.land) == nil, "beside it")
         #expect(t.height(at: Self.at(10_020), .rail, version: 1, land: Self.land) == nil, "past it")
         #expect(t.height(at: Self.at(5000), .tram, version: 1, land: Self.land) == nil, "another kind of rails")
@@ -23,7 +26,8 @@ struct TunnelHeightsTests {
     /// Cut into three, one of them the other way round, the ends a metre or two apart.
     @Test func cutPiecesAreOne() throws {
         var t = TunnelHeights(trains: [[Self.at(0), Self.at(3000)], [Self.at(7000, 1), Self.at(3001)], [Self.at(7001), Self.at(10_000)]])
-        #expect(try abs(#require(t.height(at: Self.at(5000), .rail, version: 1, land: Self.land)) - 1000) < 1)
+        let h = t.height(at: Self.at(5000), .rail, version: 1, land: Self.land)
+        #expect(try abs(#require(h) - 1000) < 1)
         #expect(t.portals(at: Self.at(5000), .rail).count == 2)
     }
 
@@ -31,9 +35,10 @@ struct TunnelHeightsTests {
     @Test func aForkIsNoPortal() throws {
         var t = TunnelHeights(trains: [[Self.at(0), Self.at(5000), Self.at(10_000)], [Self.at(5000), Self.at(10_000, 3000)]])
         #expect(t.portals(at: Self.at(5000), .rail).count == 3)
-        let fork = try #require(t.height(at: Self.at(5000), .rail, version: 1, land: Self.land))
+        let middle = t.height(at: Self.at(5000), .rail, version: 1, land: Self.land), before = t.height(at: Self.at(2500), .rail, version: 1, land: Self.land)
+        let fork = try #require(middle)
         #expect(fork > 1100 && fork < 1250, "between 500 and twice 1500: \(fork)")
-        #expect(try abs(#require(t.height(at: Self.at(2500), .rail, version: 1, land: Self.land)) - (500 + fork) / 2) < 1)
+        #expect(try abs(#require(before) - (500 + fork) / 2) < 1)
     }
 
     @Test func thePortalsAreRememberedForAsLongAsTheLandStays() {
@@ -63,7 +68,7 @@ struct TunnelHeightsTests {
         for line in text.split(separator: "\n").map({ Polyline.decode(String($0), precision: 5) }) {
             let p = line[line.count / 2]
             guard p.latitude > 46.55, p.latitude < 46.65, p.longitude > 8.68, p.longitude < 8.85, heights.portals(at: p, .rail).contains(where: { $0.latitude > 46.8 }) else { continue }
-            let h = try #require(heights.height(at: p, .rail, version: 1, land: land))
+            let found = heights.height(at: p, .rail, version: 1, land: land), h = try #require(found)
             #expect(h > 330 && h < 445, "\(h) at \(p)")
             seen += 1
         }
