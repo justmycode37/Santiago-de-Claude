@@ -76,7 +76,7 @@ extension SavedRole {
 
     var icon: SearchIcon {
         switch self {
-        case .home: SearchIcon(symbol: "house")
+        case .home: SearchIcon(symbol: AppSymbol.house)
         case .work: SearchIcon(symbol: "briefcase")
         case .fav: SearchIcon(symbol: SavedIcon.star)
         }

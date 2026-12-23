@@ -70,7 +70,7 @@ struct PlacePicker: View {
         ForEach(saved) { s in
             let r = s.p.searchResult
             row(s.role == .fav ? Text(verbatim: s.label) : Text(LocalizedStringKey(s.role.name)), detail: s.role == .fav && s.name == nil ? r.subtitle : r.title,
-                icon: s.role == .home ? SearchIcon(symbol: "house") : s.role == .work ? SearchIcon(symbol: "briefcase") : r.icon) { onPick(r.appPlace) }
+                icon: s.role == .home ? SearchIcon(symbol: AppSymbol.house) : s.role == .work ? SearchIcon(symbol: "briefcase") : r.icon) { onPick(r.appPlace) }
         }
         let unsaved = search.saved.notSaved(), stations = stationsOnly
         let recent = search.history.recent(6) { e in if case .place(let p) = e.item { return unsaved(e) && (!stations || p.searchResult.kind == .station) } else { return false } }
