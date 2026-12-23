@@ -70,7 +70,8 @@ struct ListedPlaceRow: View {
     var body: some View {
         let shared = place.appPlace
         Button { search.select(place) } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
+                SearchIconView(icon: place.icon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: place.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                     if !kind.isEmpty { Text(verbatim: SearchWords.line(kind)).font(.subheadline).foregroundStyle(.secondary) }
@@ -79,13 +80,14 @@ struct ListedPlaceRow: View {
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                if !typeSize.isAccessibilitySize { picture }
+                if !typeSize.isAccessibilitySize, let url = place.photo.flatMap(URL.init(string:)) { PlaceThumbnail(url: url, isLogo: place.photoIsLogo, size: 60) }
             }
             .padding(.vertical, 10)
             .frame(minHeight: 72)
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.row)
+        .accessibilityValue(search.role(of: shared).map { Text($0.word) } ?? Text(verbatim: ""))
         .accessibilityActions { PlaceActions(place: shared) }
         .contextMenu { PlaceActions(place: shared) }
         .modifier(PlaceSwipes(place: shared))
@@ -98,29 +100,21 @@ struct ListedPlaceRow: View {
         if let open = place.openText, !open.isEmpty { parts.append(OpenText.text(open, isOpen: place.openNow)) }
         if let d = place.distance { parts.append(Text(verbatim: Distance.place(d))) }
         guard let first = parts.first else { return nil }
-        return parts.dropFirst().reduce(first) { Text("\($0)\(Text(verbatim: " · "))\($1)") }
-    }
-
-    @ViewBuilder private var picture: some View {
-        if let url = place.photo.flatMap(URL.init(string:)) {
-            PlaceThumbnail(url: url, isLogo: place.photoIsLogo, size: 60)
-        } else {
-            SearchIconView(icon: place.icon, size: 36).frame(width: 60)
-        }
+        return parts.dropFirst().reduce(first) { Text("\($0)\(Text(verbatim: " ·\u{A0}"))\($1)") }
     }
 }
 
 /// A row while the places are looked for.
 private struct ListedPlaceSkeleton: View {
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
+            Circle().frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 8) {
                 Capsule().frame(width: 170, height: 13)
                 Capsule().frame(width: 90, height: 11)
                 Capsule().frame(width: 210, height: 11)
             }
             Spacer(minLength: 0)
-            RoundedRectangle(cornerRadius: 10).frame(width: 60, height: 60)
         }
         .foregroundStyle(.fill.tertiary)
         .frame(minHeight: 80)

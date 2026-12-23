@@ -4,6 +4,7 @@ import SwiftUI
 /// to be set until they are, and the last one adds another (src/app/saved-places-ui.ts).
 struct SavedPlacesBar: View {
     @Environment(SearchStore.self) private var search
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         let saved = search.saved
@@ -38,7 +39,7 @@ struct SavedPlacesBar: View {
         .accessibilityHint(s.role == .fav ? Text("Shows the place") : Text("Plans the way there"))
         .accessibilityActions { SavedPlaceActions(place: s) }
         .contextMenu { SavedPlaceActions(place: s) }
-        .transition(.scale(scale: 0.6).combined(with: .opacity))
+        .transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
     }
 }
 
