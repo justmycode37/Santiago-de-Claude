@@ -287,5 +287,6 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `zytglogge` | 0.06 / 0.20 m (scan of 2023) | 0.10 m | 4,639 / 965 / 349 | 37 kB | swisstopo; photo in `views/zytglogge.json` | passed; south side not seen in any photo |
 | `kaefigturm` | 0.08 / 0.50 m (scan of 2023) | 0.10 m | 5,602 / 743 / 366 | 44 kB | swisstopo; photos in `views/kaefigturm.json` | passed; south side over the house and the yard side of the house not seen in any photo |
 | `heiliggeistkirche` | 0.05 / 0.29 m (scan of 2023) | 0.10 m to the scan (`outline`; 0.40 m to the survey) | 19,893 / 2,925 / 507 | 129 kB | swisstopo; photos in `views/heiliggeistkirche.json` | passed; behind the upper gables a narrow gap under the cornice, seen only from above |
+| `geneve-cornavin` | 0.05 / 0.45 m (scan of 2025) | 0.20 m | 7,657 / 1,269 / 467 | 39 kB | swisstopo; photos named in `views/geneve-cornavin.json` | passed; side towards the tracks and the ground floor there assumed; the long canopy, the yard roofs and the link to the platform roof are not in the survey |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.
