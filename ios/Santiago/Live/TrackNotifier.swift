@@ -6,8 +6,7 @@ import UserNotifications
 enum TrackNotifier {
     static func requestPermission() {
         #if DEBUG
-        // (nobody answers it when a scene is photographed, and it would lie over every picture after that)
-        if ProcessInfo.processInfo.environment["SANTIAGO_SCENE"] != nil { return }
+        if DebugScene.requested != nil { return } // (the question would lie over this picture and the next ones)
         #endif
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
