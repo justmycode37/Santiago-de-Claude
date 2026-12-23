@@ -642,8 +642,8 @@ final class MapHost: NSObject {
     private var namesQueued = false
     private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
-    /// Seconds from one layout to the next while the map moves: names come and go in 0.2 s, more often is not seen.
-    private static let namesOften = 0.1
+    /// Seconds from one layout to the next while the map moves. (MapLibre's own names have 0.3.)
+    private static let namesOften = 0.25
 
     /// Where the names and signs are that go before the vehicles' labels: of what is chosen, and the traveller's own. Points of the map's view, as of the last layout.
     private(set) var firstLabels: [CGRect] = []
