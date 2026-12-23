@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes the rail tunnels of Switzerland for the app (Map/Model/RailTunnels.swift): one encoded polyline (latitude first,
-// precision 5) a line, from OpenStreetMap (© OpenStreetMap contributors, ODbL) through the Overpass API.
+// precision 5) a line, those of trains, an empty line, those of trams and metros, from OpenStreetMap (© OpenStreetMap contributors, ODbL) through the Overpass API.
 // Usage: node ios/scripts/build-rail-tunnels.mjs [overpass-answer.json]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -39,5 +39,6 @@ const encode = (pts) => {
 const ways = answer.elements.filter((e) => e.type === 'way' && e.geometry?.length > 1).sort((a, b) => a.id - b.id);
 if (ways.length < 1000) throw new Error(`only ${ways.length} tunnels: not a whole answer`);
 mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, ways.map((w) => encode(w.geometry)).join('\n') + '\n');
+const of = (...kinds) => ways.filter((w) => kinds.includes(w.tags?.railway)).map((w) => encode(w.geometry) + '\n').join('');
+writeFileSync(out, of('rail', 'narrow_gauge', 'funicular', 'light_rail') + '\n' + of('tram', 'subway', 'light_rail'));
 console.log(`${ways.length} rail tunnels → ${out}`);
