@@ -22,7 +22,7 @@ missed changes are left out. Minutes are rounded down, and count without asking.
 
 A walk leaves whenever you do: its leave is now. Tapping a card starts a trip of its own, from here and now, whatever was planned before (`SearchStore.leave(for:)`).
 
-It asks only while the page is on show, nothing covering it: again after 90 seconds, when no connection can be reached any more, 200 m further on, with other
+It asks only while the page is on show, nothing covering it (`AppModel.isOnShow`, for Explore too): again after 90 seconds, when no connection can be reached any more, 200 m further on, with other
 settings, or when the page is pulled down; never the same card twice within 20 seconds (15 while moving), but for the pull. Leaving the page cancels it, and what was
 cancelled is asked for at once when it is back.
 

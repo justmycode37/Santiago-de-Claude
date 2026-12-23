@@ -30,6 +30,46 @@ final class ShellHostTests: XCTestCase {
         XCTAssertNil(outdoors.openMap, "only once")
     }
 
+    /// Now and Explore ask for nothing, and send no position, under whatever lies over them.
+    func testWhatCoversAPage() throws {
+        let app = AppModel(), search = SearchStore()
+        let covers: [String: (put: () -> Void, take: () -> Void)] = [
+            "showSettings": ({ app.showSettings = true }, { app.showSettings = false }),
+            "showMapLayers": ({ app.showMapLayers = true }, { app.showMapLayers = false }),
+            "showAR": ({ app.showAR = true }, { app.showAR = false }),
+            "showOnboarding": ({ app.showOnboarding = true }, { app.showOnboarding = false }),
+            "station3D": ({ app.station3D = Station3DRequest(stationID: "8507000") }, { app.station3D = nil }),
+            "tripSheet": ({ app.tripSheet = .time }, { app.tripSheet = nil }),
+            "openMap": ({ app.pisteMap = .init(area: SportAreaInfo(id: "a", name: "A", box: SportBox(7, 46, 8, 47)), map: PisteMap(url: URL(string: "https://x.ch/a.jpg")!)) },
+                        { app.pisteMap = nil }),
+            "page": ({ search.page = .saved }, { search.page = nil }),
+        ]
+        for page in [AppPage.now, .explore] {
+            app.page = page
+            XCTAssertTrue(app.isOnShow(page, search))
+            XCTAssertFalse(app.isOnShow(page == .now ? .explore : .now, search), "the page behind it")
+            for (name, cover) in covers {
+                cover.put()
+                XCTAssertFalse(app.isOnShow(page, search), "\(page) under \(name)")
+                cover.take()
+                XCTAssertTrue(app.isOnShow(page, search), "\(page) after \(name)")
+            }
+            app.searching = true
+            XCTAssertFalse(app.isOnShow(page, search), "under the search")
+            app.searching = false
+            app.paths[page] = [.events]
+            XCTAssertFalse(app.isOnShow(page, search), "with something opened from it")
+            app.paths[page] = []
+        }
+        // a new cover belongs into `hasCover`, and here: all that the shell presents
+        var presented = Set<String>()
+        for file in ["App/Shell/Covers.swift", "Journey/Views/TripEditor.swift"] {
+            let source = try String(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/\(file)"), encoding: .utf8)
+            for m in source.matches(of: #/(?:sheet|fullScreenCover)\((?:isPresented|item): [^,\n]*?\.?(\w+)\.only\(isOn\)/#) { presented.insert(String(m.1)) }
+        }
+        XCTAssertEqual(presented, Set(covers.keys))
+    }
+
     /// Back from the timetable: the trip ends once its page has slid out, not before, and not when it is open again by then.
     func testTheTripEndsAfterItsPageHasGone() async throws {
         let app = AppModel(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

@@ -8,7 +8,8 @@ struct ExplorePage: View {
     @Environment(Addons.self) private var addons
     @Environment(EventsStore.self) private var events
     @Environment(Outdoors.self) private var outdoors
-    @Environment(\.scenePhase) private var phase
+    @Environment(SearchStore.self) private var search
+    @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .headline) private var tileWidth = 132.0
     @State private var store = ExploreStore()
@@ -110,7 +111,7 @@ struct ExplorePage: View {
 
     // MARK: Up to date
 
-    /// What the choice is made anew for; leaving the page ends the questions to the engine.
+    /// What the choice is made anew for; leaving the page, or something over it, ends the questions to the engine.
     private struct Watch: Equatable {
         var isShown: Bool
         var on: [Bool]
@@ -123,7 +124,7 @@ struct ExplorePage: View {
         var clock: Int
     }
 
-    private var isShown: Bool { phase != .background && app.page == .explore && app.paths[.explore].isEmpty }
+    private var isShown: Bool { scene == .active && app.isOnShow(.explore, search) }
     private var isPosition: Bool { app.location.goodFix != nil && !isNowhere }
     /// A picture without a position (`ExploreScenes`).
     private var isNowhere: Bool {
