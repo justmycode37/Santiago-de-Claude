@@ -165,6 +165,13 @@ final class PlaceSearchTests: XCTestCase {
         XCTAssertTrue(web.has("photon.komoot.io"))
     }
 
+    func testPhotonWhenTheEngineRefuses() async throws {
+        engine.features = ["search-tags"]
+        engine.answers { _ in throw KanteError(reason: .refused, code: 3) }
+        let a = try await search("apotheke")
+        XCTAssertEqual(a.results.first?.osmID, "osm:N1")
+    }
+
     func testWhatStandsAtAPoint() async throws {
         engine.features = ["reverse-poi"]
         engine.reverses { r in
