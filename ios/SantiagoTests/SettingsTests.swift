@@ -1,5 +1,6 @@
 import XCTest
 @testable import Santiago
+// LOGIC_TEST
 
 final class SettingsTests: XCTestCase {
     private func defaults() -> UserDefaults {

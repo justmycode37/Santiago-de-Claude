@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the unit tests of the app's pure logic (engine client helpers, journey planning, line colours …) on the Mac with
 # SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
-# UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift and every Model/ folder of a
+# UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, Core/SettingsStore.swift and every Model/ folder of a
 # feature. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
 # Usage: ios/scripts/test-logic.sh [swift test arguments, e.g. --filter JourneyTests]
 set -euo pipefail
@@ -11,9 +11,9 @@ rm -rf "$work/Sources" "$work/Tests"
 mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests"
 S="$here/Santiago"
 ln -s "$S/Kante" "$work/Sources/Santiago/Kante"
-ln -s "$S/Core/AppPlace.swift" "$work/Sources/Santiago/AppPlace.swift"
+for f in AppPlace SettingsStore; do ln -s "$S/Core/$f.swift" "$work/Sources/Santiago/$f.swift"; done
 n=0
-for d in "$S"/*/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
+for d in "$S"/*/Model "$S"/*/*/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
 # (a copy of the resources the logic reads)
 mkdir -p "$work/Sources/Santiago/Resources"
 for t in "$here"/SantiagoTests/*.swift; do
@@ -36,4 +36,4 @@ let package = Package(
 )
 PKG
 cd "$work"
-SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -60
+SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -${TAIL:-60}

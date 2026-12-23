@@ -1,6 +1,7 @@
 import CoreLocation
 import XCTest
 @testable import Santiago
+// LOGIC_TEST
 
 final class WalkPaceTests: XCTestCase {
     /// Fixes every 3 s along a straight line at `speed` m/s, for `seconds`.
