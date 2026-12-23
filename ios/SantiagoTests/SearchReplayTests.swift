@@ -6,14 +6,13 @@ import XCTest
 /// (tools/search-eval), and the rows the web made of them. The rows of the app must be the same, in the same order.
 ///
 /// `Fixtures/search-replay.json` has a few of the cases (recorded once from the web app's tools/search-eval, December 2026); with
-/// SEARCH_REPLAY=<file> another recording is run.
+/// SEARCH_REPLAY=<file> another recording is run. (Its "web", the public services' answers by address, is read by itself, as it is:
+/// `JSONDecoder` takes long for JSON of any shape.)
 final class SearchReplayTests: XCTestCase {
     struct Recording: Decodable {
         /// The engine's answers as messages (base64): `GetMeta`, and `Search` by its request.
         var meta: String
         var engine: [String: String]
-        /// The public services' answers, by address.
-        var web: [String: JSON]
         var cases: [Case]
         /// The kinds of place and the bundled places the cases find; nil: the tiles of `map-places/`.
         var cats: [MapPlaceCategory]?
@@ -31,11 +30,11 @@ final class SearchReplayTests: XCTestCase {
             init(from decoder: Decoder) throws {
                 var c = try decoder.unkeyedContainer()
                 name = try c.decode(String.self); mode = try c.decode(String.self)
-                for e in try c.decode([[JSON]].self) {
-                    guard e.count > 1, case .number(let x) = e[0], case .number(let y) = e[1] else { continue }
-                    var ref = ""
-                    if e.count > 2, case .string(let r) = e[2] { ref = r }
-                    edges.append((ref, LatLon(lat: y / 1e5, lon: x / 1e5)))
+                var all = try c.nestedUnkeyedContainer()
+                while !all.isAtEnd {
+                    var e = try all.nestedUnkeyedContainer()
+                    let x = try e.decode(Double.self), y = try e.decode(Double.self)
+                    edges.append((e.isAtEnd ? "" : (try? e.decode(String.self)) ?? "", LatLon(lat: y / 1e5, lon: x / 1e5)))
                 }
             }
         }
@@ -61,31 +60,6 @@ final class SearchReplayTests: XCTestCase {
                 title = try c.decode(String.self); subtitle = try c.decode(String.self); kind = try c.decode(String.self); origin = try c.decode(String.self)
                 let lon = try c.decode(Double.self)
                 at = LatLon(lat: try c.decode(Double.self), lon: lon)
-            }
-        }
-    }
-
-    /// Any JSON, kept to be given out as it was.
-    enum JSON: Codable {
-        case object([String: JSON]), array([JSON]), string(String), number(Double), bool(Bool), null
-        init(from decoder: Decoder) throws {
-            let c = try decoder.singleValueContainer()
-            if c.decodeNil() { self = .null }
-            else if let b = try? c.decode(Bool.self) { self = .bool(b) }
-            else if let n = try? c.decode(Double.self) { self = .number(n) }
-            else if let s = try? c.decode(String.self) { self = .string(s) }
-            else if let a = try? c.decode([JSON].self) { self = .array(a) }
-            else { self = .object(try c.decode([String: JSON].self)) }
-        }
-        func encode(to encoder: Encoder) throws {
-            var c = encoder.singleValueContainer()
-            switch self {
-            case .object(let o): try c.encode(o)
-            case .array(let a): try c.encode(a)
-            case .string(let s): try c.encode(s)
-            case .number(let n): if let i = Int64(exactly: n) { try c.encode(i) } else { try c.encode(n) }
-            case .bool(let b): try c.encode(b)
-            case .null: try c.encodeNil()
             }
         }
     }
@@ -156,8 +130,10 @@ final class SearchReplayTests: XCTestCase {
     func testTheRowsOfTheWeb() async throws {
         StoppedClock().stop(for: self) // (every source has its say, however long it takes)
         let other = ProcessInfo.processInfo.environment["SEARCH_REPLAY"].map { URL(fileURLWithPath: $0) }
-        let r = try JSONDecoder().decode(Recording.self, from: try Data(contentsOf: other ?? Self.folder.appendingPathComponent("Fixtures/search-replay.json")))
-        let engine = try Engine(r), answers = try r.web.mapValues { try JSONEncoder().encode($0) }
+        let file = try Data(contentsOf: other ?? Self.folder.appendingPathComponent("Fixtures/search-replay.json"))
+        let r = try JSONDecoder().decode(Recording.self, from: file), engine = try Engine(r)
+        let recorded = try XCTUnwrap((try JSONSerialization.jsonObject(with: file) as? [String: Any])?["web"] as? [String: Any])
+        let answers = try recorded.mapValues { try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
         let web = SearchWeb { url, _ in
             guard let a = answers[Self.webKey(url)] else { throw SearchHTTP.Failure(status: 599) }
             return a
