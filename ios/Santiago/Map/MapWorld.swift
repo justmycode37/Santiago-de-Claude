@@ -10,6 +10,8 @@ protocol MapWorld: AnyObject {
     func layer() -> MLNStyleLayer
     /// How high the ground is drawn at a place this moment; 0 on the flat map.
     func height(at c: CLLocationCoordinate2D) -> Double
+    /// Whether land hides what stands so many metres above the ground at a place.
+    func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool
     /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
     var labels: [CGRect] { get }
     /// The place of the ground seen at a point of the screen; nil: as the flat map has it.

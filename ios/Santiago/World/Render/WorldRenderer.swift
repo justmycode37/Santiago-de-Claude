@@ -34,6 +34,8 @@ final class WorldRenderer {
     var heightsMoved: () -> Void = {}
     /// Finer land has come under a map that stands still: its middle is no longer on it (`rest`).
     var middleMoved: () -> Void = {}
+    /// The world begins to be seen, or is gone: names stand in it only then.
+    var showing: (Bool) -> Void = { _ in }
     private var restedAt = Double.nan
     private var lastHeights = SIMD2<Double>()
     /// The world covers the whole map (true), or the flat one is needed again (false): never called from within a frame.
@@ -165,7 +167,9 @@ final class WorldRenderer {
         if goal == 0 || !hides, covers { cover(false) }
         if wait > 0 { wait -= 1; again = true } else if blend != goal {
             let by = fades ? min(step, 0.05) / Self.fade : 1
+            let was = blend > 0
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
+            if was != (blend > 0) { DispatchQueue.main.async { [showing, now = blend > 0] in showing(now) } }
             again = again || blend != goal
         }
         if blend == 1, goal == 1, hides, !covers { cover(true) }

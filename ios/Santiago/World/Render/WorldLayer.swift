@@ -38,6 +38,7 @@ final class WorldMap: MapWorld {
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
     private var isOffline = false
+    private let names = WorldNamesLayer()
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
 
@@ -68,6 +69,11 @@ final class WorldMap: MapWorld {
         strain()
         WorldParts.add(to: r)
         r.add(cars)
+        cars.first = { [weak host] in host?.firstLabels ?? [] }
+        cars.chose = { [weak host] in DispatchQueue.main.async { host?.labelsMoved() } }
+        r.add(names.part)
+        host.attach(names)
+        r.showing = { [weak self] in self?.names.isShown = $0 }
         cover()
         // (for the next start; not while the map is still being drawn for the first time)
         Task(priority: .background) {
@@ -79,6 +85,7 @@ final class WorldMap: MapWorld {
     isolated deinit {
         watching.forEach(NotificationCenter.default.removeObserver)
         path.cancel()
+        host?.detach(names)
     }
 
     private func cover() {
@@ -112,6 +119,13 @@ final class WorldMap: MapWorld {
         guard renderer.blend > 0, let f = renderer.frame, let h = renderer.context.height(at: c) else { return 0 }
         return f.up(h)
     }
+
+    func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {
+        guard renderer.blend > 0, let f = renderer.frame else { return false }
+        return f.hides(c, above: above) { renderer.context.height(at: $0) }
+    }
+
+    /// (the vehicles are the map's own still)
 
     func place(under p: CGPoint) -> CLLocationCoordinate2D? {
         guard renderer.blend > 0, let f = renderer.frame else { return nil }

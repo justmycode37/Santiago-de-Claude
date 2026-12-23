@@ -20,6 +20,8 @@ nonisolated struct GroundStyle: Sendable {
         case steps(Rule, [(Double, Rule)]), curve(Rule, Double, [(Double, Rule)])
         case all([Rule]), any([Rule]), not(Rule), equal(Rule, Rule), greater(Rule, Rule), rest(Rule, Rule)
         case toNumber(Rule), toText(Rule), kind(Rule)
+        /// Texts one after the other, how long a text is, and a curve bent by two points as CSS has it: for names.
+        case join([Rule]), length(Rule), bent(Rule, SIMD4<Double>, [(Double, Rule)])
     }
 
     enum Failure: Error { case unknown(String) }
@@ -84,7 +86,7 @@ nonisolated struct GroundStyle: Sendable {
 
     // MARK: Reading
 
-    private static func rule(_ json: Any) throws -> Rule {
+    static func rule(_ json: Any) throws -> Rule {
         if let o = json as? [String: Any], let stops = o["stops"] as? [[Any]] { // (the old way: by zoom)
             let list = try stops.map { s -> (Double, Rule) in
                 guard s.count == 2, let z = s[0] as? NSNumber else { throw Failure.unknown("stops") }
@@ -118,6 +120,7 @@ nonisolated struct GroundStyle: Sendable {
         case "to-string": return .toText(try sub(1))
         case "typeof": return .kind(try sub(1))
         case "all": return .all(try a.dropFirst().map(rule))
+        case "!": return .not(try sub(1))
         case "any": return .any(try a.dropFirst().map(rule))
         case "==": return .equal(try side(), try sub(2))
         case "!=": return .not(.equal(try side(), try sub(2)))
@@ -141,7 +144,15 @@ nonisolated struct GroundStyle: Sendable {
         case "case":
             return .choice(try stride(from: 1, to: a.count - 2, by: 2).map { (try sub($0), try sub($0 + 1)) }, try sub(a.count - 1))
         case "step": return .steps(try sub(1), [(-.infinity, try sub(2))] + (try pairs(3)))
+        case "concat": return .join(try a.dropFirst().map(rule))
+        case "format": return .join(try a.dropFirst().filter { !($0 is [String: Any]) }.map(rule))
+        case "length": return .length(try sub(1))
         case "interpolate":
+            if let how = try at(1) as? [Any], how.first as? String == "cubic-bezier" {
+                let n = how.dropFirst().compactMap { ($0 as? NSNumber)?.doubleValue }
+                guard n.count == 4 else { throw Failure.unknown("cubic-bezier") }
+                return .bent(try sub(2), SIMD4(n[0], n[1], n[2], n[3]), try pairs(3))
+            }
             guard let how = try at(1) as? [Any], let kind = how.first as? String, kind == "linear" || kind == "exponential" else { throw Failure.unknown("interpolate") }
             return .curve(try sub(2), kind == "linear" ? 1 : (how.last as? NSNumber)?.doubleValue ?? 1, try pairs(3))
         default: throw Failure.unknown(op)
@@ -173,7 +184,7 @@ nonisolated extension GroundStyle.Rule {
         case let .value(v): return v
         case let .get(k): return s.layer.value(s.feature, k)
         case let .has(k): return .flag(s.layer.value(s.feature, k) != .none)
-        case .type: return .text(s.feature.kind == .line ? "LineString" : "Polygon")
+        case .type: return .text(s.feature.kind == .line ? "LineString" : s.feature.kind == .point ? "Point" : "Polygon")
         case .zoom: return .number(s.zoom)
         case let .match(v, table, otherwise): return (table[v.value(s)] ?? otherwise).value(s)
         case let .choice(list, otherwise):
@@ -194,6 +205,13 @@ nonisolated extension GroundStyle.Rule {
             case let (.colour(p), .colour(q)): return .colour(p + (q - p) * Float(t))
             case let (p, _): return p
             }
+        case let .bent(x, c, list):
+            guard let at = x.value(s).number, let k = list.lastIndex(where: { $0.0 <= at }), k + 1 < list.count else { return GroundStyle.Rule.curve(x, 1, list).value(s) }
+            let a = list[k], b = list[k + 1], t = Self.bend((at - a.0) / (b.0 - a.0), c)
+            guard let p = a.1.value(s).number, let q = b.1.value(s).number else { return a.1.value(s) }
+            return .number(p + (q - p) * t)
+        case let .join(l): return .text(l.map { if case let .text(t) = GroundStyle.Rule.toText($0).value(s) { t } else { "" } }.joined())
+        case let .length(r): if case let .text(t) = r.value(s) { return .number(Double(t.count)) } else { return .number(0) }
         case let .all(l): return .flag(l.allSatisfy { $0.value(s).isTrue })
         case let .any(l): return .flag(l.contains { $0.value(s).isTrue })
         case let .not(r): return .flag(!r.value(s).isTrue)
@@ -226,5 +244,13 @@ nonisolated extension GroundStyle.Rule {
             case .none: return .text("null")
             }
         }
+    }
+
+    /// How far along a bent curve is, `x` of the way: found by halving.
+    private static func bend(_ x: Double, _ c: SIMD4<Double>) -> Double {
+        func on(_ t: Double, _ a: Double, _ b: Double) -> Double { 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t }
+        var low = 0.0, high = 1.0
+        for _ in 0..<24 { let m = (low + high) / 2; if on(m, c.x, c.z) < x { low = m } else { high = m } }
+        return on((low + high) / 2, c.y, c.w)
     }
 }

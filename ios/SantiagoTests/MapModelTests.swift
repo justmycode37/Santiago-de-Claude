@@ -106,6 +106,16 @@ struct MapLabelLayoutTests {
         #expect(out[0] == 0)
         #expect(out[1] != 0)
     }
+    /// A name gives way to a vehicle's label, and comes back only with room to spare.
+    @Test func vehiclesGoFirst() {
+        func side(_ x: CGFloat, first: Bool = false, shown: Bool = false) -> Int? {
+            var i = item(1, x: 0)
+            (i.places, i.isFirst, i.isShown) = ([CGRect(x: 12, y: 0, width: 50, height: 10)], first, shown)
+            return MapLabelLayout.place([i], taken: [CGRect(x: x, y: 0, width: 30, height: 10)])[0]
+        }
+        #expect(side(40) == nil && side(40, shown: true) == nil && side(40, first: true) == 0)
+        #expect(side(66) == nil && side(66, shown: true) == 0 && side(75) == 0)
+    }
     @Test func theOpenOneAlways() {
         // between two others there is no room for its name
         func names(always: Bool) -> [Int?] { MapLabelLayout.place([item(1, x: 0), item(2, x: 60), item(3, x: 30, always: always)]) }

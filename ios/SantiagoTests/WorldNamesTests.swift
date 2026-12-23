@@ -1,0 +1,192 @@
+// LOGIC_TEST
+import CoreLocation
+import Foundation
+import simd
+import Testing
+@testable import Santiago
+
+/// The flat map's names as they stand in the world.
+struct WorldNamesTests {
+    private static let folder = (ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(fileURLWithPath: $0) }
+        ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Santiago/Resources/Data")).appending(path: "Map")
+    private static func style(_ name: String = "light") throws -> NameStyle { try NameStyle(Data(contentsOf: folder.appending(path: "ground-\(name).json"))) }
+
+    // MARK: Made-up tiles and letters, as swisstopo's are packed
+
+    private static func number(_ v: UInt64) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7 } while v > 0; return out }
+    private static func field(_ n: UInt64, _ b: [UInt8]) -> [UInt8] { number(n << 3 | 2) + number(UInt64(b.count)) + b }
+    private static func whole(_ n: UInt64, _ v: Int) -> [UInt8] { number(n << 3) + number(UInt64(v)) }
+    private static func zig(_ v: Int) -> UInt64 { UInt64(bitPattern: Int64(v << 1 ^ v >> 63)) }
+
+    private struct Thing { var layer: String, points: [SIMD2<Int>], words: [String: String] }
+    private static func tile(_ things: [Thing]) throws -> VectorTile {
+        var out: [UInt8] = []
+        for (name, list) in Dictionary(grouping: things, by: \.layer) {
+            var keys: [String] = [], values: [String] = [], features: [UInt8] = []
+            for t in list {
+                var tags: [UInt8] = [], shape: [UInt8] = number(1 << 3 | 1), at = SIMD2(0, 0)
+                for (k, v) in t.words {
+                    if !keys.contains(k) { keys.append(k) }
+                    if !values.contains(v) { values.append(v) }
+                    tags += number(UInt64(keys.firstIndex(of: k)!)) + number(UInt64(values.firstIndex(of: v)!))
+                }
+                for (i, p) in t.points.enumerated() {
+                    if i == 1 { shape += number(UInt64(t.points.count - 1) << 3 | 2) }
+                    shape += number(zig(p.x - at.x)) + number(zig(p.y - at.y))
+                    at = p
+                }
+                features += field(2, field(2, tags) + whole(3, t.points.count == 1 ? 1 : 2) + field(4, shape))
+            }
+            out += field(3, field(1, Array(name.utf8)) + features + keys.flatMap { field(3, Array($0.utf8)) }
+                + values.flatMap { v in field(4, Double(v).map { whole(4, Int($0)) } ?? field(1, Array(v.utf8))) } + whole(5, 4096) + whole(15, 2))
+        }
+        return try VectorTile(Data(out), points: true)
+    }
+
+    /// Letters that are full squares of 12 × 18 with room of 14.
+    private static func letters(_ from: UInt32 = 0) -> Data {
+        var stack = field(1, Array("Plain".utf8))
+        for id in from..<from + 256 {
+            var bits = [UInt8](repeating: 0, count: 18 * 24)
+            for y in 0..<24 { for x in 0..<18 {
+                // (as far from the edge as the middle of the pixel is, outwards positive)
+                let dx = max(3 - Double(x) - 0.5, Double(x) + 0.5 - 15), dy = max(3 - Double(y) - 0.5, Double(y) + 0.5 - 21), d = dx > 0 && dy > 0 ? hypot(dx, dy) : max(dx, dy)
+                bits[y * 18 + x] = UInt8(min(255, max(0, 192 - d * 31.875)))
+            } }
+            stack += field(3, whole(1, Int(id)) + (id == 32 ? [] : field(2, bits)) + whole(3, 12) + whole(4, 18) + number(5 << 3) + number(zig(1)) + number(6 << 3) + number(zig(-8)) + whole(7, 14))
+        }
+        return Data(field(1, stack))
+    }
+
+    private static let look = NameLook(font: "Plain", size: 24, ink: SIMD4(0, 0, 0, 1), halo: SIMD4(1, 1, 1, 1), haloWidth: 1, haloBlur: 0, spacing: 0, line: 1.25, width: 10)
+
+    // MARK: The style
+
+    @Test(arguments: ["light", "dark", "satellite"]) func everyNameOfTheFlatMapIsUnderstood(name: String) throws {
+        let s = try Self.style(name)
+        #expect(s.left.isEmpty, "\(s.left)")
+        #expect(s.layers.count > 10 && s.names.isSuperset(of: ["place", "mountain_peak", "water_name"]))
+        let order = s.layers.map(\.name)
+        #expect(try #require(order.firstIndex(of: "place_city")) < #require(order.firstIndex(of: "place_other")))
+        #expect(!order.contains("road_number"))
+    }
+
+    /// A summit is written as the flat map does: its name, and its height smaller under it.
+    @Test func aSummitHasItsHeight() throws {
+        let s = try Self.style(), t = try Self.tile([Thing(layer: "mountain_peak", points: [SIMD2(100, 100)], words: ["name:latin": "Schwarzmönch", "ele": "2648", "class": "peak", "rank": "1"])])
+        let l = try #require(t.layers["mountain_peak"])
+        let n = try #require(s.layers.lazy.filter { $0.from == "mountain_peak" }.compactMap { s.name($0, GroundStyle.Scene(zoom: 14, layer: l, feature: l.features[0])) }.first)
+        #expect(n.text == "Schwarzmönch\n2648" && n.look.after == 0.75 && n.look.font.hasPrefix("Frutiger Neue") && n.look.size > 8 && n.look.ink.w > 0.5)
+    }
+
+    @Test func pointsAreReadOnlyWhereAskedFor() throws {
+        let t = GroundStyleTests.tile()
+        #expect(try VectorTile(t).layers["transportation"]?.features.count == 2)
+        let l = try #require(VectorTile(t, points: true).layers["transportation"])
+        #expect(l.features.count == 3 && l.features[2].kind == .point && l.points[l.lines[l.features[2].lines.lowerBound]].count == 1)
+    }
+
+    // MARK: Which names
+
+    private static let valley = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+    private static func frame(zoom: Double, pitch: Double = 60, bearing: Double = 0) -> WorldFrame {
+        WorldFrame(MapCamera(middle: valley, zoom: zoom, pitch: pitch, bearing: bearing, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(valley), shift: 800)
+    }
+
+    @Test func inTheMiddleItIsTheMapsOwnZoom() {
+        for pitch in [0.0, 30, 60] {
+            let f = Self.frame(zoom: 14.3, pitch: pitch)
+            #expect(abs(WorldNames.zoom(f, at: SIMD3(0, 0, 0)) - 14.3) < 0.01)
+            #expect(pitch == 0 || WorldNames.zoom(f, at: SIMD3(0, 8000, 0)) < 14.3 - pitch / 60)
+        }
+    }
+
+    @Test func farTilesAreCoarserAndThereAreFew() {
+        for zoom in [9.0, 12, 14.3, 17] {
+            for bearing in [0.0, 77, 200] {
+                let f = Self.frame(zoom: zoom, bearing: bearing), t = WorldNames.tiles(f)
+                #expect((1...WorldNames.most).contains(t.count))
+                #expect(Set(t.map(\.key)).count == t.count)
+                #expect(zip(t, t.dropFirst()).allSatisfy { $0.near <= $1.near && $0.key.level >= $1.key.level - 1 })
+                #expect(t[0].key.level == UInt8(min(14, zoom.rounded(.down))) || abs(Double(t[0].key.level) - zoom) < 1.6, "\(zoom) \(t[0])")
+                // what the eye looks at is among them
+                let r = t.map { GroundPages.rect($0.key) }
+                #expect(r.contains { f.anchor.x >= $0.west && f.anchor.x < $0.east && f.anchor.y >= $0.north && f.anchor.y < $0.south })
+            }
+        }
+    }
+
+    /// The tile round the valley, and a place in it so many metres from its middle.
+    private static let key: TileKey = { let n = 16384.0, f = LocalFrame(valley); return TileKey(14, Int(f.x * n), Int(f.y * n)) }()
+    private static func at(_ east: Double, _ north: Double) -> SIMD2<Int> {
+        let f = LocalFrame(valley), r = GroundPages.rect(key), k = 4096 / r.width
+        return SIMD2(Int((f.x + east * f.metre - r.west) * k), Int((f.y - north * f.metre - r.north) * k))
+    }
+
+    @Test func aNameIsThereOnceAndAStreetInItsMiddle() throws {
+        let village = Thing(layer: "place", points: [Self.at(0, 0)], words: ["name:latin": "Lauterbrunnen", "class": "village", "rank": "5"])
+        let street = Thing(layer: "transportation_name", points: [Self.at(-300, 60), Self.at(-100, 60), Self.at(300, 60)], words: ["name:latin": "Fuhren", "class": "minor"])
+        let t = try Self.tile([village, village, street]), s = try Self.style(), f = Self.frame(zoom: 15.4, pitch: 45)
+        let n = WorldNames.names([(Self.key, t)], s, f) { _ in 800 }
+        #expect(n.filter { $0.text == "Lauterbrunnen" }.count == 1)
+        let road = try #require(n.first { $0.text == "Fuhren" }), p = f.anchor.metres(road.at)
+        #expect(road.kind == .street && abs(p.x) < 3 && abs(p.y - 60) < 3)
+        #expect(try #require(n.first { $0.text == "Lauterbrunnen" }).importance < road.importance)
+        #expect(Set(n.map(\.id)).count == n.count)
+        // from far there is no room for a street
+        #expect(!WorldNames.names([(Self.key, t)], s, Self.frame(zoom: 13), land: { _ in 800 }).contains { $0.text == "Fuhren" })
+    }
+
+    // MARK: Behind a mountain
+
+    @Test func aRidgeHidesWhatIsBehindIt() {
+        let f = Self.frame(zoom: 13, pitch: 60), o = f.anchor
+        // a wall of 900 m, 1.5 km to the north of the middle; the eye is in the south
+        func land(_ c: CLLocationCoordinate2D) -> Double? { let m = o.metres(c); return 800 + max(0, 900 - abs(m.y - 1500) * 3) }
+        func hidden(_ north: Double, above: Double = 0) -> Bool { f.hides(o.place(SIMD2(0, north)), above: above, land: land) }
+        #expect(!hidden(0) && !hidden(1000))
+        #expect(!hidden(1500), "the ridge itself")
+        #expect(hidden(2200))
+        #expect(!hidden(2200, above: 3000))
+        #expect(!hidden(9000) || hidden(3000))
+        #expect(!f.hides(o.place(SIMD2(0, 2200)), above: 0) { _ in nil }, "land that is not known hides nothing")
+        #expect(!Self.frame(zoom: 13, pitch: 1).hides(o.place(SIMD2(0, 2200)), above: 0, land: land), "nor does any on the flat map")
+    }
+
+    // MARK: Letters
+
+    @Test func lettersAreRead() throws {
+        let g = try NameGlyphs(Self.letters())
+        #expect(g.glyphs.count == 256 && g.glyphs[65]?.bits.count == 18 * 24 && g.glyphs[65]?.top == -8 && g.glyphs[65]?.advance == 14)
+        #expect(NameWriting.ranges("Zürich – Œ") == [0, 1, 32])
+        let data = Self.letters().prefix(1200)
+        for n in stride(from: 1, to: data.count, by: 7) { _ = try? NameGlyphs(data.prefix(n)) }
+        for i in stride(from: 0, to: data.count, by: 3) { var d = data; d[i] ^= 0x81; _ = try? NameGlyphs(d) }
+    }
+
+    @Test func aNameIsWrittenWithItsHalo() throws {
+        let g = try NameGlyphs(Self.letters()), w = NameWriting("AB", Self.look) { g.glyphs[$0] }
+        #expect(w.width == 28 + 4 && w.height == 30 + 4)
+        let p = w.pixels(scale: 2)
+        #expect(p.width == 64 && p.height == 68 && p.bytes.count == 64 * 68 * 4)
+        func at(_ x: Double, _ y: Double) -> [UInt8] { let i = (Int(y * 2) * p.width + Int(x * 2)) * 4; return Array(p.bytes[i..<i + 4]) }
+        // (the first letter is from 3 to 15 and, 17 - 8 above the middle at 17, from 8 to 26)
+        #expect(at(9, 17) == [0, 0, 0, 255])
+        #expect(at(2.5, 17) == [255, 255, 255, 255], "the halo beside it")
+        #expect(at(0.5, 17) == [0, 0, 0, 0] && at(9, 1) == [0, 0, 0, 0])
+        #expect(p.bytes.enumerated().allSatisfy { i, v in v <= p.bytes[i | 3] })
+    }
+
+    @Test func longNamesAreBrokenAndHeightsAreSmaller() throws {
+        let g = try NameGlyphs(Self.letters())
+        var look = Self.look
+        look.width = 6 // (ten letters)
+        let two = NameWriting("Grosse Scheidegg", look) { g.glyphs[$0] }, one = NameWriting("Scheidegg", look) { g.glyphs[$0] }
+        #expect(two.height == 64 && one.height == 34 && two.width == one.width)
+        let word = NameWriting("Aufdenblattentrift", look) { g.glyphs[$0] }
+        #expect(word.height == 34, "a word is not broken")
+        look.after = 0.5
+        #expect(NameWriting("Eiger\n3967", look) { g.glyphs[$0] }.height == 30 + 15 + 4)
+        #expect(NameWriting("", look) { g.glyphs[$0] }.width == 4)
+    }
+}
