@@ -5,7 +5,7 @@ import WidgetKit
 
 /// The followed journey on the Lock Screen, in StandBy, in the Dynamic Island and on the watch: what to do now, a clock that runs down to
 /// the departure or the arrival by itself, and when they are there. Black and white, the sign and the bar in the accent, the line in its own
-/// colour, and red for what is wrong or late.
+/// colour, red for what is wrong or late, orange for little time.
 struct TripLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TripActivityAttributes.self) { context in
@@ -95,7 +95,7 @@ private struct StepWords: View {
                         if let detail = now.detail { line(detail) }
                     }
                 }
-                if let warning = now.warning { line(warning, color: Palette.alert) } else if let next = now.next { line(next) }
+                if let warning = now.warning { line(warning, color: now.warningLevel == .late ? Palette.alert : Palette.warn) } else if let next = now.next { line(next) }
             }
         }
     }
@@ -185,7 +185,7 @@ private extension TripNow {
     static let bus = Badge(label: "12", symbol: "bus.fill", word: "Bus", background: 0x344D77, foreground: 0xFFFFFF)
     static func at(_ m: Double) -> Date { .now.addingTimeInterval(m * 60) }
     static var walk: TripNow {
-        .init(tone: .walk, symbol: "figure.walk", title: "Walk to Platform 8", distance: "120 m", badge: ic, detail: "to St. Gallen", until: at(4), untilText: "12:31", start: at(-3), end: at(60), arrival: "13:27")
+        .init(tone: .walk, symbol: "figure.walk", title: "Walk to Platform 8", distance: "120 m", badge: ic, detail: "to St. Gallen", warning: "Hurry: less than 1 min to spare", warningLevel: .tight, until: at(4), untilText: "12:31", start: at(-3), end: at(60), arrival: "13:27")
     }
     static var ride: TripNow {
         .init(tone: .ride, symbol: "tram.fill", title: "Get off at Olten", badge: ic, detail: "3 stops · Next stop Burgdorf", until: at(22), untilText: "12:57", start: at(-20), end: at(40), arrival: "13:27", late: "+2 min")

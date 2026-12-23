@@ -79,13 +79,68 @@ final class LiveTripRemindersTests: XCTestCase {
         XCTAssertTrue(minutes(r.stop()).contains("-Seen"))
     }
 
-    func testTheirStopIsSaidAtOnceWhenThePositionHasThemThere() {
+    /// A train without a stop between: theirs is the next from the first minute on.
+    func testOnANonstopRideTheAlarmStaysUntilTheyAreNear() throws {
         var m = trip(), r = TripReminders()
         _ = r.syncStops(m.f, wanted: true, now: m.now)
-        m.now = t0 + 30 * min
-        XCTAssertEqual(minutes(r.alight(m.f, ride: 0, now: m.now)), ["Thun now"])
-        XCTAssertEqual(r.alight(m.f, ride: 0, now: m.now), [], "once")
-        XCTAssertEqual(r.syncStops(m.f, wanted: true, now: m.now + 5), [])
+        func ride(to minute: Double) throws -> [String] {
+            while m.now < t0 + minute * min { m.fix(20_000 * (m.now + 15 - t0 - 10 * min) / (30 * min), 0, m.now + 15) }
+            let g = try XCTUnwrap(m.says)
+            XCTAssertTrue(g.alight, "their stop is the next")
+            return minutes(r.alight(m.f, g, now: m.now))
+        }
+        m.now = t0 + 10 * min
+        m.fix(0, 0, m.now)
+        XCTAssertEqual(try ride(to: 12), [], "28 minutes to go")
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), [], "booked as before")
+        XCTAssertEqual(r.stops.values.map(\.fire).min(), t0 + 38 * min)
+        XCTAssertEqual(try ride(to: 30), [])
+        XCTAssertEqual(try ride(to: 37), ["Thun now"], "ahead of the alarm")
+        XCTAssertEqual(try ride(to: 37.5), [], "once")
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), [])
+    }
+
+    func testAnArrivalThatIsOverIsNotBookedAgain() {
+        var m = trip(), r = TripReminders()
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), ["Thun 380", "Seen 780"])
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: false, now: m.now)).sorted(), ["-Seen", "-Thun"])
+        m.now = t0 + 41 * min
+        XCTAssertEqual(minutes(r.syncStops(m.f, wanted: true, now: m.now)), ["Seen 780"])
+    }
+
+    func testAlarmsOfATripFromBeforeTheAppWasEndedAreKnown() throws {
+        let m = trip(), bern = Traveller([T.ride("3", T.stop(1, "x", "Bern", at(0, 0), at: t0 + 10 * min), T.stop(2, "y", "Wabern", at(3000, 0), at: t0 + 30 * min))], to: "Wabern")
+        var before = TripReminders()
+        _ = before.syncStops(m.f, wanted: true, now: m.now)
+        let kept = try JSONDecoder().decode([String: TripReminders.Stop].self, from: JSONEncoder().encode(before.stops))
+        var same = TripReminders(stops: kept)
+        XCTAssertEqual(same.syncStops(m.f, wanted: true, now: m.now), [], "the same trip: as they are booked")
+        XCTAssertEqual(same.stopIDs, before.stopIDs)
+        var other = TripReminders(stops: kept)
+        XCTAssertEqual(minutes(other.syncStops(bern.f, wanted: true, now: m.now)).sorted(), ["-Seen", "-Thun", "Wabern 280"])
+        XCTAssertEqual(other.stopIDs.count, 1)
+        var over = TripReminders(stops: kept)
+        XCTAssertEqual(Set(minutes(over.stop()).prefix(2)), ["-Seen", "-Thun"])
+        XCTAssertEqual(over.stopIDs, [])
+    }
+
+    func testTheTimeToLeaveStaysUntilTheFollowedTripIsLive() throws {
+        let m = trip(), t = m.f.trip, early = t0 - 120 * min
+        var r = TripReminders()
+        func follow(live: Bool = false, wanted: Bool = true, now: Double) -> [NoticeOrder] { r.following(t, journey: nil, isLive: live, wanted: wanted, now: now) }
+        // set by them: kept, and not set twice
+        _ = r.toggleLeave(t, now: early)
+        XCTAssertEqual(follow(now: early), [])
+        XCTAssertTrue(r.isLeaveSet(t))
+        XCTAssertFalse(r.stop().contains(.cancel(TripReminders.leaveID)), "theirs: it stays when they stop following")
+        XCTAssertEqual(follow(live: true, now: t0), [.cancel(TripReminders.leaveID)], "live: the screens say it")
+        // not set: it is, and goes with the trip
+        guard case .book(let n)? = follow(now: early).first else { return XCTFail() }
+        XCTAssertEqual(n.at, t0 + 4 * min)
+        XCTAssertEqual(follow(now: early + 1), [])
+        XCTAssertTrue(r.stop().contains(.cancel(TripReminders.leaveID)))
+        XCTAssertNil(r.leave)
+        XCTAssertEqual(follow(wanted: false, now: early), [])
     }
 
     func testWhatChangesOutOfSightIsSaidInOneNotice() throws {

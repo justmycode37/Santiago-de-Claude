@@ -714,16 +714,26 @@ final class JourneyStore {
     }
 
     /// Opens a saved journey: its exact rides, or the others of its trip where they are not offered any more.
-    func open(saved e: SavedJourney) {
+    func open(saved e: SavedJourney) { open(exactly: e.j) }
+    private func open(exactly j: SharedJourney) {
         forgetLink()
-        trip(e.j)
-        restoring = e.j
+        trip(j)
+        restoring = j
         // (exactly its rides: no other bus to the same train)
         restoring?.core = nil
-        restoring?.rides = SharedJourney.ridesKey(e.j.rides)
+        restoring?.rides = SharedJourney.ridesKey(j.rides)
         linkKey = tripKey
         app.path = [.journeys]
         plan()
+    }
+
+    /// A journey as it can be found again once the app was ended: for a reminder, and for the one that is followed.
+    func keepable(_ t: JourneyTimeline) -> SharedJourney { t.toKeep(shown(t), bySender: sharedBySender != nil).journey }
+    /// Finds it again and opens it, as a saved one. nil: it is not offered any more, or there is no answer (`phase` says which).
+    func reopen(_ s: SharedJourney) async -> Journey? {
+        open(exactly: s)
+        await settled()
+        return phase == .loaded ? all.first { SharedJourney.sameRides($0.ridesKey, s.rides) } : nil
     }
 
     private func trip(_ s: SharedJourney) {

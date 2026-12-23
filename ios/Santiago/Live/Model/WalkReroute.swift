@@ -312,6 +312,7 @@ nonisolated extension TripFollower {
 
     /// A walk routed again because a platform moved (nil: no answer, its straight line).
     mutating func rewalked(_ answers: [(step: Int, walk: Kante_V1_Walk?)], watch: inout WalkWatch, now: Double) {
+        let answers = answers.filter { trip.steps.indices.contains($0.step) && trip.steps[$0.step].kind != .ride }
         for a in answers { watch.answered(a.step, a.walk, in: &trip, speed: options.paceMps) }
         relaid()
         for a in answers where trip.steps[a.step].reroute != nil { rerouteTimes(a.step, now: now) }

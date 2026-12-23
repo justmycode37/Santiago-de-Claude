@@ -62,6 +62,38 @@ final class LiveTripNowTests: XCTestCase {
         XCTAssertNil(TripNow(ahead: 9, of: m.f))
     }
 
+    func testNotMuchTimeIsANoticeAndTooLateAnAlarm() throws {
+        var m = traveller()
+        m.fix(0, 0, start + 60)
+        m.fix(0, 0, start + 115)
+        let tight = try now(m)
+        XCTAssertNotNil(tight.warning)
+        XCTAssertEqual(tight.warningLevel, .tight)
+        m.fix(0, 0, start + 200)
+        let late = try now(m)
+        XCTAssertNotNil(late.warning)
+        XCTAssertEqual(late.warningLevel, .late)
+    }
+
+    func testTheLiveActivityIsToldWhatIsNewAtOnceAndTheRestNowAndThen() throws {
+        var m = traveller(), pace = ActivityPace()
+        m.fix(0, 0, start + 60)
+        let a = try now(m)
+        var nearer = a, other = a
+        nearer.distance = "10 m"
+        other.title = "Get off"
+        XCTAssertTrue(pace.isDue(a, now: 0))
+        pace.told(a, now: 0)
+        XCTAssertFalse(pace.isDue(a, now: 60))
+        XCTAssertFalse(pace.isDue(nearer, now: 4))
+        XCTAssertTrue(pace.isDue(nearer, now: 5))
+        XCTAssertTrue(pace.isDue(other, now: 1))
+        XCTAssertTrue(pace.isDue(a, now: 120), "before it counts as old")
+        XCTAssertLessThan(ActivityPace.againS, ActivityPace.staleS)
+        pace.reset()
+        XCTAssertTrue(pace.isDue(a, now: 1))
+    }
+
     func testDistancesChangeInStepsWorthAnUpdate() {
         XCTAssertEqual([4, 87, 212, 233, 1449].map(TripNow.rounded), [0, 90, 200, 250, 1400])
     }

@@ -1,43 +1,54 @@
 import Observation
-import UIKit
 import UserNotifications
 
 /// Hands the reminders (`TripReminders`) to iOS as local notifications: booked ahead where their time is known, so that they come even
-/// when the app gets no time to run. The time to leave is kept on the device until it has passed.
+/// when the app gets no time to run. What is booked is kept on the device: after the app was ended it can still be moved and taken back.
+/// There is one for the app (`LiveServices`).
 @Observable
 final class ReminderCenter: NSObject {
     /// What a button of a notification asks for.
     enum Action: String { case start = "santiago.start", snooze = "santiago.snooze", replan = "santiago.replan" }
+    /// A button of a notification, or a tap on it (nil).
+    struct Answer {
+        var kind: TripNotice.Kind
+        var action: Action?
+        /// Which trip the time to leave is about (`TripReminders.tripID`), and the journey to be found again.
+        var trip: String?
+        var journey: SharedJourney?
+    }
 
-    var rules: TripReminders { didSet { if rules.leave != oldValue.leave { keep() } } }
+    var rules: TripReminders { didSet { if rules.leave != oldValue.leave || rules.stops != oldValue.stops { keep() } } }
     /// Notifications are switched off for the app in the system's Settings.
     private(set) var isDenied = false
-    /// A button of a notification, or a tap on it (nil), while the app may just have been started for it; `trip`: which one the time to
-    /// leave is about (`TripReminders.tripID`).
-    @ObservationIgnored var acted: ((_ kind: TripNotice.Kind, _ action: Action?, _ trip: String?) -> Void)? { didSet { if let waiting, let acted { self.waiting = nil; acted(waiting.0, waiting.1, waiting.2) } } }
-    @ObservationIgnored private var waiting: (TripNotice.Kind, Action?, String?)?
+    @ObservationIgnored var acted: ((Answer) -> Void)?
 
+    @ObservationIgnored private let center: NoticeCenter
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Double
-    private static let leaveKey = "santiago.leave"
-    private var center: UNUserNotificationCenter { .current() }
+    private static let leaveKey = "santiago.leave", stopsKey = "santiago.stops"
 
     /// - Parameter now: the clock the notices' times go by
-    init(defaults: UserDefaults = .standard, now: @escaping () -> Double) {
-        (self.defaults, self.now) = (defaults, now)
-        let kept = defaults.data(forKey: Self.leaveKey).flatMap { try? JSONDecoder().decode(TripReminders.Leave.self, from: $0) }
-        rules = TripReminders(leave: kept.flatMap { $0.at > now() ? $0 : nil })
+    init(center: NoticeCenter = SystemNotices(), defaults: UserDefaults = .standard, now: @escaping () -> Double) {
+        (self.center, self.defaults, self.now) = (center, defaults, now)
+        func kept<V: Decodable>(_ key: String, _: V.Type) -> V? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(V.self, from: $0) } }
+        rules = TripReminders(leave: kept(Self.leaveKey, TripReminders.Leave.self).flatMap { $0.at > now() ? $0 : nil },
+                              stops: kept(Self.stopsKey, [String: TripReminders.Stop].self) ?? [:])
         super.init()
-        center.delegate = self
-        center.setNotificationCategories(Self.categories)
+        center.attach(self, categories: Self.categories)
         Task { await readPermission() }
     }
 
-    private func keep() { defaults.set(rules.leave.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.leaveKey) }
+    private func keep() {
+        defaults.set(rules.leave.flatMap { try? JSONEncoder().encode($0) }, forKey: Self.leaveKey)
+        defaults.set(rules.stops.isEmpty ? nil : try? JSONEncoder().encode(rules.stops), forKey: Self.stopsKey)
+    }
 
     // MARK: Permission
 
-    func readPermission() async { isDenied = await center.notificationSettings().authorizationStatus == .denied }
+    func readPermission() async {
+        let denied = await center.isDenied()
+        if isDenied != denied { isDenied = denied }
+    }
 
     /// Asks when it is first needed; whether notifications may be shown.
     @discardableResult
@@ -45,7 +56,7 @@ final class ReminderCenter: NSObject {
         #if DEBUG
         if DebugScene.requested != nil { return true } // (the question would cover the scene)
         #endif
-        let may = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        let may = await center.authorize()
         isDenied = !may
         return may
     }
@@ -56,18 +67,27 @@ final class ReminderCenter: NSObject {
         for o in orders {
             switch o {
             case .book(let n): book(n)
-            case .cancel(let id):
-                center.removePendingNotificationRequests(withIdentifiers: [id])
-                center.removeDeliveredNotifications(withIdentifiers: [id])
+            case .cancel(let id): center.remove([id])
             }
         }
     }
 
-    private static let tripKey = "trip"
-    private func book(_ n: TripNotice, trip: String? = nil) {
+    /// Alarms for getting off that are no longer known of, from before the app was ended, say: only this trip's may come.
+    func removeStrays() async {
+        let there = await center.pendingIDs().filter { $0.hasPrefix(TripReminders.stopPrefix) }, mine = rules.stopIDs
+        let strays = there.filter { !mine.contains($0) }
+        if !strays.isEmpty { center.remove(strays) }
+    }
+
+    private nonisolated static let tripKey = "trip", journeyKey = "journey"
+    private func book(_ n: TripNotice, info: [String: Any]? = nil) {
         let c = UNMutableNotificationContent()
         (c.title, c.body, c.sound, c.categoryIdentifier, c.threadIdentifier) = (n.title, n.body, .default, n.kind.rawValue, "santiago.trip")
-        if n.kind == .leave, let trip = trip ?? rules.leave?.trip { c.userInfo = [Self.tripKey: trip] }
+        if let info { c.userInfo = info } else if n.kind == .leave, let l = rules.leave {
+            // (all of the journey goes with it: the app may be started for the answer)
+            c.userInfo = [Self.tripKey: l.trip]
+            if let j = l.journey.flatMap({ try? JSONEncoder().encode($0) }) { c.userInfo[Self.journeyKey] = j }
+        }
         // (breaks through a Focus: each is of use now or not at all)
         c.interruptionLevel = .timeSensitive
         let wait = n.at.map { $0 - now() } ?? 0
@@ -85,9 +105,10 @@ final class ReminderCenter: NSObject {
     // MARK: Time to leave
 
     /// The bell on a journey: sets the reminder, or takes it back. False where notifications may not be shown.
-    func toggleLeave(_ t: JourneyTimeline) async -> Bool {
+    /// - Parameter journey: it, to be found again
+    func toggleLeave(_ t: JourneyTimeline, journey: SharedJourney?) async -> Bool {
         if !rules.isLeaveSet(t), !(await allow()) { return false }
-        run(rules.toggleLeave(t, now: now()))
+        run(rules.toggleLeave(t, journey: journey, now: now()))
         return true
     }
     /// The live times of the journey on show have moved.
@@ -99,9 +120,16 @@ final class ReminderCenter: NSObject {
     /// A trip to somewhere else was planned, or the journeys were closed (nil).
     func planned(to destination: String?) { run(destination.map { rules.planned(to: $0) } ?? rules.cancelLeave()) }
 
-    fileprivate func answer(_ kind: TripNotice.Kind, _ action: Action?, title: String, body: String, trip: String?) {
-        if action == .snooze { return book(TripNotice(id: TripReminders.leaveID, kind: .leave, title: title, body: body, at: now() + 300), trip: trip) }
-        if let acted { acted(kind, action, trip) } else { waiting = (kind, action, trip) }
+    /// What the traveller answered to a notification.
+    func answer(_ content: UNNotificationContent, _ id: String) {
+        guard let kind = TripNotice.Kind(rawValue: content.categoryIdentifier) else { return }
+        let info = content.userInfo, action = Action(rawValue: id)
+        if action == .snooze {
+            let kept = info.reduce(into: [String: Any]()) { if let k = $1.key as? String { $0[k] = $1.value } }
+            return book(TripNotice(id: TripReminders.leaveID, kind: .leave, title: content.title, body: content.body, at: now() + 300), info: kept)
+        }
+        acted?(Answer(kind: kind, action: action, trip: info[Self.tripKey] as? String,
+                      journey: (info[Self.journeyKey] as? Data).flatMap { try? JSONDecoder().decode(SharedJourney.self, from: $0) }))
     }
 }
 
@@ -112,8 +140,8 @@ extension ReminderCenter: UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        let c = r.notification.request.content, id = r.actionIdentifier, (title, body, trip) = (c.title, c.body, c.userInfo["trip"] as? String)
-        guard let kind = TripNotice.Kind(rawValue: c.categoryIdentifier) else { return }
-        await MainActor.run { self.answer(kind, Action(rawValue: id), title: title, body: body, trip: trip) }
+        nonisolated(unsafe) let content = r.notification.request.content
+        let id = r.actionIdentifier
+        await MainActor.run { self.answer(content, id) }
     }
 }

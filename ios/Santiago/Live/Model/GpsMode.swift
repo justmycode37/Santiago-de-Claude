@@ -18,7 +18,13 @@ nonisolated enum GpsMode: Sendable, Equatable {
 }
 
 nonisolated extension TripFollower {
-    func gpsMode(isHidden: Bool, now: Double) -> GpsMode {
+    /// `isPrecise`: the traveller lets the app know where exactly they are. Without that a fix says nothing of the way: a rough one now and
+    /// then keeps the app running, the timetable does the rest.
+    func gpsMode(isHidden: Bool, isPrecise: Bool = true, now: Double) -> GpsMode {
+        let mode = gpsMode(isHidden: isHidden, now: now)
+        return isPrecise || mode == .off ? mode : .coarse
+    }
+    private func gpsMode(isHidden: Bool, now: Double) -> GpsMode {
         if arrivedForGood || now > trip.end + T.liveS { return .off }
         guard isLive(now: now) else { return trip.start - now <= GpsMode.coarseAheadS ? isHidden ? .coarse : .precise : .off }
         guard isHidden, let t = activeTrack(now: now), isBoarded(t, now: now), let t1 = trip.steps[t.i].t1, t1 - now > GpsMode.rideLeftS,

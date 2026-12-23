@@ -37,6 +37,8 @@ final class LiveTripBarTests: XCTestCase {
         for s in stride(from: 110.0, through: 300, by: 10) { m.fix(300 + 10 * s, 0, start + 360 + s) }
         XCTAssertEqual(m.f.gpsMode(isHidden: true, now: m.now), .precise) // (soon to get off)
         XCTAssertEqual(m.f.gpsMode(isHidden: true, now: trip.end + 1801), .off)
+        XCTAssertEqual(m.f.gpsMode(isHidden: false, isPrecise: false, now: m.now), .coarse, "a rough position is not worth the battery")
+        XCTAssertEqual(m.f.gpsMode(isHidden: false, isPrecise: false, now: trip.end + 1801), .off)
     }
 
     func testFollowingEndsByItself() {

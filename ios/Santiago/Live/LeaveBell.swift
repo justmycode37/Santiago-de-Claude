@@ -5,6 +5,7 @@ struct LeaveBell: View {
     let timeline: JourneyTimeline
     let now: Double
 
+    @Environment(AppModel.self) private var app
     @Environment(ReminderCenter.self) private var reminders
     @Environment(TrackingStore.self) private var tracking
     @Environment(\.openURL) private var openURL
@@ -13,7 +14,7 @@ struct LeaveBell: View {
     var body: some View {
         let isSet = reminders.rules.isLeaveSet(timeline)
         if !tracking.follows(timeline.journey.id), reminders.rules.offersLeave(timeline, now: now) {
-            Button { Task { isRefused = !(await reminders.toggleLeave(timeline)) } } label: {
+            Button { Task { isRefused = !(await reminders.toggleLeave(timeline, journey: app.journeys.keepable(timeline))) } } label: {
                 Text(isSet ? "Reminder set" : "Remind me")
             }
             .buttonStyle(.chip(on: isSet))

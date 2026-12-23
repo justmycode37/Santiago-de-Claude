@@ -44,6 +44,7 @@ nonisolated extension TripNow {
             .compactMap { $0 }.joined(separator: " · ")
         if detail == "" { detail = nil }
         warning = g.movedText ?? g.hurry?.text
+        warningLevel = g.moved == nil && g.hurry?.level != .late ? .tight : .late
         next = g.changeText
         if g.kind != .trouble, let t = Self.until(f, now: now) { (until, untilText) = (Date(timeIntervalSince1970: t), Guidance.clock(t)) }
     }

@@ -7,6 +7,7 @@ struct TrackingScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(ReminderCenter.self) private var reminders
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var size
     @State private var focus: StepFocus?
@@ -20,7 +21,7 @@ struct TrackingScreen: View {
                     VStack(alignment: .leading, spacing: 28) {
                         VStack(alignment: .leading, spacing: 20) {
                             if let g = tracking.guidance { NowHead(guidance: g) }
-                            if tracking.gpsOff { locationOff }
+                            hint
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }
                         VStack(alignment: .leading, spacing: 14) {
@@ -66,13 +67,23 @@ struct TrackingScreen: View {
         return JourneyStepsView(timeline: trip, context: c, focus: $focus, current: tracking.isArrived ? trip.steps.count : tracking.place?.i)
     }
 
-    private var locationOff: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Location is off: the journey is followed by its timetable.").fixedSize(horizontal: false, vertical: true)
-            Button("Turn it on in Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                .buttonStyle(.chip())
+    /// What keeps the app from saying where to go and when to get off, and the way to change it; the first one that is so.
+    @ViewBuilder private var hint: some View {
+        if tracking.gpsOff {
+            hint("Location is off: the journey is followed by its timetable.", "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
+        } else if tracking.gpsRough {
+            hint("Precise location is off: the journey is followed by its timetable.", "Allow it for now") { app.location.askForPrecise() }
+        } else if reminders.isDenied, app.settings.settings.alightBuzz || app.settings.settings.tripNotice {
+            hint("Notifications are off: with the app closed nothing tells you when to get off.", "Turn them on in Settings") { open(UIApplication.openNotificationSettingsURLString) }
         }
     }
+    private func hint(_ text: LocalizedStringKey, _ button: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+            Button(button, action: action).buttonStyle(.chip())
+        }
+    }
+    private func open(_ settings: String) { if let url = URL(string: settings) { openURL(url) } }
 
     private func end() {
         tracking.stop()
@@ -143,7 +154,7 @@ private struct TripButtons: View {
         FootBar(title: title, isBusy: tracking.isReplanning, action: main) {
             if !tracking.isArrived {
                 glass(Text("End"), action: onEnd).accessibilityLabel("End following")
-                if title == nil, tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff {
+                if title == nil, tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff, !tracking.gpsRough {
                     glass(Text("Recenter")) { tracking.camera.start() }.accessibilityLabel("Back to where you are")
                 }
             }

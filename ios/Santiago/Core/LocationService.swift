@@ -1,5 +1,6 @@
 import CoreLocation
 import Observation
+import UIKit
 
 /// The device's position and heading, for the map, planning from here and following a route.
 @Observable
@@ -12,6 +13,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// Half the angle it may be off, for turning the map by it.
     var headingSpread: Double { headingAccuracy.map { $0 >= 0 ? max(5, $0) : 60 } ?? 25 }
     private(set) var authorization: CLAuthorizationStatus
+    /// "Precise Location" is on for the app; without it a fix is kilometres off.
+    private(set) var isPrecise: Bool
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
     @ObservationIgnored var onFix: ((CLLocation) -> Void)?
@@ -20,6 +23,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     override init() {
         authorization = manager.authorizationStatus
+        isPrecise = manager.accuracyAuthorization == .fullAccuracy
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
@@ -28,12 +32,36 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     var isAuthorized: Bool { authorization == .authorizedWhenInUse || authorization == .authorizedAlways }
 
+    /// Asks for the exact position until the app is left (the reason is in Info.plist).
+    func askForPrecise() { manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "FollowJourney") }
+
     func requestPermission() { manager.requestWhenInUseAuthorization() }
 
     func start() {
         if authorization == .notDetermined { requestPermission() }
         manager.startUpdatingLocation()
         if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
+        watchTheScreen()
+    }
+
+    @ObservationIgnored private var turning: NSKeyValueObservation?
+
+    /// The compass says where the top of the screen points, also with the phone on its side.
+    private func watchTheScreen() {
+        guard turning == nil, let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
+        turning = scene.observe(\.effectiveGeometry, options: .initial) { [weak self] scene, _ in
+            MainActor.assumeIsolated { self?.manager.headingOrientation = Self.heading(scene.effectiveGeometry.interfaceOrientation) }
+        }
+    }
+
+    /// (the screen on its left side is the phone on its right one)
+    static func heading(_ o: UIInterfaceOrientation) -> CLDeviceOrientation {
+        switch o {
+        case .landscapeLeft: .landscapeRight
+        case .landscapeRight: .landscapeLeft
+        case .portraitUpsideDown: .portraitUpsideDown
+        default: .portrait
+        }
     }
 
     /// Following a trip (Live/TrackingStore.swift): fixes keep coming with the screen off and the app in the background, where the blue
@@ -104,9 +132,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
+        let status = manager.authorizationStatus, isPrecise = manager.accuracyAuthorization == .fullAccuracy
         Task { @MainActor in
             self.authorization = status
+            if self.isPrecise != isPrecise { self.isPrecise = isPrecise }
             if self.isAuthorized { self.start() }
         }
     }
