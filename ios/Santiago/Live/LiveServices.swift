@@ -45,7 +45,9 @@ final class LiveServices {
         Task { await TripActivity.endOrphans() }
     }
 
+    /// To the followed journey, from its Live Activity, say. The app was ended meanwhile: they want it back.
     func openTracking() {
+        guard tracking.isTracking else { return tracking.resume() }
         guard let id = tracking.journeyID, app.path.last != .tracking(id) else { return }
         app.open(.tracking(id))
     }
@@ -55,7 +57,7 @@ final class LiveServices {
         (app.showSettings, app.showAR) = (false, false)
         guard a.kind == .leave else {
             // (the app was ended meanwhile: they want it back)
-            guard tracking.isTracking else { return tracking.resume() }
+            guard tracking.isTracking else { return tracking.resume(findsAnotherWay: a.action == .replan) }
             openTracking()
             if a.action == .replan { tracking.replan() }
             return
@@ -65,7 +67,7 @@ final class LiveServices {
             app.path = [.journeys, .journeyDetail(j.id)]
             show(j, isStarted: a.action == .start)
         } else if let journey = a.journey {
-            Task { if let j = await app.journeys.reopen(journey) { show(j, isStarted: a.action == .start) } }
+            Task { if case .found(let j) = await app.journeys.reopen(journey) { show(j, isStarted: a.action == .start) } }
         } else if app.journeys.plannedTo != nil || app.journeys.copy != nil { app.path = [.journeys] }
     }
     private func show(_ j: Journey, isStarted: Bool) {

@@ -95,6 +95,56 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.journey(id: "b")?.id, "b2")
     }
 
+    /// The journey that was followed when the app ended.
+    func testAKeptJourneyIsFoundAgain() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        let kept = store.keepable(try XCTUnwrap(store.timelines["b"]))
+        func reopen() async -> String {
+            switch await store.reopen(kept) { case .found(let j): j.id; case .gone: "gone"; case .unanswered: "unanswered" }
+        }
+        store.end()
+        var found = await reopen()
+        XCTAssertEqual(found, "b")
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("b")])
+        // offered only with a bus after it now
+        var more = Fx.direct("b", dep: 40)
+        more.id = "c"
+        var bus = Fx.direct("x", dep: 110).legs[0]
+        bus.ride.tripID = "bus"
+        more.legs.append(bus)
+        answer(Fx.direct("a", dep: 10), more)
+        found = await reopen()
+        XCTAssertEqual(found, "c")
+        answer(Fx.direct("a", dep: 10))
+        found = await reopen()
+        XCTAssertEqual(found, "gone")
+        engine.plan = { _ in throw KanteError(reason: .refused, code: 5) }
+        found = await reopen()
+        XCTAssertEqual(found, "gone")
+        engine.plan = { _ in throw KanteError(reason: .down) }
+        found = await reopen()
+        XCTAssertEqual(found, "unanswered")
+    }
+
+    /// A refresh takes the place of the plan it is looked for with: its answer counts.
+    func testAKeptJourneyIsFoundThroughAnotherPlan() async throws {
+        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
+        await plan()
+        let kept = store.keepable(try XCTUnwrap(store.timelines["b"])), store = store!
+        async let found = store.reopen(kept)
+        for _ in 0..<200 where store.phase != .loading { await Task.yield() }
+        store.plan(keepSelection: true)
+        guard case .found(let j) = await found else { return XCTFail() }
+        XCTAssertEqual(j.id, "b")
+        // (they plan another trip meanwhile: neither found nor gone)
+        async let other = store.reopen(kept)
+        for _ in 0..<200 where store.phase != .loading { await Task.yield() }
+        app.to = AppPlace(name: "Chur", coordinate: .init(latitude: 46.85, longitude: 9.53), kind: .pin)
+        store.plan()
+        guard case .unanswered = await other else { return XCTFail() }
+    }
+
     func testAnswersThatHaveNoJourney() async {
         engine.plan = { _ in throw KanteError(reason: .refused, code: 5) }
         await plan()

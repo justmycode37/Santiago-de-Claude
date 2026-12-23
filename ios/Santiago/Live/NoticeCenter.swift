@@ -4,6 +4,8 @@ import UserNotifications
 protocol NoticeCenter: AnyObject {
     /// The answers go to `delegate`. Once: there is one for the whole app.
     func attach(_ delegate: UNUserNotificationCenterDelegate, categories: Set<UNNotificationCategory>)
+    /// The buttons again, in another language.
+    func name(_ categories: Set<UNNotificationCategory>)
     func isDenied() async -> Bool
     func authorize() async -> Bool
     func add(_ request: UNNotificationRequest)
@@ -17,8 +19,9 @@ final class SystemNotices: NoticeCenter {
 
     func attach(_ delegate: UNUserNotificationCenterDelegate, categories: Set<UNNotificationCategory>) {
         center.delegate = delegate
-        center.setNotificationCategories(categories)
+        name(categories)
     }
+    func name(_ categories: Set<UNNotificationCategory>) { center.setNotificationCategories(categories) }
     func isDenied() async -> Bool { await center.notificationSettings().authorizationStatus == .denied }
     func authorize() async -> Bool { (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false }
     func add(_ request: UNNotificationRequest) { center.add(request) }
