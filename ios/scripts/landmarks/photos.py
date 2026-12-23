@@ -5,7 +5,8 @@
   photos.py <id> --search "Bundeshaus Südfassade" [--most 20]  a search
   photos.py <id> --file "File:Something.jpg" [--width 3000]     one, large
 They go to <shared>/<id>/photos/ with photos.json (address, author, licence, where it was taken from) and a contact sheet contact-*.jpg."""
-import argparse, io, json, re, time, urllib.parse, urllib.request
+import argparse, io, json, re, time, urllib.error, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from kit import frame as fr
 
 API = 'https://commons.wikimedia.org/w/api.php'
@@ -15,10 +16,12 @@ AGENT = {'User-Agent': 'curl/8'}
 def ask(url):
     for i in range(5):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=60) as r: return r.read()
+            with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=20) as r: return r.read()
         except urllib.error.HTTPError as e:
             if e.code not in (429, 503) or i == 4: raise
             time.sleep(4 * 2 ** i)
+        except OSError:  # (a connection that hangs or breaks)
+            if i == 4: raise
 
 
 def query(width, **q):
@@ -33,20 +36,25 @@ def main():
     if a.category: pages = query(a.width, generator='categorymembers', gcmtitle='Category:' + a.category, gcmtype='file', gcmlimit=min(200, a.most * 2))
     elif a.search: pages = query(a.width, generator='search', gsrsearch=a.search, gsrnamespace=6, gsrlimit=min(50, a.most))
     else: pages = query(a.width, titles='|'.join(a.file))
-    new = []
-    for p in pages:
-        i = (p.get('imageinfo') or [{}])[0]
-        if i.get('mime') not in ('image/jpeg', 'image/png') or len(new) >= a.most: continue
+    new = []; info = lambda p: (p.get('imageinfo') or [{}])[0]; pages = [p for p in pages if info(p).get('mime') in ('image/jpeg', 'image/png', 'image/tiff')][:a.most]; have = {k['title'] for k in known}
+
+    def load(p):
+        if p['title'] in have and not a.file: return None
+        try: return ask(info(p).get('thumburl') or info(p)['url'])
+        except OSError as e: print(f"  left out, {e}: {p['title']}")
+    for p, data in zip(pages, ThreadPoolExecutor(3).map(load, pages)):  # (each is kept as it comes, so that a run can be broken off)
+        i = info(p)
         old = next((k for k in known if k['title'] == p['title']), None)
         if old and not a.file: new.append(old); continue
+        if data is None: continue
         m = i.get('extmetadata', {}); txt = lambda k: re.sub('<[^>]+>', '', m.get(k, {}).get('value', '')).strip(); c = (p.get('coordinates') or [{}])[0]
         n = old['n'] if old else max([k['n'] for k in known], default=0) + 1; f = f'{n:03d}.jpg'
-        im = Image.open(io.BytesIO(ask(i.get('thumburl') or i['url']))).convert('RGB'); im.save(d / f, quality=92); time.sleep(0.4)
+        im = Image.open(io.BytesIO(data)).convert('RGB'); im.save(d / f, quality=92)
         e = dict(n=n, file=f, title=p['title'], page=i['descriptionurl'], author=txt('Artist')[:80], licence=txt('LicenseShortName'), taken=txt('DateTimeOriginal')[:20], camera=[c['lat'], c['lon']] if c else None, size=im.size)
         if old: known[known.index(old)] = e
         else: known.append(e)
-        new.append(e)
-    lst.write_text(json.dumps(known, indent=1, ensure_ascii=False)); cols, W, H = 5, 380, 290
+        new.append(e); lst.write_text(json.dumps(known, indent=1, ensure_ascii=False))
+    cols, W, H = 5, 380, 290
     for s in range(0, len(new), 20):
         part = new[s:s + 20]; sheet = Image.new('RGB', (cols * W, -(-len(part) // cols) * H), 'white'); dr = ImageDraw.Draw(sheet)
         for k, e in enumerate(part): im = Image.open(d / e['file']); im.thumbnail((W - 8, H - 26)); x, y = k % cols * W, k // cols * H; sheet.paste(im, (x + 4, y + 20)); dr.text((x + 6, y + 5), f"{e['n']}  {e['title'][5:50]}", fill='black')
