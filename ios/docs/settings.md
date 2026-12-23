@@ -45,6 +45,7 @@ are fetched when chosen. A change shows at once, without a restart.
 - `AppLanguageRoot` sets the locale, the writing direction and UIKit's traits for the whole window.
 - **What Google gets**: `Resources/Data/Strings/app-strings.json`, the app's own texts with their gaps as `{1}`, all at once. Never a place, a
   name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.
+  What does not come is asked for after ever longer pauses (20 s, doubling to an hour), and never offline or out of sight.
   Without a connection it says so and stays with the last language.
 - Google sees each text on its own and may take it for something else: "Bay" was the sea's, "Coaches" a team's trainers, "Board 18:02" a
   panel. `ClearerEnglish` (Settings/Model) says what is asked instead; the app's English stays as it is. A new text of one or two words with a
