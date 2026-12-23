@@ -96,6 +96,8 @@ final class AppModel {
     var sheetHeight: CGFloat = 0
     /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.
     var footInset: CGFloat = 34
+    /// The keyboard is up over a page.
+    var hasKeyboard = false
     /// How tall the strip over the tabs is (App/Shell/Strip.swift).
     var stripHeight: CGFloat = 54
     /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (Map/MapTopBar.swift); 0 without one.
