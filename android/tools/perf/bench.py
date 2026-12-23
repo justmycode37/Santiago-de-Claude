@@ -548,6 +548,10 @@ def main() -> None:
     ap.add_argument("--prepare-map", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--repeat-index", type=int, help=argparse.SUPPRESS)
     args = ap.parse_args()
+    # The locked child processes run in another folder.
+    for name in ("apk", "ab_apk_a", "ab_apk_b", "results_dir"):
+        if getattr(args, name):
+            setattr(args, name, os.path.abspath(getattr(args, name)))
 
     scenarios = (
         [s.strip() for s in args.only.split(",") if s.strip()]
