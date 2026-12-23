@@ -36,7 +36,7 @@ jobs:
           {
             echo '## Logic Instruction Benchmarks (Release)'
             echo '```'
-            grep -E "PERF_BENCH|Executed|Test run" "${TMPDIR%/}"/santiago-logic-*/test.log || cat bench-logic.txt
+            grep -E "PERF_AB|PERF_BENCH|Executed|Test run" "${TMPDIR%/}"/santiago-logic-*/test.log || cat bench-logic.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
