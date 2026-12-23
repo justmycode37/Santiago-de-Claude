@@ -772,16 +772,19 @@ private nonisolated final class ShelfJournal: Sendable {
 
     private struct State {
         var pending: [TileKey: (gen: UInt64, kept: TileShelf.Kept)] = [:]
+        var written: Set<TileKey> = []
         var gen: UInt64 = 0
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     func read(_ k: TileKey) -> TileShelf.Kept? { state.withLock { $0.pending[k]?.kept } }
+    func has(_ k: TileKey) -> Bool { state.withLock { $0.pending[k] != nil || $0.written.contains(k) } }
 
     func stage(_ k: TileKey, _ kept: TileShelf.Kept) -> UInt64 {
         state.withLock { s in
             s.gen &+= 1
             s.pending[k] = (s.gen, kept)
+            s.written.insert(k)
             return s.gen
         }
     }
@@ -790,6 +793,10 @@ private nonisolated final class ShelfJournal: Sendable {
         state.withLock { s in
             if s.pending[k]?.gen == gen { s.pending[k] = nil }
         }
+    }
+
+    func forget(_ k: TileKey) {
+        state.withLock { s in _ = s.written.remove(k) }
     }
 }
 
@@ -816,18 +823,23 @@ nonisolated final class TileShelf: Sendable {
         self.journal = ShelfJournal.forFolder(self.folder)
         let myFolder = self.folder
         let mine = myFolder.lastPathComponent
-        // Scan existing cache keys asynchronously so `isOnDisk` / `read` skip ENOENT syscalls on cold start.
-        Task.detached(priority: .userInitiated) { [weak self] in
-            var found: Set<TileKey> = []
-            if let names = try? FileManager.default.contentsOfDirectory(atPath: myFolder.path) {
-                found.reserveCapacity(names.count)
-                for n in names { if let k = Self.parseKey(n) { found.insert(k) } }
+        if FileManager.default.fileExists(atPath: myFolder.path) {
+            // Existing warm cache: scan keys off the main thread so lookups avoid ENOENT syscalls.
+            Task.detached(priority: .userInitiated) { [weak self] in
+                var found: Set<TileKey> = []
+                if let names = try? FileManager.default.contentsOfDirectory(atPath: myFolder.path) {
+                    found.reserveCapacity(names.count)
+                    for n in names { if let k = Self.parseKey(n) { found.insert(k) } }
+                }
+                self?.state.withLock { s in
+                    s.index.formUnion(found)
+                    s.indexReady = true
+                    s.dirReady = true
+                }
             }
-            self?.state.withLock { s in
-                s.index.formUnion(found)
-                s.indexReady = true
-                if !found.isEmpty { s.dirReady = true }
-            }
+        } else {
+            // Cold cache: folder does not exist yet, so index is immediately known empty.
+            state.withLock { $0.indexReady = true }
         }
         // (what an older version of the app wrote goes, not in the frame that asks for this)
         Task.detached(priority: .utility) {
@@ -848,23 +860,28 @@ nonisolated final class TileShelf: Sendable {
 
     /// Fast O(1) cache presence hint: true = known on disk or staged, false = known absent, nil = scan still running.
     func isOnDisk(_ k: TileKey) -> Bool? {
-        if journal.read(k) != nil { return true }
+        if journal.has(k) { return true }
         return state.withLock { s in s.indexReady ? s.index.contains(k) : nil }
     }
 
     func read(_ k: TileKey, isMapped: Bool = false) -> Kept? {
         if let staged = journal.read(k) { return staged }
-        let skip = state.withLock { s in s.indexReady && !s.index.contains(k) }
+        let skip = !journal.has(k) && state.withLock { s in s.indexReady && !s.index.contains(k) }
         if skip { return nil }
         let file = file(k)
         // (mapped, the disk would be read where the bytes are first looked at: on the main thread, in a frame)
-        guard let data = try? Data(contentsOf: file, options: isMapped ? .alwaysMapped : []) else { return nil }
+        guard let data = try? Data(contentsOf: file, options: isMapped ? .alwaysMapped : []) else {
+            journal.forget(k)
+            _ = state.withLock { $0.index.remove(k) }
+            return nil
+        }
         let at = (try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date) ?? .distantPast
         if data.count < 2 {
             return Date().timeIntervalSince(at) < (data.isEmpty ? Self.emptyFor : Self.brokenFor) ? (data.isEmpty ? .empty : .broken) : nil
         }
         guard let blob = try? TileBlob(data) else {
             try? FileManager.default.removeItem(at: file)
+            journal.forget(k)
             _ = state.withLock { $0.index.remove(k) }
             return nil
         }
@@ -922,6 +939,7 @@ nonisolated final class TileShelf: Sendable {
             total -= f.size
         }
         if !removed.isEmpty {
+            for k in removed { journal.forget(k) }
             state.withLock { s in for k in removed { s.index.remove(k) } }
         }
     }

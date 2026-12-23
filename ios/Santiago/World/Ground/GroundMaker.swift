@@ -38,6 +38,7 @@ final class GroundMaker {
     private var workerLoad = [0, 0, 0, 0]
     /// Disk caches of LZ4-compressed rendered map pages (light and dark, 20 MB each; stays within base map's 120 MB total).
     private var lightPages: TileShelf?, darkPages: TileShelf?
+    private var cacheMissed: Set<TileKey> = []
     /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
     var isBusy: Bool { !making.isEmpty || !ready.isEmpty || step != .make }
@@ -57,6 +58,7 @@ final class GroundMaker {
         making.values.forEach { $0.cancel() }
         making = [:]
         workerLoad = [0, 0, 0, 0]
+        cacheMissed = []
         tiles = [:]
         turn += 1
         seen = -1
@@ -147,7 +149,7 @@ final class GroundMaker {
             for w in wishes.prefix(32) {
                 if free.isEmpty || making.count >= maxWorkers { break }
                 if making[w.key] != nil || ready.contains(where: { $0.key == w.key }) { continue }
-                if let shelf, shelf.isOnDisk(w.key) == true {
+                if let shelf, !cacheMissed.contains(w.key), shelf.isOnDisk(w.key) != false {
                     makeFromCache(kind, w.key, w.rank, free.removeLast(), shelf, feed)
                     continue
                 }
@@ -163,7 +165,7 @@ final class GroundMaker {
             (asked, seen) = (frame.time, version)
             missing.removeAll(keepingCapacity: true)
             for w in wishes.prefix(48) {
-                if let shelf, shelf.isOnDisk(w.key) == true { continue }
+                if let shelf, !cacheMissed.contains(w.key), shelf.isOnDisk(w.key) != false { continue }
                 for j in needs(kind, w.key) {
                     if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
                 }
@@ -216,6 +218,7 @@ final class GroundMaker {
             }
             free.append(buffer)
             if turn == self.turn, isWhole, !ok {
+                cacheMissed.insert(key)
                 version += 1
                 feed.arrived()
             }
@@ -233,18 +236,10 @@ final class GroundMaker {
                 if let t = tiles[TileQueue.Job(source: sources[0], key: TileKey(Int(key.level) + 1, Int(key.x) * 2 + x, Int(key.y) * 2 + y))] { photos.append((t.blob, x, y)) }
             } }
         } else { needed = needs(kind, key).map { tiles[$0]?.blob } }
-        let cacheable = pageShelf != nil && needed.allSatisfy { $0 != nil }
+        let cacheShelf = (pageShelf != nil && needed.allSatisfy { $0 != nil }) ? pageShelf : nil
         making[key] = Task {
-            let seconds: Double
-            switch kind {
-            case .photo: seconds = await GroundDrawing.photos(photos, to)
-            case let .map(dark): seconds = await drawing.map(key, dark: dark, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
-            }
+            let seconds = await Self.renderPage(kind, key, drawing: drawing, photos: photos, needed: needed, to: to, pageShelf: cacheShelf)
             let isWhole = !Task.isCancelled
-            if isWhole, cacheable, let pageShelf {
-                let copy = Data(bytes: to.to, count: Self.rawPageBytes)
-                Task.detached(priority: .utility) { Self.packPage(copy, into: pageShelf, key: key) }
-            }
             if isWhole, took.count < 1000 { took.append(seconds) }
             if turn == self.turn {
                 making[key] = nil
@@ -254,6 +249,23 @@ final class GroundMaker {
             if turn == self.turn, isWhole { ready.append((key, buffer, rank)) } else { free.append(buffer) }
             feed.arrived()
         }
+    }
+
+    @concurrent private nonisolated static func renderPage(
+        _ kind: Kind, _ key: TileKey, drawing: GroundDrawing,
+        photos: [(blob: TileBlob, x: Int, y: Int)], needed: [TileBlob?],
+        to: Memory, pageShelf: TileShelf?
+    ) async -> Double {
+        let seconds: Double
+        switch kind {
+        case .photo: seconds = await GroundDrawing.photos(photos, to)
+        case let .map(dark): seconds = await drawing.map(key, dark: dark, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+        }
+        if !Task.isCancelled, let pageShelf {
+            let copy = Data(bytes: to.to, count: Self.rawPageBytes)
+            Task.detached(priority: .utility) { Self.packPage(copy, into: pageShelf, key: key) }
+        }
+        return seconds
     }
 
     @concurrent private nonisolated static func unpackPage(_ shelf: TileShelf, _ key: TileKey, _ memory: Memory) async -> (Bool, Double) {

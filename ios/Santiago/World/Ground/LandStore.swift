@@ -61,7 +61,7 @@ final class LandStore {
                     if place == places.count { places.append(nil); uses.append(0) }
                     places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short)
                     uses[place] = gpu.ring.frame
-                    slots[key] = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, sourceBlob: blob, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born)
+                    slots[key] = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, sourceBlob: blob, cuts: Self.cuts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born)
                     version += 1
                     cascadeChildren(of: key, gpu: gpu, now: now, done: done)
                     done()
@@ -78,8 +78,8 @@ final class LandStore {
 
     private func putStandard(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
         guard slots[key] == nil, !busy.contains(key) else { return }
-        let above = slots[LandGrid.parent(key)]?.sheet
-        guard above != nil || key.level == LandTree.first else {
+        let aboveSlot = slots[LandGrid.parent(key)]
+        guard aboveSlot != nil || key.level == LandTree.first else {
             early[key] = blob
             if !WorldLoadMode.legacy, earlySheets[key] == nil {
                 Task { [weak self] in
@@ -100,7 +100,7 @@ final class LandStore {
             while bytes + size > limit, drop(gpu) {}
             guard let slice = gpu.arena.take(size) else { return }
             let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: sheet.points), triangles: slice.contents + vertices)
-            let steps = await Self.copy(sheet, above, to, shelf: shelf, key: key)
+            let steps = await Self.copy(sheet, aboveSlot, to, shelf: shelf, key: key)
             bytes += slice.bytes
             // (one after the other: a tile waits until the one above it has come in, so there are never two steps at once)
             let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
@@ -146,9 +146,9 @@ final class LandStore {
         blob.read(3, as: UInt8.self) { if let p = $0.baseAddress { to.triangles.copyMemory(from: p, byteCount: indexBytes) } }
     }
 
-    @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ above: LandSheet?, _ to: Memory, shelf: TileShelf?, key: TileKey) async -> LandSheet.Steps {
+    @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ aboveSlot: LandSlot?, _ to: Memory, shelf: TileShelf?, key: TileKey) async -> LandSheet.Steps {
         sheet.blob.read(3, as: UInt8.self) { to.triangles.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
-        let steps = sheet.write(to: to.vertices, above: above)
+        let steps = sheet.write(to: to.vertices, above: aboveSlot?.sheet)
         if let shelf {
             var w = TileBlob.Writer()
             w.add([sheet.low, sheet.range, Float(sheet.points), Float(sheet.corners), steps.usual, steps.most, steps.edge])

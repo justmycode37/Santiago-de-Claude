@@ -5,23 +5,26 @@ import simd
 
 /// Lazily materializes `LandSheet` (with its triangle spatial index) only when height/slope queries actually touch this tile.
 nonisolated final class LazyLandSheet: Sendable {
-    private let key: TileKey, blob: TileBlob
+    private let key: TileKey, blob: TileBlob, cuts: [LandmarkIndex.Cut]
     private let state = OSAllocatedUnfairLock<LandSheet?>(initialState: nil)
 
     init(sheet: LandSheet) {
         self.key = sheet.key
         self.blob = sheet.blob
+        self.cuts = []
         state.withLock { $0 = sheet }
     }
 
-    init(key: TileKey, blob: TileBlob) {
+    init(key: TileKey, blob: TileBlob, cuts: [LandmarkIndex.Cut] = []) {
         self.key = key
         self.blob = blob
+        self.cuts = cuts
     }
 
     var sheet: LandSheet? {
         if let existing = state.withLock({ $0 }) { return existing }
-        guard let built = LandSheet(key, blob) else { return nil }
+        let prepared = cuts.isEmpty ? blob : LandCut.apply(cuts, to: blob, key)
+        guard let built = LandSheet(key, prepared) else { return nil }
         return state.withLock { s in
             if let existing = s { return existing }
             s = built
@@ -61,14 +64,14 @@ nonisolated struct LandSlot: Sendable {
     }
 
     /// Fast initializer from pre-baked GPU-layout disk cache without eagerly building `LandSheet`'s spatial grid.
-    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], sourceBlob: TileBlob, steps: LandSheet.Steps, place: Int, born: Double) {
+    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], sourceBlob: TileBlob, cuts: [LandmarkIndex.Cut] = [], steps: LandSheet.Steps, place: Int, born: Double) {
         let r = LandGrid.rect(key)
         self.key = key
         self.rect = r
         self.low = low
         self.range = range
         self.parts = parts
-        self.lazySheet = LazyLandSheet(key: key, blob: sourceBlob)
+        self.lazySheet = LazyLandSheet(key: key, blob: sourceBlob, cuts: cuts)
         (self.steps, self.place, self.born) = (steps, place, born)
         let n = Double(1 << Int(key.level))
         waist = (LocalFrame.y((Double(key.y) + 0.5) / n * 180 - 90) - r.north) / r.height
