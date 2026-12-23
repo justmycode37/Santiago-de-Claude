@@ -87,6 +87,19 @@ class Kit(unittest.TestCase):
         true = (gx > 5) & (gx < 15) & (gy > 4) & (gy < 16); far = lambda m: float(np.median(check.outline(m, scan, step))); self.assertLess(far(true), 0.15)
         survey = check.moved(true, 0.5, -0.5, step); self.assertGreater(far(survey), 0.3); self.assertLess(far(check.moved(survey, -0.5, 0.5, step)), 0.15); self.assertGreater(far((gx > 5.6) & (gx < 14.4) & (gy > 4.6) & (gy < 15.4)), 0.3)
 
+    def test_only_what_passed_is_in_the_apps_list(self):
+        import make
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'OUT', Path(d)), mock.patch.object(frame, 'PASSED', Path(d) / 'passed'):
+            b = lambda lod: slm.level(self.box(lod)); l = frame.landmark('eth'); ids = lambda: [q['id'] for q in json.loads((Path(d) / 'landmarks.json').read_text())['landmarks']]
+            write = lambda foot: (slm.write(Path(d) / 'eth.slm', l, [b(0), b(1), b(2)], foot), make.index()); write(450.0); self.assertEqual(ids(), [])
+            frame.note('eth', True); make.index(); self.assertEqual(ids(), ['eth']); write(451.0); self.assertEqual(ids(), [])  # (built anew: to be checked again)
+            frame.note('eth', True); (Path(d) / 'eth.slm').unlink(); make.index(); self.assertEqual(ids(), []); frame.note('eth', False); self.assertFalse(frame.passed('eth'))
+
+    def box(self, lod): b = build.Builder(lod); b.box(-3, -2, 450, 3, 2, 460, 'bern'); return b
+
+    def test_the_committed_list_is_whole(self):
+        for q in json.loads((frame.OUT / 'landmarks.json').read_text())['landmarks']: self.assertTrue(frame.passed(q['id']), q['id']); self.assertEqual((frame.OUT / f"{q['id']}.slm").stat().st_size, q['bytes'])
+
     def test_a_moved_landmark_is_noticed(self):
         l = dict(id='a', lat=47.1234567, lon=8.1, radius=50)
         with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'SHARED', Path(d)):

@@ -119,7 +119,9 @@ Little endian. `kit/slm.py` writes it, `World/Model/LandmarkFile.swift` reads it
 A vertex is 12 bytes: x, y, z (Int16; place = middle + step · value), material, shade (UInt8), normal (3 × Int8, 127 = 1), tone (UInt8, 128 = none, a step is 1/250 of the brightness). Before packing, vertices are differences to the one before, byte plane by byte plane (x low, x high, y low … z high, material,
 shade, normal x, y, z, tone), then the indices as zig-zag differences in four planes.
 
-`Resources/Landmarks/landmarks.json` lists all of them with place, foot, top, reach, size and `replaces`, and the materials.
+`Resources/Landmarks/landmarks.json` is the app's list, with place, foot, top, reach, size and `replaces`, and the materials. **Only what passed is in it:** `check.py` writes the
+sha256 of a file that passed to `scripts/landmarks/passed/<id>.txt`, and the list is made from these (`make.py` and `check.py` do it by themselves). A model built anew is out of the
+list until it passes again. Commit the `.slm`, its `passed/<id>.txt` and the list together, and no `.slm` of a model in work. After a merge: `$PY -c "import make; make.index()"`.
 
 **For the renderer**
 

@@ -2,7 +2,7 @@
 """Measures a model against the laser scan and the surveyed building, and paints the errors.
 
   check.py <id> [--z 0.6]     writes <shared>/<id>/report.png and report.json, prints the numbers
-It ends with PASSED or FAILED (exit code 1); the limits are in LIMITS below. It also judges what the last make.py found (faces seen from
+It ends with PASSED or FAILED (exit code 1); the limits are in LIMITS below. Only a file that passed gets into the app's list (passed/<id>.txt). It also judges what the last make.py found (faces seen from
 behind, flicker, loose pieces, triangles). Left out of the measuring are plants, what lies under 1 m over the ground, and what a model names in
 IGNORE = [(x0, y0, x1, y1, 'the reason'), …] in its own frame (scaffolding, cranes, a neighbour's roof). Without a reason it fails.
 Only between two heights, and round any footprint: ([(x, y), …], z0, z1, 'the reason'): inside glass towers lie the mirror images of what stands round them.
@@ -15,7 +15,7 @@ from scipy.spatial import cKDTree
 from kit import frame as fr, render, slm
 from kit.ray import Scene
 from kit.truth import Truth
-from make import module
+from make import index, module
 
 
 LIMITS = dict(scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), flicker=(0.5, 1.0, 9.0))  # metres, and m² by level
@@ -155,7 +155,7 @@ def main():
         if k in res: print(f'  {k}: {rnd(res[k])}')
     if 'model_to_survey' in res.get('outline', {}): print(f"  note: the outline is measured against the scan ({t.l['outline']['why']}); to the survey it is {res['outline']['model_to_survey']:.2f} m")
     for q in res.get('tops', []): print(f"  top {q['x']:7.1f} {q['y']:7.1f}: scan {q['scan']:.2f}, model {q['model']:.2f}, {q['error']:+.2f}{'   LOOK' if abs(q['error']) > 0.5 else ''}")
-    bad = verdict(res, mod, t.l, t.d); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)
+    bad = verdict(res, mod, t.l, t.d); fr.note(a.id, not bad); index(); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)
 
 
 if __name__ == '__main__': main()
