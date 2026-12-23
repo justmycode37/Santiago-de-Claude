@@ -32,7 +32,7 @@ final class MapHost: NSObject {
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { [weak self] (_: MapCanvasView, _) in
             self?.refreshTheme()
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
+        for n in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] { NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: n, object: nil) }
         addGestures()
     }
 
@@ -277,13 +277,13 @@ final class MapHost: NSObject {
         return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5))
     }
 
-    private func refreshTheme() {
-        // (in the background iOS looks at the app in light and in dark for its pictures: not worth another map each time)
-        guard UIApplication.shared.applicationState != .background else { return }
+    private func refreshTheme(comingBack: Bool = false) {
         let now = readTheme()
         view.credit.show(now)
         placeCredit()
-        guard now != theme else { return }
+        // (in the background iOS looks at the app in light and in dark for its pictures: not worth another map each time. On the way
+        // to the front the app is still said to be there)
+        guard now != theme, comingBack || UIApplication.shared.applicationState != .background else { return }
         theme = now
         if MapStyle(now) != ground {
             ground = MapStyle(now)
@@ -302,7 +302,7 @@ final class MapHost: NSObject {
     let warmUp = MapWarmUp()
     private var warmed = false
 
-    @objc private func cameBack() { refreshTheme() }
+    @objc private func cameBack() { refreshTheme(comingBack: true) }
 
     func styleChanged() { refreshTheme() }
 
