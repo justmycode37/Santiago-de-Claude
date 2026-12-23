@@ -39,7 +39,7 @@ enum SheetRoute: Hashable {
     }
 
     /// The trip's: its journeys, or one of them.
-    var isTrip: Bool {
+    nonisolated var isTrip: Bool {
         switch self {
         case .journeys, .journeyDetail: return true
         default: return false
