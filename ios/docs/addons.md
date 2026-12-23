@@ -9,8 +9,8 @@ have it. A new one is a case there, and one in `AddonPreferences` when it has se
 of those are on, in the web's shape. A new device has none; one that was used before the add-ons keeps them all. Ask
 `addons.isEnabled(.ar)`. Removing keeps what an add-on saved.
 
-`AddonsScreen` lists them as the App Store does, `AddonDetailScreen` is the page of one. Everything is in the app already, so "Get"
-downloads nothing: the web's "Downloading…", "Try again" and update states are gone.
+`AddonsScreen` is one list of all of them, each with its switch; `AddonDetailScreen` is the page of one, with "Remove". Everything is in
+the app already, so the switch also gets an add-on: the web's "Get", "Downloading…", "Try again" and update states are gone.
 
 ## Community events
 

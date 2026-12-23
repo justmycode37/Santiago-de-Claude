@@ -1,32 +1,24 @@
 import AVFoundation
 import SwiftUI
 
-/// Settings › Add-ons, like the App Store's list: what is on this iPhone with its switch, what can be got with "Get". A tap
-/// opens the add-on's page (src/extensions/addons-page.ts).
+/// Settings › Add-ons: all of them in one list, each with its switch. A tap opens the add-on's page
+/// (src/extensions/addons-page.ts).
 struct AddonsScreen: View {
     @Environment(Addons.self) private var addons
     @State private var removing: Addon?
 
     var body: some View {
         GroupedList {
-            if !addons.installed.isEmpty {
-                Section {
-                    ForEach(addons.installed) { addon in
+            Section {
+                ForEach(Addon.allCases) { addon in
+                    if addons.isInstalled(addon) {
                         row(addon)
-                            .swipeActions { Button("Remove", role: .destructive) { removing = addon }.tint(.red) }
+                            .swipeActions { Button("Remove", role: .destructive) { removing = addon }.tint(Palette.alert) }
                             .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { removing = addon } }
-                    }
-                } header: { Text("Installed") }
-            }
-            if !addons.available.isEmpty {
-                Section {
-                    ForEach(addons.available) { row($0) }
-                } header: { Text("Available") } footer: {
-                    if addons.installed.isEmpty { Text("The map, search, journeys and live departures work without any add-on.") }
+                    } else { row(addon) }
                 }
-            }
+            } footer: { Text("The map, search, journeys and live departures work without any add-on.") }
         }
-        .animation(.snappy, value: addons.on)
         .navigationTitle(Text("Add-ons"))
         .navigationBarTitleDisplayMode(.inline)
         .removeAddon($removing)
@@ -34,15 +26,14 @@ struct AddonsScreen: View {
 
     private func row(_ addon: Addon) -> some View {
         NavigationLink(value: SettingsPlace.addon(addon)) {
-            AddonHead(addon: addon, size: 52) { AddonControl(addon: addon) }
+            AddonHead(addon: addon) { AddonSwitch(addon: addon) }
         }
         .navigationLinkIndicatorVisibility(.hidden)
-        .alignmentGuide(.listRowSeparatorLeading) { _ in 64 }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
     }
 }
 
-/// The page of an add-on: Get or its switch, what it does, what it needs, its own settings, and Remove.
+/// The page of an add-on: its switch, what it does, what it needs, its own settings, and Remove.
 struct AddonDetailScreen: View {
     let addon: Addon
     @Environment(Addons.self) private var addons
@@ -52,7 +43,7 @@ struct AddonDetailScreen: View {
     var body: some View {
         GroupedList {
             Section {
-                AddonHead(addon: addon, size: 76, large: true) { AddonControl(addon: addon) }
+                AddonHead(addon: addon, large: true) { AddonSwitch(addon: addon) }
                     .padding(.vertical, 4)
                 if let problem = addon.problem {
                     Label { Text(problem) } icon: { Image(systemName: "exclamationmark.circle") }
@@ -86,10 +77,9 @@ struct AddonDetailScreen: View {
     }
 }
 
-/// An add-on's icon, name and line, with its button or switch at the end (below, at the largest text sizes).
+/// An add-on's icon, name and line, with its switch at the end (below, at the largest text sizes, where the icon goes).
 private struct AddonHead<Control: View>: View {
     let addon: Addon
-    let size: CGFloat
     var large = false
     @ViewBuilder var control: () -> Control
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -97,9 +87,11 @@ private struct AddonHead<Control: View>: View {
     var body: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
-            AddonIcon(addon: addon, size: size)
+            if !typeSize.isAccessibilitySize {
+                if large { Image(systemName: addon.symbol).font(.largeTitle).frame(width: 52).accessibilityHidden(true) } else { SettingIcon(symbol: addon.symbol) }
+            }
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: addon.name).font(large ? .title2.bold() : .body.weight(.semibold))
+                Text(verbatim: addon.name).font(large ? .title2.bold() : .body)
                 Text(addon.summary).font(large ? .subheadline : .footnote).foregroundStyle(.secondary).wholeText()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,24 +100,18 @@ private struct AddonHead<Control: View>: View {
     }
 }
 
-/// "Get", or the switch of an add-on that is there.
-private struct AddonControl: View {
+/// On also gets an add-on that is not there yet: everything is in the app already.
+private struct AddonSwitch: View {
     let addon: Addon
     @Environment(Addons.self) private var addons
 
     var body: some View {
-        if addons.isInstalled(addon) {
-            Toggle(isOn: Binding(get: { addons.isEnabled(addon) }, set: { addons.setEnabled(addon, $0) })) { Text(verbatim: addon.name) }
-                .labelsHidden()
-                .sensoryFeedback(.selection, trigger: addons.isEnabled(addon))
-        } else {
-            Button { addons.install(addon) } label: { Text("Get").font(.subheadline.bold()).textCase(.uppercase).padding(.horizontal, 6) }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(Palette.accentInk)
-                .disabled(addon.problem != nil)
-                .accessibilityLabel("Get \(addon.name)")
-        }
+        Toggle(isOn: Binding(get: { addons.isEnabled(addon) }, set: { on in
+            withAnimation(.snappy) { if on { addons.install(addon) } else { addons.setEnabled(addon, false) } }
+        })) { Text(verbatim: addon.name) }
+            .labelsHidden()
+            .disabled(addon.problem != nil && !addons.isEnabled(addon))
+            .sensoryFeedback(.selection, trigger: addons.isEnabled(addon))
     }
 }
 
@@ -217,19 +203,5 @@ struct AddonPreferences: View {
             if !on { hidden.append(group.rawValue) }
             store.settings.mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
         })
-    }
-}
-
-/// The add-on's symbol: plain, in the accent.
-struct AddonIcon: View {
-    let addon: Addon
-    var size: CGFloat = 40
-
-    var body: some View {
-        Image(systemName: addon.symbol)
-            .font(.system(size: size * 0.6))
-            .foregroundStyle(Palette.accentInk)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
     }
 }
