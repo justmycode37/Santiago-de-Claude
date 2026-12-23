@@ -76,7 +76,12 @@ enum DebugScene {
         var r = Kante_V1_SearchRequest()
         r.q = s
         r.limit = 1
-        guard let p = try? await app.kante.search(r).results.first else { return nil }
+        var found: Kante_V1_Place?
+        for _ in 0..<4 where found == nil { // (an engine that is busy is asked again: a picture of an empty form shows nothing)
+            found = try? await app.kante.search(r).results.first
+            if found == nil { try? await Task.sleep(for: .seconds(1)) }
+        }
+        guard let p = found else { return nil }
         return AppPlace(id: p.id, name: p.name, coordinate: p.pos.coordinate, kind: p.kind == .station ? .stop : .poi, kanteID: p.id)
     }
 }
