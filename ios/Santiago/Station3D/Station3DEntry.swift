@@ -68,13 +68,16 @@ struct StationCardAction: View {
     let name: String
     var platform = ""
     var coordinate: CLLocationCoordinate2D?
+    /// A round button without a word, for the row at the foot of a place's card.
+    var isRound = false
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
 
     var body: some View {
         if addons.isEnabled(.station3D),
            let v = app.stationViews.platform(uic: stationID, name: name, ref: platform, at: coordinate, level: nil, whole: platform.isEmpty) {
-            CardAction("3D view", symbol: "cube.transparent") { app.open(.station3DWalk(v.request)) }.accessibilityLabel(v.title)
+            if isRound { RoundGlassButton("cube.transparent", label: "3D view") { app.open(.station3DWalk(v.request)) } }
+            else { CardAction("3D view", symbol: "cube.transparent") { app.open(.station3DWalk(v.request)) }.accessibilityLabel(v.title) }
         }
     }
 }
