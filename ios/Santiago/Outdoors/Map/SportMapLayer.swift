@@ -228,10 +228,11 @@ final class SportWayLayer: MapLayer {
                             width: .init([(10, 5.5), (15, 10)]), band: .journey, order: 11))
         let looks = Dictionary(grouping: r.legs) { l in l.kind == .walk ? "walk" : l.kind == .lift ? "lift" : "way\(l.grade ?? -1)" }
         for (look, legs) in looks.sorted(by: { $0.key < $1.key }) {
-            let first = legs[0], dashed = first.kind == .way && sport.isDashed(first.grade)
-            let ink = first.kind == .lift ? SportInk.lift : first.kind == .walk ? .walk : sport.ink(first.grade)
+            // (a lift is a whole line, a walk dots, a run or trail without a grade dashes: the three greys)
+            let first = legs[0], walk = first.kind == .walk, dashed = first.kind == .way && (first.grade == nil || sport.isDashed(first.grade))
+            let ink = first.kind == .lift ? SportInk.lift : walk ? .walk : sport.ink(first.grade)
             out.append(MapShape(id: "leg|\(look)", geometry: .lines(legs.map { $0.path.map(\.coordinate) }), stroke: .init(ink, night: night),
-                                width: .init([(10, 2.5), (15, 5)]), dash: dashed ? [2, 1.2] : nil, cap: dashed ? .butt : .round, band: .journey, order: 12))
+                                width: .init([(10, 2.5), (15, 5)]), dash: walk ? [0.01, 1.75] : dashed ? [2, 1.2] : nil, cap: dashed ? .butt : .round, band: .journey, order: 12))
         }
         return out
     }
