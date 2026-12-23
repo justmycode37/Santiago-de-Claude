@@ -91,7 +91,7 @@ struct LeaveCard: View {
 
     var body: some View {
         let isLarge = typeSize.isAccessibilitySize
-        Button { search.leave(for: place) } label: {
+        Button { search.planFromHere(to: place) } label: {
             // (very large text: how soon stands under the name)
             let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
             layout {

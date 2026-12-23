@@ -32341,6 +32341,28 @@
         }
       }
     },
+    "Precise location is off: the nearest stop may be another one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genauer Standort ist aus: Die nächste Haltestelle kann eine andere sein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La position exacte est désactivée : l’arrêt le plus proche peut être un autre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La posizione esatta è disattivata: la fermata più vicina può essere un’altra."
+          }
+        }
+      }
+    },
     "Precise location is off: your start may be a few kilometres off.": {
       "localizations": {
         "de": {
@@ -49725,6 +49747,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "La tua posizione"
+          }
+        }
+      }
+    },
+    "Where you are now is not known yet. Once it is, the trip is planned again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr jetziger Standort ist noch nicht bekannt. Sobald er es ist, wird die Reise neu geplant."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre position actuelle n’est pas encore connue. Dès qu’elle le sera, le trajet sera recalculé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua posizione attuale non è ancora nota. Appena lo sarà, il viaggio verrà ricalcolato."
+          }
+        }
+      }
+    },
+    "Where you are now is not known yet: the nearest stop may be another one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr jetziger Standort ist noch nicht bekannt: Die nächste Haltestelle kann eine andere sein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre position actuelle n’est pas encore connue : l’arrêt le plus proche peut être un autre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua posizione attuale non è ancora nota: la fermata più vicina può essere un’altra."
           }
         }
       }

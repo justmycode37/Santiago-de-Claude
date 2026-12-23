@@ -47,6 +47,7 @@ final class LiveServices {
 
     /// To the followed journey, from its Live Activity, say. The app was ended meanwhile: they want it back.
     func openTracking() {
+        app.uncover()
         guard tracking.isTracking else { return tracking.resume() }
         guard let id = tracking.journeyID else { return }
         app.searching = false
@@ -55,7 +56,7 @@ final class LiveServices {
 
     /// A notification was tapped, or one of its buttons: to the journey it is about.
     private func acted(_ a: ReminderCenter.Answer) {
-        (app.showSettings, app.showAR) = (false, false)
+        app.uncover()
         guard a.kind == .leave else {
             // (the app was ended meanwhile: they want it back)
             guard tracking.isTracking else { return tracking.resume(findsAnotherWay: a.action == .replan) }

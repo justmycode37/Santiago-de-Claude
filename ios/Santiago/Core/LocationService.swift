@@ -8,6 +8,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var location: CLLocation?
     /// How old the fix is, in seconds (by the phone's own clock, which stamps the fixes: `AppClock` may be at another time).
     var fixAge: TimeInterval? { location.map { -$0.timestamp.timeIntervalSinceNow } }
+    /// It is where the traveller is now: not the one from before the iPhone was locked, nor a first guess kilometres wide.
+    var isCurrent: Bool { isSimulated || StartPosition.isCurrent(location, isPrecise: isPrecise) }
     /// Degrees clockwise from true north, nil when unknown.
     private(set) var heading: CLLocationDirection?
     /// How far off the heading can be, degrees; negative while the compass is disturbed, nil before it has said anything.
@@ -50,6 +52,18 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         adjust()
         watchTheScreen()
     }
+
+    /// Asks for a position of now, also where the iPhone has not moved since the last one. (iOS gives one at once only after a stop.)
+    /// Not in the background, where a stop could end the app, and not again while the last time may still bring one.
+    func renew() {
+        guard isAuthorized, isStarted, isInFront, !isSimulated, renewedAt.map({ $0.duration(to: .now) > .seconds(10) }) ?? true else { return }
+        renewedAt = .now
+        manager.stopUpdatingLocation()
+        plan = nil
+        unsettle()
+        adjust()
+    }
+    @ObservationIgnored private var renewedAt: ContinuousClock.Instant?
 
     @ObservationIgnored private var turning: NSKeyValueObservation?
 
@@ -143,12 +157,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let isPretending = false
     #endif
 
-    private static let roughM = 500.0
     private func take(_ locations: [CLLocation]) {
         guard let last = locations.last else { return }
-        location = last
+        (location, isSimulated) = (last, false)
         // (once allowed, the next fix may still be an old one)
-        let rough = !isPrecise || (isRough && last.horizontalAccuracy > Self.roughM)
+        let rough = !isPrecise || (isRough && last.horizontalAccuracy > StartPosition.roughM)
         if rough != isRough { isRough = rough }
         if !isSettled, LocationPlan.isSettled(accuracy: last.horizontalAccuracy, waited: unsettledAt.duration(to: .now) / .seconds(1)) {
             isSettled = true
@@ -160,9 +173,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     /// A position that is not the phone's (Settings › Testing tools): the app is there until the next real fix.
     func simulate(_ c: CLLocationCoordinate2D) {
-        isRough = false
+        (isRough, isSimulated) = (false, true)
         location = CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: -1, timestamp: Date())
     }
+
+    @ObservationIgnored private var isSimulated = false
 
     private func stop() {
         (isStarted, plan) = (false, nil)
@@ -173,7 +188,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// The app may not know the place any more (taken away in Settings, or "Allow Once" has run out): what it knew is forgotten too.
     private func forget() {
         stop()
-        (location, heading, headingAccuracy, recentFixes, isRough) = (nil, nil, nil, [], false)
+        (location, heading, headingAccuracy, recentFixes, isRough, isSimulated) = (nil, nil, nil, [], false, false)
     }
 
     /// What the traveller lets the app know, as iOS says it.

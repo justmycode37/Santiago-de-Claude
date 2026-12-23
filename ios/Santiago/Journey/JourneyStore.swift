@@ -177,6 +177,8 @@ final class JourneyStore {
     @ObservationIgnored private var planKey: PlanKey?
     /// The last plan started at a place that is only roughly the traveller's.
     @ObservationIgnored private var wasStartRough = false
+    /// The position of the last plan's start, where it was not one of now.
+    @ObservationIgnored private var vagueStart: CLLocation?
     /// The trip the detour is for.
     @ObservationIgnored private var detourKey: TripKey?
     /// A journey's id changes when its live times move: where a new plan has the same rides, the old id leads to it.
@@ -311,6 +313,14 @@ final class JourneyStore {
         plan()
     }
 
+    /// A new position is there: a trip that was planned from one of before, or from a first guess, is planned again from the first good one.
+    func positionCame() {
+        guard let old = vagueStart, app.location.isCurrent, let new = app.location.location else { return }
+        vagueStart = nil
+        guard followedID == nil, app.from == nil, app.to != nil, planKey == wantedKey, StartPosition.plansAgain(from: old, at: new) else { return }
+        plan(keepSelection: app.path.contains { if case .journeyDetail = $0 { true } else { false } }) // (one that is being read stays)
+    }
+
     private var isFailed: Bool { if case .failed = phase { return true } else { return false } }
 
     /// Plans from `app.origin` to `app.to` with the traveller's settings and `query`. The journeys of the last plan
@@ -356,6 +366,8 @@ final class JourneyStore {
         let query = detour?.leaves(now: now()).map { TimeQuery(date: $0) } ?? query
         planKey = wantedKey
         wasStartRough = detour?.from == nil && app.isStartRough
+        vagueStart = detour?.from == nil && app.from == nil && !app.location.isCurrent ? app.location.location : nil
+        if vagueStart != nil { app.location.renew() }
         if app.from != nil || detour?.from != nil, start.isSame(as: end) {
             if detour != nil { return take(nil, isAutomatic: isAutomatic) }
             show(nil)

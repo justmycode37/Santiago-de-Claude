@@ -72,7 +72,7 @@ enum OutdoorScenes {
             let id = id.isEmpty ? "aletsch-arena" : id
             guard let o = outdoors, await load(.ski, id) != nil, let info = o.ski.areas.first(where: { $0.id == id }),
                   let map = o.ski.pisteMaps(id).first(where: \.isPicture) else { return }
-            o.openMap = .init(area: info, map: map)
+            o.show(.init(area: info, map: map))
         },
         "mtb-map": { app, at in on(.mtb); app.detent = .peek; go(app, at, or: SportPoint(9.86, 46.5), zoom: 12.5) },
         "mtb-area": { app, id in on(.mtb); await area(app, .mtb, id) },

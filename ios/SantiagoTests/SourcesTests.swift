@@ -24,6 +24,26 @@ struct SourcesTests {
         }
     }
 
+    /// iOS asks for the camera, the position and the motion sensors with these texts, in the iPhone's language.
+    @Test func thePermissionQuestionsAreTranslated() throws {
+        struct Catalog: Decodable {
+            struct Entry: Decodable { var localizations: [String: Words] }
+            struct Words: Decodable { var stringUnit: Unit }
+            struct Unit: Decodable { var value: String }
+            var strings: [String: Entry]
+        }
+        let plist = try #require(PropertyListSerialization.propertyList(from: Data(contentsOf: Self.root.appending(path: "Info.plist")), format: nil) as? [String: Any])
+        let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: Self.root.appending(path: "InfoPlist.xcstrings")))
+        var asked = plist.filter { $0.key.hasSuffix("UsageDescription") }.compactMapValues { $0 as? String }
+        asked.merge(plist["NSLocationTemporaryUsageDescriptionDictionary"] as? [String: String] ?? [:]) { a, _ in a }
+        #expect(asked.count >= 5)
+        for (key, english) in asked {
+            let words = catalog.strings[key]?.localizations.mapValues(\.stringUnit.value) ?? [:]
+            #expect(words["en"] == english, "\(key)")
+            for l in ["de", "fr", "it"] { #expect(words[l]?.isEmpty == false && words[l] != english, "\(key) in \(l)") }
+        }
+    }
+
     /// SwiftUI looks these up in the language the app started in, so the words must go through `Text("…")`
     /// (Design/LocalizedControls.swift).
     @Test func wordsGoThroughTheAppsLanguage() throws {

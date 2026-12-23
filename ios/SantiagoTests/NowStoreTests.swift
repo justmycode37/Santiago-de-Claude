@@ -199,7 +199,7 @@ final class NowStoreTests: XCTestCase {
         search.attach(app)
         (app.from, app.to) = (place("Thun", 46.7549, 7.6295).searchResult.appPlace, place("Basel", 47.5476, 7.5895).searchResult.appPlace)
         app.journeys.query = .init(arriveBy: true, date: Date(kante: Fx.at(300)))
-        search.leave(for: place("Home street", 46.9527, 7.4525).searchResult.appPlace)
+        search.planFromHere(to: place("Home street", 46.9527, 7.4525).searchResult.appPlace)
         XCTAssertNil(app.from)
         XCTAssertEqual(app.to?.name, "Home street")
         XCTAssertEqual(app.journeys.query, JourneyTimeQuery())

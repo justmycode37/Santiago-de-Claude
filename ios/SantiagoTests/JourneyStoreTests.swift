@@ -95,6 +95,27 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.journey(id: "b")?.id, "b2")
     }
 
+    /// Planned from the place the iPhone was locked at: once more from the first position of now, and only once.
+    func testATripFromAnOldPositionIsPlannedAgain() async {
+        func fix(_ lat: Double, age: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.44), altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
+        answer(Fx.direct("a", dep: 10))
+        app.from = nil
+        fix(46.95, age: 3 * 3600)
+        await plan()
+        store.positionCame()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 1, "still the old position")
+        fix(46.80, age: 0)
+        store.positionCame()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 2)
+        XCTAssertNotEqual(engine.plans.first?.from, engine.plans.last?.from, "it starts at the new one")
+        fix(46.70, age: 0)
+        store.positionCame()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 2, "a good start stays")
+    }
+
     /// The journey that was followed when the app ended.
     func testAKeptJourneyIsFoundAgain() async throws {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
