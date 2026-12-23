@@ -8,6 +8,8 @@ final class WorldNamesLayer: MapLayer {
     private weak var surface: MapSurface?
     private var pictures: [NamePicture.Key: UIImage] = [:]
     private var names: [NamePart.Shown] = []
+    /// The markers as they were made last: most names stay as they are.
+    private var made: [String: (from: NamePart.Shown, marker: MapMarker)] = [:]
 
     /// The world is seen: else the flat map has its own names.
     var isShown = false { didSet { if isShown != oldValue { draw() } } }
@@ -15,7 +17,18 @@ final class WorldNamesLayer: MapLayer {
     /// How far a summit's name stands above it.
     private static let line = 14.0
 
-    init() { part.show = { [weak self] in self?.names = $0; self?.draw() } }
+    #if DEBUG
+    /// None is shown (`WorldScenes`).
+    static var isOff = false
+    #endif
+
+    init() {
+        part.show = { [weak self] now in
+            guard let self, now != names else { return }
+            names = now
+            draw()
+        }
+    }
 
     func attach(to surface: MapSurface) {
         self.surface = surface
@@ -24,13 +37,19 @@ final class WorldNamesLayer: MapLayer {
 
     private func draw() {
         guard let surface else { return }
-        guard isShown else { surface.setMarkers([]); return }
-        var kept: [NamePicture.Key: UIImage] = [:]
+        #if DEBUG
+        if Self.isOff { return }
+        #endif
+        guard isShown else { made = [:]; surface.setMarkers([]); return }
+        var kept: [NamePicture.Key: UIImage] = [:], all: [String: (from: NamePart.Shown, marker: MapMarker)] = [:]
         surface.setMarkers(names.map { n in
             let key = n.picture.key, image = pictures[key] ?? UIImage(cgImage: n.picture.image, scale: CGFloat(n.picture.image.width) / n.picture.size.width, orientation: .up)
             kept[key] = image
-            return marker(n, image)
+            let old = made[n.name.id], m = old?.from == n ? old!.marker : marker(n, image)
+            all[n.name.id] = (n, m)
+            return m
         })
+        made = all
         pictures = kept
     }
 

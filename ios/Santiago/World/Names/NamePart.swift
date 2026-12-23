@@ -34,7 +34,7 @@ nonisolated struct NamePicture: Equatable, Sendable {
 /// Which names of the flat map stand in the world, and their pictures: found and drawn away from the main thread. What shows them (`WorldNamesLayer`) is the map's own:
 /// so they and the stops' names make room for each other.
 final class NamePart: WorldPart {
-    struct Shown: Sendable { var name: WorldName, picture: NamePicture }
+    struct Shown: Sendable, Equatable { var name: WorldName, picture: NamePicture }
     /// The names there are now; those whose letters are not there yet are missing.
     var show: ([Shown]) -> Void = { _ in }
 
@@ -47,7 +47,7 @@ final class NamePart: WorldPart {
     private var camera: [Double] = [], isBusy = false
 
     /// Seconds between two looks at which names there are while the map moves.
-    private static let often = 0.25
+    private static let often = 0.3
 
     /// The land goes first, without it there is no world to write on; a name is worth more than the ground further away.
     nonisolated static func rank(_ away: Double) -> Float { max(100, TileQueue.rank(away: away) * 0.7) }

@@ -12,24 +12,11 @@ enum WorldScenes {
     static let all: [String: DebugScene.Run] = [
         "world": { app, at in await show(app, at) },
         "world-satellite": { app, at in await show(app, at, .satellite) },
-        "world-meter": { app, at in
-            await show(app, at)
-            count(app)
-            try? await Task.sleep(for: .seconds(6))
-            guard let r = renderer(app) else { return }
-            r.numbers.on = true
-            _ = MapCost.take()
-            let c = camera(at)
-            for i in 1...4 {
-                app.map.setCamera(heading: c.heading + Double(i) * 90, duration: 2, curve: .linear)
-                try? await Task.sleep(for: .seconds(2))
-            }
-            let n = r.numbers
-            r.numbers.on = false
-            clock?.invalidate()
-            // (the map's own part on the main thread, a frame: names laid out, which are behind the land, signs moved)
-            let own = MapCost.take(), frames = Double(max(1, n.cpu.count))
-            note.text = text(n) + "\n" + own.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) " + String(format: "%.2f", $0.value / frames * 1000) }.joined(separator: ", ")
+        "world-meter": { app, at in await meter(app, at) },
+        // (the same without the map's names, to see what they cost)
+        "world-meter-bare": { app, at in
+            WorldNamesLayer.isOff = true
+            await meter(app, at)
         },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
@@ -59,6 +46,26 @@ enum WorldScenes {
             note.text = "at first \(first)\nBY ZOOM \(byZoom)\nBY VISIBILITY \(bySight)"
         },
     ]
+
+    private static func meter(_ app: AppModel, _ at: String) async {
+        await show(app, at)
+        count(app)
+        try? await Task.sleep(for: .seconds(6))
+        guard let r = renderer(app) else { return }
+        r.numbers.on = true
+        _ = MapCost.take()
+        let c = camera(at)
+        for i in 1...4 {
+            app.map.setCamera(heading: c.heading + Double(i) * 90, duration: 2, curve: .linear)
+            try? await Task.sleep(for: .seconds(2))
+        }
+        let n = r.numbers
+        r.numbers.on = false
+        clock?.invalidate()
+        // (the map's own part on the main thread, a frame: names laid out, which are behind the land, signs moved)
+        let own = MapCost.take(), frames = Double(max(1, n.cpu.count))
+        note.text = text(n) + "\n" + own.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) " + String(format: "%.2f", $0.value / frames * 1000) }.joined(separator: ", ")
+    }
 
     private static func text(_ n: WorldNumbers) -> String {
         func ms(_ v: [Double], _ p: Double) -> String { String(format: "%.1f", WorldNumbers.share(v, p) * 1000) }
