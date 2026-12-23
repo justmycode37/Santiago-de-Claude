@@ -499,13 +499,16 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.plans.count, 1, "not without a network")
         engine.isOnline = true
         engine.plan = { _ in throw KanteError(reason: .down) }
+        XCTAssertFalse(store.isAutomatic)
         await store.returned()
         await store.settled()
+        XCTAssertTrue(store.isAutomatic, "nobody asked for it: it is not felt")
         XCTAssertEqual(engine.plans.count, 2)
         XCTAssertEqual(store.phase, .loaded)
         XCTAssertEqual(store.selected?.id, "a")
         XCTAssertEqual(store.notice?.text, "Couldn’t replan. Your journey stays as it was.")
         await store.refresh()
+        XCTAssertFalse(store.isAutomatic, "pulled to refresh")
         XCTAssertEqual(store.phase, .loaded)
         // a new trip has nothing to go back to, and is tried again with the network
         await plan()
@@ -514,6 +517,7 @@ final class JourneyStoreTests: XCTestCase {
         answer(Fx.direct("b", dep: 40))
         await store.cameOnline()
         await store.settled()
+        XCTAssertTrue(store.isAutomatic)
         XCTAssertEqual(store.selected?.id, "b")
     }
 

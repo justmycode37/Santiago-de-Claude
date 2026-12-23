@@ -59,7 +59,6 @@ struct JourneysScreen: View {
             if isNew { (isNew, store.fitted) = (false, nil) }
             fitSelected()
         }
-        .haptic(trigger: store.phase) { _, now in if case .failed = now { .failure } else { now == .noRoute ? .warning : nil } }
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }
@@ -212,7 +211,7 @@ struct JourneysScreen: View {
                 .contextMenu { menu(row) }
             }
             if made.hidden > 0 {
-                Button { Haptics.play(.select); withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
+                Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
                     .buttonStyle(PressFade())
             }
         }

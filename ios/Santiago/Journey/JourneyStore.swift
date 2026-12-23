@@ -214,9 +214,9 @@ final class JourneyStore {
 
     var isOnline: Bool { online() }
 
-    private func say(_ text: String, _ haptic: Haptic = .warning) {
+    private func say(_ text: String, _ haptic: Haptic? = .warning) {
         notice = Notice(id: (notice?.id ?? 0) + 1, text: text)
-        Haptics.play(haptic)
+        if let haptic { Haptics.play(haptic) }
     }
     func noticeShown() { notice = nil }
 
@@ -261,11 +261,12 @@ final class JourneyStore {
     private var wantedKey: PlanKey { PlanKey(trip: tripKey, lessOutside: app.settings.settings.lessOutside) }
 
     /// Plans the trip from or to somewhere else, for an add-on that covers the rest; nil: the whole trip again.
-    func take(_ detour: TripDetour?) {
+    func take(_ detour: TripDetour?) { take(detour, isAutomatic: false) }
+    private func take(_ detour: TripDetour?, isAutomatic: Bool) {
         if detour != nil { forgetLink() }
         self.detour = detour
         detourKey = tripKey
-        plan()
+        plan(keepSelection: false, back: nil, isAutomatic: isAutomatic)
     }
 
     /// When a journey leaves and arrives as things are now, if it is one of those planned for the detour; else nil.
@@ -277,7 +278,7 @@ final class JourneyStore {
     /// The plan for a detour came to nothing: the whole trip is planned instead, unless journeys for the detour are on screen.
     private func isBackFromDetour(noRoute: Bool) -> Bool {
         guard let detour, noRoute || all.isEmpty || !detour.covers(from: plannedFrom, to: plannedTo) else { return false }
-        take(nil)
+        take(nil, isAutomatic: isAutomatic)
         return true
     }
 
@@ -294,9 +295,15 @@ final class JourneyStore {
     /// where the new answer no longer has it (it has left, say): a plan to refresh the times, not a new trip.
     func plan(keepSelection: Bool = false) { plan(keepSelection: keepSelection, back: nil) }
 
+    /// The app made the last plan by itself (back in front, back online): what comes of it is said, but not felt.
+    private(set) var isAutomatic = false
+    /// How the plan came out, for the hand.
+    private func felt(_ h: Haptic) -> Haptic? { isAutomatic ? nil : h }
+
     /// - Parameter back: what to go back to where no answer comes; nil: the failure is shown.
-    private func plan(keepSelection: Bool, back: Kept?) {
+    private func plan(keepSelection: Bool, back: Kept?, isAutomatic: Bool = false) {
         if isReadingLink, app.to == nil { return }
+        self.isAutomatic = isAutomatic
         isReadingLink = false
         dropPage()
         task?.cancel()
@@ -325,7 +332,7 @@ final class JourneyStore {
         let query = detour?.leaves(now: now()).map { TimeQuery(date: $0) } ?? query
         planKey = wantedKey
         if app.from != nil || detour?.from != nil, start.isSame(as: end) {
-            if detour != nil { return take(nil) }
+            if detour != nil { return take(nil, isAutomatic: isAutomatic) }
             show(nil)
             fail(JourneyTrip.Message.sameEnds)
             return
@@ -359,10 +366,13 @@ final class JourneyStore {
         (query, via, onboardJourney, planKey, linkKey) = (k.query, k.via, k.onboard, k.planKey, k.linkKey)
         (shared, isSharedMissing, sharedBySender, join, detourKey) = (k.shared, k.isSharedMissing, k.sharedBySender, k.join, k.detourKey)
         phase = .loaded
-        say(JourneyTrip.Message.stays)
+        say(JourneyTrip.Message.stays, felt(.warning))
     }
 
-    private func fail(_ text: String, canRetry: Bool = false) { (phase, self.canRetry) = (.failed(text), canRetry) }
+    private func fail(_ text: String, canRetry: Bool = false) {
+        (phase, self.canRetry) = (.failed(text), canRetry)
+        if let h = felt(.failure) { Haptics.play(h) }
+    }
 
     /// Plans again and waits for the answer (pull to refresh); without one the journeys stay.
     func refresh() async {
@@ -455,7 +465,10 @@ final class JourneyStore {
                 guard started == generation else { return }
                 let asked = query.date ?? now(), day = SwissTime.date(asked)
                 let outside = meta.map { (!$0.validTo.isEmpty && day > $0.validTo) || (!$0.validFrom.isEmpty && day < $0.validFrom) } ?? false
-                if outside { fail(JourneyListModel.notCovered(asked: asked, validFrom: meta!.validFrom, validTo: meta!.validTo, now: now())) } else { phase = .noRoute }
+                if outside { fail(JourneyListModel.notCovered(asked: asked, validFrom: meta!.validFrom, validTo: meta!.validTo, now: now())) } else {
+                    phase = .noRoute
+                    if let h = felt(.warning) { Haptics.play(h) }
+                }
                 if restoring != nil { forgetLink() }
                 return
             }
@@ -488,12 +501,12 @@ final class JourneyStore {
 
     /// What a new answer says, and where it leads: the journey of a link or a saved one is opened.
     private func opened(_ r: PlanResult, trip: JourneyTrip, viaDropped: Bool, isRefresh: Bool) {
-        if viaDropped { say(JourneyTrip.Message.noVia) } else if r.viaLeftOut, let via = trip.via { say(JourneyTrip.Message.viaLeftOut(via.place.title)) }
-        if trip.friend != nil, join?.meetings.isEmpty == true { say(SharedJourney.Message.noMeeting) }
+        if viaDropped { say(JourneyTrip.Message.noVia, felt(.warning)) } else if r.viaLeftOut, let via = trip.via { say(JourneyTrip.Message.viaLeftOut(via.place.title), felt(.warning)) }
+        if trip.friend != nil, join?.meetings.isEmpty == true { say(SharedJourney.Message.noMeeting, felt(.warning)) }
         let saved = restoring != nil
         restoring = nil
         guard !isRefresh, trip.wanted != nil else { return }
-        if let found = r.shared { app.showJourneys([.journeys, .journeyDetail(found.id)]) } else if saved { say(SharedJourney.Message.gone) }
+        if let found = r.shared { app.showJourneys([.journeys, .journeyDetail(found.id)]) } else if saved { say(SharedJourney.Message.gone, felt(.warning)) }
     }
 
     private func show(_ r: PlanResult?, timelines: [String: JourneyTimeline] = [:], selected: String? = nil) {
@@ -524,7 +537,7 @@ final class JourneyStore {
     func returned() async {
         guard isOnline else { return }
         let polled = isOpen ? Task { await poll() } : nil
-        if isListGone, await isStartKnown(), isListGone { plan(keepSelection: false, back: kept) }
+        if isListGone, await isStartKnown(), isListGone { plan(keepSelection: false, back: kept, isAutomatic: true) }
         await polled?.value
     }
     /// (where the traveller was when it was locked is not where they leave from now: without a new position the list stays)
@@ -536,7 +549,7 @@ final class JourneyStore {
 
     /// The network is back.
     func cameOnline() async {
-        if isFailed, canRetry { plan() } else { await returned() }
+        if isFailed, canRetry { plan(keepSelection: false, back: nil, isAutomatic: true) } else { await returned() }
     }
     private var isHereNow: Bool { app.location.location.map { now().timeIntervalSince($0.timestamp) < 90 } ?? false }
     private var isListGone: Bool {
