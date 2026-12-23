@@ -194,9 +194,7 @@ final class TileFeed {
         }
         do {
             if let data = source.inside(key) {
-                let blob = try await decoders.run { try source.decode(data, key) }
-                shelf.write(key, blob)
-                return blob.map { .tile($0, decoded: true) } ?? .empty
+                return try await keep(decoders.run { try source.decode(data, key) }, key, shelf, isMapped: source.isMapped)
             }
             guard let url = try await source.url(key) else { return .empty }
             let (data, status) = try await network.run { try await fetch(url) }
@@ -213,9 +211,16 @@ final class TileFeed {
                 shelf.write(key, nil, isBroken: true)
                 return .empty
             }
-            shelf.write(key, blob)
-            return blob.map { .tile($0, decoded: true) } ?? .empty
+            return keep(blob, key, shelf, isMapped: source.isMapped)
         } catch let e as Busy { return .busy(e.seconds) } catch { return .failed }
+    }
+
+    /// Writes it, and goes on with the file where that may be read from: what is mapped from the disk the system can take back at any time, what was just decoded it cannot.
+    private nonisolated static func keep(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf, isMapped: Bool) -> Loaded {
+        shelf.write(key, blob)
+        guard let blob else { return .empty }
+        if isMapped, case let .tile(kept) = shelf.read(key, isMapped: true) { return .tile(kept, decoded: true) }
+        return .tile(blob, decoded: true)
     }
 }
 

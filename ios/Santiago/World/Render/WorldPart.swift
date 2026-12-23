@@ -100,6 +100,39 @@ final class WorldContext {
     init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed) = (gpu, feed) }
 
     func height(at p: CLLocationCoordinate2D) -> Double? { ground?.height(at: p) }
+
+    /// The stations' tracks, where some are drawn, and what carries a way over a valley.
+    weak var rails: (any WorldRails)?
+    weak var decks: (any WorldDecks)?
+    /// How much higher than it is something on the ground counts as being, for what hides what (`forward` in the shaders), metres: more
+    /// while the land is only roughly known.
+    func before(at p: CLLocationCoordinate2D) -> Float { Float(min(5, max(0.7, 1.3 * (ground?.off(at: p) ?? 4)))) }
+
+    /// Where something that goes along here stands: on a station's rails, else on a deck, else on the land; nil where that is not known.
+    /// (Whoever knows it to be in a tunnel asks for that first: there may well be a bridge over it.)
+    /// - Parameter toward: where it goes, metres east and north, of any length; zero: not known
+    func way(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? {
+        if way == .rail, let r = rails?.rail(at: p) { return r }
+        if let d = decks?.deck(at: p, toward: toward, on: way) { return d }
+        return height(at: p).map { ($0, before(at: p)) }
+    }
+}
+
+/// Trains, trams and funiculars; buses and cars; on foot.
+nonisolated enum WorldWay: Sendable { case rail, road, path }
+
+/// Where rails lie higher or lower than the drawn land.
+protocol WorldRails: AnyObject {
+    /// Metres above the sea, and how much higher these rails count as being (`WorldContext.before`); nil beside the tracks.
+    func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)?
+}
+
+/// What carries a way above the land: bridges and viaducts.
+protocol WorldDecks: AnyObject {
+    /// The deck a way of this kind runs on here: metres above the sea, and `before` as for rails; nil: none, or one that only crosses over.
+    /// Called often, up to some thousand times in a frame: a look into a table, and nothing is loaded for it.
+    /// - Parameter toward: tells the deck one is on from the one one goes under, the same in both directions; zero: not known
+    func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)?
 }
 
 /// The colours and the light: `docs/design.md`'s whites and greys, light and dark.
@@ -116,8 +149,8 @@ struct WorldLook: Equatable {
 
     static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
 
-    static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.34, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
-                                 wall: rgb(0xE5E5E5), roof: rgb(0xFFFFFF), edge: rgb(0xBDBDBD), shade: 0.17)
-    static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.3, sky: rgb(0x151515), haze: rgb(0x191A1B), hazeAway: 30_000,
-                                wall: rgb(0x303234), roof: rgb(0x3C3E40), edge: rgb(0x56585B), shade: 0.4)
+    static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.29, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
+                                 wall: rgb(0xE5E5E5), roof: rgb(0xFFFFFF), edge: rgb(0xBDBDBD), shade: 0.19)
+    static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.44, sky: rgb(0x151515), haze: rgb(0x161717), hazeAway: 30_000,
+                                wall: rgb(0x323436), roof: rgb(0x4A4C4E), edge: rgb(0x56585B), shade: 0.4)
 }

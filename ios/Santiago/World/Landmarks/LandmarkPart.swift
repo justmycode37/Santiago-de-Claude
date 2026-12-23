@@ -59,7 +59,11 @@ final class LandmarkPart: WorldPart {
         var all = [Tone](repeating: Tone(colour: SIMD4(0.8, 0.8, 0.8, 1), gloss: 0, course: 0), count: 128)
         for (i, m) in materials.enumerated() {
             let c = LandmarkIndex.Material.rgb(look.satellite ? m.satellite : look.isDark ? m.dark : m.light) ?? SIMD3(repeating: 0.8)
-            all[i] = Tone(colour: SIMD4(c, 1), gloss: m.gloss, course: m.course)
+            // Drawn, a landmark is built of what its neighbours are built of: stone and roofs take the houses' two tones, a joint or a frame a little lighter or darker.
+            let grey = ((LandmarkIndex.Material.rgb(m.light) ?? SIMD3(repeating: 0.8)) * SIMD3(0.3, 0.59, 0.11)).sum()
+            let plain = !look.satellite && grey > 0.86
+            all[i] = Tone(colour: SIMD4(plain ? SIMD3(repeating: min(1.03, 1 + (grey - 0.935) * 0.6)) : look.satellite ? c : SIMD3(repeating: (c * SIMD3(0.3, 0.59, 0.11)).sum()), 1),
+                          gloss: m.gloss, course: m.course, a: plain ? 1 : 0)
         }
         tones = gpu.device.makeBuffer(bytes: all, length: all.count * MemoryLayout<Tone>.stride, options: .storageModeShared)
     }

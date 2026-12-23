@@ -22,6 +22,23 @@ import Testing
         #expect(p.renderer.isBuilt && p.renderer.troubles == [])
     }
 
+    /// Rails before decks, decks before the land; and a train does not climb onto a road's bridge.
+    @MainActor @Test func aWayStandsOnRailsOnDecksOrOnTheLand() async throws {
+        final class Over: WorldRails, WorldDecks {
+            func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? { p.longitude < 7 ? (600, 2) : nil }
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { way == .road ? (580, 1) : nil }
+        }
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world")), over = Over()
+        let station = CLLocationCoordinate2D(latitude: 46.9, longitude: 6.9), valley = CLLocationCoordinate2D(latitude: 46.9, longitude: 7.1), ground = GridPart(valley, height: 540)
+        let p = try #require(await WorldPicture(feed: feed) { $0.add(ground) }), world = p.renderer.context
+        world.ground = ground
+        func height(_ at: CLLocationCoordinate2D, _ way: WorldWay) -> Double? { world.way(at: at, toward: .zero, on: way)?.height }
+        #expect(height(station, .rail) == 540 && height(valley, .road) == 540)
+        (world.rails, world.decks) = (over, over)
+        #expect(height(station, .rail) == 600 && height(station, .road) == 580 && height(station, .path) == 540)
+        #expect(height(valley, .rail) == 540 && height(valley, .road) == 580)
+    }
+
     /// The numbers in the shaders' own structures lie where Swift puts them.
     @Test func bothSidesAgreeOnTheLayout() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
