@@ -77,7 +77,7 @@ def zwinger(b):
         f = lambda u, d, z: (*q(u, d), z); sheet(b, [[f(l + 0.15, -0.25, 321.05), f(l + 0.15, 2.5, 320.05), f(-0.15, 2.5, 320.05), f(-0.15, -0.25, 321.05)]], 0.14, ROOF)
         if b.lod < 2:  # the front stands out like the parapet beside it: the door in its own wall under it
             u = [(50.95, 14.95), (46.35, 15.38)]; P, l2 = b.on_wall(*u); b._wall(P, l2, 306.5, 316.0, W, [O(2.3, 309.5, 2.1, 3.3, 'arch', depth=0.7, glass='door', frame=(0.3, 0.05), frame_mat='granite'), dark(1.35, 313.3, 0.35, 2.3, 0.4), dark(3.25, 313.3, 0.35, 2.3, 0.4)])
-            for s in (0.0, l2): b.face([P(s, 306.5), P(s, 316.0), P(s, 316.0, -0.5), P(s, 306.5, -0.5)][::1 if s else -1], W)
+            for s in (0.0, l2): b.face([P(s, 306.5), P(s, 316.0), P(s, 316.0, -0.5), P(s, 306.5, -0.5)][::-1 if s else 1], W)
             for s in (1.35, 3.25): b.beam(P(s, 313.35, -0.2), P(s, 313.75, 3.0), 0.22, 0.26, 'wood-dark')
             b.prism([P(1.1, 0, -0.3)[:2], P(1.1, 0, 4.0)[:2], P(3.5, 0, 4.0)[:2], P(3.5, 0, -0.3)[:2]], 309.15, 309.45, 'wood-dark', bottom=True)
     with b.part('moat'):
