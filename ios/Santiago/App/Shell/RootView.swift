@@ -33,7 +33,7 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
         .onChange(of: search.hasLeftPick) { _, left in if left { search.dropPick() } }
-        .onChange(of: AppText.bundle) { _, _ in search.languageChanged() }
+        .onChange(of: AppText.bundle) { _, _ in search.languageChanged(); app.journeys.languageChanged() }
         .journeyLinks()
         .outsideRoot()
     }

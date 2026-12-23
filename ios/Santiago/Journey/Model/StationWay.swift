@@ -15,6 +15,8 @@ nonisolated struct StationAsk: Hashable, Sendable {
     var whole: Kante_V1_WalkRequest
     /// It ends at a place, not at a ride: the last metres to it are asked for however short (its door).
     var toPlace: Bool
+    /// Where the words of its directions come from: another language, another answer.
+    var words = AppText.bundle.bundlePath
 }
 
 nonisolated extension JourneyStations {
