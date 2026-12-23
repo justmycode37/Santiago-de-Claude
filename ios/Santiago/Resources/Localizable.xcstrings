@@ -226,12 +226,138 @@
         }
       }
     },
-    "%@ away": {},
-    "%@ by boat": {},
-    "%@ by bus": {},
-    "%@ by cable car": {},
-    "%@ by train": {},
-    "%@ by tram": {},
+    "%@ away": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ entfernt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a %@ di distanza"
+          }
+        }
+      }
+    },
+    "%@ by boat": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ mit dem Schiff"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ en bateau"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in battello"
+          }
+        }
+      }
+    },
+    "%@ by bus": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ mit dem Bus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ en bus"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in autobus"
+          }
+        }
+      }
+    },
+    "%@ by cable car": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ mit der Seilbahn"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ en téléphérique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in funivia"
+          }
+        }
+      }
+    },
+    "%@ by train": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ mit dem Zug"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ en train"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in treno"
+          }
+        }
+      }
+    },
+    "%@ by tram": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ mit dem Tram"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ en tram"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in tram"
+          }
+        }
+      }
+    },
     "%@ could not be saved on this device.": {
       "localizations": {
         "de": {
@@ -562,8 +688,50 @@
         }
       }
     },
-    "%@ km of runs": {},
-    "%@ km of trails": {},
+    "%@ km of runs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ km Pisten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ km de pistes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ km di piste"
+          }
+        }
+      }
+    },
+    "%@ km of trails": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ km Trails"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ km de pistes VTT"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ km di trail"
+          }
+        }
+      }
+    },
     "%@ leaves %lld min early, at %@.": {
       "localizations": {
         "de": {
@@ -630,7 +798,28 @@
         }
       }
     },
-    "%@ lifts open": {},
+    "%@ lifts open": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Lifte offen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ remontées ouvertes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ impianti aperti"
+          }
+        }
+      }
+    },
     "%@ m down": {
       "localizations": {
         "de": {
@@ -1250,7 +1439,28 @@
         }
       }
     },
-    "%@, usually until 16:30": {},
+    "%@, usually until 16:30": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, meist bis 16:30"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, d’habitude jusqu’à 16:30"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, di solito fino alle 16:30"
+          }
+        }
+      }
+    },
     "%@: bike trails and lifts are on the map.": {
       "localizations": {
         "de": {
@@ -2873,7 +3083,28 @@
         }
       }
     },
-    "1 lift open": {},
+    "1 lift open": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Lift offen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 remontée ouverte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 impianto aperto"
+          }
+        }
+      }
+    },
     "1 minute early": {
       "localizations": {
         "de": {
@@ -3805,7 +4036,28 @@
         }
       }
     },
-    "Above about %@ m there is usually snow on the ways at this time of the year.": {},
+    "Above about %@ m there is usually snow on the ways at this time of the year.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oberhalb von rund %@ m liegt zu dieser Jahreszeit meist Schnee auf den Wegen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au-dessus d’environ %@ m, les chemins sont généralement enneigés à cette période de l’année."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sopra i %@ m circa, in questo periodo dell’anno i sentieri sono di solito innevati."
+          }
+        }
+      }
+    },
     "Access": {
       "localizations": {
         "de": {
@@ -4737,7 +4989,28 @@
         }
       }
     },
-    "Always open": {},
+    "Always open": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immer offen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toujours ouvert"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sempre aperto"
+          }
+        }
+      }
+    },
     "American": {
       "extractionState": "manual",
       "localizations": {
@@ -5719,7 +5992,28 @@
         }
       }
     },
-    "Barrier-free": {},
+    "Barrier-free": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindernisfrei"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans obstacles"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senza barriere"
+          }
+        }
+      }
+    },
     "Bars": {
       "extractionState": "manual",
       "localizations": {
@@ -10937,7 +11231,28 @@
         }
       }
     },
-    "Day trips": {},
+    "Day trips": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausflüge"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excursions"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gite"
+          }
+        }
+      }
+    },
     "Deaf and hard-of-hearing participants; access arrangements vary by event": {
       "localizations": {
         "de": {
@@ -13503,7 +13818,28 @@
         }
       }
     },
-    "Explore": {},
+    "Explore": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entdecken"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Explorer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esplora"
+          }
+        }
+      }
+    },
     "Explore Swiss station layouts in 3D and follow your journey through the station floor by floor.": {
       "localizations": {
         "de": {
@@ -14783,7 +15119,28 @@
         }
       }
     },
-    "For the weekend": {},
+    "For the weekend": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fürs Wochenende"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour le week-end"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per il fine settimana"
+          }
+        }
+      }
+    },
     "Forest": {
       "extractionState": "manual",
       "localizations": {
@@ -15235,7 +15592,28 @@
         }
       }
     },
-    "From the middle of the map, as your location is not known.": {},
+    "From the middle of the map, as your location is not known.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von der Kartenmitte aus, da Ihr Standort nicht bekannt ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depuis le centre de la carte, car votre position n’est pas connue."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dal centro della mappa, perché la tua posizione non è nota."
+          }
+        }
+      }
+    },
     "From where you are": {
       "localizations": {
         "de": {
@@ -16335,8 +16713,50 @@
         }
       }
     },
-    "Good for today": {},
-    "Good for tomorrow": {},
+    "Good for today": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gut für heute"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bien pour aujourd’hui"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per oggi"
+          }
+        }
+      }
+    },
+    "Good for tomorrow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gut für morgen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bien pour demain"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per domani"
+          }
+        }
+      }
+    },
     "Gorge": {
       "extractionState": "manual",
       "localizations": {
@@ -17058,7 +17478,28 @@
         }
       }
     },
-    "Hike of %@ · light until %@": {},
+    "Hike of %@ · light until %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wanderung, %1$@ · hell bis %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Randonnée de %1$@ · jour jusqu’à %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escursione di %1$@ · luce fino alle %2$@"
+          }
+        }
+      }
+    },
     "Hikes": {
       "localizations": {
         "de": {
@@ -25517,7 +25958,28 @@
         }
       }
     },
-    "Nothing here": {},
+    "Nothing here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier ist nichts"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien ici"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui non c’è nulla"
+          }
+        }
+      }
+    },
     "Nothing logged: the walk has no length.": {
       "extractionState": "manual",
       "localizations": {
@@ -25541,7 +26003,28 @@
         }
       }
     },
-    "Nothing near you to suggest right now. The lists below have more.": {},
+    "Nothing near you to suggest right now. The lists below have more.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Moment gibt es in der Nähe nichts vorzuschlagen. In den Listen unten steht mehr."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien à proposer près de vous pour le moment. Les listes ci-dessous en contiennent davantage."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al momento non c’è nulla da proporre nelle vicinanze. Negli elenchi qui sotto trovi altro."
+          }
+        }
+      }
+    },
     "Nothing on this sign matches this station": {
       "extractionState": "manual",
       "localizations": {
@@ -25836,7 +26319,28 @@
         }
       }
     },
-    "Offline: how long it takes is not known.": {},
+    "Offline: how long it takes is not known.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline: Wie lange es dauert, ist nicht bekannt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hors ligne : la durée du trajet n’est pas connue."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline: la durata del viaggio non è nota."
+          }
+        }
+      }
+    },
     "On": {
       "localizations": {
         "de": {
@@ -26387,7 +26891,28 @@
         }
       }
     },
-    "Only while Lift busyness is on: the ski areas you look at, have on your way or see suggested in Explore. The data of those suggested is then loaded from GitHub, too.": {},
+    "Only while Lift busyness is on: the ski areas you look at, have on your way or see suggested in Explore. The data of those suggested is then loaded from GitHub, too.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur wenn «Liftbetrieb» eingeschaltet ist: die Skigebiete, die Sie ansehen, die auf Ihrem Weg liegen oder die «Entdecken» vorschlägt. Die Daten der vorgeschlagenen werden dann auch von GitHub geladen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seulement si « Affluence aux remontées » est activé : les domaines skiables que vous regardez, qui sont sur votre chemin ou qu’« Explorer » propose. Les données des domaines proposés sont alors aussi chargées depuis GitHub."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se «Affluenza agli impianti» è attivo: i comprensori sciistici che guardi, che sono sul tuo percorso o che «Esplora» propone. I dati di quelli proposti vengono allora caricati anche da GitHub."
+          }
+        }
+      }
+    },
     "Open": {
       "localizations": {
         "de": {
@@ -32057,7 +32582,28 @@
         }
       }
     },
-    "Search bike areas": {},
+    "Search bike areas": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bikegebiete suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chercher un domaine VTT"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca aree per bici"
+          }
+        }
+      }
+    },
     "Search events": {
       "localizations": {
         "de": {
@@ -32235,8 +32781,50 @@
         }
       }
     },
-    "Search places and towns": {},
-    "Search ski areas": {},
+    "Search places and towns": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orte und Städte suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chercher un lieu ou une ville"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca luoghi e città"
+          }
+        }
+      }
+    },
+    "Search ski areas": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skigebiete suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chercher un domaine skiable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca comprensori sciistici"
+          }
+        }
+      }
+    },
     "Search this area": {
       "localizations": {
         "de": {
@@ -34449,7 +35037,28 @@
         }
       }
     },
-    "Skiing": {},
+    "Skiing": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skifahren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ski"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sci"
+          }
+        }
+      }
+    },
     "Skip demo": {
       "localizations": {
         "de": {
@@ -42357,7 +42966,28 @@
         }
       }
     },
-    "Until %@": {},
+    "Until %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jusqu’à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fino alle %@"
+          }
+        }
+      }
+    },
     "Up": {
       "localizations": {
         "de": {
@@ -42468,7 +43098,28 @@
         }
       }
     },
-    "Use my location": {},
+    "Use my location": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meinen Standort verwenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser ma position"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa la mia posizione"
+          }
+        }
+      }
+    },
     "Use the camera again": {
       "localizations": {
         "de": {
@@ -44918,7 +45569,28 @@
         }
       }
     },
-    "While Explore is open: where you are, to about 100 m, or the middle of the map, and the places it suggests, to say how long it takes to get there.": {},
+    "While Explore is open: where you are, to about 100 m, or the middle of the map, and the places it suggests, to say how long it takes to get there.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solange «Entdecken» offen ist: wo Sie sind, auf rund 100 m genau, oder die Kartenmitte, und die vorgeschlagenen Orte, um zu sagen, wie lange es dorthin dauert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tant qu’« Explorer » est ouvert : votre position à environ 100 m près, ou le centre de la carte, et les lieux proposés, pour indiquer la durée du trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mentre «Esplora» è aperto: dove ti trovi, con una precisione di circa 100 m, o il centro della mappa, e i luoghi proposti, per indicare quanto ci vuole per arrivarci."
+          }
+        }
+      }
+    },
     "While a journey is open: your exact position again when you leave the walking route.": {
       "localizations": {
         "de": {
@@ -47905,7 +48577,28 @@
         }
       }
     },
-    "leave %@": {},
+    "leave %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "départ %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "partenza %@"
+          }
+        }
+      }
+    },
     "leaves from %@ today": {
       "localizations": {
         "de": {
@@ -48458,8 +49151,50 @@
         }
       }
     },
-    "open %@": {},
-    "open from %@": {},
+    "open %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "offen %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ouvert %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aperto %@"
+          }
+        }
+      }
+    },
+    "open from %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "offen ab %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ouvert dès %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aperto dalle %@"
+          }
+        }
+      }
+    },
     "open to all": {
       "localizations": {
         "de": {
@@ -48504,7 +49239,28 @@
         }
       }
     },
-    "open until %@": {},
+    "open until %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "offen bis %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ouvert jusqu’à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aperto fino alle %@"
+          }
+        }
+      }
+    },
     "or": {
       "localizations": {
         "de": {

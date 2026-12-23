@@ -17,15 +17,18 @@ nonisolated enum ExploreText {
         }
     }
 
-    /// The grey line: why, when to leave and how long the way is; for another day, first which one.
-    static func line(_ s: Suggestion, now: Date) -> String {
-        let way: String? = switch s.travel {
-        case .takes(let minutes, _, let mode, let leave?)?: String(localized: "leave \(SwissTime.clock(leave))") + " · " + Self.way(minutes, by: mode)
-        case .takes(let minutes, _, let mode, nil)?: Self.way(minutes, by: mode)
-        case .none?: nil
-        case nil: away(s.km)
+    /// The first grey line: why; for another day, first which one.
+    static func reason(_ s: Suggestion, now: Date) -> String { [s.day.map(weekday), why(s.why, now: now)].compactMap(\.self).joined(separator: " · ") }
+
+    /// The second: when to leave and how long the way is, "Leave 09:12 · 1 h 24 min by train"; how far away, while nobody has said.
+    static func way(_ s: Suggestion) -> String? {
+        switch s.travel {
+        case .takes(let minutes, _, let mode, let leave)?:
+            let way = Self.way(minutes, by: mode)
+            return leave.map { "\(String(localized: "Leave \(SwissTime.clock($0))")) · \(way)" } ?? way
+        case .none?: return nil
+        case nil: return away(s.km)
         }
-        return [s.day.map(weekday), why(s.why, now: now), way].compactMap(\.self).joined(separator: " · ")
     }
 
     /// "Sat"

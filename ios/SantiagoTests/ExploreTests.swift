@@ -266,8 +266,8 @@ final class ExploreTests: XCTestCase {
         XCTAssertLessThanOrEqual(asked.count, ExploreStore.mostAsks)
         XCTAssertTrue(asked.contains { $0.arriveBy && $0.date == at("2027-01-14T10:00") }, "at the museum as it opens")
         let ski = try XCTUnwrap(store.later.first { $0.kind == .ski })
-        XCTAssertTrue(ExploreText.line(ski, now: winter).contains("leave 08:00 · 40 min by train"), ExploreText.line(ski, now: winter))
-        XCTAssertTrue(ExploreText.line(ski, now: winter).hasPrefix("S"), "which day")
+        XCTAssertEqual(ExploreText.way(ski), "Leave 08:00 · 40 min by train")
+        XCTAssertTrue(ExploreText.reason(ski, now: winter).hasPrefix("S"), "which day")
     }
 
     func testATimeThatHasGoneByIsAskedAgain() async {

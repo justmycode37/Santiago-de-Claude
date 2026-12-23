@@ -14,8 +14,9 @@ struct ExplorePage: View {
     var body: some View {
         PageFrame("Explore") {
             VStack(alignment: .leading, spacing: 28) {
-                suggestions
+                today
                 tiles
+                later
                 if store.today.contains(where: { $0.kind != .event }) || !store.later.isEmpty { OutdoorAttribution(text: ExploreText.attribution) }
             }
             .padding(.bottom, 24)
@@ -25,17 +26,22 @@ struct ExplorePage: View {
 
     // MARK: Good for today
 
-    @ViewBuilder private var suggestions: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if !store.today.isEmpty { group("Good for today", store.today) }
-            if !store.later.isEmpty { group(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow", store.later) }
-            if store.isReady, store.today.isEmpty, store.later.isEmpty {
-                Text("Nothing near you to suggest right now. The lists below have more.").foregroundStyle(.secondary).wholeText()
+    private var today: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !store.today.isEmpty {
+                group("Good for today", store.today)
+            } else if store.isReady {
+                Text("Nothing more near you today. The lists below have more.").foregroundStyle(.secondary).wholeText()
             }
             if store.isReady { notes }
         }
         .animation(.smooth, value: store.today)
-        .animation(.smooth, value: store.later)
+    }
+
+    @ViewBuilder private var later: some View {
+        if !store.later.isEmpty {
+            group(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow", store.later).animation(.smooth, value: store.later)
+        }
     }
 
     private func group(_ title: LocalizedStringKey, _ list: [Suggestion]) -> some View {
@@ -143,18 +149,21 @@ private struct SuggestionRow: View {
     @ScaledMetric(relativeTo: .body) private var width = 28.0
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
             if !typeSize.isAccessibilitySize {
                 Image(systemName: suggestion.kind.symbol).font(.title3).foregroundStyle(.primary).frame(width: width).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: suggestion.name).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                Text(verbatim: ExploreText.line(suggestion, now: AppClock.now)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-                    .contentTransition(.opacity)
+                Group {
+                    Text(verbatim: ExploreText.reason(suggestion, now: AppClock.now))
+                    if let way = ExploreText.way(suggestion) { Text(verbatim: way).contentTransition(.opacity) }
+                }
+                .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
             }
             .multilineTextAlignment(.leading)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
         .frame(minHeight: 60)
         .accessibilityElement(children: .combine)
     }

@@ -106,7 +106,7 @@ nonisolated struct ExploreData: Sendable {
 nonisolated private extension ExploreData.Area {
     init?(_ r: ExploreData.Row) {
         guard let id = r.text(0), let name = r.text(1), let lifts = r.int(2), let km = r.int(3) else { return nil }
-        self.init(id: id, name: SportAreaInfo.short(name), lifts: lifts, km: km, door: r.point(4))
+        self.init(id: id, name: SportAreaInfo.short(name).replacing(" - ", with: " – "), lifts: lifts, km: km, door: r.point(4))
     }
 }
 
