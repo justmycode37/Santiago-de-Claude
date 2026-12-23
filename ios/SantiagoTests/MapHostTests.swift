@@ -130,7 +130,13 @@ struct MapHostTests {
         init(_ name: String) { identifier = name }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
         func height(at c: CLLocationCoordinate2D) -> Double { 0 }
+        var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
+        func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
+        func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
+        func fly(to c: CLLocationCoordinate2D, takes: Double) {}
+        var highestPitch: Double { MapZoom.pitch }
+        func themeChanged(_ t: MapTheme) {}
         func shapesChanged() {}
     }
 
@@ -154,6 +160,28 @@ struct MapHostTests {
         layer.surface.setShapes([])
         host.world = nil
         #expect(host.showsFlat && seen() == before.filter { $0.key != way })
+    }
+
+    /// Stops and names behind a mountain go; what someone has chosen, and the flat map's, do not.
+    @Test func landHidesWhatIsBehindIt() async throws {
+        #expect(await until { layer.settled > 0 })
+        let far = Self.c(8.5410, 47.3790)
+        layer.surface.setMarkers([marker("near") { $0.band = .stops }, marker("far", far) { $0.band = .stops }, marker("chosen", far) { ($0.band, $0.selected) = (.stops, true) }])
+        let world = World("one")
+        world.land = { $0.latitude > 47.3785 }
+        host.world = world
+        func behind() -> Set<String> { Set(layer.surface.markers.values.filter(\.isBehind).map(\.marker.id)) }
+        model.setCamera(pitch: 50, duration: 0)
+        #expect(await until { behind() == ["far"] })
+        #expect(await until { !markers.contains("far") } && markers.isSuperset(of: ["near", "chosen"]))
+        world.land = { _ in false }
+        model.setCamera(zoom: 15.2, duration: 0)
+        #expect(await until { behind().isEmpty && markers.contains("far") })
+        world.land = { _ in true }
+        model.setCamera(zoom: 15, duration: 0)
+        #expect(await until { behind() == ["near", "far"] })
+        model.setCamera(pitch: 0, duration: 0)
+        #expect(await until { behind().isEmpty && markers.count == 3 })
     }
 
     @Test func aShapeLooksAsItWasAskedTo() async throws {
