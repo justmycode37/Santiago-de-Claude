@@ -39,6 +39,20 @@ struct AppLinkTests {
         for s in [SharedJourney.webApp + "#r=abc", "santiago://open#r=abc"] { #expect(link(s) == .journey(URL(string: s)!)) }
     }
 
+    /// What the add-ons share: the web's addresses, and the app's own.
+    @Test func thePagesOfTheAddons() throws {
+        for start in ["santiago://open", SharedJourney.webApp] {
+            #expect(link(start + "#event/witikon-language-cafe") == .event("witikon-language-cafe"))
+            #expect(link(start + "#event/caf%C3%A9%2F1") == .event("café/1"))
+            #expect(link(start + "#hikes") == .hikes)
+            #expect(link(start + "#hike/s%3A1234") == .hike("s:1234") && link(start + "#hike/s:1234") == .hike("s:1234"))
+            for none in ["#event/", "#event", "#hike/", "#hike", "#hikes/1", "#events/a", "#hike/" + String(repeating: "a", count: 201)] { #expect(link(start + none) == nil, "\(none)") }
+        }
+        #expect(link("https://example.org/#event/a") == nil && link("https://example.org/#hikes") == nil)
+        #expect(AppLink.event("a").addon == .events && AppLink.hikes.addon == .hiking && AppLink.hike("s:1").addon == .hiking && AppLink.go(.home).addon == nil)
+        #expect(!AppLink.event("a").needsPosition(hasHome: true, hasWork: true) && !AppLink.hikes.needsPosition(hasHome: true, hasWork: true))
+    }
+
     @Test func everyLinkIsReadAsItWasWritten() {
         for l in [OutsideLink.home, .work, .departures, .board("8503000"), .recent("abc12"), .saved("m1abc00"), .search(""), .search("Zürich HB & Café +1 #7")] {
             #expect(AppLink(l.url) == .go(l), "\(l.url)")
@@ -91,6 +105,34 @@ struct AppLinkTests {
         #expect(s.tell(state) && !s.tell(state) && s.state == state)
         s.remember(OutsideStop(uic: "8507000", name: "Bern"))
         #expect(s.lastStop?.name == "Bern")
+    }
+
+    /// After an update the widgets run before the app has written its new words: what an earlier version wrote still counts.
+    @Test func anOlderStateIsStillRead() throws {
+        let s = store()
+        var state = OutsideState.none
+        (state.places, state.words.home, state.share.done, state.isRightToLeft) = ([place(.home)], "Zuhause", "Fertig", true)
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        var words = try #require(json["words"] as? [String: String]), share = try #require(json["share"] as? [String: String])
+        words["gone"] = nil; words["refresh"] = nil; words["aWordOfOld"] = "x"; share["reading"] = nil
+        (json["words"], json["share"], json["isRightToLeft"]) = (words, share, nil)
+        s.defaults.set(try JSONSerialization.data(withJSONObject: json), forKey: "outside.state.v1")
+        let told = try #require(s.told)
+        #expect(told.words.home == "Zuhause" && told.words.gone == OutsideWords.own.gone && told.words.refresh == OutsideWords.own.refresh)
+        #expect(told.share.done == "Fertig" && told.share.reading == ShareWords.own.reading)
+        #expect(told.places == state.places && told.engine == state.engine && !told.isRightToLeft)
+        // (without any words at all)
+        s.defaults.set(try JSONSerialization.data(withJSONObject: ["places": json["places"]!]), forKey: "outside.state.v1")
+        #expect(s.told?.places == state.places && s.told?.words == .own && s.told?.engine == OutsideState.engine)
+    }
+
+    @Test func theStopsAreForgotten() {
+        let s = store()
+        s.remember(OutsideStop(uic: "8507000", name: "Bern"))
+        s.keep(KeptBoard(tried: .now), of: "8507000")
+        s.tell(.none)
+        s.forgetStops()
+        #expect(s.lastStop == nil && s.board(of: "8507000") == nil && s.told != nil)
     }
 
     @Test func onlyTheNewestBoardsAreKept() {

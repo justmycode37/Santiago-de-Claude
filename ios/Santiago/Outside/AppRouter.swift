@@ -9,6 +9,8 @@ final class AppRouter {
     struct Waiting: Equatable { var link: AppLink; var number: Int }
     /// The latest one; an earlier one that has not begun is not wanted any more.
     private(set) var waiting: Waiting?
+    /// A link whose add-on is off: carried out once it is switched on, as long as the add-ons are open.
+    private(set) var forAddon: AppLink?
     @ObservationIgnored private var count = 0
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -19,6 +21,7 @@ final class AppRouter {
 
     func open(_ link: AppLink) {
         count += 1
+        forAddon = nil
         waiting = Waiting(link: link, number: count)
     }
 
@@ -32,14 +35,21 @@ final class AppRouter {
         link.needsPosition(hasHome: search.saved.get(.home) != nil, hasWork: search.saved.get(.work) != nil)
     }
 
-    func go(_ app: AppModel, _ search: SearchStore) {
+    /// The add-on was switched on, or the add-ons were left without it.
+    func addonsChanged(_ app: AppModel, _ addons: Addons) {
+        guard let link = forAddon, let addon = link.addon else { return }
+        if addons.isEnabled(addon) { open(link) } else if !app.path.contains(.addons) { forAddon = nil }
+    }
+
+    func go(_ app: AppModel, _ search: SearchStore, _ addons: Addons, _ hikes: HikeStore) {
         task?.cancel()
+        search.sharedTask?.cancel()
         task = Task {
             await clearTheWay(app, search)
             // (closing the tour may bring the question about the position: then it waits on)
             guard !Task.isCancelled, isReady(app, search), let link = waiting?.link else { return }
             waiting = nil
-            await carryOut(link, app, search)
+            if let addon = link.addon { openPage(link, of: addon, app, search, addons, hikes) } else { await carryOut(link, app, search) }
         }
     }
 
@@ -53,15 +63,40 @@ final class AppRouter {
         if isCovered { try? await Task.sleep(for: .milliseconds(600)) } // (the next screen, or the keyboard, comes only once they have gone)
     }
 
-    private func carryOut(_ link: AppLink, _ app: AppModel, _ search: SearchStore) async {
+    /// A page of an add-on; while that is off, the add-ons with a word about which it takes.
+    private func openPage(_ link: AppLink, of addon: Addon, _ app: AppModel, _ search: SearchStore, _ addons: Addons, _ hikes: HikeStore) {
+        makeRoom(app, search)
+        app.popToRoot()
+        guard addons.isEnabled(addon) else {
+            app.open(.addons)
+            forAddon = link
+            search.flash(String(localized: "This link opens with the “\(addon.name)” add-on."))
+            return
+        }
+        switch link {
+        case .event(let id): app.open(.event(id))
+        case .hikes: app.open(.outdoor(.hikes))
+        case .hike(let id):
+            app.open(.outdoor(.hikes))
+            // (one of somebody else's own hikes is not here: the list, as on the web)
+            if id.hasPrefix("s:") || hikes.mine.contains(where: { $0.id == id }) { app.open(.outdoor(.hike(id))) }
+        case .go, .share, .journey: break
+        }
+    }
+
+    private func makeRoom(_ app: AppModel, _ search: SearchStore) {
         search.cancelAssigning()
         search.setQuery("")
         app.searching = false
         if app.detent == .peek { app.detent = .half }
+    }
+
+    private func carryOut(_ link: AppLink, _ app: AppModel, _ search: SearchStore) async {
+        makeRoom(app, search)
         if case .journey(let url) = link { await app.journeys.open(link: url); return }
         app.popToRoot()
         switch link {
-        case .journey: break
+        case .journey, .event, .hikes, .hike: break
         case .share(let s): search.openShared(s)
         case .go(.home): goTo(.home, app, search)
         case .go(.work): goTo(.work, app, search)

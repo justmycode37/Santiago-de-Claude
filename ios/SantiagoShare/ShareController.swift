@@ -19,6 +19,11 @@ final class ShareController: UIViewController {
         host.didMove(toParent: self)
         let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
         Task { model.found(await SharedItems.read(items)) }
+        // (an app that never hands over what it promised)
+        Task {
+            try? await Task.sleep(for: .seconds(ShareModel.readsS))
+            model.giveUp()
+        }
     }
 }
 

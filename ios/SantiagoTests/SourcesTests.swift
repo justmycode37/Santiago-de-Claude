@@ -14,8 +14,10 @@ struct SourcesTests {
     /// The map's styles, which name the hosts of its tiles, fonts and signs.
     static let mapStyles = read { $0.pathExtension == "json" && $0.path.contains("/Resources/Data/Map/") }
 
+    private static let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago")
+
     private static func read(_ folder: String = "Santiago", _ wanted: (URL) -> Bool) -> [Source] {
-        let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: folder)
+        let root = root.deletingLastPathComponent().appending(path: folder)
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
         return files.filter(wanted).compactMap { url in
             (try? String(contentsOf: url, encoding: .utf8)).map { Source(name: url.lastPathComponent, lines: $0.components(separatedBy: "\n")) }
@@ -131,7 +133,7 @@ struct SourcesTests {
         before.contains(#/(localized: ?|AppText\.string\(|LocalizedStringKey\(|Text\(|Button\(|Label\(|case |[sS]ystemImage: ?|systemName: ?|[=!]= ?|contains\(|has(Pre|Suf)fix\(|forKey: |separator: ?|, |\[)$/#)
     }
 
-    /// A symbol the system does not have leaves an empty place, and nothing says so.
+    /// A symbol neither the system nor the app has leaves an empty place, and nothing says so.
     @Test func everySymbolIsThere() throws {
         try #require(Self.app.count > 100)
         var used: [String: String] = [:], dotted: [String: String] = [:]
@@ -143,12 +145,18 @@ struct SourcesTests {
         }
         // elsewhere, such as in a table: what begins as a symbol does ("figure.…") and is not an address or a file
         func root(_ s: String) -> Substring { s.prefix { $0 != "." } }
-        let roots = Set(used.keys.filter { $0.contains(".") }.map(root))
+        // ("santiago.…" is also how what is kept on the device is called: the app's own symbols are those AppSymbol names)
+        let roots = Set(used.keys.filter { $0.contains(".") }.map(root)).subtracting(["santiago"])
+        for (name, place) in dotted where AppSymbol.isOwn(name) && place.hasPrefix("AppSymbol.swift") && name != "santiago." { used[name] = place }
         for (name, place) in dotted where used[name] == nil && roots.contains(root(name)) {
             if name.wholeMatch(of: #/.*\.(com|org|net|io|app|ch|eu|fr|swiss|json|js)/#) == nil { used[name] = place }
         }
         try #require(used.count > 150)
         for (name, place) in used {
+            if AppSymbol.isOwn(name) {
+                #expect(FileManager.default.fileExists(atPath: Self.root.appending(path: "Resources/Assets.xcassets/\(name).symbolset/\(name).svg").path), "\(place) \(name)")
+                continue
+            }
             #if canImport(UIKit)
             let there = UIImage(systemName: name) != nil
             #else
@@ -185,7 +193,7 @@ struct SourcesTests {
     private static func symbols(in lines: [String]) -> [(name: String, line: Int)] {
         var found: [(name: String, line: Int)] = [], depth: Int?
         func add(_ text: Substring, _ line: Int) { found += names(in: text).map { ($0, line) } }
-        let callers = ["need(", "fact(", "RoundGlassButton(", "RoundGlassLabel("]
+        let callers = ["static let house", "need(", "fact(", "RoundGlassButton(", "RoundGlassLabel("]
         for (i, whole) in lines.enumerated() {
             // (looked at with `contains` first: the expressions are slow over the whole app)
             let begins = depth == nil && whole.contains("{") && (whole.contains("ymbol") || whole.contains("icon") || whole.contains("Icon") || whole.contains("glyph"))

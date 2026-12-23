@@ -25580,6 +25580,28 @@
         }
       }
     },
+    "No longer saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr gespeichert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "N’est plus enregistré"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non più salvato"
+          }
+        }
+      }
+    },
     "No longer stops at %@": {
       "localizations": {
         "de": {
@@ -42969,6 +42991,28 @@
         }
       }
     },
+    "This link opens with the “%@” add-on.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Link öffnet sich mit dem Add-on «%@»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lien s’ouvre avec l’extension « %@ »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo link si apre con l’estensione «%@»."
+          }
+        }
+      }
+    },
     "This month": {
       "extractionState": "manual",
       "localizations": {
@@ -47864,24 +47908,24 @@
         }
       }
     },
-    "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures. A place you share with the app waits here until you open it, for 15 minutes at most.": {
+    "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures. A place you share with the app is used for 15 minutes, and deleted when you next open the app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was Widgets, Siri, Spotlight und das App-Symbol zeigen: die Namen Ihrer Orte, die zuletzt geöffnete Haltestelle und ihre Abfahrten. Ein Ort, den Sie mit der App teilen, wartet hier, bis Sie sie öffnen, höchstens 15 Minuten."
+            "value": "Was Widgets, Siri, Spotlight und das App-Symbol zeigen: die Namen Ihrer Orte, die zuletzt geöffnete Haltestelle und ihre Abfahrten. Ein Ort, den Sie mit der App teilen, wird 15 Minuten lang verwendet und gelöscht, wenn Sie die App das nächste Mal öffnen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce que montrent les widgets, Siri, Spotlight et l’icône de l’app : les noms de vos lieux, le dernier arrêt ouvert et ses départs. Un lieu que vous partagez avec l’app attend ici que vous l’ouvriez, 15 minutes au plus."
+            "value": "Ce que montrent les widgets, Siri, Spotlight et l’icône de l’app : les noms de vos lieux, le dernier arrêt ouvert et ses départs. Un lieu que vous partagez avec l’app est utilisé pendant 15 minutes et supprimé à la prochaine ouverture de l’app."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze. Un luogo che condividi con l’app aspetta qui finché non la apri, al massimo 15 minuti."
+            "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze. Un luogo che condividi con l’app viene usato per 15 minuti ed eliminato alla prossima apertura dell’app."
           }
         }
       }

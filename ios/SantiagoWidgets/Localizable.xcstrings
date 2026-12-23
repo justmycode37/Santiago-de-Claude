@@ -354,28 +354,7 @@
         }
       }
     },
-    "Next step": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nächster Schritt"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Étape suivante"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prossimo passo"
-          }
-        }
-      }
-    },
+    "Next step": {},
     "No connection": {
       "localizations": {
         "de": {
@@ -438,6 +417,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna partenza nelle prossime ore."
+          }
+        }
+      }
+    },
+    "No longer saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr gespeichert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "N’est plus enregistré"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non più salvato"
           }
         }
       }
