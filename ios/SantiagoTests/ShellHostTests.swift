@@ -91,4 +91,17 @@ final class ShellHostTests: XCTestCase {
         try await Task.sleep(for: .seconds(1))
         XCTAssertNotNil(app.from, "the search asks for where to")
     }
+
+    /// A vehicle's card over the guide, pulled down: the map, not the page the trip came from.
+    func testPullingDownACardUnderWayLeavesTheMap() {
+        let app = AppModel(), search = SearchStore()
+        app.page = .now
+        app.paths[.now] = [.journeys, .journeyDetail("a")]
+        app.showOnMap()
+        app.open(.tracking("a"))
+        app.open(.vehicle("1|2"))
+        app.sheetPulledDown(search)
+        XCTAssertEqual(app.page, .map)
+        XCTAssertTrue(app.paths.everywhere.isEmpty)
+    }
 }
