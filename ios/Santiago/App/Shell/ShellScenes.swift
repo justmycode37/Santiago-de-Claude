@@ -31,7 +31,7 @@ enum ShellScenes {
             app.searching = true
             if parts.count > 1 { SearchScenes.store?.setQuery(parts[1]) }
         },
-        // a trip under way, seen from Now, or strip-trip:explore, strip-trip:map; strip-trip:walk, strip-trip:missed
+        // a trip under way, seen from Now, or strip-trip:explore, strip-trip:map; strip-trip:walk, :change, :alight, :missed
         "strip-trip": { app, at in
             // (following goes on for ever: the page is chosen meanwhile)
             Task {
@@ -39,7 +39,7 @@ enum ShellScenes {
                 app.paths[.map] = []
                 app.page = at == "map" ? .map : at == "explore" ? .explore : .now
             }
-            await LiveScenes.all[at == "walk" ? "tracking-walk" : at == "missed" ? "tracking-missed" : "tracking-ride"]?(app, "")
+            await LiveScenes.all[["walk", "change", "alight", "missed"].contains(at) ? "tracking-\(at)" : "tracking-ride"]?(app, "")
         },
         // the frames while the menu goes in and out, 10 s; menu-meter:map over the map
         "menu-meter": { app, at in
