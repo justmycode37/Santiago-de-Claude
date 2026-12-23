@@ -13,7 +13,7 @@ final class SearchRowTests: XCTestCase {
         let strip = app.buttons["Where to?"]
         XCTAssertTrue(strip.waitForExistence(timeout: 20))
         strip.tap()
-        let field = app.textFields["Destination: search places, food, shops and addresses"]
+        let field = app.textFields.matching(NSPredicate(format: "label BEGINSWITH 'Destination' OR placeholderValue == 'Stop, place or address'")).firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         field.typeText("Zürich HB")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB'")).firstMatch
@@ -28,17 +28,17 @@ final class SearchRowTests: XCTestCase {
 
     @MainActor func testATapOnTheNamePlansTheTrip() throws {
         tap(try typed(), x: 80, y: 0.3)
-        XCTAssertTrue(app.navigationBars["Journeys"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Close journey"].waitForExistence(timeout: 10))
     }
 
     @MainActor func testATapOnTheSymbolPlansTheTrip() throws {
         tap(try typed(), x: 14, y: 0.5)
-        XCTAssertTrue(app.navigationBars["Journeys"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Close journey"].waitForExistence(timeout: 10))
     }
 
     @MainActor func testATapOnTheGreyLinePlansTheTrip() throws {
         tap(try typed(), x: 60, y: 0.7)
-        XCTAssertTrue(app.navigationBars["Journeys"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Close journey"].waitForExistence(timeout: 10))
     }
 
     @MainActor func testDeparturesInTheGreyLineOpensTheBoard() throws {
