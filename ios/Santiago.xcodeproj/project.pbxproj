@@ -7,11 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		14F768807817404C0C2D8473 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DCF6D2E07F9EEF54A29247D /* Palette.swift */; };
-		22C8C16A9E9BF519AD2EF8F6 /* LineColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA4AD58D65891A709666687 /* LineColors.swift */; };
 		40C3FF42769FBC6415EDC0FE /* SantiagoWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7352108029673F764A606E7C /* LineColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E6020D492D1A25E532DEA5 /* LineColors.swift */; };
+		890831213CC5C23E209E4AD6 /* PlatformPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF1337D4E80BC8219AB117F /* PlatformPack.swift */; };
+		9C25E9CE3B0820697EDE9094 /* platforms.bin in Resources */ = {isa = PBXBuildFile; fileRef = 22B74E4815649A47A21FCF64 /* platforms.bin */; };
 		B79BB78B57BA37348721CDEC /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 02D8639F720BFF389203BB59 /* SwiftProtobuf */; };
-		B7A9BE40D40A44DEF314E482 /* PlatformPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1914A7D9C59899D28CB521AE /* PlatformPack.swift */; };
+		D48D89B7A7C3FA5BF841057D /* journey-line-colors.json in Resources */ = {isa = PBXBuildFile; fileRef = 95AABA1E59007BFE45D06BA0 /* journey-line-colors.json */; };
+		F06BE7381EE5F193D29817A8 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB53E497B78145FC230AF3D /* Palette.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -46,11 +48,13 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		1914A7D9C59899D28CB521AE /* PlatformPack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlatformPack.swift; path = ../Santiago/Core/Model/PlatformPack.swift; sourceTree = "<group>"; };
-		4DCF6D2E07F9EEF54A29247D /* Palette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Palette.swift; path = ../Santiago/Design/Palette.swift; sourceTree = "<group>"; };
+		22B74E4815649A47A21FCF64 /* platforms.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; name = platforms.bin; path = Santiago/Resources/Data/Stops/platforms.bin; sourceTree = "<group>"; };
+		3CF1337D4E80BC8219AB117F /* PlatformPack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlatformPack.swift; path = Santiago/Core/Model/PlatformPack.swift; sourceTree = "<group>"; };
+		79E6020D492D1A25E532DEA5 /* LineColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LineColors.swift; path = Santiago/Journey/Model/LineColors.swift; sourceTree = "<group>"; };
 		8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SantiagoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		95AABA1E59007BFE45D06BA0 /* journey-line-colors.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = "journey-line-colors.json"; path = "Santiago/Resources/Data/Journey/journey-line-colors.json"; sourceTree = "<group>"; };
 		ABDA1801C1CA31B4D3006362 /* Santiago.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Santiago.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		BAA4AD58D65891A709666687 /* LineColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LineColors.swift; path = ../Santiago/Journey/Model/LineColors.swift; sourceTree = "<group>"; };
+		CFB53E497B78145FC230AF3D /* Palette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Palette.swift; path = Santiago/Design/Palette.swift; sourceTree = "<group>"; };
 		E634A665D6732060B401E3EC /* SantiagoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SantiagoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -128,16 +132,6 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		7BEE6B64B56B7F73D4E133FC /* SantiagoWidgets */ = {
-			isa = PBXGroup;
-			children = (
-				BAA4AD58D65891A709666687 /* LineColors.swift */,
-				4DCF6D2E07F9EEF54A29247D /* Palette.swift */,
-				1914A7D9C59899D28CB521AE /* PlatformPack.swift */,
-			);
-			path = SantiagoWidgets;
-			sourceTree = "<group>";
-		};
 		9332495D15791B8395847D37 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -148,14 +142,26 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		B64A8AB4F511B06A84974D49 /* SantiagoExtensions */ = {
+			isa = PBXGroup;
+			children = (
+				95AABA1E59007BFE45D06BA0 /* journey-line-colors.json */,
+				79E6020D492D1A25E532DEA5 /* LineColors.swift */,
+				CFB53E497B78145FC230AF3D /* Palette.swift */,
+				3CF1337D4E80BC8219AB117F /* PlatformPack.swift */,
+				22B74E4815649A47A21FCF64 /* platforms.bin */,
+			);
+			name = SantiagoExtensions;
+			sourceTree = "<group>";
+		};
 		F4F7E617F0D9D4752887845F = {
 			isa = PBXGroup;
 			children = (
 				C0A2A4ECF1C11E4DB4DACD6A /* Santiago */,
+				B64A8AB4F511B06A84974D49 /* SantiagoExtensions */,
 				692BB79908D637200E125323 /* SantiagoShared */,
 				A100D099DB4CEBEEC12888E5 /* SantiagoTests */,
 				C918FEB06A01DD82C66012DB /* SantiagoWidgets */,
-				7BEE6B64B56B7F73D4E133FC /* SantiagoWidgets */,
 				9332495D15791B8395847D37 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -292,6 +298,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D48D89B7A7C3FA5BF841057D /* journey-line-colors.json in Resources */,
+				9C25E9CE3B0820697EDE9094 /* platforms.bin in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -316,9 +324,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				22C8C16A9E9BF519AD2EF8F6 /* LineColors.swift in Sources */,
-				14F768807817404C0C2D8473 /* Palette.swift in Sources */,
-				B7A9BE40D40A44DEF314E482 /* PlatformPack.swift in Sources */,
+				7352108029673F764A606E7C /* LineColors.swift in Sources */,
+				F06BE7381EE5F193D29817A8 /* Palette.swift in Sources */,
+				890831213CC5C23E209E4AD6 /* PlatformPack.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -369,6 +377,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SantiagoWidgets/SantiagoWidgets.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = SantiagoWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -387,6 +396,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SantiagoWidgets/SantiagoWidgets.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = SantiagoWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

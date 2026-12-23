@@ -46,7 +46,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-  # What Santiago shows outside the app: the Live Activity, widgets, controls. SantiagoShared/ is compiled into both.
+  # What Santiago shows outside the app: the Live Activity, widgets, controls. SantiagoShared/ is compiled into both. The app group needs
+  # an account that has it: without it (an unsigned build) the app goes on as ever (docs/outside.md).
   SantiagoWidgets:
     type: app-extension
     platform: iOS
@@ -56,16 +57,23 @@ targets:
       - path: SantiagoShared
         type: syncedFolder
       - path: Santiago/Design/Palette.swift
-        group: SantiagoWidgets
+        group: SantiagoExtensions
       - path: Santiago/Journey/Model/LineColors.swift
-        group: SantiagoWidgets
+        group: SantiagoExtensions
       - path: Santiago/Core/Model/PlatformPack.swift
-        group: SantiagoWidgets
+        group: SantiagoExtensions
+      - path: Santiago/Resources/Data/Journey/journey-line-colors.json
+        group: SantiagoExtensions
+        buildPhase: resources
+      - path: Santiago/Resources/Data/Stops/platforms.bin
+        group: SantiagoExtensions
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago.widgets
         PRODUCT_NAME: SantiagoWidgets
         INFOPLIST_FILE: SantiagoWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: SantiagoWidgets/SantiagoWidgets.entitlements
         GENERATE_INFOPLIST_FILE: "YES"
         TARGETED_DEVICE_FAMILY: "1"
         APPLICATION_EXTENSION_API_ONLY: "YES"
