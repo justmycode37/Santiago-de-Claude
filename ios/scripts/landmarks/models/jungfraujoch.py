@@ -35,6 +35,7 @@ def foot(b):
     """Concrete down to the rock: closed to the west like a ship's bow, piers on the south, solar panels on the south-west face."""
     with b.part('foot'):
         p = [(-13.0, -4.8), (3.0, -4.8), (3.0, 5.2), (-13.0, 5.2), (-16.1, 0)]; b.prism(p, 52, 67.4, CONC, top=False)
+        b.box(-2.9, -5.7, 52, 1.8, -4.8, 67.4, CONC, top=False); b.box(-2.1, 5.2, 52, 3.3, 5.7, 67.4, CONC, top=False)
         for x0, x1 in ((-13.0, -9.8), (-5.8, -4.1), (-2.6, -0.9)): b.lod == 2 or b.box(x0, -5.4, 52, x1, -4.7, 67.4, CONC, top=False)
         if b.lod < 2:
             a, c = p[4], p[0]; P, l = b.on_wall(a, c); b._block(P, 0, 0.5, 52, 67.4, 0.25, CONC); b._block(P, l - 0.7, l, 52, 67.4, 0.25, CONC)
@@ -50,10 +51,10 @@ def pavilion(b):
         for a, c, x, n0, n1 in ((sw, se, -2.9, 11, 5), (ne, nw, -2.1, 6, 12)):
             m = (x, a[1]); west, east = ((a, m), (m, c)) if a[1] < 0 else ((m, c), (a, m))
             pane(b, *west, z0, z1, rows, max(n0, n1)); pane(b, *east, 71.5, z1, (72.5,), min(n0, n1))
-            P, l = b.on_wall(*east); b.wall(*east, 64, low, CONC); b._block(P, 0, l, low, 71.55, 0.08, ALU) if b.lod < 2 else b.face([P(0, low), P(l, low), P(l, 71.5), P(0, 71.5)], ALU)
+            P, l = b.on_wall(*east); b.wall(*east, 67.4, low, CONC); b._block(P, 0, l, low, 71.55, 0.08, ALU) if b.lod < 2 else b.face([P(0, low), P(l, low), P(l, 71.5), P(0, 71.5)], ALU)
         pane(b, nw, tip, z0, z1, rows, 7); pane(b, tip, sw, z0, z1, rows, 7)
         # the slanted end beside the tower
-        P, l = b.on_wall(se, ge); b.face([P(0, low), P(l, low), P(l, S(ge[1]) - 0.02), P(0, S(se[1]) - 0.02)], GLASS); b.wall(se, ge, 64, low, CONC)
+        P, l = b.on_wall(se, ge); b.face([P(0, low), P(l, low), P(l, S(ge[1]) - 0.02), P(0, S(se[1]) - 0.02)], GLASS); b.wall(se, ge, 67.4, low, CONC)
         if b.lod == 0:
             for s in (0.9, 1.9, 2.9): b._fin(P, s, 0.1, low, S(se[1] + (ge[1] - se[1]) * s / l), 0.14, ALU, None)
         b.face([(3.3, 5.4, 74), (3.3, 5.84, 74), (3.3, 5.84, 74.2), (3.3, 5.4, N(5.4))], ALU)
@@ -69,11 +70,11 @@ def pavilion(b):
             if b.lod < 2: b.face([P(0, 74.0, -0.16), P(l, 74.0, -0.16), P(l, 74.0), P(0, 74.0)], ALU)
         if b.lod: return
         for i in range(1, 16):                                                   # rafters over the panes
-            u = X(-e) + (gx(-e) - X(-e)) * i / 16; b.beam((u, -e, S(-e) + 0.04), (u, m, zm + 0.04), 0.1, 0.16, ALU, caps=False)
-            u = X(e) + (3.3 - X(e)) * i / 17; b.beam((u, e, N(e) + 0.04), (u, mn, zm + 0.04), 0.1, 0.16, ALU, caps=False)
+            u = X(-e) + (gx(-e) - X(-e)) * i / 16; b.beam((u, -e, S(-e) + 0.04), (u, m, zm + 0.04), 0.1, 0.16, ALU)
+            u = X(e) + (3.3 - X(e)) * i / 17; b.beam((u, e, N(e) + 0.04), (u, mn, zm + 0.04), 0.1, 0.16, ALU)
         for sgn, f, h in ((-1, S, t), (1, N, tn)):
             for i in range(0, 7):
-                k = i / 7; p0 = (q[0] + (X(sgn * e) - q[0]) * k, sgn * e * k, 74.24); p1 = (r[0] + (X(h) - r[0]) * k, h * k, zt + (f(h) - zt) * k + 0.04); b.beam(p0, p1, 0.1, 0.16, ALU, caps=False)
+                k = i / 7; p0 = (q[0] + (X(sgn * e) - q[0]) * k, sgn * e * k, 74.24); p1 = (r[0] + (X(h) - r[0]) * k, h * k, zt + (f(h) - zt) * k + 0.04); b.beam(p0, p1, 0.1, 0.16, ALU)
 
 
 def block(b):
@@ -180,5 +181,5 @@ def terraces(b):
         if b.lod: return
         for x, y, u, v in ((-15.6, 5.9, -0.8, 0.45), (-17.2, 3.2, -0.85, 0.5), (-15.6, -6.0, -0.8, -0.45), (-17.2, -3.1, -0.85, -0.5), *((x, 7.8, 0, 1) for x in (-10.6, -7.9, -5.2, -2.6, 2.9)), *((x, 7.9 + max(0, x - 19.6) * 0.156, 0, 1) for x in (9.3, 13.6, 17.8, 21.9, 25.9, 29.9))):
             z = 67.4 if x < 0 else 69.4 if x < 5 else 71.25; b.beam((x, y, z), (x + u * 1.1, y + v * 1.1, z), 0.12, 0.12, STEEL); b.beam((x + u * 1.05, y + v * 1.05, z), (x + u * 1.05, y + v * 1.05, z + 2.9), 0.09, 0.09, STEEL)
-        for x, y, z in ((31.6, 8.9, 81.3),): b.lathe(x, y, [(0.12, 71.5), (0.1, 76.5), (0.06, z)], STEEL, 8, 60)
+        for x, y, z in ((31.6, 8.9, 81.3),): b.lathe(x, y, [(0.12, 71.5), (0.1, 76.5), (0.06, z), (0, z)], STEEL, 8, 60)
         b.flag(35.6, 8.6, 70.5, 9.8, 1.5, face=60)
