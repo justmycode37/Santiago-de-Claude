@@ -6,9 +6,10 @@ Maksym Kozlenko, "2017-05-04 Jesuitenkirche Luzern" (CC BY-SA 4.0), Andrew Bossi
 Only looked at: trolvag, "Jesuitenkirche - panoramio (10)" (CC BY-SA 3.0), Hansueli Krapf, "2012-08-24 10-15-16 Switzerland Kanton Luzern Luzern"
 (CC BY-SA 3.0); all on Wikimedia Commons.
 Not seen on any photo: the western side (taken as the mirror image of the eastern one; the scan shows the same buttresses there) and the choir from the south.
-Left out: the wires with a gilded sun on the two globes (4 m high, the laser did not see them either), scrollwork and coats of arms as mere shapes.
+Left out: scrollwork and coats of arms as mere shapes.
 Frame: turned 13.5°, x to the east, y along the nave to the river front. Square 434.7, ridge 465.9, globes 482.3."""
 import math
+from plate import plate, star
 from shapely.geometry import Polygon
 from kit.build import Opening, rect
 
@@ -16,7 +17,7 @@ O = Opening
 WALL, STONE, TILE = 'plaster', 'bern', 'tile-brown'
 G = 434.2                                                  # below the ground everywhere
 CX, CY = 10.36, 19.2                                       # the middle of the towers (and of −CX)
-NAVE = [(0, 465.95), (5.5, 459.25), (6.4, 458.2), (7.4, 457.35), (10.25, 455.2)]   # the roof across
+NAVE = [(0, 465.95), (5.5, 459.25), (6.4, 458.2), (7.4, 457.35), (10.02, 455.2)]   # the roof across
 APSE = -25.2                                               # the middle of the round choir
 PIERS = [-23.9, -15.75, -7.7, 0.4, 8.55]                   # buttresses and the strips under them
 BAYS = [-19.9, -11.8, -3.7, 4.4, 12.4]
@@ -179,6 +180,11 @@ def tower(b):
         if b.lod == 2: return
         b.lathe(x, y, [(0.13, 480.0), (0.12, 480.45), (0.33, 480.6), (0.33, 480.75), (0.12, 480.9), (0.12, 481.4)] if b.lod == 0 else [(0.14, 480.0), (0.14, 481.5)], 'copper', 10, 40)
         b.ball(x, y, 481.83, 0.5, 'gold', 14)
+        if b.lod < 2:  # the sun with the letters IHS
+            b.lathe(x, y, [(0.07, 482.25), (0.06, 483.65), (0.02, 483.75), (0.02, 485.0)], 'gold', b.pick(6, 3), 40)
+            rays = star(b.pick(16, 8), 0.54, 0.62, 90); rays = [(u * 0.84 / 0.62, w * 0.84 / 0.62) if i % 2 == 0 else (u, w) for i, (u, w) in enumerate(rays)]
+            plate(b, x, y, 485.35, 0, rays, 0.05, 'gold', [star(b.pick(12, 5), 0.43, 0.43)] if b.lod == 0 else [])
+            if b.lod == 0: plate(b, x, y, 485.35, 0, [(-0.34, -0.3), (-0.27, -0.3), (-0.27, 0.26), (-0.34, 0.26)], 0.04, 'gold'); plate(b, x, y, 485.35, 0, [(-0.45, -0.02), (0.45, -0.02), (0.45, 0.05), (-0.45, 0.05)], 0.04, 'gold'); plate(b, x, y, 485.35, 0, [(-0.05, -0.45), (0.02, -0.45), (0.02, 0.45), (-0.05, 0.45)], 0.03, 'gold'); plate(b, x, y, 485.35, 0, [(0.24, -0.34), (0.31, -0.34), (0.31, 0.32), (0.24, 0.32)], 0.04, 'gold')
 
 
 # --- the nave, the choir and the aisles
@@ -194,10 +200,10 @@ def nave(b):
             v = [(s * x, y, z) for y in (ya, 23.2) for x, z in c]; f = []
             for i in range(n - 1): f += [(i, i + 1, n + i + 1), (i, n + i + 1, n + i)]
             b.add(v, f if s > 0 else [t[::-1] for t in f], TILE, crease=30)
-            b.face([(s * x, y, z) for x, y, z in ((10.25, APSE, 455.02), (10.25, ya, 455.02), (10.25, ya, 455.2), (10.25, APSE, 455.2))][::s], TILE)
-            b.face([(s * x, y, 455.02) for x, y in ((8.5, APSE), (8.5, ya), (10.25, ya), (10.25, APSE))][::s], WALL)
-        b.lathe(0, APSE, [(10.25, 455.02), (10.25, 455.2)] + pr[::-1][1:], TILE, 48, 40, start=180, turn=180)
-        b.flat(half_disc(9.2, 10.25, b.pick(24, 12, 6)), 455.02, WALL, up=False)
+            b.face([(s * x, y, z) for x, y, z in ((10.02, APSE, 455.02), (10.02, ya, 455.02), (10.02, ya, 455.2), (10.02, APSE, 455.2))][::s], TILE)
+            b.face([(s * x, y, 455.02) for x, y in ((8.5, APSE), (8.5, ya), (10.02, ya), (10.02, APSE))][::s], WALL)
+        b.lathe(0, APSE, [(10.02, 455.02), (10.02, 455.2)] + pr[::-1][1:], TILE, 48, 40, start=180, turn=180)
+        b.flat(half_disc(9.2, 10.02, b.pick(24, 12, 6)), 455.02, WALL, up=False)
         if b.lod == 0:
             for x, y in ((4.95, -1.9), (4.68, -17.6)): b.dormer(x + 0.75, y, 90, 458.95 if x > 4.8 else 459.2, 0.7, 0.55, 1.0, wall='wood-dark', roof=TILE, kind='shed', pitch=20, over=0.12)
     with b.part('choir'):
@@ -209,7 +215,7 @@ def nave(b):
                 for q, d0, d1 in ((o, -0.05, 0.12), (i[::-1], 0.05, 0.12)): [b.face([P(*q[k], d0), P(*q[(k + 1) % len(q)], d0), P(*q[(k + 1) % len(q)], d1), P(*q[k], d1)], WALL) for k in range(len(q))]
         if b.lod < 2:
             arc = [(R * math.cos(math.radians(a)), APSE + R * math.sin(math.radians(a))) for a in range(180, 361, b.pick(7, 15) if False else b.pick(6, 15))]
-            b.sweep(arc, [(-0.05, 454.35), (0.12, 454.35), (0.2, 454.7), (0.75, 455.03), (-0.05, 455.03)], WALL, closed=False)
+            b.sweep(arc, [(-0.05, 454.35), (0.12, 454.35), (0.2, 454.7), (0.62, 455.03), (-0.05, 455.03)], WALL, closed=False)
         for s in (1, -1): b.face([(s * 9.35, APSE, G), (s * 8.4, APSE, G), (s * 8.4, APSE, 455.05), (s * 9.35, APSE, 455.05)][::s], WALL)
 
 
@@ -238,15 +244,15 @@ def aisle(b):
             b.add(v, f, WALL, crease=34)
     with b.part('aisles'):
         op = [oval(y - y0, 443.85, 1.65, 2.2, frame=(0.45, 0.1), depth=0.6) for y in BAYS] + [O(y - y0, 437.2, 1.7, 4.25, 'segment', frame=(0.42, 0.1), sill=(0.75, 0.25, 0.28), depth=0.35) for y in BAYS]
-        b.wall((x1, y0), (x1, y1), G, 446.95, WALL, op); b.wall((x0 - 0.2, y0), (x1, y0), G, 446.95, WALL)
+        b.wall((x1, y0), (x1, y1), G, 447.12, WALL, op); b.wall((x0 - 0.2, y0), (x1, y0), G, 447.12, WALL)
         if b.lod < 2:
             P, l = b.on_wall((x1, y0), (x1, y1))
             for y in PIERS: b._block(P, max(0, y - 1.05 - y0), y + 1.05 - y0, 436.3, 446.4, 0.1, WALL)
             if near:
                 for y in BAYS: b._block(P, y - y0 - 1.2, y - y0 + 1.2, 441.95, 443.15, 0.1, WALL); b._block(P, y - y0 - 1.35, y - y0 + 1.35, 443.15, 443.4, 0.24, WALL)
                 b.band([(x0, y0), (x1, y0), (x1, y1)], G, 436.3, 0.14, WALL, closed=False)
-            b.sweep([(x0, y0), (x1, y0), (x1, y1)], [(-0.05, 446.4), (0.16, 446.4), (0.25, 446.65), (0.8, 446.9), (-0.05, 446.9)], WALL, closed=False)
-        ex, ey = 14.45, y0 - 0.65; hx = 1.6  # the roof: a slope, hipped at the choir
+            b.sweep([(x0, y0), (x1, y0), (x1, y1)], [(-0.05, 446.4), (0.16, 446.4), (0.25, 446.8), (0.8, 447.11), (-0.05, 447.11)], WALL, closed=False)
+        ex, ey = 14.22, y0 - 0.65; hx = 1.6  # the roof: a slope, hipped at the choir
         E0, E1, T0, T1 = (ex, ey, roof(ex)), (ex, y1, roof(ex)), (x0, ey + hx, roof(x0)), (x0, y1, roof(x0))
         b.face([E0, E1, T1, T0], TILE); b.face([(x0, ey, roof(ex)), E0, T0], TILE)
         zb = roof(ex) - 0.16; b.face([(ex, ey, zb), (ex, y1, zb), E1, E0], TILE); b.face([(x0, ey, zb), (ex, ey, zb), E0, (x0, ey, roof(ex))], TILE)

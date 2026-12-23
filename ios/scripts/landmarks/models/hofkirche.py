@@ -10,9 +10,10 @@ Only looked at: Reinhold Möller, "Luzern St. Leodegar im Hof-20130829-RM-193740
 (FAL, the porch); trolvag, "Hofkirche - panoramio" (CC BY-SA 3.0); "Lucerne, Switzerland, 5-2013, 3" (CC BY-SA 4.0); zzy002yzz, "Lucerne, Switzerland -
 panoramio (9)" (CC BY 3.0); Quicksilver56, "Church Hofkirche Lucerne" (CC BY-SA 3.0, the northern side from afar); all on Wikimedia Commons.
 Not seen near: the northern side (windows taken from the southern one, as the far photo shows them), the choir as it is today, how deep the porch is.
-Left out: cross and cock on the globes (the laser did not see them), garlands and coats of arms as mere shapes, the arcades round the churchyard (as surveyed).
+Left out: garlands and coats of arms as mere shapes, the arcades round the churchyard (as surveyed).
 Frame: turned 31.5°, x along the nave to the choir, y to the north. Square 444.7, ridge 475.2, globes 520.8."""
 import math
+from plate import plate, star
 from kit.build import Opening, rect
 
 O = Opening
@@ -78,6 +79,13 @@ def towers(b):
             b.face([(x, y, 478.78) for x, y, _ in R[0]][::-1], SPIRE)
             if b.lod == 2: continue
             b.lathe(cx, cy, [(0, 519.85), (0.3, 519.98), (0.44, 520.25), (0.44, 520.45), (0.3, 520.72), (0, 520.85)], 'gold', 10, 60)
+            if north:  # a cross with leaves at its ends, along the front
+                leaf = [(0, -0.3), (0.2, 0), (0, 0.3), (-0.2, 0)]; b.lathe(cx, cy, [(0.05, 520.7), (0.05, 522.75)], 'steel', 6, 60); plate(b, cx, cy, 522.48, 90, [(-0.9, -0.05), (0.9, -0.05), (0.9, 0.05), (-0.9, 0.05)], 0.07, 'steel'); plate(b, cx, cy, 522.48, 90, star(8, 0.16, 0.42), 0.04, 'steel')
+                for u, z, k in ((0, 522.92, 0), (1.08, 522.48, 1), (-1.08, 522.48, 1)): plate(b, cx, cy, z, 90, [(u - w, v) if k else (u + v, w) for v, w in leaf], 0.08, 'gold')
+            else:  # a cock on a star, and a crescent beside it
+                b.lathe(cx + 0.02, cy, [(0.04, 520.7), (0.04, 522.95)], 'steel', 6, 60); plate(b, cx, cy, 522.72, 0, star(6, 0.13, 0.33), 0.09, 'gold')
+                plate(b, cx, cy, 522.95, 0, [(-0.05, 0), (0.3, 0.12), (0.62, 0.22), (0.72, 0.5), (0.5, 0.72), (0.28, 0.6), (0.02, 0.45), (-0.12, 0.7), (-0.26, 0.93), (-0.45, 0.72), (-0.34, 0.5), (-0.27, 0.2)], 0.09, 'gold')
+                plate(b, cx, cy, 522.62, 0, [(0.2, -0.03), (1.15, -0.12), (1.15, -0.06), (0.2, 0.03)], 0.05, 'steel'); plate(b, cx + 1.35, cy, 522.5, 0, [(-0.25, -0.05), (-0.05, -0.32), (0.25, -0.35), (0.05, -0.15), (0.0, 0.05), (0.08, 0.2), (0.3, 0.32), (0.0, 0.33), (-0.2, 0.2)], 0.08, 'gold')
             if near: louvres(b, cx, cy, pr); [beast(b, cx + dx * h, cy + dy * h, dx, dy) for dx, dy in ((1, 1), (1, -1), (-1, 1), (-1, -1))]
 
 
