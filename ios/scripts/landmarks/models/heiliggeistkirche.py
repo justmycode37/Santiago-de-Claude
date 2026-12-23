@@ -80,22 +80,22 @@ def sides(b):
                 for k in (0.5, 1.5, 2.5): b.lod or b.box(x - 0.42, C + q * k * 5.03 - 0.42, 555.6, x + 0.32, C + q * k * 5.03 + 0.42, 557.34, W); urn(b, x - 0.05, C + q * k * 5.03, 557.3, 1.45, W)
         with b.at(mirror=s < 0), b.part('side pediment'):
             h = 3.95
-            with b.at(X + 0.95, C, turn=90): hood(b, [(h, CO), (0, 556.68), (-h, CO)], 0.38, -0.75, 1.0, W, 0.62); b.face([(-h + 0.1, 0, CO - 0.1), (h - 0.1, 0, CO - 0.1), (0, 0, 556.4)], W)
+            with b.at(X + 0.95, C, turn=90): hood(b, [(h, CO), (0, 556.68), (-h, CO)], 0.38, -0.6, 1.0, W, 0.62); b.face([(-h + 0.1, 0, CO - 0.1), (h - 0.1, 0, CO - 0.1), (0, 0, 556.4)], W)
 
 
 def entablature(b):
-    e, ys, yn = X + 0.3, S - 0.3, N + 0.3
-    half = [(0, ys), (2.5, ys), (2.5, S - 1.85), (5.0, S - 1.85), (5.0, ys), (e, ys), (e, C - 3.15), (e + 0.75, C - 3.15), (e + 0.75, C + 3.15), (e, C + 3.15), (e, yn), (5.1, yn), (5.1, N + 0.85), (0, N + 0.85)]
+    e, ys, yn = X + 0.3, S - 0.3, N + 0.4; out = b.pick(0.66, 0.66, 0.78)
+    half = [(0, ys), (2.5, ys), (2.5, S - 1.72), (5.0, S - 1.72), (5.0, ys), (e, ys), (e, C - 3.15), (e + 0.6, C - 3.15), (e + 0.6, C + 3.15), (e, C + 3.15), (e, yn), (5.1, yn), (5.1, N + 0.75), (0, N + 0.75)]
     path = half[1:-1] + [(-x, y) for x, y in half[1:-1]][::-1]
-    if b.lod == 2: path = rect(-e - 0.1, ys - 0.1, e + 0.1, yn + 0.1)
+    if b.lod == 2: path = rect(-e + 0.12, ys + 0.12, e - 0.12, yn - 0.12)
     with b.part('entablature'):
         b.sweep(path, [(-0.32, AR), (0, AR), (0.0, 553.5), (0.07, 553.55), (0.07, 553.8), (-0.05, 553.85)], W)
-        if b.lod == 0: b.cornice(path, CO, 0.78, 1.32, W, dentils=0.95)
-        else: b.sweep(path, [(-0.32, AR), (0, AR), (0, 554.4), (0.78, 554.85), (0.78, CO), (-0.05, CO + 0.04)], W)
+        if b.lod == 0: b.cornice(path, CO, 0.66, 1.32, W, dentils=0.95)
+        else: b.sweep(path, [(-0.32, AR), (0, AR), (0, 554.4), (out, 554.85), (out, CO), (-0.05, CO + 0.04)], W)
         b.flat(path, CO + 0.02, 'zinc')
         if b.lod < 2:
-            for s in (-1, 1): b.flat(rect(*sorted((s * 2.5, s * 5.0))[:1], S - 1.85, *sorted((s * 2.5, s * 5.0))[1:], S), AR, W, up=False); b.flat(rect(*sorted((s * X, s * (e + 0.75)))[:1], C - 3.15, *sorted((s * X, s * (e + 0.75)))[1:], C + 3.15), AR, W, up=False)
-            b.flat(rect(-5.1, N, 5.1, N + 0.85), AR, W, up=False)
+            for s in (-1, 1): b.flat(rect(*sorted((s * 2.5, s * 5.0))[:1], S - 1.72, *sorted((s * 2.5, s * 5.0))[1:], S), AR, W, up=False); b.flat(rect(*sorted((s * X, s * (e + 0.6)))[:1], C - 3.15, *sorted((s * X, s * (e + 0.6)))[1:], C + 3.15), AR, W, up=False)
+            b.flat(rect(-5.1, N, 5.1, N + 0.75), AR, W, up=False)
 
 
 def roof(b):
@@ -126,7 +126,7 @@ def front(b, south):
         if b.lod < 2:
             plinth(b, P, ((0, u(-8.1)), (u(-5.5), u(-1.6)), (u(1.6), u(5.5)), (u(8.1), l)) if south else ((0, u(-1.6)), (u(1.6), l)))
             for s in (-1, 1): [b.pilaster(a, c, u(s * x), 0.95, PL, AR, 0.32, W, 'corinthian') for x in (9.45, 11.1)]
-            y = -1.4 if south else -0.42; d = 2.05 if south else 1.0
+            y = -1.24 if south else -0.42; d = 1.92 if south else 1.0
             for s in (-1, 1):
                 x0, x1 = sorted((s * 2.35, s * 5.1)); b.box(x0, -d, G, x1, 0.3, PL - 0.2, W); b.box(x0 - 0.12, -d - 0.12, PL - 0.24, x1 + 0.12, 0.25, PL, W, bottom=True); near and b.box(x0 - 0.12, -d - 0.12, G, x1 + 0.12, 0.2, 542.95, 'granite')
                 for x in (3.05, 4.42): b.column(s * x, y, PL, AR + 0.05, 0.44, 'limestone' if south else W, 'corinthian', 16)
@@ -142,11 +142,11 @@ def front(b, south):
             if near: b.rings([[P(u(el(k, i)[0]), el(k, i)[1], q) for i in range(n)] for k, q in ((1.32, 0), (1.32, 0.14), (1.0, 0.14), (1.0, 0.02))], W)
         if south:                                                # the arched pediment over both pairs of columns
             m = b.pick(16, 8, 4); h, z0, z1 = 5.75, CO - 0.02, 557.5; R = (h * h + (z1 - z0) ** 2) / (2 * (z1 - z0)); a0 = math.asin(h / R); top = [(R * math.sin(a0 - 2 * a0 * i / m), z1 - R + R * math.cos(a0 - 2 * a0 * i / m)) for i in range(m + 1)]
-            hood(b, top, 0.5, -2.6, 0.02, W, 0.85); arc = lambda x: z1 - R + math.sqrt(R * R - x * x) - 0.42
+            hood(b, top, 0.5, -2.36, 0.02, W, 0.85); arc = lambda x: z1 - R + math.sqrt(R * R - x * x) - 0.42
             for s in (-1, 1):
-                q = [(2.5, CO), (5.0, CO), (5.0, arc(5.0)), (3.75, arc(3.75)), (2.5, arc(2.5))]; q = q if s > 0 else [(-x, z) for x, z in q][::-1]; b.lod == 2 or slab(b, q, -1.85, 0, W, back=False)
+                q = [(2.5, CO), (5.0, CO), (5.0, arc(5.0)), (3.75, arc(3.75)), (2.5, arc(2.5))]; q = q if s > 0 else [(-x, z) for x, z in q][::-1]; b.lod == 2 or slab(b, q, -1.72, 0, W, back=False)
         else:
-            hood(b, [(5.95, CO), (0, 557.42), (-5.95, CO)], 0.42, -1.6, 0.02, W, 0.85); b.face([(-5.8, -0.8, CO - 0.1), (5.8, -0.8, CO - 0.1), (0, -0.8, 557.05)], W)
+            hood(b, [(5.95, CO), (0, 557.42), (-5.95, CO)], 0.42, -1.4, 0.02, W, 0.85); b.face([(-5.8, -0.8, CO - 0.1), (5.8, -0.8, CO - 0.1), (0, -0.8, 557.05)], W)
     with b.part('attic'):
         b.box(-X - 0.25, -0.12, CO, X + 0.25, 1.35, AT - 0.2, W); b.box(-X - 0.38, -0.28, AT - 0.25, X + 0.38, 1.5, AT, W, bottom=True)
         for s in (-1, 1):
