@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 /// Where the app's words are looked up: the strings of the language it is in. `Text("…")`, `Button("…")`,
 /// `String(localized: "…")` and the others read it (Design/LocalizedControls.swift), so a view that shows a word is drawn
@@ -25,11 +26,18 @@ nonisolated final class AppText: Observable, @unchecked Sendable {
     private let registrar = ObservationRegistrar()
     private let lock = NSLock()
     private var stored: Table
+    private let stringCache = Mutex<(url: URL, map: [String: String])?>(nil)
 
     /// Starts in the language of the saved settings, so the first screen is in it already.
     private init() {
         struct Saved: Decodable { var language: String? }
-        let saved = UserDefaults.standard.data(forKey: "santiago.settings.v1").flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+        let saved: Saved?
+        if let data = UserDefaults.standard.data(forKey: "santiago.settings.v1"),
+           (PerfFlags.useOld || (data.count > 2 && data.range(of: Data("\"language\"".utf8)) != nil)) {
+            saved = try? JSONDecoder().decode(Saved.self, from: data)
+        } else {
+            saved = nil
+        }
         let language = AppLanguage.effective(saved?.language, device: Locale.preferredLanguages)
         stored = Table(language: language, bundle: LanguageFiles.standard.bundle(language))
     }
@@ -94,5 +102,19 @@ nonisolated struct LanguageFiles: Sendable {
 
 nonisolated extension AppText {
     /// A text of the app that is only known at run time (a kind of place, a tag), in the language of Settings.
-    static func string(_ key: String) -> String { bundle.localizedString(forKey: key, value: key, table: nil) }
+    static func string(_ key: String) -> String {
+        let b = bundle
+        if PerfFlags.useOld { return b.localizedString(forKey: key, value: key, table: nil) }
+        let url = b.bundleURL
+        if let hit = shared.stringCache.withLock({ $0?.url == url ? $0?.map[key] : nil }) { return hit }
+        let resolved = b.localizedString(forKey: key, value: key, table: nil)
+        shared.stringCache.withLock { slot in
+            if slot?.url != url { slot = (url, [key: resolved]) }
+            else {
+                if slot!.map.count > 4096 { slot!.map.removeAll(keepingCapacity: true) }
+                slot!.map[key] = resolved
+            }
+        }
+        return resolved
+    }
 }

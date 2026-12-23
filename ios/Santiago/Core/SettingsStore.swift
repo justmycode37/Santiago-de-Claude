@@ -164,12 +164,14 @@ struct Settings: Codable, Equatable, Sendable {
 @Observable
 final class SettingsStore {
     static let key = "santiago.settings.v1"
-    var settings: Settings { didSet { save() } }
+    var settings: Settings { didSet { if PerfFlags.useOld || settings != oldValue { save() } } }
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let data = defaults.data(forKey: Self.key), let s = try? JSONDecoder().decode(Settings.self, from: data) {
+        if let data = defaults.data(forKey: Self.key),
+           (PerfFlags.useOld || data.count > 2),
+           let s = try? JSONDecoder().decode(Settings.self, from: data) {
             settings = s
         } else {
             settings = Settings()

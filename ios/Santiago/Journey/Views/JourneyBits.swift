@@ -7,10 +7,23 @@ struct WrapLayout: Layout {
     var spacing: CGFloat = 6
     var lineSpacing: CGFloat = 6
 
-    private func lines(_ width: CGFloat, _ subviews: Subviews) -> [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] {
+    struct Cache { var sizes: [CGSize] = [] }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        if PerfFlags.useOld { return Cache() }
+        return Cache(sizes: subviews.map { $0.sizeThatFits(.unspecified) })
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        if PerfFlags.useOld { return }
+        cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    private func lines(_ width: CGFloat, _ subviews: Subviews, cache: Cache) -> [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] {
         var out: [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] = []
+        let useCache = !PerfFlags.useOld && cache.sizes.count == subviews.count
         for i in subviews.indices {
-            var size = subviews[i].sizeThatFits(.unspecified)
+            var size = useCache ? cache.sizes[i] : subviews[i].sizeThatFits(.unspecified)
             if size.width > width { size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil)) }
             if let last = out.last, last.width + spacing + size.width <= width {
                 out[out.count - 1].items.append((i, size))
@@ -23,14 +36,14 @@ struct WrapLayout: Layout {
         return out
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let all = lines(proposal.width ?? .infinity, subviews)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let all = lines(proposal.width ?? .infinity, subviews, cache: cache)
         return CGSize(width: all.map(\.width).max() ?? 0, height: all.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(0, all.count - 1)))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         var y = bounds.minY
-        for line in lines(bounds.width, subviews) {
+        for line in lines(bounds.width, subviews, cache: cache) {
             var x = bounds.minX
             for item in line.items {
                 subviews[item.index].place(at: CGPoint(x: x, y: y + (line.height - item.size.height) / 2), proposal: ProposedViewSize(item.size))
@@ -42,7 +55,7 @@ struct WrapLayout: Layout {
 }
 
 /// A journey's lines, its longer walks and its via, one after the other.
-struct JourneyChainView: View {
+struct JourneyChainView: View, Equatable {
     let chain: JourneyChain
 
     var body: some View {
@@ -87,7 +100,7 @@ struct TightLabel: LabelStyle {
 }
 
 /// The platform, bay or pier in plain words, its number strong: "Pl. 7", "Bay B"; with a warning where it is another one than planned.
-struct PlatformSign: View {
+struct PlatformSign: View, Equatable {
     let platform: QuayInfo
     /// "Platform 7 A–D" rather than "Pl. 7".
     var full = false
@@ -109,7 +122,7 @@ struct PlatformSign: View {
 }
 
 /// "+3 min" in red, or "−1 min" quietly.
-struct DelayText: View {
+struct DelayText: View, Equatable {
     let minutes: Int
 
     var body: some View {

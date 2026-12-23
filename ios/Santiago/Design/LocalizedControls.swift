@@ -14,7 +14,8 @@ import SwiftUI
 
 nonisolated extension String {
     init(localized key: String.LocalizationValue, comment: StaticString? = nil) {
-        self.init(localized: key, table: nil, bundle: AppText.bundle, locale: AppText.locale, comment: comment)
+        let t = AppText.shared.table
+        self.init(localized: key, table: nil, bundle: t.bundle, locale: t.locale, comment: comment)
     }
 }
 
