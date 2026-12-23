@@ -12,21 +12,28 @@ nonisolated enum TreeShape {
     static let high: Float = 4.2, low: Float = 0.42
     static let cone: [(foot: Float, tip: Float, turn: Float)] = [(1, 0.2), (0.92, 0.27)].map { ($0.0, $0.1, ($0.0 - $0.1) / (high - $0.1 - low)) }
 
+    /// How far a crown reaches at most, in its widths.
+    static let bulge = 1.2
+
     struct Point: BitwiseCopyable, Sendable {
         /// x and y in widths of the crown (its half), z in heights of the tree, from the ground.
         var at: SIMD4<Float>
         var up: SIMD4<Float>
     }
-    /// - Parameters: sides: round the crown; rings: from its foot to its tip; trunk: sides of the trunk
+    /// The finenesses, from near to far. The uppermost ring is close to the tip, or few triangles would make a point of it.
+    static let near = (sides: 14, rings: [26, 52, 78, 105, 131, 157] as [Float], trunk: 6), middle = (sides: 10, rings: [38, 76, 116, 152] as [Float], trunk: 5), coarse = (sides: 8, rings: [52, 97, 148] as [Float], trunk: 3)
+
+    /// - Parameters: sides: round the crown; at: its rings, degrees from its foot (0) to its tip (180); trunk: sides of the trunk
     struct Mesh: Sendable { var points: [Point], each: Int, triangles: [UInt16] }
 
-    static func mesh(sides: Int, rings: Int, trunk: Int) -> Mesh {
+    static func mesh(sides: Int, at: [Float], trunk: Int) -> Mesh {
+        let rings = at.count
         var points: [Point] = [], triangles: [UInt16] = []
         for f in 0..<forms {
             points.append(Point(at: SIMD4(crown(f, 0, 0), 0), up: SIMD4(0, 0, -1, 0)))
             for r in 1...rings { for s in 0..<sides {
                 // (each ring is turned by half a side)
-                let t = Float(r) / Float(rings + 1) * .pi, a = (Float(s) + Float(r % 2) * 0.5) / Float(sides) * 2 * .pi, d: Float = 0.01
+                let t = at[r - 1] / 180 * .pi, a = (Float(s) + Float(r % 2) * 0.5) / Float(sides) * 2 * .pi, d: Float = 0.01
                 let n = simd_cross(crown(f, t, a + d) - crown(f, t, a - d), crown(f, t + d, a) - crown(f, t - d, a))
                 points.append(Point(at: SIMD4(crown(f, t, a), 0), up: SIMD4(simd_normalize(n), 0)))
             } }
@@ -34,19 +41,19 @@ nonisolated enum TreeShape {
             for s in 0..<trunk {
                 let a = Float(s) / Float(trunk) * 2 * .pi, side = SIMD3(cos(a), sin(a), 0), has: Float = leafy.contains(f) ? 1 : 0
                 // (short and thick, wider at its foot and sunk into the ground; the others have theirs inside)
-                points.append(Point(at: SIMD4(side * 0.2 * has + SIMD3(0, 0, has > 0 ? -0.08 : 0.3), 1), up: SIMD4(side, 0)))
-                points.append(Point(at: SIMD4(side * 0.13 * has + SIMD3(0, 0, 0.3), 1), up: SIMD4(side, 0)))
+                points.append(Point(at: SIMD4(side * 0.23 * has + SIMD3(0, 0, has > 0 ? -0.08 : 0.3), 1), up: SIMD4(side, 0)))
+                points.append(Point(at: SIMD4(side * 0.15 * has + SIMD3(0, 0, 0.3), 1), up: SIMD4(side, 0)))
             }
         }
-        func at(_ r: Int, _ s: Int) -> UInt16 { UInt16(1 + (r - 1) * sides + s % sides) }
+        func point(_ r: Int, _ s: Int) -> UInt16 { UInt16(1 + (r - 1) * sides + s % sides) }
         let tip = UInt16(1 + rings * sides)
         for s in 0..<sides {
-            triangles += [0, at(1, s + 1), at(1, s)]
+            triangles += [0, point(1, s + 1), point(1, s)]
             for r in 1..<rings {
                 let k = r % 2
-                triangles += [at(r, s), at(r, s + 1), at(r + 1, s + k), at(r, s + 1), at(r + 1, s + 1 + k), at(r + 1, s + k)]
+                triangles += [point(r, s), point(r, s + 1), point(r + 1, s + k), point(r, s + 1), point(r + 1, s + 1 + k), point(r + 1, s + k)]
             }
-            triangles += [at(rings, s), at(rings, s + 1), tip]
+            triangles += [point(rings, s), point(rings, s + 1), tip]
         }
         for s in 0..<trunk {
             let a = tip + 1 + UInt16(s * 2), b = tip + 1 + UInt16((s + 1) % trunk * 2)
@@ -79,6 +86,6 @@ nonisolated enum TreeShape {
         var p = d * pow(sum, 1 / 9)
         // (heavier below than above)
         p *= SIMD3(1 - 0.1 * d.z, 1 - 0.1 * d.z, 1) * 0.95
-        return SIMD3(p.x, p.y, 0.19 + (p.z + 0.95) / (0.95 + 1.22) * 0.81)
+        return SIMD3(p.x, p.y, 0.25 + (p.z + 0.95) / (0.95 + 1.22) * 0.75)
     }
 }

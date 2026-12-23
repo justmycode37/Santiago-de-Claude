@@ -23,9 +23,10 @@ nonisolated struct BuildingInfo: BitwiseCopyable, Equatable, Sendable {
     /// The first 32 bits of its number in swisstopo's data.
     var key: UInt32
     /// 1: a station's. 2: under the land or a roof on posts, no shade at its foot. 4: left out, a landmark stands there.
+    /// 8: a roof without walls, drawn as a thin sheet one sees a little through.
     var flags: UInt32
 
-    static let station: UInt32 = 1, floats: UInt32 = 2, hidden: UInt32 = 4
+    static let station: UInt32 = 1, floats: UInt32 = 2, hidden: UInt32 = 4, canopy: UInt32 = 8
 }
 
 /// The buildings of one cell, ready to be drawn.
@@ -56,7 +57,7 @@ nonisolated struct BuildingMesh: Sendable {
     var keys: [UInt64] = [], middles: [SIMD2<Float>] = []
 
     /// A new number makes the phone decode its tiles again.
-    static let version = 10
+    static let version = 11
     static let foot = 0.3
     /// Walls go on this far under the ground, metres: the land is drawn a little higher or lower than it is.
     static let below = 12.0
@@ -107,7 +108,7 @@ nonisolated struct BuildingMesh: Sendable {
             let tris = sorted[starts[b]..<starts[b + 1]]
             guard tris.count * 3 < 60_000 else { continue }
             func known<T>(_ v: [T?]) -> T? { v.indices.contains(b) ? v[b] : nil }
-            build.add(tris.map(triangle), under: roofs, key: Self.key(known(file.table.name)), stands: !Self.onPosts.contains(known(file.table.kind) ?? ""), top: known(file.table.top), ground: grounds(b), into: &self)
+            build.add(tris.map(triangle), under: roofs, key: Self.key(known(file.table.name)), stands: !Self.onPosts.contains(known(file.table.kind) ?? ""), isCanopy: Self.canopies.contains(known(file.table.kind) ?? ""), top: known(file.table.top), ground: grounds(b), into: &self)
         }
         build.close(&self)
         guard !parts.isEmpty else { return nil }
@@ -119,6 +120,7 @@ nonisolated struct BuildingMesh: Sendable {
     }
 
     /// Roofs on posts, covered bridges: they do not reach the ground.
+    private static let canopies: Set<String> = ["Offenes Gebaeude", "Flugdach"]
     private static let onPosts: Set<String> = ["Offenes Gebaeude", "Flugdach", "Verbindungsbrücke", "Verbindungsbruecke", "Bruecke gedeckt", "Brücke gedeckt"]
 
     /// The first 48 bits of "ID_XXXXXXXX-XXXX-…"; 0: none.
@@ -218,7 +220,7 @@ private nonisolated struct Builder {
         }
     }
 
-    mutating func add(_ given: [Triangle], under roofs: BuildingRoofs, key: UInt64, stands: Bool, top: Double?, ground: Double?, into m: inout BuildingMesh) {
+    mutating func add(_ given: [Triangle], under roofs: BuildingRoofs, key: UInt64, stands: Bool, isCanopy: Bool, top: Double?, ground: Double?, into m: inout BuildingMesh) {
         var low = SIMD3<Double>(repeating: .infinity), high = -low
         for t in given { for p in [t.0, t.1, t.2] { low = simd_min(low, p); high = simd_max(high, p) } }
         // It begins above the ground where its highest point, less its own height, is above that: a roof on posts, an upper storey.
@@ -280,7 +282,7 @@ private nonisolated struct Builder {
         // The simplest form: big ones by their outline, small ones as a box along their longest wall.
         if wide > 6 {
             let rough = own.coarser(65)
-            if rough.count < 10 || wide <= 26, let box = Self.box(own) {
+            if !isCanopy, rough.count < 10 || wide <= 26, let box = Self.box(own) {
                 func side(_ i: [Int], _ n: SIMD3<Float>) {
                     let c = i.map { corners.at(Corner(Int32(box[$0].x.rounded()), Int32(box[$0].y.rounded()), Int32(box[$0].z.rounded())), isFoot: $0 < 4 && !floats, n) }
                     levels[3] += [c[0], c[1], c[2], c[0], c[2], c[3]]
@@ -308,7 +310,7 @@ private nonisolated struct Builder {
             corners.renumber(0)
         }
         open = true
-        m.infos.append(BuildingInfo(foot: Float(foot - level), top: Float(high.z - level), key: UInt32(truncatingIfNeeded: key >> 16), flags: floats || !stands ? BuildingInfo.floats : 0))
+        m.infos.append(BuildingInfo(foot: Float(foot - level), top: Float(high.z - level), key: UInt32(truncatingIfNeeded: key >> 16), flags: (floats || !stands ? BuildingInfo.floats : 0) | (isCanopy ? BuildingInfo.canopy : 0)))
         m.keys.append(key)
         m.middles.append(SIMD2(Float((low.x + high.x) / 2), Float((low.y + high.y) / 2)))
         let base = UInt32(m.vertices.count - start.vertices)

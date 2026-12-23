@@ -200,7 +200,7 @@ struct Station3DScreen: View {
                         }
                         .padding(.vertical, 6)
                         .padding(.horizontal, 6)
-                        .background(vm.step == i ? Palette.sun.opacity(0.35) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                        .background(vm.step == i ? Palette.line.opacity(0.35) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                 }

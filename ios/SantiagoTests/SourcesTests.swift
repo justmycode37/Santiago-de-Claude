@@ -1,5 +1,6 @@
 // LOGIC_TEST
 import Foundation
+import SwiftUI
 import Testing
 @testable import Santiago
 
@@ -7,13 +8,17 @@ import Testing
 struct SourcesTests {
     struct Source: Sendable { var name: String; var lines: [String] }
 
-    static let app: [Source] = {
+    static let app = read { $0.pathExtension == "swift" }
+    /// The map's styles, which name the hosts of its tiles, fonts and signs.
+    static let mapStyles = read { $0.pathExtension == "json" && $0.path.contains("/Resources/Data/Map/") }
+
+    private static func read(_ wanted: (URL) -> Bool) -> [Source] {
         let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago")
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
-        return files.filter { $0.pathExtension == "swift" }.compactMap { url in
+        return files.filter(wanted).compactMap { url in
             (try? String(contentsOf: url, encoding: .utf8)).map { Source(name: url.lastPathComponent, lines: $0.components(separatedBy: "\n")) }
         }
-    }()
+    }
 
     /// SwiftUI looks these up in the language the app started in, so the words must go through `Text("…")`
     /// (Design/LocalizedControls.swift).
@@ -37,7 +42,8 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"],
-            "WorldScenes.swift": ["text", "tried"],
+            "WorldScenes.swift": ["text", "tried"], "StationShader.swift": ["source"], // (Metal)
+            "ShaderTimes.swift": ["report"],
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = [
@@ -117,13 +123,87 @@ struct SourcesTests {
         before.contains(#/(localized: ?|AppText\.string\(|LocalizedStringKey\(|Text\(|Button\(|Label\(|case |[sS]ystemImage: ?|systemName: ?|[=!]= ?|contains\(|has(Pre|Suf)fix\(|forKey: |separator: ?|, |\[)$/#)
     }
 
-    /// Every website the code names is on the privacy page, or on its list of plain links.
+    /// A symbol the system does not have leaves an empty place, and nothing says so.
+    @Test func everySymbolIsThere() throws {
+        try #require(Self.app.count > 100)
+        var used: [String: String] = [:], dotted: [String: String] = [:]
+        for s in Self.app where !s.name.hasSuffix(".pb.swift") {
+            for (name, line) in Self.symbols(in: s.lines) { used[name] = "\(s.name):\(line)" }
+            for (i, line) in s.lines.enumerated() where line.contains("\"") && line.contains(".") {
+                for name in Self.names(in: line[...]) where name.contains(".") { dotted[name] = "\(s.name):\(i + 1)" }
+            }
+        }
+        // elsewhere, such as in a table: what begins as a symbol does ("figure.…") and is not an address or a file
+        func root(_ s: String) -> Substring { s.prefix { $0 != "." } }
+        let roots = Set(used.keys.filter { $0.contains(".") }.map(root))
+        for (name, place) in dotted where used[name] == nil && roots.contains(root(name)) {
+            if name.wholeMatch(of: #/.*\.(com|org|net|io|app|ch|eu|fr|swiss|json|js)/#) == nil { used[name] = place }
+        }
+        try #require(used.count > 150)
+        for (name, place) in used {
+            #if canImport(UIKit)
+            let there = UIImage(systemName: name) != nil
+            #else
+            let there = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+            #endif
+            #expect(there, "\(place) \(name)")
+        }
+    }
+
+    @Test func symbolsAreFound() {
+        let code = """
+        Image(systemName: on ? "star.fill" : "star") // "comment"
+        need("I avoid escalators", nil, "escalator", \\.noEscalators)
+        let glyph = switch way { case .stairs: "figure.stairs"; case .lift: "lift" }
+        var symbol: String {
+            switch kind {
+            case "ramp": return "arrow.up.right"
+            }
+        }
+        let other = "word"
+        """
+        #expect(Set(Self.symbols(in: code.components(separatedBy: "\n")).map(\.name)) == ["star.fill", "star", "escalator", "figure.stairs", "lift", "arrow.up.right"])
+    }
+
+    /// The strings in a line that can be a symbol's name: small letters, digits and dots.
+    private static func names(in text: Substring) -> [String] {
+        text.components(separatedBy: "\"").enumerated().compactMap { i, s in
+            i % 2 == 1 && !s.isEmpty && s.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 46 } && !s.hasPrefix(".") && !s.hasSuffix(".") ? s : nil
+        }
+    }
+
+    /// The texts that are surely names of symbols: an argument `systemImage:`, `systemName:` or `symbol:`, one of the functions that take a
+    /// symbol, and what a `symbol` or an `icon` is worked out as.
+    private static func symbols(in lines: [String]) -> [(name: String, line: Int)] {
+        var found: [(name: String, line: Int)] = [], depth: Int?
+        func add(_ text: Substring, _ line: Int) { found += names(in: text).map { ($0, line) } }
+        let callers = ["need(", "fact(", "RoundGlassButton(", "RoundGlassLabel("]
+        for (i, whole) in lines.enumerated() {
+            // (looked at with `contains` first: the expressions are slow over the whole app)
+            let begins = depth == nil && whole.contains("{") && (whole.contains("ymbol") || whole.contains("icon") || whole.contains("Icon") || whole.contains("glyph"))
+            guard depth != nil || begins || whole.contains("\"") else { continue }
+            let line = whole.contains("//") ? whole.replacing(#/(^|\s)\/\/.*/#, with: "") : whole
+            if line.contains("system") || line.contains("symbol:") {
+                for m in line.matches(of: #/(?:systemImage|systemName|symbol):\s*((?:[^",()]*\?\s*)?"[a-z0-9.]+"(?:\s*:\s*"[a-z0-9.]+")?)/#) { add(m.1, i + 1) }
+            }
+            for name in callers { if let r = line.range(of: name) { add(line[r.upperBound...], i + 1) } }
+            if begins, line.contains(#/\b(?:(?:var|func|let) \w*(?:[sS]ymbol|[iI]con)\w*\b|let glyph\b).*(?:String|switch)/#) { depth = 0 }
+            if let d = depth {
+                if line.contains("\"") { add(line.replacing(#/\bcase [^:]*:/#, with: "").replacing(#/[=!]= *"[^"]*"/#, with: "")[...], i + 1) }
+                let now = d + line.count { $0 == "{" } - line.count { $0 == "}" }
+                depth = now > 0 ? now : nil
+            }
+        }
+        return found
+    }
+
+    /// Every website the code or a style of the map names is on the privacy page, or on its list of plain links.
     @Test func thePrivacyPageNamesEveryHost() throws {
         try #require(Self.app.count > 100)
         let address = try Regex(#"(?:https?|wss?)://([A-Za-z0-9.-]+\.[a-z]{2,})"#)
         let told = Set([PrivacyNotice.server] + (PrivacyNotice.others + PrivacyNotice.fallbacks).flatMap(\.domains) + PrivacyNotice.links)
         var named: Set<String> = []
-        for s in Self.app {
+        for s in Self.app + Self.mapStyles {
             for (i, line) in s.lines.enumerated() where line.contains("://") && !line.contains("xmlns=") && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                 for m in line.matches(of: address) {
                     let host = String(m.output[1].substring ?? "").lowercased()
@@ -132,6 +212,6 @@ struct SourcesTests {
                 }
             }
         }
-        #expect(named.contains(PrivacyNotice.server))
+        #expect(named.contains(PrivacyNotice.server) && named.contains("vectortiles.geo.admin.ch"))
     }
 }

@@ -39,13 +39,13 @@ struct CoachStripView: View {
         VStack(spacing: 3) {
             ZStack {
                 RoundedRectangle(cornerRadius: c.kind == .loco ? 10 : 5)
-                    .fill(chosen ? Palette.sun : c.kind == .loco ? Color.secondary.opacity(0.35) : Palette.navy.opacity(c.closed ? 0.12 : 0.18))
+                    .fill(chosen ? Palette.line : c.kind == .loco ? Color.secondary.opacity(0.35) : Palette.accent.opacity(c.closed ? 0.12 : 0.18))
                 RoundedRectangle(cornerRadius: c.kind == .loco ? 10 : 5)
-                    .strokeBorder(chosen ? Palette.navy : Color.clear, lineWidth: 2)
+                    .strokeBorder(chosen ? Palette.accent : Color.clear, lineWidth: 2)
                 VStack(spacing: 1) {
                     Text(classText(c))
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(chosen ? Palette.navy : c.classes == .first ? Palette.accentInk : .primary)
+                        .foregroundStyle(chosen ? Palette.accent : c.classes == .first ? Palette.accentInk : .primary)
                         .strikethrough(c.closed)
                     HStack(spacing: 2) {
                         if c.wheelchair { Image(systemName: "figure.roll") }
@@ -54,12 +54,12 @@ struct CoachStripView: View {
                         if c.kind == .restaurant { Image(systemName: "fork.knife") }
                     }
                     .font(.system(size: 9))
-                    .foregroundStyle(chosen ? Palette.navy : .secondary)
+                    .foregroundStyle(chosen ? Palette.accent : .secondary)
                 }
             }
             .frame(width: w, height: 40)
             if c.classes == .first || c.classes == .both {
-                Rectangle().fill(Palette.navy).frame(width: w * 0.7, height: 2)
+                Rectangle().fill(Palette.accent).frame(width: w * 0.7, height: 2)
             } else { Color.clear.frame(width: w, height: 2) }
             if showSectors {
                 Text(c.sectors.joined())

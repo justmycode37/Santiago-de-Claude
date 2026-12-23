@@ -237,6 +237,10 @@ The map is to look like Santiago's, not like Apple Maps: a pale ground with few 
 
 Tilted, the world in 3D takes over (`map-3d.md`).
 
+![Zoom 8, 12, 15 and 17 in light](images/map-light.jpg)
+![Zoom 8, 12, 15 and 17 in dark](images/map-dark.jpg)
+![A journey in light and dark, satellite pictures, zoom 18](images/map-journey.jpg)
+
 Not here:
 
 - **The journey through tunnels** (dashed line, portals of ride tunnels): the web reads the rails' tunnels from its vector
@@ -266,7 +270,8 @@ colours are ours. A new layer of theirs stops the script until it has been given
 ## Offline
 
 Tiles, fonts and signs seen lately stay on the phone (300 MB). `MapKeep` adds two small packs: 2.5 km round where the traveller is, and the
-journey that is followed (from near where one walks, boards and gets off, the rides up to zoom 12). Not in Low Data Mode. They hold a few dozen tiles each:
+journey that is followed (from near where one walks, boards and gets off, the rides up to zoom 12). Not in Low Data Mode, and round
+the traveller not on a ride, nor at the stops of one (`MapKept.Stay`): a train would fetch some 20 MB on its way. They hold a few dozen tiles each:
 [swisstopo's terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi) ask for fair use of the service ("an average of 20,000 users per
 day … corresponds to fair use") and that whole datasets for offline use come from the download service. Use is free, also commercially, with the
 source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
@@ -296,6 +301,22 @@ MapLibre's drawing, `commit` Core Animation's). `map-meter:bare` is the map alon
 scripts/dev.sh build SWIFT_OPTIMIZATION_LEVEL=-O     # else it measures the unoptimised code
 scripts/dev.sh shot map-meter meter.png --wait 25
 ```
+
+### To be checked on a phone
+
+- **MapLibre's first use of its shaders.** It has them compiled on the main thread; `map-meter` writes how long that took. In eight of nine runs in
+  the simulator it was 48 to 138 ms in all, of which 11 to 17 ms came after the first map, the part `MapWarmUp` can save. In the ninth a single
+  shader took 1,044 ms in the middle of a zoom, although `MapWarmUp` had run on that simulator before: so it does not rule the pause out.
+  To find: which shader, whether iOS had thrown its cache away, and whether a new installation on a phone pauses at its first zoom out.
+- **Late frames at 120 Hz.** The aim is at most 1 % for the map alone. The simulator runs at 60 Hz and shares its Mac.
+  Measured in turn with the map on MapKit before it, two runs each on a busy Mac, main thread a frame (ms), MapKit → MapLibre:
+
+  | | pan | zoom | zoom again | tilt |
+  |---|---|---|---|---|
+  | map alone | 4.6, 3.6 → 3.5, 4.1 | 10.7, 5.7 → 9.7, 4.8 | 6.3, 5.3 → 4.8, 4.1 | 6.0, 4.8 → 7.4, 7.0 |
+  | with stops and 200 vehicles | 6.2, 6.8 → 6.5, 5.0 | 9.1, 9.8 → 9.4, 6.6 | 8.6, 9.4 → 7.8, 6.5 | 11.2, 11.6 → 14.4, 13.6 |
+
+  So flat it is no slower, and tilted it is 1 to 3 ms slower.
 
 `VehicleLayer` marks its drawing with signposts (category "Vehicles") for Instruments. `MapHostTests` try the map view without a
 window: what changed, the order of shapes, insets, zooms, names; `VehicleLayerTests` the vehicles on it.

@@ -89,7 +89,7 @@ struct DemoPage: View {
         return VStack(spacing: 6) {
             Capsule().fill(.fill.secondary)
                 .overlay(alignment: .leading) {
-                    GeometryReader { geo in Capsule().fill(Palette.accentInk).frame(width: geo.size.width * player.progress[i]) }
+                    GeometryReader { geo in Capsule().fill(Palette.accent).frame(width: geo.size.width * player.progress[i]) }
                 }
                 .frame(height: 5)
                 .animation(.linear(duration: 0.25), value: player.progress[i])
@@ -108,10 +108,8 @@ private struct DemoCardView: View {
         let c = content
         HStack(spacing: 14) {
             Image(systemName: c.symbol)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(c.color.ink)
-                .frame(width: 46, height: 46)
-                .background(c.color.fill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .font(.system(size: 26, weight: .medium))
+                .frame(width: 36, height: 40)
                 .contentTransition(.symbolEffect(.replace))
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: c.title).font(.headline)
@@ -132,14 +130,14 @@ private struct DemoCardView: View {
         }
     }
 
-    private var content: (symbol: String, title: String, note: String, color: MapColor) {
+    private var content: (symbol: String, title: String, note: String) {
         switch card {
-        case .walkToTram: return ("figure.walk", String(localized: "Walk to tram platform B"), String(localized: "Across Hirschengraben, 40 m. Tram 9 comes in 1 min"), .sun)
-        case .waiting: return ("clock.fill", String(localized: "Waiting for tram 9"), String(localized: "Bern, Hirschengraben, platform B"), .navy)
-        case .onTram: return ("tram.fill", String(localized: "You’re on tram 9"), String(localized: "The app noticed that you got on. Next stop: Bern, Bahnhof"), .rose)
-        case .getOff: return ("bell.fill", String(localized: "Bern, Bahnhof: get off here"), String(localized: "Then a short walk to the main entrance of the station"), .navy)
-        case .walkToStation: return ("figure.walk", String(localized: "Walk to the main entrance"), String(localized: "Across Bahnhofplatz and under the Baldachin, 100 m"), .sun)
-        case .arrived: return ("checkmark", String(localized: "You have arrived"), String(localized: "Bern main station, main entrance"), .navy)
+        case .walkToTram: return ("figure.walk", String(localized: "Walk to tram platform B"), String(localized: "Across Hirschengraben, 40 m. Tram 9 comes in 1 min"))
+        case .waiting: return ("clock.fill", String(localized: "Waiting for tram 9"), String(localized: "Bern, Hirschengraben, platform B"))
+        case .onTram: return ("tram.fill", String(localized: "You’re on tram 9"), String(localized: "The app noticed that you got on. Next stop: Bern, Bahnhof"))
+        case .getOff: return ("bell.fill", String(localized: "Bern, Bahnhof: get off here"), String(localized: "Then a short walk to the main entrance of the station"))
+        case .walkToStation: return ("figure.walk", String(localized: "Walk to the main entrance"), String(localized: "Across Bahnhofplatz and under the Baldachin, 100 m"))
+        case .arrived: return ("checkmark", String(localized: "You have arrived"), String(localized: "Bern main station, main entrance"))
         }
     }
 }
@@ -153,11 +151,11 @@ private struct DemoPlan: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Your trip").font(.headline).foregroundStyle(Palette.accentInk)
+                Text("Your trip").font(.headline).foregroundStyle(.secondary)
                 Text("Hirschengraben to Bern main station").font(.largeTitle.bold()).padding(.top, 2).padding(.bottom, 28)
-                leg(0, "figure.walk", .sun, "Walk to the tram", "Across Hirschengraben to platform B, 40 m")
-                leg(1, "tram.fill", .rose, "Tram 9", "One stop to Bern, Bahnhof")
-                leg(2, "figure.walk", .sun, "Walk to the station", "Under the Baldachin to the main entrance, 100 m")
+                leg(0, "figure.walk", "Walk to the tram", "Across Hirschengraben to platform B, 40 m")
+                leg(1, "tram.fill", "Tram 9", "One stop to Bern, Bahnhof")
+                leg(2, "figure.walk", "Walk to the station", "Under the Baldachin to the main entrance, 100 m")
                 if failed {
                     Label("The map for the demo could not be loaded.", systemImage: "wifi.slash").font(.subheadline).foregroundStyle(Palette.alert).padding(.top, 20)
                 }
@@ -178,11 +176,10 @@ private struct DemoPlan: View {
         }
     }
 
-    private func leg(_ i: Int, _ symbol: String, _ color: MapColor, _ title: LocalizedStringKey, _ note: LocalizedStringKey) -> some View {
+    private func leg(_ i: Int, _ symbol: String, _ title: LocalizedStringKey, _ note: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(spacing: 0) {
-                Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).foregroundStyle(color.ink)
-                    .frame(width: 48, height: 48).background(color.fill, in: Circle())
+                Image(systemName: symbol).font(.system(size: 26, weight: .medium)).frame(width: 40, height: 40)
                 if i < 2 { Capsule().fill(.tertiary).frame(width: 3, height: 26).padding(.vertical, 5) }
             }
             .accessibilityHidden(true)

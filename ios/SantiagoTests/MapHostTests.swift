@@ -83,6 +83,16 @@ struct MapHostTests {
         #expect(await until { host.view.board.subviews.isEmpty })
     }
 
+    @Test func whatOnlyTurnsIsOnlyTurned() async throws {
+        #expect(await until { layer.settled > 0 })
+        layer.surface.setMarkers([marker("cone") { $0.rotation = 10 }])
+        let cone = try #require(layer.surface.markers["cone"])
+        #expect(await until { cone.view != nil })
+        layer.surface.setMarkers([marker("cone") { $0.rotation = 100 }])
+        let icon = try #require(cone.view?.subviews.last)
+        #expect(cone.marker.rotation == 100 && abs(atan2(icon.transform.b, icon.transform.a) - 100 * .pi / 180) < 0.001)
+    }
+
     @Test func markersGlide() async throws {
         layer.surface.setMarkers([marker("a")])
         let a = try #require(layer.surface.markers["a"]), to = Self.c(8.5410, 47.3779)
@@ -115,11 +125,42 @@ struct MapHostTests {
         #expect(drawn(both) == ["ride", "edge", "|"])
     }
 
+    private final class World: MapWorld {
+        let identifier: String
+        init(_ name: String) { identifier = name }
+        func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
+        func height(at c: CLLocationCoordinate2D) -> Double { 0 }
+        func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
+        func shapesChanged() {}
+    }
+
+    /// What is flat goes and comes back as it was, with another ground too, and there is one world at most.
+    @Test func theWorldHidesTheFlatMapAndGivesItBack() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        func seen() -> [String: Float] { Dictionary((host.view.map.style?.layers ?? []).map { ($0.identifier, $0.minimumZoomLevel) }, uniquingKeysWith: { a, _ in a }) }
+        layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }])
+        let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier), before = seen()
+        host.world = World("one")
+        host.showsFlat = false
+        #expect(seen().allSatisfy { $0.key == "one" || $0.value == MapStyle.never })
+        layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(from: 9) }, line("new", .journey)])
+        #expect(layer.surface.shapes["new"]?.layers.first?.minimumZoomLevel == MapStyle.never)
+        model.style = .satellite
+        #expect(await until { seen()["one"] != nil && layer.surface.shapes["new"]?.layers.isEmpty == false && seen()["slot-shapes"] == MapStyle.never })
+        model.style = .standard
+        #expect(await until { seen().count == before.count + 2 && seen()["slot-shapes"] == MapStyle.never })
+        host.world = World("two")
+        #expect(seen()["one"] == nil && seen()["two"] != nil)
+        layer.surface.setShapes([])
+        host.world = nil
+        #expect(host.showsFlat && seen() == before.filter { $0.key != way })
+    }
+
     @Test func aShapeLooksAsItWasAskedTo() async throws {
         #expect(await until { !drawn([]).isEmpty })
         layer.surface.setShapes([line("way", .journey) { $0.zooms = ZoomSpan(to: 16); $0.width = ZoomCurve([(10, 2), (16, 6)]); $0.dash = [1, 2]; $0.alpha = 0.4 }])
         let way = try #require(layer.surface.shapes["way"]), l = try #require(way.layers.first as? MLNLineStyleLayer)
-        #expect(abs(l.maximumZoomLevel - 15.99) < 0.001 && l.lineOpacity.constantValue as? Double == 0.4 && l.lineDashPattern != nil)
+        #expect(abs(l.maximumZoomLevel - 15.99) < 0.001 && abs((l.lineOpacity.constantValue as? Double ?? 0) - 0.4) < 0.001 && l.lineDashPattern != nil)
         #expect((l.lineWidth.mgl_jsonExpressionObject as? [Any])?.count == 7)
         #expect(!way.isOut)
         model.setCamera(zoom: 17, duration: 0)
@@ -149,6 +190,18 @@ struct MapHostTests {
         #expect(await until { trip.map(at).allSatisfy { CGRect(x: 0, y: 60, width: 402, height: 414).contains($0) } })
     }
 
+    @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
+        #expect(await until { layer.settled > 0 })
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
+        let credit = host.view.credit
+        model.covered = 384
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 404 && credit.bounds.width > 20)
+        model.covered = 620
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 640)
+        model.covered = 850
+        #expect(credit.isHidden)
+    }
+
     @Test func layersMakeRoomForEachOther() {
         let hike = Layer()
         model.add(hike)
@@ -159,6 +212,18 @@ struct MapHostTests {
         #expect(model.shownStops == .edges)
         layer.surface.setStops(nil)
         #expect(model.shownStops == .all)
+    }
+
+    @Test func voiceOverMovesAndZoomsTheMap() async {
+        #expect(await until { layer.settled > 0 })
+        let map = host.view.handle
+        #expect(map.isAccessibilityElement && map.accessibilityTraits.contains(.adjustable))
+        map.accessibilityIncrement()
+        #expect(await until { abs(model.zoom - 16) < 0.01 })
+        map.accessibilityDecrement()
+        #expect(await until { abs(model.zoom - 15) < 0.01 && abs(model.center.longitude - Self.hb.longitude) < 1e-4 })
+        #expect(map.accessibilityScroll(.left))
+        #expect(await until { model.center.longitude > Self.hb.longitude + 0.002 && abs(model.center.latitude - Self.hb.latitude) < 1e-4 })
     }
 
     @Test func voiceOverOpensAThingOrPicksItsPlace() {

@@ -23,8 +23,9 @@ struct MapScreen: View {
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
             } action: { screen = $0 }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
+            .onChange(of: app.sheetHeight, initial: true) { _, now in app.map.covered = now }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
-            .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy) } }
+            .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy, speed: fix.speed >= 0 ? fix.speed : nil) } }
             .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in app.map.showsUser = may }
             .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
@@ -33,7 +34,8 @@ struct MapScreen: View {
             .onAppear(perform: addLayers)
     }
 
-    /// What the sheet and the top of the screen cover. Pulled all the way up the sheet hides the map: it stays as it was.
+    /// What the sheet and the top of the screen cover, with room above the sheet for the map's credit. Pulled all the way up the
+    /// sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
         return UIEdgeInsets(top: max(screen.top, app.showsTrip ? app.topCard + 8 : 0), left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.52) + 16, right: screen.trailing)
