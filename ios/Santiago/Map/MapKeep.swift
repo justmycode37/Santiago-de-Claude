@@ -12,7 +12,12 @@ final class MapKeep {
     /// (without words: a pack would fetch all of the fonts)
     private static let style = Bundle.main.url(forResource: "ground-kept", withExtension: "json")
 
-    func place(_ c: CLLocationCoordinate2D) { keep(.place, MapKept.key(c)) { [MapKept.place(c)] } }
+    private var stay = MapKept.Stay()
+
+    func place(_ c: CLLocationCoordinate2D, speed: Double?) {
+        guard stay.isWorthIt(c, speed: speed, at: ProcessInfo.processInfo.systemUptime) else { return }
+        keep(.place, MapKept.key(c)) { [MapKept.place(c)] }
+    }
 
     func journey(_ id: String, _ parts: @escaping () -> [MapKept.Part]) { keep(.journey, "journey|\(id)", parts) }
 
@@ -42,7 +47,7 @@ final class MapKeep {
     private static func name(_ p: MLNOfflinePack) -> String { p.state == .invalid ? "" : String(decoding: p.context, as: UTF8.self) }
 
     /// Low Data Mode, or no network at all.
-    private static func isDear() async -> Bool {
+    static func isDear() async -> Bool {
         let watch = NWPathMonitor()
         defer { watch.cancel() }
         for await path in watch { return path.isConstrained || path.status != .satisfied }

@@ -7,6 +7,8 @@ final class WhereYouAre: MapLayer {
     /// Fixes come about once a second: it glides from one to the next.
     static let glide = 1.0
     private var last: CLLocationCoordinate2D?
+    /// (made once: two colours made anew are not equal, and the circle would be drawn again with each turn of the phone)
+    private static let haze = UIColor(Palette.accent).withAlphaComponent(0.12)
 
     init(map: MapModel) { self.map = map }
 
@@ -39,7 +41,7 @@ final class WhereYouAre: MapLayer {
         surface.setMarkers(list, moving: Self.seconds(from: last, to: here.at))
         last = here.at
         guard let r = here.accuracy, r > 15 else { surface.setShapes([]); return } // (nearer it would hide behind the dot)
-        surface.setShapes([MapShape(id: "accuracy", geometry: .circle(here.at, radius: r), fill: UIColor(Palette.accent).withAlphaComponent(0.12), band: .user)])
+        surface.setShapes([MapShape(id: "accuracy", geometry: .circle(here.at, radius: r), fill: Self.haze, band: .user)])
     }
 }
 

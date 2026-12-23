@@ -5005,7 +5005,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déjà à bord?"
+            "value": "Déjà à bord ?"
           }
         },
         "it": {
@@ -9577,7 +9577,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer vos recherches récentes et fréquentes sur cet appareil? Vos lieux et trajets enregistrés sont conservés."
+            "value": "Effacer vos recherches récentes et fréquentes sur cet appareil ? Vos lieux et trajets enregistrés sont conservés."
           }
         },
         "it": {
@@ -11738,7 +11738,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer les parcours enregistrés? Cette action est irréversible."
+            "value": "Supprimer les parcours enregistrés ? Cette action est irréversible."
           }
         },
         "it": {
@@ -12661,6 +12661,28 @@
         }
       }
     },
+    "Draws the map.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnet die Karte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dessine la carte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disegna la mappa."
+          }
+        }
+      }
+    },
     "Draws the map. It gets the parts you look at, in 3D also for the land, buildings and trees there. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.": {
       "localizations": {
         "de": {
@@ -12679,6 +12701,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disegna la mappa. Riceve le parti che guardi, in 3D anche per il terreno, gli edifici e gli alberi. Per quando non c’è rete riceve anche la zona fino a circa 2,5 km intorno a te e quella lungo un viaggio che segui. Con l’estensione Escursioni: le escursioni che cerchi e il tracciato di un’escursione aperta, anche una tua, per il profilo altimetrico."
+          }
+        }
+      }
+    },
+    "Draws the map. It gets the parts you look at. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnet die Karte. swisstopo erhält die Kartenausschnitte, die Sie ansehen. Für unterwegs ohne Netz erhält swisstopo auch das Gebiet bis etwa 2,5 km um Sie herum und das Gebiet entlang einer Reise, der Sie folgen. Mit der Erweiterung «Wandern»: die Wanderungen, die Sie suchen, und den Weg einer geöffneten Wanderung, auch einer eigenen, für das Höhenprofil."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dessine la carte. swisstopo reçoit les parties que vous regardez. Pour les moments sans réseau, il reçoit aussi la zone jusqu’à environ 2,5 km autour de vous et celle le long d’un voyage que vous suivez. Avec l’extension Randonnée : les randonnées que vous cherchez et le tracé d’une randonnée ouverte, même l’une des vôtres, pour son profil d’altitude."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disegna la mappa. Riceve le parti che guardi. Per quando non c’è rete riceve anche la zona fino a circa 2,5 km intorno a te e quella lungo un viaggio che segui. Con l’estensione Escursioni: le escursioni che cerchi e il tracciato di un’escursione aperta, anche una tua, per il profilo altimetrico."
           }
         }
       }
@@ -22875,6 +22919,28 @@
         }
       }
     },
+    "Map": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mappa"
+          }
+        }
+      }
+    },
     "Map and display": {
       "localizations": {
         "de": {
@@ -25092,7 +25158,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Für diesen Zug ist kein Wagen der 1. Klasse mit Rollstuhlplätzen aufgeführt: Der Weg führt zum nächsten offenen Wagen; frag das Personal auf dem Perron."
+            "value": "Für diesen Zug ist kein Wagen der 1. Klasse mit Rollstuhlplätzen aufgeführt: Der Weg führt zum nächsten offenen Wagen; fragen Sie das Personal auf dem Perron."
           }
         },
         "fr": {
@@ -25136,7 +25202,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Für diesen Zug ist kein Wagen der 2. Klasse mit Rollstuhlplätzen aufgeführt: Der Weg führt zum nächsten offenen Wagen; frag das Personal auf dem Perron."
+            "value": "Für diesen Zug ist kein Wagen der 2. Klasse mit Rollstuhlplätzen aufgeführt: Der Weg führt zum nächsten offenen Wagen; fragen Sie das Personal auf dem Perron."
           }
         },
         "fr": {
@@ -27369,7 +27435,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pas ce véhicule?"
+            "value": "Pas ce véhicule ?"
           }
         },
         "it": {
@@ -32610,7 +32676,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer %1$@?"
+            "value": "Supprimer %1$@ ?"
           }
         },
         "it": {
@@ -32875,7 +32941,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réinitialiser tous les réglages? Vos lieux et trajets enregistrés et votre historique de recherche sont conservés."
+            "value": "Réinitialiser tous les réglages ? Vos lieux et trajets enregistrés et votre historique de recherche sont conservés."
           }
         },
         "it": {
@@ -39365,6 +39431,28 @@
         }
       }
     },
+    "Swipe up or down to zoom, with three fingers to move the map.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Zoomen nach oben oder unten streichen, mit drei Fingern die Karte verschieben."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balayez vers le haut ou le bas pour zoomer, avec trois doigts pour déplacer la carte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scorri verso l’alto o il basso per lo zoom, con tre dita per spostare la mappa."
+          }
+        }
+      }
+    },
     "Swiss": {
       "extractionState": "manual",
       "localizations": {
@@ -41110,6 +41198,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "I dati in tempo reale non rispondono"
+          }
+        }
+      }
+    },
+    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and buildings of stations in 3D.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und Gebäude der Bahnhöfe in 3D."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et les bâtiments des gares en 3D."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini ed edifici delle stazioni in 3D."
           }
         }
       }
@@ -43430,7 +43540,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pour savoir dans quel véhicule vous êtes, votre position exacte quand vous touchez « Déjà à bord? »."
+            "value": "Pour savoir dans quel véhicule vous êtes, votre position exacte quand vous touchez « Déjà à bord ? »."
           }
         },
         "it": {
@@ -43452,7 +43562,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pour savoir dans quel véhicule vous êtes, votre position exacte : lorsque vous touchez « Déjà à bord? », et pendant que vous suivez un trajet et semblez être dans un autre véhicule que celui prévu."
+            "value": "Pour savoir dans quel véhicule vous êtes, votre position exacte : lorsque vous touchez « Déjà à bord ? », et pendant que vous suivez un trajet et semblez être dans un autre véhicule que celui prévu."
           }
         },
         "it": {
@@ -45497,7 +45607,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualiser l’itinéraire à partir d’ici? %1$@"
+            "value": "Actualiser l’itinéraire à partir d’ici ? %1$@"
           }
         },
         "it": {
@@ -45519,7 +45629,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualiser l’itinéraire? %1$@"
+            "value": "Actualiser l’itinéraire ? %1$@"
           }
         },
         "it": {
@@ -45541,7 +45651,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualiser les horaires? %1$@"
+            "value": "Actualiser les horaires ? %1$@"
           }
         },
         "it": {
@@ -46264,7 +46374,8 @@
             "value": "Marche"
           }
         }
-      }
+      },
+      "extractionState": "manual"
     },
     "Walk %@": {
       "localizations": {
@@ -47990,7 +48101,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Où aller?"
+            "value": "Où aller ?"
           }
         },
         "it": {
@@ -48100,7 +48211,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans lequel êtes-vous?"
+            "value": "Dans lequel êtes-vous ?"
           }
         },
         "it": {

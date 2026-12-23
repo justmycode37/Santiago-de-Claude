@@ -111,7 +111,7 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
 - An area has a card of its own; the web app shows its lifts and runs on the map only. The figures on it come from the same files.
 - Hikes can be exported as GPX, for a watch or another app. A hike in several parts keeps where each begins and goes out as one segment
   a part, so that the gaps between them do not count as walked. Hikes imported before that go out in one piece.
-- The names of places Apple's map writes itself can lie under a sign: MapKit does not say where they are.
+- The names swisstopo's map writes itself keep clear of the stops' signs, but can lie under a sign of this layer.
 
 ## Tests and scenes
 
