@@ -278,10 +278,11 @@ nonisolated extension JourneyTimeline {
             let text = JourneyNotes.officialShort(waitS: wait, officialMinS: last.hasOfficialMinS ? last.officialMinS : nil)
             if !text.isEmpty { out.append(StepNote(icon: calm ? .alert : nil, warning: calm, text: text)) }
         }
-        if st.kind == .change, c.lessOutside,
-           let out = PerfFlags.useOld ? OutsideModel.outside(of: journey, shelter: c.shelter) : (journey.outside ?? OutsideModel.outside(of: journey, shelter: c.shelter)),
-           let w = out.waits.first(where: { $0.ride == st.next }), let text = Self.waitText(w) {
-            out.append(StepNote(icon: w.refuge || w.cover != .open ? .shelter : .temperature, text: text))
+        if st.kind == .change, c.lessOutside {
+            let outside = PerfFlags.useOld ? OutsideModel.outside(of: journey, shelter: c.shelter) : (journey.outside ?? OutsideModel.outside(of: journey, shelter: c.shelter))
+            if let w = outside.waits.first(where: { $0.ride == st.next }), let text = Self.waitText(w) {
+                out.append(StepNote(icon: w.refuge || w.cover != .open ? .shelter : .temperature, text: text))
+            }
         }
         if st.kind == .walk, !st.isFinal, let n = st.nextRide, st.reroute == nil, let t0 = st.t0, let t1 = st.t1, rides[n].trouble() != .cancelled, let dep = rides[n].from.live(arrival: false) {
             let early = JourneyNotes.earlyText(walkArrival: UInt32(max(0, t1)), rideDeparture: UInt32(dep))
