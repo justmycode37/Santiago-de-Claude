@@ -8,6 +8,11 @@ under a cornice, an arch, a column. What it is made of (copper, sandstone, tile)
 (`kit/materials.py`): **always give the true material**, never one because its grey looks nicer. In dark mode walls and roofs are
 at least as light as those of the ordinary neighbours; glass is darker than the wall but clearly lighter than the ground.
 
+**No drawn lines, calm surfaces.** Real depth is welcome: windows, cornices, columns, arches, the ribs along the edges of a dome. Lines that only look
+drawn are not: joints between stones, seams between roof sheets, panel joints, flat mullions, boards. The kit leaves them out by itself (`course` is 0 in every
+material, `seam` ignores ribs slimmer than 0.2 m, `curtain` draws fins only from 0.15 m of depth); do not put them back with boxes, strips or changing
+tones. A large surface has one tone, and no seam shows between two parts of it.
+
 Close up a landmark must be clearly better than swisstopo's own model of it, also while it is unfinished. If it is not, leave it out.
 
 ## Rules
@@ -63,7 +68,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 | For | Methods |
 |---|---|
 | Frames, parts | `at(x, y, z, turn, mirror)`, `part(name)`, `pick(near, middle, far)` |
-| Solids | `seam` (ridges of metal roofs), `box`, `prism`, `loft`, `morph`, `lathe`, `ball`, `beam`, `tube`, `hull`, `rings`, `flat`, `face` |
+| Solids | `seam` (ribs along edges, from 0.2 m), `box`, `prism`, `loft`, `morph`, `lathe`, `ball`, `beam`, `tube`, `hull`, `rings`, `flat`, `face` |
 | Walls | `wall(a, c, z0, z1, mat, openings)` (outside on the right, going from a to c), `bow` (bent), `Opening`, `twin`, `block`, `pilaster`, `curtain` (glass and slabs of towers) |
 | Mouldings | `cornice`, `band`, `sweep`, `raking`, `balustrade`, `rail`, `stairs` |
 | Roofs | `roof(outline, z, pitch)`: any outline, one pitch or one for each edge, 90 is a gable; `pyramid`, `dormer`, `chimney` |
@@ -115,7 +120,7 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 - x and y are true metres. The world's are those of Mercator's map: multiply by `LandmarkFile.stretch(latitude:)`, or the model is up to 0.2 m off in 100 m. z is metres above sea.
 - Drawn map: tone of the material × (1 + tone/250) × the buildings' light (half Lambert, `WorldLook.sunlight`) × (0.5 + 0.5 · shade). `gloss` is for the satellite map only. A plain wall in the open has a shade of 1, so
   it is as light as an ordinary building's.
-- `course` > 0: a fine joint every so many metres of height on upright faces, faded out before it is finer than a pixel.
+- `course` is 0 for every material (no joints are drawn); the field stays in the table for old readers.
 - The surveyed buildings go (`world.replace`) in the same frame in which the model is first drawn.
 
 ## The list
