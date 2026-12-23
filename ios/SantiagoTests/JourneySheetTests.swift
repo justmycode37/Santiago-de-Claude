@@ -248,6 +248,8 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertTrue(timeline().row(ctx(6)).gone)
         XCTAssertEqual(timeline().row(ctx(6)).title, "Left 2 min ago")
         XCTAssertEqual(timeline().row(ctx(-90)).title, "12:04")
+        XCTAssertEqual([r.leave, r.state, r.boards], ["12:04", r.title, r.board.map(\.clock)], "the walk comes first")
+        XCTAssertNil(timeline().row(ctx(-90)).state, "the times say it")
         XCTAssertEqual(timeline().row(ctx(12) { $0.onboard = true }).title, "On board")
         let off = timeline { $0.legs[1].ride.cancelled = true }.row(ctx(0))
         XCTAssertEqual(off.title, "Cancelled")
