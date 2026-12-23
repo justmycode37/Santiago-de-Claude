@@ -29,25 +29,42 @@ nonisolated struct StationFile: Sendable {
     private static let head = 32, row = 64, id = 10
 
     init(_ data: Data) throws {
-        guard data.count >= Self.head else { throw Failure.notStations }
-        func at<T: BitwiseCopyable>(_ i: Int, _: T.Type = T.self) -> T { data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: T.self) } }
-        guard at(0, UInt32.self) == 0x3154_5353, at(4, UInt32.self) == 2 else { throw Failure.notStations }
-        let count = Int(at(8, UInt32.self)), ids = Int(at(12, UInt32.self))
-        step = at(20)
-        guard count < 100_000, ids < 1_000_000, data.count >= Self.head + count * Self.row + ids * Self.id, step > 0 else { throw Failure.damaged }
-        rows = try (0..<count).map { i in
-            let o = Self.head + i * Self.row, place = CLLocationCoordinate2D(latitude: at(o + 8), longitude: at(o))
-            let start = Int(at(o + 32, UInt32.self)), packed = Int(at(o + 36, UInt32.self)), raw = Int(at(o + 40, UInt32.self))
-            guard CLLocationCoordinate2DIsValid(place), start + packed <= data.count, raw < 1 << 24 else { throw Failure.damaged }
-            return Row(place: place, frame: LocalFrame(place), level: Double(at(o + 16, Float.self)), reach: Double(at(o + 20, Float.self)), low: Double(at(o + 24, Float.self)), high: Double(at(o + 28, Float.self)),
-                       number: Int(at(o + 44, UInt32.self)), at: start, packed: packed, raw: raw)
+        let total = data.count
+        guard total >= Self.head else { throw Failure.notStations }
+        let (step, rows, own) = try data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) throws -> (Float, [Row], [(key: UInt64, row: Int)]) in
+            guard let base = raw.baseAddress else { throw Failure.notStations }
+            @inline(__always) func at<T: BitwiseCopyable>(_ i: Int, _: T.Type = T.self) -> T {
+                base.loadUnaligned(fromByteOffset: i, as: T.self)
+            }
+            guard at(0, UInt32.self) == 0x3154_5353, at(4, UInt32.self) == 1 else { throw Failure.notStations }
+            let count = Int(at(8, UInt32.self)), ids = Int(at(12, UInt32.self))
+            let step: Float = at(20)
+            guard count < 100_000, ids < 1_000_000, total >= Self.head + count * Self.row + ids * Self.id, step > 0 else { throw Failure.damaged }
+            var rows: [Row] = []
+            rows.reserveCapacity(count)
+            for i in 0..<count {
+                let o = Self.head + i * Self.row
+                let place = CLLocationCoordinate2D(latitude: at(o + 8), longitude: at(o))
+                let start = Int(at(o + 32, UInt32.self)), packed = Int(at(o + 36, UInt32.self)), rawLen = Int(at(o + 40, UInt32.self))
+                guard CLLocationCoordinate2DIsValid(place), start <= total, packed <= total - start, rawLen < 1 << 24 else { throw Failure.damaged }
+                rows.append(Row(
+                    place: place, frame: LocalFrame(place),
+                    level: Double(at(o + 16, Float.self)), reach: Double(at(o + 20, Float.self)),
+                    low: Double(at(o + 24, Float.self)), high: Double(at(o + 28, Float.self)),
+                    number: Int(at(o + 44, UInt32.self)), at: start, packed: packed, raw: rawLen
+                ))
+            }
+            var own: [(key: UInt64, row: Int)] = []
+            own.reserveCapacity(ids)
+            let idsBase = Self.head + count * Self.row
+            for i in 0..<ids {
+                let o = idsBase + i * Self.id, row = Int(at(o + 6, UInt32.self))
+                guard row < count else { throw Failure.damaged }
+                own.append((UInt64(at(o, UInt32.self)) | UInt64(at(o + 4, UInt16.self)) << 32, row))
+            }
+            return (step, rows, own)
         }
-        own = try (0..<ids).map { i in
-            let o = Self.head + count * Self.row + i * Self.id, row = Int(at(o + 6, UInt32.self))
-            guard row < count else { throw Failure.damaged }
-            return (UInt64(at(o, UInt32.self)) | UInt64(at(o + 4, UInt16.self)) << 32, row)
-        }
-        self.data = data
+        (self.step, self.rows, self.own, self.data) = (step, rows, own, data)
     }
 
     /// The app's own.
@@ -58,13 +75,102 @@ nonisolated struct StationFile: Sendable {
 
     func plan(_ i: Int) throws -> WorldStationPlan {
         let r = rows[i]
-        var raw = [UInt8](repeating: 0, count: r.raw)
-        let n = data.withUnsafeBytes { all in raw.withUnsafeMutableBufferPointer {
-            compression_decode_buffer($0.baseAddress!, r.raw, all.baseAddress!.assumingMemoryBound(to: UInt8.self) + r.at, r.packed, nil, COMPRESSION_ZLIB)
-        } }
-        guard n == r.raw else { throw Failure.damaged }
-        var reader = StationReader(bytes: raw, step: step)
-        return try WorldStationPlan(&reader)
+        let raw = try [UInt8](unsafeUninitializedCapacity: r.raw) { dst, used in
+            let n = data.withUnsafeBytes { all in
+                guard let dstBase = dst.baseAddress, let srcBase = all.baseAddress else { return 0 }
+                return compression_decode_buffer(dstBase, r.raw, srcBase.assumingMemoryBound(to: UInt8.self) + r.at, r.packed, nil, COMPRESSION_ZLIB)
+            }
+            guard n == r.raw else { throw Failure.damaged }
+            used = n
+        }
+        return try raw.withUnsafeBufferPointer { buf in
+            var reader = FastStationReader(p: buf.baseAddress ?? UnsafePointer(bitPattern: 1)!, end: (buf.baseAddress ?? UnsafePointer(bitPattern: 1)!) + buf.count, step: step)
+            return try WorldStationPlan(&reader)
+        }
+    }
+}
+
+/// Raw-pointer varint reader used internally by `StationFile.plan`.
+fileprivate nonisolated struct FastStationReader {
+    var p: UnsafePointer<UInt8>
+    let end: UnsafePointer<UInt8>
+    let step: Float
+
+    @inline(__always) var isDone: Bool { p == end }
+
+    @inline(__always) mutating func n() throws -> Int {
+        guard p < end else { throw StationFile.Failure.damaged }
+        let b0 = p.pointee
+        p += 1
+        if b0 < 128 { return Int(b0) }
+        guard p < end else { throw StationFile.Failure.damaged }
+        let b1 = p.pointee
+        p += 1
+        if b1 < 128 { return Int(b0 & 127) | (Int(b1) << 7) }
+        return try nSlow(Int(b0 & 127) | (Int(b1 & 127) << 7))
+    }
+
+    private mutating func nSlow(_ initial: Int) throws -> Int {
+        var v = initial, shift = 14
+        while true {
+            guard p < end, shift < 56 else { throw StationFile.Failure.damaged }
+            let b = p.pointee
+            p += 1
+            v |= Int(b & 127) << shift
+            if b < 128 { return v }
+            shift += 7
+        }
+    }
+
+    @inline(__always) mutating func z() throws -> Int {
+        let v = try n()
+        return (v & 1) == 0 ? (v >> 1) : -(v >> 1) - 1
+    }
+
+    @inline(__always) mutating func count() throws -> Int {
+        let v = try n()
+        guard v <= end - p else { throw StationFile.Failure.damaged }
+        return v
+    }
+
+    @inline(__always) mutating func metres() throws -> Float { Float(try n()) * 0.01 }
+    @inline(__always) mutating func turn() throws -> Float { Float(try n()) * (2 * .pi / 1024) }
+
+    mutating func text() throws -> String {
+        let c = try count()
+        let s = String(decoding: UnsafeBufferPointer(start: p, count: c), as: UTF8.self)
+        p += c
+        return s
+    }
+
+    mutating func points() throws -> [SIMD3<Float>] { try points(count()) }
+
+    mutating func points(_ c: Int) throws -> [SIMD3<Float>] {
+        var px = 0, py = 0, pz = 0
+        let st = step
+        return try [SIMD3<Float>](unsafeUninitializedCapacity: c) { dst, used in
+            let dP = dst.baseAddress!
+            for idx in 0..<c {
+                px &+= try z(); py &+= try z(); pz &+= try z()
+                dP[idx] = SIMD3(Float(px) * st, Float(py) * st, Float(pz) * st)
+            }
+            used = c
+        }
+    }
+
+    mutating func corners(_ limit: Int) throws -> [Int32] {
+        let nTris = try count()
+        let total = nTris * 3
+        var v = 0
+        return try [Int32](unsafeUninitializedCapacity: total) { dst, used in
+            let dP = dst.baseAddress!
+            for idx in 0..<total {
+                v &+= try z()
+                guard v >= 0 && v < limit else { throw StationFile.Failure.damaged }
+                dP[idx] = Int32(v)
+            }
+            used = total
+        }
     }
 }
 
@@ -176,60 +282,109 @@ nonisolated struct WorldStationPlan: Sendable {
     init() {}
 
     init(_ r: inout StationReader) throws {
-        name = try r.text()
-        tracks = try (0..<r.count()).map { _ in
-            let gauge = try r.metres(), f = try r.n(), line = try r.points()
-            let wires: [ClosedRange<Float>] = f & 256 == 0 ? [] : try (0..<r.count()).map { _ -> ClosedRange<Float> in
-                let from = Float(try r.n()) / 10
-                return from...(from + Float(try r.n()) / 10)
-            }
-            return Track(line: line, gauge: gauge, onBridge: f & 3 == 1, rack: f & 8 != 0, funicular: f & 16 != 0, inStreet: f & 32 != 0, wires: wires, fades: (f & 64 != 0, f & 128 != 0))
+        self = try r.bytes.withUnsafeBufferPointer { buf in
+            var fr = FastStationReader(p: buf.baseAddress ?? UnsafePointer(bitPattern: 1)!, end: (buf.baseAddress ?? UnsafePointer(bitPattern: 1)!) + buf.count, step: r.step)
+            return try WorldStationPlan(&fr)
         }
-        platforms = try (0..<r.count()).map { _ in
-            let over = try r.metres(), deep = try r.metres(), rings = try (0..<r.count()).map { _ in try r.points() }, n = rings.reduce(0) { $0 + $1.count }
+    }
+
+    fileprivate init(_ r: inout FastStationReader) throws {
+        name = try r.text()
+        let nTracks = try r.count()
+        tracks.reserveCapacity(nTracks)
+        for _ in 0..<nTracks {
+            let gauge = try r.metres(), f = try r.n(), line = try r.points()
+            var wires: [ClosedRange<Float>] = []
+            if f & 256 != 0 {
+                let nw = try r.count()
+                wires.reserveCapacity(nw)
+                for _ in 0..<nw {
+                    let from = Float(try r.n()) * 0.1
+                    wires.append(from...(from + Float(try r.n()) * 0.1))
+                }
+            }
+            tracks.append(Track(line: line, gauge: gauge, onBridge: f & 3 == 1, rack: f & 8 != 0, funicular: f & 16 != 0, inStreet: f & 32 != 0, wires: wires, fades: (f & 64 != 0, f & 128 != 0)))
+        }
+        let nPlatforms = try r.count()
+        platforms.reserveCapacity(nPlatforms)
+        for _ in 0..<nPlatforms {
+            let over = try r.metres(), deep = try r.metres()
+            let nRings = try r.count()
+            var rings: [[SIMD3<Float>]] = []
+            rings.reserveCapacity(nRings)
+            var n = 0
+            for _ in 0..<nRings { let pts = try r.points(); n += pts.count; rings.append(pts) }
             var kerbs = [Bool](repeating: false, count: n), at = 0, on = false
-            for _ in 0..<(try r.count()) {
+            let nRuns = try r.count()
+            for _ in 0..<nRuns {
                 let to = at + (try r.n())
                 guard to <= n else { throw StationFile.Failure.damaged }
                 if on { for i in at..<to { kerbs[i] = true } }
                 (at, on) = (to, !on)
             }
-            return Platform(rings: rings, corners: try r.corners(n), kerbs: kerbs, over: over, deep: deep)
+            platforms.append(Platform(rings: rings, corners: try r.corners(n), kerbs: kerbs, over: over, deep: deep))
         }
-        bodies = try (0..<r.count()).map { _ in
+        let nBodies = try r.count()
+        bodies.reserveCapacity(nBodies)
+        for _ in 0..<nBodies {
             guard let kind = Body.Kind(rawValue: try r.n()) else { throw StationFile.Failure.damaged }
-            let key = UInt64(try r.n()), points = try r.points(), corners = try r.corners(points.count), n = try r.count(), feet = try r.points(n)
-            return Body(kind: kind, key: key, points: points, corners: corners, columns: try feet.map { SIMD4($0, Float(try r.n()) * r.step) })
+            let key = UInt64(try r.n()), points = try r.points(), corners = try r.corners(points.count), nc = try r.count(), feet = try r.points(nc)
+            var cols: [SIMD4<Float>] = []
+            cols.reserveCapacity(nc)
+            for f in feet { cols.append(SIMD4(f, Float(try r.n()) * r.step)) }
+            bodies.append(Body(kind: kind, key: key, points: points, corners: corners, columns: cols))
         }
-        flights = try (0..<r.count()).map { _ in
+        let nFlights = try r.count()
+        flights.reserveCapacity(nFlights)
+        for _ in 0..<nFlights {
             let f = try r.n(), width = try r.metres(), steps = try r.n()
             guard let kind = Flight.Kind(rawValue: f & 3) else { throw StationFile.Failure.damaged }
-            return Flight(kind: kind, line: try r.points(), width: width, steps: steps, isWell: f & 4 != 0)
+            flights.append(Flight(kind: kind, line: try r.points(), width: width, steps: steps, isWell: f & 4 != 0))
         }
-        lifts = try (0..<r.count()).map { _ in
+        let nLifts = try r.count()
+        lifts.reserveCapacity(nLifts)
+        for _ in 0..<nLifts {
             guard let at = try r.points().first else { throw StationFile.Failure.damaged }
-            return Lift(at: at, up: try r.metres(), turn: try r.turn())
+            lifts.append(Lift(at: at, up: try r.metres(), turn: try r.turn()))
         }
-        decks = try (0..<r.count()).map { _ in
+        let nDecks = try r.count()
+        decks.reserveCapacity(nDecks)
+        for _ in 0..<nDecks {
             let width = try r.metres(), covered = try r.n() != 0
-            return Deck(line: try r.points(), width: width, isCovered: covered)
+            decks.append(Deck(line: try r.points(), width: width, isCovered: covered))
         }
         let feet = try r.count()
-        if feet > 0 { masts = try r.points().map { Mast(at: $0, turn: try r.turn(), reach: try r.metres(), height: try r.metres()) } }
-        let words = try (0..<r.count()).map { _ in try r.text() }, n = try r.count()
-        if n > 0 {
-            things = try r.points().map {
+        if feet > 0 {
+            let pts = try r.points()
+            masts.reserveCapacity(pts.count)
+            for p in pts { masts.append(Mast(at: p, turn: try r.turn(), reach: try r.metres(), height: try r.metres())) }
+        }
+        let nWords = try r.count()
+        var words: [String] = []
+        words.reserveCapacity(nWords)
+        for _ in 0..<nWords { words.append(try r.text()) }
+        let nThings = try r.count()
+        if nThings > 0 {
+            let pts = try r.points()
+            things.reserveCapacity(pts.count)
+            for p in pts {
                 guard let kind = Thing.Kind(rawValue: try r.n()) else { throw StationFile.Failure.damaged }
                 let turn = try r.turn(), word = try r.n()
                 guard words.indices.contains(word) else { throw StationFile.Failure.damaged }
-                return Thing(kind: kind, at: $0, turn: turn, text: words[word], size: try r.metres())
+                things.append(Thing(kind: kind, at: p, turn: turn, text: words[word], size: try r.metres()))
             }
         }
-        beds = try (0..<r.count()).map { _ in
+        let nBeds = try r.count()
+        beds.reserveCapacity(nBeds)
+        for _ in 0..<nBeds {
             let points = try r.points()
-            return Bed(points: points, corners: try r.corners(points.count))
+            beds.append(Bed(points: points, corners: try r.corners(points.count)))
         }
-        if try r.count() > 0 { piers = try r.points().map { Pier(at: $0, height: try r.metres(), turn: try r.turn(), wide: try r.metres()) } }
+        if try r.count() > 0 {
+            let pts = try r.points()
+            piers.reserveCapacity(pts.count)
+            for p in pts { piers.append(Pier(at: p, height: try r.metres(), turn: try r.turn(), wide: try r.metres())) }
+        }
         guard r.isDone else { throw StationFile.Failure.damaged }
     }
 }
