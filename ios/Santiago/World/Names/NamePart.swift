@@ -55,9 +55,11 @@ final class NamePart: WorldPart {
     nonisolated static func rank(_ away: Double) -> Float { max(100, TileQueue.rank(away: away) * 0.7) }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
-        guard frame.time - asked > Self.often, !isBusy else { return false }
+        guard !isBusy else { return false }
         let now = [frame.middle.latitude, frame.middle.longitude, frame.zoom, frame.pitch, frame.bearing, frame.shift, world.look.isDark ? 1 : 0, world.look.satellite ? 1 : 0]
         guard now != camera || seen != version else { return false }
+        // (a map that stands still has no other frame for it)
+        guard frame.time - asked > Self.often else { world.soon(Self.often - (frame.time - asked)); return false }
         (asked, camera, seen) = (frame.time, now, version)
         let feed = world.feed
         if tiles == nil {
