@@ -208,7 +208,6 @@ final class SportWayLayer: MapLayer {
     private func draw() {
         guard let surface else { return }
         let onMap = store.isWayOnMap(app), way = onMap ? store.way : nil, own = way != nil && store.isShown
-        surface.setQuiet(own)
         surface.setStops(own ? .edges : nil)
         surface.setShapes(way.map { shapes($0, night: surface.theme.night) } ?? [])
         surface.setMarkers(markers(way))
