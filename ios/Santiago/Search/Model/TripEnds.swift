@@ -47,6 +47,24 @@ struct TripEnds {
         return true
     }
 
+    /// A place put into one of the trip's fields, on the timetable or the trip's card: remembered as above, and the time and the stop on
+    /// the way that were chosen there stay.
+    func fill(start: Bool, with place: AppPlace) -> Bool {
+        if place.isSameEnd(as: start ? trip.to : trip.from) { return false }
+        if start { trip.from = place } else { trip.to = place }
+        remember(place)
+        if let to = trip.to { rememberTrip(from: trip.from, to: to) }
+        return true
+    }
+
+    /// Both fields from a trip of before, at the time that is chosen.
+    func fill(from: AppPlace, to: AppPlace) -> Bool {
+        if to.isSameEnd(as: from) { return false }
+        rememberTrip(from: from, to: to)
+        (trip.from, trip.to) = (from, to)
+        return true
+    }
+
     /// Opened from outside (a shortcut, a shared place): from where you are, now, whatever was planned before.
     func startAfresh() {
         trip.from = nil
