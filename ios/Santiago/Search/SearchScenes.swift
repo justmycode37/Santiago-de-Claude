@@ -8,6 +8,8 @@ enum SearchScenes {
     weak static var store: SearchStore?
 
     static let all: [String: DebugScene.Run] = [
+        // the search with answers of its own, for SantiagoUITests
+        "search-stand-in": { _, _ in },
         "search-start": { app, _ in fill(); start(app) },
         "search-first": { app, _ in start(app) },
         "search-newcomer": { app, _ in app.settings.settings.newcomer = true; start(app) },
@@ -43,6 +45,27 @@ enum SearchScenes {
         "saved-places": { _, _ in fill(); store?.page = .saved },
         "search-history": { _, _ in fill(); store?.page = .history },
     ]
+
+    /// In the scene "search-stand-in" the app's place search: one station, and no network.
+    static var standIn: PlaceSearch? {
+        guard DebugScene.requested?.name == "search-stand-in" else { return nil }
+        return PlaceSearch(engine: OneStation(), web: SearchWeb { _, _ in throw URLError(.notConnectedToInternet) }, memory: AnswerMemory(), pictures: WikidataMemory())
+    }
+
+    private nonisolated struct OneStation: SearchEngine {
+        var isAvailable: Bool { true }
+        var knownMeta: Kante_V1_Meta? { .with { $0.features = ["search-register", "search-names", "search-tags"] } }
+        func ready() async -> Kante_V1_Meta? { knownMeta }
+        func search(_ r: Kante_V1_SearchRequest, quiet: Bool) async throws -> Kante_V1_SearchResponse {
+            .with {
+                $0.results = [.with {
+                    ($0.id, $0.name, $0.kind, $0.modes, $0.distM) = ("st:Parentch:1:sloid:3000", "Zürich HB", .station, [.rail], 95_900)
+                    $0.pos = Kante_V1_Coord(LatLon(lat: 47.3779, lon: 8.5403).coordinate)
+                }]
+            }
+        }
+        func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { throw KanteError(reason: .off) }
+    }
 
     private static func start(_ app: AppModel) { app.searching = true }
 

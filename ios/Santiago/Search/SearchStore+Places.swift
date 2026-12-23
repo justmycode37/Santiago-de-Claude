@@ -176,6 +176,12 @@ extension SearchStore {
         app?.open(.departures(stop))
     }
 
+    /// A departure's vehicle: its card, from which the map comes back to where it is now.
+    func openVehicle(_ key: String) {
+        mapReturn?.keep(for: key)
+        app?.open(.vehicle(key))
+    }
+
     /// Shows the places: the camera takes them all in.
     func fit(_ places: [SearchResult]) { if !places.isEmpty { app?.map.fit(places.map(\.coordinate), maxZoom: 16) } }
 
