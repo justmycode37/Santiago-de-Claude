@@ -134,7 +134,8 @@ struct MapHostTests {
         func up(_ sea: Double) -> Double { sea * blend }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
-        var labels: [CGRect] = []
+        var labels: [CGRect] = [], signs: [WorldSign] = []
+        func laidOut(_ s: [WorldSign]) { signs = s }
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
         func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
         func fly(to c: CLLocationCoordinate2D, takes: Double) {}
@@ -229,23 +230,18 @@ struct MapHostTests {
         #expect(world.looks == looks)
     }
 
-    /// A name that comes with its picture is on the screen only while it has room: hundreds that have none cost nothing.
-    @Test func aWrittenNameWithoutRoomHasNoView() async throws {
+    /// The world draws the ground's names: it is told where the map's own signs and their names are, seen from their places.
+    @Test func theWorldKnowsTheMapsSigns() async throws {
         #expect(await until { layer.settled > 0 })
-        let writing = MapWriting(image: UIGraphicsImageRenderer(size: CGSize(width: 60, height: 16)).image { _ in }, origins: [CGPoint(x: -30, y: -8)], edge: 1)
-        let first = marker("first") { ($0.name, $0.writing, $0.importance) = ("Bern", writing, 1) }, second = marker("second") { ($0.name, $0.writing, $0.importance) = ("Köniz", writing, 2) }
-        layer.surface.setMarkers([first, second])
-        let a = try #require(layer.surface.markers["first"]), b = try #require(layer.surface.markers["second"])
-        #expect(await until { a.view != nil })
-        #expect(b.view == nil && b.nameSide == nil)
-        layer.surface.setMarkers([second])
-        #expect(await until { b.view != nil && b.nameSide == 0 })
-        layer.surface.setMarkers([first, second])
-        #expect(await until { b.nameSide == nil })
-        // (once it has faded)
-        try await Task.sleep(for: .milliseconds(250))
-        model.setCamera(zoom: 15.1, duration: 0)
-        #expect(await until { b.view == nil })
+        let world = World("one")
+        host.world = world
+        layer.surface.setMarkers([marker("stop") { $0.name = "Bern" }])
+        let stop = try #require(layer.surface.markers["stop"])
+        #expect(await until { stop.nameSide != nil && world.signs.count == 2 })
+        #expect(world.signs[0].area == stop.iconRect(at: .zero) && world.signs[1].area.minY >= world.signs[0].area.maxY - MapNameStyle.halo)
+        #expect(world.signs.allSatisfy { $0.at.latitude == stop.seenAt.latitude && $0.at.longitude == stop.seenAt.longitude })
+        layer.surface.setMarkers([])
+        #expect(await until { world.signs.isEmpty })
     }
 
     /// A mountain is in the way of the eye while the map is on its way somewhere: it arrives, and only then the tilt gives way.

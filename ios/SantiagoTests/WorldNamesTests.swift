@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import Santiago
@@ -19,7 +20,8 @@ struct WorldNamesTests {
     private static func zig(_ v: Int) -> UInt64 { UInt64(bitPattern: Int64(v << 1 ^ v >> 63)) }
 
     private struct Thing { var layer: String, points: [SIMD2<Int>], words: [String: String] }
-    private static func tile(_ things: [Thing]) throws -> VectorTile {
+    private static func tile(_ things: [Thing]) throws -> VectorTile { try VectorTile(packed(things), points: true) }
+    private static func packed(_ things: [Thing]) -> Data {
         var out: [UInt8] = []
         for (name, list) in Dictionary(grouping: things, by: \.layer) {
             var keys: [String] = [], values: [String] = [], features: [UInt8] = []
@@ -40,7 +42,7 @@ struct WorldNamesTests {
             out += field(3, field(1, Array(name.utf8)) + features + keys.flatMap { field(3, Array($0.utf8)) }
                 + values.flatMap { v in field(4, Double(v).map { whole(4, Int($0)) } ?? field(1, Array(v.utf8))) } + whole(5, 4096) + whole(15, 2))
         }
-        return try VectorTile(Data(out), points: true)
+        return Data(out)
     }
 
     /// Letters that are full squares of 12 × 18 with room of 14.
@@ -192,5 +194,133 @@ struct WorldNamesTests {
         look.after = 0.5
         #expect(NameWriting("Eiger\n3967", look) { g.glyphs[$0] }.height == 30 + 15 + 4)
         #expect(NameWriting("", look) { g.glyphs[$0] }.width == 4)
+    }
+
+    // MARK: One picture for all
+
+    private static func picture(_ text: String, _ kind: NameStyle.Kind, _ stand: NameStand = NameStand()) throws -> NamePicture {
+        let g = try NameGlyphs(letters())
+        return try #require(NamePicture(.init(text: text, look: look, stand: stand, kind: kind, isDark: false)) { g.glyphs[$0] })
+    }
+    /// Red, green, blue and alpha of a name's picture, so many points from its place.
+    private static func colour(_ p: NamePicture, _ bytes: [UInt8], _ x: Double, _ y: Double) -> [UInt8] {
+        let q = (SIMD2(x, y) - p.corner) * NamePicture.scale, i = (Int(q.y) * p.width + Int(q.x)) * 4
+        return Array(bytes[i..<i + 4])
+    }
+
+    /// The sign is in the name's picture, at its place, and an empty pixel is all round.
+    @Test func aSignIsInItsNamesPicture() throws {
+        let town = try Self.picture("AB", .place, NameStand(anchor: SIMD2(0, 0.5), moved: SIMD2(8, 0), spot: "circle_dark_grey_8"))
+        let summit = try Self.picture("AB\n12", .peak), quarter = try Self.picture("AB", .place)
+        for p in [town, summit, quarter] {
+            let b = p.pixels()
+            #expect(b.count == p.width * p.height * 4)
+            #expect((0..<p.height).allSatisfy { y in b[(y * p.width) * 4 + 3] == 0 && b[(y * p.width + p.width - 1) * 4 + 3] == 0 })
+            #expect((0..<p.width).allSatisfy { x in b[x * 4 + 3] == 0 && b[((p.height - 1) * p.width + x) * 4 + 3] == 0 })
+            #expect(b.enumerated().allSatisfy { i, v in v <= b[i | 3] })
+        }
+        // (a ring: the colour of the ground in it)
+        let t = town.pixels()
+        #expect(Self.colour(town, t, 0.1, 0.1) == [255, 255, 255, 255] && Self.colour(town, t, 3.4, 0.1) == [0, 0, 0, 255] && Self.colour(town, t, -4.6, 0.1)[3] < 60)
+        // (on the pictures from above swisstopo's rings are black, whatever colour the letters have)
+        let above = try Self.picture("AB", .place, NameStand(anchor: SIMD2(0, 0.5), moved: SIMD2(8, 0), spot: "circle_black_8")), a = above.pixels()
+        #expect(Self.colour(above, a, 0.1, 0.1) == [255, 255, 255, 255] && Self.colour(above, a, 3.4, 0.1) == [48, 48, 48, 255])
+        #expect(town.sign.width == 8 && town.places == [CGRect(x: 8, y: -15, width: 28, height: 30)])
+        // The line goes up from the summit to under its height; the letters are above it.
+        let s = summit.pixels()
+        #expect(Self.colour(summit, s, 0.05, -7) == [0, 0, 0, 255] && Self.colour(summit, s, 3, -7)[3] == 0 && Self.colour(summit, s, 0.05, -1.5) == [0, 0, 0, 255])
+        #expect(summit.places.count == 1 && abs(summit.places[0].maxY + NameSign.line) < 0.01 && abs(summit.places[0].midX) < 0.01)
+        #expect(quarter.lower == [0, -13, 13] && quarter.places[1].minY == quarter.places[0].minY - 13)
+    }
+
+    @Test func swisstoposSpotsAreDiscs() {
+        #expect(NameSign.discs("dot_dark_grey_4")?.map(\.size) == [4] && NameSign.discs("dark|circle_dark_grey_8")?.map(\.size) == [8, 5.5])
+        #expect(NameSign.discs("circle_circle_dark_grey_12")?.map(\.isLine) == [true, false, true, false] && NameSign.discs("dot_circle_dark_grey_12")?.map(\.size) == [12, 9.5, 6.5])
+        #expect(NameSign.discs("box_white_grey_casing_3") == nil && NameSign.discs("dot_blue") == nil && NameSign.discs("") == nil)
+    }
+
+    /// However names come and go, no two are in one place, and all of the room comes back.
+    @Test func picturesNeverLieOnEachOther() throws {
+        var atlas = NameAtlas(width: 512, height: 256), there: [NameAtlas.Spot] = [], seed: UInt64 = 11, full = 0
+        func some(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int(seed >> 33) % n }
+        for _ in 0..<3000 {
+            if let s = atlas.take(20 + some(150), 14 + some(50)) {
+                #expect(s.x >= 0 && s.y >= 0 && s.x + s.width <= 512 && s.y + s.height <= 256)
+                #expect(!there.contains { $0.x < s.x + s.width && s.x < $0.x + $0.width && $0.y < s.y + s.height && s.y < $0.y + $0.height })
+                there.append(s)
+            } else { full += 1; for _ in 0..<min(5, there.count) { atlas.give(there.remove(at: some(there.count))) } }
+        }
+        #expect(full > 100 && there.count > 5)
+        there.forEach { atlas.give($0) }
+        #expect(atlas.take(512, 256) != nil && atlas.take(1, 1) == nil)
+        var other = NameAtlas(width: 512, height: 256)
+        #expect(other.take(513, 10) == nil && other.take(10, 257) == nil)
+    }
+
+    /// Beside a stop, not over it; not behind a mountain; the more important first, and where it is it stays.
+    @Test func namesHaveTheirPlaceInTheWorld() {
+        let f = Self.frame(zoom: 13, pitch: 60), o = f.anchor
+        func name(_ east: Double, _ north: Double, stays: Int? = nil) -> NameBoard.Name {
+            NameBoard.Name(at: o.place(SIMD2(east, north)), sign: CGRect(x: -0.5, y: -0.5, width: 1, height: 1), places: [0, -13, 13].map { CGRect(x: -30, y: -6 + $0, width: 60, height: 12) }, stays: stays)
+        }
+        func land(_ c: CLLocationCoordinate2D) -> Double? { 800 }
+        func place(_ n: [NameBoard.Name], _ signs: [WorldSign] = [], _ labels: [CGRect] = [], land: (CLLocationCoordinate2D) -> Double? = land) -> [Int?] { NameBoard.place(n, beside: signs, labels: labels, f, land: land) }
+        #expect(place([name(0, 0), name(5, 0)]) == [0, nil] && place([name(0, 0), name(1000, 0)]) == [0, 0])
+        #expect(place([name(0, 90_000), name(0, -30_000)]) == [nil, nil], "not on the screen")
+        let stop = WorldSign(at: o.place(.zero), area: CGRect(x: -20, y: 4, width: 40, height: 12))
+        #expect(place([name(0, 0)], [stop]) == [1] && place([name(0, 0, stays: 2)]) == [2])
+        #expect(place([name(0, 0)], [], [CGRect(origin: .zero, size: f.size)]) == [nil])
+        #expect(place([name(0, 2200)]) == [0] && place([name(0, 2200)], land: { let m = o.metres($0); return 800 + max(0, 900 - abs(m.y - 1500) * 3) }) == [nil])
+        var many: [NameBoard.Name] = []
+        for x in -10..<10 { for y in -4..<16 { many.append(name(Double(x) * 300, Double(y) * 600)) } }
+        let shown = place(many).count { $0 != nil }
+        #expect(shown > 5 && shown <= MapLabelLayout.most)
+    }
+
+    // MARK: On the screen
+
+    /// The whole way: tiles and letters are asked for, and the name stands upright at its place, however the map is turned; beside a stop it is moved, and it goes when there is no room.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameIsDrawnAtItsPlace() async throws {
+        // (a quarter: its name stands in its middle)
+        let quarter = Self.packed([Thing(layer: "place", points: [Self.at(0, 0)], words: ["name:latin": "ABCDE", "class": "suburb", "rank": "5"])]), font = Self.letters()
+        let here = "/14/\(Self.key.x)/\(Self.key.y).pbf"
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "names-\(UUID())"), fetch: { url in
+            let path = url.path
+            if path.hasSuffix("tiles.json") { return (Data("{}".utf8), 200) }
+            if path.contains("/fonts/") { return path.hasSuffix("/0-255.pbf") ? (font, 200) : (Data(), 404) }
+            return path.hasSuffix(here) ? (quarter, 200) : (Data(), 404)
+        })
+        GroundDrawing.folder = Self.folder
+        let part = NamePart(), made = await WorldPicture(feed: feed) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
+        let p = try #require(made)
+        #expect(p.renderer.troubles == [])
+        /// The share of points round the middle of the screen that have the letters' grey: the grid has other colours.
+        func letters(at y: Double) -> Double {
+            let all = stride(from: -22.0, through: 22, by: 1).flatMap { x in stride(from: -4.0, through: 4, by: 1).map { CGPoint(x: 201 + x, y: 437 + y + $0) } }
+            return Double(all.count { let c = p.colour($0); return simd_length(c - 0x76 / 255.0) < 0.05 }) / Double(all.count)
+        }
+        func draw(_ bearing: Double, _ isThere: () -> Bool) async throws {
+            for _ in 0..<600 {
+                await p.draw(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50, bearing))
+                if part.isSettled, isThere() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        for bearing in [0.0, 90, 215] {
+            try await draw(bearing) { letters(at: 0) > 0.4 }
+            #expect(part.count == 1 && letters(at: 0) > 0.4 && letters(at: 40) < 0.1, "\(bearing): \(letters(at: 0))")
+        }
+        let stop = WorldSign(at: Self.valley, area: CGRect(x: -30, y: 3, width: 60, height: 8))
+        #expect(part.stand(beside: [stop], labels: []) && !part.stand(beside: [stop], labels: []))
+        try await draw(0) { letters(at: -13) > 0.4 && letters(at: 0) < 0.3 }
+        #expect(letters(at: -13) > 0.4)
+        _ = part.stand(beside: [], labels: [CGRect(x: 0, y: 0, width: 402, height: 874)])
+        try await draw(0) { letters(at: 0) < 0.1 && letters(at: -13) < 0.1 }
+        #expect(letters(at: 0) < 0.1 && letters(at: -13) < 0.1)
+        // …and there again after its memory was given back.
+        _ = part.stand(beside: [], labels: [])
+        p.renderer.shrink()
+        try await draw(0) { letters(at: 0) > 0.4 }
+        #expect(letters(at: 0) > 0.4)
     }
 }

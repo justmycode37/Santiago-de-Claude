@@ -538,7 +538,7 @@ final class MapHost: NSObject {
     }
 
     private func put(_ a: PlacedMarker, _ project: MapProjection, making until: CFTimeInterval) {
-        let p = (a.alpha > 0 && !a.isBare) || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(a)) : nil
+        let p = a.alpha > 0 || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(a)) : nil
         guard let p, view.bounds.insetBy(dx: -120, dy: -120).contains(p) else {
             // (kept while it is near: it may well come back)
             if let v = a.view, p == nil || !view.bounds.insetBy(dx: -500, dy: -500).contains(p!) { lay(v, aside: a) } else { a.view?.isHidden = true }
@@ -690,30 +690,31 @@ final class MapHost: NSObject {
                     }
                     guard let size = known else { later = true; continue }
                     places = m.nameRects(icon: icon, size: size)
-                    // (a written one's halo may lie over another's, as on the flat map)
-                    if let edge = m.writing?.edge { places = places.map { $0.insetBy(dx: edge, dy: edge) } }
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
                 items.append(.init(priority: priority, icon: icon, places: places, always: m.selected,
-                                   isFirst: m.selected || m.band > .vehicles, isShown: a.nameSide != nil, isOne: m.writing != nil, stays: m.writing == nil ? nil : a.nameSide))
+                                   isFirst: m.selected || m.band > .vehicles, isShown: a.nameSide != nil))
                 owners.append(a)
             }
         }
         let sides = MapLabelLayout.place(items, taken: world?.labels ?? [])
         firstLabels = zip(items, sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] }
-        for (a, side) in zip(owners, sides) where a.nameSide != side || (side != nil && a.view == nil && a.marker.writing != nil) {
+        for (a, side) in zip(owners, sides) where a.nameSide != side {
             if side != nil {
                 guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
                 shown += 1
             }
             a.nameSide = side
-            if let v = a.view { v.placeName(theme: theme, animated: true) } else if side != nil { put(a, project, making: .infinity) }
-            if side == nil { a.fades(at: namesAt) }
-            // (it was found to be behind a mountain: its room is another's)
-            if a.isBehind { later = true }
+            a.view?.placeName(theme: theme, animated: true)
         }
         // (hidden, it is not laid out; when it comes back it has its own names in place of the world's)
-        if showsFlat { room.take(owners.compactMap { $0.marker.writing == nil ? $0.nameRoom(theme) : nil }, in: style) }
+        if showsFlat { room.take(owners.compactMap { $0.nameRoom(theme) }, in: style) }
+        if let world {
+            // (all there are, seen or not: the world's names keep clear of them wherever the camera goes until the next layout)
+            var signs: [WorldSign] = []
+            for s in surfaces { for a in s.markers.values where a.isThere { a.addSigns(to: &signs, theme) } }
+            world.laidOut(signs)
+        }
         if later { namesSoon() }
     }
 
