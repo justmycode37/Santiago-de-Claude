@@ -1,43 +1,62 @@
 # Search, places and saved places (iOS)
 
 The native port of the web app's place and address search, the place card and the places you keep. The spec is
-`src/app/search*.ts`, `src/places.ts`, `src/opening-hours.ts`, `src/saved-places.ts`, `src/search-history.ts` and
-`docs/search-history.md`; the Swift files are in `Santiago/Search/`.
+`src/app/search*.ts`, `src/app/categories.ts`, `src/places.ts`, `src/opening-hours.ts`, `src/saved-places.ts`,
+`src/search-history.ts` and `docs/search-history.md`; the Swift files are in `Santiago/Search/`, pure logic in its `Model/`.
+
+## How a search runs
+
+`SearchSession` is one field being typed in: the text, the rows, and what to say while there are none. It pauses 200 ms (60 when
+the answer is in memory), asks the engine ahead while the letters come in, and shows each source as it answers.
+
+| Source | Asked |
+|---|---|
+| Kante engine (`KanteSearch`, `PlaceSearch`) | always first; stops, addresses, places |
+| The map's places (`BundledPlaces`, tiles of `PlacesStore`) | always; also without a connection once they are on the device |
+| swisstopo (`SwisstopoSearch`) | only while the engine lacks `search-register` and `search-names`, or did not answer |
+| Photon (`PhotonSearch`) | places, only while the engine lacks `search-tags` or did not answer; a point's name likewise |
+| OpenStreetMap API, Wikidata (`PlaceEnrichment`) | hours and photos the engine did not bring |
+
+`SearchRank` combines them. Answers are kept in memory for ten minutes, nothing asked is written to disk. After a failure the
+engine rests for 30 s, or until the network is back (`ConnectionWatch`), when a search that found no connection runs again.
 
 ## What is where
 
 | File | What it does |
 |---|---|
-| `HomeSheet`, `SavedPlacesBar`, `CategoryChips`, `PlaceListView` | The sheet's root: field, saved places, recent/frequent, categories, typed results, a category's list |
-| `PlaceSheet`, `PlaceDetails` | The place card (photo, open now, hours, phone, website, Directions, Start from here, Save, Departures) |
-| `SearchStore` | The one `@Observable` store (environment): query, results, list, pins, dropped pin, saved places, history |
-| `KanteSearch`, `SwisstopoSearch`, `PhotonSearch` | The three sources, as the web combines them |
-| `SearchRank` | `combineResults()` and the "near you" pull of `search-rank.ts` |
-| `PlaceEnrichment` | OpenStreetMap tags and Wikidata pictures for a place |
-| `OpeningHours` | `opening_hours` reader: open now, the week's lines, Swiss public holidays |
-| `SearchHistory`, `SavedPlaces` | What is kept on the device (UserDefaults), the rules of the web's modules |
-| `Map/Layers/SearchPinsLayer`, `MapGestures` | The pins, and the long press that drops one |
+| `SearchStore` (+`Places`, +`Saved`) | The one store (environment): typing, picking, Enter; lists, pins, "Search this area"; stars, Home and Work |
+| `SearchContent`, `SavedPlacesBar`, `CategoryChips`, `PlaceListView`, `PlaceSheet` | The views |
+| `Model/PlaceList` | Which places a list shows, when the map moves, its words; what Enter takes |
+| `Model/LineSearch` | "Bus 10", "S1": the line's vehicles on the way nearby |
+| `Model/SearchFill` | The arrow that puts a row's name into the field |
+| `Model/PlaceDetails`, `Model/OpeningHours` | The card's details; `opening_hours`, Swiss public holidays |
+| `Model/SearchHistory`, `Model/SavedPlaces` | What is kept on the device (UserDefaults) |
+| `Model/SharedPlace` | Places shared by other apps: geo:, map links, coordinates, addresses. Foundation only, for a share extension |
+| `Model/RecentShortcuts` | The app icon's recent searches |
 
 ## Other features can use
 
-- `SearchStore.history` (`SearchHistory`) and `SearchStore.saved` (`SavedPlaces`): `history.clear()`, `history.count`,
-  `saved.list`, `saved.rename(_:_:)`, `saved.remove(_:)` for Settings; `history.record(.trip(from:to:))` when a trip with two
-  searched ends is planned. The history honours `settings.searchHistory`; saved places do not.
-- `AppPlace.info` carries what a place knows under the keys of `PlaceInfo` (the engine's PoiInfo names, camel case, plus
-  `address`, `osmID`, `searchKind`, `searchOrigin`).
-- `SearchStore.plan(to:)` sets `app.to` and opens the journeys.
+- `SearchStore.makeSession(_ field:)`: a search of its own for "from" or "via" (a via is a station while the engine lacks `via_place`).
+- `SearchStore.platforms`: set it to a `KanteSearch.PlatformFinder` and "Bern Gleis 7" finds the platform.
+- `SearchStore.openLine`: set it to show a line's vehicles; the line rows are offered once it is set.
+- `SearchStore.mapMovedByHand()` from the map: offers "Search this area" while a list is on show.
+- `openShared(_:)`, `openRecent(_:)`: a place from another app, a shortcut of the icon.
+- `plan(to:)`, `plan(from:to:)`: refuse two ends at one spot, remember the place and the trip, open the journeys.
+- `history` and `saved` for Settings (`clear()`, `list`, `rename(_:_:)`, `remove(_:)`). The history honours
+  `settings.searchHistory`; saved places do not depend on it.
+- `AppPlace.info` holds what a place knows under the keys of `PlaceInfo`.
 
-## Left out
+## Different from the web
 
-- **Google Places** (web-only configuration): no ratings, price levels, reviews or Google photos. A card shows what OpenStreetMap,
-  Wikidata and the engine know.
-- **The web's own places tiles** (`map-places/`, toilets, recycling …): another feature's data (`PlacesMapLayer`). Their rows
-  are not mixed into the search.
-- **Platform rows** ("Bern Gleis 7"): the stop is found, the platform's own row needs `platforms.js`.
-- **Add-on categories** other than the language courses chip, which opens the events.
+- **Google Places** (a web-only configuration): no ratings, prices, reviews or Google photos.
+- **Language courses** open the events add-on. The web's "Hikes" category belongs to the outdoors feature.
+- **A new build of the places data**: the index is read again by itself; the web asks to reload the page.
+- **Saved journeys** are the journeys feature's.
+- **A long press** opens the pin's card (Directions, Start from here) instead of a menu "From here / To here".
 
 ## Tests
 
-`SantiagoTests/OpeningHoursTests`, `SearchParsingTests`, `SearchRankTests`, `SearchHistoryTests`, `SearchBridgeTests` run the
-web's own test cases (`tools/test_places.mts`, `test_search_rank.mts`, `test_search_history.mts`, `test_saved_places.mts`) on
-the Swift port. They need no network.
+`scripts/test-logic.sh` runs them on the Mac, without a network. They have the web's own cases (`tools/test_places*.mts`,
+`test_search_rank.mts`, `test_search_history.mts`, `test_saved_places.mts`, the line cases of `test_live_transit.mts`).
+`SearchReplayTests` compares the rows with the web's for 43 queries of `tools/search-eval`, with the services' recorded answers;
+`SEARCH_REPLAY=<file>` runs another recording.
