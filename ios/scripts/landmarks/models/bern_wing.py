@@ -14,10 +14,10 @@ def low(u): return O(u, 545.55, 1.35, 2.75, 'arch', 0.32, bars=(2, (0.66,)))
 def mid(u, w=1.7): return O(u, 550.1, w, 3.3, 'arch', 0.36, bars=(2, (0.62,)))
 def top(u): return O(u, 555.25, 1.3, 2.45, 'arch', 0.3, bars=(2, (0.62,)))
 def cellar(u): return O(u, 541.3, 1.15, 1.45, 'rect', 0.3)
-def door(u, w=2.0): return O(u, 542.3, w, 5.7, 'arch', 0.6, 'wood')
+def door(u, w=2.0): return O(u, 542.3, w, 5.7, 'arch', 0.6, 'door')
 
 
-def portal(u): return O(u, 542.75, 1.55, 3.7, 'arch', 0.4, 'wood', frame=(0.5, 0.24), head='pediment', frame_mat='limestone')
+def portal(u): return O(u, 542.75, 1.55, 3.7, 'arch', 0.4, 'door', frame=(0.5, 0.24), head='pediment', frame_mat='limestone')
 
 
 def plinth(b, path, z1, mat, gaps=(), closed=False, z0=538, out=0.16):

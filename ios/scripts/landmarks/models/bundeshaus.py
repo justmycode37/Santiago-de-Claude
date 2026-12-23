@@ -145,13 +145,13 @@ def roofs(b):
         b.prism(rect(-13.9, 11.5, 13.9, 22), 564.5, 566.2, W, top=False)
         z = lambda x: 566.22 + (14.85 - abs(x)) * t
         for s in (1, -1):  # glass on the slopes
-            pane(b, [(s * 0.15, 13.0, z(0.15)), (s * 8.4, 13.0, z(8.4)), (s * 8.4, 24.4, z(8.4)), (s * 0.15, 24.4, z(0.15))], s, 9)
+            pane(b, [(s * 0.15, 13.0, z(0.15)), (s * 8.4, 13.0, z(8.4)), (s * 8.4, 24.4, z(8.4)), (s * 0.15, 24.4, z(0.15))], s)
         # behind: a gable running out into half a cone over the bow
         s_ = 566.25; e = 14.25; apex = (0.0, -21.8, s_ + e * t); ph = math.degrees(math.acos(e / 16.0)); ang = [math.radians(-180 + ph + (180 - 2 * ph) * i / b.pick(20, 8, 3)) for i in range(b.pick(20, 8, 3) + 1)]
         ring = [(CX + 16.0 * math.cos(a), CY + 16.0 * math.sin(a), 566.95 if -165 < math.degrees(a) < -15 else 566.5) for a in ang]
         for s in (1, -1):
             q = [(s * e, ring[0][1], s_), (s * e, -11.5, s_), (0, -11.5, apex[2]), apex]; b.face(q if s > 0 else q[::-1], 'zinc')
-            zz = lambda x: s_ + (e - abs(x)) * t; pane(b, [(s * 0.15, -21.6, zz(0.15)), (s * 7.9, -24.6, zz(7.9)), (s * 7.9, -16.1, zz(7.9)), (s * 0.15, -16.1, zz(0.15))], s, 7)
+            zz = lambda x: s_ + (e - abs(x)) * t; pane(b, [(s * 0.15, -21.6, zz(0.15)), (s * 7.9, -24.6, zz(7.9)), (s * 7.9, -16.1, zz(7.9)), (s * 0.15, -16.1, zz(0.15))], s)
         ring[0] = (-e, ring[0][1], s_); ring[-1] = (e, ring[-1][1], s_)
         for p, q in zip(ring, ring[1:]): b.face([p, q, apex], 'zinc')
         inner = [(p[0] + (apex[0] - p[0]) * 0.32, p[1] + (apex[1] - p[1]) * 0.32, p[2] + (apex[2] - p[2]) * 0.32) for p in ring]; mid = [q for q in inner if abs(q[0]) < 8.2]
@@ -160,18 +160,16 @@ def roofs(b):
         for s in (1, -1):  # the lean-to roofs at the sides
             r = rect(13.4, -13.3, 19.25, 13.3) if s > 0 else rect(-19.25, -13.3, -13.4, 13.3)
             b.roof(r, 566.2, [27, 27, 27, 90] if s > 0 else [27, 90, 27, 27], 'zinc', gable='zinc'); b.prism(rect(s * 13.4, -13.25, s * 19.2, 13.25), 564.5, 566.21, W)
-            k = math.tan(math.radians(27)); zz = lambda x: 566.2 + (19.25 - abs(x)) * k; pane(b, [(s * 14.2, -6.5, zz(14.2)), (s * 18.1, -6.5, zz(18.1)), (s * 18.1, 6.5, zz(18.1)), (s * 14.2, 6.5, zz(14.2))], s, 9)
+            k = math.tan(math.radians(27)); zz = lambda x: 566.2 + (19.25 - abs(x)) * k; pane(b, [(s * 14.2, -6.5, zz(14.2)), (s * 18.1, -6.5, zz(18.1)), (s * 18.1, 6.5, zz(18.1)), (s * 14.2, 6.5, zz(14.2))], s)
 
 
-def pane(b, q, s, n):
-    """Glass a hand's breadth over a slope, with its bars."""
+def pane(b, q, s):
+    """Glass a hand's breadth over a slope, in one calm sheet (its bars would be drawn lines)."""
     if b.lod == 2: return
     up = 0.07; q = [(x, y, z + up) for x, y, z in q]; b.face(q if s > 0 else q[::-1], 'glass')
     if b.lod: return
     a, c, d, e = q; low = lambda v: (v[0], v[1], v[2] - up)
     for v, w in zip(q, q[1:] + q[:1]): r = [low(v), low(w), w, v]; b.face(r if s > 0 else r[::-1], 'zinc')
-    for i in range(n + 1):
-        t = i / n; p0 = [a[k] + (e[k] - a[k]) * t for k in range(3)]; p1 = [c[k] + (d[k] - c[k]) * t for k in range(3)]; b.beam(p0, p1, 0.09, 0.1, 'zinc', caps=False)
 
 
 def chamfered(x, y, c):
