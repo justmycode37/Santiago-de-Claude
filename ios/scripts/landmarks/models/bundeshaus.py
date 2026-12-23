@@ -26,7 +26,7 @@ OUTLINE = [(-26.2, -25.5), (26.2, -25.5), (26.2, 7.45), (30.1, 7.45), (30.1, 21.
 def body(b):
     """The square body up to its attic: string courses, cornice, attic, flat roof."""
     with b.part('body'):
-        for z0, z1, o in ((549.55, 550.05, 0.28), (556.85, 557.1, 0.16)): b.band(OUTLINE, z0, z1, o, W)
+        for z0, z1, o in ((549.55, 550.05, 0.28), (556.85, 557.1, 0.16))[:2 if b.lod < 2 else 1]: b.band(OUTLINE, z0, z1, o, W)
         b.band(OUTLINE, 538.0, 544.0, 0.14, W)
         if b.lod == 2: b.prism(offset(OUTLINE, 0.9), 562.0, 564.4, W, top='gravel', bottom=True); return
         b.cornice(OUTLINE, 562.75, 1.12, 0.95, W, dentils=0.95)
@@ -335,9 +335,10 @@ def tower(b):
                 b.block(a, c, m - 3.0, m + 3.0, 549.35, 549.9, 1.15, W); P, _ = b.on_wall(a, c); q = [P(m - 2.9, 0, 0.1), P(m - 2.9, 0, 1.0), P(m + 2.9, 0, 1.0), P(m + 2.9, 0, 0.1)]; b.balustrade([v[:2] for v in q], 549.9, 1.05, W, closed=False, posts=2.0, gap=0.6)
                 if b.lod == 0:
                     for k in (-2.4, -0.8, 0.8, 2.4): b.block(a, c, m + k - 0.22, m + k + 0.22, 548.2, 549.4, 0.75, W)
-        b.band(p, 545.05, 545.55, 0.18, W); b.band(p, 549.55, 550.0, 0.24, W); b.band(p, 557.75, 558.05, 0.15, W)
+        b.band(p, 549.55, 550.0, 0.24, W)
+        for z0, z1, o in ((545.05, 545.55, 0.18), (557.75, 558.05, 0.15), (568.2, 568.5, 0.14)) if b.lod < 2 else (): b.band(p, z0, z1, o, W)
         b.lod == 2 or b.sweep(p, [(-0.05, 562.8), (0.18, 562.9), (0.2, 563.6), (0.08, 563.7), (0.08, 564.9), (0.35, 565.2), (0.72, 565.5), (0.8, 566.15), (-0.05, 566.35)], W)
-        b.band(p, 568.2, 568.5, 0.14, W); b.band(p, 572.95, 573.25, 0.14, W)
+        b.band(p, 572.95, 573.25, 0.14, W)
         if b.lod == 2: b.prism(offset(p, 0.95), 574.3, 575.2, W, bottom=True)
         else: b.cornice(p, 575.2, 1.12, 1.25, W, dentils=0.72); b.flat(p, 575.22, W)
         b.prism(offset(p, -0.25), 575.0, 576.2 if b.lod < 2 else 576.5, W); b.lod == 2 or b.sweep(offset(p, -0.25), [(-0.05, 576.0), (0.25, 576.1), (0.25, 576.5), (-0.6, 576.55)], W, least=0)
