@@ -25,7 +25,7 @@ struct JourneySharing: ViewModifier {
             .alert(Text("Couldn't share the journey"), isPresented: $failed) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("The engine could not keep the journey for a link. Try again in a moment.")
+                Text("No link could be made for it. Try again in a moment.")
             }
     }
 }

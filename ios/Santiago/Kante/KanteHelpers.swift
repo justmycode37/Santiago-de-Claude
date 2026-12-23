@@ -133,11 +133,4 @@ nonisolated enum SwissTime {
     /// "14:05" in Swiss time.
     static func clock(_ date: Date) -> String { hm.string(from: date) }
     static func clock(_ seconds: UInt32) -> String { seconds == 0 ? "" : hm.string(from: Date(kante: seconds)) }
-
-    /// "1 h 05 min", "12 min".
-    static func duration(_ seconds: Int) -> String {
-        let m = Int((Double(seconds) / 60).rounded())
-        if m < 60 { return "\(m) min" }
-        return String(format: "%d h %02d min", m / 60, m % 60)
-    }
 }

@@ -114,7 +114,7 @@ struct DelayText: View {
 
     var body: some View {
         if minutes != 0 {
-            Text(verbatim: "\(minutes > 0 ? "+" : "−")\(abs(minutes)) min")
+            Text(verbatim: "\(minutes > 0 ? "+" : "−")\(SwissTime.minutes(abs(minutes)))")
                 .fontWeight(.semibold)
                 .monospacedDigit()
                 .foregroundStyle(minutes > 0 ? Palette.alert : .secondary)

@@ -96,8 +96,7 @@ nonisolated enum DepartureBoard {
         let s = Int(date.timeIntervalSince(now).rounded(.down))
         if s < 45 && s > -60 { return String(localized: "now") }
         if s < 0 { return String(localized: "left") }
-        let m = Int((Double(s) / 60).rounded())
-        return m < 60 ? "\(m) min" : SwissTime.shortDuration(m * 60)
+        return SwissTime.shortDuration(max(60, s))
     }
 }
 

@@ -1,9 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "9": {
-      "extractionState": "manual"
-    },
     " · arrive %@": {
       "localizations": {
         "de": {
@@ -1483,6 +1480,50 @@
         }
       }
     },
+    "%lld h": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld Std."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld h"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld h"
+          }
+        }
+      }
+    },
+    "%lld h %@ min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld Std. %2$@ min"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld h %2$@ min"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld h %2$@ min"
+          }
+        }
+      }
+    },
     "%lld lifts": {
       "localizations": {
         "en": {
@@ -1673,6 +1714,12 @@
     "%lld min": {
       "localizations": {
         "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld min"
+          }
+        },
+        "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld min"
@@ -2238,6 +2285,28 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld s": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld s"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld s"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld s"
           }
         }
       }
@@ -3433,6 +3502,31 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vista 3D"
+          }
+        }
+      }
+    },
+    "9": {
+      "extractionState": "manual"
+    },
+    "< 1 min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "< 1 min"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "< 1 min"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "< 1 min"
           }
         }
       }
@@ -24122,6 +24216,28 @@
         }
       }
     },
+    "No link could be made for it. Try again in a moment.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dafür konnte kein Link erstellt werden. Bitte gleich nochmals versuchen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun lien n’a pu être créé. Réessayez dans un instant."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile creare un link. Riprovare tra poco."
+          }
+        }
+      }
+    },
     "No longer goes through": {
       "localizations": {
         "de": {
@@ -38488,28 +38604,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "La parte scura di ogni barra è il costo dell’opzione suggerita."
-          }
-        }
-      }
-    },
-    "The engine could not keep the journey for a link. Try again in a moment.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Verbindung konnte nicht für einen Link gespeichert werden. Bitte gleich nochmals versuchen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le trajet n’a pas pu être conservé pour un lien. Réessayez dans un instant."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile conservare il viaggio per un link. Riprovare tra poco."
           }
         }
       }
