@@ -39,6 +39,12 @@ enum ShellScenes {
             app.popToRoot()
             app.page = at == "map" ? .map : at == "explore" ? .explore : .now
         },
+        // the frames while the menu goes in and out, 10 s; menu-meter:map over the map
+        "menu-meter": { app, at in
+            if at == "map" { app.page = .map } else { await now(app) }
+            try? await Task.sleep(for: .seconds(4))
+            await MenuMeter(app.menu).run(at.isEmpty ? "now" : at)
+        },
         "map-layers": { app, _ in app.page = .map; app.showMapLayers = true },
         "trips": { app, _ in SearchScenes.fill(); app.page = .now; app.open(.trips) },
         "stations": { app, _ in app.page = .now; app.open(.stations3D) },

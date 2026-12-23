@@ -33,11 +33,13 @@ struct FootFade: View {
     let plain: CGFloat
     let isBlurred: Bool
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
+    /// (`-santiago.no-foot-blur YES`: what the blur costs over the map, scene "map-meter")
+    private static let isLeftOut = UserDefaults.standard.bool(forKey: "santiago.no-foot-blur")
 
     var body: some View {
         let full = 1 - plain / height
         ZStack {
-            if isBlurred, !isOpaque {
+            if isBlurred, !isOpaque, !Self.isLeftOut {
                 Rectangle().fill(.ultraThinMaterial)
                     .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.6), location: full * 0.35), .init(color: .black, location: full * 0.7)],
                                          startPoint: .top, endPoint: .bottom))
