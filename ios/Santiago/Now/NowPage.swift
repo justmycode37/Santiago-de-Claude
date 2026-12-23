@@ -131,8 +131,8 @@ struct LeaveCard: View {
             if let next {
                 if let line = next.lineText {
                     Text(verbatim: [line, next.insteadOf == nil ? next.platform : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
-                    if let old = next.insteadOf, let p = next.platform {
-                        Label { Text("\(Text(verbatim: old).strikethrough()) \(Text(verbatim: p))") } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
+                    if next.insteadOf != nil, let quay = next.quayText {
+                        Label { Text(verbatim: quay) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
                     }
                 } else { Text("On foot") }
                 Text("there \(SwissTime.clock(UInt32(next.arrive)))").monospacedDigit()
@@ -159,8 +159,7 @@ struct LeaveCard: View {
         let m = NowOption.minutes(next.leave, now: now)
         let when = m.map { $0 == 0 ? String(localized: "Leave now") : String(localized: "Leave in \(SwissTime.shortDuration($0 * 60))") }
             ?? String(localized: "Leave at \(SwissTime.clock(UInt32(next.leave)))")
-        let quay = next.platform.map { p in next.insteadOf.map { "\(p), \(String(localized: "not \($0)"))" } ?? p }
-        return [title, when, [next.lineText ?? String(localized: "On foot"), quay].compactMap(\.self).joined(separator: ", "),
+        return [title, when, [next.lineText ?? String(localized: "On foot"), next.quayText].compactMap(\.self).joined(separator: ", "),
                 String(localized: "arrive \(SwissTime.clock(UInt32(next.arrive)))"), isStale ? String(localized: "No connection · as of \(asOf)") : nil]
             .compactMap(\.self).joined(separator: ". ")
     }
@@ -242,6 +241,9 @@ struct QuietRow: View {
 }
 
 private extension NowOption {
+    /// "Bay T"; where it is another one today, "Bay U, not T".
+    var quayText: String? { platform.map { p in insteadOf.map { "\(p), \(String(localized: "not \($0)"))" } ?? p } }
+
     /// "Bus 107", "IC 1".
     var lineText: String? {
         guard let line else { return nil }

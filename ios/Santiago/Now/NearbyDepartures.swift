@@ -126,7 +126,7 @@ extension LargeHeading where Trailing == EmptyView {
     init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
 }
 
-/// "Nearby departures" on Now.
+/// "From here" on Now.
 struct NearbyDeparturesView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scene
