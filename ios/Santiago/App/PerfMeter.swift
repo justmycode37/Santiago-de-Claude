@@ -122,6 +122,133 @@ final class PerfMeter: NSObject {
             write(out)
         },
 
+        "perf-pages": { app, _ in
+            // Measure page changes (Home -> Search -> Journeys -> Detail -> Board -> Events) + scroll frames in one run.
+            func nextFrame() async {
+                await withCheckedContinuation { cont in
+                    let w = FirstFrameWatcher { cont.resume() }
+                    w.start()
+                }
+            }
+            func record(_ name: String, from s0: Stamp, to s1: Stamp, extra: String = "") -> String {
+                let row = String(format: "%@ wall_ms=%.2f cpu_ms=%.2f inst_M=%.3f rss_MB=%.1f",
+                                 name, (s1.wall - s0.wall) * 1000, (s1.cpu - s0.cpu) * 1000,
+                                 Double(s1.inst &- s0.inst) / 1e6, Double(s1.rss) / (1024 * 1024))
+                return extra.isEmpty ? row : "\(row) \(extra)"
+            }
+
+            // Let initial home settle briefly before measuring transitions.
+            try? await Task.sleep(for: .milliseconds(300))
+            var lines = ["SCENE=perf-pages"]
+
+            // 1. Home -> Search sheet open
+            let sOpen0 = snap()
+            app.searching = true
+            app.detent = .large
+            await nextFrame()
+            lines.append(record("page_search_open", from: sOpen0, to: snap()))
+
+            // 2. Typing keystrokes in Search (offline/bundled + live)
+            if let store = SearchScenes.store {
+                SearchScenes.fill(store)
+                let keystrokes = ["B", "Be", "Ber", "Bern", "pharma"]
+                var keyTotalInst: UInt64 = 0
+                var keyTotalCpu = 0.0
+                var keyTotalWall = 0.0
+                var lastRows = 0
+                for q in keystrokes {
+                    let k0 = snap()
+                    store.setQuery(q)
+                    await nextFrame()
+                    let k1 = snap()
+                    keyTotalInst &+= (k1.inst &- k0.inst)
+                    keyTotalCpu += (k1.cpu - k0.cpu)
+                    keyTotalWall += (k1.wall - k0.wall)
+                    if q == "Bern" || q == "pharma" {
+                        let deadline = ContinuousClock.now + .seconds(2)
+                        while ContinuousClock.now < deadline {
+                            if !store.session.results.isEmpty || store.typedCategory != nil { break }
+                            try? await Task.sleep(for: .milliseconds(10))
+                        }
+                        lastRows = store.session.results.count
+                    }
+                }
+                lines.append(String(format: "search_type_5keys wall_ms=%.2f cpu_ms=%.2f inst_M=%.3f rows=%d",
+                                    keyTotalWall * 1000, keyTotalCpu * 1000, Double(keyTotalInst) / 1e6, lastRows))
+                store.setQuery("")
+            }
+            app.searching = false
+            await nextFrame()
+
+            // 3. Home -> Journeys (Bern -> Zürich HB) cold & repeat
+            let a = AppPlace(id: "perf:Bern", name: "Bern", coordinate: .init(latitude: 46.9488, longitude: 7.4391), kind: .pin)
+            let b = AppPlace(id: "perf:Zurich", name: "Zürich HB", coordinate: .init(latitude: 47.3779, longitude: 8.5403), kind: .pin)
+            for pass in ["cold", "repeat"] {
+                app.from = a; app.to = b
+                let j0 = snap()
+                app.open(.journeys)
+                app.detent = .large
+                var firstShown: Stamp?
+                let deadline = ContinuousClock.now + .seconds(6)
+                while ContinuousClock.now < deadline {
+                    if !app.journeys.journeys.isEmpty, firstShown == nil {
+                        await nextFrame()
+                        firstShown = snap()
+                    }
+                    if app.journeys.phase == .loaded { break }
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                await nextFrame()
+                let jEnd = snap()
+                lines.append(record("page_journeys_\(pass)_first", from: j0, to: firstShown ?? jEnd, extra: "count=\(app.journeys.journeys.count)"))
+                lines.append(record("page_journeys_\(pass)_loaded", from: j0, to: jEnd, extra: "count=\(app.journeys.journeys.count)"))
+                if pass == "cold" {
+                    // Scroll journeys list
+                    let jScroll = await ScrollMeter().run(label: "journeys", seconds: 1.5)
+                    lines.append(contentsOf: jScroll.map { "journeys_\($0)" })
+                    // 4. Journeys -> Journey Detail
+                    if let first = app.journeys.journeys.first {
+                        let d0 = snap()
+                        app.open(.journeyDetail(first.id))
+                        await nextFrame()
+                        lines.append(record("page_journey_detail", from: d0, to: snap()))
+                    }
+                    app.popToRoot()
+                    app.journeys.clear()
+                    await nextFrame()
+                }
+            }
+            app.popToRoot()
+            await nextFrame()
+
+            // 5. Home -> Departures Board
+            let bern = AppPlace(id: "stop:8507000", name: "Bern", coordinate: .init(latitude: 46.9488, longitude: 7.4391), kind: .stop, kanteID: Station.id(uic: "8507000"))
+            let b0 = snap()
+            app.open(.departures(bern))
+            app.detent = .large
+            await nextFrame()
+            lines.append(record("page_board_open", from: b0, to: snap()))
+            try? await Task.sleep(for: .milliseconds(800))
+            let bScroll = await ScrollMeter().run(label: "board", seconds: 1.5)
+            lines.append(contentsOf: bScroll.map { "board_\($0)" })
+            app.popToRoot()
+            await nextFrame()
+
+            // 6. Home -> Events
+            let e0 = snap()
+            app.open(.events)
+            app.detent = .large
+            await nextFrame()
+            lines.append(record("page_events_open", from: e0, to: snap()))
+            try? await Task.sleep(for: .milliseconds(800))
+            let eScroll = await ScrollMeter().run(label: "events", seconds: 1.5)
+            lines.append(contentsOf: eScroll.map { "events_\($0)" })
+
+            let end = snap()
+            lines.append(String(format: "final_rss_MB=%.1f", Double(end.rss) / (1024 * 1024)))
+            write(lines)
+        },
+
         "perf-scroll": { app, which in
             let mode = which.isEmpty ? "journeys" : which
             switch mode {
@@ -331,7 +458,7 @@ final class PerfMeter: NSObject {
                 func avg(_ a: [Double]) -> Double { a.isEmpty ? 0 : a.reduce(0, +) / Double(a.count) }
                 let rss = Double(s.rss) / (1024 * 1024)
                 let summary = [
-                    String(format: "scroll=%@ frames=%d late=%d main_over=%d max_offset=%.0f rss_MB=%.1f",
+                    String(format: "scroll_%@ frames=%d late=%d main_over=%d max_offset=%.0f rss_MB=%.1f",
                            label, frames.count, late, busyLate, Double(maxOffset), rss),
                     String(format: "dt_ms avg=%.2f p95=%.2f worst=%.2f", avg(dts), p95(dts), dts.last ?? 0),
                     String(format: "busy_ms avg=%.2f p95=%.2f worst=%.2f", avg(busys), p95(busys), busys.last ?? 0),

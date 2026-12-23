@@ -1,0 +1,75 @@
+name: iOS Start & Page Benchmark
+
+# Builds once on GitHub's M1 runner (macos-26, Xcode 26.6) and runs alternating OLD vs NEW benchmarks
+# (10 rounds, medians + IQR/min-max) for launch, page changes, scrolling, logic instructions and app size.
+on:
+  push:
+    branches: [neon/start]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-start-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  bench:
+    name: Benchmark OLD vs NEW (10 rounds)
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: dd/SourcePackages
+          key: ios-packages-${{ hashFiles('ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      - name: Logic instruction benchmark (Release)
+        run: |
+          set -o pipefail
+          SANTIAGO_BENCH=1 ios/scripts/test-logic.sh -c release -Xswiftc -enable-testing --filter PerfBenchTests | tee bench-logic.txt || true
+          {
+            echo '## Logic Instruction Benchmarks (Release)'
+            echo '```'
+            grep -E "PERF_BENCH|Executed|Test run" "${TMPDIR%/}"/santiago-logic-*/test.log || cat bench-logic.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build app once
+        run: |
+          set -o pipefail
+          xcodebuild -project ios/Santiago.xcodeproj -scheme Santiago -derivedDataPath dd \
+            -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=YES build > build.txt 2>&1 \
+            || { grep -E "error:" build.txt | sort -u | head -80 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          grep -E "\.swift.*warning:" build.txt | sort -u | head -30 || true
+
+      - name: Boot simulator and install app
+        run: |
+          id=$(xcrun simctl create "Santiago Bench" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
+          echo "SIM=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" > /dev/null
+          xcrun simctl install "$id" dd/Build/Products/Debug-iphonesimulator/Santiago.app
+
+      - name: Measure start & page changes (OLD vs NEW, 10 alternating rounds)
+        run: |
+          python3 ios/scripts/bench-sim.py \
+            --sim "$SIM" \
+            --app dd/Build/Products/Debug-iphonesimulator/Santiago.app \
+            --rounds 10 \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-logs
+          path: |
+            build.txt
+            bench-logic.txt
+          retention-days: 5
