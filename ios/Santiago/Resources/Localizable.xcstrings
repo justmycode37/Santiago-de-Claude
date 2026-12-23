@@ -73,6 +73,28 @@
       }
     },
     "%@ class: %@ expected": {},
+    "%@ down to level %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hinunter zu Ebene %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ descendant au niveau %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in discesa al livello %@"
+          }
+        }
+      }
+    },
     "%@ ends at": {
       "localizations": {
         "de": {
@@ -393,13 +415,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ à %2$@"
+            "value": "%1$@ vers %2$@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ a %2$@"
+            "value": "%1$@ per %2$@"
           }
         }
       }
@@ -488,6 +510,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ insieme"
+          }
+        }
+      }
+    },
+    "%@ up to level %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hinauf zu Ebene %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ montant au niveau %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in salita al livello %@"
           }
         }
       }
@@ -3203,8 +3247,7 @@
             "value": "Corsia"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Bear left": {
       "localizations": {
@@ -6883,6 +6926,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Inserisci nella cronologia i prezzi dei biglietti dei viaggi recenti."
+          }
+        }
+      }
+    },
+    "Escalator": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rolltreppe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escalator"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scala mobile"
           }
         }
       }
@@ -11242,7 +11307,6 @@
       }
     },
     "Lift": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -14653,8 +14717,7 @@
             "value": "Imbarcadero"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Pins can only be placed in Switzerland.": {
       "extractionState": "manual",
@@ -14970,8 +15033,7 @@
             "value": "Binario"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Platform & coaches": {
       "localizations": {
@@ -15598,6 +15660,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ferrovia a cremagliera"
+          }
+        }
+      }
+    },
+    "Ramp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rampe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rampe"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rampa"
           }
         }
       }
@@ -18293,6 +18377,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Centro sportivo"
+          }
+        }
+      }
+    },
+    "Stairs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Treppe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escalier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scale"
           }
         }
       }

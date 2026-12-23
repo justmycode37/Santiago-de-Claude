@@ -1,37 +1,31 @@
 import CoreLocation
 import Foundation
 
-/// How many places the map draws, and which: the same number of icons on screen at every zoom (about 70 on a phone).
+/// How many places the map draws, and which: about the same number of icons on screen at every zoom.
 /// Where icons would crowd, the higher-ranked ones are placed first and the rest appear as you zoom in
 /// (src/extensions/places/index.ts).
 nonisolated enum PlaceLayout {
     /// Places show from this zoom (the web map's, `MapZoom`).
     static let minZoom = 12.5
     /// The most icons at once.
-    static let maxIcons = 90
-    /// An icon's size on screen, in points.
-    static let iconSize = 26.0
+    static let maxIcons = 150
+    /// An icon's picture with its shadow, in points at full size: what counts for the room it takes.
+    static let iconSize = 32.0
+    /// Icons are smaller from further away, and come in over 0.4 of a zoom.
+    static let iconScale = ZoomCurve([(minZoom, 0.8), (17, 1)]), fade = ZoomCurve([(minZoom, 0), (minZoom + 0.4, 1)])
     /// Names show under the icons from this zoom.
     static let labelZoom = 18.0
 
-    /// The room each icon keeps around it, in points: it shrinks with zoom (13 → 16, 17 → 8, 18.5 → 3).
-    static func spacing(zoom: Double) -> Double {
-        let stops: [(Double, Double)] = [(13, 16), (17, 8), (18.5, 3)]
-        if zoom <= stops[0].0 { return stops[0].1 }
-        for (a, b) in zip(stops, stops.dropFirst()) where zoom <= b.0 {
-            return a.1 + (b.1 - a.1) * (zoom - a.0) / (b.0 - a.0)
-        }
-        return stops[stops.count - 1].1
-    }
+    private static let padding = ZoomCurve([(13, 16), (17, 8), (18.5, 3)])
+    /// The room each icon keeps around it, in points: it shrinks with zoom.
+    static func spacing(zoom: Double) -> Double { padding.value(at: zoom) }
 
-    /// The places to draw: those of the groups shown inside `box`, thinned so no two icons are closer than `spacing`
-    /// points (plus the icon's own size), the better-ranked first.
-    static func select(_ places: [MapPlace], in box: GeoBox, groups: Set<MapGroup>, zoom: Double,
-                       width: Double = 390, limit: Int = maxIcons) -> [MapPlace] {
-        let lonSpan = box.east - box.west
-        guard lonSpan > 0 else { return [] }
-        let pointsPerDegree = width / lonSpan
-        let room = iconSize + spacing(zoom: zoom)
+    /// The places to draw: those of the groups shown inside `box`, thinned so that no two icons' room (`spacing` on each
+    /// side) meets, the better-ranked first.
+    static func select(_ places: [MapPlace], in box: GeoBox, groups: Set<MapGroup>, zoom: Double, limit: Int = maxIcons) -> [MapPlace] {
+        guard box.east > box.west else { return [] }
+        let pointsPerDegree = MapZoom.tile * pow(2, zoom) / 360
+        let room = iconSize * iconScale.value(at: zoom) + 2 * spacing(zoom: zoom)
         let cell = max(room, 1)
         var taken: [Int64: [(Double, Double)]] = [:]
         func key(_ x: Int, _ y: Int) -> Int64 { Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) }

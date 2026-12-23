@@ -49,6 +49,7 @@ nonisolated struct ZoomCurve: Hashable, Sendable {
     init(_ value: Double) { stops = [Stop(zoom: 0, value: value)] }
 
     func value(at zoom: Double) -> Double {
+        if stops.count == 1 { return stops[0].value }
         guard let first = stops.first, let last = stops.last else { return 0 }
         if zoom <= first.zoom { return first.value }
         for (a, b) in zip(stops, stops.dropFirst()) where zoom <= b.zoom {
@@ -125,17 +126,18 @@ nonisolated enum MapFit {
     /// How far down the world a latitude is on the map: 0 at the top, 1 at the bottom.
     static func mercatorY(_ lat: Double) -> Double { 0.5 - log(tan(.pi / 4 + lat * .pi / 360)) / (2 * .pi) }
 
+    static func latitude(mercatorY y: Double) -> Double { (2 * atan(exp((0.5 - y) * 2 * .pi)) - .pi / 2) * 180 / .pi }
+
     /// - Parameters:
     ///   - width: points free for the box, across and down
     ///   - maxZoom: never closer than this (one stop would fill the screen otherwise)
     static func camera(for box: GeoBox, width: Double, height: Double, maxZoom: Double) -> (center: CLLocationCoordinate2D, zoom: Double) {
         let top = mercatorY(box.north), bottom = mercatorY(box.south), y = (top + bottom) / 2
-        let lat = (2 * atan(exp((0.5 - y) * 2 * .pi)) - .pi / 2) * 180 / .pi
         // (the world is 512 · 2^zoom points across)
         let across = (box.east - box.west) / 360, down = bottom - top
         let zx = across > 0 ? log2(Swift.max(width, 1) / (MapZoom.tile * across)) : MapZoom.max
         let zy = down > 0 ? log2(Swift.max(height, 1) / (MapZoom.tile * down)) : MapZoom.max
         let zoom = Swift.max(MapZoom.min, Swift.min(maxZoom, zx, zy))
-        return (CLLocationCoordinate2D(latitude: lat, longitude: (box.west + box.east) / 2), zoom)
+        return (CLLocationCoordinate2D(latitude: latitude(mercatorY: y), longitude: (box.west + box.east) / 2), zoom)
     }
 }
