@@ -34,7 +34,7 @@ nonisolated struct LandMesh: Sendable {
     init(_ mesh: QuantizedMesh, _ key: TileKey) {
         let n = mesh.u.count, rect = LandGrid.rect(key)
         let count = Double(1 << Int(key.level)), south = Double(key.y) / count * 180 - 90, west = Double(key.x) / count * 180 - 180, degrees = 180 / count
-        (low, range) = (mesh.low, max(0.01, mesh.high - mesh.low))
+        let low = mesh.low, range = max(0.01, mesh.high - mesh.low)
         // The points' rows are even in degrees; on the map they are not. (Exact at 65 rows, between them the curve through three.)
         let steps = 64
         let rows = (0...steps).map { (LocalFrame.y(south + degrees * Double($0) / Double(steps)) - rect.north) / rect.height * Double(Self.full) }
@@ -65,11 +65,19 @@ nonisolated struct LandMesh: Sendable {
             Self.calm(&points, mesh.triangles, range: range, wide: rect.width / metre, tall: rect.height / metre)
         }
 
+        self.init(low: low, range: range, points, mesh.triangles)
+    }
+
+    /// Of the surface's points and triangles: sorts them into parts and hangs the skirt round it.
+    init(low: Float, range: Float, _ surface: [Point], _ corners: [UInt32]) {
+        var points = surface
+        let n = points.count
+        (self.low, self.range) = (low, range)
         // Each triangle goes to the part its middle is in, the parts one after the other.
-        let t = mesh.triangles.count / 3, cell = 3 * 32768 / Self.side
+        let t = corners.count / 3, cell = 3 * 32768 / Self.side
         var home = [UInt8](repeating: 0, count: t), sizes = [Int](repeating: 0, count: 16)
         for i in 0..<t {
-            let (a, b, c) = (points[Int(mesh.triangles[i * 3])], points[Int(mesh.triangles[i * 3 + 1])], points[Int(mesh.triangles[i * 3 + 2])])
+            let (a, b, c) = (points[Int(corners[i * 3])], points[Int(corners[i * 3 + 1])], points[Int(corners[i * 3 + 2])])
             let p = (Int(a.y) + Int(b.y) + Int(c.y)) / cell * Self.side + (Int(a.x) + Int(b.x) + Int(c.x)) / cell
             home[i] = UInt8(p)
             sizes[p] += 1
@@ -82,7 +90,7 @@ nonisolated struct LandMesh: Sendable {
             let p = Int(home[i]), o = at[p] * 3
             at[p] += 1
             for k in 0..<3 {
-                let v = mesh.triangles[i * 3 + k], q = points[Int(v)], h = low + Float(q.h) * toMetres
+                let v = corners[i * 3 + k], q = points[Int(v)], h = low + Float(q.h) * toMetres
                 triangles[o + k] = v
                 parts[p].west = min(parts[p].west, Float(q.x)); parts[p].east = max(parts[p].east, Float(q.x))
                 parts[p].north = min(parts[p].north, Float(q.y)); parts[p].south = max(parts[p].south, Float(q.y))
@@ -167,6 +175,16 @@ nonisolated struct LandMesh: Sendable {
     }
 
     // MARK: On the disk
+
+    init?(_ blob: TileBlob) {
+        let head = blob.array(0, as: Float.self)
+        parts = blob.array(1, as: Part.self)
+        guard head.count == 4, parts.count == 17 else { return nil }
+        (low, range, points) = (head[0], head[1], blob.array(2, as: Point.self))
+        let n = points.count
+        triangles = n <= 65536 ? blob.array(3, as: UInt16.self).map { UInt32($0) } : blob.array(3, as: UInt32.self)
+        guard n == Int(head[2]), triangles.count == Int(head[3]), Int(parts[16].first) <= triangles.count, triangles.allSatisfy({ $0 < n }) else { return nil }
+    }
 
     func blob() throws -> TileBlob {
         var w = TileBlob.Writer()

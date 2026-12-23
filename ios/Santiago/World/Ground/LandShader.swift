@@ -51,14 +51,18 @@ nonisolated enum LandShader {
         float2 along = p.yx + (rockWave(p.zz / float2(23, 31) + p.xy / 90) - 0.5) * 9;
         float all = 0;
         for (int i = 0; i < 2; i++) {
-            float gap = i == 0 ? 34 : 11, wide = (i == 0 ? 1.7 : 0.75) + pixel * 0.6, clear = 1 - smoothstep(gap * 0.1, gap * 0.3, pixel);
+            // (gone before they are thinner than a pixel; and most pixels lie on none: those are asked for as little as can be)
+            float gap = i == 0 ? 34 : 11, wide = (i == 0 ? 1.7 : 0.75) + pixel * 0.6, clear = 1 - smoothstep(gap * 0.05, gap * 0.12, pixel);
             if (clear <= 0) continue;
-            float row = floor(high / gap), d = abs(high - (row + 0.5) * gap), there = smoothstep(0.42, 0.62, rockNoise(p.xy / (gap * 1.9) + row * 7.3 + float(i) * 50));
-            all = max(all, (1 - smoothstep(wide * 0.4, wide * 1.4, d)) * there * clear * (i == 0 ? 1 : 0.6));
+            float row = floor(high / gap), d = abs(high - (row + 0.5) * gap);
+            if (d < wide * 1.4) all = max(all, (1 - smoothstep(wide * 0.4, wide * 1.4, d)) * smoothstep(0.42, 0.62, rockNoise(p.xy / (gap * 1.9) + row * 7.3 + float(i) * 50)) * clear * (i == 0 ? 1 : 0.6));
             float side = gap * 0.8;
             for (int k = 0; k < 2; k++) {
-                float column = floor(along[k] / side), e = abs(along[k] - (column + 0.2 + 0.6 * rockChance(int2(int(column), int(row) + 900 + k * 50))) * side);
-                all = max(all, (1 - smoothstep(wide * 0.35, wide * 1.2, e)) * step(0.76, rockChance(int2(int(column) + 70, int(row) + k * 50))) * clear * to[k] * (i == 0 ? 0.55 : 0.35));
+                if (to[k] <= 0) continue;
+                float column = floor(along[k] / side);
+                if (rockChance(int2(int(column) + 70, int(row) + k * 50)) < 0.76) continue;
+                float e = abs(along[k] - (column + 0.2 + 0.6 * rockChance(int2(int(column), int(row) + 900 + k * 50))) * side);
+                all = max(all, (1 - smoothstep(wide * 0.35, wide * 1.2, e)) * clear * to[k] * (i == 0 ? 0.55 : 0.35));
             }
         }
         return all;
@@ -68,8 +72,16 @@ nonisolated enum LandShader {
     inline float3 landShaded(constant World& w, float3 ground, float3 up, float away) {
         // (from afar slopes look flat, as the light falls on them: it is as if they were steeper, the way maps of small scale are shaded)
         up = normalize(float3(up.xy * (1 + (w.satellite > 0 ? 0.3 : 1.6) * smoothstep(12000.0, 90000.0, away)), up.z));
-        float light = dot(up, w.sun.xyz) - w.sun.z, steep = 1 - up.z;
-        float strength = (w.satellite > 0 ? 0.35 : 1) * w.rise;
+        float steep = 1 - up.z, strength = (w.satellite > 0 ? 0.35 : 1) * w.rise;
+        if (w.dark > 0 && w.satellite == 0) {
+            // On black there is no shade to draw with, so here the light draws: slopes that look to the sun rise to the grey of the roofs, the steeper the lighter, ice a step more;
+            // those that look away stay near the black of the plain, and cliffs stand out on any side.
+            float side = dot(up.xy, normalize(w.sun.xy)), ice = saturate((ground.b - ground.r) * 14 - 0.2);
+            float lift = (1 - exp(-(2.9 * max(0.0, side + 0.12 * length(up.xy)) + 1.1 * steep))) * mix(0.18, 0.26, ice) * strength;
+            float3 tint = mix(float3(1), ground / max(0.02, dot(ground, float3(0.3, 0.59, 0.11))), 0.28);
+            return ground * (1 - 0.4 * saturate(-side * 1.6) * strength) + lift * tint;
+        }
+        float light = dot(up, w.sun.xyz) - w.sun.z;
         // (the side in the light gets darker with its steepness too, or all of it would be one white)
         float shade = saturate(max(0.0, -light) * 0.95 + steep * 0.42) * strength, glow = saturate(light * 1.6 - steep * 0.5) * strength;
         // (room above the plain for slopes in the light: on a glacier that is all the form there is. What is flat stays all but as on the flat map)
@@ -90,7 +102,7 @@ nonisolated enum LandShader {
         float pixel = max(length(dfdx(in.p)), length(dfdy(in.p)));
         if (wall > 0 && w.satellite == 0) {
             float3 rock = w.dark > 0 ? float3(0.165, 0.168, 0.172) : float3(0.955, 0.958, 0.962);
-            if (pixel < 9) {
+            if (pixel < 34 * 0.12) {
                 float3 at = float3(groundMetres(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
                 float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
                 float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel);
