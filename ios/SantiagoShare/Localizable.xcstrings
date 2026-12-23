@@ -287,6 +287,28 @@
         }
       }
     },
+    "New departures": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Abfahrten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveaux départs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuove partenze"
+          }
+        }
+      }
+    },
     "No connection": {
       "localizations": {
         "de": {
@@ -349,6 +371,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna partenza nelle prossime ore."
+          }
+        }
+      }
+    },
+    "No longer saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr gespeichert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "N’est plus enregistré"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non più salvato"
           }
         }
       }
