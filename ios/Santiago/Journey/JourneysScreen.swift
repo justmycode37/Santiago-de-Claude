@@ -201,7 +201,7 @@ struct JourneysScreen: View {
                     Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 16).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
                 }
                 Button { open(row.id) } label: {
-                    JourneyRow(row: row, isSelected: store.selected?.id == row.id, marks: marks, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
+                    JourneyRow(row: row, isSelected: store.selected?.id == row.id, marks: still ? nil : marks, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
                 }
                 .buttonStyle(PressFade())
                 .contextMenu { menu(row) }
@@ -258,7 +258,7 @@ struct JourneysScreen: View {
     }
 
     private func open(_ id: String) {
-        withAnimation(.snappy) { store.select(id: id) }
+        withAnimation(still ? nil : .snappy) { store.select(id: id) }
         app.open(.journeyDetail(id))
     }
 
