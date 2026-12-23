@@ -281,7 +281,7 @@ def turret(b):
 
 def link(b):
     """The piece of roof and wall that joins the former college's wing to the western tower (the wing itself stays as surveyed)."""
-    r, e, zr, ze = 18.35, 14.75, 452.95, 450.5; n = 21.95; x = -13.7; wn, ws = 20.75, 15.45
+    r, e, zr, ze = 18.35, 14.75, 452.95, 450.5; n = 21.95; x = -13.7; wn, ws = 20.75, 15.6
     with b.part('college wing'):
         N, S, W, R0 = (-18.9, n, ze), (-18.4, e, ze), (-23.4, r, zr), (x, r, zr)
         b.face([(x, n, ze), N, W, R0], TILE); b.face([S, (x, e, ze), R0, W], TILE)
