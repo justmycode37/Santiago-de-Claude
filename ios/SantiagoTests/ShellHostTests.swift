@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 import XCTest
 @testable import Santiago
@@ -27,5 +28,40 @@ final class ShellHostTests: XCTestCase {
         outdoors.openMap = nil
         outdoors.openNextMap()
         XCTAssertNil(outdoors.openMap, "only once")
+    }
+
+    /// Back from the timetable: the trip ends once its page has slid out, not before, and not when it is open again by then.
+    func testTheTripEndsAfterItsPageHasGone() async throws {
+        let app = AppModel(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().environment(app).environment(app.journeys))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func open() async throws {
+            app.page = .now
+            app.to = .currentLocation(CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391))
+            app.open(.journeys)
+            try await Task.sleep(for: .milliseconds(200)) // (SwiftUI has seen it)
+        }
+
+        try await open()
+        let start = ContinuousClock.now
+        app.show(.now)
+        XCTAssertNotNil(app.to)
+        for _ in 0..<500 where app.to != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(app.to, "it is over")
+        XCTAssertGreaterThan(ContinuousClock.now - start, .milliseconds(400), "but not while the page was on its way out")
+
+        try await open()
+        app.show(.now)
+        try await Task.sleep(for: .milliseconds(30))
+        app.open(.journeys)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotNil(app.to, "it was opened again meanwhile")
+
+        app.journeys.followedID = "1"
+        app.show(.now)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotNil(app.to, "the one that is followed goes on")
     }
 }
