@@ -58,6 +58,8 @@ final class LinePart: WorldPart {
                 room.values[i] = out
             }
             draws = (room.offset, world.gpu.ring.buffer)
+            world.triangles += 4 * (d.count - 1)
+            world.calls += 2
         }
         return isChoosing || coming != nil
     }

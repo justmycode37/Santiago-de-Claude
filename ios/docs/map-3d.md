@@ -75,6 +75,7 @@ World/
   Nature/      trees, water, sky and haze
   Traffic/     vehicles, the journey's lines and signs
   Names/       the names of the flat map
+  Lines/       the journey and the map's other lines
 ```
 
 - **`WorldFrame`** (Model): positions are metres east, north and up from an anchor near the camera, in the map's projection
@@ -201,7 +202,19 @@ lumps on a short, thick trunk, rounded cones, low bushes; one matte tone, light 
 - A tree grows out of the ground at a distance of its own as one comes nearer, so none ever appears. Where only some are left the crowns are wider, so a wood stays closed.
 - With satellite pictures it has the colour the photo has at its place.
 
-The journey's line as a ribbon on the land, seen through what hides it.
+### Lines
+The journey, a hike, a walk, a recorded track and the edges of areas, on the land (`World/Lines/`, the web's `xray.ts`). They are the flat map's shapes with their colours, widths and dashes.
+
+- **Seen through**: two draws of the same corners. The first comes with the solid things, after houses and trees and before the vehicles, and only where something is in front: about a third as strong. The
+  second is the line itself, where one sees it. Nothing is read back from the depth.
+- **In a tunnel** a ride goes straight from portal to portal through the mountain, a little stronger than behind a house, with a small sign at both ends. `RailTunnels.stretches` finds where:
+  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out.
+- **Corners** are chosen away from the main thread by how far they are from the eye (`WorldLines`), 12 000 at most, and once more when the eye has gone a tenth of its distance. Their
+  heights are looked up for 0.1 ms in a frame; until then the old ones are drawn.
+- **Width** is the flat map's in the middle of the screen, about half of it far away.
+- **Heights in tunnels** for whoever needs them, trains too: `TunnelHeights`. OpenStreetMap's pieces that meet are one tunnel; forks lie between the portals round them.
+
+Not there: what fills an area (the circle of how exact a position is), and overlays of tiles.
 
 ### Names
 MapLibre's names lie under the world. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:
