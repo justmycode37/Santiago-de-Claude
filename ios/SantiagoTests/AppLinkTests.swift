@@ -1,0 +1,101 @@
+// LOGIC_TEST
+import Foundation
+import Testing
+@testable import Santiago
+
+/// What opens the app from outside: every address, the icon's shortcuts, what the widgets and the share sheet hand over.
+struct AppLinkTests {
+    private func link(_ s: String) -> AppLink? { URL(string: s).flatMap(AppLink.init) }
+
+    @Test func theHashesOfTheWeb() {
+        let web = SharedJourney.webApp
+        for start in ["santiago://open", web, "santiago://"] {
+            #expect(link(start + "#go=home") == .go(.home))
+            #expect(link(start + "#go=work") == .go(.work))
+            #expect(link(start + "#go=departures") == .go(.departures))
+            #expect(link(start + "#go=board&id=8507000") == .go(.board("8507000")))
+            #expect(link(start + "#go=recent&id=m1abc00") == .go(.recent("m1abc00")))
+            #expect(link(start + "#go=share&text=Z%C3%BCrich+HB") == .share(.init(text: "Zürich HB")))
+        }
+        #expect(link(web + "?title=A&url=https%3A%2F%2Fx.ch") == .share(.init(title: "A", url: "https://x.ch")))
+        #expect(link("santiago://open#go=saved&id=m1abc00") == .go(.saved("m1abc00")))
+    }
+
+    @Test func whatAsksForNothing() {
+        for s in ["santiago://open", "santiago://open#go=", "santiago://open#go=homes", "santiago://open#go=home&x=1", "santiago://open#go=board&id=850700", "santiago://open#go=board&id=85070001",
+                  "santiago://open#go=recent&id=", "santiago://open#go=recent&id=A-B", "santiago://open#go=recent&id=12345678901234567", "https://example.org/#go=home", "https://example.org/?text=a",
+                  "file:///tmp/a.gpx", "file:///tmp/a.gpx#go=home"] { #expect(link(s) == nil, "\(s)") }
+    }
+
+    @Test func aGeoAddressIsASharedPlace() throws {
+        guard case .share(let s)? = link("geo:0,0?q=47.3702,8.5486(Kunsthaus)") else { Issue.record("not shared"); return }
+        let p = try #require(SharedPlace(s))
+        #expect(p.name == "Kunsthaus" && abs((p.at?.lat ?? 0) - 47.3702) < 1e-6)
+        guard case .share(let t)? = link("geo:0,0?q=Kramgasse+49,+Bern") else { Issue.record("not shared"); return }
+        #expect(SharedPlace(t)?.q == "Kramgasse 49, Bern")
+    }
+
+    @Test func aSharedJourneyStaysOne() {
+        for s in [SharedJourney.webApp + "#r=abc", "santiago://open#r=abc"] { #expect(link(s) == .journey(URL(string: s)!)) }
+    }
+
+    @Test func everyLinkIsReadAsItWasWritten() {
+        for l in [OutsideLink.home, .work, .departures, .board("8503000"), .recent("abc12"), .saved("m1abc00"), .search(""), .search("Zürich HB & Café +1 #7")] {
+            #expect(AppLink(l.url) == .go(l), "\(l.url)")
+        }
+        #expect(OutsideLink(hash: OutsideLink.search(String(repeating: "a", count: 500)).hash) == .search(String(repeating: "a", count: 120)))
+    }
+
+    @Test func whatWaitsForThePosition() {
+        func needs(_ l: AppLink, home: Bool = true) -> Bool { l.needsPosition(hasHome: home, hasWork: false) }
+        #expect(needs(.go(.home)) && !needs(.go(.home), home: false) && !needs(.go(.work)))
+        #expect(needs(.go(.departures)) && needs(.go(.saved("a"))) && !needs(.go(.board("8507000"))) && !needs(.go(.search("a"))))
+        #expect(needs(.share(.init(text: "geo:47.37,8.54"))) && !needs(.share(.init(text: "Kramgasse 49, Bern"))))
+    }
+
+    // MARK: The icon
+
+    private func place(_ r: OutsidePlace.Role) -> OutsidePlace { OutsidePlace(id: r.rawValue, role: r, title: r.rawValue, detail: "", symbol: "star") }
+    private let recent = [RecentShortcut(id: "a", label: "Bern → Thun"), RecentShortcut(id: "b", label: "Zoo")]
+
+    @Test func theIconHasRoomForFour() {
+        func links(_ p: [OutsidePlace], _ r: [RecentShortcut]) -> [OutsideLink] { IconShortcut.list(places: p, recent: r, words: .own).map(\.link) }
+        #expect(links([], []) == [.home, .work, .departures])
+        #expect(links([], Array(recent.prefix(1))) == [.home, .work, .departures, .recent("a")])
+        #expect(links([], recent) == [.home, .departures, .recent("a"), .recent("b")], "Work is not set: it makes room")
+        #expect(links([place(.work)], recent) == [.work, .departures, .recent("a"), .recent("b")])
+        #expect(links([place(.home), place(.work)], recent) == [.home, .work, .departures, .recent("a")], "iOS shows no fifth")
+    }
+
+    // MARK: What is handed over
+
+    private func store() -> OutsideStore {
+        let name = "outside-tests-\(UUID().uuidString)"
+        return OutsideStore(defaults: UserDefaults(suiteName: name)!)
+    }
+
+    @Test func aSharedPlaceWaitsOnceAndNotForLong() {
+        let s = store(), t = Date(timeIntervalSince1970: 1_800_000_000), w = SharedWaiting(title: "A", text: "Bern", url: nil, at: t)
+        s.wait(w)
+        #expect(s.takeWaiting(now: t.addingTimeInterval(600)) == w)
+        #expect(s.takeWaiting(now: t.addingTimeInterval(600)) == nil)
+        s.wait(w)
+        #expect(s.takeWaiting(now: t.addingTimeInterval(OutsideStore.waitsS + 1)) == nil)
+    }
+
+    @Test func theStateIsToldOnce() {
+        let s = store()
+        #expect(s.told == nil && s.state == .none)
+        var state = OutsideState.none
+        state.places = [place(.home)]
+        #expect(s.tell(state) && !s.tell(state) && s.state == state)
+        s.remember(OutsideStop(uic: "8507000", name: "Bern"))
+        #expect(s.lastStop?.name == "Bern")
+    }
+
+    @Test func onlyTheNewestBoardsAreKept() {
+        let s = store(), t = Date(timeIntervalSince1970: 1_800_000_000)
+        for i in 0..<9 { s.keep(KeptBoard(tried: t.addingTimeInterval(Double(i))), of: "\(8_507_000 + i)") }
+        #expect(s.board(of: "8507002") == nil && s.board(of: "8507003") != nil && s.board(of: "8507008") != nil)
+    }
+}

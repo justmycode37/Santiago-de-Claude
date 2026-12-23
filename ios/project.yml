@@ -57,6 +57,10 @@ targets:
         type: syncedFolder
       - path: Santiago/Design/Palette.swift
         group: SantiagoWidgets
+      - path: Santiago/Journey/Model/LineColors.swift
+        group: SantiagoWidgets
+      - path: Santiago/Core/Model/PlatformPack.swift
+        group: SantiagoWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago.widgets
