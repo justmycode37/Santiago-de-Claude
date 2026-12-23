@@ -101,7 +101,10 @@ final class SearchStore {
         #endif
         mapReturn = MapReturn(map: app.map)
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
-        history.whenCleared = { PlaceImages.forget() }
+        history.whenCleared = {
+            PlaceImages.forget()
+            NowKept.forget()
+        }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
         KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
         savedTrips = SavedTrips(app)
@@ -328,6 +331,12 @@ final class SearchStore {
     /// Plans a trip to a place: it becomes the destination, from where the trip starts now.
     func plan(to place: AppPlace) { if let ends { showJourneys(ends.choose(place)) } }
 
+    /// A card of the Now page, a recent search of the app's icon: planned to from where you are and now, whatever trip was open before.
+    func leave(for place: AppPlace) {
+        ends?.startAfresh()
+        plan(to: place)
+    }
+
     /// Plans a trip of before again, leaving now.
     func plan(from: AppPlace, to: AppPlace) { if let ends { showJourneys(ends.choose(from: from, to: to)) } }
 
@@ -415,9 +424,7 @@ final class SearchStore {
     func openRecent(_ id: String) -> Bool {
         guard history.isOn(), let e = history.log.list.first(where: { $0.id == id }) else { return false }
         switch e.item {
-        case .place(let p):
-            ends?.startAfresh()
-            plan(to: p.searchResult.appPlace)
+        case .place(let p): leave(for: p.searchResult.appPlace)
         case .trip(let f, let t): plan(from: f.searchResult.appPlace, to: t.searchResult.appPlace)
         case .category: return false
         }

@@ -507,4 +507,16 @@ final class SearchHistoryTests: XCTestCase {
         h.isOn = { false }
         XCTAssertEqual(labels(), "")
     }
+
+    func testAPlaceIsForgottenInAllItsEntries() {
+        func p(_ name: String, _ lat: Double) -> HistoryPlace { HistoryPlace(title: name, sub: "", kind: "station", origin: "kante", lat: lat, lon: 7.4, kanteID: "st:\(name)") }
+        var log = HistoryLog()
+        log.record(.place(p("Bern", 46.9)), now: 1e12)
+        log.record(.place(p("Thun", 46.7)), now: 1e12)
+        log.record(.trip(from: p("Basel", 47.5), to: p("Thun", 46.7)), now: 1e12)
+        log.record(.trip(from: p("Thun", 46.7), to: p("Bern", 46.9)), now: 1e12)
+        log.record(.trip(from: p("Basel", 47.5), to: p("Bern", 46.9)), now: 1e12)
+        log.remove(place: p("Thun", 46.7))
+        XCTAssertEqual(Set(log.list.map(\.item.title)), ["Bern", "Basel → Bern"])
+    }
 }

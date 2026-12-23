@@ -2,7 +2,7 @@ import CoreLocation
 import Observation
 import SwiftUI
 
-/// A stop near a point: what the home sheet lists (its id is the engine's or its number).
+/// A stop near a point: what the Now page lists (its id is the engine's or its number).
 struct NearbyStop: Identifiable, Hashable, Sendable {
     var id: String
     var name: String
@@ -23,8 +23,8 @@ protocol StopDirectory: AnyObject {
     func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop]
 }
 
-/// The departures of the three stops nearest the map's middle, for the sheet when nothing else is on it
-/// (src/app/home.ts): the next vehicle of each line and direction, four a stop, asked again every 30 s while on show.
+/// The departures of the three stops nearest to you (src/app/home.ts): the next vehicle of each line and direction, four a stop, asked
+/// again every 30 s while on show, and on the way somewhere at most every ten.
 @Observable
 final class NearbyDepartures {
     struct Stop: Identifiable {
@@ -36,12 +36,11 @@ final class NearbyDepartures {
         var id: String { stop.id }
     }
 
-    enum Phase: Equatable { case idle, loading, shown, noStops, unavailable }
+    /// `loading` also while nobody knows where you are.
+    enum Phase: Equatable { case loading, shown, noStops }
 
     private(set) var stops: [Stop] = []
-    private(set) var phase: Phase = .idle
-    /// The point is where the traveller is (else the map's middle).
-    private(set) var isHere = true
+    private(set) var phase: Phase = .loading
 
     @ObservationIgnored private let ask: @Sendable (NearbyStop) async throws -> [BoardDeparture]
     @ObservationIgnored private let now: () -> Date
@@ -50,7 +49,7 @@ final class NearbyDepartures {
     @ObservationIgnored private var kept: [String: NearbyBoard] = [:]
     @ObservationIgnored private var version = 0
 
-    /// Moving the map by less than this keeps the stops.
+    /// Moving by less than this keeps the stops.
     private static let moved = 65.0, every = Duration.seconds(30)
 
     init(now: @escaping () -> Date = { AppClock.now }, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil) {
@@ -58,11 +57,14 @@ final class NearbyDepartures {
         self.ask = ask ?? { try await Self.board($0, .shared) }
     }
 
-    /// Renews what is shown for the stops near `c`: when it moved, when it is older than 30 s, or when asked to.
-    func refresh(near c: CLLocationCoordinate2D, me: CLLocation?, directory: StopDirectory?, force: Bool = false) async {
-        guard let directory else { return }
+    /// Something is shown, or was looked for.
+    var isStarted: Bool { anchor != nil }
+
+    /// Renews what is shown for the stops near `c`: when it moved, when it is older than 30 s, or when asked to. nil, not known where
+    /// that is just now: those of before.
+    func refresh(near c: CLLocationCoordinate2D?, directory: StopDirectory?, force: Bool = false) async {
+        guard let directory, let c = c ?? anchor else { return }
         let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
-        isHere = me.map { $0.distance(from: here) < 100 } ?? false
         let hasMoved = anchor.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) > Self.moved } ?? true
         if !hasMoved, !force, let refreshed, refreshed.duration(to: .now) < Self.every { return }
         version += 1
@@ -70,7 +72,8 @@ final class NearbyDepartures {
         anchor = c
         if hasMoved && stops.isEmpty { phase = .loading }
         let near = await directory.nearestStops(to: c, count: 3)
-        guard request == version, !Task.isCancelled else { return }
+        guard request == version else { return }
+        guard !Task.isCancelled else { return anchor = nil } // (left while it was looked up: anew when the page is back)
         guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         stops = near.map { s in
             if var old = stops.first(where: { $0.id == s.id }) { old.stop = s; return old }
@@ -80,7 +83,8 @@ final class NearbyDepartures {
         await withTaskGroup(of: (String, [BoardDeparture]?).self) { group in
             for s in near { group.addTask { [ask] in (s.id, try? await ask(s)) } }
             for await (id, board) in group {
-                guard request == version, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
+                // (cancelled is not failed: the page was left)
+                guard request == version, !Task.isCancelled, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
                 if let board {
                     kept[id] = NearbyBoard(departures: board, at: now())
                     stops[i].board = kept[id]
@@ -88,7 +92,7 @@ final class NearbyDepartures {
                 stops[i].failed = board == nil
             }
         }
-        if request == version { refreshed = .now }
+        if request == version { refreshed = Task.isCancelled ? nil : .now }
         if kept.count > 20 { kept = kept.filter { k, _ in stops.contains { $0.id == k } } }
     }
 
@@ -125,43 +129,31 @@ extension LargeHeading where Trailing == EmptyView {
 /// "From here" on Now.
 struct NearbyDeparturesView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.scenePhase) private var scene
     let model: NearbyDepartures
+    let isOnShow: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if model.phase != .idle {
-                LargeHeading(model.isHere ? "From here" : "Departures near map centre")
-            }
+            LargeHeading("From here")
             switch model.phase {
-            case .idle: EmptyView()
             case .loading: NearbySkeleton()
             case .noStops:
-                Text("No stops nearby. Move the map or search for a stop.").foregroundStyle(.secondary).padding(.vertical, 12)
-            case .unavailable:
-                Text("Departures unavailable").foregroundStyle(.secondary).padding(.vertical, 12)
+                Text("No stops near you").foregroundStyle(.secondary).padding(.vertical, 12)
             case .shown:
-                TimelineView(.periodic(from: .now, by: 10)) { _ in
+                TimelineView(.animation(minimumInterval: 10, paused: !isOnShow)) { _ in
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(model.stops) { NearbyStopSection(entry: $0, now: AppClock.now) }
                     }
                 }
             }
         }
-        .task(id: key) {
-            guard scene == .active, app.page == .now else { return }
-            while !Task.isCancelled {
-                await model.refresh(near: middle, me: app.location.location, directory: app.stops)
-                try? await Task.sleep(for: .seconds(10))
+        // (it looks where you are by itself: a task for each new place would ask many times a minute in a moving train)
+        .task(id: isOnShow) {
+            while isOnShow, !Task.isCancelled {
+                await model.refresh(near: app.location.goodFix?.coordinate, directory: app.stops)
+                try? await Task.sleep(for: .seconds(model.isStarted ? 10 : 1))
             }
         }
-    }
-
-    private var middle: CLLocationCoordinate2D { app.here }
-
-    /// Asked again when you have moved, the page opens or the app comes back.
-    private var key: String {
-        String(format: "%.4f %.4f", middle.latitude, middle.longitude) + "\(app.page == .now)\(scene == .active)\(app.stops == nil)"
     }
 }
 
@@ -284,16 +276,14 @@ struct NearbyDepartureRow: View {
     }
 
     @ViewBuilder private var time: some View {
-        let minutes = Int((departure.date.timeIntervalSince(now) / 60).rounded())
+        let minutes = NowOption.minutes(departure.date.timeIntervalSince1970, now: now.timeIntervalSince1970) // (rounded down, as on the cards)
         Group {
             if departure.cancelled {
                 Text("Cancelled").font(.body.weight(.semibold)).foregroundStyle(Palette.alert)
-            } else if minutes >= 60 {
-                Text(verbatim: SwissTime.clock(departure.date))
-            } else if minutes < 1 {
-                Text("Now")
+            } else if let minutes {
+                if minutes == 0 { Text("Now") } else { Text("\(minutes) min").contentTransition(.numericText(countsDown: true)) }
             } else {
-                Text("\(minutes) min").contentTransition(.numericText(countsDown: true))
+                Text(verbatim: SwissTime.clock(departure.date))
             }
         }
         .font(.title3.bold().monospacedDigit())

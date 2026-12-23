@@ -5,7 +5,7 @@ The first page: when to leave for work, for home and for the usual places, and w
 
 ## Which cards
 
-`NowTargets` works them out on the phone, at most four, from what is kept there; nothing about them is sent anywhere but the plan requests.
+`NowTargets` works them out on the phone, at most four, from what is kept there; only the plan requests leave it (see Privacy).
 
 1. **Work and Home**: Work first from 3 to 12 o'clock, else Home first.
 2. **Saved journeys**: where they go; at their end already, the way back.
@@ -20,29 +20,45 @@ A place within 250 m of you has no card, and each place has one. While the page 
 the card says. Shown is the first to arrive of those that can still be reached; the walk to the stop counts, times are the live ones, and cancelled journeys or
 missed changes are left out. Minutes are rounded down, and count without asking.
 
-It asks only while the page is on show: again after 90 seconds, when no connection can be reached any more, 200 m further on, with other settings, or when the
-page is pulled down; never the same card twice within 20 seconds, but for the pull. Leaving the page cancels it.
+A walk leaves whenever you do: its leave is now. Tapping a card starts a trip of its own, from here and now, whatever was planned before (`SearchStore.leave(for:)`).
 
-The last answers are kept on the device (`santiago.now.v1`) until their last connection has gone. Without a connection they are shown with their time, unless you
-are somewhere else.
+It asks only while the page is on show, nothing covering it: again after 90 seconds, when no connection can be reached any more, 200 m further on, with other
+settings, or when the page is pulled down; never the same card twice within 20 seconds (15 while moving), but for the pull. Leaving the page cancels it, and what was
+cancelled is asked for at once when it is back.
+
+## Where you are
+
+"Leave in 4 min" is only right from where you are now. `LocationService.goodFix` (`Core/GoodFix.swift`, for every screen that plans from "here") is a fix less than
+two minutes old and less than 500 m off; without one nothing is asked, and the page says "Finding where you are…". With "Precise Location" off a row asks for it.
+
+## What a card says
+
+`NowShown` decides it from the last answer: its times, with "As of 14:05" when they are older than three minutes or nobody knows where you are, "No internet · as of
+14:05", or "Not updated · as of 14:05" when the server did not answer; pale once you are 200 m from where they were asked, and gone after a kilometre.
+
+## Privacy
+
+The plan requests carry the exact position and the places of the cards; Settings › Privacy says so, with how often. The last answers are kept on the device
+(`NowKept`, `santiago.now.v1`) until their last connection has gone, twelve hours at most. Clearing the search history or switching off "Remember searches" deletes
+them. "Remove" on a card removes every history entry of that place.
 
 ## First day, no position
 
-Without Home and Work one quiet row offers them; with one of them, the other. Without a position there are no cards and no departures, but a row that asks for it
+Without Home and Work one quiet row offers them; with one of them, the other, until it is put away. Without a position there are no cards and no departures, but a row that asks for it
 (or opens the iPhone's Settings once it was refused).
 
 ## From here
 
-`NearbyDepartures` asks for the boards of the three nearest stops every 30 seconds while the page is on show; `NearbyBoard` says what of one is shown: the next
+`NearbyDepartures` asks for the boards of the three nearest stops every 30 seconds while the page is on show, at most every ten while you move; `NearbyBoard` says what of one is shown: the next
 of each line and direction, four a stop, each until half a minute after it has left. A board older than a minute, or one that could not be renewed, is shown with
 its time and without the live dot until a fresh one is there.
 
 ## Scenes
 
-`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late` (`NowScenes`): cards with times counted from now, so that nothing
+`now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late`, `now-finding`, `now-old`, `now-walk` (`NowScenes`): cards with times counted from now, so that nothing
 is asked for them. The departures below are real.
 
 ## Tests
 
-`NowModelTests` (which cards, which connection, when to ask) and `NearbyBoardTests` (what is shown of a board) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed)
+`NowModelTests` (which cards, which connection, when to ask, what a card says) and `NearbyBoardTests` (what is shown of a board) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed, cancelled, a rough or old fix)
 and `NearbyDeparturesTests` (slow and missing answers) in the simulator.

@@ -5,9 +5,10 @@ enum NowScenes {
     /// The cards of the scene asked for; nil: the page asks for its own.
     static func stand(_ app: AppModel, _ search: SearchStore) -> NowStore? {
         #if DEBUG
-        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late"].contains(scene) else { return nil }
+        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk"].contains(scene) else { return nil }
         let store = NowStore(app: app, search: search, online: { scene != "now-offline" })
-        store.show(scene == "now-first" ? [] : cards(scene)) // (the simulator may have searched before)
+        let here = LatLon(lat: 46.9490, lon: 7.4390)
+        store.show(scene == "now-first" ? [] : cards(scene), here: scene == "now-finding" ? nil : here) // (the simulator may have searched before)
         return store
         #else
         return nil
@@ -28,20 +29,27 @@ enum NowScenes {
     static let all: [String: DebugScene.Run] = [
         "now-offline": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-no-location": { app, _ in SearchScenes.empty(); app.page = .now },
+        // before the first fix; answers of a while ago; one place near enough to walk, and a change on the way to another
+        "now-finding": { app, _ in SearchScenes.fill(); app.page = .now },
+        "now-old": { app, _ in SearchScenes.fill(); app.page = .now },
+        "now-walk": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-late": { app, _ in SearchScenes.fill(); app.page = .now },
     ]
 
     private static func cards(_ scene: String) -> [NowStore.Card] {
-        let now = AppClock.now.timeIntervalSince1970, asked = scene == "now-offline" ? now - 18 * 60 : now, isLate = scene == "now-late"
+        let now = AppClock.now.timeIntervalSince1970, asked = ["now-offline", "now-old"].contains(scene) ? now - 18 * 60 : now, isWalk = scene == "now-walk", isLate = scene == "now-late"
         func bay(_ letter: String) -> String { String(localized: "Bay \(letter)") }
         func card(_ kind: NowTarget.Kind, _ name: String, _ lat: Double, _ lon: Double, _ leave: Double, _ minutes: Double, _ line: (String, String, String), _ platform: String,
-                  insteadOf: String? = nil, late: Int = 0) -> NowStore.Card {
+                  insteadOf: String? = nil, late: Int = 0, changes: Int = 0, onFoot: Bool = false) -> NowStore.Card {
+            let target = NowTarget(kind: kind, source: .history(name), to: SearchScenes.place(name, "", .station, lat, lon))
+            if scene == "now-finding" { return NowStore.Card(target: target) }
             let l = NowOption.Line(category: line.0, number: line.1, operator: line.2, to: "")
-            let o = NowOption(leave: now + leave * 60 + 20, arrive: now + (leave + minutes) * 60, line: l, platform: platform, insteadOf: insteadOf, late: late)
-            return NowStore.Card(target: NowTarget(kind: kind, source: .history(name), to: SearchScenes.place(name, "", .station, lat, lon)), options: [o], asked: asked)
+            let o = onFoot ? NowOption(leave: now, arrive: now + minutes * 60)
+                : NowOption(leave: now + leave * 60 + 20, arrive: now + (leave + minutes) * 60, line: l, platform: platform, insteadOf: insteadOf, late: late, changes: changes)
+            return NowStore.Card(target: target, options: [o], asked: asked)
         }
-        return [card(.work, "Bundesplatz 3", 46.9466, 7.4441, 6, 14, ("B", "107", "PostAuto"), bay(isLate ? "U" : "T"), insteadOf: isLate ? "T" : nil),
-                card(.home, "Länggassstrasse 12", 46.9527, 7.4325, isLate ? 11 : 8, 12, ("B", "101", "PostAuto"), bay("S"), late: isLate ? 3 : 0),
+        return [card(.work, "Bundesplatz 3", 46.9466, 7.4441, 6, 14, ("B", "107", "PostAuto"), bay(isLate ? "U" : "T"), insteadOf: isLate ? "T" : nil, onFoot: isWalk),
+                card(.home, "Länggassstrasse 12", 46.9527, 7.4325, isLate ? 11 : 8, 12, ("B", "101", "PostAuto"), bay("S"), late: isLate ? 3 : 0, changes: isWalk ? 1 : 0),
                 card(.route, "Zürich HB", 47.3779, 8.5403, 4, 60, ("IC", "1", "SBB"), String(localized: "Platform \("7")"))]
     }
     #endif
