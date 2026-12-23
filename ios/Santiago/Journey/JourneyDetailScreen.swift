@@ -222,13 +222,14 @@ private struct JourneyActions: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            if focus != nil { wholeJourney }
+            if focus != nil { wholeJourney } else if !joins { FarePrice(quote: store.fares[journey.ridesKey], isOpen: $showFares) }
             FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
         .fareSheet(isPresented: $showFares, journey: journey, quote: store.fares[journey.ridesKey])
+        .animation(.easeOut(duration: 0.2), value: store.fares[journey.ridesKey])
         .sensoryFeedback(.selection, trigger: store.isSaved)
     }
 
@@ -262,7 +263,7 @@ private struct JourneyActions: View {
             }
             .accessibilityLabel("AR camera for the whole trip: your stop, your vehicle and the way")
         }
-        if !journey.isWalkOnly { FareMenu(journey: journey, quote: store.fares[journey.ridesKey], isOpen: $showFares) }
+        if !journey.isWalkOnly { FareMenu(journey: journey, isOpen: $showFares) }
     }
 
     /// While the map looks at one step.
