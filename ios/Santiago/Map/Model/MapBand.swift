@@ -113,6 +113,9 @@ nonisolated enum MapLabelLayout {
     /// Between a name that comes and a vehicle's label: vehicles move, and a name must not come and go at every step.
     static let spare = CGSize(width: 8, height: 4)
 
+    /// Names of the ground (`isOne`) shown at once at most: what a person reads at a glance, and what a city would fill the screen with otherwise.
+    static let most = 40
+
     /// For each item the index of the place its name goes to, nil where it has no room.
     /// - Parameter taken: what the vehicles' labels cover: names give way to it, except the first
     static func place(_ items: [Item], taken: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
@@ -134,15 +137,17 @@ nonisolated enum MapLabelLayout {
             let q = item.isShown ? r : r.insetBy(dx: -spare.width, dy: -spare.height)
             return !taken.contains { $0.intersects(q) }
         }
+        var written = 0
         for (i, item) in items.enumerated() where !item.isOne { add(item.icon, i) }
         for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) }) {
+            if items[i].isOne, written == most { continue }
             let places = items[i].places
             func fits(_ k: Int) -> Bool { free(places[k], i) && clear(places[k], items[i]) && (!items[i].isOne || free(items[i].icon, i)) }
             let kept = items[i].stays.flatMap { places.indices.contains($0) && fits($0) ? $0 : nil }
             guard let k = kept ?? places.indices.first(where: fits) ?? (items[i].always && !places.isEmpty ? 0 : nil) else { continue }
             out[i] = k
             add(places[k], i)
-            if items[i].isOne { add(items[i].icon, i) }
+            if items[i].isOne { add(items[i].icon, i); written += 1 }
         }
         return out
     }

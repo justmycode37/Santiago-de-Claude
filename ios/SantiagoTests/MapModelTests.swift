@@ -106,13 +106,17 @@ struct MapLabelLayoutTests {
             return MapLabelLayout.Item(priority: Double(i), icon: icon, places: [CGRect(x: icon.midX - 45, y: icon.maxY, width: 90, height: 16)], isOne: true)
         }
         let out = MapLabelLayout.place(items)
+        #expect(out.count { $0 != nil } == MapLabelLayout.most && out.lastIndex { $0 != nil }! < 60, "no more than one reads, the most important")
+        // (names beside icons of their own are not counted)
+        let all = MapLabelLayout.place(items.map { i in var j = i; (j.isOne, j.icon) = (false, i.places[0]); return j })
+        #expect(all.count { $0 != nil } > MapLabelLayout.most)
         var boxes: [CGRect] = []
-        for (i, k) in zip(items, out) {
+        for (i, k) in zip(items, out).prefix(out.lastIndex { $0 != nil }! + 1) {
             let isFree = [i.places[0], i.icon].allSatisfy { r in !boxes.contains { $0.intersects(r.insetBy(dx: -2, dy: -2)) } }
             #expect((k != nil) == isFree)
             if k != nil { boxes += [i.places[0], i.icon] }
         }
-        #expect(boxes.count > 200)
+        #expect(boxes.count == 2 * MapLabelLayout.most)
     }
 
     @Test func importantFirstThenTheOtherPlace() {
