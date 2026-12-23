@@ -11,9 +11,14 @@ enum Palette {
     static let tang = Color(hex: 0xFF7241)
 
     /// Accent fill: buttons, switches, sliders.
-    static let accent = navy
+    static let accent = Color(light: 0x176B87, dark: 0x65B5CE)
     /// Accent as text or outline.
-    static let accentInk = Color(light: 0x344D77, dark: 0x9DB4DD)
+    static let accentInk = accent
+    /// A glyph or word on the accent.
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x151515)
+    /// A small sheet or sign, and the thin line round it.
+    static let card = Color(light: 0xFFFFFF, dark: 0x212121)
+    static let line = Color(light: 0xE5E5E5, dark: 0x444444)
     /// Delays and late times: rose, deepened for text on white.
     static let alert = Color(light: 0xA8456B, dark: 0xE28CAD)
     /// Tight changes: tang, deepened for text on white.
@@ -21,9 +26,11 @@ enum Palette {
     /// Live data, open now: the system's green, as signs and the web app have it.
     static let live = Color(light: 0x1B7F4B, dark: 0x4CC38A)
     /// The walk on the map.
-    static let walk = sun
+    static let walk = Color(light: 0x444444, dark: 0xE5E5E5)
+    /// A place's glyph on the map.
+    static let marker = walk
     /// Map pins.
-    static let pin = tang
+    static let pin = accent
 
     /// The three ride colours, in order, for lines without a colour of their own.
     static let rideColors: [Color] = [navy, rose, tang]
