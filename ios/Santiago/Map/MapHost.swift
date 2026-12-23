@@ -542,7 +542,7 @@ final class MapHost: NSObject {
         }
         // (at least one each time)
         guard !makeLater || CACurrentMediaTime() < until else { return }
-        if let world, a.marker.goesBehindLand, world.isHidden(a.seenAt, above: Self.stands) { a.goes(behind: true, at: 0); return }
+        if let world, a.marker.goesBehindLand, world.isHidden(a.seenAt, above: Self.stands) { a.goes(behind: true, at: 0); hides = true; return }
         let v = spare.popLast() ?? MarkerView()
         v.take(a)
         v.update(theme: theme, heading: frame.heading, animated: false)
@@ -615,6 +615,10 @@ final class MapHost: NSObject {
             }
             self?.hiding = nil
             self?.placeMarkers()
+            // (the views of those that have faded serve others)
+            guard self?.hides == true else { return }
+            try? await Task.sleep(for: .milliseconds(220))
+            if let self, !isMoving { placeMarkers() }
         }
     }
 
