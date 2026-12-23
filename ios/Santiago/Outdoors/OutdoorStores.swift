@@ -30,6 +30,12 @@ final class Outdoors {
 
     /// The piste map open over everything.
     var openMap: OpenMap?
+    /// Asked for in a sheet that has to go first (the map's layers).
+    @ObservationIgnored var nextMap: OpenMap?
+    func openNextMap() {
+        guard let next = nextMap else { return }
+        (openMap, nextMap) = (next, nil)
+    }
     struct OpenMap: Identifiable {
         var area: SportAreaInfo
         var map: PisteMap
@@ -133,6 +139,7 @@ struct OutdoorStores: ViewModifier {
     /// A GPX file was opened: its page, over the list.
     private func showHike() {
         guard let hike = outdoors.hikes.shown, !app.mapPath.contains(.outdoor(.hike(hike.id))) else { return }
+        app.freeMap(ofList: true)
         app.page = .map
         app.path = [.outdoor(.hikes), .outdoor(.hike(hike.id))]
         app.searching = false

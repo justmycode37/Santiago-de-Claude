@@ -30,8 +30,8 @@ struct MapLayersSheet: View {
                 if addons.isEnabled(.events) || addons.isEnabled(.places) { Toggle("Events and places", isOn: $app.overlaysOn).frame(minHeight: 52) }
                 if let here = outdoors.mapHere { // (of the slopes you are on)
                     Button {
+                        if here.map.isPicture { outdoors.nextMap = here } else { openURL(here.map.url) } // (over everything, once this sheet has gone)
                         dismiss()
-                        outdoors.open(here.map, of: here.area, openURL)
                     } label: { Label("Piste map", systemImage: "map").frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).contentShape(Rectangle()) }
                         .buttonStyle(PressFade())
                         .accessibilityHint(here.map.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
