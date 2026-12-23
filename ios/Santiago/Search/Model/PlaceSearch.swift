@@ -241,7 +241,7 @@ nonisolated struct PlaceSearch: Sendable {
             if let p = try? await engine.reverse(req), p.hasDistM {
                 if p.name.isEmpty { return nil }
                 let name = p.kind == .poi || !p.tag.isEmpty ? p.name : Self.subNumber.replace(p.name) { $0[1] ?? "" }
-                return p.distM > 80 ? "Near \(name)" : name
+                return p.distM > 80 ? String(localized: "Near \(name)") : name
             }
         }
         return PhotonSearch.reverseTitle(try await PhotonSearch.answer(PhotonSearch.reverseURL(at, language: PhotonSearch.language), web: web, memory: memory), at: at)

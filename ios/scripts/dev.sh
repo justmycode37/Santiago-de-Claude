@@ -51,6 +51,16 @@ up() { # boots simulator $1
   echo "SIMULATOR DOES NOT BOOT ($1). Is a macOS password prompt open (Developer Tools Access)? It holds every simulator up." >&2; exit 3
 }
 
+defaults_again() { # the settings the last scene left in simulator $1 (another language, for one) go: the tests expect the default ones
+  local data key
+  data=$(xcrun simctl get_app_container "$1" $bundle data 2>/dev/null) && [ -d "$data" ] || return 0
+  xcrun simctl terminate "$1" $bundle 2>/dev/null
+  for key in santiago.settings.v1 santiago.language.system AppleLanguages; do
+    xcrun simctl spawn "$1" defaults delete "$data/Library/Preferences/$bundle" $key 2>/dev/null
+  done
+  true
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
 gen) cd "$here" && xcodegen --quiet ;;
@@ -65,8 +75,7 @@ archive)
   du -sh "$a" ;;
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary
-  in_slot; id=$(device $SLOT); up "$id"
-  xcrun simctl uninstall "$id" $bundle 2>/dev/null # (the settings of the last run, its language too, would be the tests')
+  in_slot; id=$(device $SLOT); up "$id"; defaults_again "$id"
   result="$dd/last-test.xcresult"; rm -rf "$result"
   limit 900 xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" -resultBundlePath "$result" \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building > "$dd/last-test.log" 2>&1
@@ -97,8 +106,9 @@ shot)
   xcrun simctl install "$id" "$app" || exit 1
   xcrun simctl privacy "$id" grant location $bundle; xcrun simctl privacy "$id" grant motion $bundle 2>/dev/null
   xcrun simctl location "$id" set "$loc"
+  # (the default settings, "{}", whatever the last scene left there: another language, for one)
   pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process "$id" $bundle \
-    -santiago.onboarded YES -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
+    -santiago.onboarded YES -santiago.settings.v1 '<7b7d>' -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
   [ -n "$pid" ] || exit 1
   sleep "$wait"
   if ! kill -0 "$pid" 2>/dev/null; then # crashed: what the system says of it

@@ -28,7 +28,11 @@ no source still missing can change it: a stop, town or address of the engine at 
 | File | What it does |
 |---|---|
 | `SearchStore` (+`Places`, +`Saved`) | The one store (environment): typing, picking, Enter; lists, pins, "Search this area"; stars, Home and Work |
-| `SearchContent`, `SavedPlacesBar`, `CategoryChips`, `PlaceListView`, `PlaceSheet` | The views |
+| `SearchContent`, `SearchRows`, `CategoryChips` | The search: nothing typed, typing, the rows with their star, arrow, swipes and menu |
+| `SavedPlacesBar`, `SavedPlacesScreen`, `SearchHistoryScreen` | The favourites of the home sheet; edit, order, name and symbol; the history with its switch |
+| `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |
+| `SearchNoticeBar`, `SearchWords` | "Home saved", "Undo" (`.searchNotices()` on a screen); words known only while the app runs |
+| `Model/PlaceLinks` | The link a place is shared with |
 | `Model/PlaceList` | Which places a list shows, when the map moves, its words; what Enter takes |
 | `Model/TripEnds` | The trip's ends from what was picked, its time, what the history keeps of it |
 | `Model/LineSearch` | "Bus 10", "S1": the line's vehicles on the way nearby |
@@ -42,21 +46,43 @@ no source still missing can change it: a stop, town or address of the engine at 
 
 - `SearchStore.makeSession(_ field:)`: a search of its own for "from" or "via" (a via is a station while the engine lacks `via_place`).
 - `SearchStore.openLine`: set it to show a line's vehicles; the line rows are offered once it is set.
-- `openShared(_:)`, `openRecent(_:)`: a place from another app, a shortcut of the icon.
+- `openShared(_:)`, `openRecent(_:)`: a place from another app, a shortcut of the icon. Nothing in the app calls them or sets `openLine`
+  yet: until then no place can be shared to Santiago and no line rows ("Bus 10") show.
 - `plan(to:)`, `plan(from:to:)`: refuse two ends at one spot, remember the place and the trip, open the journeys.
 - `history` and `saved` for Settings (`clear()`, `list`, `rename(_:_:)`, `remove(_:)`). The history honours
   `settings.searchHistory`; saved places do not depend on it.
+- `mapPins`: the pins for the map; none while a trip is planned or followed, back with the list.
 - `AppPlace.info` holds what a place knows under the keys of `PlaceInfo`.
 
 ## Different from the web
 
 - **Google Places** (a web-only configuration): no ratings, prices, reviews or Google photos.
-- **Language courses** open the events add-on. The web's "Hikes" category belongs to the outdoors feature.
+- **Language courses** open the events add-on and are offered while it is on. The web's "Hikes" category belongs to the outdoors feature.
 - **A new build of the places data**: the index is read again by itself; the web asks to reload the page.
-- **Saved journeys** are the journeys feature's.
+- **Saved journeys** are kept by `JourneyStore.saved`; the search and the saved places list them (`SearchStore.savedTrips`).
+- **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
+- **Starred places** have an order and a symbol of their own, and what is removed can be brought back for six seconds.
+- **"From here" of the sports add-on** in a place's card belongs to the outdoors feature: `PlaceSheet` has no slot for it yet.
 - **A long press** opens the pin's card (Directions, Start from here) instead of a menu "From here / To here".
 
+## Scenes
+
+For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search-start`, `search-first`, `search-newcomer`,
+`search:<text>`, `search-place`, `search-category`, `search-none`, `search-set-home`, `search-pick-on-map`, `list:<category>`,
+`list-open-now`, `list-search-area`, `place:<name>`, `place-full`, `place-stop`, `place-pin`, `saved-bar`, `saved-undo`,
+`saved-places`, `search-history`.
+
+## Words
+
+Tables (kinds of place, modes, days) stay English in the model, because the search compares them; `SearchWords.string`, `.line` and
+`OpenText` put them into the app's language where they are shown. Sentences are made with `String(localized:)`; the kind in them comes
+from `KindWord.inSentence`, which keeps German nouns large. What the engine names in English ("Pharmacy", "Italian") is listed in
+`Model/PlaceKindWords`, from where the string catalog has it; a rare kind that is not there stays in English.
+
 ## Tests
+
+The search's pauses and time limits go through `Within.sleep`. The tests stop it (`StoppedClock` in `SearchFakes.swift`) and let a pause
+end when they need it, so nothing depends on how fast the machine is; `eventually` waits for a state.
 
 `scripts/test-logic.sh` runs them on the Mac, without a network. They have the web's own cases (`tools/test_places*.mts`,
 `test_search_rank.mts`, `test_search_history.mts`, `test_saved_places.mts`, the line cases of `test_live_transit.mts`).
