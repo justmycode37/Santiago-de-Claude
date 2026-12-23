@@ -84,7 +84,7 @@ final class CinemaLayer: MapLayer {
             guard let self, let surface else { return }
             surface.setMarkers(store.shown.map { c in
                 var m = MapMarker(id: c.id, coordinate: c.coordinate,
-                                  icon: .place(symbol: "popcorn.fill", fill: UIColor(Palette.rose), ink: .white, key: "rose"))
+                                  icon: .place(symbol: "popcorn"))
                 m.name = c.name
                 m.band = .places
                 m.rank = .place                              // without a rank it cannot be tapped
