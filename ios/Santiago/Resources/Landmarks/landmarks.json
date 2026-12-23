@@ -47,5 +47,6 @@
 {"id": "heiliggeistkirche", "name": "Heiliggeistkirche", "place": "Bern", "lat": 46.94803, "lon": 7.44073, "foot": 542.08, "top": 601.1, "reach": 24.7, "bytes": 129133, "replaces": ["ID_A982228A-39BF-448D-ADC7-DD2EDBF51371"]},
 {"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "foot": 433.44, "top": 467.93, "reach": 106.1, "bytes": 65627, "replaces": ["ID_4CDF289D-5C73-4781-A97A-B169126FF729", "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5"]},
 {"id": "kkl", "name": "KKL", "place": "Luzern", "lat": 47.05043, "lon": 8.31223, "foot": 435.51, "top": 461.37, "reach": 78.1, "bytes": 29097, "replaces": ["ID_09F243EA-FBA0-4C05-A7AF-7E1C830CB673"]},
+{"id": "bern", "name": "Bahnhof Bern", "place": "Bern", "lat": 46.94943, "lon": 7.43972, "foot": 540.54, "top": 580.1, "reach": 113.4, "bytes": 44366, "replaces": ["ID_736A0499-A7EA-4DB8-BC11-D35A187157C1"]},
 {"id": "geneve-cornavin", "name": "Gare de Genève-Cornavin", "place": "Genève", "lat": 46.2104, "lon": 6.1428, "foot": 384.7, "top": 411.5, "reach": 104.2, "bytes": 39276, "replaces": ["ID_A3C55162-5B3D-429B-8447-01425EC8CCEA", "ID_B809D9A6-09D2-4D8F-8007-8CFF8FA1A057"]}
 ]}
