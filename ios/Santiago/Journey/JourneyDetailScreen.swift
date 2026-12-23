@@ -69,6 +69,8 @@ struct JourneyDetailScreen: View {
             if let j = store.journey(id: journeyID), let t = store.timelines[j.id] { show(focus, j, t) }
         }
         .onChange(of: store.stepWanted) { _, _ in takeStep() }
+        // (its live times stand still meanwhile)
+        .onChange(of: app.isLookedAt(page)) { _, isBack in if isBack { Task { await store.poll() } } }
         .onDisappear { if !isPage { store.focusedPart = nil } }
     }
 
