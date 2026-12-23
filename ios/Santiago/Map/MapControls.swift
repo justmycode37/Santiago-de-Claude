@@ -27,6 +27,11 @@ struct MapControls: View {
                     RoundGlassButton(locateSymbol, label: locateLabel, isOn: map.follow != .none, action: locate)
                         .glassEffectID("locate", in: glass)
                         .sensoryFeedback(.selection, trigger: map.follow)
+                    if MapModel.has3D {
+                        RoundGlassButton(map.is3D ? "view.2d" : "view.3d", label: map.is3D ? "Look straight down" : "Look across in 3D") { map.toggle3D() }
+                            .glassEffectID("3d", in: glass)
+                            .sensoryFeedback(.selection, trigger: map.is3D)
+                    }
                     MapCompass(map: map).frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
                 }
             }
@@ -79,8 +84,10 @@ struct MapControls: View {
         HStack(spacing: 0) {
             choice("Normal", isOn: map.style == .standard) { map.style = .standard }
             choice("Satellite", isOn: map.style == .satellite) { map.style = .satellite }
-            choice("3D", isOn: map.is3D) { map.toggle3D() }
-                .accessibilityLabel(map.is3D ? "Look straight down" : "Look across in 3D")
+            if !MapModel.has3D {
+                choice("3D", isOn: map.is3D) { map.toggle3D() }
+                    .accessibilityLabel(map.is3D ? "Look straight down" : "Look across in 3D")
+            }
         }
         .padding(.horizontal, 6)
         .frame(height: 44)

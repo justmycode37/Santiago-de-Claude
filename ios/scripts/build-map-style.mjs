@@ -127,6 +127,11 @@ for (const [n, theme] of ["light", "dark"].entries()) {
   write(theme, style, sources, layers);
 }
 
+// What MapKeep fetches ahead: the tiles alone.
+const [kept, tiles] = Object.entries(sources).find(([id]) => /^base/.test(id));
+writeFileSync(join(out, "ground-kept.json"), JSON.stringify({ version: 8, name: "Santiago kept", sources: { [kept]: tiles },
+  layers: [{ id: "water", type: "fill", source: kept, "source-layer": "water" }] }) + "\n");
+
 const photos = await json(`${HOST}/styles/ch.swisstopo.imagerybasemap.vt/style.json`);
 for (const id of Object.keys(ON_PHOTOS)) if (!photos.layers.some((l) => l.id === id)) throw new Error(`swisstopo's satellite style has no ${id} any more.`);
 write("satellite", photos, await sourcesOf(photos), photos.layers.flatMap(({ metadata, ...l }) => {

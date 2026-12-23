@@ -61,7 +61,14 @@ final class JourneyMapLayer: MapLayer {
                 progress = tracking.place.map { .init(step: $0.i, km: ($0.kmIn * 100).rounded() / 100) }
                 rerouted = tracking.rerouted
             }
-            parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
+            let parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
+            self.parts = parts
+            if tracking.journeyID == journey.id {
+                app.map.keeper.journey(journey.id) {
+                    MapKept.journey(rides: parts.lines.filter { $0.kind == .ride }.map(\.coordinates), walks: parts.lines.filter { $0.kind != .ride }.map(\.coordinates),
+                                    stops: parts.stops.filter(\.end).map(\.coordinate))
+                }
+            }
         } else {
             parts = nil
         }

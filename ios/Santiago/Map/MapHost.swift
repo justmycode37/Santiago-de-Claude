@@ -84,7 +84,7 @@ final class MapHost: NSObject {
             return
         }
         refreshTheme()
-        place(Camera(center: keep, zoom: zoom, heading: 0, pitch: 0))
+        place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
         isReady = true
         readFrame()
         model.ready()
@@ -165,9 +165,10 @@ final class MapHost: NSObject {
     /// The camera for what a caller gave, the rest as it is now.
     func move(center: CLLocationCoordinate2D?, zoom: Double?, distance: Double?, heading: Double?, pitch: Double?,
               duration: TimeInterval, curve: MapModel.Curve) {
-        let c = center ?? frame.center, h = heading ?? frame.heading, p = pitch ?? frame.pitch, height = view.bounds.height
+        let c = center ?? frame.center, h = heading ?? frame.heading, height = view.bounds.height
         let z = zoom ?? distance.map { MapZoom.zoom(distance: $0, latitude: c.latitude, height: height) } ?? frame.zoom
-        let to = Camera(center: c, zoom: min(max(z, MapZoom.min), MapZoom.max), heading: h, pitch: p)
+        let near = min(max(z, MapZoom.min), MapZoom.max)
+        let to = Camera(center: c, zoom: near, heading: h, pitch: pitch.map { $0 > 0 ? $0 : lie(at: near) } ?? (model.in3D ? lie(at: near) : frame.pitch))
         go(duration: duration, curve: curve) { to }
     }
 
@@ -175,8 +176,48 @@ final class MapHost: NSObject {
         go(duration: duration, curve: .smooth) { [unowned self] in
             let free = freeRect.insetBy(dx: padding, dy: padding)
             let to = MapFit.camera(for: box, width: max(free.width, 80), height: max(free.height, 80), maxZoom: maxZoom)
-            return Camera(center: to.center, zoom: to.zoom, heading: 0, pitch: 0)
+            let pitch = lie(at: to.zoom)
+            guard pitch > 0 else { return Camera(center: to.center, zoom: to.zoom, heading: 0, pitch: 0) }
+            // (what fills less than the free part has room to grow)
+            let scale = MapZoom.tile * pow(2, to.zoom) / 2, half = CGSize(width: (box.east - box.west) / 360 * scale, height: (MapFit.mercatorY(box.south) - MapFit.mercatorY(box.north)) * scale)
+            let tight = log2(max(min(max(free.width, 80) / 2 / max(half.width, 1), max(free.height, 80) / 2 / max(half.height, 1)), 1))
+            let zoom = to.zoom + min(0, MapTilt.room(half: half, pitch: pitch, focal: view.bounds.height * Self.focal) + tight)
+            return Camera(center: to.center, zoom: zoom, heading: 0, pitch: lie(at: zoom))
         }
+    }
+
+    // MARK: The tilt
+
+    private var tilt = MapTilt()
+
+    /// How the map lies at a zoom.
+    private func lie(at zoom: Double) -> Double { model.in3D ? tilt.pitch(at: zoom) : 0 }
+
+    /// 3D was switched on or off.
+    func tiltChanged() {
+        guard isReady else { return }
+        if model.in3D, tilt.chosen < 5 { tilt = MapTilt() }
+        let now = frame
+        perform({ [unowned self] in Camera(center: now.center, zoom: now.zoom, heading: now.heading, pitch: lie(at: now.zoom)) }, duration: 0.45, curve: .smooth)
+    }
+
+    /// Fingers zoom: the map lies down on the way out to the country, and rises again on the way in.
+    private func lean() {
+        guard model.in3D, !said.contains(.pitch) else { return }
+        let zoom = map.zoomLevel, to = lie(at: zoom)
+        guard abs(to - map.camera.pitch) > 0.3 else { return }
+        send(Camera(center: map.centerCoordinate, zoom: zoom, heading: map.direction, pitch: to))
+    }
+
+    /// The map is at rest, but not as it should lie there (it went on zooming after the fingers).
+    private func lieDown() {
+        guard model.in3D, !isHeld, move == nil, abs(frame.pitch - lie(at: frame.zoom)) > 1 else { return }
+        tiltChanged()
+    }
+
+    private func tilted() {
+        guard MapModel.has3D else { return }
+        if let left = MapTilt.left(with: frame.pitch, at: frame.zoom) { tilt = left; if !model.in3D { model.in3D = true } } else if model.in3D { model.in3D = false }
     }
 
     // MARK: Following
@@ -205,7 +246,8 @@ final class MapHost: NSObject {
     private func follow(duration: TimeInterval, starting: Bool, northUp: Bool = false) {
         guard followed != .none, isReady, let at = model.here?.at else { return }
         let heading = followed == .heading ? model.facing ?? frame.heading : northUp ? 0 : frame.heading
-        let to = Camera(center: at, zoom: starting && frame.zoom < 13 ? 15 : frame.zoom, heading: heading, pitch: frame.pitch)
+        let zoom = starting && frame.zoom < 13 ? 15 : frame.zoom
+        let to = Camera(center: at, zoom: zoom, heading: heading, pitch: model.in3D ? lie(at: zoom) : frame.pitch)
         perform({ to }, duration: duration, curve: starting || northUp ? .smooth : .linear)
     }
 
@@ -600,6 +642,7 @@ final class MapHost: NSObject {
         guard c.latitude != was.center.latitude || c.longitude != was.center.longitude || abs(map.zoomLevel - was.zoom) > 0.0006
                 || map.direction != was.heading || project == nil || abs(map.camera.pitch - was.pitch) > 0.05 else { return }
         moved()
+        settleSoon()
     }
 
     private func moved() {
@@ -637,15 +680,30 @@ final class MapHost: NSObject {
         if some { namesSoon() }
     }
 
+    private var restsAt: CFTimeInterval = 0
+
+    /// Every frame that moves the camera ends here, and so does all that asks for a layout: after the last of them the map comes
+    /// to rest once, for certain, whether MapLibre tells of it or not.
     private func settleSoon() {
-        settling?.cancel()
+        restsAt = CACurrentMediaTime() + 0.06
+        guard settling == nil else { return }
         settling = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(60))
-            // (a move to somewhere is not at rest on its way; one that follows is, now and then)
-            while let self, !Task.isCancelled, let move = self.move, move.curve == .smooth, move.end > CACurrentMediaTime() { try? await Task.sleep(for: .milliseconds(30)) }
-            guard let self, !Task.isCancelled else { return }
+            while true {
+                // (a move to somewhere is not at rest on its way; one that follows is, now and then)
+                guard let wait = self?.untilRest() else { return }
+                if wait <= 0 { break }
+                try? await Task.sleep(for: .seconds(max(wait, 0.005)))
+            }
+            guard let self else { return }
+            settling = nil
             settle()
         }
+    }
+
+    private func untilRest() -> Double {
+        let now = CACurrentMediaTime()
+        if let move, move.curve == .smooth, move.end > now { return min(move.end - now, 0.03) }
+        return restsAt - now
     }
 
     private func settle() {
@@ -663,6 +721,7 @@ final class MapHost: NSObject {
             for s in surfaces { s.layer?.cameraSettled(v) }
         }
         placeNames()
+        lieDown()
     }
 
     /// What a part of the screen shows.
@@ -710,6 +769,8 @@ final class MapHost: NSObject {
             if tapCount >= 2 { return }
             let t = pan.translation(in: view)
             if abs(frame.pitch - pitchBefore) > 2 { say(.pitch) } else if hypot(t.x, t.y) > 24, !said.contains(.pitch), !said.contains(.zoom), !said.contains(.rotate) { say(.pan) }
+        case .ended, .cancelled:
+            if said.contains(.pitch) { readFrame(); tilted() }
         default: break
         }
     }
@@ -717,6 +778,7 @@ final class MapHost: NSObject {
     @objc private func pinched() {
         if pinch.state == .began { said.remove(.zoom) }
         if pinch.state == .changed, abs(log2(max(pinch.scale, 0.01))) > 0.08 { say(.zoom) }
+        if pinch.state == .changed { lean() }
     }
 
     @objc private func turned() {

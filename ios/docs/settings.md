@@ -10,7 +10,7 @@ the tour: [tour.md](tour.md).
 JSON value in `UserDefaults`) follows the web's `clean()`: ranges, the five speeds, at least one transport type, stricter access
 needs implying the milder ones (`effective`).
 
-What other features read: `buildings3d`, `twoFingerTurn` (map), `alightBuzz`, `tripNotice` (live), `firstPerson`
+What other features read: `map3d`, `twoFingerTurn` (map), `alightBuzz`, `tripNotice` (live), `firstPerson`
 (3D stations), `mapHidden` (map layers), `lessOutside`, `planOptions` (journeys).
 
 **Adjust to how I walk** (`Model/WalkPace.swift`): location fixes give stretches of walking; the check at the next start moves the

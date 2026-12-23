@@ -186,6 +186,17 @@ struct MapHostTests {
         #expect(await until { shown("second") && !shown("first") })
     }
 
+    /// Set in the middle of a move, with nothing after it: the names still come.
+    @Test func namesComeWhateverTheMapIsDoing() async {
+        #expect(await until { layer.settled > 0 })
+        model.setCamera(center: Self.c(8.5410, 47.3779), duration: 0)
+        layer.surface.setMarkers([marker("one", Self.c(8.5410, 47.3779)) { $0.name = "Zürich HB" }])
+        model.setCamera(center: Self.c(8.5412, 47.3779), duration: 0)
+        #expect(await until { layer.surface.markers["one"]?.nameSide != nil })
+        let host = model.hostView()
+        #expect(await until { !host.isMoving })
+    }
+
     @Test func theDotIsFollowed() async {
         model.showsUser = true
         model.located(Self.hb)
