@@ -15,6 +15,7 @@ nonisolated struct AppString: Codable, Hashable, Sendable {
 /// typed is never in them. The places of what is filled in, and the numbers, go as {1}, {2} … and must come back.
 nonisolated enum TranslationText {
     struct Masked: Equatable, Sendable {
+        /// What is asked: in clearer words where the text alone is taken for something else.
         var text: String
         /// What {1}, {2} … stand for: "%1$@", "10".
         var held: [String]
@@ -43,7 +44,7 @@ nonisolated enum TranslationText {
                 out.append(rest.removeFirst())
             }
         }
-        return Masked(text: out, held: held, hasFormat: hasFormat)
+        return Masked(text: ClearerEnglish.of(out), held: held, hasFormat: hasFormat)
     }
 
     /// The answer with what was held back in its places; nil when it lost one of them, or has one twice.
