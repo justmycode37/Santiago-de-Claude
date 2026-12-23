@@ -62,5 +62,9 @@ schemes:
         Santiago: all
         SantiagoTests: [test]
     test:
+      # (in English and with no saved settings, whatever was last run on the simulator)
+      commandLineArguments:
+        "-santiago.settings.v1 <7b7d>": true
+        "-AppleLanguages (en)": true
       targets:
         - SantiagoTests

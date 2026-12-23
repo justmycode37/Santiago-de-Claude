@@ -24,6 +24,8 @@ enum JourneyScenes {
     static var unfolded: Set<String> = []
     static var sheet: Sheet?
     static var step: StepFocus?
+    /// An add-on that offers a way and covers the start, for the scenes "journeys-offer" and "journey-offer".
+    static var addons: [any TripAddon] { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"]?.contains("-offer") == true ? [SceneAddon()] : [] }
     enum Sheet: Equatable { case time, pick(TripEnd, String) }
 
     static let all: [String: DebugScene.Run] = [
@@ -63,6 +65,8 @@ enum JourneyScenes {
             await list(app, trip)
             for _ in 0..<2 where app.journeys.notice == nil { app.journeys.toggleSaved() }
         },
+        "journeys-offer": { app, trip in await list(app, trip); app.detent = .large },
+        "journey-offer": { app, trip in await one(app, trip) },
         "journeys-link": { app, trip in await shared(app, trip) },
         "journeys-join": { app, trip in
             await shared(app, trip)
@@ -118,6 +122,21 @@ enum JourneyScenes {
         guard let t = app.journeys.timeline, let from = app.from, let to = app.to else { return }
         let s = t.forAll(t.shown(from: JourneyEnd(from), to: JourneyEnd(to), arriveBy: false, options: app.settings.settings.planOptions))
         if let link = await s.shareLink(save: { _ in throw KanteError(reason: .off) }, engine: KanteClient.defaultURL) { await app.journeys.open(link: link.url) }
+    }
+}
+
+/// Skis down before every journey: 18 minutes.
+private final class SceneAddon: TripAddon {
+    func offers(now: Date) -> [TripOffer] {
+        let line = ShownLine(category: "IC", number: "8", operator: "SBB")
+        return [TripOffer(id: "ski-down", title: "Ski down to Furi", symbol: "figure.skiing.downhill", before: "About 18 min on skis, then ", lines: [line], after: " · arrive 14:05") {}]
+    }
+    func time(_ side: TripSide, of journey: Journey) -> Date? { side == .start ? journey.departure - 1080 : nil }
+    func part(_ side: TripSide, of journey: Journey) -> TripPart? {
+        side == .end ? nil : TripPart(id: "ski", symbol: "figure.skiing.downhill", title: "Ski down to Furi", detail: "With red · 1 lift", duration: "18 min", steps: [
+            .init(id: 0, kind: .lift, title: "Rothorn", what: "Gondola", detail: "6 min"),
+            .init(id: 1, kind: .way, grade: 2, title: "Riffelalp", what: "Red run", detail: "12 min"),
+        ], place: (journey.departure - 1080, "Gornergrat")) {}
     }
 }
 #endif
