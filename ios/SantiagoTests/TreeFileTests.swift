@@ -14,9 +14,9 @@ import Testing
         return SIMD3((n + h) * cos(p) * cos(l), (n + h) * cos(p) * sin(l), (n * (1 - e2) + h) * sin(p))
     }
 
-    static func file(_ trees: [(lat: Double, lon: Double, ground: Double, tall: Float)]) -> Data {
+    static func file(_ trees: [(lat: Double, lon: Double, ground: Double, tall: Float)], position: String = "0") -> Data {
         func pad(_ s: String) -> Data { var d = Data(s.utf8); while d.count % 8 != 0 { d.append(32) }; return d }
-        let n = trees.count, table = pad(#"{"INSTANCES_LENGTH":\#(n),"POSITION":{"byteOffset":0},"SCALE":{"byteOffset":\#(n * 12)}}"#), names = pad(#"{"Height":[\#(trees.map { "\($0.ground)" }.joined(separator: ","))]}"#)
+        let n = trees.count, table = pad(#"{"INSTANCES_LENGTH":\#(n),"POSITION":{"byteOffset":\#(position)},"SCALE":{"byteOffset":\#(n * 12)}}"#), names = pad(#"{"Height":[\#(trees.map { "\($0.ground)" }.joined(separator: ","))]}"#)
         var body = Data(), d = Data("i3dm".utf8)
         for t in trees { let e = earth(t.lat, t.lon, t.ground + 50); for v in [Float(e.x), Float(e.y), Float(e.z)] { withUnsafeBytes(of: v) { body.append(contentsOf: $0) } } }
         for t in trees { withUnsafeBytes(of: t.tall) { body.append(contentsOf: $0) } }
@@ -62,6 +62,11 @@ import Testing
         let k = TileKey(10, 336, 580), good = Self.both([Self.file([(46.9466, 7.4442, 540, 20), (46.9470, 7.4450, 543, 6)])])
         for n in stride(from: 0, to: good.count, by: 3) { #expect(throws: (any Error).self) { try TreeFile(good.prefix(n), k) } }
         for i in 0..<good.count { var d = good; d[i] ^= 0x55; _ = try? TreeFile(d, k) }
+    }
+
+    /// A place in the file near the end of all numbers: added to, it would be over it.
+    @Test func aPlaceBeyondAllNumbersIsRefused() {
+        for p in ["9223372036854775800", "-12", "13"] { #expect(throws: TreeFile.Failure.self) { try TreeFile(Self.file([(46.9466, 7.4442, 540, 20)], position: p), TileKey(10, 336, 580)) } }
     }
 
     /// The shaders of the land and the trees are text: they have to become programs. (They compare the layout of what they are given with Swift's themselves.)
