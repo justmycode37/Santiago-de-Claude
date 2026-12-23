@@ -30,6 +30,9 @@ def window(b, u, z, w, h, head='cornice', depth=0.28): return O(u, z, w, h, dept
 def pair(u, z, w, h, gap=0.3, **k): return [O(u - (w + gap) / 2, z, w, h, depth=0.28, **k), O(u + (w + gap) / 2, z, w, h, depth=0.28, **k)]
 
 
+IGNORE = [(-62, 10, -57.2, 22, 'the eaves of the glass hall next door')]
+
+
 # -- the arcade and what stands on it
 
 def arcade(b):
@@ -55,11 +58,11 @@ def terrace(b):
             for x0, x1 in ((12.45, 25.6), (30.2, 44.4)):
                 q = [(s * x0, Y0, 445.45), (s * x1, Y0, 445.45), (s * x1, Y0 + 0.02, 445.68), (s * x0, Y0 + 0.02, 445.68)]; b.face(q if s > 0 else q[::-1], 'zinc')
                 q = [(s * x0, Y0 + 0.02, 445.68), (s * x1, Y0 + 0.02, 445.68), (s * x1, Y1, 446.02), (s * x0, Y1, 446.02)]; b.face(q if s > 0 else q[::-1], 'zinc')
-            b.prism(rect(min(s * 25.6, s * 30.2), -0.6, max(s * 25.6, s * 30.2), Y1), 445.44, 445.62, S, top='gravel')
-        b.prism([(-12.45, Y1), (-12.45, -1.4), (-6.95, -1.4), (-6.95, -2.7), (6.95, -2.7), (6.95, -1.4), (12.45, -1.4), (12.45, Y1)], 445.44, 445.62, S, top='gravel')
+            b.prism(rect(min(s * 25.6, s * 30.2), -0.6, max(s * 25.6, s * 30.2), Y1 + 0.05), 445.44, 445.62, S, top='gravel')
+        b.prism([(-12.45, Y1 + 0.05), (-12.45, -1.4), (-6.95, -1.4), (-6.95, -2.7), (6.95, -2.7), (6.95, -1.4), (12.45, -1.4), (12.45, Y1 + 0.05)], 445.44, 445.62, S, top='gravel')
     with b.part('balustrades'):
         for p in ([(-12.05, 5.5), (-12.05, -1.15), (-6.7, -1.15), (-6.7, -2.45), (6.7, -2.45), (6.7, -1.15), (12.05, -1.15), (12.05, 5.5)], [(-29.95, 5.5), (-29.95, -0.2), (-25.85, -0.2), (-25.85, 5.5)], [(25.85, 5.5), (25.85, -0.2), (29.95, -0.2), (29.95, 5.5)]):
-            if b.lod < 2: b.balustrade(p, 445.62, 0.9, S, closed=False, posts=3.4)
+            if b.lod < 2: b.balustrade(p, 445.66, 0.86, S, closed=False, posts=3.4)
 
 
 # -- the wings
@@ -116,7 +119,7 @@ def middle(b):
                 b.block(a, c, 7.3 + x - w / 2, 7.3 + x + w / 2, 445.65, 454.6, 0.16, S)
                 if w > 1.5: b.pilaster(a, c, 7.3 + x, 1.15, 445.65, 454.6, 0.34, S, 'ionic')
                 elif b.lod == 0: b.block(a, c, 7.3 + x - 0.6, 7.3 + x + 0.6, 453.95, 454.6, 0.3, S)
-        lv = ((0, 454.55), (0.1, 454.6), (0.1, 454.85), (0.3, 454.95), (0.6, 455.12), (0.72, 455.16), (0.72, 455.42), (0.3, 455.56)); rim(b, body, b.pick(lv, (lv[0], lv[2], lv[5], lv[6], lv[7]), (lv[0], lv[5], lv[7])), S, closed=True)
+        lv = ((0, 454.55), (0.1, 454.6), (0.1, 454.85), (0.3, 454.95), (0.6, 455.12), (0.72, 455.16), (0.72, 455.42), (0.3, 455.5)); rim(b, body, b.pick(lv, (lv[0], lv[2], lv[5], lv[6], lv[7]), (lv[0], lv[5], lv[7])), S, closed=True)
         if b.lod == 0:                                   # brackets under the cornice
             for x in (-6.6, -5.9, -2.2, -1.7, 1.7, 2.2, 5.9, 6.6): b.box(x - 0.13, F - 0.66, 454.55, x + 0.13, F - 0.08, 455.08, S, top=False, bottom=True)
     with b.part('middle-roof'):
@@ -136,7 +139,7 @@ def towers(b):
                     for k in (-1, 0, 1):                 # their round frames
                         r = [(u + k * 1.06 + q * math.cos(math.pi * i / 8), 457.37 + q * math.sin(math.pi * i / 8)) for q, i in [(0.54, i) for i in range(9)] + [(0.405, i) for i in range(8, -1, -1)]]; slab(b, a, c, r, 0.0, 0.08, S, back=False)
                     for i in range(7): v = 0.35 + (l - 0.7) * i / 6; b.block(a, c, v - 0.1, v + 0.1, 458.42, 458.78, 0.5, S)
-            lv = ((0, 458.35), (0.08, 458.4), (0.08, 458.7), (0.68, 458.8), (0.71, 459.06), (-0.2, 459.2)); rim(b, ring, b.pick(lv, lv[2:], (lv[2], lv[4], lv[5])), S, closed=True)
+            lv = ((0, 458.35), (0.08, 458.4), (0.08, 458.7), (0.68, 458.8), (0.71, 459.06), (-0.2, 459.2)); rim(b, ring, b.pick(lv, (lv[0], lv[3], lv[4], lv[5]), (lv[0], lv[4], lv[5])), S, closed=True)
             m = (x0 + x1) / 2; n = (y0 + y1) / 2; f = [(2.62, 459.05), (2.62, 459.4), (2.45, 459.45), (2.3, 460.3), (2.12, 461.0), (1.85, 461.55), (1.45, 462.05), (0.9, 462.45), (0.2, 462.68)]; f = b.pick(f, f[1::2] + f[-1:], [f[0], f[4], f[-1]])
             b.rings([[(m + dx * d, n + dy * d, z) for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for d, z in f], D, 32, cap1=D)
             if b.lod < 2: b.lathe(m, n, [(0.22, 462.6), (0.1, 462.85), (0.17, 463.1), (0.15, 463.25), (0.04, 463.4), (0.01, 464.2)], D, b.pick(8, 5), 50)
@@ -157,8 +160,9 @@ def gable(b):
             slab(b, a, c, [(U + x, z) for x, z in ((-1.2, 457.95), (1.2, 457.95), (0.7, 458.3), (0, 458.42), (-0.7, 458.3))], 0.0, 0.3, S, back=False)
             b.hull([(x, y, z) for x, y, z in ((-0.4, 4.5, 459.1), (0.4, 4.45, 459.1), (-0.28, 4.5, 458.4), (0.28, 4.5, 458.4), (0, 4.45, 458.1), (-0.35, 4.9, 459.2), (0.35, 4.9, 459.2), (0, 4.9, 458.1))], S)
         dial(b, a, c, U, 457.1, 0.62, 0.24, 0.0, (3, 14), S)
+        if b.lod == 2: return
         g = [(-2.6, 456.2), (2.6, 456.2), (2.6, 457.45), (1.5, 457.75), (0, 458.15), (-1.5, 457.75), (-2.6, 457.45)]; b.rings([[(x, y, z) for x, z in g[::-1]] for y in (11.4, 5.35)][::-1], D, cap0=D, cap1=D)
-        if b.lod < 2: b.lathe(0, 5.7, [(0.1, 458.0), (0.05, 467.0)], 'white-metal', 6, 60)
+        if b.lod < 2: b.lathe(0, 5.7, [(0.1, 458.0), (0.05, 464.3)], 'white-metal', 6, 60)
 
 
 # -- the pavilions at the ends
@@ -187,8 +191,14 @@ def pavilions(b):
 
 
 def extras(b):
+    with b.part('platform-roof'):                        # along the first track, up to the car deck over the platforms
+        b.rings([[(x, y, z) for y, z in ((YB - 0.05, 445.55), (24.2, 445.15), (24.2, 445.4), (YB - 0.05, 445.88))] for x in (-57.6, 57.6)][::-1], 'zinc', cap0='zinc', cap1='zinc')
+        if b.lod == 0: b.lathe(-14.7, 20.9, [(0.09, 445.7), (0.05, 467.0)], 'steel', 5, 60)
+        if b.lod < 2:
+            b.box(25.3, 18.15, 451.4, 25.9, 19.4, 455.5, 'zinc')
+            for x in (30.9, 34.3): b.box(x, 15.4, 451.3, x + 1.95, 18.95, 452.78, 'zinc')
     with b.part('canopies'):
-        for x, y, w, o in [(4.0 * k, -2.7, 1.72, 1.75) for k in (-1, 0, 1)] + [(27.9 * k, -0.6, 1.5, 1.55) for k in (-1, 1)]:
+        for x, y, w, o in () if b.lod == 2 else [(4.0 * k, -2.7, 1.72, 1.75) for k in (-1, 0, 1)] + [(27.9 * k, -0.6, 1.5, 1.55) for k in (-1, 1)]:
             e = [[(q, yy, z) for yy, z in ((y - 0.02, 442.72), (y - 0.02, 442.8), (y - o, 442.88), (y - o, 442.8))] for q in (x - w, x + w)]; b.rings(e, 'glass-roof', cap0='steel', cap1='steel')
             if b.lod < 2: b.box(x - w - 0.03, y - o - 0.09, 442.7, x + w + 0.03, y - o + 0.02, 442.92, 'steel', bottom=True)
             if b.lod == 0:
