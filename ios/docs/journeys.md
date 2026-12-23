@@ -11,8 +11,13 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `Model/` | Pure logic, no UI, `nonisolated`, tested on the Mac (see below) |
 | `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `via`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
 | `SavedJourneyStore.swift` | The journeys kept on the device (`app.journeys.saved`) |
-| `JourneysScreen.swift` | The trip (`Views/TripEditor`: from, via, to, time, stay, less outside, options), its journeys (`Views/JourneyRow`), saved ones, joining, every state without journeys |
-| `JourneyDetailScreen.swift` | One journey: head, buttons, notices and the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`) |
+| `Views/TripEditor.swift` | The trip on the card at the top of the screen (`TripCard` in `App/TopBar.swift`): from, via, to, time, options. `TripSheets` presents what it opens (`app.tripSheet`) |
+| `JourneysScreen.swift` | The trip's journeys (`Views/JourneyRow`), saved ones, joining, every state without journeys |
+| `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom (`JourneyActions`) Start, round buttons for the ticket, sharing and saving, and ••• with the rest: join, calendar, AR, fare |
+| `Views/JourneyHeader.swift` | The head of both: the name, the round arrow, the round ✕; `ownHeader()` takes the navigation bar away and keeps the swipe back |
+| `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
+| `Views/FareMenu.swift` | The standard fare in a journey's ••• menu, and the sheet to keep what was paid (`fareSheet`) |
+| `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |
 | `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
 | `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and `.journeyNotices()` (`notice` at the foot of the sheet) |
@@ -51,10 +56,16 @@ The model, by what it answers:
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **Start** opens `.tracking(id)`. The **leave reminder** has its place at the end of the first-action row (`JourneyHead.first` in
-  `JourneyDetailScreen`): the travelling part (`Live/`) puts its bell there. "Options" opens Settings (`TripEditor`, one place).
+  `JourneyDetailScreen`): the travelling part (`Live/`) puts its bell there. "Options" on the
+  trip's card has the stay at the via, Less outside and the way to the walking settings.
 - Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the
   journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
   their times (`SheetContext.span`).
+- `JourneyPill(line:at:onBack:)`, the web's bar under way: `TripLine(plan)` makes its line from the `TripPlan` of `Live/`,
+  `TripLine.time(of: tracking.place, on: plan, now: tracking.now)` says where on it the traveller is. `TopBar` shows it for `.tracking`
+  and, like the trip's card, tells its lower edge in `app.topCard`: the map keeps clear of it, and the sheet stops below the card.
+- Opened from a place, a board or an event the list has an arrow back to it, and the trip stays as it is; ✕ ends the trip.
+- `app.planTripAgain()` after anything the trip's card changed: from a journey it goes back to the list, whose journeys are other ones now.
 - `LineBadge(line)` and `LineColors.color(for:)` anywhere a line is named.
 - `SheetRoute.station3D(uic)` is opened with the stop's **UIC number** ("8507000"); `StationModels.model(for:)` says which stops
   have a model (the web's `stations3d/index.js`).
@@ -80,7 +91,7 @@ sentence it does not know stays English. Alerts are shown as the operators wrote
 - **Line colours** are the operators' own (the web's table, `journey-line-colors.json`) on badges and on the map. A line the table
   does not have is petrol, whatever its kind (the web: rose or navy). Walks are grey dots.
 - **Native additions**: "Add to calendar" (the system's own page, no permission needed), a word on the row where a train will be
-  fairly or very full, platform chips on a stop's board.
+  very full (how full each ride is stands with the ride), platform chips on a stop's board.
 - **The map** has no rides in tunnels drawn as such and no depth to a tilted walk: the journey's lines lie flat on the ground.
 - **Links** open where the system hands them to the app (`onOpenURL`, a browsing activity). For links tapped elsewhere to do so, the
   team's Associated Domains entitlement and an `apple-app-site-association` file on the website are needed; neither is there yet.
@@ -100,8 +111,8 @@ under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
 ## Scenes
 
 For `scripts/dev.sh shot` (a trip is `from>to`, nothing: Bern to Zürich HB): `journeys`, `journeys-full`, `-via`, `-arrive`, `-walk`,
-`-start`, `-loading`, `-none`, `-busy`, `-time`, `-pick:<text>`, `-pick-from`, `-saved`, `-notice`, `-offer` (an add-on's), `-link`, `-join`; `journey-full`, `-open`
-(everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-gone`; `board:<UIC>[/<platform>]`, `board-full`. With
+`-start`, `-loading`, `-none`, `-busy`, `-time`, `-options`, `-pick:<text>`, `-pick-from`, `-saved`, `-notice`, `-offer` (an add-on's), `-link`, `-gone`, `-join`, `-back:<UIC>` (asked for on a stop's board); `journey-full`, `-open`
+(everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-track` (a late one, if there is one), `-gone`; `board:<UIC>[/<platform>]`, `board-full`. With
 `-- -santiago.scene-scroll 0.5` a screen starts half way down.
 
 ## Tests

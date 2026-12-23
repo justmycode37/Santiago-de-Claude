@@ -41,7 +41,7 @@ private struct TripOfferCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(12)
-            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(PressFade())

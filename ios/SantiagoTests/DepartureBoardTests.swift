@@ -31,6 +31,23 @@ final class DepartureBoardTests: XCTestCase {
     }
     private nonisolated final class Clock: @unchecked Sendable { var t: Date; init(_ t: Date) { self.t = t } }
 
+    /// Bern, Zytglogge: a tram 9 added on the day came as a bus of nobody's and was petrol next to the yellow ones.
+    func testAnAddedRideIsOfTheOperatorOfItsLine() {
+        func line(_ name: String, _ op: String, _ mode: Kante_V1_Mode, _ category: String = "") -> Kante_V1_Line {
+            .with { $0.name = name; $0.operator = op; $0.mode = mode; $0.category = category }
+        }
+        func added(_ l: Kante_V1_Line, to others: [Kante_V1_Line]) -> String {
+            let board = DepartureBoard.board(.with { $0.departures = ([l] + others).enumerated().map { i, l in .with { $0.line = l; $0.dep = Fx.at(i) } } })
+            return board[0].line.operator
+        }
+        let tram = line("9", "SVB", .tram, "T"), extra = line("9", "", .bus)
+        XCTAssertEqual(added(extra, to: [tram, tram]), "SVB")
+        XCTAssertEqual(added(extra, to: [tram, line("9", "RBS", .bus, "B")]), "RBS", "the same mode counts first")
+        XCTAssertEqual(added(extra, to: [tram, line("9", "RBS", .tram, "T")]), "", "two operators: not known which")
+        XCTAssertEqual(added(extra, to: [line("19", "SVB", .bus, "B"), line("9", "BLS", .rail, "R")]), "", "another line")
+        XCTAssertEqual(added(line("9", "RBS", .bus, "B"), to: [tram]), "RBS", "its own stays")
+    }
+
     func testTheLastMinuteIsKeptAndABoardingPointToppedUp() async throws {
         let quays = [quay("qA", "A", a), quay("qB", "B", b)], stop = stop, clock = Clock(Date(kante: Fx.noon))
         let first = [departure("qA", 1, 5), departure("qB", 2, 7)], more = departure("qA", 3, 30), off = departure("qB", 4, 9, cancelled: true, planned: "A")
@@ -105,6 +122,14 @@ final class DepartureBoardTests: XCTestCase {
         XCTAssertEqual(DepartureBoard.edges(of: [quay("1", "A", a), quay("2", "A", b)], at: s), ["1": [0], "2": [1]])
         XCTAssertEqual(DepartureBoard.edges(of: [quay("1", "A", a)], at: s), ["1": [0, 1]], "one served: the other is its too")
         XCTAssertEqual(DepartureBoard.edges(of: [quay("1", "A", a), quay("2", "A", b, .edgeAtStation)], at: s), ["1": [0, 1], "2": [0, 1]])
+    }
+
+    /// (the home sheet's rows too)
+    func testTwoDirectionsWithoutHeadsignsAreTwoServices() {
+        var res = Kante_V1_DeparturesResponse(), there = departure("q", 1, 5), back = departure("q", 1, 6)
+        (there.headsign, there.towards, back.headsign, back.towards) = ("", "Wabern", "", "Wankdorf")
+        res.departures = [there, back]
+        XCTAssertEqual(DepartureBoard.services(DepartureBoard.board(res), now: Date(kante: Fx.noon)).map(\.towards), ["Wabern", "Wankdorf"])
     }
 
     func testTheServicesOfAStopOnceEach() {
