@@ -254,7 +254,7 @@ final class BuildingPart: WorldPart {
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
         // With indirect command buffers, hundreds of cells execute in a single draw call; cap only at ICB capacity.
-        let maxCells = world.gpu.icb != nil ? WorldICB.capacity - 512 : max(80, Budget.calls - world.calls - Self.after)
+        let maxCells = world.gpu.icb != nil ? WorldICB.capacity - 512 : max(80, (world.quality.isLight ? Budget.light.calls : Budget.calls) - world.calls - Self.after)
         crowd = BuildingDetail.within(near, most: maxCells, now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
