@@ -16,7 +16,13 @@ class Truth:
     @property
     def points(s): return s._npz('points.npz')
     @property
-    def ground(s): return s._npz('ground.npz')
+    def ground(s):
+        """The bare ground, as the app draws it: under a hollow building brought down to `ground` in landmarks.json."""
+        g = s._npz('ground.npz'); hole, _ = fr.lowered_land(s.l)
+        if g and hole:
+            from shapely import Polygon, contains_xy
+            h, w = g['z'].shape; x, y = np.meshgrid(g['x0'] + np.arange(w) * g['step'], g['y0'] + np.arange(h) * g['step']); k = contains_xy(Polygon(hole['polygon']), x, y); g['z'] = np.where(k, np.minimum(g['z'], hole['max']), g['z'])
+        return g
     @property
     def surface(s): return s._npz('surface.npz')
 
@@ -33,4 +39,8 @@ class Truth:
 
     def land(s, every=4):
         from .ray import grid_mesh
-        g = s.ground; return grid_mesh(g['z'], g['x0'], g['y0'], float(g['step']), every)
+        g = s.ground; st = float(g['step']); T = grid_mesh(g['z'], g['x0'], g['y0'], st, every); hole, _ = fr.lowered_land(s.l)
+        if not hole: return T
+        p = np.array(hole['polygon'], float); big = st * every; i0, j0 = (max(0, int((p[:, k].min() - float(g[a])) // big)) for k, a in ((0, 'x0'), (1, 'y0'))); i1, j1 = (int((p[:, k].max() - float(g[a])) // big) + 1 for k, a in ((0, 'x0'), (1, 'y0')))
+        x0, y0 = float(g['x0']) + i0 * big, float(g['y0']) + j0 * big; x1, y1 = float(g['x0']) + i1 * big, float(g['y0']) + j1 * big; c = T.mean(1); near = (c[:, 0] > x0) & (c[:, 0] < x1) & (c[:, 1] > y0) & (c[:, 1] < y1)  # (round the edge every step of the raster)
+        return np.concatenate([T[~near], grid_mesh(g['z'][j0 * every:j1 * every + 1, i0 * every:i1 * every + 1], x0, y0, st)])
