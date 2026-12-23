@@ -16,7 +16,7 @@ synced, so new files in `Santiago/` need no project change.
 | `docs` | One page per feature: [search](docs/search.md), [journeys](docs/journeys.md), [live tracking](docs/live.md), [settings & add-ons](docs/settings-addons.md), [3D stations](docs/station3d.md), [AR camera](docs/ar.md) |
 
 Checks without the iOS Simulator: `scripts/typecheck.sh` compiles the app for it, and `scripts/test-logic.sh`,
-`scripts/test-logic-settings-addons.sh` and `scripts/test-ar-core.sh` run the unit tests on the Mac. With the
+`scripts/test-logic-settings-addons.sh` and `scripts/test-ar-bench.sh` run the unit tests on the Mac. With the
 simulator installed: `xcodebuild -scheme Santiago test`.
 
 Regenerate the engine's Swift code after a change to `kante/proto/kante/v1/engine.proto`:
