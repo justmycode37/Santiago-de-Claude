@@ -11,7 +11,7 @@ struct EdgeBlur: View {
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     /// Over how many points it comes in.
-    static let reach: CGFloat = 52
+    static let reach: CGFloat = 60
 
     var body: some View {
         Group {
@@ -69,142 +69,57 @@ private struct SoftEdges: ViewModifier {
     }
 }
 
-/// A blur of what is behind it that grows towards one edge: a weak one first, so that no sharp letter shows through the beginning of the
-/// strong one. The system's blurs have one strength each and a veil that goes with it; here an animation towards one of them stands
-/// still part of the way, which gives less of both.
-final class EdgeBlurView: UIView {
+/// One of the system's blurs, whole and still, that comes in over a ramp. (One that is held part of the way, by an animation that stands
+/// still, has less of a veil, but keeps the main thread busy at every frame, 3 ms, and the app never comes to rest.)
+final class EdgeBlurView: UIVisualEffectView {
     var strength: CGFloat = 1 { didSet { if strength != oldValue { showStrength() } } }
 
     private let edge: VerticalEdge
-    private let faint: MaskedBlur, strong: MaskedBlur
-    /// How far the faint one goes on under the strong one, where it fades out again.
-    private static let overlap: CGFloat = 44
+    private let ramp = RampView()
 
     init(_ edge: VerticalEdge) {
         self.edge = edge
-        faint = MaskedBlur(innerIsTop: edge == .bottom)
-        strong = MaskedBlur(innerIsTop: edge == .bottom)
-        super.init(frame: .zero)
+        super.init(effect: nil)
         isUserInteractionEnabled = false
-        addSubview(faint)
-        addSubview(strong)
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: EdgeBlurView, _: UITraitCollection) in view.start() }
-        // (in the background the system ends every animation, the standing ones too)
-        NotificationCenter.default.addObserver(self, selector: #selector(start), name: UIApplication.willEnterForegroundNotification, object: nil)
-    }
-
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-
-    /// (an animation that stands still must be ended before it is let go)
-    override func willMove(toWindow window: UIWindow?) {
-        super.willMove(toWindow: window)
-        if window == nil { faint.stop(); strong.stop() }
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        start()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let h = bounds.height, reach = EdgeBlur.reach
-        func place(_ view: MaskedBlur, from inner: CGFloat, height: CGFloat, _ ramp: [(at: CGFloat, alpha: CGFloat)]) {
-            view.frame = CGRect(x: 0, y: edge == .bottom ? inner : h - inner - height, width: bounds.width, height: height)
-            view.show(ramp)
-        }
-        place(faint, from: 0, height: min(h, reach + Self.overlap), [(0, 0), (reach * 0.2, 0.35), (reach * 0.45, 1), (reach, 1), (reach + Self.overlap, 0)])
-        let from = reach * 0.3, full = reach - from
-        place(strong, from: from, height: max(0, h - from), [(0, 0), (full * 0.25, 0.12), (full * 0.5, 0.5), (full * 0.75, 0.88), (full, 1)])
-    }
-
-    @objc private func start() {
-        guard window != nil else { return }
-        let look = Look.of(traitCollection.userInterfaceStyle)
-        faint.start(look.style)
-        strong.start(look.style)
+        mask = ramp
+        let layer = ramp.layer as? CAGradientLayer
+        layer?.startPoint = CGPoint(x: 0.5, y: edge == .bottom ? 0 : 1)
+        layer?.endPoint = CGPoint(x: 0.5, y: edge == .bottom ? 1 : 0)
+        layer?.colors = Self.steps.map { UIColor(white: 0, alpha: $0.alpha).cgColor }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: EdgeBlurView, _: UITraitCollection) in view.showStyle() }
+        showStyle()
         showStrength()
     }
 
-    private func showStrength() {
-        let look = Look.of(traitCollection.userInterfaceStyle)
-        isHidden = strength < 0.01 || Look.isLeftOut
-        faint.part = look.part * 0.3 * strength
-        strong.part = look.part * strength
-        strong.contentView.backgroundColor = UIColor(Palette.sheet).withAlphaComponent(look.veil * strength)
-    }
-
-    /// Which of the system's blurs, how much of it, and how much of the page's colour over it: together no more veil than the side menu's.
-    private struct Look {
-        var style: UIBlurEffect.Style, part: CGFloat, veil: CGFloat
-
-        static func of(_ scheme: UIUserInterfaceStyle) -> Look {
-            #if DEBUG
-            if let tried { return tried }
-            #endif
-            return scheme == .dark ? Look(style: .dark, part: 0.7, veil: 0) : Look(style: .light, part: 0.8, veil: 0.1)
-        }
-
-        #if DEBUG
-        /// `-santiago.edge light,0.8,0.1` tries another; `-santiago.no-edge-blur YES`: what it costs over the map, scene "map-meter".
-        private static let tried: Look? = {
-            let p = (UserDefaults.standard.string(forKey: "santiago.edge") ?? "").split(separator: ",").map(String.init)
-            guard p.count == 3, let part = Double(p[1]), let veil = Double(p[2]) else { return nil }
-            let styles: [String: UIBlurEffect.Style] = ["light": .light, "dark": .dark, "regular": .regular, "ultraThin": .systemUltraThinMaterial, "thin": .systemThinMaterial, "chrome": .systemChromeMaterial]
-            return Look(style: styles[p[0]] ?? .regular, part: part, veil: veil)
-        }()
-        static let isLeftOut = UserDefaults.standard.bool(forKey: "santiago.no-edge-blur")
-        #else
-        static let isLeftOut = false
-        #endif
-    }
-}
-
-/// One of the system's blurs, part of the way, that comes in over a ramp.
-private final class MaskedBlur: UIVisualEffectView {
-    var part: CGFloat = 0 { didSet { animator?.fractionComplete = part } }
-
-    private let ramp = RampView()
-    private let innerIsTop: Bool
-    private var animator: UIViewPropertyAnimator?
-
-    init(innerIsTop: Bool) {
-        self.innerIsTop = innerIsTop
-        super.init(effect: nil)
-        mask = ramp
-    }
-
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    func start(_ style: UIBlurEffect.Style) {
-        stop()
-        effect = nil
-        // (SwiftUI may be placing its views without animations just now: the blur would be all there at once)
-        let animates = UIView.areAnimationsEnabled
-        UIView.setAnimationsEnabled(true)
-        defer { UIView.setAnimationsEnabled(animates) }
-        let a = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in self?.effect = UIBlurEffect(style: style) }
-        a.pausesOnCompletion = true
-        a.fractionComplete = part
-        animator = a
-    }
+    /// How much of it is there on the way through `EdgeBlur.reach`: soft at both ends, so that no line is seen.
+    private static let steps: [(at: CGFloat, alpha: CGFloat)] = [(0, 0), (0.2, 0.09), (0.4, 0.4), (0.6, 0.76), (0.8, 0.96), (1, 1)]
 
-    func stop() {
-        animator?.stopAnimation(true)
-        animator = nil
-    }
-
-    /// `points`: how much of it is there, by the distance from its inner end.
-    func show(_ points: [(at: CGFloat, alpha: CGFloat)]) {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.height > 0, ramp.frame != bounds else { return }
         ramp.frame = bounds
-        guard bounds.height > 0, let layer = ramp.layer as? CAGradientLayer else { return }
-        layer.startPoint = CGPoint(x: 0.5, y: innerIsTop ? 0 : 1)
-        layer.endPoint = CGPoint(x: 0.5, y: innerIsTop ? 1 : 0)
-        layer.locations = points.map { NSNumber(value: min(1, $0.at / bounds.height)) }
-        layer.colors = points.map { UIColor(white: 0, alpha: $0.alpha).cgColor }
+        (ramp.layer as? CAGradientLayer)?.locations = Self.steps.map { NSNumber(value: min(1, $0.at * EdgeBlur.reach / bounds.height)) }
     }
+
+    private func showStrength() {
+        isHidden = strength < 0.01 || Self.isLeftOut
+        ramp.alpha = strength
+    }
+
+    private func showStyle() { effect = UIBlurEffect(style: Self.tried ?? (traitCollection.userInterfaceStyle == .dark ? .dark : .light)) }
 
     private final class RampView: UIView {
         override class var layerClass: AnyClass { CAGradientLayer.self }
     }
+
+    #if DEBUG
+    /// `-santiago.edge ultraThin` tries another; `-santiago.no-edge-blur YES`: what it costs over the map, scene "map-meter".
+    private static let tried: UIBlurEffect.Style? = ["regular": .regular, "ultraThin": .systemUltraThinMaterial, "thin": .systemThinMaterial, "chrome": .systemChromeMaterial][UserDefaults.standard.string(forKey: "santiago.edge") ?? ""]
+    private static let isLeftOut = UserDefaults.standard.bool(forKey: "santiago.no-edge-blur")
+    #else
+    private static let tried: UIBlurEffect.Style? = nil
+    private static let isLeftOut = false
+    #endif
 }

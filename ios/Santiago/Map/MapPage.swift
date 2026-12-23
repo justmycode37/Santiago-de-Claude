@@ -18,10 +18,14 @@ struct MapPage: View {
     var body: some View {
         MapCanvas(map: app.map)
             .ignoresSafeArea()
-            .overlay(alignment: .top) { EdgeBlur(edge: .top).frame(height: screen.top + 6 + RoundGlassButton.size + EdgeBlur.reach).ignoresSafeArea(edges: .top) }
-            .overlay(alignment: .bottom) {
-                EdgeBlur(edge: .bottom).frame(height: ShellSize.tabs + ShellSize.gap + app.stripHeight + 6 + EdgeBlur.reach).ignoresSafeArea(edges: .bottom)
-                    .opacity(app.sheetIsUp(search) ? 0 : 1) // (the sheet has the foot of the screen)
+            .overlay {
+                VStack(spacing: 0) {
+                    EdgeBlur(edge: .top).frame(height: screen.top + 6 + RoundGlassButton.size + EdgeBlur.reach)
+                    Spacer(minLength: 0)
+                    EdgeBlur(edge: .bottom).frame(height: ShellSize.tabs + ShellSize.gap + app.stripHeight + 6 + EdgeBlur.reach)
+                        .opacity(app.sheetIsUp(search) ? 0 : 1) // (the sheet has the foot of the screen)
+                }
+                .ignoresSafeArea()
             }
             .onGeometryChange(for: Screen.self) {
                 Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,

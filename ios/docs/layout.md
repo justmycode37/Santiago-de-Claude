@@ -21,7 +21,7 @@ Not another maps app and not another timetable form: the app **answers first**. 
   clear Liquid Glass that stretches a little and enlarges what is under it, then settles into the pill again. Held long with large text a tab shows its name.
 - **The edges of the screen blur**, the top and the foot alike and on every page, as strongly as the page behind the open side menu (`EdgeBlur`): what goes under the clock and
   the round buttons, or under the strip and the tabs, stays there in soft patches of its own colours, a line's yellow, the map's water, down to the very edge. No fade
-  into white or black and no line; it comes in over 52 pt. At the start of a list nothing is to be seen of it, its heading stands clear, and so does the last row at its end.
+  into white or black and no line; it comes in over 60 pt. At the start of a list nothing is to be seen of it, its heading stands clear, and so does the last row at its end.
   The strip is glass with some of the page's colour in it, so that its words stay readable over a badge. Reduce Transparency: the page's plain colour.
 - **The strip** above it, as wide as the screen but for its margins: "Where to?" with the pin, and the turn arrow, which opens the timetable with both ends.
   Under way it is the trip instead: line badge, next step in a few words, grey second line, a chevron; a tap opens the guide on the map.
