@@ -30,7 +30,7 @@ final class OutdoorsTripTests: XCTestCase {
                 continue
             }
             let halves = p.split(separator: ":"), stops = halves[1].split(separator: ">").map(String.init)
-            let modes: [String: Kante_V1_Mode] = ["PB": .cableway, "GB": .cableway, "FUN": .funicular, "IR": .rail, "B": .bus]
+            let modes: [String: Kante_V1_Mode] = ["PB": .cableway, "GB": .cableway, "FUN": .funicular, "CC": .rack, "R": .rail, "IR": .rail, "B": .bus]
             let calls = stops.enumerated().map { i, s in
                 Fx.call(UInt32(i + 1), s, id: "st:\(s)", arr: i > 0 ? Fx.at(t + i * 5) : nil, dep: i < stops.count - 1 ? Fx.at(t + i * 5) : nil)
             }
@@ -49,6 +49,8 @@ final class OutdoorsTripTests: XCTestCase {
         XCTAssertEqual(valley(plans(journey("w", "PB:a>Mid", "w", "GB:b>Valley", "w", "B:c>Village", "GB:d>Other"))), "Valley")
         XCTAssertEqual(valley(plans(journey("B:a>Village"), journey("FUN:a>Foot", "IR:b>City"))), "Foot")
         XCTAssertNil(valley(plans(journey("w"), journey("B:a>Village", "GB:b>Up"))))
+        // a rack railway (Gornergrat) is a train, here and on the web
+        XCTAssertNil(valley(plans(journey("CC:Gornergrat>Zermatt", "w", "R:Zermatt>Visp"))))
     }
 
     func testAStopOnTheLifts() {
