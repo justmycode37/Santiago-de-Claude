@@ -5,6 +5,8 @@ struct Station3DCard: View {
     let store: Station3DStore
     @Binding var rest: Station3DRest
     @Binding var height: CGFloat
+    /// Its height where only what to do now is seen.
+    @Binding var lowest: CGFloat
     /// The height of the screen.
     let screen: CGFloat
     let done: () -> Void
@@ -31,7 +33,7 @@ struct Station3DCard: View {
                 .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { guide = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { (guide, lowest) = ($0, $0) }
         }
         .scrollEdgeEffectStyle(.soft, for: .all)
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)

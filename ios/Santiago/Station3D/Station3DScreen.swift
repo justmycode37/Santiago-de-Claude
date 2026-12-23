@@ -18,6 +18,8 @@ struct Station3DScreen: View {
     @State private var rest: Station3DRest = .saved
     @State private var before: Station3DRest?
     @State private var cardHeight: CGFloat = 0
+    /// The card at its lowest.
+    @State private var cardLow: CGFloat = 0
     @State private var headHeight: CGFloat = 0
     @State private var size = CGSize.zero
     @State private var topInset: CGFloat = 0
@@ -28,7 +30,7 @@ struct Station3DScreen: View {
     }
 
     private var isReady: Bool { store.phase == .ready }
-    private var covered: CGFloat { isReady ? min(cardHeight, size.height * 0.5) : 0 }
+    private var covered: CGFloat { isReady ? Station3DRest.covered(by: cardHeight, low: cardLow, of: size.height) : 0 }
 
     var body: some View {
         ZStack {
@@ -48,7 +50,7 @@ struct Station3DScreen: View {
             size = CGSize(width: $0[0], height: $0[1]); topInset = $0[2]
         }
         .sheet(isPresented: .constant(isReady)) {
-            Station3DCard(store: store, rest: $rest, height: $cardHeight, screen: size.height) { if store.finish() { onDone() } }
+            Station3DCard(store: store, rest: $rest, height: $cardHeight, lowest: $cardLow, screen: size.height) { if store.finish() { onDone() } }
         }
         .task(id: attempt) {
             await store.open(look: StationLook(dark: scheme == .dark), still: still, textScale: min(textScale, 1.7))
@@ -96,6 +98,9 @@ struct Station3DScreen: View {
 /// The heights the card rests at: the way and its buttons, about half the screen, all of it.
 enum Station3DRest: String {
     case low, half, large
+
+    /// What the card takes from the scene and its buttons: half the screen at most, but never less than it needs at its lowest (large text).
+    static func covered(by height: CGFloat, low: CGFloat, of screen: CGFloat) -> CGFloat { min(height, max(screen * 0.5, min(low, screen * 0.8))) }
 
     private static let key = "santiago.station3d.card"
     static var saved: Station3DRest { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .low }

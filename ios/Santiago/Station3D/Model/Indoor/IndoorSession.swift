@@ -31,6 +31,8 @@ actor IndoorSession {
         graph = IndoorModel(model, day: day)
         filter = IndoorFilter(graph, options)
         signs = SignLocator(graph)
+        // (no floors, nothing to be on: the position as the phone has it)
+        away = graph.levels.isEmpty
     }
 
     // MARK: - What the sensors say
@@ -40,7 +42,7 @@ actor IndoorSession {
         let xy = model.toLocal(.init(latitude: latitude, longitude: longitude)), acc = accuracy > 0 ? accuracy : 30
         gps = GPS(xy: xy, accuracy: acc, course: course.flatMap { $0 >= 0 ? $0 : nil }, at: taken)
         changed = true
-        away = graph.outside(xy) - max(0, accuracy) > Self.farM
+        away = graph.levels.isEmpty || graph.outside(xy) - max(0, accuracy) > Self.farM
         if away { return }
         filter.gps(t: now, x: xy.x, y: xy.y, accuracy: acc)
         if now - taken < Self.gpsFreshS { live = true }
@@ -77,12 +79,14 @@ actor IndoorSession {
         guard seenSigns[key] == nil else { return nil }
         seenSigns[key] = now
         let m = signs.match(text)
+        if graph.levels.isEmpty { return m }
         if !m.observations.isEmpty { SignLocator.apply(m, to: filter, t: now); live = true; changed = true }
         return m
     }
 
     /// You say where you are.
     func here(level: Double, xy: Station3D.XY? = nil) {
+        guard !graph.levels.isEmpty else { return }
         filter.prior(li: graph.index(ofLevel: level) ?? graph.floor(of: level), x: xy?.x, y: xy?.y, r: xy == nil ? 60 : 15)
         live = true; changed = true
     }

@@ -242,6 +242,21 @@ final class StationScreenTests: XCTestCase {
         XCTAssertNotNil(a); XCTAssertNil(b, "the same sign a moment ago"); XCTAssertNotNil(c)
     }
 
+    /// A model without floors: the position is shown as it comes.
+    func testAStationWithoutFloors() async {
+        var m = model
+        m.levels = []
+        let s = IndoorSession(m, day: "2026-12-08"), here = m.toCoordinate(XY(0, -40))
+        await s.start(of: try? way())
+        await s.here(level: 0)
+        await s.sign("Gleis 1", now: 1)
+        await s.pressure(950, t: 1.5)
+        await s.gps(latitude: here.latitude, longitude: here.longitude, accuracy: 6, course: nil, at: 2, now: 2)
+        let fix = await s.news(now: 2.1)
+        XCTAssertEqual(fix?.xy.y ?? 0, -40, accuracy: 1)
+        XCTAssertNil(fix?.level)
+    }
+
     func testADisturbedCompassSaysNothing() async {
         let s = IndoorSession(model, day: "2026-12-08"), here = model.toCoordinate(XY(0, -40))
         func heading(at t: Double) async -> Double? {
