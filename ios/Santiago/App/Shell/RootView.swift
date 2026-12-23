@@ -100,8 +100,10 @@ struct ShellFoot: View {
         .frame(maxWidth: .infinity)
         .background(alignment: .bottom) {
             if !app.searching {
-                FootFade(height: ShellSize.tabs + ShellSize.gap + (showsStrip ? app.stripHeight + 56 : 40), plain: ShellSize.tabs + 4).padding(.horizontal, -ShellSize.side)
-                    .ignoresSafeArea(edges: .bottom)
+                // (on a page that was opened no higher than the tabs: its own button floats above them)
+                FootFade(height: ShellSize.tabs + (showsStrip ? ShellSize.gap + app.stripHeight + 56 : 16), plain: ShellSize.tabs + (showsStrip ? 4 : -4))
+                    .padding(.horizontal, -ShellSize.side)
+                    .padding(.bottom, -foot) // (down to the edge of the screen)
             }
         }
         .animation(.smooth(duration: 0.28), value: showsStrip)
