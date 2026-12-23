@@ -134,7 +134,7 @@ struct ExplorePage: View {
             let now = AppClock.now
             var kinds: Set<Suggestion.Kind> = [.trip]
             for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)] where addons.isEnabled(addon) { kinds.insert(kind) }
-            let c = ExploreStore.Circumstances(here: SportPoint(app.here), isPosition: isPosition, kinds: kinds, isBarrierFree: isBarrierFree,
+            let c = ExploreStore.Circumstances(here: SportPoint(app.here), isPosition: isPosition, kinds: kinds, isBarrierFree: isBarrierFree, tags: Set(settings.settings.eventTags),
                                                events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options)
             await store.update(c, now: now, openLifts: openLifts, ask: ask)
             try? await Task.sleep(for: .seconds(60))
@@ -142,30 +142,55 @@ struct ExplorePage: View {
     }
 }
 
-/// A suggestion: a symbol, a name, and why then, when to leave and how long it takes.
+/// A suggestion on two lines: a symbol, the name over what it is and how long the way is, and at the end when to leave.
 private struct SuggestionRow: View {
     let suggestion: Suggestion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var width = 28.0
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
+        HStack(spacing: 14) {
             if !typeSize.isAccessibilitySize {
-                Image(systemName: suggestion.kind.symbol).font(.title3).foregroundStyle(.primary).frame(width: width).accessibilityHidden(true)
+                Image(systemName: suggestion.kind.symbol).font(.title3).foregroundStyle(.primary).frame(width: width)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: suggestion.name).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                Group {
-                    Text(verbatim: ExploreText.reason(suggestion, now: AppClock.now))
-                    if let way = ExploreText.way(suggestion) { Text(verbatim: way).contentTransition(.opacity) }
+            if isLarge {
+                VStack(alignment: .leading, spacing: 2) {
+                    name
+                    Text(verbatim: [facts, way].compactMap(\.self).joined(separator: " · ")).modifier(Grey())
+                    if let leave { Text(verbatim: [leave.below, leave.time].compactMap(\.self).joined(separator: " ")).modifier(Grey()) }
                 }
-                .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                .multilineTextAlignment(.leading)
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        name.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        if let time = leave?.time { Text(verbatim: time).fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary).fixedSize() }
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text(verbatim: facts).lineLimit(1) // (a long venue is cut, not the time it takes)
+                        if let way { Text(verbatim: " · \(way)").lineLimit(1).fixedSize().contentTransition(.opacity) }
+                        Spacer(minLength: 12)
+                        if let leave { Text(verbatim: leave.below).fixedSize() }
+                    }
+                    .modifier(Grey())
+                }
             }
-            .multilineTextAlignment(.leading)
         }
-        .padding(.vertical, 9)
-        .frame(minHeight: 60)
-        .accessibilityElement(children: .combine)
+        .padding(.vertical, 8)
+        .frame(minHeight: 62)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: ExploreText.spoken(suggestion, now: AppClock.now)))
+    }
+
+    /// The words need the whole width.
+    private var isLarge: Bool { typeSize >= .xxLarge }
+    private var name: some View { Text(verbatim: suggestion.name).foregroundStyle(.primary) }
+    private var facts: String { ExploreText.facts(suggestion, now: AppClock.now) }
+    private var way: String? { ExploreText.way(suggestion) }
+    private var leave: (time: String?, below: String)? { ExploreText.leave(suggestion) }
+
+    private struct Grey: ViewModifier {
+        func body(content: Content) -> some View { content.font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
     }
 }
 

@@ -15,6 +15,8 @@ final class ExploreStore {
         var isPosition: Bool
         var kinds: Set<Suggestion.Kind>
         var isBarrierFree: Bool
+        /// The kinds chosen in "Events for you".
+        var tags: Set<String> = []
         var events: [CommunityEvent]
         /// What journeys are planned with, in a word: other settings, other times.
         var options = 0
@@ -136,7 +138,7 @@ final class ExploreStore {
         let day = Self.key(start), here = place?.at ?? c.here
         while true {
             let known = answers.filter { $0.key.hasPrefix(day + "|") }.map { (String($0.key.dropFirst(day.count + 1)), $0.value.travel.map { $0.isGone(asked) ? $0.withoutTime : $0 }) }
-            let q = ExploreQuestion(now: start, here: here, kinds: c.kinds, data: data, events: c.events, openLifts: openLifts == nil ? [:] : lifts.compactMapValues(\.open),
+            let q = ExploreQuestion(now: start, here: here, kinds: c.kinds, data: data, events: c.events, tags: c.tags, openLifts: openLifts == nil ? [:] : lifts.compactMapValues(\.open),
                                     isBarrierFree: c.isBarrierFree, travel: Dictionary(uniqueKeysWithValues: known.compactMap { id, t in t.map { (id, $0) } }),
                                     kept: kept[day] ?? [], without: without, last: last)
             let list = await Self.choose(q, count)

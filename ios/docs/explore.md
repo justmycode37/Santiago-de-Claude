@@ -18,12 +18,14 @@ Run the script again when the web app's data is renewed: `node ios/scripts/build
 
 ## What is good for today
 
-`ExploreQuestion.choose` (`Explore/Model/Suggestions.swift`) is a pure function: the same question has the same answer. At most five, one of each kind before a second one, the
-nearest first. Only kinds whose add-on is on; day trips need none.
+`ExploreQuestion.choose` (`Explore/Model/Suggestions.swift`) is a pure function: the same question has the same answer. At most four, one of each kind; a second one
+only where the other kinds have nothing. In the ski season skiing comes first, else a hike; within a kind the nearest that is worth it. Only kinds whose add-on is on; day trips need none.
 
-- **Events**: today at a stated time, still to come when one gets there or on for another 45 minutes, at most 45 minutes away.
+- **Events**: today at a stated time, still to come when one gets there or on for another 45 minutes, at most 45 minutes away. What many go to (a market, a concert, a festival, an
+  exhibition, by its name) and what was chosen in "Events for you" before the rest, and what is for somebody in particular (language learners, women, advice …) last. The listings are of community
+  events: they have few of the first.
 - **Skiing**: December to April, two hours of lifts left on arrival (they usually run from 08:30 to 16:30), at least two lifts. The more lifts, the longer the way may be (45 to 150 minutes).
-  With *Lift busyness* on, LiftRadar says how many are open, and an area with none is left out; without it the line says "24 lifts, usually until 16:30", not that they are open.
+  With *Lift busyness* on, LiftRadar says how many are open, and an area with none is left out; without it the line says "24 lifts", not that they are open.
 - **Mountain biking**: May to October, two hours of light left.
 - **Hikes**: 1 to 5 hours, nothing difficult, a stop near both ends, back half an hour before sunset, not longer to reach than to walk. Below the height that is usually free of snow in that month: a
   rule of thumb (`snowFree`), not a snow report.
@@ -33,7 +35,7 @@ nearest first. Only kinds whose add-on is on; day trips need none.
 Of hikes and day trips the day picks among the eight nearest that hold: another one tomorrow, the same all day. What was shown stays as long as it is true, until one is more than 5 km further on.
 
 **For the weekend** (below, from Monday to Saturday): the same choice as of 08:00 on Saturday and on Sunday, two for each day (three on a Saturday, for Sunday), other ones than today's, and on Sunday other kinds
-before those of Saturday. Whether lifts are open is not known days ahead: the line gives the usual hours. On a Sunday after 14:00, with fewer than three left for today, tomorrow's are shown instead.
+before those of Saturday. Whether lifts are open is not known days ahead. On a Sunday after 14:00, with fewer than three left for today, tomorrow's are shown instead.
 
 ## When to leave, and how long it takes
 

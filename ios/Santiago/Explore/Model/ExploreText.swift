@@ -17,18 +17,49 @@ nonisolated enum ExploreText {
         }
     }
 
-    /// The first grey line: why; for another day, first which one.
-    static func reason(_ s: Suggestion, now: Date) -> String { [s.day.map(weekday), why(s.why, now: now)].compactMap(\.self).joined(separator: " · ") }
+    /// The second line without its end: "Skiing · 24 lifts", "Museum · until 17:00", "14:00 · Münsterplatz", "Hike of 3 h 15 min".
+    static func facts(_ s: Suggestion, now: Date) -> String {
+        let facts: [String] = switch s.why {
+        case .event(let start, let end, let venue):
+            [start > now ? SwissTime.clock(start) : end.map { String(localized: "until \(SwissTime.clock($0))") } ?? SwissTime.clock(start), venue]
+        case .lifts(let open, let all): [String(localized: "Skiing"), open.map { lifts($0, open: true) } ?? lifts(all, open: false)]
+        case .trails(let km, _): [String(localized: "\(String(km)) km of trails")]
+        case .hike(let minutes, _): [String(localized: "Hike of \(Self.minutes(minutes))")]
+        case .visit(let kind, let from, let until):
+            [place(kind), from.map { String(localized: "from \($0)") } ?? until.map { String(localized: "until \($0)") } ?? ""]
+        }
+        return facts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
-    /// The second: when to leave and how long the way is, "Leave 09:12 · 1 h 24 min by train"; how far away, while nobody has said.
+    /// Its end: how long the way is, "1 h 45 min", "8 min on foot"; how far away, while nobody has said.
     static func way(_ s: Suggestion) -> String? {
         switch s.travel {
-        case .takes(let minutes, _, let mode, let leave)?:
-            let way = Self.way(minutes, by: mode)
-            return leave.map { "\(String(localized: "Leave \(SwissTime.clock($0))")) · \(way)" } ?? way
-        case .none?: return nil
-        case nil: return away(s.km)
+        case .takes(let minutes, _, nil, _)?: way(minutes, by: nil)
+        // (beside the hours of the hike it has to say which these are)
+        case .takes(let minutes, _, _, _)?: s.kind == .hike ? String(localized: "\(Self.minutes(minutes)) away") : Self.minutes(minutes)
+        case .none?: nil
+        case nil: away(s.km)
         }
+    }
+
+    /// At the end of the row: when to leave, over the word for it or the day.
+    static func leave(_ s: Suggestion) -> (time: String?, below: String)? {
+        let day = s.day.map(weekday)
+        if case .takes(_, _, _, let leave?)? = s.travel { return (SwissTime.clock(leave), day ?? String(localized: "leave")) }
+        return day.map { (nil, $0) }
+    }
+
+    /// All of it as VoiceOver says it: "Grindelwald, Skiing · 24 lifts, 1 h 45 min by train, Leave Sat 08:04".
+    static func spoken(_ s: Suggestion, now: Date) -> String {
+        var parts = [s.name, facts(s, now: now)], day = s.day.map(weekday)
+        if case .takes(let minutes, _, let mode, let leave)? = s.travel {
+            parts.append(way(minutes, by: mode))
+            if let leave {
+                parts.append(String(localized: "Leave \([day, SwissTime.clock(leave)].compactMap(\.self).joined(separator: " "))"))
+                day = nil
+            }
+        } else if let way = way(s) { parts.append(way) }
+        return (parts + [day].compactMap(\.self)).joined(separator: ", ")
     }
 
     /// "Sat"
@@ -50,29 +81,6 @@ nonisolated enum ExploreText {
     /// "850 m away", "12 km away": as the crow flies, while nobody has said how long it takes.
     static func away(_ km: Double) -> String { String(localized: "\(distance(km)) away") }
     static func distance(_ km: Double) -> String { km < 0.995 ? JourneyTimeline.distance(km * 1000) : km < 10 ? String(format: "%.1f km", km) : "\(Int(km.rounded())) km" }
-
-    /// "14:00 · Münsterplatz", "24 lifts, usually until 16:30", "Hike of 3 h 15 min · light until 16:42".
-    static func why(_ why: Suggestion.Why, now: Date) -> String {
-        switch why {
-        case .event(let start, let end, let venue):
-            let when = start > now ? SwissTime.clock(start) : end.map { String(localized: "Until \(SwissTime.clock($0))") } ?? SwissTime.clock(start)
-            return venue.isEmpty ? when : "\(when) · \(venue)"
-        case .lifts(let open?, _): return lifts(open, open: true)
-        case .lifts(nil, let all): return String(localized: "\(lifts(all, open: false)), usually until 16:30")
-        case .trails(let km, let count):
-            let trails = String(localized: "\(String(km)) km of trails")
-            return count > 0 ? "\(trails) · \(lifts(count, open: false))" : trails
-        case .hike(let minutes, let light): return String(localized: "Hike of \(self.minutes(minutes)) · light until \(SwissTime.clock(light))")
-        case .visit(let kind, let from, let until):
-            let hours: String? = switch (from, until) {
-            case (nil, nil): String(localized: "Always open")
-            case (nil, let until?): String(localized: "open until \(until)")
-            case (let from?, nil): String(localized: "open from \(from)")
-            case (let from?, let until?): String(localized: "open \("\(from)\u{2060}–\u{2060}\(until)")")
-            }
-            return [place(kind), hours].compactMap(\.self).joined(separator: " · ")
-        }
-    }
 
     /// "42 lifts open", "24 lifts". (The number as text: "%lld lifts" are those of a station, another word in German, French and Italian.)
     static func lifts(_ n: Int, open: Bool) -> String {

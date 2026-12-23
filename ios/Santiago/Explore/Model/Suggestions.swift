@@ -73,6 +73,8 @@ nonisolated struct ExploreQuestion: Sendable {
     var data = ExploreData()
     /// Those of "Events for you".
     var events: [CommunityEvent] = []
+    /// The kinds of them that the traveller chose there.
+    var tags: Set<String> = []
     /// How many lifts are open, by ski area, where that is known.
     var openLifts: [String: Int] = [:]
     /// Without stairs or in a wheelchair: only ways and places signed as free of barriers.
@@ -87,20 +89,26 @@ nonisolated struct ExploreQuestion: Sendable {
     var last: Set<Suggestion.Kind> = []
 
     /// At most so many, and so many of one kind (where there is no other kind, more).
-    static let most = 5, mostOfAKind = 2, mostOfOneKind = 4
+    static let most = 4, mostOfAKind = 2, mostOfOneKind = 4
     /// Of so many near ones the day picks (another day, others).
     static let pool = 8
 
     // MARK: The choice
 
-    /// The best of each kind, then the second ones, the nearest first.
+    /// What the season is best for comes first.
+    private var order: [Suggestion.Kind] {
+        let kinds: [Suggestion.Kind] = SportTrip.isSkiSeason(now) ? [.ski, .event, .hike, .trip] : [.hike, .event, .trip, .bike]
+        return kinds.filter { !last.contains($0) } + kinds.filter(last.contains)
+    }
+
+    /// The best of each kind; second ones only where the other kinds have nothing.
     func choose(_ count: Int = most) -> [Suggestion] {
-        let byKind = (Suggestion.Kind.allCases.filter { !last.contains($0) } + Suggestion.Kind.allCases.filter(last.contains)).filter(kinds.contains).map(candidates).filter { !$0.isEmpty }
+        let byKind = order.filter(kinds.contains).map(candidates).filter { !$0.isEmpty }
         var chosen: [Suggestion] = []
         for turn in 0..<(byKind.count > 1 ? Self.mostOfAKind : Self.mostOfOneKind) {
             for list in byKind where chosen.count < count && list.indices.contains(turn) { chosen.append(list[turn]) }
         }
-        return chosen.sorted { ($0.km, $0.id) < ($1.km, $1.id) }
+        return chosen
     }
 
     /// Those of a kind to suggest, the best first.
@@ -178,6 +186,18 @@ nonisolated struct ExploreQuestion: Sendable {
 
     // MARK: Events
 
+    /// What many go to, by the name of the event in the languages they are in.
+    private static let forMany = ["markt", "market", "marché", "mercat", "konzert", "concert", "festival", "ausstellung", "exposition", "exhibition", "mostra", "openair", "umzug"]
+    /// For somebody in particular.
+    private static let forSome: Set<String> = ["newcomers", "language", "employment", "advice", "health", "women", "lgbtq", "deaf", "blind-low-vision", "adaptive-sport"]
+
+    /// 0: many would go, 1: anybody could, 2: for somebody in particular, who has not chosen it in "Events for you".
+    func rank(_ e: CommunityEvent) -> Int {
+        if !Set(e.tags).isDisjoint(with: tags) { return 0 }
+        if !Self.forSome.isDisjoint(with: e.tags) { return 2 }
+        return Self.forMany.contains { e.title.localizedStandardContains($0) } ? 0 : 1
+    }
+
     /// Today's, still to come or on for a good while yet; a series and a venue once.
     private var eventsToday: [Suggestion] {
         let calendar = SwissTime.calendar
@@ -190,7 +210,7 @@ nonisolated struct ExploreQuestion: Sendable {
                 return .event(start: start, end: e.end, venue: e.venue.components(separatedBy: ", ").first ?? e.venue)
             }
             // (an hour to wait counts as much as six minutes' way)
-            f?.score += max(0, start.timeIntervalSince(now)) / 600
+            f?.score += max(0, start.timeIntervalSince(now)) / 600 + 1000 * Double(rank(e))
             return f
         }
         let byID = Dictionary(events.map { ("event:\($0.id)", $0) }, uniquingKeysWith: { a, _ in a })
