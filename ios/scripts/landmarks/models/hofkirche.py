@@ -54,7 +54,7 @@ def towers(b):
     lancet = lambda u, z, w, h, n=2: O(u, z, w, h, 'pointed', depth=0.75, glass='dark', frame=(0.2, 0.05), sill=(0.25, 0.12, 0.25), plate=0.4, lights=tracery(u, z, w, h, n) if near else None)
     slot = lambda u, z, w=0.5, h=1.8: O(u, z, w, h, 'arch', depth=0.35, glass='dark', frame=(0.15, 0.03))
     for x0, x1, y0, y1, cx, cy, h in ((-33.17, -24.95, 5.45, 13.45, -29.08, 9.38, 4.72), (-33.08, -24.45, -13.93, -5.66, -28.78, -9.8, 4.84)):
-        north = y0 > 0; lx, ly = x1 - x0, y1 - y0; Z = 478.62
+        north = y0 > 0; lx, ly = x1 - x0, y1 - y0; Z = 478.8
         with b.part('towers'):
             w, bh, off = (2.2, 5.15, 1.34) if north else (2.5, 5.5, 1.52); m = y1 - (9.5 if north else -9.83)
             op = [lancet(m - off, 471.7, w, bh, 3), lancet(m + off, 471.7, w, bh, 3), slot(m, 467.15 if north else 466.75), slot(m - 0.1, 458.0)]
@@ -252,7 +252,7 @@ def choir(b):
 
 def aisle(b, s):
     """One side: tall windows between flat strips, a lean-to roof, and at the choir a wall of two storeys under a small roof of its own."""
-    yw, xw, xe = 15.25, -24.75, 32.35; ye, ze = 16.4, 458.05; yt = 6.65; zt = 463.12 if s < 0 else 462.8; near = b.lod == 0; k = (zt - ze) / (ye - yt); R = lambda y: ze + (ye - y) * k; q = lambda pts: pts if s < 0 else pts[::-1]
+    yw, xw, xe = 15.25, -24.75 if s < 0 else -24.97, 32.35; ye, ze = 16.4, 458.05; yt = 6.65; zt = 463.12 if s < 0 else 462.8; near = b.lod == 0; k = (zt - ze) / (ye - yt); R = lambda y: ze + (ye - y) * k; q = lambda pts: pts if s < 0 else pts[::-1]
     side = ((xw, -yw), (xe, -yw)) if s < 0 else ((xe, yw), (xw, yw)); u = lambda x: x - xw if s < 0 else xe - x
     east = ((xe, -yw), (xe, -6.5)) if s < 0 else ((xe, 6.5), (xe, yw)); v = lambda y: yw - y if s < 0 else y - 6.5
     with b.part('aisles'):
