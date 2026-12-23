@@ -9,8 +9,9 @@ have it. A new one is a case there, and one in `AddonPreferences` when it has se
 of those are on, in the web's shape. A new device has none; one that was used before the add-ons keeps them all. Ask
 `addons.isEnabled(.ar)`. Removing keeps what an add-on saved.
 
-`AddonsScreen` lists them as the App Store does, `AddonDetailScreen` is the page of one. Everything is in the app already, so "Get"
-downloads nothing: the web's "Downloading…", "Try again" and update states are gone.
+`AddonsScreen` lists what is on this iPhone, with a switch, and what there is more of, with a plus ("Add", the web's "Get");
+`AddonDetailScreen` is the page of one, with "Remove". One this device cannot have says why in place of its button. Everything is in the
+app already, so adding downloads nothing: the web's "Downloading…", "Try again" and update states are gone.
 
 ## Community events
 
@@ -18,9 +19,11 @@ downloads nothing: the web's "Downloading…", "Try again" and update states are
 `community-programmes.js`, `swiss-workshops.js` and the listings in `events/index.ts`: run it when those change.
 
 - `Model/EventDates.swift` reads the dates out of the listings' words: when one starts and when it is over.
+- `Model/EventPhrases.swift`: our own words about price, registration, who may come and the rhythm ("Tuesdays in even-numbered weeks") in
+  the app's languages. What the organiser wrote stays as it is, with "Translate" on the event's page.
 - `EventFilter.visible`: events with any tag of "Events for you"; with none chosen all of them, except language courses and the others for
   newcomers, which need "New to Switzerland".
-- `EventsScreen`: the list, nearest or soonest first, by date and search. `EventsScreen(topic: .language)` is the search's "Language courses"
+- `EventsScreen`: the list, nearest or soonest first, by date and search. The dates of a series (same name, same pin) are one row, at the next of them: "+4 dates". `EventsScreen(topic: .language)` is the search's "Language courses"
   (`SheetRoute.languageCourses`): while it is open the map shows the courses, at most six.
 - `EventDetailScreen`: picture, facts, the journey (arriving by the start of an event ahead), the calendar (the system's editor, which needs
   no permission), a share of the web app's link, the iPhone's own translation for a text in another language.
