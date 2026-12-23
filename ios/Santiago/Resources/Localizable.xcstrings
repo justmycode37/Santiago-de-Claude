@@ -248,28 +248,6 @@
         }
       }
     },
-    "%@ class: %@ expected": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ Klasse: %@ erwartet"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ classe : %@ (prévision)"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ classe: %@ (previsione)"
-          }
-        }
-      }
-    },
     "%@ could not be saved on this device.": {
       "localizations": {
         "de": {
@@ -3844,28 +3822,6 @@
         }
       }
     },
-    "A typical train at the platform: where yours stops isn't known.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ein typischer Zug am Gleis: Wo Ihrer hält, ist nicht bekannt."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un train typique au quai : l’endroit où le vôtre s’arrête n’est pas connu."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un treno tipico al binario: non si sa dove si ferma il tuo."
-          }
-        }
-      }
-    },
     "A typical tram is drawn at its stop: its shape and the exact place it stops are approximate.": {
       "localizations": {
         "de": {
@@ -4752,28 +4708,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tutti gli eventi"
-          }
-        }
-      }
-    },
-    "All floors": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alle Ebenen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tous les étages"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tutti i piani"
           }
         }
       }
@@ -10011,6 +9945,29 @@
         }
       }
     },
+    "Coach order is published about {1} hours before the train starts": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Zugformation wird etwa {1} Stunden vor der Abfahrt des Zuges publiziert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La composition du train est publiée environ {1} heures avant le départ du train"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La composizione del treno viene pubblicata circa {1} ore prima della partenza del treno"
+          }
+        }
+      }
+    },
     "Coach order · Sectors unknown": {
       "localizations": {
         "de": {
@@ -10051,28 +10008,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Posizioni delle carrozze non disponibili per questo binario."
-          }
-        }
-      }
-    },
-    "Coaches of the train": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wagen des Zuges"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voitures du train"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Carrozze del treno"
           }
         }
       }
@@ -14156,28 +14091,6 @@
         }
       }
     },
-    "Expected": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erwartet"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prévu"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previsto"
-          }
-        }
-      }
-    },
     "Expected crowding": {
       "localizations": {
         "de": {
@@ -15383,6 +15296,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Segui il percorso a piedi"
+          }
+        }
+      }
+    },
+    "Following": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird mitverfolgt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguendo"
           }
         }
       }
@@ -16668,28 +16604,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Salire in questa carrozza · settore %@"
-          }
-        }
-      }
-    },
-    "Get or switch on the 3D stations add-on to see this station in 3D.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add-on «3D-Bahnhöfe» laden oder einschalten, um diesen Bahnhof in 3D zu sehen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Obtenez ou activez l’extension Gares en 3D pour voir cette gare en 3D."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scarica o attiva l’estensione Stazioni 3D per vedere questa stazione in 3D."
           }
         }
       }
@@ -20937,6 +20851,29 @@
         }
       }
     },
+    "Left {1} ago": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor {1} abgefahren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti il y a {1}"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partito {1} fa"
+          }
+        }
+      }
+    },
     "Leisure park": {
       "extractionState": "manual",
       "localizations": {
@@ -24787,6 +24724,28 @@
         }
       }
     },
+    "Next step": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächster Schritt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Étape suivante"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossimo passo"
+          }
+        }
+      }
+    },
     "Next stop": {
       "localizations": {
         "de": {
@@ -25070,28 +25029,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Per questo treno non è indicata nessuna carrozza di 2a classe con posti per sedie a rotelle: il percorso porta alla carrozza aperta più vicina; chiedi al personale sul marciapiede."
-          }
-        }
-      }
-    },
-    "No 3D view": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine 3D-Ansicht"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pas de vue 3D"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nessuna vista 3D"
           }
         }
       }
@@ -39184,28 +39121,6 @@
         }
       }
     },
-    "Stretch the floors": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ebenen auseinanderziehen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Écarter les étages"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Distanzia i piani"
-          }
-        }
-      }
-    },
     "Studio": {
       "extractionState": "manual",
       "localizations": {
@@ -39457,28 +39372,6 @@
       }
     },
     "Swap start and destination": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start und Ziel tauschen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inverser départ et destination"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inverti partenza e destinazione"
-          }
-        }
-      }
-    },
-    "Swap start and end": {
       "localizations": {
         "de": {
           "stringUnit": {
@@ -43747,29 +43640,6 @@
         }
       }
     },
-    "To": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nach"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "À"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A"
-          }
-        }
-      }
-    },
     "To find the way from where you are.": {
       "localizations": {
         "de": {
@@ -44986,28 +44856,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Viaggio al lavoro"
-          }
-        }
-      }
-    },
-    "True heights": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Echte Höhen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hauteurs réelles"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Altezze reali"
           }
         }
       }
@@ -48852,82 +48700,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tutto il percorso"
-          }
-        }
-      }
-    },
-    "Whole way · %lld steps": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Whole way · %lld step"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Whole way · %lld steps"
-                }
-              }
-            }
-          }
-        },
-        "de": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Ganzer Weg · %lld Schritt"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Ganzer Weg · %lld Schritte"
-                }
-              }
-            }
-          }
-        },
-        "fr": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Tout le chemin · %lld étape"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Tout le chemin · %lld étapes"
-                }
-              }
-            }
-          }
-        },
-        "it": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Tutto il percorso · %lld passo"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Tutto il percorso · %lld passi"
-                }
-              }
-            }
           }
         }
       }
@@ -54847,6 +54619,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "nella sua direzione"
+          }
+        }
+      }
+    },
+    "{1} to spare": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{1} Reserve"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{1} de marge"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{1} di margine"
           }
         }
       }
