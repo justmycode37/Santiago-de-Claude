@@ -202,7 +202,7 @@ final class MapHost: NSObject {
     private func configure() {
         switch model.style {
         case .standard:
-            let c = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: quiet.isEmpty ? .default : .muted)
+            let c = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .muted) // (pale, so that what Santiago draws stands out)
             c.pointOfInterestFilter = Self.landmarks
             c.showsTraffic = false
             view.preferredConfiguration = c
