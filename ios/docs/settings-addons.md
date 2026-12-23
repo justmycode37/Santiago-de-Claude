@@ -15,7 +15,7 @@ query them.
 
 ## Add-ons
 
-`Addon` lists the five add-ons. `Addons` keeps `installed` and `enabled` in `UserDefaults` (`santiago.addons.v1`).
+`Addon` lists the add-ons. `Addons` keeps `installed` and `enabled` in `UserDefaults` (`santiago.addons.v1`).
 Removing keeps the add-on's own data (as on the web). `AddonsScreen` has the installed / available lists and each add-on's
 own preferences.
 
