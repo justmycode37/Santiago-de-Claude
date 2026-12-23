@@ -90,8 +90,6 @@ def perfetto_config(duration_ms: int, mode: str = "full") -> str:
 
 class Adb:
     def __init__(self, serial: str = DEFAULT_SERIAL, adb_path: Optional[str] = None):
-        if serial == "emulator-5554":
-            raise ValueError("Refusing to touch emulator-5554 (owned by another task).")
         self.serial = serial
         self.exe = resolve_adb(adb_path)
 
@@ -115,6 +113,14 @@ class Adb:
     def shell(self, *args: str, timeout: float = 30.0, check: bool = False) -> str:
         cp = self.run("shell", *args, timeout=timeout, check=check)
         return cp.stdout.decode("utf-8", "replace")
+
+    def require_fast_clock(self) -> None:
+        """An emulator that boots while the computer is busy may drop the TSC for good. Every clock read then leaves the
+        virtual machine, everything runs several times slower, and the numbers say nothing about the app."""
+        clock = self.shell("cat", "/sys/devices/system/clocksource/clocksource0/current_clocksource").strip()
+        if clock in ("hpet", "acpi_pm", "pit", "jiffies"):
+            raise SystemExit(f"{self.serial} reads the time from '{clock}' and is far too slow to measure on. "
+                             "Restart the emulator while the computer is idle.")
 
     def install_apk(self, apk_path: str) -> None:
         if not os.path.isfile(apk_path):

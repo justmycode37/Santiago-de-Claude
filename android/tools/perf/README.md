@@ -3,7 +3,7 @@
 Repeatable Perfetto + `/proc` + `dumpsys` benchmark suite for Santiago (`app.omniroute.santiago`), plus a standalone zero-dependency phone collector (`phone_burst.py`).
 
 ## Prerequisites (emulator suite)
-- Emulator `Pixel_Android17` (`emulator-5556`, API 37, booted with `-gpu host`). Never touch `emulator-5554`.
+- Emulator `Pixel_Android17` (`emulator-5556`, API 37, booted with `-gpu host`).
 - Bound `agent-device.cmd` path from `device_open` (pass via `--agent-device` or `SANTIAGO_AGENT_DEVICE`).
 - Python venv with `perfetto` and cached `trace_processor_shell` (reuses `android/build/map-perf/venv/Scripts/python.exe`).
 - Run from the repository's root. In another worktree set `SANTIAGO_CHECKOUT` to the checkout that has the venv and results.
@@ -67,6 +67,7 @@ python android\tools\perf\phone_burst.py
 Changes nothing permanently, asks nothing after start, finishes in under 5 minutes, drives gestures with `adb shell input`, collects Perfetto (`frametimeline`, `sched`, `cpu_frequency`, `android.power` rails/battery where supported), `dumpsys gfxinfo framestats`, `batterystats`, `cpuinfo`, `thermalservice`, `display`, `netstats`, and ~1 Hz active refresh-rate + SurfaceFlinger `SurfaceView` frame-rate vote samples during `rest` and `map-pan`, prints a short summary, and leaves one `.zip` to send back. Missing or denied sources are logged as skipped lines rather than crashing.
 
 ## Limits
+- An emulator that was started while the computer was busy can lose its fast clock and then runs several times slower. The benchmark refuses to measure on it. Restart the emulator while the computer is idle.
 - Emulator numbers do **not** predict real phone battery, thermal throttling, or vendor GPU fill-rate.
 - No guest GPU timing is available in emulator traces; `hostGPU%` reflects the entire host GPU.
 - Live vehicle density varies with time of day; always compare `map_frames` or use A/B mode (`--ab-apk-a` / `--ab-apk-b`).

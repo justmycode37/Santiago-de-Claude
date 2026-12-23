@@ -11,6 +11,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import analyze
+import common
 import compare
 import phone_burst
 
@@ -91,6 +92,16 @@ class TestPerfTools(unittest.TestCase):
             txt = compare.compare_dirs(da, db)
             self.assertIn("not separated", txt)
             self.assertIn("better", txt)
+
+    def test_slow_emulator_clock_is_refused(self):
+        adb = common.Adb.__new__(common.Adb)
+        adb.serial = "emulator-5556"
+        for clock, slow in (("tsc", False), ("arch_sys_counter", False), ("", False), ("hpet", True)):
+            adb.shell = lambda *args, value=clock: value + "\n"
+            if slow:
+                self.assertRaises(SystemExit, adb.require_fast_clock)
+            else:
+                adb.require_fast_clock()
 
     def test_phone_burst_parsers_handle_missing_and_valid(self):
         self.assertEqual(phone_burst.parse_wm_size("Physical size: 1440x3120\n"), (1440, 3120))

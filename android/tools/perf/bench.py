@@ -558,6 +558,9 @@ def main() -> None:
     if bad:
         sys.exit(f"Unknown scenario(s): {bad}. Valid: {', '.join(ALL_SCENARIOS)}")
 
+    if not args.reanalyze_only:
+        Adb(serial=args.serial, adb_path=args.adb).require_fast_clock()
+
     if args.ab_apk_a and args.ab_apk_b:
         if not args.agent_device:
             sys.exit("--agent-device is required")
