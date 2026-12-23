@@ -71,6 +71,12 @@ def outline(m1, m2, step):
     edge = lambda m: m ^ ndimage.binary_erosion(m); a, b = edge(m1), edge(m2); da, db = ndimage.distance_transform_edt(~a) * step, ndimage.distance_transform_edt(~b) * step; return np.concatenate([db[a], da[b]])
 
 
+def highest(z, x0, y0, step, x, y, within=0.5):
+    """The highest place of a grid of heights near (x, y): a scan point on a long edge, far from its corners, may lie a little beside it."""
+    i, j, k = int(round((x - x0) / step)), int(round((y - y0) / step)), int(round(within / step)); part = z[max(0, j - k):j + k + 1, max(0, i - k):i + k + 1]
+    return float(np.nanmax(part)) if np.isfinite(part).any() else 0.0
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('id'); a.add_argument('--out'); a = a.parse_args(); t = Truth(a.id); T = slm.read(fr.OUT / f'{a.id}.slm')['levels'][0]['tris'].astype(np.float64); r = t.l['radius']; mod = module(a.id); res = {}
     lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0); step = 0.1; nx, ny = int((hi[0] - lo[0] + 4) / step), int((hi[1] - lo[1] + 4) / step); gx, gy = np.meshgrid(lo[0] - 2 + np.arange(nx) * step, lo[1] - 2 + np.arange(ny) * step); land = t.height(gx.ravel(), gy.ravel()).reshape(gx.shape)
@@ -90,8 +96,7 @@ def main():
             round_ = Z[max(0, y - 8):y + 9, max(0, x - 8):x + 9]; low = np.percentile(round_[round_ > 0], 30)
             if Z[y, x] - low < 2.0: continue
             i = np.nonzero((jy == y) & (jx == x))[0]; q = P[i[np.argmax(P[i, 2])]]; near = np.hypot(T[..., 0] - q[0], T[..., 1] - q[1]) < 1.3
-            if not near.any(): zz = zm[int(round((q[1] - gy[0, 0]) / step)), int(round((q[0] - gx[0, 0]) / step))]
-            else: zz = max(T[..., 2][near].max(), np.nan_to_num(zm[int(round((q[1] - gy[0, 0]) / step)), int(round((q[0] - gx[0, 0]) / step))]))
+            zz = max([highest(zm, gx[0, 0], gy[0, 0], step, q[0], q[1])] + ([T[..., 2][near].max()] if near.any() else []))
             u, v = own(q[None]); tops.append(dict(x=round(float(u[0]), 1), y=round(float(v[0]), 1), scan=round(float(q[2]), 2), model=round(float(zz), 2), error=round(float(zz - q[2]), 2)))
         res['tops'] = sorted(tops, key=lambda x: -x['scan'])
     sv, _ = t.survey()

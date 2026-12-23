@@ -47,6 +47,10 @@ class Kit(unittest.TestCase):
         x, y, z = np.array([1.0, 1, 9]), np.array([1.0, 1, 1]), np.array([5.0, 50, 5])
         self.assertEqual(ignored((0, 0, 2, 2, 'a crane'), x, y, z)[0].tolist(), [True, True, False]); self.assertEqual(ignored(([(0, 0), (3, 0), (0, 3)], 0, 10, 'mirrored'), x, y, z)[0].tolist(), [True, False, False]); self.assertEqual(ignored((0, 0, 2, 2), x, y, z)[1], '')
 
+    def test_a_top_just_beside_a_long_edge(self):
+        z = np.full((40, 40), 10.0); z[:, 20:26] = 12.0; z[:, 26:] = np.nan  # (a parapet at the rim, nothing beyond it)
+        for x, h in ((2.6, 12.0), (1.6, 12.0), (0.5, 10.0), (3.7, 0.0)): self.assertEqual(check.highest(z, 0, 0, 0.1, x, 2.0), h)
+
     def test_file(self):
         def L(lod): b = build.Builder(lod); b.box(-3, -2, 500, 3, 2, 510, 'bern', top='slate'); b.lathe(0, 0, [(1, 510), (0, 512)], 'copper'); return slm.level(b)
         levels = [L(0), L(1), L(2)]
