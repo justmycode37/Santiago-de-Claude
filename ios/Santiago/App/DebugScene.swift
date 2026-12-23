@@ -1,0 +1,61 @@
+#if DEBUG
+import CoreLocation
+import SwiftUI
+
+/// Takes the app to a screen as it starts, for `scripts/dev.sh shot <scene> out.png` (the variable SANTIAGO_SCENE:
+/// "name" or "name:argument"). Each feature adds its scenes with `DebugScene.register`, in a file of its own.
+enum DebugScene {
+    typealias Run = (AppModel, String) async -> Void
+
+    static var requested: (name: String, argument: String)? {
+        guard let s = ProcessInfo.processInfo.environment["SANTIAGO_SCENE"], !s.isEmpty else { return nil }
+        let parts = s.split(separator: ":", maxSplits: 1).map(String.init)
+        return (parts[0], parts.count > 1 ? parts[1] : "")
+    }
+
+    /// The scenes by name. A feature's own are added in `all` below, one line each.
+    static let scenes: [String: Run] = [
+        "home": { _, _ in },
+        "home-peek": { app, _ in app.detent = .peek },
+        "home-full": { app, _ in app.detent = .large },
+        "search-empty": { app, _ in app.searching = true; app.detent = .large },
+        "settings": { app, _ in app.showSettings = true },
+        "departures": { app, uic in
+            app.open(.departures(AppPlace(id: "stop:\(uic)", name: "Bern", coordinate: .init(latitude: 46.9488, longitude: 7.4391), kind: .stop,
+                                          kanteID: Station.id(uic: uic.isEmpty ? "8507000" : uic))))
+        },
+        // journeys:46.949,7.439>47.378,8.540
+        "journeys": { app, trip in await plan(app, trip); app.open(.journeys) },
+        "journey": { app, trip in
+            await plan(app, trip)
+            app.open(.journeys)
+            for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
+        },
+    ]
+
+    static func run(_ app: AppModel) async {
+        guard let requested else { return }
+        try? await Task.sleep(for: .milliseconds(700)) // the sheet is up
+        guard let scene = scenes[requested.name] else { print("no scene \(requested.name)"); return }
+        await scene(app, requested.argument)
+    }
+
+    /// "from>to": coordinates or a name the engine finds; nothing: Bern to Zürich HB.
+    static func plan(_ app: AppModel, _ trip: String) async {
+        let ends = (trip.isEmpty ? "Bern>Zürich HB" : trip).split(separator: ">").map(String.init)
+        if let a = ends.first, ends.count > 1 { app.from = await place(a, app) }
+        if let b = ends.last { app.to = await place(b, app) }
+    }
+
+    static func place(_ s: String, _ app: AppModel) async -> AppPlace? {
+        let n = s.split(separator: ",").compactMap { Double($0) }
+        if n.count == 2 { return AppPlace(name: s, coordinate: .init(latitude: n[0], longitude: n[1]), kind: .pin) }
+        var r = Kante_V1_SearchRequest()
+        r.q = s
+        r.limit = 1
+        guard let p = try? await app.kante.search(r).results.first else { return nil }
+        return AppPlace(id: p.id, name: p.name, coordinate: p.pos.coordinate, kind: p.kind == .station ? .stop : .poi, kanteID: p.id)
+    }
+}
+#endif

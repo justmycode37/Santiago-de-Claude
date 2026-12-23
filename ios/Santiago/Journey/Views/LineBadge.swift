@@ -19,10 +19,13 @@ extension LineColor {
 struct LineBadge: View {
     let line: ShownLine
     var compact = false
+    /// With the vehicle's pictogram, larger: on boards, where the badge leads the row.
+    var icon = false
 
-    init(_ line: ShownLine, compact: Bool = false) {
+    init(_ line: ShownLine, compact: Bool = false, icon: Bool = false) {
         self.line = line
         self.compact = compact
+        self.icon = icon
     }
 
     init(_ line: Kante_V1_Line, headsign: String = "", compact: Bool = false) {
@@ -31,18 +34,19 @@ struct LineBadge: View {
 
     var body: some View {
         let color = LineColors.color(for: line)
-        Text(line.label.isEmpty ? "?" : line.label)
-            .font(.system(compact ? .caption : .subheadline, design: .rounded, weight: .bold))
+        let shape = RoundedRectangle(cornerRadius: icon ? 8 : 6, style: .continuous)
+        HStack(spacing: 5) {
+            if icon { Image(systemName: line.mode.symbol).font(.system(size: 12, weight: .semibold)) }
+            Text(verbatim: line.label.isEmpty ? "?" : line.label)
+        }
+            .font(.system(compact ? .caption : icon ? .callout : .subheadline, weight: .bold))
             .foregroundStyle(color.badgeForeground)
             .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, compact ? 6 : 8)
-            .padding(.vertical, compact ? 1 : 2)
-            .background(color.badgeBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay {
-                if let edge = color.outline {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(edge, lineWidth: 1)
-                }
-            }
+            .padding(.vertical, compact ? 1 : icon ? 5 : 2)
+            .background(color.badgeBackground, in: shape)
+            .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(line.mode == .train ? "Train" : line.mode == .tram ? "Tram" : line.mode == .bus ? "Bus" : line.mode == .boat ? "Boat" : "Cableway") \(line.label)")
     }
