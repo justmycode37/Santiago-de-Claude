@@ -21,7 +21,7 @@ final class MapHost: NSObject {
     }
 
     private var map: GroundMap { view.map }
-    private var surfaces: [MapSurface] = []
+    private(set) var surfaces: [MapSurface] = []
     /// All shapes, the lowest first, as they lie on the map.
     private(set) var shapes: [PlacedShape] = []
     private var stops: [ObjectIdentifier: MapStops] = [:]
@@ -642,8 +642,8 @@ final class MapHost: NSObject {
     private var namesQueued = false
     private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
-    /// Seconds from one layout to the next while the map moves. (MapLibre's own names have 0.3.)
-    private static let namesOften = 0.25
+    /// Seconds from one layout to the next while the map moves: in the world, where they are of the ground's names too, as on MapLibre's own (0.3).
+    private var namesOften: Double { showsFlat ? 0 : 0.25 }
 
     /// Where the names and signs are that go before the vehicles' labels: of what is chosen, and the traveller's own. Points of the map's view, as of the last layout.
     private(set) var firstLabels: [CGRect] = []
@@ -655,7 +655,7 @@ final class MapHost: NSObject {
         guard !namesQueued else { return }
         namesQueued = true
         Task { @MainActor [weak self] in
-            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + Self.namesOften - CACurrentMediaTime()))) }
+            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + namesOften - CACurrentMediaTime()))) }
             self?.namesQueued = false
             self?.placeNames()
         }

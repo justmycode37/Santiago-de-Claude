@@ -10,7 +10,9 @@ final class JourneyMapLayer: MapLayer {
     private var surface: MapSurface?
     private var parts: JourneyMapParts?
     /// The rides' tunnels, by their line's id, and the journey they are of.
-    private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = ""
+    private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = "", journeyID = ""
+    /// The world in 3D draws the journey: the flat map knows no tunnels, and its signs are what they were.
+    private var is3D: Bool { surface?.host.world != nil }
     private var focus: Int?
     private var endName = ""
     /// The stop on the way that was asked for, and the trip of the friend who is joined.
@@ -35,7 +37,10 @@ final class JourneyMapLayer: MapLayer {
     }
 
     func detach() { surface = nil }
-    func cameraSettled(_ viewport: MapViewport) { drawMarkers() }
+    func cameraSettled(_ viewport: MapViewport) {
+        findTunnels()
+        drawMarkers()
+    }
 
     /// The chosen journey while the sheet shows journeys; the followed one over its own screen, and whatever else the sheet shows.
     private var shown: Journey? {
@@ -74,15 +79,17 @@ final class JourneyMapLayer: MapLayer {
         } else {
             parts = nil
         }
-        findTunnels(journey?.id ?? "")
+        journeyID = journey?.id ?? ""
+        findTunnels()
         surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
         drawLines()
         drawMarkers()
     }
 
     /// Where the rides go underground: looked up once for each journey, away from the main thread.
-    private func findTunnels(_ journey: String) {
-        guard journey != tunnelled else { return }
+    private func findTunnels() {
+        let journey = journeyID
+        guard is3D, journey != tunnelled else { return }
         (tunnels, tunnelled) = ([:], journey)
         let rides = parts?.lines.filter { $0.kind == .ride } ?? []
         guard !rides.isEmpty else { return }
@@ -174,7 +181,7 @@ final class JourneyMapLayer: MapLayer {
         if z >= 13 {
             for s in parts.signs where !s.label.isEmpty && box.contains(s.coordinate) {
                 var m = MapMarker(id: "sign\(s.step)", coordinate: s.coordinate, icon: .board(s.label, noun: s.noun))
-                m.band = .pins // (no café covers it, and vehicles make room)
+                m.band = is3D ? .pins : .stops // (in the world no café covers it, and vehicles make room)
                 m.order = 1
                 m.alpha = strength(s.step)
                 m.spoken = "\(s.noun) \(s.label)"
@@ -190,7 +197,7 @@ final class JourneyMapLayer: MapLayer {
                 out.append(m)
             }
             // (a ride's only in the world in 3D, where its line goes into the mountain there)
-            for l in surface.host.world != nil && view.pitch > WorldFrame.flat ? parts.lines : [] {
+            for l in is3D && view.pitch > WorldFrame.flat ? parts.lines : [] {
                 for t in tunnels[l.id] ?? [] {
                     for (n, s) in [t.lowerBound, t.upperBound].enumerated() where s > 0 && s < 1 {
                         guard let at = MapOutline.part(of: l.coordinates, 0...s).last, box.contains(at) else { continue }

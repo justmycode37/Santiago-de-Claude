@@ -125,7 +125,8 @@ struct MapHostTests {
         #expect(drawn(both) == ["ride", "edge", "|"])
     }
 
-    private final class World: MapWorld {
+    /// A world that draws nothing.
+    final class World: MapWorld {
         let identifier: String, highestPitch: Double
         init(_ name: String, most: Double = MapZoom.pitch) { (identifier, highestPitch) = (name, most) }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }

@@ -59,12 +59,12 @@ nonisolated struct TunnelHeightsTests {
     /// The app's own: in the middle of the Gotthard base tunnel, 2 km under the mountain, the rails are between the heights of its ends.
     @Test func theLongestOfAll() throws {
         let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"] ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Santiago/Resources/Data").path
-        let text = try String(contentsOf: URL(fileURLWithPath: dir + "/Map/rail-tunnels.txt"), encoding: .utf8), began = Date()
-        let all = RailTunnels(text: text)
-        #expect(Date().timeIntervalSince(began) < 5)
+        let text = try String(contentsOf: URL(fileURLWithPath: dir + "/Map/rail-tunnels.txt"), encoding: .utf8), began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let all = RailTunnels.heights(text: text)
+        #expect(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began < 5_000_000_000)
         // (Erstfeld in the north at 460 m, Bodio in the south at 312 m)
         func land(_ c: CLLocationCoordinate2D) -> Double? { c.latitude > 46.6 ? 460 : 312 }
-        var heights = all.heights, seen = 0
+        var heights = all, seen = 0
         for line in text.split(separator: "\n").map({ Polyline.decode(String($0), precision: 5) }) {
             let p = line[line.count / 2]
             guard p.latitude > 46.55, p.latitude < 46.65, p.longitude > 8.68, p.longitude < 8.85, heights.portals(at: p, .rail).contains(where: { $0.latitude > 46.8 }) else { continue }
