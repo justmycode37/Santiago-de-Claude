@@ -41,5 +41,5 @@
 ],
 "landmarks": [
 {"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "foot": 542.86, "top": 606.2, "reach": 49.7, "bytes": 290072, "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896", "ID_4FFA8AFA-D46A-42F4-B002-DD7611AAD104", "ID_D7889997-8257-4CC6-BB87-517CCFFEE66B"]},
-{"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "foot": 433.44, "top": 467.93, "reach": 106.1, "bytes": 65393, "replaces": ["ID_4CDF289D-5C73-4781-A97A-B169126FF729", "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5"]}
+{"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "foot": 433.44, "top": 467.93, "reach": 106.1, "bytes": 65627, "replaces": ["ID_4CDF289D-5C73-4781-A97A-B169126FF729", "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5"]}
 ]}

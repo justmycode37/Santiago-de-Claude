@@ -140,10 +140,10 @@ def flank(b, x, y, s, mat):
     b.face([(x, y, GROUND), (x, SET, GROUND), (x, SET, 443.6), (x, SOUTH, 443.6), (x, SOUTH, UP), (x, y, UP)][::s], mat)
 
 
-def under(b, x0, x1, y, foot=443.6, back=2.6):
-    """A southern front: it hangs over a set-back ground floor."""
-    grid(b, (x0, y), (x1, y), UP, [447.35, 451.0, 454.6], foot); b.face([(x0, y, foot), (x0, y + back, foot), (x1, y + back, foot), (x1, y, foot)], PANEL)
-    b.face([(x0, y + back, GROUND), (x1, y + back, GROUND), (x1, y + back, foot), (x0, y + back, foot)], GLASS); b.lod == 2 or b._block(b.on_wall((x0, y), (x1, y))[0], 0, x1 - x0, foot, foot + 0.4, 0.25, PANEL)
+def under(b, x0, x1, y, foot=443.6, back=2.6, on=0):
+    """A southern front: it hangs over a set-back ground floor; it runs on by `on` into the next part."""
+    grid(b, (x0, y), (x1 + on, y), UP, [447.35, 451.0, 454.6], foot); b.face([(x0, y, foot), (x0, y + back, foot), (x1, y + back, foot), (x1, y, foot)], PANEL)
+    b.face([(x0, y + back, GROUND), (x1, y + back, GROUND), (x1, y + back, foot), (x0, y + back, foot)], GLASS); b.lod == 2 or b._block(b.on_wall((x0, y), (x1, y))[0], 0, x1 + on - x0, foot, foot + 0.4, 0.25, PANEL)
 
 
 def middle(b):
@@ -189,7 +189,7 @@ def hall(b):
         b.face([(xi, -2.9, GROUND), (xi, yb, GROUND), (xi, yb, UP), (xi, -2.9, UP)], PANEL); b.face([(x1, -2.9, low - 0.6), (xi, -2.9, low - 0.6), (xi, -2.9, UP), (x1, -2.9, UP)], PANEL)
         b.face([(x1, -46.6, GROUND), (x1, -16, GROUND), (x1, -16, 441.2), (x1, -2.9, 441.2), (x1, -2.9, UP), (x1, -46.6, UP)], PANEL)
         b.face([(x1, -16, GROUND), (xi, -16, GROUND), (xi, -16, 441.2), (x1, -16, 441.2)], PANEL); b.face([(xi, -16, GROUND), (xi, -2.9, GROUND), (xi, -2.9, 441.2), (xi, -16, 441.2)], GLASS); b.face([(xi, -16, 441.2), (xi, -2.9, 441.2), (x1, -2.9, 441.2), (x1, -16, 441.2)], PANEL)
-        under(b, x0, x1 + 0.1, ys)
+        under(b, x0, x1, ys, on=0.1)
         # the galleries, and the lower blocks at the foot
         for y0, y1, z0, z1 in ((-45.8, 27.4, 445.8, 448.85), (-45.8, 12.5, 442.1, 445.1)): b.box(xi - 0.2, y0, z0, 34.7, y1, z1, PANEL, bottom=PANEL)
         b.box(xi - 0.2, 2.8, 438.9, 33.7, 27.4, 441.75, PANEL, bottom=PANEL); b.box(xi - 0.2, -8.0, GROUND, 33.7, 17.4, 437.9, PANEL); b.box(x1 - 0.1, -48.0, GROUND, 33.7, -40.0, 438.1, PANEL)
