@@ -117,18 +117,17 @@ nonisolated enum MapLabelLayout {
     /// - Parameter taken: what the vehicles' labels cover: names give way to it, except the first
     static func place(_ items: [Item], taken: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
         var out = [Int?](repeating: nil, count: items.count)
-        var grid: [Int64: [(rect: CGRect, owner: Int)]] = [:]
-        let cell: CGFloat = 80
-        func cells(_ r: CGRect) -> [Int64] {
-            let x0 = Int((r.minX / cell).rounded(.down)), x1 = Int((r.maxX / cell).rounded(.down))
-            let y0 = Int((r.minY / cell).rounded(.down)), y1 = Int((r.maxY / cell).rounded(.down))
-            guard x1 - x0 < 12, y1 - y0 < 12 else { return [] }
-            return (x0...x1).flatMap { x in (y0...y1).map { y in Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) } }
-        }
-        func add(_ r: CGRect, _ i: Int) { for c in cells(r) { grid[c, default: []].append((r, i)) } }
+        // (what is next to each other is in one square or in neighbours; those at the edge hold all beyond it too)
+        let cell: CGFloat = 80, side = 24, west = items.reduce(CGFloat.infinity) { min($0, $1.icon.minX) } - cell, north = items.reduce(CGFloat.infinity) { min($0, $1.icon.minY) } - cell
+        var grid = [[(rect: CGRect, owner: Int)]](repeating: [], count: side * side)
+        func square(_ v: CGFloat) -> Int { Int(max(0, min(CGFloat(side - 1), (v / cell).rounded(.down)))) }
+        func columns(_ r: CGRect) -> ClosedRange<Int> { square(r.minX - west)...square(r.maxX - west) }
+        func rows(_ r: CGRect) -> ClosedRange<Int> { square(r.minY - north)...square(r.maxY - north) }
+        func add(_ r: CGRect, _ i: Int) { for y in rows(r) { for x in columns(r) { grid[y * side + x].append((r, i)) } } }
         func free(_ r: CGRect, _ i: Int) -> Bool {
             let q = r.insetBy(dx: -padding, dy: -padding)
-            return !cells(q).contains { c in grid[c]?.contains { $0.owner != i && $0.rect.intersects(q) } ?? false }
+            for y in rows(q) { for x in columns(q) { for o in grid[y * side + x] where o.owner != i && o.rect.intersects(q) { return false } } }
+            return true
         }
         func clear(_ r: CGRect, _ item: Item) -> Bool {
             guard !taken.isEmpty, !item.isFirst else { return true }
