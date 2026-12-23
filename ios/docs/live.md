@@ -30,22 +30,28 @@ glass under the bar, whatever the sheet shows. On another screen the bar says in
 `GpsMode` asks for as little as the step needs: precise on foot, at a stop, soon to get off or with the app on screen; ten metres on board out
 of sight; a rough place in the hour before the trip; nothing earlier, nor after it. Background location runs only while a journey is followed, with
 the blue indicator, and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
-not resume in the background, so a wait on a platform would end the guidance.
+not resume in the background, so a wait on a platform would end the guidance. With "Precise Location" off a fix says nothing of the way: only a rough
+place is asked for, the timetable does the rest, and the page says so with a button that asks for the exact position until the app is left.
 
 ## Reminders: what is promised
 
 In the background the app gets time only through location updates, so whatever has a known time is **booked ahead** with iOS:
 
-- **Time to leave** (the bell on a journey): one minute before. It moves with the live times while the app runs, and is kept over a restart.
+- **Time to leave** (the bell on a journey): one minute before. It moves with the live times while the app runs, and is kept over a restart
+  with its journey, so that "Start" works after one. For a journey started long before it leaves, it stays (or is set) until the trip is live, half an hour before.
 - **Get off at the next stop**: two minutes before each arrival, booked when following starts and moved by live times and GPS. It comes even
-  if the app is ended.
+  if the app is ended. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s) while following, so only as long as iOS
   lets the app run. The notice for a missed ride is the native app's own; the web says it on the page only.
 
+What is booked is kept on the device. If the app was ended on the way, it offers to go on with the journey when it is opened (`KeptTrip`): "Go on" finds
+it again by its rides, from the stop of its first ride; "End" takes the alarms back, as does starting another one. Alarms no trip knows of are removed.
+A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
+
 They are time-sensitive with sound; buttons: Start, 5 more minutes, Find another way. Permission is asked when the first one is wanted.
 **Cannot be promised**: a change that comes up while the app does not run (before following starts, no reception, ended by the traveller); an alarm
-moved by a delay the app has not heard of; anything where notifications are off. That needs a push server. The App ID needs the Time Sensitive
-Notifications capability; without it they are ordinary notifications. Settings: "Vibrate before your stop" and "Trip on the lock screen".
+moved by a delay the app has not heard of; anything where notifications are off (the page says so, with a button to the system's Settings). That needs a push server. The App ID needs the Time Sensitive
+Notifications capability; without it they are ordinary notifications. Settings: the alarm to get off comes with "Vibrate before your stop" or "Trip on the lock screen", the other notices with the latter.
 
 ## The Live Activity
 
@@ -59,6 +65,8 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 
 ## Unlike the web
 
+- The buzz for "get off" waits until the stop is less than five minutes away; the web buzzes as soon as it is the next one, on a nonstop train at its departure.
+- After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
 - The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.
 - "Walk uphill/downhill" at the start of a walk is missing: the web reads it from the terrain and street tiles its map has loaded; the map here (`docs/map.md`) gives no heights.
 - The floor in a station ([docs/indoor-positioning.md](../../docs/indoor-positioning.md)) is not followed; the web does not show it either.
@@ -66,5 +74,5 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 ## Looking at it
 
 `scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
-`-timetable`, `-offer`, `-elsewhere`, `vehicle`, `vehicle-full`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
+`-timetable`, `-offer`, `-resume`, `-elsewhere`, `vehicle`, `vehicle-full`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
 The Live Activity's states are previews in `TripLiveActivity.swift`. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.
