@@ -33,7 +33,9 @@ struct EventsScreen: View {
                     let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
                         Text("Community events is off").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                        Button { withAnimation(.snappy) { addons.install(.events) } } label: { Text("Turn on").foregroundStyle(Palette.accentInk) }
+                        Button { withAnimation(.snappy) { addons.install(.events) } } label: {
+                            Text("Turn on").foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
+                        }
                             .buttonStyle(PressFade())
                     }
                 }
@@ -86,7 +88,14 @@ struct EventsScreen: View {
         var km: Double
         /// The later dates of the same event.
         var more = 0
+        /// When it is next, for the order: those that go on come after the dated ones.
+        var day: Date
         var id: String { event.id }
+
+        nonisolated init(_ event: CommunityEvent, km: Double = 0, now: Date) {
+            (self.event, self.km) = (event, km)
+            day = event.firstDay.map { max($0, now) } ?? .distantFuture
+        }
     }
 
     /// What the list depends on.
@@ -121,19 +130,22 @@ struct EventsScreen: View {
         var list = events.filter { e in
             if let range, !EventDates.isOn(e, from: range.from, to: range.to) { return false }
             return words.allSatisfy { w in [e.title, e.city, e.venue, e.about].contains { $0.localizedStandardContains(w) } }
-        }.map { Item(event: $0, km: from.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) / 1000) }
-        // the dated ones by day, then those that go on
-        func day(_ i: Item) -> Date { i.event.start.map { max($0, now) } ?? .distantFuture }
+        }.map { Item($0, km: from.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) / 1000, now: now) }
         switch order {
-        case .nearest: list.sort { ($0.km, day($0)) < ($1.km, day($1)) }
-        case .soonest: list.sort { (day($0), $0.km) < (day($1), $1.km) }
+        case .nearest: list.sort { ($0.km, $0.day) < ($1.km, $1.day) }
+        case .soonest: list.sort { ($0.day, $0.km) < ($1.day, $1.km) }
         }
-        // a series is one row, at its next date
+        return folded(list)
+    }
+
+    /// A series (the same name at the same pin) is one row, at the first of its dates in the list.
+    nonisolated static func folded(_ list: [Item]) -> [Item] {
         var rows: [Item] = [], place: [String: Int] = [:]
         for item in list {
+            guard item.event.isOneDate else { rows.append(item); continue }
             let series = "\(item.event.title)|\(item.event.pinKey)"
-            if item.event.start != nil, let i = place[series] { rows[i].more += 1; continue }
-            if item.event.start != nil { place[series] = rows.count }
+            if let i = place[series] { rows[i].more += 1; continue }
+            place[series] = rows.count
             rows.append(item)
         }
         return rows
@@ -208,8 +220,10 @@ struct EventRow: View {
 
     private var place: String {
         let venue = event.areaOnly == true ? String(localized: "Town area") : event.venue.components(separatedBy: ", ").first ?? event.venue
-        let distance = km.map { Measurement(value: $0, unit: UnitLength.kilometers).formatted(
-            .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength($0 < 10 ? 1 : 0)).locale(AppText.locale))) }
+        let distance = km.map { km in
+            km < 0.995 ? JourneyTimeline.distance(km * 1000) : Measurement(value: km, unit: UnitLength.kilometers).formatted(
+                .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(km < 10 ? 1 : 0)).locale(AppText.locale)))
+        }
         return [distance, venue, venue.localizedStandardContains(event.city) ? nil : event.city].compactMap(\.self).joined(separator: " · ")
     }
 }

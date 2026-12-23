@@ -3,9 +3,12 @@ import Foundation
 /// What the events' own data says again and again about cost, registration and who may come: these few sentences are in the
 /// app's languages. Everything else stays as the organiser wrote it (the event's page can translate it).
 nonisolated enum EventPhrases {
-    static func text(_ words: String) -> String {
+    static func text(_ words: String) -> String { known(words) ?? words }
+
+    /// One of our own sentences in the app's language; nil for the organiser's words.
+    static func known(_ words: String) -> String? {
         switch words {
-        case "Free", "gratis", "Freier Eintritt": String(localized: "Free")
+        case "Free", "gratis", "Freier Eintritt": String(localized: "Free of charge") // ("Free" alone is also "at liberty")
         case "Free meal": String(localized: "Free meal")
         case "Check fees with the organizer": String(localized: "Check fees with the organizer")
         case "See organizer for fees": String(localized: "See organizer for fees")
@@ -66,7 +69,14 @@ nonisolated enum EventPhrases {
         case "Enquire at reception Tuesdays 09:00–11:30": String(localized: "Enquire at reception Tuesdays 09:00–11:30")
         case "CHF 10 enrolment, then CHF 10 or 20 per month depending on permit": String(localized: "CHF 10 enrolment, then CHF 10 or 20 per month depending on permit")
         case "School year, Sep–Jun": String(localized: "School year, Sep–Jun")
-        default: filledIn(words) ?? words
+        case "Migrant women of any residence status": String(localized: "Migrant women of any residence status")
+        case "Migrant women, primarily Lausanne residents": String(localized: "Migrant women, primarily Lausanne residents")
+        case "Migrants seeking advice": String(localized: "Migrants seeking advice")
+        case "Migrants learning Italian": String(localized: "Migrants learning Italian")
+        case "Migrants building everyday skills": String(localized: "Migrants building everyday skills")
+        case "Anyone needing a meal": String(localized: "Anyone needing a meal")
+        case "Anyone seeking German practice": String(localized: "Anyone seeking German practice")
+        default: filledIn(words)
         }
     }
 
@@ -82,6 +92,9 @@ nonisolated enum EventPhrases {
         if let m = words.wholeMatch(of: #/Contact (.+) to enrol/#) { return String(localized: "Contact \(String(m.1)) to enrol") }
         if let m = words.wholeMatch(of: #/CHF (\d+) registration fee/#) { return String(localized: "CHF \(String(m.1)) registration fee") }
         if let m = words.wholeMatch(of: #/CHF (\d+) per visit/#) { return String(localized: "CHF \(String(m.1)) per visit") }
+        if let m = words.wholeMatch(of: #/CHF (\d+) plus materials/#) { return String(localized: "CHF \(String(m.1)) plus materials") }
+        if let m = words.wholeMatch(of: #/Appointments via (.+)/#) { return String(localized: "Appointments via \(String(m.1))") }
+        if let m = words.wholeMatch(of: #/Register via (.+)/#) { return String(localized: "Register via \(String(m.1))") }
         return nil
     }
 
@@ -91,10 +104,14 @@ nonisolated enum EventPhrases {
     /// as written in English, and where the organiser wrote it.
     static func rhythm(_ words: String, locale: Locale) -> String {
         guard locale.language.languageCode != .english else { return words }
-        let whole = text(words)
-        guard whole == words else { return whole }
+        if let whole = known(words) { return whole }
         let parts = words.components(separatedBy: " · ").map { part in days(part, locale: locale) ?? text(part) }.joined(separator: " · ")
         return parts.prefix(1).uppercased() + parts.dropFirst()
+    }
+
+    /// Whether the rhythm is told in our words, all of it.
+    static func isKnownRhythm(_ words: String) -> Bool {
+        known(words) != nil || words.components(separatedBy: " · ").allSatisfy { days($0, locale: Locale(identifier: "de")) != nil || known($0) != nil }
     }
 
     /// Weekdays with their times: "Mon, Wed & Thu 09:00–12:00", "Every other Monday 18:00–20:00"; nil for anything else.

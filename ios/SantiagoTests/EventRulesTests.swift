@@ -71,6 +71,21 @@ struct EventRulesTests {
         for own in ["Mi. 17.30-19.00", "Lundi et jeudi de 9h30 à 11h30", "Montag und Mittwoch, 18.30–20.30 Uhr"] { #expect(EventPhrases.rhythm(own, locale: german) == own) }
     }
 
+    /// Our own sentences are English; what the organisers wrote is not, but for a name here and there.
+    @Test func everySentenceOfOursIsKnown() throws {
+        let file = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
+            .appending(path: "../Santiago/Resources/Data/Events/community-events.json").standardizedFileURL
+        let events = try JSONDecoder().decode([CommunityEvent].self, from: Data(contentsOf: file))
+        #expect(events.count > 500)
+        let english = #/(?i)\b(the|and|with|of|any|anyone|for|people|women|migrants?|learners?|learning|adults|refugees|newcomers|residents|players|athletes|free|fees?|visit|registration|required|register|contact the|plus|appointments|weekly|times?|timetable|ask|daily|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|wed|thu|tue)\b/#
+        for text in Set(events.flatMap { [$0.cost, $0.attendance, $0.audience] }) where text.contains(english) {
+            #expect(EventPhrases.known(text) != nil, "\(text)")
+        }
+        for when in Set(events.filter { $0.firstDay == nil }.map(\.when)) where when.contains(english) {
+            #expect(EventPhrases.isKnownRhythm(when), "\(when)")
+        }
+    }
+
     @Test func theLinkOpensTheEventInTheWebApp() {
         #expect(event("speak-out-dinner").link?.absoluteString == "https://justmycode37.github.io/Santiago-de-Claude/#event/speak-out-dinner")
     }
