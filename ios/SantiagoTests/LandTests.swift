@@ -161,7 +161,7 @@ import Testing
             let at = CLLocationCoordinate2D(latitude: start.latitude, longitude: longitude), anchor = CLLocationCoordinate2D(latitude: start.latitude, longitude: start.longitude + Double(i / 20) * 0.02)
             let camera = MapCamera(middle: at, zoom: 13, pitch: 60, bearing: 0, size: CGSize(width: 402, height: 874))
             tree.choose(WorldFrame(camera, anchor: LocalFrame(anchor), shift: 0, rise: 1, time: 100 + Double(i) / 60), error: 1, slots: slots, empty: [])
-            #expect(tree.strain / before < 1.051 && tree.strain / before > 0.98)
+            #expect(tree.strain / before < 1.061 && tree.strain / before > 0.98)
             before = tree.strain
             most = max(most, before)
         }

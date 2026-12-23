@@ -157,9 +157,9 @@ nonisolated struct LandTree: Sendable {
         }
         // Slowly up, before there are too many, and more slowly down: it must not swing, and as the levels blend by distance nothing jumps.
         let load = Double(triangles) / Double(Self.most), least = Self.strain(haste: haste)
-        if load > 0.92 { strain = min(4, strain * (load > 1 ? 1.05 : 1.02)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.78, strain > least { strain = max(least, strain * 0.99) }
+        if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
         // (it goes on when the map has stopped, until the land is as fine as it can be)
-        if load > 1 && strain < 4 || load < 0.78 && strain > 1 { moving = true }
+        if load > 1 && strain < 4 || load < 0.72 && strain > 1 { moving = true }
     }
 
     /// The triangles of a tile, or of a quarter of it, that may be on the screen.
