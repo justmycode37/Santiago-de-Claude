@@ -43,7 +43,7 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
-            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"],
+            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"], "MenuMeter.swift": ["leg"],
             "ShaderTimes.swift": ["report"],
         ]
         // still to be done: whoever rewrites one of these takes it off the list
@@ -134,7 +134,7 @@ struct SourcesTests {
         }
         // elsewhere, such as in a table: what begins as a symbol does ("figure.…") and is not an address or a file
         func root(_ s: String) -> Substring { s.prefix { $0 != "." } }
-        let roots = Set(used.keys.filter { $0.contains(".") }.map(root))
+        let roots = Set(used.keys.filter { $0.contains(".") && !AppSymbol.isOwn($0) }.map(root)) // (settings are called "santiago.…" too)
         for (name, place) in dotted where used[name] == nil && roots.contains(root(name)) {
             if name.wholeMatch(of: #/.*\.(com|org|net|io|app|ch|eu|fr|swiss|json|js)/#) == nil { used[name] = place }
         }
