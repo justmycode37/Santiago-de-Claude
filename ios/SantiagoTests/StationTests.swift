@@ -93,13 +93,15 @@ import Testing
             guard let at = places[q[0]] else { print("LOOK no station \(q[0])"); continue }
             p.renderer.context.look = w[1] == "dark" ? .dark : .light
             let camera = p.camera(at.latitude + n[4] / 111_200, at.longitude + n[3] / 76_000, n[0], n[1], n[2]), began = Date()
-            var quiet = 0, last = -1, gpu: [Double] = []
-            while quiet < 40, Date().timeIntervalSince(began) < 24 {
+            var quiet = 0, last = -1, gpu: [Double] = [], shown: Date?
+            // (on a busy Mac the land takes a while: the time counts from when there is something to see)
+            while quiet < 40, Date().timeIntervalSince(shown ?? began) < (shown == nil ? 45 : 20) {
                 let d = await p.draw(camera)
                 #expect(d.error == nil)
                 try await Task.sleep(for: .milliseconds(60))
                 let c = feed.counts, now = c.disk + c.network + c.empty + part.numbers.standing * 1000 - part.numbers.coming
-                quiet = now == last && p.renderer.context.ground?.isThere == true && part.numbers.coming == 0 ? quiet + 1 : 0
+                if d.gpu > 1e-4, shown == nil { shown = Date() }
+                quiet = shown != nil && now == last && p.renderer.context.ground?.isThere == true && part.numbers.coming == 0 ? quiet + 1 : 0
                 last = now
                 gpu.append(d.gpu)
             }
