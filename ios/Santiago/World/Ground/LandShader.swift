@@ -97,11 +97,11 @@ nonisolated enum LandShader {
         return mix(c, w.dark > 0 ? float3(0.46, 0.47, 0.485) : float3(1), min(0.85, glow * (w.dark > 0 ? 1.1 : 0.8) + (w.dark > 0 ? steep * 0.22 * strength : 0)));
     }
 
-    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) {
+    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], constant Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d_array<uint> groundTable [[texture(1)]]) {
         float3 up = float3(in.lean, sqrt(max(0.0, 1 - dot(in.lean, in.lean))));
         float away = length(in.p), wall = (1 - smoothstep(0.36, 0.66, up.z)) * w.rise;
         // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
-        float4 ground = groundPicture(g, pages, in.p, 1 + 23 * wall);
+        float4 ground = groundPicture(g, pages, groundTable, in.p, 1 + 23 * wall);
         float pixel = max(length(dfdx(in.p)), length(dfdy(in.p)));
         if (wall > 0 && w.satellite == 0) {
             float3 rock = w.dark > 0 ? float3(0.165, 0.168, 0.172) : float3(0.955, 0.958, 0.962);

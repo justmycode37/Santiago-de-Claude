@@ -1,0 +1,263 @@
+name: Frame benchmark (neon/frame)
+
+on:
+  push:
+    branches: [neon/frame]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-frame-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  OLD_SHA: 555ca3e98571b5b499c309d54e183850654ae8ae
+  ROUNDS: "5"
+
+jobs:
+  bench:
+    name: Frame A/B benchmark (OLD vs NEW)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check hardware and Metal device
+        id: hw
+        run: |
+          echo "CPU: $(sysctl -n machdep.cpu.brand_string) ($(sysctl -n hw.ncpu) cores)"
+          echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
+          mtl="$(swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()?.name ?? "nil")')"
+          echo "MTLCreateSystemDefaultDevice()?.name = $mtl"
+          real_gpu=0
+          if [ "$mtl" != "nil" ] && [ -n "$mtl" ]; then
+            case "$mtl" in
+              *Paravirtual*|*Software*) real_gpu=0 ;;
+              *) real_gpu=1 ;;
+            esac
+          fi
+          echo "mtl=$mtl" >> "$GITHUB_OUTPUT"
+          echo "real_gpu=$real_gpu" >> "$GITHUB_OUTPUT"
+
+      - name: Cache swisstopo flight tiles
+        id: tiles
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/santiago-frame-bench
+          key: frame-bench-tiles-v1
+
+      - name: Cache compiled OLD release test bundle
+        id: oldbin
+        uses: actions/cache@v6
+        with:
+          path: /tmp/bench-old-bin
+          key: frame-bench-old-v1-${{ env.OLD_SHA }}
+
+      - name: Build OLD and NEW once in release
+        run: |
+          set -euo pipefail
+          build_bundle() {
+            local repo="$1" work="$2" out="$3"
+            rm -rf "$work" "$out"
+            mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests" "$out"
+            ln -s "$repo/ios/Santiago/World/Model" "$work/Sources/Santiago/Model"
+            for f in "$repo"/ios/Santiago/World/*/*.swift; do
+              case "$f" in
+                */Model/*|*/WorldLayer.swift|*/WorldScenes.swift) ;;
+                *) ln -s "$f" "$work/Sources/Santiago/$(basename "$f")" ;;
+              esac
+            done
+            for f in WorldPicture WorldRenderTests WorldGridPart RepoFiles; do
+              ln -s "$repo/ios/SantiagoTests/$f.swift" "$work/Tests/SantiagoTests/$f.swift"
+            done
+            cat > "$work/Package.swift" <<'PKG'
+          // swift-tools-version:6.2
+          import PackageDescription
+          let settings: [SwiftSetting] = [
+            .swiftLanguageMode(.v5),
+            .defaultIsolation(MainActor.self),
+            .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+            .enableUpcomingFeature("InferIsolatedConformances")
+          ]
+          let package = Package(
+            name: "SantiagoWorldBench",
+            platforms: [.macOS(.v15)],
+            targets: [
+              .target(name: "Santiago", swiftSettings: settings),
+              .testTarget(name: "SantiagoTests", dependencies: ["Santiago"], swiftSettings: settings)
+            ]
+          )
+          PKG
+            (cd "$work" && swift build --build-tests -c release -Xswiftc -enable-testing)
+            cp -R "$work/.build/release/SantiagoWorldBenchPackageTests.xctest" "$out/"
+          }
+
+          if [ ! -d "/tmp/bench-old-bin/SantiagoWorldBenchPackageTests.xctest" ]; then
+            git worktree add --detach /tmp/repo-old "$OLD_SHA"
+            build_bundle /tmp/repo-old /tmp/pkg-old /tmp/bench-old-bin
+            git worktree remove --force /tmp/repo-old
+          else
+            echo "Reusing cached OLD release bundle for $OLD_SHA"
+          fi
+          build_bundle "$GITHUB_WORKSPACE" /tmp/pkg-new /tmp/bench-new-bin
+
+      - name: Run alternating OLD and NEW rounds
+        env:
+          MTL_NAME: ${{ steps.hw.outputs.mtl }}
+          REAL_GPU: ${{ steps.hw.outputs.real_gpu }}
+        run: |
+          set -euo pipefail
+          helper="$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm/swiftpm-testing-helper"
+          old_bin="/tmp/bench-old-bin/SantiagoWorldBenchPackageTests.xctest/Contents/MacOS/SantiagoWorldBenchPackageTests"
+          new_bin="/tmp/bench-new-bin/SantiagoWorldBenchPackageTests.xctest/Contents/MacOS/SantiagoWorldBenchPackageTests"
+          export SANTIAGO_RESOURCES="$GITHUB_WORKSPACE/ios/Santiago/Resources/Data"
+          export WORLD_CACHE="$HOME/Library/Caches/santiago-frame-bench"
+          export WORLD_RUNS="1"
+          mkdir -p "$WORLD_CACHE"
+
+          # Determine whether full Metal renderer test works on this runner; otherwise run headless pure-CPU prepare benchmark.
+          mode="cpu"
+          if [ "$MTL_NAME" != "nil" ] && [ -n "$MTL_NAME" ]; then
+            if "$helper" --test-bundle-path "$new_bin" --filter thePostStandsWhereItShould "$new_bin" --testing-library swift-testing > /tmp/probe.log 2>&1; then
+              mode="metal"
+            else
+              echo "Metal probe failed on $MTL_NAME; falling back to pure-CPU prepare benchmark:"
+              tail -n 20 /tmp/probe.log || true
+            fi
+          fi
+          echo "Benchmark mode: $mode (MTL_NAME=$MTL_NAME, REAL_GPU=$REAL_GPU)"
+
+          # Populate swisstopo tile cache once on cache miss.
+          if [ -z "$(ls -A "$WORLD_CACHE" 2>/dev/null || true)" ]; then
+            echo "Populating tile cache (first run)..."
+            if [ "$mode" = "metal" ]; then
+              WORLD_FETCH=1 WORLD_BENCH=all "$helper" --test-bundle-path "$new_bin" --filter flightsAndViews "$new_bin" --testing-library swift-testing 2>&1 | grep -E "MTL_DEVICE|FETCH|BENCH|recorded an issue" || true
+            else
+              WORLD_FETCH=1 WORLD_CPU_BENCH=all "$helper" --test-bundle-path "$new_bin" --filter cpuPrepareFlights "$new_bin" --testing-library swift-testing 2>&1 | grep -E "MTL_DEVICE|CPU_FETCH|CPU_BENCH|recorded an issue" || true
+            fi
+          fi
+
+          : > /tmp/ab.log
+          run_one() {
+            local tag="$1" bin="$2" round="$3"
+            echo "=== ROUND $round $tag ===" | tee -a /tmp/ab.log
+            if [ "$mode" = "metal" ]; then
+              WORLD_BENCH=all "$helper" --test-bundle-path "$bin" --filter flightsAndViews "$bin" --testing-library swift-testing 2>&1 | grep -E "^(MTL_DEVICE|BENCH )|recorded an issue" | tee -a /tmp/ab.log
+            else
+              WORLD_CPU_BENCH=all "$helper" --test-bundle-path "$bin" --filter cpuPrepareFlights "$bin" --testing-library swift-testing 2>&1 | grep -E "^(MTL_DEVICE|CPU_BENCH )|recorded an issue" | tee -a /tmp/ab.log
+            fi
+          }
+
+          for r in $(seq 1 "$ROUNDS"); do
+            run_one OLD "$old_bin" "$r"
+            run_one NEW "$new_bin" "$r"
+          done
+
+          python3 - "$mode" "$REAL_GPU" "$MTL_NAME" "$OLD_SHA" "$GITHUB_SHA" "$ROUNDS" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re, statistics, sys
+          from collections import defaultdict
+
+          mode, real_gpu, mtl, old_sha, new_sha, rounds = sys.argv[1], sys.argv[2] == "1", sys.argv[3], sys.argv[4][:9], sys.argv[5][:9], sys.argv[6]
+          text = open("/tmp/ab.log").read()
+
+          # Parse lines:
+          # BENCH bern run=0: prep=a/b/c/d ms enc=a/b/c/d ms gpu=a/b/c/d ms Minstr=a/b/c/d draws=m/p95/max tris=m/p95/max
+          # CPU_BENCH bern run=0: prep=a/b/c/d ms Minstr=a/b/c/d draws=m/p95/max tris=m/p95/max
+          cur = None
+          data = defaultdict(lambda: defaultdict(list))
+          pat_metal = re.compile(r"BENCH (\w+) run=\d+: prep=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms enc=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms gpu=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms Minstr=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+) draws=(\d+)/(\d+)/(\d+) tris=(\d+)/(\d+)/(\d+)")
+          pat_cpu = re.compile(r"CPU_BENCH (\w+) run=\d+: prep=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms Minstr=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+) draws=(\d+)/(\d+)/(\d+) tris=(\d+)/(\d+)/(\d+)")
+
+          for line in text.splitlines():
+              m_hdr = re.match(r"=== ROUND \d+ (OLD|NEW) ===", line)
+              if m_hdr:
+                  cur = m_hdr.group(1)
+                  continue
+              if not cur:
+                  continue
+              m = pat_metal.match(line)
+              if m:
+                  f = m.group(1)
+                  data[f][cur].append({
+                      "prep50": float(m.group(2)), "prep95": float(m.group(3)), "prep99": float(m.group(4)), "prepMax": float(m.group(5)),
+                      "enc50": float(m.group(6)), "enc95": float(m.group(7)),
+                      "gpu50": float(m.group(10)), "gpu95": float(m.group(11)),
+                      "ins50": float(m.group(14)), "ins95": float(m.group(15)),
+                      "draws50": int(m.group(18)), "drawsMax": int(m.group(20)),
+                      "tris50": int(m.group(21)), "trisMax": int(m.group(23)),
+                  })
+                  continue
+              m = pat_cpu.match(line)
+              if m:
+                  f = m.group(1)
+                  data[f][cur].append({
+                      "prep50": float(m.group(2)), "prep95": float(m.group(3)), "prep99": float(m.group(4)), "prepMax": float(m.group(5)),
+                      "ins50": float(m.group(6)), "ins95": float(m.group(7)),
+                      "draws50": int(m.group(10)), "drawsMax": int(m.group(12)),
+                      "tris50": int(m.group(13)), "trisMax": int(m.group(15)),
+                  })
+
+          def med_spread(vals, unit=""):
+              if not vals:
+                  return "—"
+              med = statistics.median(vals)
+              lo, hi = min(vals), max(vals)
+              return f"{med:.3f}{unit} ({lo:.3f}–{hi:.3f})"
+
+          def ratio(old_vals, new_vals):
+              if not old_vals or not new_vals:
+                  return "—"
+              om, nm = statistics.median(old_vals), statistics.median(new_vals)
+              return f"{om / nm:.2f}×" if nm > 0 else "∞"
+
+          print(f"### Frame Benchmark ({mode}, {rounds} alternating rounds)")
+          print(f"- **OLD**: `{old_sha}` | **NEW**: `{new_sha}`")
+          print(f"- **MTLDevice**: `{mtl}` (GPU numbers shown: `{'yes' if (mode == 'metal' and real_gpu) else 'no'}`)\n")
+
+          flights = ["bern", "zurich", "jungfrau", "lauterbrunnen"]
+          if mode == "metal":
+              hdr = "| Flight | Side | prep p50 (spread) | prep p95 (spread) | enc p50 (spread) | Minstr p50 (spread) | draws (p50/max) | tris (p50/max) |"
+              sep = "|---|---|---:|---:|---:|---:|---:|---:|"
+              if real_gpu:
+                  hdr += " gpu p50 (spread) | gpu p95 (spread) |"
+                  sep += "---:|---:|"
+              print(hdr); print(sep)
+              for f in flights:
+                  for side in ("OLD", "NEW"):
+                      rows = data[f][side]
+                      if not rows:
+                          continue
+                      d50 = int(statistics.median([r["draws50"] for r in rows]))
+                      dmx = int(statistics.median([r["drawsMax"] for r in rows]))
+                      t50 = int(statistics.median([r["tris50"] for r in rows]))
+                      tmx = int(statistics.median([r["trisMax"] for r in rows]))
+                      line = f"| **{f}** | {side} | {med_spread([r['prep50'] for r in rows], 'ms')} | {med_spread([r['prep95'] for r in rows], 'ms')} | {med_spread([r['enc50'] for r in rows], 'ms')} | {med_spread([r['ins50'] for r in rows], 'M')} | {d50}/{dmx} | {t50:,}/{tmx:,} |"
+                      if real_gpu:
+                          line += f" {med_spread([r['gpu50'] for r in rows], 'ms')} | {med_spread([r['gpu95'] for r in rows], 'ms')} |"
+                      print(line)
+                  o, n = data[f]["OLD"], data[f]["NEW"]
+                  if o and n:
+                      line = f"| **{f}** | **ratio** | **{ratio([r['prep50'] for r in o], [r['prep50'] for r in n])}** | **{ratio([r['prep95'] for r in o], [r['prep95'] for r in n])}** | **{ratio([r['enc50'] for r in o], [r['enc50'] for r in n])}** | **{ratio([r['ins50'] for r in o], [r['ins50'] for r in n])}** | — | — |"
+                      if real_gpu:
+                          line += f" **{ratio([r['gpu50'] for r in o], [r['gpu50'] for r in n])}** | **{ratio([r['gpu95'] for r in o], [r['gpu95'] for r in n])}** |"
+                      print(line)
+          else:
+              print("| Flight | Side | prep p50 (spread) | prep p95 (spread) | prep max (spread) | Minstr p50 (spread) | tris (p50/max) |")
+              print("|---|---|---:|---:|---:|---:|---:|")
+              for f in flights:
+                  for side in ("OLD", "NEW"):
+                      rows = data[f][side]
+                      if not rows:
+                          continue
+                      t50 = int(statistics.median([r["tris50"] for r in rows]))
+                      tmx = int(statistics.median([r["trisMax"] for r in rows]))
+                      print(f"| **{f}** | {side} | {med_spread([r['prep50'] for r in rows], 'ms')} | {med_spread([r['prep95'] for r in rows], 'ms')} | {med_spread([r['prepMax'] for r in rows], 'ms')} | {med_spread([r['ins50'] for r in rows], 'M')} | {t50:,}/{tmx:,} |")
+                  o, n = data[f]["OLD"], data[f]["NEW"]
+                  if o and n:
+                      print(f"| **{f}** | **ratio** | **{ratio([r['prep50'] for r in o], [r['prep50'] for r in n])}** | **{ratio([r['prep95'] for r in o], [r['prep95'] for r in n])}** | **{ratio([r['prepMax'] for r in o], [r['prepMax'] for r in n])}** | **{ratio([r['ins50'] for r in o], [r['ins50'] for r in n])}** | — |")
+          PY

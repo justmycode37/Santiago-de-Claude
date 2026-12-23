@@ -46,8 +46,13 @@ final class LandPart: WorldPart, WorldGround {
         let due = frame.time - asked > 0.1 || seen != store.version
         if let source, due {
             (asked, seen) = (frame.time, store.version)
-            let list = tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
-            if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); feed.want(source, list) }
+            if tree.wishes.isEmpty {
+                if !wanted.isEmpty { wanted.removeAll(keepingCapacity: true); told = frame.time; feed.want(source, []) }
+            } else {
+                let list = tree.wishes.filter { !store.isComing($0.key) }
+                let same = list.count == wanted.count && list.allSatisfy { wanted.contains($0.key) }
+                if !same || frame.time - told > 1 { (wanted, told) = (Set(list.map(\.key)), frame.time); feed.want(source, list) }
+            }
         }
         let paints = picture.prepare(frame, world, store, isBusy: due)
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
@@ -67,12 +72,14 @@ final class LandPart: WorldPart, WorldGround {
         e.setRenderPipelineState(pipeline)
         e.setVertexBuffer(world.gpu.ring.buffer, offset: uniforms, index: 2)
         var last = -1
+        var lastBuf: ObjectIdentifier?
         for r in tree.runs {
             guard let place = store.places[r.place] else { continue }
             if last != r.uniform {
                 last = r.uniform
                 e.setVertexBufferOffset(uniforms + r.uniform * MemoryLayout<LandPlace>.stride, index: 2)
-                e.setVertexBuffer(place.slice.buffer, offset: place.slice.offset, index: 3)
+                let id = ObjectIdentifier(place.slice.buffer)
+                if id != lastBuf { lastBuf = id; e.setVertexBuffer(place.slice.buffer, offset: place.slice.offset, index: 3) } else { e.setVertexBufferOffset(place.slice.offset, index: 3) }
             }
             e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: place.short ? .uint16 : .uint32, indexBuffer: place.slice.buffer,
                                     indexBufferOffset: place.slice.offset + place.triangles + r.first * (place.short ? 2 : 4))

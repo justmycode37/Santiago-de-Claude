@@ -66,6 +66,8 @@ final class WorldContext {
     var calls = 0
     /// Actual Metal draw calls issued during `encode` and `compose`, for frame benchmarks.
     var draws = 0
+    /// Bumped whenever scene content changes (tiles, pages, stations, landmarks, replacements): allows skipping redundant draws at rest.
+    var generation = 0
     /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
     func soon(_ seconds: Double) { pause = min(pause ?? seconds, seconds) }
     fileprivate(set) var pause: Double?
@@ -97,6 +99,7 @@ final class WorldContext {
         replacing[name] = by
         replaced = replacing.values.reduce(into: []) { $0.formUnion($1.keys) }
         replacings += 1
+        generation &+= 1
     }
 
     init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed) = (gpu, feed) }

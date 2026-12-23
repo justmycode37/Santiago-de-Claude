@@ -41,6 +41,9 @@ final class StationPart: WorldPart {
         /// The surveyed buildings each station draws itself.
         let keys: [Int: [UInt64]]
         let letters: StationLetters?
+        /// Stations sorted by Mercator `x` so `choose` binary-searches only nearby rows instead of scanning all 1,921 stations.
+        let rowsByX: [(x: Double, row: Int)]
+        let maxReach: Double
     }
     private let source: @Sendable () -> StationFile?, landmarks: @Sendable () -> Set<UInt64>
     private var read: Read?
@@ -55,6 +58,7 @@ final class StationPart: WorldPart {
     private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
     /// How large each is that has been made once, and when there last was no room for one.
     private var sizes: [Int: Int] = [:], full = -Double.infinity
+    private var beforeCheckedAt = -Double.infinity
     private(set) var bytes = 0
     static let limit = 28 << 20
     /// How much higher than it is a station counts for what hides what (`forward` in the shader), at least: the land's mesh has the platforms
@@ -63,7 +67,11 @@ final class StationPart: WorldPart {
 
     init(file: @escaping @Sendable () -> StationFile? = { .bundled() }, apart: @escaping @Sendable () -> Set<UInt64> = { StationPart.landmarks() }) { (source, landmarks) = (file, apart) }
     @concurrent nonisolated private static func open(_ file: @Sendable () -> StationFile?, _ apart: @Sendable () -> Set<UInt64>) async -> Read? {
-        file().map { f in Read(file: f, apart: apart(), keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }, letters: StationLetters()) }
+        file().map { f in
+            let rowsByX = f.rows.enumerated().map { ($0.element.frame.x, $0.offset) }.sorted { $0.x < $1.x }
+            let maxReach = f.rows.reduce(0.0) { max($0, $1.reach) }
+            return Read(file: f, apart: apart(), keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }, letters: StationLetters(), rowsByX: rowsByX, maxReach: maxReach)
+        }
     }
 
     /// What the landmarks in the app stand for.
@@ -103,18 +111,25 @@ final class StationPart: WorldPart {
 
         draws.removeAll(keepingCapacity: true); near.removeAll(keepingCapacity: true)
         var moving = false, triangles = 0
+        let checkBefore = now - beforeCheckedAt >= 0.25 || frame.step == 0
+        if checkBefore { beforeCheckedAt = now }
+        let ax = frame.anchor.x, ay = frame.anchor.y, invM = 1.0 / frame.anchor.metre, shift = frame.shift, rise = frame.rise
         for s in standing.values {
             guard s.away < .infinity else { continue }
+            let cx = (s.frame.x - ax) * invM, cy = (ay - s.frame.y) * invM
             var isSeen = false
             for i in s.fades.indices {
-                let key = s.mesh.pieces[i].key
+                let piece = s.mesh.pieces[i], key = piece.key
                 if key != 0, world.landmarked.contains(key) { continue }
                 let f = s.fades[i], changes = f.isMoving(now), t = Float(f.share(now))
-                guard f.level != nil || changes, sees(frame, s, s.mesh.pieces[i]) else { moving = moving || changes; continue }
+                let visible = (f.level != nil || changes) && piece.low.x <= piece.high.x
+                    && frame.sees(low: SIMD3(cx + Double(piece.low.x), cy + Double(piece.low.y), (s.level + Double(piece.low.z) - shift) * rise),
+                                  high: SIMD3(cx + Double(piece.high.x), cy + Double(piece.high.y), (s.level + Double(piece.high.z) - shift) * rise))
+                guard visible else { moving = moving || changes; continue }
                 isSeen = true
                 moving = moving || changes
                 func add(_ l: StationLevel, _ shown: Float) {
-                    let span = s.mesh.pieces[i].spans[l.rawValue]
+                    let span = piece.spans[l.rawValue]
                     guard !span.isEmpty else { return }
                     triangles += span.count / 3
                     // (pieces beside each other at the same level are one draw)
@@ -124,7 +139,7 @@ final class StationPart: WorldPart {
                 if changes, let l = f.before { add(l, t - 1) }
             }
             guard isSeen else { continue }
-            if let place = file?.rows[s.row].place { s.before = Float(min(5, max(Self.before, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
+            if checkBefore, let place = file?.rows[s.row].place { s.before = Float(min(5, max(Self.before, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
             if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
@@ -177,12 +192,20 @@ final class StationPart: WorldPart {
             if stands != s.isUp { s.isUp = stands; world.replace(station: s.row, read.keys[s.row] ?? [], stands, by: s.place) }
             if s.away < most * 1.1 { s.wanted = now }
         }
-        guard coming.count < 3, now - full > 2 else { return }
+        guard coming.count < 3, now - full > 2, !read.rowsByX.isEmpty else { return }
         let room = Self.limit - bytes + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
+        let spanX = (most + read.maxReach) * frame.anchor.metre, minX = ex - spanX, maxX = ex + spanX
+        var lo = 0, hi = read.rowsByX.count
+        while lo < hi { let m = (lo + hi) >> 1; if read.rowsByX[m].x < minX { lo = m + 1 } else { hi = m } }
         var next: (row: Int, away: Double)?
-        for (i, r) in read.file.rows.enumerated() {
+        for idx in lo..<read.rowsByX.count {
+            let entry = read.rowsByX[idx]
+            if entry.x > maxX { break }
+            let i = entry.row
+            guard standing[i] == nil, !coming.contains(i), !broken.contains(i), sizes[i] ?? 0 <= room else { continue }
+            let r = read.file.rows[i]
             let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
-            guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i), sizes[i] ?? 0 <= room else { continue }
+            guard flat < most else { continue }
             let up = frame.up(r.level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
             // (what lies behind comes after what is seen)
             let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
@@ -262,9 +285,9 @@ final class StationPart: WorldPart {
         switch pass {
         case .solid:
             faces(e, frame, world, solid, fading: false)
-            details(e, frame, world, sheet, \.panes) { _ in 1 }
         case .fading:
             faces(e, frame, world, fading, fading: true)
+            details(e, frame, world, sheet, \.panes) { _ in 1 }
             details(e, frame, world, well, \.wells) { $0.detail }
         case .decal:
             details(e, frame, world, shadow, \.panes, copies: 4) { _ in 1 }

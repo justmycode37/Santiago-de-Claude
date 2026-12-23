@@ -9,6 +9,8 @@ nonisolated struct LandSlot: Sendable {
     let waist: Double
     /// How far it is from the tile above it.
     let steps: LandSheet.Steps
+    /// Precomputed conservative height bounds for each of the four quarters (including `±nominal(level)` for missing children).
+    let qLow: SIMD4<Float>, qHigh: SIMD4<Float>
     /// Which of the store's places it is in.
     var place: Int
     /// When it begins to show, seconds.
@@ -18,6 +20,21 @@ nonisolated struct LandSlot: Sendable {
         (self.sheet, self.steps, self.place, self.born) = (sheet, steps, place, born)
         let k = sheet.key, n = Double(1 << Int(k.level)), r = sheet.rect
         waist = (LocalFrame.y((Double(k.y) + 0.5) / n * 180 - 90) - r.north) / r.height
+        let edge = Float(waist) * LandMesh.full, more = Float(LandGrid.nominal(Int(k.level)))
+        var ql = SIMD4<Float>(repeating: .infinity), qh = SIMD4<Float>(repeating: -.infinity)
+        for q in 0..<4 {
+            let x = q & 1, y = q >> 1
+            var lo = Float.infinity, hi = -Float.infinity
+            for i in 0..<16 {
+                let part = sheet.parts[i]
+                if part.count > 0 && (x == 0 ? part.west < LandMesh.full / 2 : part.east > LandMesh.full / 2) && (y == 0 ? part.north < edge : part.south > edge) {
+                    lo = min(lo, part.low); hi = max(hi, part.high)
+                }
+            }
+            if lo > hi { (lo, hi) = (sheet.low, sheet.low + sheet.range) }
+            ql[q] = lo - more; qh[q] = hi + more
+        }
+        (qLow, qHigh) = (ql, qh)
     }
 }
 
@@ -36,6 +53,7 @@ nonisolated struct LandPlace: BitwiseCopyable, Sendable {
 /// A run of triangles of one tile.
 nonisolated struct LandRun: Sendable {
     var place: Int, uniform: Int, first: Int, count: Int
+    var isCut: Bool = false, isSkirt: Bool = false
 }
 
 /// Which tiles of the land are drawn, and which are missing for it.
@@ -117,25 +135,18 @@ nonisolated struct LandTree: Sendable {
             let wide = rect.width / anchor.metre, tall = rect.height / anchor.metre
             let square = Square(west: west, north: north, wide: wide, tall: tall)
 
+            let wholeBox = square.box(frame, 0, 0, 1, 1, sheet.low, sheet.low + sheet.range)
+            let wholeAway = wholeBox.away(eye)
+            let tileFull = wholeAway < LandCurve.begin / 2 && frame.fullySees(low: wholeBox.low, high: wholeBox.high)
+
             // Each quarter is drawn by a child, or by the tile itself.
             var own = 0
             for q in 0..<4 {
                 let (x, y) = (q & 1, q >> 1), child = LandGrid.child(key, q), there = slots[child]
-                var low = Float.infinity, high = -Float.infinity
-                if let there { (low, high) = (there.sheet.low, there.sheet.low + there.sheet.range) } else {
-                    // (by where their triangles reach, not by their number: a lake is two triangles, and two of its quarters have none of their own)
-                    let edge = Float(slot.waist) * LandMesh.full
-                    for i in 0..<16 { let part = sheet.parts[i]; if part.count > 0 && (x == 0 ? part.west < LandMesh.full / 2 : part.east > LandMesh.full / 2) && (y == 0 ? part.north < edge : part.south > edge) {
-                        low = min(low, part.low)
-                        high = max(high, part.high)
-                    } }
-                    if low > high { (low, high) = (sheet.low, sheet.low + sheet.range) }
-                    // (what the finer one will add)
-                    let more = Float(LandGrid.nominal(level))
-                    (low, high) = (low - more, high + more)
-                }
+                let low: Float, high: Float
+                if let there { (low, high) = (there.sheet.low, there.sheet.low + there.sheet.range) } else { (low, high) = (slot.qLow[q], slot.qHigh[q]) }
                 let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : slot.waist, x == 0 ? 0.5 : 1, y == 0 ? slot.waist : 1, low, high), d = b.away(eye)
-                guard b.isSeen(frame, d) else { continue }
+                if !tileFull { guard b.isSeen(frame, d) else { continue } }
                 if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child) {
                     if there != nil { stack.append(child); continue }
                     wishes.append(TileQueue.Wish(key: child, rank: TileQueue.rank(away: d) * Float(level) / 18))
@@ -153,10 +164,10 @@ nonisolated struct LandTree: Sendable {
             p.heights = SIMD4(Float(frame.up(Double(sheet.low)) - eye.z), sheet.range * Float(rise), Float(rise), Float(hang * rise))
             p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
 
-            if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil) } else {
+            if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil, fullyInside: tileFull) } else {
                 for q in 0..<4 where own >> q & 1 == 1 {
                     p.cut = SIMD4(0.5, Float(slot.waist), q & 1 == 0 ? -1 : 1, q >> 1 == 0 ? -1 : 1)
-                    add(p, slot, square, frame, q)
+                    add(p, slot, square, frame, q, fullyInside: tileFull)
                 }
             }
         }
@@ -168,27 +179,41 @@ nonisolated struct LandTree: Sendable {
     }
 
     /// The triangles of a tile, or of a quarter of it, that may be on the screen.
-    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?) {
-        let n = places.count, eye = frame.eye
+    private mutating func add(_ p: LandPlace, _ slot: LandSlot, _ square: Square, _ frame: WorldFrame, _ quarter: Int?, fullyInside: Bool) {
+        let n = places.count, eye = frame.eye, isCut = quarter != nil
         places.append(p)
+        let skirt = slot.sheet.parts[16]
+        if fullyInside, !isCut {
+            let total = Int(skirt.first) + Int(skirt.count)
+            if total > 0 {
+                runs.append(LandRun(place: slot.place, uniform: n, first: 0, count: total, isCut: false, isSkirt: false))
+                triangles += total / 3
+            }
+            return
+        }
+        let invFull = 1.0 / 32767.0
         var first = 0, count = 0
-        for i in 0...17 {
-            let part = i < 17 ? slot.sheet.parts[i] : LandMesh.Part()
-            if i < 17 {
-                guard part.count > 0 else { continue }
-                if i < 16 {
-                    let (x0, y0, x1, y1) = (Double(part.west) / 32767, Double(part.north) / 32767, Double(part.east) / 32767, Double(part.south) / 32767)
-                    if let q = quarter { guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue } }
+        for i in 0..<17 {
+            let part = slot.sheet.parts[i]
+            guard part.count > 0 else { continue }
+            if i < 16 {
+                let x0 = Double(part.west) * invFull, y0 = Double(part.north) * invFull, x1 = Double(part.east) * invFull, y1 = Double(part.south) * invFull
+                if let q = quarter { guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue } }
+                if !fullyInside {
                     let b = square.box(frame, x0, y0, x1, y1, part.low, part.high)
                     guard b.isSeen(frame, b.away(eye)) else { continue }
                 }
-                if count > 0, first + count == Int(part.first) { count += Int(part.count); continue }
             }
+            if count > 0, first + count == Int(part.first) { count += Int(part.count); continue }
             if count > 0 {
-                runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count))
+                runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count, isCut: isCut, isSkirt: false))
                 triangles += count / 3
             }
             (first, count) = (Int(part.first), Int(part.count))
+        }
+        if count > 0 {
+            runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count, isCut: isCut, isSkirt: false))
+            triangles += count / 3
         }
     }
 

@@ -25,6 +25,13 @@ final class WorldRenderer {
     var isBuilt: Bool { compose != nil && waiting.isEmpty && building == 0 }
     private var building = 0
     private var targets: Targets?
+    private let passDescriptor = MTLRenderPassDescriptor()
+    /// State of the last rendered `targets.picture`: when everything is identical and settled at rest, the picture is reused without drawing.
+    private struct Rendered {
+        var camera: MapCamera, look: WorldLook, quality: Budget.Quality, pixels: SIMD2<Int>
+        var isStored: Bool, generation: Int, triangles: Int, moving: Bool
+    }
+    private var rendered: Rendered?
     /// 0 while the flat map is seen, 1 once the world is all there is.
     private(set) var blend = 0.0
     /// The share of the targets this frame is drawn into.
@@ -64,7 +71,10 @@ final class WorldRenderer {
         guard let gpu = WorldGPU(device) else { return nil }
         self.gpu = gpu
         context = WorldContext(gpu: gpu, feed: feed)
-        feed.arrived = { [weak self] in self?.wantsFrame() }
+        feed.arrived = { [weak self] in
+            self?.context.generation &+= 1
+            self?.wantsFrame()
+        }
         Task { await build() }
     }
 
@@ -113,6 +123,7 @@ final class WorldRenderer {
             do {
                 try await part.build(gpu)
                 parts.append(part)
+                context.generation &+= 1
                 wantsFrame()
             } catch { giveUp("without \(type(of: part)): \(error)") }
         }
@@ -143,13 +154,40 @@ final class WorldRenderer {
         context.quality = budget.quality
         context.begin()
 
-        gpu.ring.begin(commands)
         gpu.arena.sweep(finished: gpu.ring.finished)
         var again = context.feed.deliver()
+        if context.feed.delivered > 0 { context.generation &+= 1 }
+
+        // Nothing moved and nothing changed since the last settled picture: reuse `targets.picture` with zero draw work.
+        let wantStored = began - overflowedAt < Self.storesFor
+        if isStill, !again, blend == 1, wanted, wait == 0,
+           let last = rendered, !last.moving, last.camera == camera, last.look == context.look, last.quality == context.quality,
+           last.pixels == pixels, last.isStored == wantStored, last.generation == context.generation,
+           let t = targets, t.picture.width == pixels.x, t.picture.height == pixels.y, t.isStored == wantStored {
+            drawn = true
+            context.triangles = last.triangles
+            let wallEnded = CACurrentMediaTime()
+            cpuPrepare = wallEnded - wallBegan; cpuEncode = 0; cpu = cpuPrepare
+            if profileParts {
+                if partPrepare.count != parts.count { partPrepare = [Double](repeating: 0, count: parts.count) }
+                if partEncode.count != parts.count { partEncode = [Double](repeating: 0, count: parts.count) }
+                for i in parts.indices { partPrepare[i] = 0; partEncode[i] = 0 }
+            }
+            if budget.isLow { context.soon(0.3) }
+            follow(false)
+            return
+        }
+
+        gpu.ring.begin(commands)
         let scale = Double(pixels.x) / Double(camera.size.width)
         // How many points the land in the middle may still be off: what is drawn there would move that much.
-        let points = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360) / MapCamera.away(camera)
-        let isClear = context.ground?.off(at: camera.middle).map { $0 * points < Self.clear } ?? false
+        let isClear: Bool
+        if blend > 0, !anchor.isLoose {
+            isClear = true
+        } else {
+            let points = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360) / MapCamera.away(camera)
+            isClear = context.ground?.off(at: camera.middle).map { $0 * points < Self.clear } ?? false
+        }
         let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step, isClear: isClear, isShown: blend > 0) { self.context.height(at: $0) }
         self.frame = frame
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
@@ -189,7 +227,7 @@ final class WorldRenderer {
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
         guard let uniforms = gpu.ring.write(uniforms(frame, used)) else { follow(true); return }
-        let d = MTLRenderPassDescriptor(), a = d.colorAttachments[0]!, sky = context.look.sky
+        let d = passDescriptor, a = d.colorAttachments[0]!, sky = context.look.sky
         a.texture = targets.colour
         a.resolveTexture = targets.picture
         a.loadAction = .clear
@@ -222,6 +260,9 @@ final class WorldRenderer {
         let wallEnded = CACurrentMediaTime()
         cpuEncode = wallEnded - encodeBegan
         drawn = true
+        rendered = Rendered(camera: camera, look: context.look, quality: context.quality, pixels: pixels,
+                            isStored: targets.isStored, generation: context.generation, triangles: context.triangles,
+                            moving: again || !settled || blend != 1 || goal != 1 || wait > 0)
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
         cpu = wallEnded - wallBegan
@@ -280,6 +321,8 @@ final class WorldRenderer {
 
     /// The system is short of memory.
     func shrink() {
+        rendered = nil
+        context.generation &+= 1
         parts.forEach { $0.shrink() }
         targets = nil
         free()
