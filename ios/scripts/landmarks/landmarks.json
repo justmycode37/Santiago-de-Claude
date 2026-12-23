@@ -39,7 +39,7 @@
 {"id": "jungfraujoch", "name": "Jungfraujoch, Sphinx und Berghaus", "place": "Fieschertal", "lat": 46.54748, "lon": 7.98505, "radius": 130, "group": 4, "replaces": ["ID_06BEBFD2-7D8E-4BD0-9336-F0B9B2BDE5D0"]},
 {"id": "schilthorn", "name": "Schilthorn, Piz Gloria", "place": "Mürren", "lat": 46.5573, "lon": 7.83503, "radius": 59, "group": 4, "replaces": ["ID_BF03479A-0616-4564-A523-D7CCF183B357", "ID_4D692075-E5E8-47A9-9E9B-CEDDD4E86B73"]},
 {"id": "oberhofen", "name": "Schloss Oberhofen", "place": "Oberhofen", "lat": 46.72969, "lon": 7.66845, "radius": 46, "group": 4, "replaces": ["ID_E0A77465-79CC-4606-865D-43F1C2EE0D8B"]},
-{"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "radius": 110, "group": 5, "replaces": []},
+{"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "radius": 110, "group": 5, "replaces": ["ID_4CDF289D-5C73-4781-A97A-B169126FF729", "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5"]},
 {"id": "kkl", "name": "KKL", "place": "Luzern", "lat": 47.05043, "lon": 8.31223, "radius": 91, "group": 5, "replaces": ["ID_09F243EA-FBA0-4C05-A7AF-7E1C830CB673"]},
 {"id": "bellinzona-castelgrande", "name": "Castelgrande", "place": "Bellinzona", "lat": 46.1931, "lon": 9.0223, "radius": 130, "group": 5, "replaces": []},
 {"id": "bellinzona-montebello", "name": "Castello di Montebello", "place": "Bellinzona", "lat": 46.1912, "lon": 9.02556, "radius": 90, "group": 5, "replaces": []},
