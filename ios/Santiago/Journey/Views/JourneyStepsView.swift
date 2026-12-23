@@ -31,7 +31,11 @@ struct JourneyStepsView: View {
     var body: some View {
         let ladders = Set(timeline.steps.indices.filter { open.contains("change-\($0)") }), items = timeline.items(context, open: ladders)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.offset) { n, item in
+            let passed = items.firstIndex { step($0).map { $0 >= current ?? 0 } ?? false } ?? items.count, shown = open.contains("passed") ? 0 : current == nil ? 0 : min(passed, items.count - 1)
+            if let current, current > 0, passed > 0 {
+                Expander(key: "passed", text: Text(open.contains("passed") ? "Hide what is behind you" : "Show what is behind you"), open: $open).padding(.bottom, 6)
+            }
+            ForEach(Array(items.enumerated().dropFirst(shown)), id: \.offset) { n, item in
                 let above = n > 0 ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
                 Group {
                     switch item {

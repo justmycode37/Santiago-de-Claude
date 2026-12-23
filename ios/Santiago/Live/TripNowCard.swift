@@ -8,7 +8,7 @@ struct TrackingOverlay: View {
     var body: some View {
         VStack(spacing: 8) {
             if let g = tracking.guidance {
-                Button(action: open) { TripNowCard(guidance: g, isReplanning: tracking.isReplanning) { tracking.replan() } }
+                Button(action: open) { TripNowCard(guidance: g, isSoonOff: g.isSoonOff(now: tracking.now), isReplanning: tracking.isReplanning) { tracking.replan() } }
                     .buttonStyle(PressFade())
                     .accessibilityHint("Shows the whole journey")
             }
@@ -36,26 +36,26 @@ struct TrackingOverlay: View {
 extension Guidance {
     var isAlarm: Bool { kind == .trouble }
 
-    var symbol: String {
+    func symbol(isSoonOff: Bool) -> String {
         switch action {
         case .walk: "figure.walk"
-        case .wait, .ride: line?.mode.symbol ?? "tram.fill"
-        case .alight: "arrow.down.left.circle.fill"
+        case .alight where isSoonOff: "figure.walk.departure"
+        case .wait, .ride, .alight: line?.mode.symbol ?? "tram.fill"
         case .arrived, .ended: "flag.checkered"
         case .offRoute: "arrow.triangle.turn.up.right.diamond.fill"
         case .missed, .cancelled, .skipped, .noTime: "exclamationmark.triangle.fill"
         }
     }
     /// The tile the sign stands on: sun for a walk, the line's own colour on board, rose where something is wrong.
-    var tile: (background: Color, sign: Color) {
+    func tile(isSoonOff: Bool) -> (background: Color, sign: Color) {
         if isAlarm { return (Palette.rose, .white) }
         switch action {
         case .walk: return (Palette.sun, Color(hex: 0x344D77))
-        case .wait, .ride:
+        case .alight where isSoonOff: return (Palette.tang, Color(hex: 0x1D2B45))
+        case .wait, .ride, .alight:
             guard let line else { return (Palette.accent, .white) }
             let c = LineColors.color(for: line)
             return (c.badgeBackground, c.badgeForeground)
-        case .alight: return (Palette.tang, Color(hex: 0x1D2B45))
         default: return (Palette.accent, .white)
         }
     }
@@ -64,16 +64,17 @@ extension Guidance {
 /// The present step, to be read at arm's length: the sign, how far or how soon, where to; under it the line, the time and what else counts.
 struct TripNowCard: View {
     let guidance: Guidance
+    var isSoonOff = false
     var isReplanning = false
     var onReplan: (() -> Void)?
 
     @ScaledMetric(relativeTo: .title2) private var tile = 52.0
 
     var body: some View {
-        let g = guidance, colors = g.tile
+        let g = guidance, colors = g.tile(isSoonOff: isSoonOff)
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: g.symbol)
+                Image(systemName: g.symbol(isSoonOff: isSoonOff))
                     .font(.system(size: tile * 0.46, weight: .semibold))
                     .foregroundStyle(colors.sign)
                     .frame(width: tile, height: tile)
@@ -82,7 +83,7 @@ struct TripNowCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if let first { Text(verbatim: first).font(.title.bold().monospacedDigit()).contentTransition(.numericText()) }
                     Text(verbatim: g.title).font(first == nil ? .title2.bold() : .title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                    GuidanceDetails(guidance: g, isShown: first)
+                    GuidanceDetails(guidance: g)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -110,13 +111,13 @@ struct TripNowCard: View {
         .accessibilityLabel(Text(verbatim: g.spoken))
     }
 
-    private var glass: Glass { guidance.isAlarm ? .regular.tint(Palette.rose.opacity(0.22)) : guidance.action == .alight ? .regular.tint(Palette.tang.opacity(0.22)) : .regular }
+    private var glass: Glass { guidance.isAlarm ? .regular.tint(Palette.rose.opacity(0.22)) : isSoonOff ? .regular.tint(Palette.tang.opacity(0.22)) : .regular }
 
     /// The largest line: the metres on foot, the minutes while waiting.
     private var first: String? {
         switch guidance.action {
         case .walk: guidance.metres.map(JourneyTimeline.distance)
-        case .wait: guidance.leaves
+        case .wait: guidance.leaves.map { $0.prefix(1).uppercased() + $0.dropFirst() }
         default: nil
         }
     }
@@ -125,8 +126,6 @@ struct TripNowCard: View {
 /// Under the title: the line and where it goes, when, how late, the platform that moved, what to do when getting off.
 private struct GuidanceDetails: View {
     let guidance: Guidance
-    /// What stands above already.
-    let isShown: String?
 
     var body: some View {
         let g = guidance
@@ -135,7 +134,7 @@ private struct GuidanceDetails: View {
                 WrapLayout(spacing: 6, lineSpacing: 3) {
                     if let line = g.line, !g.isAlarm || g.action == .noTime { LineBadge(line) }
                     if let t = g.towardText { Text(verbatim: t).lineLimit(2) }
-                    if let t = g.leaves, t != isShown { Text(verbatim: t).fontWeight(.semibold).monospacedDigit() }
+                    if let t = g.leaves, g.action != .wait { Text(verbatim: t).fontWeight(.semibold).monospacedDigit() }
                     if let t = g.stopsText { Text(verbatim: t).fontWeight(.semibold) }
                     if let t = g.arrivesAt { Text(verbatim: Guidance.clock(t)).monospacedDigit() }
                     if g.late >= 2 { DelayText(minutes: g.late) }

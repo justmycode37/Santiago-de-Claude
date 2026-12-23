@@ -46,4 +46,11 @@ nonisolated enum OnboardModel {
         let dLat = half / 111_320, dLon = half / (111_320 * max(0.2, cos(c.latitude * .pi / 180)))
         return LiveBox(south: c.latitude - dLat, west: c.longitude - dLon, north: c.latitude + dLat, east: c.longitude + dLon)
     }
+
+    /// Which way a vehicle goes, against the traveller's: known from GPS, else towards where they want to go.
+    static func way(track: Bool, turn: Double?, toward: Bool?) -> String? {
+        if track { return String(localized: "moving with you") }
+        if let turn { return abs(turn) <= 45 ? String(localized: "your way") : abs(turn) >= 135 ? String(localized: "the other way") : nil }
+        return toward.map { $0 ? String(localized: "heading your way") : String(localized: "heading away") }
+    }
 }

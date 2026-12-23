@@ -73,6 +73,10 @@ nonisolated struct Guidance: Sendable, Equatable {
         }
     }
 
+    /// Their stop is near enough to get up for: on a ride without a stop between, "Next stop" is true for the whole of it.
+    func isSoonOff(now: Double) -> Bool { action == .alight && (arrivesAt.map { $0 - now <= Self.soonS } ?? true) }
+    static let soonS = 300.0
+
     var stopsText: String? { stops.flatMap { $0 == 1 ? String(localized: "Next stop") : $0 > 1 ? String(localized: "\($0) stops") : nil } }
     var towardText: String? { toward.map { section ? String(localized: "Board the section for \($0)") : String(localized: "to \($0)") } }
     var movedText: String? { moved.map { "\(Self.sign($0.word, $0.from)) → \($0.to)" } }

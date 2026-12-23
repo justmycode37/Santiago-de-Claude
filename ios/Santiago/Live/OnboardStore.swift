@@ -70,28 +70,14 @@ final class OnboardStore {
         var request = Kante_V1_VehiclesRequest()
         request.bbox = OnboardModel.box(around: me, half: OnboardModel.halfBox(speed: speed)).proto
         let kante = app.kante
-        // (the engine's own guess at which vehicle is at your side, from where you are and the way you face: its trips join the list)
-        var who = Kante_V1_IdentifyRequest()
-        who.pos = Kante_V1_Coord(me)
-        if let h = RideDetect.headingOf(win) { who.bearing = Float(h) }
-        who.radius = Float(min(400, max(60, newest.accuracy * 2)))
-        let ask = (who, request)
-        async let identified = try? kante.identify(ask.0)
-        async let vehiclesAnswer = try? kante.vehicles(ask.1)
-        let (found, answerOrNil) = await (identified, vehiclesAnswer)
-        guard let answer = answerOrNil, id == generation else {
+        guard let answer = try? await kante.vehicles(request), id == generation else {
             if id == generation { state = .fail(.down, line: nil) }
             return
         }
-        // the nearest twelve, one trip once
-        var seen = Set<String>()
-        let near = answer.vehicles.sorted { a, b in distance(a, me) < distance(b, me) }.filter { seen.insert($0.tripKey).inserted }.prefix(12)
-        let known = (found?.candidates ?? []).map { "\($0.tripID)|\($0.serviceDate)" }
-        var keys: [String] = []
-        for k in known + near.map(\.tripKey) where !keys.contains(k) { keys.append(k) }
-        let got = await Self.trips(Array(keys.prefix(14)), kante)
+        let keys = NearVehicles.pick(answer.vehicles, near: me, heading: RideDetect.headingOf(win), onboard: true, toward: app.to?.coordinate).vehicles.map(\.tripKey)
+        let got = await Self.trips(keys, kante)
         guard id == generation else { return }
-        if got.isEmpty, !near.isEmpty { state = .fail(.down, line: nil); return }
+        if got.isEmpty, !keys.isEmpty { state = .fail(.down, line: nil); return }
         let at = Date().timeIntervalSince1970
         let byKey = Dictionary(got.map { ("\($0.tripID)|\($0.serviceDate)", $0) }, uniquingKeysWith: { a, _ in a })
         let cands = got.compactMap(OnboardModel.candidate)
@@ -101,10 +87,6 @@ final class OnboardStore {
             return Pick(trip: trip, at: at, match: x.match, next: OnboardModel.nextStop(trip, x.match), distM: x.distM, track: x.track, turn: x.turn, toward: x.toward)
         }
         state = .pick(picks, walkFirst: OnboardModel.walkFirst(pace: ranking.pace, ranked: ranking.ranked))
-    }
-
-    private func distance(_ v: Kante_V1_Vehicle, _ me: CLLocationCoordinate2D) -> Double {
-        LiveGeo.distM(me, (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate)
     }
 
     private static func trips(_ keys: [String], _ kante: KanteClient) async -> [Kante_V1_Trip] {

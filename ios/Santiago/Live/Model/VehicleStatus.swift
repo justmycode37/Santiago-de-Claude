@@ -109,3 +109,13 @@ nonisolated struct VehicleCam: Sendable {
     /// The app was away: from here on anew.
     mutating func resume() { (last, next, velocity) = (nil, 0, (0, 0)) }
 }
+
+nonisolated extension QuayInfo {
+    /// A stop of a trip that is no ride of a journey: what the engine says of its platform.
+    init(_ stop: Kante_V1_StopCall, line: ShownLine) {
+        let own = stop.quay.hasSectors ? stop.quay.sectors : "", parsed = QuayText.split(stop.quay.label + own), num = !own.isEmpty && parsed.sectors.isEmpty ? stop.quay.label : parsed.num
+        let plan = stop.hasPlannedLabel ? QuayText.split(stop.plannedLabel).num : ""
+        (label, sectors, word, station) = (num, parsed.sectors.isEmpty ? own : parsed.sectors, QuayText.noun(for: line), stop.stopName)
+        (edge, travel, planned) = (nil, nil, !plan.isEmpty && plan != num ? plan : nil)
+    }
+}

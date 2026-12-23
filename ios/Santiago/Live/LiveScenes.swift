@@ -16,12 +16,53 @@ enum LiveScenes {
         "tracking-ride": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.kind == .ride }.map { ($0, 0.4) } } },
         "tracking-alight": { app, trip in await follow(app, trip) { t in t.steps.firstIndex { $0.kind == .ride }.map { ($0, 0.97) } } },
         "tracking-change": { app, trip in await follow(app, trip.isEmpty ? "Bern>Winterthur, Technikum" : trip) { t in t.steps.firstIndex { $0.kind == .change }.map { ($0, 0.3) } } },
-        "tracking-missed": { app, trip in await follow(app, trip, late: 240) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0.8) } } },
-        "tracking-arrived": { app, trip in await follow(app, trip) { t in (t.steps.count - 1, 1) } },
+        "tracking-missed": { app, trip in
+            app.journeys.query = .picked(arriveBy: false, Date().addingTimeInterval(-1500)) // (a train that has really left)
+            await follow(app, trip, isLate: true) { t in t.steps.firstIndex { $0.isFoot }.map { ($0, 0.8) } }
+        },
+        "tracking-arrived": { app, trip in await follow(app, trip.isEmpty ? "Bern>47.3745,8.5430" : trip) { t in t.steps.lastIndex { $0.isFoot }.map { ($0, 1) } } },
         "tracking-steps": { app, trip in await all["tracking-ride"]!(app, trip); app.detent = .large },
         "tracking-peek": { app, trip in await all["tracking-walk"]!(app, trip); app.detent = .peek },
+        // a vehicle near Bern station; "line:6" a line's
+        "vehicle": { app, _ in
+            app.map.show(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420), zoom: 16, animated: false)
+            for _ in 0..<60 where vehicles?.vehicles.isEmpty != false { try? await Task.sleep(for: .milliseconds(250)) }
+            guard let v = vehicles?.vehicles.first(where: { $0.live }) ?? vehicles?.vehicles.first else { return }
+            app.open(.vehicle(v.id))
+        },
+        "vehicle-full": { app, _ in await all["vehicle"]!(app, ""); app.detent = .large },
+        "line": { app, text in
+            app.map.show(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420), zoom: 14, animated: false)
+            let from = LatLon(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420))
+            guard let q = LineSearch.query(text.isEmpty ? "tram 6" : text) else { return }
+            let found = await LineSearch.find(q, from: from) { box in
+                try? await app.kante.vehicles(.with { $0.bbox = LiveBox(south: box.south, west: box.west, north: box.north, east: box.east).proto }).vehicles
+            }
+            guard let line = found.first else { return }
+            vehicles?.show(line: line)
+            app.open(.line)
+        },
+        "onboard": { app, _ in await board(app) },
+        "onboard-ask": { app, _ in
+            app.to = await DebugScene.place("Bern, Wankdorf Bahnhof", app)
+            app.open(.journeys)
+        },
+        "onboard-chosen": { app, _ in
+            await board(app)
+            if case .pick(let picks, _)? = onboard?.state, let p = picks.first { await onboard?.choose(p) }
+        },
         "tracking-timetable": { app, trip in await start(app, trip) },
     ]
+
+    /// As if on a tram that is on its way near Bern station.
+    private static func board(_ app: AppModel) async {
+        app.to = await DebugScene.place("Bern, Wankdorf Bahnhof", app)
+        app.open(.journeys)
+        let box = OnboardModel.box(around: .init(latitude: 46.9482, longitude: 7.4420), half: 900)
+        guard let v = try? await app.kante.vehicles(.with { $0.bbox = box.proto }).vehicles.first(where: { $0.hasPoint && $0.line.mode == .tram }) else { return }
+        fix(app, (v.point.coordinate, Double(v.heading)))
+        await onboard?.find()
+    }
 
     private static func start(_ app: AppModel, _ trip: String) async {
         await DebugScene.plan(app, trip)
@@ -31,16 +72,16 @@ enum LiveScenes {
         for _ in 0..<20 where tracking?.trip == nil { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
-    /// Travels to a share of a step, the last two and a half minutes of it fix by fix, and stays there. `late`: so long after the ride
-    /// after it has left.
-    private static func follow(_ app: AppModel, _ trip: String, late: Double? = nil, to place: (JourneyTimeline) -> (step: Int, share: Double)?) async {
+    /// Travels to a share of a step, the last two and a half minutes of it fix by fix, and stays there. `isLate`: they are
+    /// there only now, whatever has left meanwhile.
+    private static func follow(_ app: AppModel, _ trip: String, isLate: Bool = false, to place: (JourneyTimeline) -> (step: Int, share: Double)?) async {
         await start(app, trip)
         guard let t = tracking?.trip, let (step, share) = place(t), let t0 = t.steps[step].t0 ?? t.steps[..<step].compactMap(\.t1).last else { return }
         let layout = TripLayout(t), t1 = t.steps[step].t1 ?? t0
         var end = t0 + (t1 - t0) * share
-        if let late, let leaves = t.steps[step...].first(where: { $0.kind == .ride })?.t0 { end = leaves + late }
+        if isLate { end = tracking!.now }
         func at(_ time: Double) -> (p: CLLocationCoordinate2D, bearing: Double)? {
-            if late != nil || time >= end { return spot(layout, step, share) }
+            if isLate || time >= end { return spot(layout, step, share) }
             guard let i = t.steps.indices.last(where: { ($0 <= step) && (t.steps[$0].t0 ?? .infinity) <= time }), let a = t.steps[i].t0 else { return spot(layout, 0, 0) }
             let b = t.steps[i].t1 ?? a
             return spot(layout, i, b > a ? min(1, (time - a) / (b - a)) : 1)
@@ -69,7 +110,7 @@ enum LiveScenes {
 
 #Preview("What to do now") {
     ScrollView {
-        VStack(spacing: 12) { ForEach(Array(LiveScenes.guidances.enumerated()), id: \.offset) { TripNowCard(guidance: $1) {} } }.padding(12)
+        VStack(spacing: 12) { ForEach(Array(LiveScenes.guidances.enumerated()), id: \.offset) { TripNowCard(guidance: $1, isSoonOff: $1.action == .alight) {} } }.padding(12)
     }
     .background(LinearGradient(colors: [Palette.sun.opacity(0.4), Palette.navy.opacity(0.5)], startPoint: .top, endPoint: .bottom))
 }

@@ -18,6 +18,8 @@ enum SheetRoute: Hashable {
     case addons
     /// A live vehicle's card (`tripID|serviceDate`).
     case vehicle(String)
+    /// The vehicles of the line searched for (`LiveVehiclesStore.line`).
+    case line
 }
 
 /// The app's shared state: the sheet's navigation, the map, the trip's two ends and the services every
