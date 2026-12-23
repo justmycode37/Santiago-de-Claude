@@ -7,7 +7,7 @@ from kit.build import Opening as O, twin, rect, offset
 
 W, R = 'bern', 'bern-rustic'
 EAVES, TOP, CUT = 560.35, 565.55, 14.0
-GAP, REST = 0.78, 0.36                 # consoles under the eaves
+GAP, REST = 0.97, 0.42                 # consoles under the eaves
 
 
 def low(u): return O(u, 545.55, 1.35, 2.75, 'arch', 0.32, bars=(2, (0.66,)))
@@ -23,7 +23,7 @@ def portal(u): return O(u, 542.75, 1.55, 3.7, 'arch', 0.4, 'wood', frame=(0.5, 0
 def plinth(b, path, z1, mat, gaps=(), closed=False, z0=538, out=0.16):
     """The foot of the walls up to z1 (or a string course from z0), open at the doors: gaps = (x, y, half the width)."""
     if b.lod == 2: return
-    pts = list(path) + ([path[0]] if closed else []); runs = [[pts[0]]]
+    gaps = [(x, y, h + 0.04) for x, y, h in gaps]; pts = list(path) + ([path[0]] if closed else []); runs = [[pts[0]]]
     for a, c in zip(pts, pts[1:]):
         l = math.dist(a, c); e = ((c[0] - a[0]) / l, (c[1] - a[1]) / l); cut = []
         for x, y, h in gaps:
@@ -64,7 +64,7 @@ def front(b, a, c, us, south=False, first=None, doors=(), hide=None, wide=1.7, l
     if b.lod == 2: b.wall(a, c, 537.5, 560.2, W, ground + [mid(u) for u in us] + [top(u) for u in us]); return
     b.wall(a, c, 537.5, 549.8, R, ground); b.wall(a, c, 549.8, 560.2, W, [mid(u, wide) for u in ok] + [top(u) for u in us])
     l = math.dist(a, c)
-    for s in lesenes: u = 0.7 if s == 0 else l - 0.7; b.block(a, c, u - 0.8, u + 0.8, 549.9, 559.0, 0.1, R)
+    for s in lesenes: u = 0.7 if s == 0 else l - 0.7; b.block(a, c, u - 0.8, u + 0.8, 549.9, 558.7, 0.08, R)
 
 
 def pane(b, at, s, n, w=1.0, l=1.3):
@@ -158,7 +158,7 @@ def block(b, p):
         b.box(-xs, s0, zt - 2.4, min(hx0, sx0), h1, zt, 'zinc', top=p['deck_mat']); b.box(max(hx1, sx1), s0, zt - 2.4, xs, h1, zt, 'zinc', top=p['deck_mat']); b.box(-xs, ys + 0.3, zw - 0.5, xs, yn - 0.3, zw, 'zinc', top='gravel')
         for poly in p['penthouse']: b.prism(poly, zw - 0.1, p['house_top'], p['house'], top='green-roof'); b.lod or b.sweep(poly, [(-0.05, p['house_top'] - 0.25), (0.1, p['house_top'] - 0.25), (0.1, p['house_top'] + 0.12), (-0.25, p['house_top'] + 0.12), (-0.25, p['house_top'] - 0.05)], 'zinc', least=-1)
         for x0, y0, x1, y1, z0, z1, m in p.get('boxes', ()) if b.lod < 2 else (): b.box(x0, y0, z0, x1, y1, z1, 'zinc', top=m)
-        x, y, z1 = p['pole']; b.lathe(x, y, [(0.09, zw - 0.1), (0.05, z1), (0, z1 + 0.05)], 'white-metal', 6)
+        x, y, z1 = p['pole']; b.lathe(x, y, [(0.09, zw - 2.5), (0.05, z1), (0, z1 + 0.05)], 'white-metal', 6)
 
 
 def build(b, p): low_parts(b, p); block(b, p)
