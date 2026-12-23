@@ -23,6 +23,7 @@ import UniformTypeIdentifiers
         guard let p = texture(.bgra8Unorm, .shared), let z = texture(.depth32Float_stencil8, .private) else { return nil }
         (renderer, self.size, self.scale, self.queue, picture, depth) = (r, size, scale, queue, p, z)
         r.fades = false
+        r.keepsUp = false
         parts(r)
         for _ in 0..<2000 where !r.isBuilt { try? await Task.sleep(for: .milliseconds(5)) }
     }

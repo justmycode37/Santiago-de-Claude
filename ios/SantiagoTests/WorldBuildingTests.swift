@@ -18,16 +18,16 @@ import Testing
         #expect(m.keys.allSatisfy { $0 != 0 })
         // Every number points at something that is there.
         for p in m.parts {
-            for (span, count) in [(p.near, m.indices.count), (p.middle, m.indices.count), (p.far, m.indices.count), (p.vertices, m.vertices.count), (p.infos, m.infos.count),
+            for (span, count) in [(p.near, m.indices.count), (p.middle, m.indices.count), (p.far, m.indices.count), (p.block, m.indices.count), (p.vertices, m.vertices.count), (p.infos, m.infos.count),
                                   (p.edges, m.edges.count), (p.feet, m.feet.count)] { #expect(span.range.upperBound <= count) }
-            for s in [p.near, p.middle, p.far] {
+            for s in [p.near, p.middle, p.far, p.block] {
                 #expect(s.count % 3 == 0)
                 #expect(m.indices[s.range].allSatisfy { UInt32($0) < p.vertices.count })
             }
             #expect(m.edges[p.edges.range].allSatisfy { UInt32($0) < p.vertices.count })
             #expect(m.vertices[p.vertices.range].allSatisfy { UInt32($0.building & ~BuildingVertex.foot) < p.infos.count })
             // Coarser is never more.
-            #expect(p.near.count >= p.middle.count && p.middle.count >= p.far.count)
+            #expect(p.near.count >= p.middle.count && p.middle.count >= p.far.count && p.block.count > 0)
         }
         // They stand in their cell, on land that is there, and are as high as houses are.
         for (i, at) in zip(m.infos, m.middles) {
@@ -102,6 +102,7 @@ import Testing
         #expect(BuildingDetail.level(away: 100, focal: focal, tight: 1, now: nil) == .near)
         #expect(BuildingDetail.level(away: border.middle + 50, focal: focal, tight: 1, now: nil) == .middle)
         #expect(BuildingDetail.level(away: border.far + 50, focal: focal, tight: 1, now: nil) == .far)
+        #expect(BuildingDetail.level(away: border.block + 50, focal: focal, tight: 1, now: nil) == .block)
         // Just past the border, or just before it, it keeps the one it has.
         #expect(BuildingDetail.level(away: border.middle * 1.04, focal: focal, tight: 1, now: .near) == .near)
         #expect(BuildingDetail.level(away: border.middle * 0.96, focal: focal, tight: 1, now: .middle) == .middle)
@@ -109,7 +110,7 @@ import Testing
     }
 
     @Test func tooManyTrianglesBringTheCoarserLevelsNearer() {
-        let cells = (0..<100).map { (away: 100.0 + Double($0) * 20, triangles: SIMD3<Int32>(9000, 3000, 500)) }
+        let cells = (0..<100).map { (away: 100.0 + Double($0) * 20, triangles: SIMD4<Int32>(9000, 3000, 500, 200)) }
         func sum(_ t: Double) -> Int { cells.reduce(0) { $0 + Int($1.triangles[BuildingDetail.level(away: $1.away, focal: 1300, tight: t, now: nil).rawValue]) } }
         let t = BuildingDetail.tight(cells, focal: 1300, most: 260_000, now: 1)
         #expect(t < 1 && sum(t) <= 260_000)

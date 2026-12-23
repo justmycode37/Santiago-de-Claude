@@ -32,10 +32,15 @@ final class WorldRenderer {
     private var drawn = false
     /// Heights are drawn differently from the frame before: markers go along.
     var heightsMoved: () -> Void = {}
+    /// Finer land has come under a map that stands still: its middle is no longer on it (`rest`).
+    var middleMoved: () -> Void = {}
+    private var restedAt = Double.nan
     private var lastHeights = SIMD2<Double>()
     /// The world covers the whole map (true), or the flat one is needed again (false): never called from within a frame.
     var covering: (Bool) -> Void = { _ in }
     private var covers = false
+    /// Degrees of tilt the flat map is needed again below, and hidden above.
+    private static let hides = 6.0...8.0
     /// Frames the flat map has to come back in before the world fades.
     private var wait = 0
     /// Off for pictures and with nothing moving: the world is there at once.
@@ -58,6 +63,10 @@ final class WorldRenderer {
         Task { await build() }
     }
 
+    /// Points the land in the middle may be off for the world to come in.
+    private static let clear = 12.0
+    /// Off for pictures: they are to show everything however slowly they are taken.
+    var keepsUp = true
     /// Seconds the flat map takes to give way, and to come back.
     private static let fade = 0.18
 
@@ -111,6 +120,7 @@ final class WorldRenderer {
     ///   - due: seconds between two frames of the screen
     func prepare(_ camera: MapCamera, _ commands: any MTLCommandBuffer, pixels: SIMD2<Int>, due: Double = 1 / 60) {
         drawn = false
+        let isStill = self.camera == camera
         self.camera = camera
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
         let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
@@ -119,7 +129,7 @@ final class WorldRenderer {
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
-        if step > 0 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime) }
+        if step > 0, keepsUp { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime) }
         context.quality = budget.quality
         context.triangles = 0
 
@@ -127,18 +137,25 @@ final class WorldRenderer {
         gpu.arena.sweep(finished: gpu.ring.finished)
         var again = context.feed.deliver()
         let scale = Double(pixels.x) / Double(camera.size.width)
-        let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step) { self.context.height(at: $0) }
+        // How many points the land in the middle may still be off: what is drawn there would move that much.
+        let points = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360) / MapCamera.away(camera)
+        let isClear = context.ground?.off(at: camera.middle).map { $0 * points < Self.clear } ?? false
+        let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step, isClear: isClear, isShown: blend > 0) { self.context.height(at: $0) }
         self.frame = frame
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
+        if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
-        let isShown = wanted && context.ground?.isThere == true, goal = isShown ? 1.0 : 0.0
-        if goal == 0, covers { wait = 3; cover(false) }
+        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear), goal = isShown ? 1.0 : 0.0
+        // The flat map is back under the world a few degrees before it is seen: it reads a part of its tiles again (6 of 27, measured).
+        let hides = camera.pitch > (covers ? Self.hides.lowerBound : Self.hides.upperBound)
+        if goal == 0, covers { wait = 3 }
+        if goal == 0 || !hides, covers { cover(false) }
         if wait > 0 { wait -= 1; again = true } else if blend != goal {
             let by = fades ? min(step, 0.05) / Self.fade : 1
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
             again = again || blend != goal
         }
-        if blend == 1, goal == 1, !covers { cover(true) }
+        if blend == 1, goal == 1, hides, !covers { cover(true) }
         guard blend > 0, let targets = targets(pixels) else { if again || !settled { wantsFrame() }; return }
 
         for p in parts { p.before(commands, frame, context) }
@@ -240,7 +257,8 @@ final class WorldRenderer {
         u.clip = f.clip
         u.sun = SIMD4(l.sun, l.sunlight)
         u.sky = SIMD4(l.sky, 1)
-        u.haze = SIMD4(l.haze, l.hazeAway)
+        // (from high above, all of it is far away: what one looks at stays clear)
+        u.haze = SIMD4(l.haze, max(l.hazeAway, Float(f.eye.z / max(0.2, cos(f.pitch * .pi / 180))) * 3.5))
         (u.wall, u.roof, u.edge) = (SIMD4(l.wall, 1), SIMD4(l.roof, 1), SIMD4(l.edge, 1))
         u.pixels = pixels
         // (seconds within the hour: a phone's small numbers)

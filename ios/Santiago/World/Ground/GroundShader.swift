@@ -1,0 +1,102 @@
+import Metal
+import simd
+
+/// The picture of the ground on the graphics chip, for all that lies on it: land and roofs. Put `source` in front of a part's own shaders; the textures
+/// and the buffer are bound by `WorldGround.bind`. `GroundPicture` fills it.
+nonisolated enum GroundShader {
+    struct Level: BitwiseCopyable {
+        /// The page in the north-west of the table's part, on the whole earth.
+        var corner = SIMD2<Int32>.zero
+        /// Pages from there to the eye, and pages a metre.
+        var eye = SIMD2<Float>.zero
+        var scale: Float = 0, pad: Float = 0
+    }
+    struct Head: BitwiseCopyable {
+        /// The colour where there is no picture.
+        var plain = SIMD4<Float>(repeating: 1)
+        /// Metres within which the coarsest level is wanted sharper; 0: there are no pictures.
+        var near: Float = 0
+        /// The finest level of a page there is, counted from the coarsest.
+        var finest: Int32 = 0
+        var pad = SIMD2<Float>.zero
+        /// Where the land ends: west, south, east and north, metres from the eye.
+        var ends = SIMD4<Float>.zero
+    }
+
+    static let source = """
+    struct GroundLevel { int2 corner; float2 eye; float scale, pad; };
+    struct Ground { float4 plain; float near; int finest; float2 pad; float4 ends; GroundLevel levels[\(GroundPages.levels)]; uint table[\(GroundPages.levels * GroundPages.window * GroundPages.window)]; };
+
+    static_assert(sizeof(GroundLevel) == \(MemoryLayout<Level>.stride), "as in Swift");
+    static_assert(sizeof(Ground) == \(MemoryLayout<Head>.stride + GroundPages.levels * (MemoryLayout<Level>.stride + GroundPages.window * GroundPages.window * 4)), "as in Swift");
+
+    // One page's picture at a point: `cell` is the page in the table of its level.
+    inline float4 groundPage(const device Ground& g, texture2d_array<float> pages, uint entry, int l, int2 cell, float2 p, float2 dx, float2 dy) {
+        constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(8), address::clamp_to_edge);
+        const device GroundLevel& v = g.levels[l];
+        float2 f = clamp(v.eye + float2(p.x, -p.y) * v.scale - float2(cell), -0.01, 1.01);
+        float k = v.scale * \(Float(GroundPages.side) / Float(GroundPages.full));
+        return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (entry & 0xff) - 1, gradient2d(float2(dx.x, -dx.y) * k, float2(dy.x, -dy.y) * k));
+    }
+
+    // How much of the land is still seen, towards where it ends: 1 inside.
+    inline float groundThere(const device Ground& g, float3 p) {
+        float2 in = min(p.xy - g.ends.xy, g.ends.zw - p.xy);
+        return smoothstep(500.0, 22000.0, min(in.x, in.y));
+    }
+
+    // Which page has the picture at a point, or the best there is: its entry, level and place in the table. False: none.
+    inline bool groundLook(const device Ground& g, float3 p, thread uint& entry, thread int& level, thread int2& cell) {
+        if (g.near <= 0) return false;
+        const int side = \(GroundPages.window), first = \(GroundPages.first);
+        // (one finer than wanted: what is not there has the one above it, so this is the finest there is)
+        int l = clamp(int(ceil(log2(g.near / max(1.0, length(p))))) + 1, 0, g.finest);
+        int2 c = 0;
+        for (; l >= 0; l--) {
+            c = int2(floor(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale));
+            if (all(c >= 0) && all(c < side)) break;
+        }
+        if (l < 0) return false;
+        entry = g.table[(l * side + c.y) * side + c.x];
+        if (entry == 0) return false;
+        level = int(entry >> 8 & 0xff) - first;
+        cell = ((g.levels[l].corner + c) >> (l - level)) - g.levels[level].corner;
+        return true;
+    }
+
+    // The ground's picture at a point, metres round the eye; w: how much of it is water. Only in a fragment shader.
+    inline float4 groundPicture(const device Ground& g, texture2d_array<float> pages, float3 p) {
+        float2 dx = dfdx(p.xy), dy = dfdy(p.xy);
+        uint e; int l; int2 cell;
+        float4 plain = float4(g.plain.rgb, 0);
+        if (!groundLook(g, p, e, l, cell)) return plain;
+        float4 c = groundPage(g, pages, e, l, cell, p.xy, dx, dy);
+        uint shown = e >> 16;
+        if (shown >= 255) return c;
+        // (still coming in: over what is above it)
+        const int side = \(GroundPages.window);
+        float4 below = plain;
+        if (l > 0) {
+            int2 up = ((g.levels[l].corner + cell) >> 1) - g.levels[l - 1].corner;
+            uint b = all(up >= 0) && all(up < side) ? g.table[((l - 1) * side + up.y) * side + up.x] : 0;
+            if (b != 0) {
+                int r = int(b >> 8 & 0xff) - \(GroundPages.first);
+                below = groundPage(g, pages, b, r, ((g.levels[l - 1].corner + up) >> (l - 1 - r)) - g.levels[r].corner, p.xy, dx, dy);
+            }
+        }
+        return mix(below, c, float(shown) / 255);
+    }
+
+    // The ground's colour at a point: for roofs. Only in a fragment shader.
+    inline float3 groundColour(const device Ground& g, texture2d_array<float> pages, float3 p) { return groundPicture(g, pages, p).rgb; }
+
+    // The same for a vertex shader, for one colour of something small: `soft` is the page's smaller picture that is taken, 0…3.
+    inline float3 groundAt(const device Ground& g, texture2d_array<float> pages, float3 p, float soft) {
+        constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
+        uint e; int l; int2 cell;
+        if (!groundLook(g, p, e, l, cell)) return g.plain.rgb;
+        float2 f = clamp(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale - float2(cell), 0.0, 1.0);
+        return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (e & 0xff) - 1, level(soft)).rgb;
+    }
+    """
+}

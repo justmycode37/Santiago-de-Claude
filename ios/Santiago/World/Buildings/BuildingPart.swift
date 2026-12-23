@@ -29,8 +29,6 @@ final class BuildingPart: WorldPart {
 
     // MARK: Which
 
-    /// The cells round the map's middle, worked out anew when it has moved.
-    private var around: [(cell: BuildingCell, key: TileKey)] = [], aroundAt: (place: CLLocationCoordinate2D, radius: Double)?
     /// The camera the choice was last made for, and when. New tiles: it is made again.
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
     private var tight = 1.0, full = -Double.infinity
@@ -47,6 +45,7 @@ final class BuildingPart: WorldPart {
                 isStale = true
             }
         }
+        if store.replaced != world.replaced { store.replaced = world.replaced }
         let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
@@ -74,25 +73,21 @@ final class BuildingPart: WorldPart {
         let now = frame.time
         chosen = (frame.eye, frame.look, now)
         isStale = false
-        let isOn = frame.zoom >= BuildingChoice.zoom - 0.5
-        let radius = BuildingChoice.radius(zoom: frame.zoom, lean: world.lean) * world.quality.radius
-        if isOn, aroundAt.map({ simd_length(LocalFrame($0.place).metres(frame.middle)) > 40 || abs($0.radius / radius - 1) > 0.05 }) ?? true {
-            around = store.sets.sets.flatMap { s in s.cells(round: frame.middle, radius: radius).map { ($0, TileKey(s.level, Int($0.key.x), Int($0.key.y))) } }
-            aroundAt = (frame.middle, radius)
-        }
-
-        let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
-        var seen: [(away: Double, triangles: SIMD3<Int32>)] = []
+        let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
+        let reach = limits.reach * world.quality.radius
+        var seen: [(away: Double, triangles: SIMD4<Int32>)] = []
         for c in store.cells.values {
             let box = c.box(frame)
             c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
             if !c.fade.isGone(now), frame.sees(low: box.low, high: box.high) { seen.append((c.away, c.triangles)) }
         }
-        tight = BuildingDetail.tight(seen, focal: frame.focal, most: Budget.triangles.buildings, now: tight)
+        // (the land and the landmarks are counted by now; the trees come after)
+        let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
+        tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
         for c in store.cells.values {
             let stands = c.fade.level != nil
             // (what is there stays a little longer than what is not there comes)
-            let isNear = isOn && c.cell.distance(to: frame.middle) <= radius * (stands ? 1.12 : 1) && c.cell.size * frame.focal / max(1, c.away) >= limits.smallest * (stands ? 0.9 : 1)
+            let isNear = isOn && c.away <= reach * (stands ? 1.1 : 1)
             if isNear { c.wanted = now }
             c.fade.go(to: isNear ? BuildingDetail.level(away: c.away, focal: frame.focal, tight: tight, now: c.fade.level) : nil, at: now)
         }
@@ -100,18 +95,20 @@ final class BuildingPart: WorldPart {
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
         guard isOn, now - full > 2 else { world.feed.want(source, []); return }
-        let missing = around.filter { !store.isKnown($0.key) }, land = world.height(at: frame.middle) ?? frame.shift
+        let land = world.height(at: frame.middle) ?? frame.shift, corners = BuildingChoice.seen(frame, reach: reach, low: 150)
         var wishes: [TileQueue.Wish] = []
-        wishes.reserveCapacity(missing.count)
-        for m in missing {
-            let low = frame.anchor.metres(CLLocationCoordinate2D(latitude: m.cell.south, longitude: m.cell.west))
-            let high = frame.anchor.metres(CLLocationCoordinate2D(latitude: m.cell.north, longitude: m.cell.east)), ground = frame.up(world.height(at: m.cell.middle) ?? land)
-            let near = simd_clamp(SIMD2(frame.eye.x, frame.eye.y), low, high), away = simd_length(SIMD3(near.x, near.y, ground) - frame.eye)
-            guard m.cell.size * frame.focal / max(1, away) >= limits.smallest else { continue }
-            let isSeen = frame.sees(low: SIMD3(low.x - 20, low.y - 20, ground - 40), high: SIMD3(high.x + 20, high.y + 20, ground + 80))
-            // (what is just beside the picture comes after what is in it: the map may turn)
-            guard isSeen || m.cell.distance(to: frame.middle) < min(radius, 500) else { continue }
-            wishes.append(.init(key: m.key, rank: TileQueue.rank(away: away) * (isSeen ? 1 : 4)))
+        func wish(_ c: BuildingCell, _ much: Float) {
+            let key = TileKey(c.level, Int(c.key.x), Int(c.key.y))
+            guard !store.isKnown(key) else { return }
+            let low = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.south, longitude: c.west)), high = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.north, longitude: c.east))
+            let near = simd_clamp(SIMD2(frame.eye.x, frame.eye.y), low, high), ground = frame.up(world.height(at: c.middle) ?? land)
+            let away = simd_length(SIMD3(near.x, near.y, ground) - frame.eye)
+            if away <= reach { wishes.append(.init(key: key, rank: TileQueue.rank(away: away) * much)) }
+        }
+        for s in store.sets.sets {
+            // (what is just beside the picture comes after what is in it: the map may turn. Of two wishes for one the later counts)
+            for c in s.cells(round: frame.middle, radius: BuildingChoice.round) { wish(c, 4) }
+            for c in s.cells(in: corners) { wish(c, 1) }
         }
         world.feed.want(source, Array(wishes.sorted { $0.rank < $1.rank }.prefix(limits.most)))
     }
@@ -125,7 +122,7 @@ final class BuildingPart: WorldPart {
         case .decal:
             guard let edge else { return }
             var isSet = false
-            for d in draws where d.level == .near && d.cell.away < 780 {
+            for d in draws where d.level == .near && d.cell.away < (d.cell.hasStation ? 1560 : 780) {
                 if !isSet { e.setRenderPipelineState(edge); isSet = true }
                 bind(e, frame, d.cell, shown: abs(d.shown))
                 for p in d.cell.parts where p.edges.count > 0 {

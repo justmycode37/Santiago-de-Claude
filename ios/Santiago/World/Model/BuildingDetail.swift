@@ -1,21 +1,25 @@
 import Foundation
 
 /// How finely a cell's buildings are drawn.
-nonisolated enum BuildingLevel: Int, CaseIterable, Sendable { case near, middle, far }
+nonisolated enum BuildingLevel: Int, CaseIterable, Sendable { case near, middle, far, block }
 
 /// Which level a cell gets, for the picture to look the same and the triangles to stay within their share.
 nonisolated enum BuildingDetail {
     /// What the coarser levels make one, metres (as `BuildingMesh` has them), and the points on the screen that may be off.
-    static let grids = [1.2, 3.5], off = [1.45, 1.8]
+    static let grids = [1.2, 3.5, 6.5], off = [1.45, 1.8, 2.3]
 
     /// From how far away on each coarser level does, metres. `tight`: 1, or less where there are too many triangles.
-    static func reach(focal: Double, tight: Double) -> (middle: Double, far: Double) { (grids[0] * focal / off[0] * tight, grids[1] * focal / off[1] * tight) }
+    static func reach(focal: Double, tight: Double) -> (middle: Double, far: Double, block: Double) {
+        func at(_ i: Int) -> Double { grids[i] * focal / off[i] * tight }
+        return (at(0), at(1), at(2))
+    }
 
     /// - Parameter now: the level it has: another one only when it is clearly due, or the two would take turns at the border
     static func level(away: Double, focal: Double, tight: Double, now: BuildingLevel?) -> BuildingLevel {
         let r = reach(focal: focal, tight: tight)
         func isPast(_ border: Double, _ was: Bool?) -> Bool { away > border * (was.map { $0 ? 0.92 : 1.08 } ?? 1) }
-        if isPast(r.far, now.map { $0 == .far }) { return .far }
+        if isPast(r.block, now.map { $0 == .block }) { return .block }
+        if isPast(r.far, now.map { $0.rawValue >= 2 }) { return .far }
         return isPast(r.middle, now.map { $0 != .near }) ? .middle : .near
     }
 
@@ -23,7 +27,7 @@ nonisolated enum BuildingDetail {
     /// - Parameters:
     ///   - cells: how far away each is, and its triangles at each level
     ///   - now: what it was: it opens up again only when there is clearly room
-    static func tight(_ cells: [(away: Double, triangles: SIMD3<Int32>)], focal: Double, most: Int, now: Double) -> Double {
+    static func tight(_ cells: [(away: Double, triangles: SIMD4<Int32>)], focal: Double, most: Int, now: Double) -> Double {
         func sum(_ t: Double) -> Int { cells.reduce(0) { $0 + Int($1.triangles[level(away: $1.away, focal: focal, tight: t, now: nil).rawValue]) } }
         var t = now
         while t > 0.05, sum(t) > most { t *= 0.85 }
@@ -38,6 +42,9 @@ nonisolated struct BuildingFade: Sendable, Equatable {
     static let takes = 0.25
     private(set) var level: BuildingLevel?, before: BuildingLevel?
     private var began = -Double.infinity
+
+    /// There at once, without coming in; nil: not there.
+    init(at level: BuildingLevel? = nil) { self.level = level }
 
     /// - Returns: whether it is on its way there; a change under way is finished first
     @discardableResult mutating func go(to l: BuildingLevel?, at now: Double) -> Bool {

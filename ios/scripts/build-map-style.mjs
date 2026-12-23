@@ -7,8 +7,8 @@
 //
 // What is drawn at which zoom, and how wide, stays swisstopo's. The colours are ours: their values stand in
 // ground-colours.json beside the styles, which layer has which below. A layer that is not there stops the script, so that a
-// new version of the style cannot bring a colour of its own. Stops and stations go out:
-// the app draws them itself. Names lie over everything else, and between the two is where the app puts its own:
+// new version of the style cannot bring a colour of its own. Stops, stations, offices and
+// firms go out: the app draws its own places. Names lie over everything else, and between the two is where the app puts its own:
 // under "slot-shapes" the lines and areas of its layers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -29,7 +29,7 @@ const by = (key, cases, other) => ["match", ["get", key], ...cases.flatMap(([k, 
 const fast = ["motorway", "trunk", "primary"];
 const casing = { "line-color": by("class", [[fast, "mainEdge"]], "roadEdge") };
 const bridge = { "line-color": by("class", [[["rail", "path", "track", "footway"], by("subclass", [["funicular", "clear"]], "ground")], [fast, "main"]], "road") };
-const rail = { "line-color": "rail" }, label = { "text-color": "ink", "text-halo-color": "halo" }, soft = { "text-color": "soft", "text-halo-color": "halo" };
+const rail = { "line-color": by("class", [["transit", "tram"]], "rail") }, label = { "text-color": "ink", "text-halo-color": "halo" }, soft = { "text-color": "soft", "text-halo-color": "halo" };
 const waterName = { "text-color": "waterInk", "text-halo-color": "halo" }, peak = { ...label, "icon-color": "ink", "icon-halo-color": "halo" };
 
 const PAINT = {
@@ -44,7 +44,7 @@ const PAINT = {
   park: { "line-color": "greenEdge" }, boundary: { "line-color": "border" }, boundary_disputed: { "line-color": "border" }, hazard: { "fill-color": "bare" },
   tunnel_public_transport: rail, tunnel_road: { "line-color": "tunnel" }, tunnel_pedestrian: { "line-color": "tunnel" },
   construct_line: { "line-color": "houseEdge" }, construct: { "fill-color": "house" }, building_ln: { "line-color": "houseEdge" },
-  building: { "fill-color": ["interpolate", ["linear"], ["zoom"], 13, "@house", 17, "@houseNear"] }, building_casing: { "line-color": "houseEdge" },
+  building: { "fill-color": ["interpolate", ["linear"], ["zoom"], 13, "@house", 17, "@houseNear"] }, building_casing: { "line-color": "houseEdge", "line-width": ["interpolate", ["linear"], ["zoom"], 14, 0.4, 18, 1.2], "line-opacity": ["interpolate", ["linear"], ["zoom"], 14, 0, 15, 0.8] },
   aeroway_polygon_casing: { "line-color": "roadEdge" }, aeroway_polygon_fill: { "fill-color": by("class", [["runway_grass", "green"]], "road") },
   road_via_ferrata_trail: { "line-color": "path" }, road_path_footway_ferry: { "line-color": by("class", [[["ferry", "car_ferry"], "waterEdge"]], "path") },
   road_casing: casing, l1_road_casing: casing, l2_road_casing: casing,
@@ -58,8 +58,9 @@ const PAINT = {
 };
 // (the web hides these in the dark: src/map-style.ts, hiddenInDark)
 const DAY_ONLY = /^(hillshade|scree|hachure|pattern_landcover|contour_line)/;
-const STOPS = ["railway_station", "funicular_stop", "halt", "tram_stop", "bus_stop", "cable_car_station", "gondola_station", "chair_lift_station", "aerialway_station",
-  "subway_entrance", "subway_stop", "ferry_terminal", "ferry", "car_ferry"];
+// Swisstopo's rings of the towns and signs of the roads are made for light ground: for the dark the app draws them (Map/MapPictures.swift).
+const DRAWN = /"((?:(?:dot|circle)_)*circle_dark_grey_\d+|dot_dark_grey_\d+|box_white_grey_casing_\{ref_length\})"/g;
+const drawn = (l) => (l.type === "symbol" ? { ...l, layout: JSON.parse(JSON.stringify(l.layout).replace(DRAWN, '"dark|$1"')) } : l);
 
 // On swisstopo's photos their own colours stay, but red: that is trouble here.
 const ON_PHOTOS = {
@@ -79,13 +80,30 @@ async function sourcesOf(style) {
   return sources;
 }
 
+// Where the app writes names of its own, swisstopo's give way: pictures of nothing, as large as they are (Map/NameRoom.swift).
+// (what lies on top is given its place first)
+const ROOM = { id: "name-room", type: "symbol", source: "name-room", layout: { "icon-image": ["get", "picture"], "icon-offset": ["array", "number", 2, ["get", "offset"]],
+  "icon-allow-overlap": true, "icon-ignore-placement": false, "icon-padding": 0 } };
 const slot = (id) => ({ id, type: "background", layout: { visibility: "none" } });
-const withoutStops = (l) => (/^poi_rank/.test(l.id) ? { ...l, filter: ["all", l.filter, ["!in", "subclass", ...STOPS]] } : l);
+// Of swisstopo's many places those a traveller looks for or finds the way by, from the zoom at which they help: no offices, no
+// firms, no masts. (Whole filters of our own: one of the old form beside an expression lets everything through.)
+const PLACES = { 14: ["attraction", "castle", "ruins", "monastery", "zoo", "stadium", "park", "garden", "cemetery", "hospital", "camp_site", "waterfall", "cave", "observation_tower"],
+  15.5: ["university", "monument", "observatory", "arts_centre", "bridge", "golf_course", "swimming_pool", "sports_centre", "dam"],
+  16.5: ["school", "college", "historic_government", "historic_fortification", "historic_library", "historic_casino"] };
+const CHURCH = 15.5;
+/** What the app wants of a layer: the places above, else as it is. */
+function places(l) {
+  if (l.id === "poi_rank1") return [];
+  if (l.id !== "poi_rank2") return [l];
+  return Object.entries(PLACES).sort((a, b) => b[0] - a[0]).map(([z, kinds]) => ({ ...l, id: `places_${z}`, minzoom: Number(z), paint: { ...l.paint, "text-opacity": 1, "icon-opacity": 1 },
+    filter: ["all", ["has", "name:latin"], Number(z) === CHURCH ? ["any", ["==", ["get", "class"], "place_of_worship"], ["match", ["get", "subclass"], kinds, true, false]]
+      : ["match", ["get", "subclass"], kinds, true, false]] }));
+}
 
 function write(theme, style, sources, layers) {
   const names = layers.filter((l) => l.type === "symbol"), ground = layers.filter((l) => l.type !== "symbol");
-  const text = JSON.stringify({ version: 8, name: `Santiago ${theme}`, transition: { duration: 150, delay: 0 }, sources, sprite: style.sprite, glyphs: style.glyphs,
-    layers: [...ground, slot("slot-shapes"), ...names] });
+  const text = JSON.stringify({ version: 8, name: `Santiago ${theme}`, transition: { duration: 150, delay: 0 }, sources: { ...sources, "name-room": { type: "geojson", data: { type: "FeatureCollection", features: [] } } }, sprite: style.sprite, glyphs: style.glyphs,
+    layers: [...ground, slot("slot-shapes"), ...names, ROOM] });
   writeFileSync(join(out, `ground-${theme}.json`), text + "\n");
   console.log(`ground-${theme}.json: ${layers.length} layers, ${Math.round(text.length / 1024)} KB`);
 }
@@ -102,15 +120,21 @@ for (const [n, theme] of ["light", "dark"].entries()) {
     for (const k of Object.keys(paint)) if (k.endsWith("-color") && !Object.hasOwn(own, k)) throw new Error(`${l.id} has a ${k} that is not in PAINT.`);
     for (const [k, v] of Object.entries(own)) paint[k] = color(at(v));
     const layer = { ...l, paint };
+    if (l.id === "building_casing") layer.minzoom = 14;
     delete layer.metadata;
-    layers.push(withoutStops(layer));
+    layers.push(...places(theme === "dark" ? drawn(layer) : layer));
   }
   write(theme, style, sources, layers);
 }
 
+// What MapKeep fetches ahead: the tiles alone.
+const [kept, tiles] = Object.entries(sources).find(([id]) => /^base/.test(id));
+writeFileSync(join(out, "ground-kept.json"), JSON.stringify({ version: 8, name: "Santiago kept", sources: { [kept]: tiles },
+  layers: [{ id: "water", type: "fill", source: kept, "source-layer": "water" }] }) + "\n");
+
 const photos = await json(`${HOST}/styles/ch.swisstopo.imagerybasemap.vt/style.json`);
 for (const id of Object.keys(ON_PHOTOS)) if (!photos.layers.some((l) => l.id === id)) throw new Error(`swisstopo's satellite style has no ${id} any more.`);
-write("satellite", photos, await sourcesOf(photos), photos.layers.map(({ metadata, ...l }) => {
+write("satellite", photos, await sourcesOf(photos), photos.layers.flatMap(({ metadata, ...l }) => {
   const own = ON_PHOTOS[l.id];
-  return withoutStops(own ? { ...l, paint: { ...l.paint, [l.type === "symbol" ? "text-color" : "line-color"]: own } } : l);
+  return places(own ? { ...l, paint: { ...l.paint, [l.type === "symbol" ? "text-color" : "line-color"]: own } } : l);
 }));

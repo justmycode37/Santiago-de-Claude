@@ -67,7 +67,7 @@ final class MapModel {
     var zoom: Double { viewport?.zoom ?? start.zoom }
     var heading: Double { viewport?.heading ?? 0 }
     var pitch: Double { viewport?.pitch ?? 0 }
-    var is3D: Bool { pitch > 5 }
+    var is3D: Bool { Self.has3D ? in3D : pitch > 5 }
 
     // MARK: How it looks
 
@@ -88,8 +88,15 @@ final class MapModel {
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
     /// meanwhile. The shell sets it.
     var isCovered = false
-    /// Settings › Map and display: buildings stand up while tilted, two fingers turn the map.
-    var buildings = true { didSet { if buildings != oldValue { host?.optionsChanged() } } }
+    /// Whether there is a world in 3D to look across: until then the map opens flat, and "3D" only tilts it.
+    #if DEBUG
+    static let has3D = UserDefaults.standard.bool(forKey: "santiago.world") // `dev.sh shot … -- -santiago.world YES`
+    #else
+    static let has3D = false
+    #endif
+    /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
+    var in3D = MapModel.has3D { didSet { if in3D != oldValue { host?.tiltChanged() } } }
+    /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 
     /// Which way the phone points, degrees from north: the cone of the dot.
@@ -168,6 +175,7 @@ final class MapModel {
     /// `duration: 1, curve: .linear`, so that it glides from one place to the next. Ends `follow`.
     /// - Parameters:
     ///   - zoom: the web's zoom; or `distance`: metres from the camera to the middle
+    ///   - pitch: 0 is how the map lies: flat, in 3D as `MapTilt` has it
     ///   - by: who follows something with it (`takeCamera`); without the camera it moves nothing
     func setCamera(center: CLLocationCoordinate2D? = nil, zoom: Double? = nil, distance: Double? = nil, heading: Double? = nil,
                    pitch: Double? = nil, duration: TimeInterval = 0.6, curve: Curve = .smooth, by follower: AnyObject? = nil) {
@@ -178,6 +186,7 @@ final class MapModel {
 
     /// Between looking straight down and across the land.
     func toggle3D() {
+        if Self.has3D { in3D.toggle(); return }
         if is3D { setCamera(pitch: 0) } else { setCamera(zoom: zoom < Self.min3DZoom ? Self.min3DZoom : nil, pitch: 60) }
     }
     /// From further away there is nothing to see across.
@@ -237,6 +246,7 @@ final class MapModel {
             viewChosen = true
             run { $0.move(center: c, zoom: 15, distance: nil, heading: 0, pitch: 0, duration: 0, curve: .smooth) }
         }
+        keeper.place(c)
         if Date().timeIntervalSince(savedAt) > 30 {
             savedAt = Date()
             defaults.set([(c.latitude * 1e4).rounded() / 1e4, (c.longitude * 1e4).rounded() / 1e4], forKey: Self.placeKey)
@@ -248,6 +258,8 @@ final class MapModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var savedAt = Date.distantPast
     @ObservationIgnored private(set) var layers: [MapLayer] = []
+    /// Parts of the map that are kept for where there is no network.
+    @ObservationIgnored let keeper = MapKeep()
     @ObservationIgnored private lazy var whereYouAre = WhereYouAre(map: self)
     /// The map view, made when it is first shown and kept.
     @ObservationIgnored private var host: MapHost?

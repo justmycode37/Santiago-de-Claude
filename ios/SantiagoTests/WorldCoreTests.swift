@@ -143,6 +143,36 @@ struct WorldFrameTests {
         #expect(last == 900)
     }
 
+    /// Zürich's coarsest land is 770 m too high: a plane fixed there would throw the map elsewhere as soon as finer land comes.
+    @Test func thePlaneWaitsForTheLandToBeClear() {
+        var a = WorldAnchor()
+        let c = camera(pitch: 45, bearing: 0)
+        let coarse = a.frame(for: c, scale: 3, time: 0, step: 0, isClear: false, isShown: false) { _ in 1180 }
+        #expect(coarse.0.shift == 1180 && a.isLoose)
+        #expect(a.rest(c) { _ in 1180 } == nil)
+        let fine = a.frame(for: c, scale: 3, time: 0.1, step: 0.1, isClear: true, isShown: false) { _ in 408 }
+        #expect(fine.0.shift == 408 && !a.isLoose)
+        // From then on it stands still, whatever is under it.
+        let later = a.frame(for: c, scale: 3, time: 0.2, step: 0.1) { _ in 430 }
+        #expect(later.0.shift == 408)
+    }
+
+    @Test func afterAFlightThePlaneFollowsFinerLandSoftly() {
+        var a = WorldAnchor()
+        let c = camera(pitch: 45, bearing: 0)
+        _ = a.frame(for: c, scale: 3, time: 0, step: 0) { _ in 400 }
+        a.fly(to: 900, at: 0, takes: 1)
+        _ = a.frame(for: c, scale: 3, time: 1, step: 0.1, isClear: false) { _ in 900 }
+        var last = 900.0
+        for i in 1...60 {
+            let (f, settled) = a.frame(for: c, scale: 3, time: 1 + Double(i) / 30, step: 1.0 / 30) { _ in 500 }
+            #expect(f.shift <= last && last - f.shift < 150)
+            last = f.shift
+            if i == 1 { #expect(!settled) }
+        }
+        #expect(abs(last - 500) < 0.1 && !a.isLoose)
+    }
+
     @Test func theAnchorGoesAlong() {
         var a = WorldAnchor()
         _ = a.frame(for: camera(pitch: 45, bearing: 0), scale: 3, time: 0, step: 0) { _ in nil }
