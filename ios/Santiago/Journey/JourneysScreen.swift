@@ -131,7 +131,7 @@ struct JourneysScreen: View {
         } else {
             if store.canEarlier { more(earlier: true) }
             if isOnboardIdle { OnboardCard().padding(.vertical, 10) }
-            TimelineView(.periodic(from: .now, by: 10)) { list(now: $0.date) }
+            TimelineView(.periodic(from: .now, by: 10)) { _ in list(now: AppClock.now) }
             if store.canLater { more(earlier: false) }
             if let end = store.timetableEnd { QuietLine(text: Text(verbatim: end), symbol: "calendar").padding(.vertical, 12) }
         }
@@ -174,7 +174,7 @@ struct JourneysScreen: View {
     }
 
     private func walkCard(_ walk: Journey, _ t: JourneyTimeline) -> some View {
-        let head = t.head(SheetContext(app: app, store: store, now: Date()))
+        let head = t.head(SheetContext(app: app, store: store, now: AppClock.now))
         return Button { open(walk.id) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: SwissTime.shortDuration(walk.durationS)).font(.title.bold())

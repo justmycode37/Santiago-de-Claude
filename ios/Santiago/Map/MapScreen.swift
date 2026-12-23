@@ -26,6 +26,8 @@ struct MapScreen: View {
             .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate) } }
             .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in app.map.showsUser = may }
+            .onChange(of: app.settings.settings.buildings3d, initial: true) { _, on in app.map.buildings = on }
+            .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
             .onAppear(perform: addLayers)
     }
 

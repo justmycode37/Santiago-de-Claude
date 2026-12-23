@@ -74,10 +74,7 @@ final class SearchStore {
         guard self.app !== app else { return }
         self.app = app
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
-        saved.roleNames = { [weak app] in
-            guard let app else { return [:] }
-            return [.home: app.settings.t("Home"), .work: app.settings.t("Work")]
-        }
+        saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
         engine = LiveSearchEngine(app.kante)
         places = Self.placeSearch(engine)
         if connection == nil {

@@ -10,7 +10,7 @@ struct CoachOrderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let order = model.order { shown(order, now: Date()) } else { waiting("Loading coach order…") }
+            if let order = model.order { shown(order, now: AppClock.now) } else { waiting("Loading coach order…") }
         }
         .font(.subheadline)
         .frame(maxWidth: .infinity, alignment: .leading)

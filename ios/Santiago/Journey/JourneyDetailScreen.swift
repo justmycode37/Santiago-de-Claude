@@ -18,7 +18,7 @@ struct JourneyDetailScreen: View {
             if let j = store.journey(id: journeyID), let t = store.timelines[j.id] {
                 ScrollView {
                     // (the minutes to the departure count down by themselves; the times are the store's)
-                    TimelineView(.periodic(from: .now, by: 10)) { content(j, t, SheetContext(app: app, store: store, journey: j, now: $0.date)) }
+                    TimelineView(.periodic(from: .now, by: 10)) { _ in content(j, t, SheetContext(app: app, store: store, journey: j, now: AppClock.now)) }
                         .padding(.horizontal, 20)
                         .padding(.top, 6)
                         .padding(.bottom, focus == nil ? 24 : 84)

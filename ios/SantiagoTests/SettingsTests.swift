@@ -1,5 +1,6 @@
 import XCTest
 @testable import Santiago
+// LOGIC_TEST
 
 final class SettingsTests: XCTestCase {
     private func defaults() -> UserDefaults {
@@ -23,12 +24,40 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(again.settings.language, "de")
     }
 
+    func testWhatCannotBeReadGivesTheDefaults() {
+        let d = defaults()
+        d.set(Data("{not json".utf8), forKey: SettingsStore.key)
+        XCTAssertEqual(SettingsStore(defaults: d).settings, Settings())
+    }
+
     func testUnknownAndMissingFieldsKeepTheirDefaults() throws {
         let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"walkKmh":4.9,"extraChangeMin":99,"somethingNew":1}"#.utf8))
         XCTAssertEqual(s.walkKmh, 4.7) // snaps to the nearest of the five speeds
-        XCTAssertEqual(s.extraChangeMin, 15) // clamped
+        XCTAssertEqual(s.extraChangeMin, 0) // out of its range: the default
         XCTAssertTrue(s.flatterChanges)
         XCTAssertEqual(s.mapHidden, MapGroup.defaultHidden)
+    }
+
+    func testWhatWasSavedIsCleaned() throws {
+        func read(_ json: String) throws -> Settings { try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
+        let s = try read(#"{"avoidHills":true,"ignoreHills":true,"maxWalkMin":61,"modes":["bus","rocket"],"mapHidden":["food","gone","toilets"],"liveVehicles":"yes"}"#)
+        XCTAssertTrue(s.avoidHills && !s.ignoreHills)
+        XCTAssertEqual(s.maxWalkMin, 20)
+        XCTAssertEqual(s.modes, [.bus])
+        XCTAssertEqual(Set(s.mapHidden), ["food", "toilets"])
+        XCTAssertFalse(s.liveVehicles)
+        XCTAssertNil(try read(#"{"modes":[]}"#).modes)
+        XCTAssertNil(try read(#"{"modes":["train","tram","bus","ship","cableway"]}"#).modes)
+        XCTAssertEqual(try read(#"{"mapHidden":[]}"#).mapHidden, [])
+        XCTAssertEqual(try read(#"{"extraChangeMin":15,"maxWalkMin":5}"#).extraChangeMin, 15)
+    }
+
+    func testTheDefaultsAreTheWebs() {
+        let s = Settings()
+        XCTAssertTrue(s.flatterChanges && s.buildings3d && s.twoFingerTurn && s.alightBuzz && s.tripNotice && s.searchHistory)
+        XCTAssertFalse(s.stepFree || s.fewerStairs || s.noEscalators || s.wheelchair || s.autoSpeed || s.avoidHills || s.ignoreHills || s.lessOutside)
+        XCTAssertFalse(s.liveVehicles || s.firstPerson || s.newcomer || s.lowVision || s.freeFood || s.women || s.adaptiveSport || s.fareTracking || s.devOptions)
+        XCTAssertTrue(s.walkKmh == 4.7 && s.extraChangeMin == 0 && s.maxWalkMin == 20 && s.modes == nil && s.language == nil)
     }
 
     func testFirstLayersAreEventsToiletsAndWater() {

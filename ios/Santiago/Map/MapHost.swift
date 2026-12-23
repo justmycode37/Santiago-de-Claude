@@ -32,7 +32,6 @@ final class MapHost: NSObject {
         view.showsCompass = false // (MapControls has it, with the other buttons)
         view.showsScale = true
         view.isPitchEnabled = true
-        view.isRotateEnabled = true
         view.selectableMapFeatures = []
         view.showsUserLocation = model.showsUser
         // Switzerland and round it, wide enough for a journey from abroad
@@ -212,6 +211,12 @@ final class MapHost: NSObject {
             c.showsTraffic = false
             view.preferredConfiguration = c
         }
+        optionsChanged()
+    }
+
+    func optionsChanged() {
+        view.showsBuildings = model.buildings // (a new configuration brings them back)
+        view.isRotateEnabled = model.turns
     }
 
     func setQuiet(_ on: Bool, by surface: MapSurface) {

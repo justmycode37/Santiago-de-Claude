@@ -38,6 +38,13 @@ struct LiveStores: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { vehicles.setActive(true) } else if phase == .background { vehicles.setActive(false) }
             }
+            // (another time: the vehicles, the trip followed and the vehicle you are on were of the old one)
+            .onChange(of: app.clockEra) { _, _ in
+                tracking.stop()
+                onboard.reset()
+                vehicles.stop()
+                vehicles.update()
+            }
             .task { vehicles.update() }
     }
 }

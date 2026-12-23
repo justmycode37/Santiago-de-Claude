@@ -1,0 +1,122 @@
+import Foundation
+import Testing
+@testable import Santiago
+
+// LOGIC_TEST
+// The rules of src/translate.ts and src/names.ts: which languages there are, what goes to the translator and what comes back.
+struct LanguageTests {
+    // MARK: Languages
+
+    @Test func theListIsGoogles() {
+        #expect(AppLanguage.all.count == 249 && Set(AppLanguage.all.map(\.code)).count == 249)
+        #expect(AppLanguage.of("kek")?.englishName == "Qʼeqchiʼ" && AppLanguage.of("zu")?.englishName == "Zulu")
+    }
+
+    @Test(arguments: [
+        ("de-CH", "de"), ("he", "iw"), ("he-IL", "iw"), ("nb-NO", "no"), ("fil", "tl"), ("zh-Hant-HK", "zh-TW"), ("zh-HK", "zh-TW"),
+        ("zh-Hans-CN", "zh-CN"), ("zh", "zh-CN"), ("pt-PT", "pt-PT"), ("pt-BR", "pt"), ("en_GB", "en"), ("mni", "mni-Mtei"),
+    ])
+    func readsATag(_ tag: String, _ code: String) { #expect(AppLanguage.of(tag)?.code == code) }
+
+    @Test func withoutAChoice() {
+        #expect(AppLanguage.of("tlh") == nil && AppLanguage.of(nil) == nil && AppLanguage.of("") == nil)
+        #expect(AppLanguage.effective(nil, device: ["fr-CH", "de-CH"]).code == "fr")
+        #expect(AppLanguage.effective(nil, device: ["ar", "it-IT"]).code == "it") // Google only when it was chosen
+        #expect(AppLanguage.effective(nil, device: ["ar"]).code == "en")
+        #expect(AppLanguage.effective("ar", device: ["de"]).code == "ar")
+        #expect(AppLanguage.effective("gone", device: ["de"]).code == "de")
+    }
+
+    @Test func suggestions() {
+        let ar = AppLanguage.of("ar")!
+        #expect(AppLanguage.suggested(current: ar, device: ["pt-PT", "de-CH"]).map(\.code) == ["en", "pt-PT", "de", "ar", "fr", "it"])
+        #expect(ar.isRightToLeft && AppLanguage.of("he")!.isRightToLeft && !AppLanguage.of("tr")!.isRightToLeft)
+    }
+
+    @Test func namesAndSearch() {
+        let de = AppLanguage.of("de")!, fr = AppLanguage.of("fr")!, en = AppLanguage.english
+        #expect(fr.name(in: en) == "French" && fr.name(in: de) == "Französisch" && fr.ownName == "Français" && en.ownName == "English")
+        #expect(fr.matches("franc", in: en) && fr.matches("FRANZÖ", in: de) && fr.matches("french", in: de) && fr.matches(" fr ", in: de) && !fr.matches("german", in: en))
+        let names = AppLanguage.all(in: de).map { $0.name(in: de) }
+        #expect(names.count == 249 && names.firstIndex(of: "Dänisch")! < names.firstIndex(of: "Deutsch")!)
+    }
+
+    // MARK: What is asked
+
+    @Test(arguments: [
+        ("Walk to %@", "Walk to {1}", ["%1$@"]),
+        ("%lld of %lld", "{1} of {2}", ["%1$lld", "%2$lld"]),
+        ("%2$@ after %1$@", "{1} after {2}", ["%2$@", "%1$@"]),
+        ("Log a 10-minute walk", "Log a {1}-minute walk", ["10"]),
+        ("At 12:40, %.1f km", "At {1}, {2} km", ["12:40", "%1$.1f"]),
+        ("100%% of %@", "{1}% of {2}", ["100", "%1$@"]),
+        ("Line S1 in 3D", "Line S1 in 3D", []),
+    ] as [(String, String, [String])])
+    func masks(_ text: String, _ masked: String, _ held: [String]) {
+        let m = TranslationText.mask(text)
+        #expect(m.text == masked && m.held == held)
+    }
+
+    @Test func putsBack() {
+        let m = TranslationText.mask("%lld of %@ is 50%%")
+        #expect(TranslationText.unmask("{3}% ist {1} von {2}", m) == "50%% ist %1$lld von %2$@")
+        #expect(TranslationText.unmask("{1} von {2}", m) == nil && TranslationText.unmask("{1} {1} {2} {3}", m) == nil)
+        #expect(TranslationText.unmask("50% billiger", TranslationText.mask("cheaper")) == "50% billiger")
+        #expect(TranslationText.unmask("jetzt", TranslationText.mask("**now**")) == nil)
+    }
+
+    @Test func leavesWhatHasNoWords() {
+        for s in ["{1} min", "CHF {1}", "AR", "{1} km/h", "{1} · {2}", ""] { #expect(!TranslationText.isWorth(s)) }
+        for s in ["Bus", "{1} stops", "Leave now"] { #expect(TranslationText.isWorth(s)) }
+    }
+
+    @Test func requests() throws {
+        #expect(TranslationText.batches(Array(repeating: "a", count: 250)).map(\.count) == [100, 100, 50])
+        #expect(TranslationText.batches(Array(repeating: String(repeating: "x", count: 2000), count: 5)).map(\.count) == [2, 2, 1])
+        let r = TranslationText.request(["Walk to {1}", "Bus & tram"], to: AppLanguage.of("he")!)
+        #expect(r.url?.query() == "client=gtx&sl=en&tl=iw")
+        #expect(String(decoding: r.httpBody!, as: UTF8.self) == "q=Walk%20to%20%7B1%7D&q=Bus%20%26%20tram")
+    }
+
+    @Test func asksEachTextOnce() {
+        let strings = [AppString(key: "Bus"), AppString(key: "Bus"), AppString(key: "%lld min"), AppString(key: "In 5 steps"),
+                       AppString(key: "%lld stops", one: "%lld stop", other: "%lld stops"), AppString(key: "To %@")]
+        #expect(TranslationText.missing(strings, texts: [:]) == ["Bus", "In {1} steps", "{1} stop", "{1} stops", "To {1}"])
+        // an answer that lost its number is asked again as it is; one that lost what is filled in stays English
+        let texts = ["Bus": "Bus", "In {1} steps": "En pasos", "{1} stop": "a {1}", "{1} stops": "b {1}", "To {1}": "A"]
+        #expect(TranslationText.missing(strings, texts: texts) == ["In 5 steps"])
+        #expect(TranslationText.missing(strings, texts: texts.merging(["In 5 steps": "En 5 pasos"]) { a, _ in a }).isEmpty)
+    }
+
+    @Test func readsTheAnswer() {
+        #expect(TranslationText.answers(Data(#"["a &amp; b",["c&#39;d","en"]]"#.utf8), count: 2) == ["a & b", "c'd"])
+        #expect(TranslationText.answers(Data(#"["a"]"#.utf8), count: 2) == nil && TranslationText.answers(Data("<html>".utf8), count: 1) == nil)
+        #expect(TranslationText.decoded("&amp;lt;") == "&lt;")
+    }
+
+    // MARK: The strings files
+
+    @Test func aBundleReadsThem() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("strings-\(UUID().uuidString).lproj")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try TranslationText.write([
+            AppString(key: "Leave now"), AppString(key: "Walk to %@"), AppString(key: "%@ in 5 min"), AppString(key: "Not asked"),
+            AppString(key: "%lld stops", one: "%lld stop", other: "%lld stops"),
+            AppString(key: "%@, %lld changes", one: "%@, %lld change", other: "%@, %lld changes"),
+        ], texts: [
+            "Leave now": "غادر الآن", "Walk to {1}": "امش إلى {1}", "{1} in {2} min": "{1} خلال {2} دقائق",
+            "{1} stop": "محطة {1}", "{1} stops": "{1} محطات", "{1}, {2} change": "{1}، تغيير {2}", "{1}, {2} changes": "{1}، {2} تغييرات",
+        ], to: dir)
+        let b = try #require(Bundle(url: dir)), ar = Locale(identifier: "ar"), name = "Bern", five = 5, one = 1
+        func plain(_ s: String) -> String { s.replacing(#/[\u2066-\u2069]/#, with: "") }
+        #expect(String(localized: "Leave now", bundle: b, locale: ar) == "غادر الآن")
+        #expect(plain(String(localized: "Walk to \(name)", bundle: b, locale: ar)) == "امش إلى Bern")
+        #expect(plain(String(localized: "\(name) in 5 min", bundle: b, locale: ar)) == "Bern خلال 5 دقائق")
+        #expect(String(localized: "Not asked", bundle: b, locale: ar) == "Not asked")
+        let en = Locale(identifier: "en_GB")
+        #expect(plain(String(localized: "\(five) stops", bundle: b, locale: en)) == "5 محطات")
+        #expect(plain(String(localized: "\(one) stops", bundle: b, locale: en)) == "محطة 1")
+        #expect(plain(String(localized: "\(name), \(five) changes", bundle: b, locale: en)) == "Bern، 5 تغييرات")
+        #expect(plain(String(localized: "\(name), \(one) changes", bundle: b, locale: en)) == "Bern، تغيير 1")
+    }
+}

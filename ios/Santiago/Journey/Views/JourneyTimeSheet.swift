@@ -13,7 +13,7 @@ struct JourneyTimeSheet: View {
     /// The way last asked for, for the next time.
     @AppStorage("santiago.journey-time.arriveBy") private var lastArriveBy = false
     @State private var arriveBy = false
-    @State private var date = Date()
+    @State private var date = AppClock.now
     @State private var isTouched = false
 
     private var covered: ClosedRange<Date> {
@@ -65,7 +65,7 @@ struct JourneyTimeSheet: View {
     private var picked: Binding<Date> { Binding(get: { date }, set: { date = $0; isTouched = true }) }
 
     private func propose() {
-        date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: Date())
+        date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: AppClock.now)
     }
 }
 

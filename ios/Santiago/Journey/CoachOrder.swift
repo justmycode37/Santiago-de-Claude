@@ -163,11 +163,11 @@ final class CoachOrderModel {
     private static var kept: [CoachQuery: (order: CoachOrder, until: Date)] = [:]
 
     func run(_ q: CoachQuery, engineHasCrowd: Bool) async {
-        if let hit = Self.kept[q], hit.until > Date() { order = hit.order; retrying = false; return }
+        if let hit = Self.kept[q], hit.until > AppClock.now { order = hit.order; retrying = false; return }
         order = nil
         var tries = 0
         while !Task.isCancelled {
-            let got = await Self.load(q, engineHasCrowd: engineHasCrowd), now = Date()
+            let got = await Self.load(q, engineHasCrowd: engineHasCrowd), now = AppClock.now
             if Task.isCancelled { return }
             retrying = got.retries(now: now) && tries < Self.retryS.count
             order = got

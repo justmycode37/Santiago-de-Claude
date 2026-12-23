@@ -139,14 +139,14 @@ actor DepartureBoardLoader {
     private var stops: [String: (at: Date, data: Kante_V1_DeparturesResponse)] = [:]
     private var boards: [String: (at: Date, board: [BoardDeparture])] = [:]
 
-    init(now: @escaping @Sendable () -> Date = { Date() }, ask: @escaping @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse) {
+    init(now: @escaping @Sendable () -> Date = { AppClock.now }, ask: @escaping @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse) {
         (self.now, self.ask) = (now, ask)
     }
 
     /// What is known of the board from the last minute, without the departures that have left; nil when nothing is.
     func recent(_ station: String, at stop: BoardStop? = nil, edge: Int? = nil) -> [BoardDeparture]? {
         let t = now()
-        func fresh(_ at: Date) -> Bool { t.timeIntervalSince(at) < DepartureBoard.recentS }
+        func fresh(_ at: Date) -> Bool { abs(t.timeIntervalSince(at)) < DepartureBoard.recentS } // (the clock can be set back)
         let known: [BoardDeparture]
         if let b = boards[key(station, edge)], fresh(b.at) { known = b.board } else if let s = stops[station], fresh(s.at) { known = DepartureBoard.board(s.data, stop: stop) } else { return nil }
         let left = known.filter { $0.date >= t }

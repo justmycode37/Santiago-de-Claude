@@ -287,7 +287,7 @@ final class SearchHistory {
         log = HistoryLog(entries: Stored.read(HistoryEntry.self, defaults: defaults, key: Self.key).compactMap(\.sanitized))
     }
 
-    static func now() -> Double { Date().timeIntervalSince1970 * 1000 }
+    static func now() -> Double { AppClock.now.timeIntervalSince1970 * 1000 }
 
     /// A place picked from the search.
     func record(place: HistoryPlace, now: Double = SearchHistory.now()) { record(.place(place), now: now) }

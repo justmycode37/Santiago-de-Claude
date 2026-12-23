@@ -32,7 +32,7 @@ struct MapLayersScreen: View {
                 }
             }
         }
-        .navigationTitle("Map layers")
+        .navigationTitle(Text("Map layers"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

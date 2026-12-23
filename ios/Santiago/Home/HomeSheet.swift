@@ -25,6 +25,7 @@ struct HomeSheet: View {
                     } else if let list = search.list {
                         PlaceListView(list: list)
                     } else {
+                        PaceNotice()
                         SavedPlacesBar()
                         NearbyDeparturesView(model: nearby)
                     }

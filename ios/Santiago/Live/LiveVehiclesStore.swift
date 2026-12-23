@@ -158,9 +158,11 @@ final class LiveVehiclesStore {
     // MARK: The stream, and polling while it is down
 
     private func runStream(_ box: LiveBox, _ id: Int) async {
+        // (the stream tells of now only: at a simulated time the vehicles are polled)
+        if AppClock.shared.isSimulated { startPolling(box, id); return }
         var fails = 0
         while id == generation, !Task.isCancelled {
-            let started = Date()
+            let started = AppClock.now
             let consumer = Task { [weak self] in
                 guard let self else { return }
                 var request = Kante_V1_StreamVehiclesRequest()
@@ -170,7 +172,7 @@ final class LiveVehiclesStore {
                         guard id == generation else { return }
                         fails = 0
                         stopPolling()
-                        lastStreamAnswer = Date()
+                        lastStreamAnswer = AppClock.now
                         apply(answer)
                     }
                 } catch {
@@ -182,7 +184,7 @@ final class LiveVehiclesStore {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(5))
                     guard let self, !Task.isCancelled else { return }
-                    if StreamWatch.stalled(lastStream: lastStreamAnswer, started: started, now: Date()) { consumer.cancel(); return }
+                    if StreamWatch.stalled(lastStream: lastStreamAnswer, started: started, now: AppClock.now) { consumer.cancel(); return }
                 }
             }
             await withTaskCancellationHandler { await consumer.value } onCancel: { consumer.cancel() }
@@ -215,7 +217,7 @@ final class LiveVehiclesStore {
     // MARK: Answers
 
     private func apply(_ answer: Kante_V1_VehiclesResponse) {
-        let now = Date()
+        let now = AppClock.now
         lastAnswer = now
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
@@ -258,10 +260,10 @@ final class LiveVehiclesStore {
     }
 
     /// The engine's clock now (unix s), never going back.
-    private func engineNow(_ now: Date = Date()) -> Double { clock.now(device: now.timeIntervalSince1970) }
+    private func engineNow(_ now: Date = AppClock.now) -> Double { clock.now(device: now.timeIntervalSince1970) }
 
     private func tick() {
-        let now = Date()
+        let now = AppClock.now
         guard let last = lastAnswer else { markers = []; return }
         let age = now.timeIntervalSince(last)
         if age > Self.dropAfter { entries = [:]; markers = []; return }
@@ -319,8 +321,8 @@ final class LiveVehiclesStore {
 
     private func followCamera() {
         guard let key = followedKey else { return }
-        guard let c = coordinate(of: key), Date().timeIntervalSince(lastFollowMove) > 0.9 else { return }
-        lastFollowMove = Date()
+        guard let c = coordinate(of: key), AppClock.now.timeIntervalSince(lastFollowMove) > 0.9 else { return }
+        lastFollowMove = AppClock.now
         app.map.setCamera(center: c, distance: min(max(600, app.map.distance), 4000), heading: 0, pitch: 0, duration: 1, curve: .linear, by: self)
     }
 }

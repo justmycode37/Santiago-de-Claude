@@ -249,7 +249,7 @@ nonisolated struct JourneyTimeline: Sendable {
     private mutating func sync(_ n: Int) { let r = rides[n]; journey.updateRide(n) { $0 = r } }
 
     /// The steps' times by the rides' live ones.
-    mutating func applyLiveTimes(at place: StepPlace? = nil, now: Double = Date().timeIntervalSince1970) {
+    mutating func applyLiveTimes(at place: StepPlace? = nil, now: Double = AppClock.now.timeIntervalSince1970) {
         var end: Double?, there: Double?
         func minute(_ t: Double) -> Double { (t / 60).rounded() * 60 }
         for i in steps.indices {
@@ -297,7 +297,7 @@ nonisolated struct JourneyTimeline: Sendable {
     }
 
     /// When a step is over: when the traveller was seen at its end; not before now while they are still on it.
-    func endAt(_ i: Int, place: StepPlace? = nil, now: Double = Date().timeIntervalSince1970) -> Double? {
+    func endAt(_ i: Int, place: StepPlace? = nil, now: Double = AppClock.now.timeIntervalSince1970) -> Double? {
         let st = steps[i]
         if let got = gotAt(st) { return got }
         guard let t1 = st.t1 else { return nil }
@@ -320,7 +320,7 @@ nonisolated struct JourneyTimeline: Sendable {
     }
 
     /// The time to spare at a change, by the live times.
-    func spare(at i: Int, place: StepPlace? = nil, now: Double = Date().timeIntervalSince1970) -> Spare? {
+    func spare(at i: Int, place: StepPlace? = nil, now: Double = AppClock.now.timeIntervalSince1970) -> Spare? {
         let st = steps[i]
         guard st.kind == .change, let dep = rides[st.next!].from.live(arrival: false), let live = rides[st.from!].to.live(arrival: true) else { return nil }
         let stay = Double(viaStay(at: i))
@@ -375,7 +375,7 @@ nonisolated struct JourneyTimeline: Sendable {
     }
 
     /// When the traveller gets to the via, and the step that brings them there (`ends`: with its end).
-    func viaArrival(place: StepPlace? = nil, now: Double = Date().timeIntervalSince1970) -> (i: Int, t: Double, ends: Bool)? {
+    func viaArrival(place: StepPlace? = nil, now: Double = AppClock.now.timeIntervalSince1970) -> (i: Int, t: Double, ends: Bool)? {
         guard let v = viaSpot, let via else { return nil }
         let st = steps[v.i], stay = Double(via.stayS), prev = v.i > 0 ? v.i - 1 : nil
         func end(_ i: Int) -> Double? { steps[i].got?.at ?? endAt(i, place: place, now: now) }
@@ -402,7 +402,7 @@ nonisolated struct JourneyTimeline: Sendable {
     }
 
     /// The time to spare for the ride after the via's stay.
-    func viaSpare(at i: Int, place: StepPlace? = nil, now: Double = Date().timeIntervalSince1970) -> Spare? {
+    func viaSpare(at i: Int, place: StepPlace? = nil, now: Double = AppClock.now.timeIntervalSince1970) -> Spare? {
         guard let r = viaOnward(i), let dep = rides[r].from.live(arrival: false) else { return nil }
         let st = steps[i], stay = Double(via?.stayS ?? 0)
         guard let ref = st.via == .to ? endAt(i, place: place, now: now) : i > 0 ? endAt(i - 1, place: place, now: now) : nil else { return nil }

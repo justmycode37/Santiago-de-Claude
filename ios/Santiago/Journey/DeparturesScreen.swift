@@ -14,7 +14,7 @@ final class DeparturesModel {
     private(set) var staleSince: Date?
     /// The boarding point the board is of: its place in `stop.edges`, and its key.
     private(set) var edge: (index: Int, key: String)?
-    private var askedAt = Date()
+    private var askedAt = AppClock.now
     private var stationID: String?
     private let kante: KanteClient, watch = ConnectionWatch()
     private let boards: DepartureBoardLoader
@@ -62,7 +62,7 @@ final class DeparturesModel {
             if board.isEmpty, let recent = await boards.recent(stationID, at: boardStop, edge: edge) { board = recent; phase = .loaded }
             let fresh = try await boards.load(stationID, at: boardStop, edge: edge, topUp: kante.has("departures-top-up"))
             if Task.isCancelled { return }
-            (board, askedAt, staleSince, phase) = (fresh, Date(), nil, .loaded)
+            (board, askedAt, staleSince, phase) = (fresh, AppClock.now, nil, .loaded)
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             // (an old board stays where there is one)
@@ -111,7 +111,7 @@ struct DeparturesScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 head
                 platforms
-                TimelineView(.periodic(from: .now, by: 5)) { list(now: $0.date) }
+                TimelineView(.periodic(from: .now, by: 5)) { _ in list(now: AppClock.now) }
                 if let t = model.staleSince { QuietLine(text: Text("No connection · departures as of \(SwissTime.clock(t.kanteSeconds))"), symbol: "wifi.slash").padding(.vertical, 10) }
                 if model.edge == nil { alsoNear }
             }

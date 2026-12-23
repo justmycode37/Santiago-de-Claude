@@ -161,13 +161,13 @@ nonisolated enum JourneyListModel {
     }
 
     /// Set where nothing later came since the timetable ends: "No later journeys: the timetable ends on Sat 12 Dec."
-    static func timetableEnd(last: Date, validTo: String, now: Date = Date()) -> String? {
+    static func timetableEnd(last: Date, validTo: String, now: Date = AppClock.now) -> String? {
         guard !validTo.isEmpty, SwissTime.date(last) >= validTo, let day = SwissTime.moment(date: validTo, time: "12:00") else { return nil }
         return String(localized: "No later journeys: the timetable ends on \(SwissTime.dayLabel(day, now: now, inSentence: true)).")
     }
 
     /// The timetable does not cover the day asked for.
-    static func notCovered(asked: Date, validFrom: String, validTo: String, now: Date = Date()) -> String {
+    static func notCovered(asked: Date, validFrom: String, validTo: String, now: Date = AppClock.now) -> String {
         func day(_ d: String) -> String { SwissTime.moment(date: d, time: "12:00").map { SwissTime.dayLabel($0, now: now, inSentence: true) } ?? d }
         let date = SwissTime.date(asked)
         if !validTo.isEmpty, date > validTo { return String(localized: "The timetable for \(day(date)) isn't available yet — it covers trips until \(day(validTo)).") }

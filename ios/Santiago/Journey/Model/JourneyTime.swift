@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // Times and days are Swiss (src/swiss-time.ts), whatever zone the phone is set to.
 
@@ -10,13 +11,25 @@ nonisolated extension SwissTime {
         return c
     }
 
-    private static let dayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.timeZone = zone
-        f.locale = Locale(identifier: "en_GB")
-        f.dateFormat = "EEE d MMM"
-        return f
-    }()
+    /// "Mon 23 Nov", in the language of the app.
+    private static func day(_ d: Date) -> String {
+        let locale = AppText.locale
+        return dayFormatters.withLock { all in
+            if let f = all[locale.identifier] { return f.string(from: d) }
+            let f = DateFormatter()
+            f.timeZone = zone
+            if locale.language.languageCode == .english {
+                f.locale = Locale(identifier: "en_GB")
+                f.dateFormat = "EEE d MMM"
+            } else {
+                f.locale = locale
+                f.setLocalizedDateFormatFromTemplate("EEEdMMM")
+            }
+            all[locale.identifier] = f
+            return f.string(from: d)
+        }
+    }
+    private static let dayFormatters = Mutex<[String: DateFormatter]>([:])
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -31,12 +44,12 @@ nonisolated extension SwissTime {
 
     /// "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov" ("Fri 1 Jan 2027" in another year): the Swiss day of `date`, seen at `now`.
     /// `inSentence`: "today", as within a sentence.
-    static func dayLabel(_ date: Date, now: Date = Date(), inSentence: Bool = false) -> String {
+    static func dayLabel(_ date: Date, now: Date = AppClock.now, inSentence: Bool = false) -> String {
         let cal = calendar
         if cal.isDate(date, inSameDayAs: now) { return inSentence ? String(localized: "today") : String(localized: "Today") }
         if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) { return inSentence ? String(localized: "tomorrow") : String(localized: "Tomorrow") }
         if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: yesterday) { return inSentence ? String(localized: "yesterday") : String(localized: "Yesterday") }
-        let day = dayFormatter.string(from: date), year = cal.component(.year, from: date)
+        let day = self.day(date), year = cal.component(.year, from: date)
         return year == cal.component(.year, from: now) ? day : "\(day) \(year)"
     }
 
@@ -94,7 +107,7 @@ nonisolated struct JourneyTimeQuery: Equatable, Sendable {
     /// "Leave now", "Leave 14:30", "Arrive by 09:00 Tomorrow".
     var title: String {
         guard let date else { return String(localized: "Leave now") }
-        let clock = SwissTime.clock(date.kanteSeconds), day = SwissTime.dayLabel(date), when = day == SwissTime.dayLabel(Date()) ? clock : "\(clock) \(day)"
+        let clock = SwissTime.clock(date.kanteSeconds), day = SwissTime.dayLabel(date), when = day == SwissTime.dayLabel(AppClock.now) ? clock : "\(clock) \(day)"
         return arriveBy ? String(localized: "Arrive by \(when)") : String(localized: "Leave \(when)")
     }
 }
