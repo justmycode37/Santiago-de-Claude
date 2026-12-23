@@ -55,7 +55,8 @@ symbols on a card's ground, as places are; the open one is in the accent.
   as the places marked on it no longer fit. Maps that are PDFs or pages open in the browser.
 - `HikesScreen`: yours, the routes in view or by name, "Import a GPX file". `HikeScreen`: figures, the height profile (Swift Charts; a
   finger along it, or VoiceOver's adjusting, reads the height and moves the point on the map), "Directions" to the start, "Reverse",
-  "Delete" and "Export as GPX".
+  "Delete" and "Export as GPX". The curve is a view of its own that holds the profile only; the finger has a small chart
+  over it. (Measured with 60 moves over 300 heights: the curve built 0 times, before 120 times.)
 
 ## Skis and bikes
 
