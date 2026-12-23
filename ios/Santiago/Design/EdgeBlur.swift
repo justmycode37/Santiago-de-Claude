@@ -69,8 +69,8 @@ private struct SoftEdges: ViewModifier {
     }
 }
 
-/// One of the system's blurs, whole and still, that comes in over a ramp. (One that is held part of the way, by an animation that stands
-/// still, has less of a veil, but keeps the main thread busy at every frame, 3 ms, and the app never comes to rest.)
+/// One of the system's blurs, whole and still, that comes in over a ramp. (No animation held part of the way for less of its veil: the
+/// system ends those in the background, and the dark one keeps the page's own tone as it is.)
 final class EdgeBlurView: UIVisualEffectView {
     var strength: CGFloat = 1 { didSet { if strength != oldValue { showStrength() } } }
 
