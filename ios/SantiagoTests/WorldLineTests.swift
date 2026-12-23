@@ -154,6 +154,30 @@ struct WorldLineTests {
         #expect(try !isBlue(40) && isBlue(-40))
     }
 
+    /// Other lines while the last ones are chosen, and a bridge a moment after them: a map that stands still shows both.
+    @Test func whatComesMeanwhileIsDrawnAtRest() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        final class Bridge: WorldDecks {
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { (600, 1) }
+        }
+        let part = LinePart(), bridge = Bridge()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60)
+        func isBlue(_ north: Double, up: Double = 0) throws -> Bool {
+            let f = try #require(p.renderer.frame), c = p.colour(try #require(f.point(f.metres(Self.at(-60, north), height: 540 + up))))
+            return c.z > 0.9 && c.x < 0.1
+        }
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]))]
+        await p.draw(camera)
+        #expect(!part.isSettled)
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]]))]
+        let other = try await p.rest(camera) { try part.isSettled && isBlue(40) }
+        #expect(try other && !isBlue(-40))
+        p.renderer.context.decks = bridge
+        let onBridge = try await p.rest(camera) { try isBlue(40, up: 60) }
+        #expect(onBridge)
+    }
+
     /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies.
     @Test func aTunnelIsFainter() async throws {
         try await draw([Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45...0.9]))]) { p, at in

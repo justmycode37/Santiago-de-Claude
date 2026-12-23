@@ -48,8 +48,9 @@ final class LinePart: WorldPart {
             (drawn, coming, made) = (nil, nil, nil)
             return false
         }
-        choose(frame, world)
+        // (in this order: what has changed while these corners were on their way is chosen for in the same frame)
         look(up: world, frame.time)
+        choose(frame, world)
         // (another list of lines has other looks: the corners drawn still point at the old ones for a frame or two)
         if let d = drawn, d.lines == lines.count, let room = world.gpu.ring.room(d.lines, of: LineLook.self) {
             let metre = 1 / MapCamera.pointsPerMetre(frame.middle.latitude, frame.zoom), pixels = Float(frame.scale * world.quality.resolution)
@@ -70,12 +71,14 @@ final class LinePart: WorldPart {
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         // (rails and bridges may come after the land)
         let land = world.ground?.version ?? 0, over = (world.rails == nil ? 0 : 1) + (world.decks == nil ? 0 : 2), away = simd_length(frame.eye - frame.metres(frame.middle, height: frame.shift))
-        guard !isChoosing, coming == nil, frame.time - (made?.at ?? -1) > Self.often || made?.version != version else { return }
+        guard !isChoosing, coming == nil else { return }
         if let m = made, m.version == version, m.land == land, m.ways == over {
             // (the eye in the measure of then: the anchor may be another)
             let p = m.frame.metres(frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y)))
             guard simd_length(SIMD3(p.x, p.y, frame.eye.z) - m.eye) > away * 0.1 else { return }
         }
+        // (a map that stands still has no other frame for it)
+        if let m = made, m.version == version, frame.time - m.at <= Self.often { world.soon(Self.often - (frame.time - m.at)); return }
         let eye = frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y)), middle = LocalFrame(eye), ways = lines.map(\.way), version = version
         made = (version, land, over, SIMD3(0, 0, frame.eye.z), middle, frame.time)
         isChoosing = true
