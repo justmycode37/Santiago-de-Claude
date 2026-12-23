@@ -55,12 +55,13 @@ no source still missing can change it: a stop, town or address of the engine at 
 ## Different from the web
 
 - **Google Places** (a web-only configuration): no ratings, prices, reviews or Google photos.
-- **Language courses** open the events add-on and are offered while it is on. The web's "Hikes" category belongs to the outdoors feature.
+- **Language courses** open the events add-on and are offered while it is on. "Hikes" is offered while the Hiking add-on is on (`offersHikes`).
 - **A new build of the places data**: the index is read again by itself; the web asks to reload the page.
 - **Saved journeys** are kept by `JourneyStore.saved`; the search and the saved places list them (`SearchStore.savedTrips`).
 - **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
 - **Starred places** have an order and a symbol of their own, and what is removed can be brought back for six seconds.
-- **"From here" of the sports add-on** in a place's card belongs to the outdoors feature: `PlaceSheet` has no slot for it yet.
+- **Add-ons on a place's card** ("Ski route"): `PlaceAddons` in the environment, the web's slot `place.actions`. An add-on is a `PlaceAddon`
+  that gives its `PlaceAction`s for a place; they stand after "Save" ([outdoors.md](outdoors.md)).
 - **A long press** opens the pin's card (Directions, Start from here) instead of a menu "From here / To here".
 
 ## Scenes
