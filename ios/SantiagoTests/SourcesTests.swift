@@ -61,6 +61,13 @@ struct SourcesTests {
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
     }
 
+    /// A phone that lies still sends no fixes: a page that plans from `goodFix` asks for them while it is on show (Core/GoodFix.swift).
+    @Test func pagesThatPlanFromHereKeepTheFixGood() {
+        let pages = Self.app.filter { s in s.name.hasSuffix("Page.swift") && s.lines.contains { $0.contains(".goodFix") } }
+        #expect(Set(pages.map(\.name)).isSuperset(of: ["NowPage.swift", "ExplorePage.swift"]))
+        for s in pages { #expect(s.lines.contains { $0.contains("await app.location.keepFixGood(for:") }, "\(s.name)") }
+    }
+
     /// What was looked up already is shown as it is: as a key it would be looked up once more, and a "%" or "*" in it read as a sign.
     @Test func aTextIsLookedUpOnce() throws {
         try #require(Self.app.count > 100)

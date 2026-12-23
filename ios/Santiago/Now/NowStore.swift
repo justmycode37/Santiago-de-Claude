@@ -25,7 +25,7 @@ final class NowStore {
     /// not drawn again at every fix.
     private(set) var here: LatLon?
     /// "Precise Location" is off for the app: kilometres off, "here" says nothing about when to leave.
-    private(set) var isRough = false
+    var isRough: Bool { app.location.isAuthorized && !app.location.isPrecise }
 
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let search: SearchStore
@@ -61,16 +61,9 @@ final class NowStore {
         if isStandIn { return }
         #endif
         (cards, kept) = ([], .read(defaults)) // (looked at anew: the order may be another one, and the history may have been cleared)
-        isRough = app.location.isAuthorized && CLLocationManager().accuracyAuthorization == .reducedAccuracy // (changed in Settings: the page is looked at anew then)
-        var asked = ContinuousClock.now
         while !Task.isCancelled {
             update()
             await refresh()
-            // (without a good fix one is asked for anew: a phone that lies still may have sent none for minutes)
-            if here == nil, app.location.isAuthorized, asked.duration(to: .now) > .seconds(15) {
-                asked = .now
-                app.location.start()
-            }
             try? await Task.sleep(for: .seconds(here == nil ? 1 : 5))
         }
     }

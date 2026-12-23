@@ -37,7 +37,8 @@ Rules:
 journey, a search, AR or a 3D station is on show, or something is measured (`AppModel.locationNeeds`, and the ski and bike add-ons); else about
 100 m, and only every 25 m. It starts with the best one until a good fix has come (or half a minute has passed). Out of sight nothing is asked
 for unless a journey is followed ([live.md](live.md)), and the compass runs only while the map, AR or a 3D station shows it. A feature that needs
-more says so with `location.want(_:for:)`. With the permission gone (or "Allow Once" run out) the last place is forgotten, also the one the map
+more says so with `location.want(_:for:)`; a page that plans from "here" with `location.keepFixGood(for:)` while it is on show, which asks for the exact
+position once a minute until a fix has come (`Core/Model/StillHere.swift`, tested), as a phone that lies still sends none by itself. With the permission gone (or "Allow Once" run out) the last place is forgotten, also the one the map
 opens at.
 
 ## The look

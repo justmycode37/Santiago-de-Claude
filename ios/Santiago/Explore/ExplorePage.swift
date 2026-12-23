@@ -24,6 +24,7 @@ struct ExplorePage: View {
             .padding(.bottom, 24)
         }
         .task(id: watch) { await keepUpToDate() }
+        .task(id: isShown) { if isShown { await app.location.keepFixGood(for: "explore") } }
     }
 
     // MARK: Good for today
@@ -123,7 +124,7 @@ struct ExplorePage: View {
     }
 
     private var isShown: Bool { phase != .background && app.page == .explore && app.paths[.explore].isEmpty }
-    private var isPosition: Bool { app.location.location != nil && !isNowhere }
+    private var isPosition: Bool { app.location.goodFix != nil && !isNowhere }
     /// A picture without a position (`ExploreScenes`).
     private var isNowhere: Bool {
         #if DEBUG
@@ -141,12 +142,12 @@ struct ExplorePage: View {
               tags: settings.settings.eventTags, newcomer: settings.settings.newcomer, asksLifts: asksLifts, clock: app.clockEra)
     }
 
-    /// Where the traveller is, when that is known well enough: a new fix is waited for, for a moment, as the last one may be from another town.
+    /// Where the traveller is, when that is known well enough: a new fix is waited for, for a moment, as the last one may be from another town
+    /// (`keepFixGood` asks for it).
     private func position() async -> CLLocationCoordinate2D? {
         let service = app.location
         guard !isNowhere, service.isAuthorized else { return nil }
         if service.goodFix == nil {
-            service.start()
             let end = ContinuousClock.now + .seconds(3)
             while service.goodFix == nil, .now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         }

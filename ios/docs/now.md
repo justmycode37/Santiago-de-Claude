@@ -29,7 +29,7 @@ cancelled is asked for at once when it is back.
 ## Where you are
 
 "Leave in 4 min" is only right from where you are now. `LocationService.goodFix` (`Core/GoodFix.swift`, for every screen that plans from "here") is a fix less than
-two minutes old and less than 500 m off; without one nothing is asked, and the page says "Finding where you are…". With "Precise Location" off a row asks for it.
+two minutes old and less than 500 m off, and `keepFixGood` renews it once a minute while the page is on show, also on a phone that lies still; without one nothing is asked, and the page says "Finding where you are…". With "Precise Location" off a row asks for it.
 
 ## What a card says
 
