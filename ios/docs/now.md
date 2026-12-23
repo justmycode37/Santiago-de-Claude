@@ -31,6 +31,12 @@ are somewhere else.
 Without Home and Work one quiet row offers them; with one of them, the other. Without a position there are no cards and no departures, but a row that asks for it
 (or opens the iPhone's Settings once it was refused).
 
+## From here
+
+`NearbyDepartures` asks for the boards of the three nearest stops every 30 seconds while the page is on show; `NearbyBoard` says what of one is shown: the next
+of each line and direction, four a stop, each until half a minute after it has left. A board older than a minute, or one that could not be renewed, is shown with
+its time and without the live dot until a fresh one is there.
+
 ## Scenes
 
 `now`, `now-first` (App/Shell/ShellScenes.swift), `now-no-location`, `now-offline`, `now-late` (`NowScenes`): cards with times counted from now, so that nothing
@@ -38,4 +44,5 @@ is asked for them. The departures below are real.
 
 ## Tests
 
-`NowModelTests` (which cards, which connection, when to ask) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed) in the simulator.
+`NowModelTests` (which cards, which connection, when to ask) and `NearbyBoardTests` (what is shown of a board) with `scripts/test-logic.sh`; `NowStoreTests` (one plan a card, offline, moved, late, removed)
+and `NearbyDeparturesTests` (slow and missing answers) in the simulator.
