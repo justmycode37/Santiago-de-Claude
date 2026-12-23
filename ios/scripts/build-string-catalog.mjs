@@ -143,6 +143,9 @@ function sync() {
     }
   }
   save();
+  // (a text that counts reads "1 events" without a form for one)
+  for (const [k, e] of Object.entries(catalog.strings))
+    if (forms(k)) for (const l of LANGS) if (e.localizations?.[l]?.stringUnit) console.log(`${l}: no form for one: ${k}`);
   console.log(`${Object.keys(catalog.strings).length} texts, ${added} new, ${removed} gone; without a translation: ` + LANGS.map((l) => `${l} ${missing(l).length}`).join(", "));
 }
 

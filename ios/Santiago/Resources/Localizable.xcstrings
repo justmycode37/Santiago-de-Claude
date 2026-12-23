@@ -1249,21 +1249,57 @@
     "%lld events": {
       "localizations": {
         "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld Anlässe"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Anlass"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Anlässe"
+                }
+              }
+            }
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld événements"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld événement"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld événements"
+                }
+              }
+            }
           }
         },
         "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld eventi"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld evento"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld eventi"
+                }
+              }
+            }
           }
         },
         "en": {
@@ -3258,13 +3294,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "À propos de ce module"
+            "value": "À propos de cette extension"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Informazioni su questo componente"
+            "value": "Informazioni su questa estensione"
           }
         }
       }
@@ -3634,13 +3670,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modules"
+            "value": "Extensions"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Componenti"
+            "value": "Estensioni"
           }
         }
       }
@@ -4268,6 +4304,50 @@
         }
       }
     },
+    "Anyone needing a meal": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle, die eine Mahlzeit brauchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toute personne qui a besoin d’un repas"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiunque abbia bisogno di un pasto"
+          }
+        }
+      }
+    },
+    "Anyone seeking German practice": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle, die Deutsch üben möchten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toute personne qui souhaite pratiquer l’allemand"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiunque voglia esercitarsi in tedesco"
+          }
+        }
+      }
+    },
     "Anyone who wants to practise German": {
       "localizations": {
         "de": {
@@ -4286,6 +4366,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chiunque voglia esercitare il tedesco"
+          }
+        }
+      }
+    },
+    "Appointments via %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termine über %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rendez-vous via %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuntamenti tramite %@"
           }
         }
       }
@@ -6356,6 +6458,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "CHF %@ per visita"
+          }
+        }
+      }
+    },
+    "CHF %@ plus materials": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CHF %@ plus Material"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CHF %@ plus le matériel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CHF %@ più il materiale"
           }
         }
       }
@@ -9231,7 +9355,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "swisstopo ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut."
+            "value": "swisstopo ist nicht erreichbar. Prüfen Sie die Verbindung und versuchen Sie es erneut."
           }
         },
         "fr": {
@@ -12121,13 +12245,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Événements et groupes pour vous, avec le module Événements locaux. Ne change pas encore les itinéraires."
+            "value": "Événements et groupes pour vous, avec l’extension Événements locaux. Ne change pas encore les itinéraires."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eventi e gruppi per te, con il componente Eventi della comunità. Non cambia ancora i percorsi."
+            "value": "Eventi e gruppi per te, con l’estensione Eventi della comunità. Non cambia ancora i percorsi."
           }
         }
       }
@@ -13637,6 +13761,28 @@
         }
       }
     },
+    "Free of charge": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratis"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratuit"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratis"
+          }
+        }
+      }
+    },
     "French": {
       "extractionState": "manual",
       "localizations": {
@@ -13871,7 +14017,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aus deiner GPX-Datei. Höhen © swisstopo, wo die Datei keine hat."
+            "value": "Aus Ihrer GPX-Datei. Höhen © swisstopo, wo die Datei keine hat."
           }
         },
         "fr": {
@@ -15561,7 +15707,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wanderrouten und deine GPX-Tracks"
+            "value": "Wanderrouten und Ihre GPX-Tracks"
           }
         },
         "fr": {
@@ -19923,6 +20069,50 @@
         }
       }
     },
+    "Migrant women of any residence status": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen mit jedem Aufenthaltsstatus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Femmes migrantes, quel que soit leur statut de séjour"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Donne migranti con qualsiasi statuto di soggiorno"
+          }
+        }
+      }
+    },
+    "Migrant women, primarily Lausanne residents": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen, vor allem aus Lausanne"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Femmes migrantes, surtout de Lausanne"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Donne migranti, soprattutto residenti a Losanna"
+          }
+        }
+      }
+    },
     "Migrants and local residents": {
       "localizations": {
         "de": {
@@ -19941,6 +20131,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Migranti e residenti"
+          }
+        }
+      }
+    },
+    "Migrants building everyday skills": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen und Migranten, die sich für den Alltag fit machen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnes migrantes qui développent des compétences pour le quotidien"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migranti che sviluppano competenze per la vita quotidiana"
+          }
+        }
+      }
+    },
+    "Migrants learning Italian": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen und Migranten, die Italienisch lernen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnes migrantes qui apprennent l’italien"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migranti che imparano l’italiano"
+          }
+        }
+      }
+    },
+    "Migrants seeking advice": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen und Migranten, die Beratung suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnes migrantes qui cherchent un conseil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migranti che cercano consulenza"
           }
         }
       }
@@ -20000,13 +20256,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offices de migration en premier dans la recherche, et cours de langue avec le module Événements."
+            "value": "Offices de migration en premier dans la recherche, et cours de langue avec l’extension Événements."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uffici della migrazione per primi nella ricerca e corsi di lingua con il componente Eventi."
+            "value": "Uffici della migrazione per primi nella ricerca e corsi di lingua con l’estensione Eventi."
           }
         }
       }
@@ -22331,7 +22587,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Von %@ gibt es keinen Weg mit dem Bike dorthin. Schliesse dies, um von deinem Standort aus zu fahren."
+            "value": "Von %@ gibt es keinen Weg mit dem Bike dorthin. Schliessen Sie dies, um von Ihrem Standort aus zu fahren."
           }
         },
         "fr": {
@@ -22488,7 +22744,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nicht genug Platz auf diesem Gerät, um sie zu behalten: Sie bleibt hier, bis du die App schliesst."
+            "value": "Nicht genug Platz auf diesem Gerät, um sie zu behalten: Sie bleibt hier, bis Sie die App schliessen."
           }
         },
         "fr": {
@@ -23576,7 +23832,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nur wenn du den Pistenplan eines Skigebiets öffnest: Die Website der Bergbahn, oder jene, die ihre Bilder aufbewahrt, erfährt, welchen Plan du öffnest."
+            "value": "Nur wenn Sie den Pistenplan eines Skigebiets öffnen: Die Website der Bergbahn, oder jene, die ihre Bilder aufbewahrt, erfährt, welchen Plan Sie öffnen."
           }
         },
         "fr": {
@@ -24168,6 +24424,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Altre attività"
+          }
+        }
+      }
+    },
+    "Other dates": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Termine"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autres dates"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altre date"
           }
         }
       }
@@ -26996,6 +27274,28 @@
         }
       }
     },
+    "Register via %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldung über %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inscription via %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iscrizione tramite %@"
+          }
+        }
+      }
+    },
     "Registration requested": {
       "localizations": {
         "de": {
@@ -27315,13 +27615,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Retirer un module conserve ses données sur cet appareil."
+            "value": "Retirer une extension conserve ses données sur cet appareil."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rimuovendo un componente i suoi dati restano su questo dispositivo."
+            "value": "Rimuovendo un’estensione i suoi dati restano su questo dispositivo."
           }
         }
       }
@@ -30587,7 +30887,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Signalisierte Routen der Schweiz und deine eigenen"
+            "value": "Signalisierte Routen der Schweiz und Ihre eigenen"
           }
         },
         "fr": {
@@ -31878,7 +32178,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start: %@. Tippe jetzt auf einen Ort oder einen Lift oder halte eine Stelle bei einem Trail gedrückt."
+            "value": "Start: %@. Tippen Sie jetzt auf einen Ort oder einen Lift oder halten Sie eine Stelle bei einem Trail gedrückt."
           }
         },
         "fr": {
@@ -31900,7 +32200,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start: %@. Tippe jetzt auf ein Restaurant oder einen Lift oder halte eine Stelle auf den Pisten gedrückt."
+            "value": "Start: %@. Tippen Sie jetzt auf ein Restaurant oder einen Lift oder halten Sie eine Stelle auf den Pisten gedrückt."
           }
         },
         "fr": {
@@ -33944,7 +34244,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Bikegebiet konnte nicht geladen werden. Prüfe deine Verbindung."
+            "value": "Das Bikegebiet konnte nicht geladen werden. Prüfen Sie Ihre Verbindung."
           }
         },
         "fr": {
@@ -34472,7 +34772,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Skigebiet konnte nicht geladen werden. Prüfe deine Verbindung."
+            "value": "Das Skigebiet konnte nicht geladen werden. Prüfen Sie Ihre Verbindung."
           }
         },
         "fr": {
@@ -36886,7 +37186,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schalte deinen Standort ein oder tippe auf einen Lift oder einen Ort und wähle «Start», oder halte eine Stelle bei einem Trail gedrückt."
+            "value": "Schalten Sie Ihren Standort ein oder tippen Sie auf einen Lift oder einen Ort und wählen Sie «Start», oder halten Sie eine Stelle bei einem Trail gedrückt."
           }
         },
         "fr": {
@@ -36908,7 +37208,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schalte deinen Standort ein oder tippe auf einen Lift oder ein Restaurant und wähle «Start», oder halte eine Stelle auf den Pisten gedrückt."
+            "value": "Schalten Sie Ihren Standort ein oder tippen Sie auf einen Lift oder ein Restaurant und wählen Sie «Start», oder halten Sie eine Stelle auf den Pisten gedrückt."
           }
         },
         "fr": {
@@ -39914,7 +40214,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du bist hier"
+            "value": "Sie sind hier"
           }
         },
         "fr": {
@@ -39936,7 +40236,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du bist nicht in %@. Tippe dort auf einen Lift oder einen Ort und wähle «Start», oder halte eine Stelle bei den Trails gedrückt."
+            "value": "Sie sind nicht in %@. Tippen Sie dort auf einen Lift oder einen Ort und wählen Sie «Start», oder halten Sie eine Stelle bei den Trails gedrückt."
           }
         },
         "fr": {
@@ -39958,7 +40258,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du bist nicht in %@. Tippe dort auf einen Lift oder ein Restaurant und wähle «Start», oder halte eine Stelle auf den Pisten gedrückt."
+            "value": "Sie sind nicht in %@. Tippen Sie dort auf einen Lift oder ein Restaurant und wählen Sie «Start», oder halten Sie eine Stelle auf den Pisten gedrückt."
           }
         },
         "fr": {
@@ -39980,7 +40280,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du bist nicht auf diesem Plan."
+            "value": "Sie sind nicht auf diesem Plan."
           }
         },
         "fr": {
@@ -40661,7 +40961,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Wanderungen"
+            "value": "Ihre Wanderungen"
           }
         },
         "fr": {
@@ -40793,7 +41093,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dein Tempo: %lld km/h auf einer blauen Piste. Wähle «Meins» unter einer Skiroute, um es zu verwenden."
+            "value": "Ihr Tempo: %lld km/h auf einer blauen Piste. Wählen Sie «Meins» unter einer Skiroute, um es zu verwenden."
           }
         },
         "fr": {
@@ -40815,7 +41115,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dein Tempo: %lld km/h in der Ebene, %@ m pro Stunde hinauf. Wähle «Meins» unter einer Bikeroute, um es zu verwenden."
+            "value": "Ihr Tempo: %1$lld km/h in der Ebene, %2$@ m pro Stunde hinauf. Wählen Sie «Meins» unter einer Bikeroute, um es zu verwenden."
           }
         },
         "fr": {
@@ -40947,7 +41247,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dein Tempo"
+            "value": "Ihr Tempo"
           }
         },
         "fr": {
@@ -43450,7 +43750,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "deiner Position"
+            "value": "Ihrer Position"
           }
         },
         "fr": {
