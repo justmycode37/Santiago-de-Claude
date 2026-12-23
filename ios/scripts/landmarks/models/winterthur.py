@@ -30,7 +30,7 @@ def window(b, u, z, w, h, head='cornice', depth=0.28): return O(u, z, w, h, dept
 def pair(u, z, w, h, gap=0.3, **k): return [O(u - (w + gap) / 2, z, w, h, depth=0.28, **k), O(u + (w + gap) / 2, z, w, h, depth=0.28, **k)]
 
 
-IGNORE = [(-62, 10, -57.2, 22, 'the eaves of the glass hall next door')]
+IGNORE = [(-62, 2, -57.2, 22, 'the eaves of the glass hall next door'), (-130, 2, -57.8, 20.4, 'the glass hall next door'), (-11.5, 0.4, -10.5, 1.4, 'one stray point over the arcade')]
 
 
 # -- the arcade and what stands on it
@@ -192,7 +192,8 @@ def pavilions(b):
 
 def extras(b):
     with b.part('platform-roof'):                        # along the first track, up to the car deck over the platforms
-        b.rings([[(x, y, z) for y, z in ((YB - 0.05, 445.55), (24.2, 445.15), (24.2, 445.4), (YB - 0.05, 445.88))] for x in (-57.6, 57.6)][::-1], 'zinc', cap0='zinc', cap1='zinc')
+        b.rings([[(x, y, z) for y, z in ((YB - 0.05, 445.7), (23.65, 445.05), (25.0, 445.4), (25.0, 445.72), (23.8, 445.7), (23.6, 445.36), (YB - 0.05, 446.05))] for x in (-121.4, 74.6)], 'zinc', cap0='zinc', cap1='zinc')
+        for i in range(17) if b.lod == 0 else (): x = -119 + 12 * i; b.box(x - 0.13, 23.55, G, x + 0.13, 23.85, 445.2, 'steel')
         if b.lod == 0: b.lathe(-14.7, 20.9, [(0.09, 445.7), (0.05, 467.0)], 'steel', 5, 60)
         if b.lod < 2:
             b.box(25.3, 18.15, 451.4, 25.9, 19.4, 455.5, 'zinc')
