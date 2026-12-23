@@ -12,7 +12,7 @@ nonisolated struct StationRails: Sendable {
     /// How far beside the middle of a track something still is on it, metres: the next one is 3.8 m away or more.
     static let beside: Float = 1.8
 
-    init(_ tracks: [StationPlan.Track], frame: LocalFrame, level: Double) {
+    init(_ tracks: [WorldStationPlan.Track], frame: LocalFrame, level: Double) {
         (self.frame, self.level) = (frame, level)
         for t in tracks {
             for (a, b) in zip(t.line, t.line.dropFirst()) where a != b {

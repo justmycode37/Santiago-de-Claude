@@ -33,14 +33,14 @@ import Testing
         #expect(throws: StationFile.Failure.self) { try StationFile(Data(repeating: 7, count: 400)) }
         let file = try #require(try Self.file)
         var r = StationReader(bytes: [200, 200, 200], step: 0.02)
-        #expect(throws: StationFile.Failure.self) { try StationPlan(&r) }
+        #expect(throws: StationFile.Failure.self) { try WorldStationPlan(&r) }
         r = StationReader(bytes: [1, 65, 90], step: 0.02)
-        #expect(throws: StationFile.Failure.self) { try StationPlan(&r) }
+        #expect(throws: StationFile.Failure.self) { try WorldStationPlan(&r) }
     }
 
     /// Vehicles stand on the rails, not on the land as it is drawn.
     @Test func theHeightOfARailIsKnown() throws {
-        func track(_ line: [SIMD3<Float>]) -> StationPlan.Track { .init(line: line, gauge: 1.435, onBridge: false, rack: false, funicular: false, inStreet: false, wire: true, fades: (false, false)) }
+        func track(_ line: [SIMD3<Float>]) -> WorldStationPlan.Track { .init(line: line, gauge: 1.435, onBridge: false, rack: false, funicular: false, inStreet: false, wires: [], fades: (false, false)) }
         let f = LocalFrame(CLLocationCoordinate2D(latitude: 46.949, longitude: 7.439))
         let r = StationRails([track([[-100, 0, 1], [0, 0, 1], [100, 0, 3]]), track([[-100, 4, 2], [100, 4, 2]])], frame: f, level: 540)
         func up(_ x: Double, _ y: Double) -> Double? { r.height(at: f.place(SIMD2(x, y))) }
