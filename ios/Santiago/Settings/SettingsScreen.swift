@@ -136,11 +136,7 @@ struct SettingsScreen: View {
             // screens of the sheet reached from here (an event of the Events add-on, …)
             .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { dismiss() } label: { Image(systemName: "checkmark").foregroundStyle(Palette.onAccent) }
-                        .tint(Palette.accent)
-                        .accessibilityLabel("Done")
-                }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
         }
         .sensoryFeedback(.selection, trigger: store.settings)
