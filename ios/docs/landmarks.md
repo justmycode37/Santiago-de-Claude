@@ -272,8 +272,8 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `baden` | Bahnhof Baden | one of the first of the Spanisch-Brötli-Bahn (1847) |
 | `aarau` | Bahnhof Aarau | the glass front of 2010, four pieces |
 | `rapperswil-bahnhof` | Bahnhof Rapperswil | 1895 |
-| `zuerich-oerlikon` | Bahnhof Zürich Oerlikon | the old house; first guess |
-| `zuerich-flughafen` | Bahnhof Zürich Flughafen | above ground only; the station lies under the Airport Center, `155CB8BA` is a first guess |
+| `zuerich-oerlikon` | Bahnhof Zürich Oerlikon | the old house at the Hofwiesenstrasse |
+| `zuerich-flughafen` | Bahnhof Zürich Flughafen | not modelled: the station lies wholly underground, what stands above it is the terminal, which swisstopo has well |
 | `basel-bad-bf` | Basel Badischer Bahnhof | Karl Moser, 1913, clock tower |
 | `locarno` | Stazione di Locarno |  |
 | `landquart` | Bahnhof Landquart | surveyed twice, once with a broken id |
