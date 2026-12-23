@@ -70,13 +70,18 @@ struct HikeProfileChart: View {
     let profile: HikeProfile
     @Binding var touched: HikeProfile.Sample?
     @ScaledMetric(relativeTo: .caption) private var height = 150.0
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             readout
             HikeProfileCurve(profile: profile)
                 .overlayPreferenceValue(HikePlotFrame.self) { plot in
-                    HikeProfileFinger(profile: profile, touched: $touched).frame(width: plot.width, height: plot.height).position(x: plot.midX, y: plot.midY)
+                    GeometryReader { space in
+                        // (the frame counts from the left, a position from where the text begins)
+                        let x = direction == .rightToLeft ? space.size.width - plot.midX : plot.midX
+                        HikeProfileFinger(profile: profile, touched: $touched).frame(width: plot.width, height: plot.height).position(x: x, y: plot.midY)
+                    }
                 }
                 .frame(height: min(height, 220))
                 .onDisappear { touched = nil }
