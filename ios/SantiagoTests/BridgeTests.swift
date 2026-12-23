@@ -7,8 +7,16 @@ import Testing
 
 /// The bridges: their file, how high one is on them, and what is built of them.
 struct BridgeTests {
-    struct Piece { var way: UInt8, structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0, line: [SIMD3<Double>] }
-    struct Body { var structure: UInt8 = 0, joined: UInt8 = 0, line: [SIMD3<Double>], left = 6.0, right = 6.0 }
+    struct Piece {
+        var way: UInt8
+        var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0
+        var line: [SIMD3<Double>]
+    }
+    struct Body {
+        var structure: UInt8 = 0, joined: UInt8 = 0
+        var line: [SIMD3<Double>]
+        var left = 6.0, right = 6.0
+    }
     static let middle = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.45), frame = LocalFrame(middle)
 
     /// As `make-bridges.py` writes it. Lines in metres round `middle` and above the sea.
