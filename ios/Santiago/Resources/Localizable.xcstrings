@@ -2073,13 +2073,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld in der Nähe auf dem Weg"
+            "value": "%1$lld unterwegs in der Nähe"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld sur le chemin, à proximité"
+            "value": "%1$lld en route à proximité"
           }
         },
         "it": {
@@ -2912,13 +2912,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 auf dem Weg, %1$@ entfernt"
+            "value": "1 unterwegs, %1$@ entfernt"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 sur le chemin, à %1$@"
+            "value": "1 en route, à %1$@"
           }
         },
         "it": {
@@ -28091,7 +28091,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere un punto sulla mappa"
+            "value": "Scegli un punto sulla mappa"
           }
         }
       }
@@ -37842,7 +37842,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare la mappa per impostare casa"
+            "value": "Tocca la mappa per impostare casa"
           }
         }
       }
@@ -37864,7 +37864,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare la mappa per impostare il luogo di lavoro"
+            "value": "Tocca la mappa per impostare il lavoro"
           }
         }
       }

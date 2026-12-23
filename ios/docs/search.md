@@ -28,7 +28,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 | File | What it does |
 |---|---|
 | `SearchStore` (+`Places`, +`Saved`) | The one store (environment): typing, picking, Enter; lists, pins, "Search this area"; stars, Home and Work |
-| `App/Shell/Strip` | The strip over the tabs, which becomes the search's field, and the page that lies over the others meanwhile (`SearchPageView`) |
+| `Now/NowPage`, `App/Shell/Strip` | The first page, and "Where to?" over the tabs, which is the search's field ([layout.md](layout.md)) |
 | `SearchContent`, `SearchRows`, `CategoryChips` | The search: nothing typed, typing, the rows with their star, swipes and menu |
 | `SavedPlacesBar`, `SavedPlacesScreen`, `SearchHistoryScreen` | Home, Work and stars as chips; edit, order, name and symbol; the history with its switch |
 | `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |

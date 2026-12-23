@@ -134,7 +134,9 @@ struct SourcesTests {
         }
         // elsewhere, such as in a table: what begins as a symbol does ("figure.…") and is not an address or a file
         func root(_ s: String) -> Substring { s.prefix { $0 != "." } }
-        let roots = Set(used.keys.filter { $0.contains(".") && !AppSymbol.isOwn($0) }.map(root)) // (settings are called "santiago.…" too)
+        // ("santiago.…" is also how what is kept on the device is called: the app's own symbols are those AppSymbol names)
+        let roots = Set(used.keys.filter { $0.contains(".") }.map(root)).subtracting(["santiago"])
+        for (name, place) in dotted where AppSymbol.isOwn(name) && place.hasPrefix("AppSymbol.swift") && name != "santiago." { used[name] = place }
         for (name, place) in dotted where used[name] == nil && roots.contains(root(name)) {
             if name.wholeMatch(of: #/.*\.(com|org|net|io|app|ch|eu|fr|swiss|json|js)/#) == nil { used[name] = place }
         }
