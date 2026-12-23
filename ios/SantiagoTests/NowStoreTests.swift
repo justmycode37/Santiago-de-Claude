@@ -98,7 +98,9 @@ final class NowStoreTests: XCTestCase {
         answers.plan = { _ in
             var off = Fx.direct("a", dep: 5)
             off.legs[1].ride.cancelled = true
-            return [off, Fx.direct("b", dep: 10, late: 4)]
+            var late = Fx.direct("b", dep: 10, late: 4)
+            late.legs[1].ride.from.live = true
+            return [off, late]
         }
         let s = newStore()
         s.update()
