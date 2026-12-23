@@ -10,26 +10,37 @@ final class LanguageStore {
 
     private(set) var state: State = .ready
     @ObservationIgnored private let files: LanguageFiles
-    @ObservationIgnored private let strings: [AppString]
+    @ObservationIgnored private let customStrings: [AppString]?
     @ObservationIgnored private let send: @Sendable (URLRequest) async throws -> (Data, URLResponse)
     @ObservationIgnored private var work: Task<Void, Never>?
 
     /// Asked again after this long when an answer did not come.
     private static let retry = Duration.seconds(20)
 
+    private nonisolated static let defaultSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        return URLSession(configuration: config)
+    }()
+
     init(files: LanguageFiles = .standard, strings: [AppString]? = nil, send: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil) {
         self.files = files
-        self.strings = strings ?? Self.appStrings
-        if let send { self.send = send } else {
+        // Loading app-strings.json is deferred until a translated (non-bundled) language is actually chosen.
+        self.customStrings = PerfFlags.useOld ? (strings ?? Self.appStrings) : strings
+        if let send {
+            self.send = send
+        } else if PerfFlags.useOld {
             let config = URLSessionConfiguration.ephemeral
             config.httpShouldSetCookies = false
             let session = URLSession(configuration: config)
             self.send = { try await session.data(for: $0) }
+        } else {
+            self.send = { try await Self.defaultSession.data(for: $0) }
         }
     }
 
     /// Every text of the app (scripts/build-string-catalog.mjs writes the list).
-    static let appStrings: [AppString] = Bundle.main.url(forResource: "app-strings", withExtension: "json")
+    nonisolated static let appStrings: [AppString] = Bundle.main.url(forResource: "app-strings", withExtension: "json")
         .flatMap { try? JSONDecoder().decode([AppString].self, from: Data(contentsOf: $0)) } ?? []
 
     /// The language of Settings changed, or the app starts.
@@ -48,7 +59,8 @@ final class LanguageStore {
 
     /// Asks for what is missing; false when some of it did not come.
     private func load(_ language: AppLanguage) async -> Bool {
-        let files = files, strings = strings, send = send
+        let files = files, send = send
+        let strings: [AppString] = if let customStrings { customStrings } else { await Task.detached(priority: .utility) { Self.appStrings }.value }
         var texts = await Task.detached { files.texts(language) }.value
         // (a second round for the few whose answer lost a number)
         for _ in 0..<2 {
@@ -74,7 +86,7 @@ final class LanguageStore {
                     done += answers.count
                     state = .loading(Double(done) / Double(missing.count))
                     if done == missing.count || shown.duration(to: .now) > .seconds(1) {
-                        await show(texts, language)
+                        await show(texts, strings, language)
                         shown = .now
                     }
                     next()
@@ -88,8 +100,8 @@ final class LanguageStore {
         return true
     }
 
-    private func show(_ texts: [String: String], _ language: AppLanguage) async {
-        let files = files, strings = strings
+    private func show(_ texts: [String: String], _ strings: [AppString], _ language: AppLanguage) async {
+        let files = files
         let bundle = await Task.detached { () -> Bundle in
             try? files.save(texts, strings, language)
             return files.bundle(language)

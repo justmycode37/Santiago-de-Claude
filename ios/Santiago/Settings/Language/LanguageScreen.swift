@@ -8,7 +8,7 @@ struct LanguageScreen: View {
 
     var body: some View {
         let current = AppText.language
-        let found = AppLanguage.all(in: current).filter { $0.matches(query, in: current) }
+        let found = AppLanguage.matching(query, in: current)
         GroupedList {
             if query.isEmpty {
                 Section("Suggested") {

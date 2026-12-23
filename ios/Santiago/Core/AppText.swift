@@ -39,7 +39,13 @@ nonisolated final class AppText: Observable, @unchecked Sendable {
             registrar.access(self, keyPath: \.table)
             return lock.withLock { stored }
         }
-        set { registrar.withMutation(of: self, keyPath: \.table) { lock.withLock { stored = newValue } } }
+        set {
+            if !PerfFlags.useOld {
+                let same = lock.withLock { stored.language == newValue.language && stored.bundle.bundleURL == newValue.bundle.bundleURL }
+                if same { return }
+            }
+            registrar.withMutation(of: self, keyPath: \.table) { lock.withLock { stored = newValue } }
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The languages the app can be shown in (src/translate.ts): English, German, French and Italian are the app's own, from
 /// the string catalog; the other 245 are Google Translate's, and `Settings.language` keeps its code of one.
@@ -26,14 +27,35 @@ nonisolated struct AppLanguage: Hashable, Identifiable, Sendable {
         return Locale(components: c)
     }
     /// Its words are in the app itself, so nothing is asked of Google.
-    var isOwn: Bool { ["en", "de", "fr", "it"].contains(code) }
+    var isOwn: Bool { code == "en" || code == "de" || code == "fr" || code == "it" }
     var isRightToLeft: Bool { Self.rightToLeft.contains(code) }
 
     static let english = AppLanguage(code: "en", englishName: "English")
+    static let german = AppLanguage(code: "de", englishName: "German")
+    static let french = AppLanguage(code: "fr", englishName: "French")
+    static let italian = AppLanguage(code: "it", englishName: "Italian")
 
     /// The language a saved code or a language tag of the device stands for ("de-CH", "he", "zh-Hant-HK"); nil for one there is none for.
     static func of(_ tag: String?) -> AppLanguage? {
         guard let tag, !tag.isEmpty else { return nil }
+        if !PerfFlags.useOld {
+            switch tag {
+            case "en": return .english
+            case "de": return .german
+            case "fr": return .french
+            case "it": return .italian
+            default:
+                // Fast path for device tags like "de-CH", "en_GB", "fr-CH", "it-IT" without touching the 249-language table.
+                if let sep = tag.firstIndex(where: { $0 == "-" || $0 == "_" }), tag.distance(from: tag.startIndex, to: sep) == 2 {
+                    let prefix = tag[..<sep]
+                    let rest = tag[tag.index(after: sep)...]
+                    if prefix.caseInsensitiveCompare("en") == .orderedSame { return .english }
+                    if prefix.caseInsensitiveCompare("de") == .orderedSame { return .german }
+                    if prefix.caseInsensitiveCompare("it") == .orderedSame { return .italian }
+                    if prefix.caseInsensitiveCompare("fr") == .orderedSame && rest.caseInsensitiveCompare("CA") != .orderedSame { return .french }
+                }
+            }
+        }
         if let exact = byCode[tag] { return exact }
         let lower = tag.lowercased(), base = lower.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? lower
         if base == "zh" { return byCode[["hant", "-tw", "-hk", "-mo"].contains(where: lower.contains) ? "zh-TW" : "zh-CN"] }
@@ -49,16 +71,24 @@ nonisolated struct AppLanguage: Hashable, Identifiable, Sendable {
     /// The top of the list: English, the device's languages, the one in use and the app's own.
     static func suggested(current: AppLanguage, device: [String]) -> [AppLanguage] {
         var seen = Set<String>()
-        return ([.english] + device.compactMap(of) + [current] + ["de", "fr", "it"].compactMap(of)).filter { seen.insert($0.code).inserted }
+        return ([.english] + device.compactMap(of) + [current, .german, .french, .italian]).filter { seen.insert($0.code).inserted }
     }
 
     // MARK: Names
 
     /// The language's name in another: "Hebräisch" for Hebrew in German; its English name where the system knows none.
-    func name(in other: AppLanguage) -> String { other.code == "en" ? englishName : systemName(in: other) ?? englishName }
+    func name(in other: AppLanguage) -> String {
+        if other.code == "en" { return englishName }
+        if !PerfFlags.useOld, let cached = Self.catalog(in: other).names[code] { return cached }
+        return systemName(in: other) ?? englishName
+    }
 
     /// Its own name for itself: "Français"; nil where the system knows none.
-    var ownName: String? { code == "en" ? "English" : systemName(in: self) }
+    var ownName: String? {
+        if code == "en" { return "English" }
+        if !PerfFlags.useOld { return Self.ownNames[code] ?? nil }
+        return systemName(in: self)
+    }
 
     private func systemName(in other: AppLanguage) -> String? {
         guard Self.known.contains(other.locale.language.languageCode?.identifier ?? ""),
@@ -68,17 +98,80 @@ nonisolated struct AppLanguage: Hashable, Identifiable, Sendable {
 
     private static let known = Set(Locale.availableIdentifiers.map { String($0.prefix(while: { $0 != "_" && $0 != "-" })) })
 
+    private static let ownNames: [String: String?] = Dictionary(uniqueKeysWithValues: all.map { lang in
+        (lang.code, lang.code == "en" ? "English" : lang.systemName(in: lang))
+    })
+
+    private struct Catalog: Sendable {
+        var sorted: [AppLanguage]
+        var names: [String: String]
+        var searchKeys: [String: String]
+    }
+    private static let catalogCache = Mutex<[String: Catalog]>([:])
+
+    private static func catalog(in current: AppLanguage) -> Catalog {
+        if let hit = catalogCache.withLock({ $0[current.code] }) { return hit }
+        let loc = current.locale
+        let hasKnown = known.contains(loc.language.languageCode?.identifier ?? "")
+        var names: [String: String] = [:]
+        names.reserveCapacity(all.count)
+        var pairs: [(AppLanguage, String)] = []
+        pairs.reserveCapacity(all.count)
+        var keys: [String: String] = [:]
+        keys.reserveCapacity(all.count)
+        for lang in all {
+            let localized: String
+            if current.code == "en" {
+                localized = lang.englishName
+            } else if hasKnown, let n = loc.localizedString(forIdentifier: lang.tag), !n.isEmpty, n != lang.tag {
+                localized = n.prefix(1).uppercased(with: loc) + n.dropFirst()
+            } else {
+                localized = lang.englishName
+            }
+            names[lang.code] = localized
+            pairs.append((lang, localized))
+            let own = ownNames[lang.code] ?? nil ?? ""
+            keys[lang.code] = fold("\(lang.code) \(lang.englishName) \(localized) \(own)")
+        }
+        pairs.sort { $0.1.compare($1.1, locale: loc) == .orderedAscending }
+        let built = Catalog(sorted: pairs.map(\.0), names: names, searchKeys: keys)
+        catalogCache.withLock { cache in
+            if cache.count > 8 { cache.removeAll() }
+            cache[current.code] = built
+        }
+        return built
+    }
+
     /// A search is found in the code, the English name, the name shown and the language's own, without accents or capitals.
     func matches(_ query: String, in current: AppLanguage) -> Bool {
         let q = Self.fold(query.trimmingCharacters(in: .whitespaces))
-        return q.isEmpty || Self.fold([code, englishName, name(in: current), ownName ?? ""].joined(separator: " ")).contains(q)
+        if q.isEmpty { return true }
+        if !PerfFlags.useOld, let key = Self.catalog(in: current).searchKeys[code] {
+            return key.contains(q)
+        }
+        return Self.fold([code, englishName, name(in: current), ownName ?? ""].joined(separator: " ")).contains(q)
     }
 
-    static func fold(_ s: String) -> String { s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased() }
+    static func fold(_ s: String) -> String {
+        if !PerfFlags.useOld, s.utf8.allSatisfy({ $0 < 0x80 }) {
+            return s.lowercased()
+        }
+        return s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+    }
 
     /// Every language, by its name in `current`.
     static func all(in current: AppLanguage) -> [AppLanguage] {
-        all.map { ($0, $0.name(in: current)) }.sorted { $0.1.compare($1.1, locale: current.locale) == .orderedAscending }.map(\.0)
+        if !PerfFlags.useOld { return catalog(in: current).sorted }
+        return all.map { ($0, $0.name(in: current)) }.sorted { $0.1.compare($1.1, locale: current.locale) == .orderedAscending }.map(\.0)
+    }
+
+    /// Every language matching `query`, sorted by its name in `current`.
+    static func matching(_ query: String, in current: AppLanguage) -> [AppLanguage] {
+        if PerfFlags.useOld { return all(in: current).filter { $0.matches(query, in: current) } }
+        let cat = catalog(in: current)
+        let q = fold(query.trimmingCharacters(in: .whitespaces))
+        if q.isEmpty { return cat.sorted }
+        return cat.sorted.filter { cat.searchKeys[$0.code]?.contains(q) == true }
     }
 
     // MARK: The table
