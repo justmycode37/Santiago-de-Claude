@@ -5691,7 +5691,28 @@
         }
       }
     },
-    "Board the section for %@": {},
+    "Board the section for %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Zugteil nach %@ einsteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Montez dans la partie pour %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salire nella sezione per %@"
+          }
+        }
+      }
+    },
     "Board the section for %@. Train splits at %@.": {
       "localizations": {
         "de": {
@@ -27061,7 +27082,28 @@
         }
       }
     },
-    "Recenter": {},
+    "Recenter": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zentrieren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recentrer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricentra"
+          }
+        }
+      }
+    },
     "Recognised": {
       "localizations": {
         "de": {
