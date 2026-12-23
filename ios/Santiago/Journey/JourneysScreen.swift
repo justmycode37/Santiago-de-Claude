@@ -14,6 +14,7 @@ struct JourneysScreen: View {
     /// The other journeys of a link whose own is not offered any more.
     @State private var showOthers = false
     @State private var refreshing = false
+    @State private var share: JourneySharing.Share?
     /// What the map was last fitted to (`JourneyFit`).
     @State private var fitted: String?
 
@@ -45,6 +46,7 @@ struct JourneysScreen: View {
             await store.refresh()
             refreshing = false
         }
+        .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
         .onAppear { onFoot = store.selected?.isWalkOnly == true; fitSelected() }
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
@@ -67,15 +69,21 @@ struct JourneysScreen: View {
             JourneySkeleton()
         case .noRoute:
             SheetNote(LocalizedStringKey(JourneyTrip.Message.noWay), symbol: "point.topleft.down.to.point.bottomright.curvepath") { leaveNow }
+            onboardHere
         case .failed(let message):
             SheetNote(LocalizedStringKey(message), symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
                 if store.canRetry { Button("Try again") { store.plan() }.buttonStyle(.chip()) } else { leaveNow }
             }
+            if !store.canRetry { onboardHere }
             if store.canRetry, let copy = store.copy { JourneyCopyCard(copy: copy) }
         default:
             if store.isSharedMissing, !showOthers {
-                SheetNote("The shared connection is no longer offered.", symbol: "link") {
-                    Button("See available routes") { withAnimation(.snappy) { showOthers = true } }.buttonStyle(.chip())
+                SheetNote("The shared connection is no longer offered.", detail: store.shared.map { Text(verbatim: $0.shareText(now: AppClock.now)) }, symbol: "link") {
+                    WrapLayout(spacing: 8, lineSpacing: 8) {
+                        Button("See available routes") { withAnimation(.snappy) { showOthers = true } }.buttonStyle(.chip())
+                        Button { share = .init { await store.shareShared() } } label: { Label("Share journey", systemImage: "square.and.arrow.up") }
+                            .buttonStyle(.chip()).disabled(share != nil)
+                    }
                 }
             } else {
                 if store.phase == .loading, !refreshing { busy }
@@ -108,6 +116,9 @@ struct JourneysScreen: View {
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
+
+    /// "Already on board?" where no journey was found: the ride may be one the traveller is on.
+    @ViewBuilder private var onboardHere: some View { if isOnboardIdle { OnboardCard().padding(.vertical, 10) } }
 
     @ViewBuilder private var leaveNow: some View {
         if !store.query.isNow { Button("Leave now") { store.query = .init(); store.plan() }.buttonStyle(.chip()) }
@@ -167,11 +178,25 @@ struct JourneysScreen: View {
                     JourneyRow(row: row, isSelected: store.selected?.id == row.id, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
                 }
                 .buttonStyle(.row)
+                .contextMenu { menu(row) }
                 if row.id != made.rows.last?.id { Divider() }
             }
             if made.hidden > 0 {
                 Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
                     .buttonStyle(PressFade())
+            }
+        }
+    }
+
+    /// What can be done with a journey without opening it.
+    @ViewBuilder private func menu(_ row: JourneyRowModel) -> some View {
+        if let j = store.journey(id: row.id) {
+            if !row.gone {
+                Button("Start journey", systemImage: "location") { store.select(j); app.open(.journeyDetail(j.id)); app.open(.tracking(j.id)) }
+            }
+            Button("Share journey", systemImage: "square.and.arrow.up") { share = .init { await store.share(j) } }
+            if let saved = store.isSaved(j) {
+                Button(saved ? "Remove from saved journeys" : "Save journey", systemImage: saved ? "bookmark.slash" : "bookmark") { store.toggleSaved(j) }
             }
         }
     }
