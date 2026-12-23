@@ -63,13 +63,16 @@ struct SourcesTests {
     /// What is felt is said by its meaning: `.haptic(_:trigger:)` and `Haptics.play(_:)`. docs/design.md, "Haptics".
     @Test func hapticsAreSaidByTheirMeaning() throws {
         try #require(Self.app.count > 100)
-        // still to be done, with the trip under way (docs/design.md): whoever changes one of these takes it off the list
-        let open: Set<String> = ["TrackNotifier.swift", "TrackingStore.swift", "LeaveBell.swift", "VehicleCardScreen.swift"]
-        for s in Self.app where s.name != "Haptics.swift" && !open.contains(s.name) {
+        // still to be done, with the trip under way (docs/design.md): whoever rewrites it takes it off the list
+        let open: Set<String> = ["TrackNotifier.swift"]
+        var left = Set<String>()
+        for s in Self.app where s.name != "Haptics.swift" {
             for (i, line) in s.lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
-                #expect(!line.contains("sensoryFeedback") && !line.contains("FeedbackGenerator") && !line.contains("CHHapticEngine"), "\(s.name):\(i + 1)")
+                guard ["sensoryFeedback", "FeedbackGenerator", "CHHapticEngine"].contains(where: line.contains) else { continue }
+                if open.contains(s.name) { left.insert(s.name) } else { Issue.record("\(s.name):\(i + 1)") }
             }
         }
+        #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
     }
 
     @Test func englishStringsAreFound() {

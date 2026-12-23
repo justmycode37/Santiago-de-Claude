@@ -72,31 +72,33 @@ What a touch changes answers in the hand, softly and always in the same way. Sai
 
 | Meaning | When | Feels like |
 |---|---|---|
-| `select` | another choice, tab, chip or step of a stepper; a search result is taken; something unfolds; the map goes where a button says | a tick |
+| `select` | another choice, tab, chip or step of a stepper; the map goes where a button says | a tick |
 | `toggle(on)` | a switch of our own: star, light and dark, torch, first person | on a light tap, off a softer one |
 | `snap` | the side menu passes the point where it would open or close; the finger lets a sheet go at another height | a soft bump |
 | `lift` | a long press takes hold | a firm tap |
 | `swap` | from and to change places | a crisp tap |
-| `success` | saved, copied, shared, added, removed for good, found by the camera | the system's success |
+| `success` | saved, copied, added, removed for good, found by the camera | the system's success |
 | `warning` | something is in the way: a message says why | the system's warning |
 | `failure` | what was asked for did not work | the system's error |
 | `start` | a trip starts | one full tap |
 | `next` | the next step of a trip is on | a light, clear tap |
-| `getOff` | get off soon | three knocks with a buzz behind each, 1.1 s, through a pocket |
+| `getOff` | get off soon | three knocks with a buzz behind each, 1.1 s |
 | `arrived` | the trip is over | two quick steps up and a soft end |
 
 - Only what a touch changes. What changes by itself is silent, but for the live events of a trip under way.
 - A trigger that can also change by itself is no trigger: `Haptics.play` in the button's action then.
-- A button that only opens a page has the page's motion for an answer; scrolling has none.
-- The system's own controls are felt by themselves and get nothing from us: switches, wheels and calendars, pull to refresh, context menus, swipe actions.
+- What only opens or shows more has its motion for an answer: a page, a search result, "Show all", something that unfolds, the share sheet. Scrolling has none.
+- What the app does by itself is not felt, nor how it ends: a plan made again on coming back or online (`JourneyStore.isAutomatic`), a step reached by walking, the tour's film.
+- The system's own controls are felt by themselves and get nothing from us: switches, sliders, wheels and calendars, pull to refresh, context menus, swipe actions.
   What is chosen in a menu, a segmented control or with a stepper is ours to say.
 - A message that says how something ended (`SearchStore.flash`, `JourneyStore.say`) is what is felt, not the button before it as well. One that only says what to do next is a `.hint`, and silent.
-- Never two at once: of two at the same moment the one that says more is felt (`HapticGate`).
+- Never two at once (`HapticGate`): of all that is asked for in one turn of the main actor only the one that says most is felt. While one is still felt,
+  one that says more waits for its end and any other is left out. So a message is felt where it is said (`flash`, `say`), not by a trigger, which comes a turn later.
 - Before a finger's movement that may need one, `Haptics.prepare(_:)`.
 - Settings › Haptic feedback (`Settings.haptics`) silences all but `getOff`, which has a switch of its own (`Settings.alightBuzz`): who plays it asks that one.
-- In the background nothing plays: a notification says it there.
+- In the background and on a locked iPhone nothing of this plays, `getOff` neither: the notification is what is felt there, as iOS and the ringer have it.
 
-**A trip under way** (`Live/`):
+**A trip under way** (`Live/`). Not played yet: this is what the live trip is to play, being done on `ios2/strip`.
 
 | Event | Plays |
 |---|---|
