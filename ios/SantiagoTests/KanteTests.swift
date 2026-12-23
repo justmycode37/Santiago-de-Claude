@@ -46,7 +46,7 @@ final class KanteTests: XCTestCase {
         let json = #"{"walkKmh": 5.2, "maxWalkMin": 500, "unknown": true, "stepFree": true}"#
         let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
         XCTAssertEqual(s.walkKmh, 5.5)
-        XCTAssertEqual(s.maxWalkMin, 60)
+        XCTAssertEqual(s.maxWalkMin, 20) // (out of its range: the default, as on the web)
         XCTAssertTrue(s.stepFree)
         XCTAssertEqual(s.planOptions.stairs, .never)
     }
