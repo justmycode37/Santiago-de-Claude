@@ -31,7 +31,7 @@ final class NowStoreTests: XCTestCase {
         search = SearchStore(history: SearchHistory(defaults: defaults), saved: SavedPlaces(defaults: defaults))
         search.saved.setRole(.home, place("Home street", 46.9527, 7.4525))
         search.saved.setRole(.work, place("Work street", 46.9466, 7.4641))
-        app.location.simulate(.init(latitude: 46.9490, longitude: 7.4390))
+        fix(46.9490, 7.4390)
     }
     override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
 
@@ -78,7 +78,7 @@ final class NowStoreTests: XCTestCase {
         s.update()
         await s.refresh()
         pass(0.5)
-        app.location.simulate(.init(latitude: 46.9440, longitude: 7.4390))
+        fix(46.9440, 7.4390)
         await s.refresh()
         XCTAssertEqual(answers.asked.count, 4)
         app.settings.settings.stepFree = true
@@ -123,31 +123,29 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(later.cards[0].asked, Double(Fx.noon))
         XCTAssertNotNil(next(later))
         // from somewhere else they say nothing
-        app.location.simulate(.init(latitude: 47.3779, longitude: 8.5403))
+        fix(47.3779, 8.5403)
         let away = newStore()
         away.update()
         XCTAssertEqual(away.cards.map { away.shown($0, now: answers.now.timeIntervalSince1970) }, [.noInternet, .noInternet])
     }
 
-    /// A fix as the phone gives it.
-    private func fix(_ lat: Double, _ lon: Double, accuracy: Double = 10, age: Double = 0) async {
-        let l = CLLocation(coordinate: .init(latitude: lat, longitude: lon), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: Date(timeIntervalSinceNow: -age))
-        app.location.locationManager(CLLocationManager(), didUpdateLocations: [l])
-        for _ in 0..<200 where app.location.location != l { await Task.yield() }
-        XCTAssertEqual(app.location.location, l)
+    /// A fix as the phone gives it; the simulator's own position is left aside.
+    private func fix(_ lat: Double, _ lon: Double, accuracy: Double = 10, age: Double = 0) {
+        app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: lon), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
+                                        timestamp: Date(timeIntervalSinceNow: -age)))
     }
 
     func testAnOldOrRoughFixIsNoPlaceToLeaveFrom() async {
         let s = newStore()
         for (accuracy, age) in [(10.0, 600.0), (1400, 0)] {
-            await fix(46.9490, 7.4390, accuracy: accuracy, age: age)
+            fix(46.9490, 7.4390, accuracy: accuracy, age: age)
             s.update()
             await s.refresh()
             XCTAssertNil(s.here)
             XCTAssertEqual(answers.asked.count, 0)
             XCTAssertEqual(s.shown(s.cards[0], now: answers.now.timeIntervalSince1970), .finding)
         }
-        await fix(46.9490, 7.4390)
+        fix(46.9490, 7.4390)
         await s.refresh()
         XCTAssertEqual(answers.asked.count, 2)
     }
@@ -156,7 +154,7 @@ final class NowStoreTests: XCTestCase {
         let s = newStore()
         s.update()
         await s.refresh()
-        await fix(46.9490, 7.4390, age: 600)
+        fix(46.9490, 7.4390, age: 600)
         pass(1)
         let later = newStore()
         later.update()

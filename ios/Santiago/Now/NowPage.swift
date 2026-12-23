@@ -35,6 +35,7 @@ struct NowPage: View {
             self.store = store
             if isOnShow { await store.run() }
         }
+        .task(id: isOnShow) { if isOnShow { await app.location.keepFixGood(for: "now") } }
         // (this page is always there: back from a departure's vehicle the map is as it was)
         .onChange(of: app.mapPath) { old, path in search.mapReturn?.moved(from: old, to: path, willReturn: vehicles.stopFollowing) }
     }
