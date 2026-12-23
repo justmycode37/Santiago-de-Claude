@@ -56,14 +56,14 @@ def curve(b):
             if b.lod < 2: b.prism([A(u - 1.25, -0.9), A(u - 1.25, -0.25), A(u + 1.25, -0.25), A(u + 1.25, -0.9)], G, 686.9, S)
             if b.lod < 2: b.prism([A(u - 1.5, -0.9), A(u - 1.45, 0.25), A(u - 0.8, 0.72), A(u + 0.8, 0.72), A(u + 1.45, 0.25), A(u + 1.5, -0.9)], G, 671.4, S)
             if b.lod == 2: b.lathe(*A(u, -0.12), [(0.95, 671.38), (0.95, 686.6)], S, 4, 50); continue
-            for s in (-1, 1): b.lathe(*A(u + 0.56 * s, -0.12), b.pick([(0.66, 671.38), (0.66, 671.65), (0.56, 671.75), (0.54, 686.0), (0.62, 686.1), (0.62, 686.6), (0.2, 686.62)], [(0.56, 671.38), (0.56, 686.6)], [(0.56, 671.38), (0.56, 686.6)]), S, b.pick(16, 6, 4), 50)
+            for s in (-1, 1): b.lathe(*A(u + 0.56 * s, -0.12), b.pick([(0.66, 671.38), (0.66, 671.65), (0.56, 671.75), (0.54, 686.0), (0.62, 686.1), (0.62, 686.6), (0.2, 686.62)], [(0.56, 671.38), (0.56, 686.6)], [(0.56, 671.38), (0.56, 686.6)]), S, b.pick(13, 6, 4), 50)
             if b.lod == 0: b.hull([(*A(u + x, d), z) for x, d, z in ((-0.28, 0.2, 686.5), (0.28, 0.2, 686.5), (-0.25, 0.62, 686.4), (0.25, 0.62, 686.4), (0, 0.6, 685.4), (0, 0.1, 685.3), (-0.26, 0.5, 685.9), (0.26, 0.5, 685.9))], S)      # the masks
         if b.lod < 2: rim(b, arc(b, -0.8, -0.25), ((0, 683.55), (0.16, 683.62), (0.16, 683.82), (0, 683.92)), S)
         lv = ((-0.9, 686.55), (0.03, 686.55), (0.05, 686.6), (0.05, 686.9), (0.3, 687.05), (0.7, 687.3), (0.85, 687.4), (0.85, 687.8), (-0.35, 687.95)); rim(b, arc(b, -0.5, 0.35), b.pick(lv, (lv[0], lv[1], lv[3], lv[6], lv[7], lv[8]), (lv[0], lv[6], lv[8])), S)
         p = arc(b, 0.05, 0.05); q = arc(b, -1.4, -1.4); [b.face([(*v, 687.93) for v in (p[i], p[i + 1], q[i + 1], q[i])], S) for i in range(len(p) - 1)]
     with b.part('balustrade'):
         if b.lod < 2:
-            for u in BAYS: b.balustrade([A(u - 1.42, -0.6), A(u + 1.42, -0.6)], 687.93, 1.65, S, closed=False, posts=9, w=0.34, gap=0.42)
+            for u in BAYS: b.balustrade([A(u - 1.42, -0.6), A(u + 1.42, -0.6)], 687.93, 1.65, S, closed=False, posts=8, w=0.34, gap=0.42)
         if b.lod == 2: rim(b, arc(b, -0.5, -0.1), ((0, 687.9), (0, 689.5), (-0.4, 689.5)), S)
         for u in COLS if b.lod < 2 else ():
             o = [(-1.5, -0.62), (-0.8, 0.08), (0.8, 0.08), (1.5, -0.62), (1.4, -0.95), (0.7, -0.35), (-0.7, -0.35), (-1.4, -0.95)]; p = [A(u + x, d) for x, d in o]; b.prism(p, 687.9, 689.35, S); b.lod == 0 and b.prism([A(u + x * 1.03, d + (0.1 if i < 4 else -0.08)) for i, (x, d) in enumerate(o)], 689.33, 689.68, S, bottom=True)
@@ -98,7 +98,7 @@ def bays(b):
     with b.part('corner-bays'):
         for a, c in (((X0, F), (W, F)), ((E, F), (X1, F))): b.wall(a, c, G, 686.95, S, tall(3.7)); b.wall(a, c, 686.9, 690.15, S, [lun(3.7)])
         a, c = (X1, F), (X1, B); u = [2.6 + 4.17 * i for i in range(5)]; b.wall(a, c, G, 686.95, S, [q for v in u for q in tall(v, 1.5)]); b.wall(a, c, 686.9, 690.15, S, [lun(v) for v in u])
-        a, c = (X1, B), (X0, B); u = [2.56 + 5.125 * i for i in range(10)]; b.wall(a, c, G, 686.95, S, [q for v in u for q in (O(v, 669.2, 2.2, 3.4, depth=0.4), O(v, 675.4, 2.2, 5.4, 'arch', depth=0.4), *pair(b, v, 683.95, 0.95, 1.95, 0.5))]); b.wall(a, c, 686.9, 690.15, S, [lun(v) for v in u])
+        a, c = (X1, B), (X0, B); u = [2.56 + 5.125 * i for i in range(10)]; b.wall(a, c, G, 686.95, S, [q for v in u for q in (O(v, 669.2, 2.2, 3.4, depth=0.4), O(v, 675.4, 2.2, 5.4, 'arch', depth=0.4), O(v, 683.95, 2.2, 1.95, depth=0.3))]); b.wall(a, c, 686.9, 690.15, S, [lun(v) for v in u])
         b.wall((X0, B), (X0, F), G, 690.15, S); b.wall((W, F), (W, 3), G, 690.15, S); b.wall((E, 3), (E, F), G, 690.15, S)
         lv = ((0, 686.55), (0.1, 686.6), (0.1, 686.9), (0.4, 687.1), (0.78, 687.36), (0.84, 687.4), (0.84, 687.8), (0, 687.93)); lv = b.pick(lv, (lv[0], lv[2], lv[5], lv[6], lv[7]), (lv[0], lv[5], lv[7]))
         w, e = [(X0, B), (X0, F), (W, F), (W, F + 1.2)], [(E, F + 1.2), (E, F), (X1, F), (X1, B), (X0, B)]
@@ -136,7 +136,7 @@ def wing(b):
         a, c = (PX1, UF), (X0, UF); b.wall(a, c, 680.0, 687.2, S, [q for u in ax for q in up(u)])
         b.wall((PX0, PF), (PX1, PF), G, 687.2, S, [q for u in (3.6, 7.55, 11.5) for q in stack(u) + up(u)]); b.wall((PX1, PF), (PX1, UF), G, 687.2, S)
         b.wall((PX0, B), (PX0, PF), G, 687.2, S, [q for u in (1.8, 5.65, 9.5, 13.4, 17.3) for q in stack(u) + up(u)])
-        b.wall((X0, B), (PX0, B), G, 687.2, S, [q for x in AXES + [-49.8, -53.7, -57.6] for q in stack(X0 - x) + up(X0 - x)])
+        b.wall((X0, B), (PX0, B), G, 687.2, S, [O(X0 - x, z, 2.2, h, depth=0.4) for x in AXES + [-49.8, -53.7, -57.6] for z, h in ((670.3, 2.7), (674.9, 2.2), (681.15, 2.0), (684.3, 1.85))])
         p = [(PX0, B), (PX0, PF), (PX1, PF), (PX1, UF), (12.0, UF), (12.0, B)]
         rim(b, p, b.pick(((0, 686.75), (0.1, 686.8), (0.1, 687.05), (0.6, 687.35), (0.72, 687.42), (0.75, 687.86)), ((0, 686.8), (0.72, 687.42), (0.75, 687.86)), ((0, 686.9), (0.75, 687.86))), S, closed=True)
         if b.lod < 2: rim(b, [(PX0, B), (PX0, PF), (PX1, PF)], ((0, 679.4), (0.12, 679.5), (0.12, 679.9), (0, 680.0)), S)
@@ -167,9 +167,9 @@ def wing_roof(b):
 def glass(b):
     x0, x1, y0, y1, z0, z1 = 66.0, 88.42, -9.35, 16.8, 674.0, 684.12
     with b.part('glass-hall'):
-        b.prism(rect(x0, y0, x1, y1), z0, z1, 'glass-green', top='white-metal', bottom='white-metal')
+        b.prism(rect(x0, y0, x1, y1), z0, z1, 'glass-wall', top='white-metal', bottom='white-metal')
         if b.lod < 2: b.rings([[(*q, z) for q in offset(rect(x0, y0, x1, y1), d)] for d, z in ((-0.03, 674.02), (-0.03, 673.75), (0.12, 673.75), (0.12, 674.05), (-0.03, 674.05))], 'white-metal')
-        b.box(72.2, -5.6, G, 80.0, 13.0, z0 + 0.05, 'glass', top=False)
+        b.box(72.2, -5.6, G, 80.0, 13.0, z0 + 0.05, 'glass-wall', top=False)
         for x in (69.6, 84.6):
             for y in (-7.0, 1.0, 9.0): b.lathe(x, y, [(0.36, G), (0.36, z0 + 0.05)], 'steel', b.pick(12, 6, 4), 50)
         a, c = (x0, y0), (x1, y0)
