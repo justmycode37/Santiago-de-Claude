@@ -1,0 +1,155 @@
+import Compression
+import Foundation
+import os
+
+/// Bundled tile-availability index for Switzerland (`Resources/Data/Map/world-index.bin`, built by `ios/scripts/make-world-index.py`).
+/// Tells the 3D world in O(1) which building, tree, and terrain tiles actually exist on swisstopo's servers so missing tiles are never requested.
+nonisolated final class WorldIndex: Sendable {
+    private enum Kind: UInt32 { case sb3 = 1, sb2 = 2, trees = 3, land = 4 }
+
+    private struct Section: Sendable {
+        let kind: Kind, tag: Int, level: Int, rawSize: Int, range: Range<Int>
+    }
+
+    private struct LandTable: Sendable {
+        let x0: Int, y0: Int, w: Int, h: Int
+        let flags: [UInt32]
+        let offsets: [UInt32]
+        /// Packed 4 × UInt32 per rect: startX, startY, endX, endY (inclusive).
+        let rects: [UInt32]
+
+        init?(_ raw: [UInt8]) {
+            guard raw.count >= 16 else { return nil }
+            func u32(_ byteOffset: Int) -> UInt32 {
+                raw.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: byteOffset, as: UInt32.self)) }
+            }
+            let x0 = Int(u32(0)), y0 = Int(u32(4)), w = Int(u32(8)), h = Int(u32(12))
+            guard w > 0, h > 0, w <= 1024, h <= 1024 else { return nil }
+            let buckets = w * h
+            let flagsBytes = buckets * 4
+            let offsetsCount = buckets * 8 + 1
+            let offsetsBytes = offsetsCount * 4
+            let headerEnd = 16 + flagsBytes + offsetsBytes
+            guard raw.count >= headerEnd else { return nil }
+            let flags = (0..<buckets).map { u32(16 + $0 * 4) }
+            let offsets = (0..<offsetsCount).map { u32(16 + flagsBytes + $0 * 4) }
+            let totalRects = Int(offsets[offsetsCount - 1])
+            guard raw.count == headerEnd + totalRects * 16 else { return nil }
+            let rects = (0..<(totalRects * 4)).map { u32(headerEnd + $0 * 4) }
+            (self.x0, self.y0, self.w, self.h, self.flags, self.offsets, self.rects) = (x0, y0, w, h, flags, offsets, rects)
+        }
+
+        func contains(_ k: TileKey) -> Bool {
+            let level = Int(k.level)
+            guard (10...18).contains(level), k.x >= 0, k.y >= 0 else { return false }
+            let shift = level - 10
+            let bx = Int(k.x) >> shift - x0, by = Int(k.y) >> shift - y0
+            guard bx >= 0, bx < w, by >= 0, by < h else { return false }
+            let b = by * w + bx
+            guard flags[b] & 1 != 0 else { return false }
+            if level == 10 { return true }
+            let slot = b * 8 + (level - 11)
+            let from = Int(offsets[slot]), to = Int(offsets[slot + 1])
+            let x = UInt32(k.x), y = UInt32(k.y)
+            var i = from
+            while i < to {
+                let o = i * 4
+                if x >= rects[o] && x <= rects[o + 2] && y >= rects[o + 1] && y <= rects[o + 3] { return true }
+                i += 1
+            }
+            return false
+        }
+    }
+
+    private struct Cache {
+        var bitmaps: [Kind: [UInt8]] = [:]
+        var land: LandTable?
+        var landLoaded = false
+    }
+
+    private let data: Data
+    private let sections: [Kind: Section]
+    private let cache = OSAllocatedUnfairLock(initialState: Cache())
+
+    init?(_ data: Data) {
+        guard data.count >= 16, data.starts(with: Array("SNWI".utf8)) else { return nil }
+        func u32(_ o: Int) -> UInt32 {
+            data.withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: o, as: UInt32.self)) }
+        }
+        guard u32(4) == 1 else { return nil }
+        let count = Int(u32(8))
+        guard count > 0, count <= 32, data.count >= 16 + count * 24 else { return nil }
+        var map: [Kind: Section] = [:]
+        for i in 0..<count {
+            let o = 16 + i * 24
+            guard let kind = Kind(rawValue: u32(o)) else { continue }
+            let tag = Int(u32(o + 4)), level = Int(u32(o + 8)), rawSize = Int(u32(o + 12)), at = Int(u32(o + 16)), packed = Int(u32(o + 20))
+            guard rawSize > 0, rawSize <= 16 << 20, at >= 16 + count * 24, at + packed <= data.count else { return nil }
+            map[kind] = Section(kind: kind, tag: tag, level: level, rawSize: rawSize, range: at..<at + packed)
+        }
+        (self.data, self.sections) = (data, map)
+    }
+
+    private func inflate(_ s: Section) -> [UInt8]? {
+        var out = [UInt8](repeating: 0, count: s.rawSize)
+        let decoded = data.withUnsafeBytes { all in
+            out.withUnsafeMutableBufferPointer { dst in
+                guard let src = all.baseAddress, let to = dst.baseAddress else { return 0 }
+                return compression_decode_buffer(to, s.rawSize, src.assumingMemoryBound(to: UInt8.self) + s.range.lowerBound, s.range.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        return decoded == s.rawSize ? out : nil
+    }
+
+    private func bitmap(_ kind: Kind, expectedTag: Int) -> ([UInt8], side: Int)? {
+        guard let s = sections[kind], s.tag == expectedTag else { return nil }
+        let side = 1 << s.level
+        if let hit = cache.withLock({ $0.bitmaps[kind] }) { return (hit, side) }
+        guard let raw = inflate(s), raw.count == side * side / 8 else { return nil }
+        cache.withLock { $0.bitmaps[kind] = raw }
+        return (raw, side)
+    }
+
+    /// Whether a building cell exists in the bundled index for `day`; nil when the index does not cover `day` or `set`.
+    func hasBuilding(set: String, day: Int, x: Int, y: Int) -> Bool? {
+        let kind: Kind
+        switch set {
+        case "sb3_0": kind = .sb3
+        case "sb2_0": kind = .sb2
+        default: return nil
+        }
+        guard let (bits, side) = bitmap(kind, expectedTag: day) else { return nil }
+        guard x >= 0, x < side, y >= 0, y < side else { return false }
+        let idx = y * side + x
+        return bits[idx >> 3] & (1 << (idx & 7)) != 0
+    }
+
+    /// Whether a vegetation tile exists in the bundled index.
+    func hasTree(x: Int, y: Int, day: Int = 20250728) -> Bool? {
+        guard let (bits, side) = bitmap(.trees, expectedTag: day) else { return nil }
+        guard x >= 0, x < side, y >= 0, y < side else { return false }
+        let idx = y * side + x
+        return bits[idx >> 3] & (1 << (idx & 7)) != 0
+    }
+
+    /// Whether a terrain tile at levels 10…18 exists in the bundled index; nil outside those levels or if tag differs.
+    func hasLand(_ k: TileKey, day: Int = 20250101) -> Bool? {
+        guard k.level >= 10, k.level <= 18, let s = sections[.land], s.tag == day else { return nil }
+        let table: LandTable? = cache.withLock { c in
+            if c.landLoaded { return c.land }
+            return nil
+        }
+        if let table { return table.contains(k) }
+        let loaded = inflate(s).flatMap(LandTable.init)
+        cache.withLock { c in
+            if !c.landLoaded { c.land = loaded; c.landLoaded = true }
+        }
+        return loaded?.contains(k)
+    }
+
+    /// The app's bundled index, mapped into memory; nil when not present.
+    static let app: WorldIndex? = (Bundle.main.url(forResource: "world-index", withExtension: "bin", subdirectory: "Data/Map")
+        ?? Bundle.main.url(forResource: "world-index", withExtension: "bin")
+        ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/world-index.bin") })
+        .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(WorldIndex.init)
+}
