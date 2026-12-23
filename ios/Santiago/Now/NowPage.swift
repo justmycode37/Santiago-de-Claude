@@ -204,7 +204,7 @@ struct LeaveCard: View {
     private func remove() {
         switch card.target.source {
         case .savedPlace(let id): if let s = search.saved.list.first(where: { $0.id == id }) { search.removeSaved(s) }
-        case .savedJourney(let id): 
+        case .savedJourney(let id):
             if let t = search.savedTrips?.list().first(where: { $0.id == id }) { search.removeTrip(t) }
             search.history.remove(place: card.target.to) // (else the card would be back at once, from there)
         case .history: search.history.remove(place: card.target.to)
