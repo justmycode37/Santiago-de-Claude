@@ -2,16 +2,18 @@ import SwiftUI
 
 /// The introduction for a first visit: a welcome page, a short demo of a journey, then two questions that set existing settings
 /// (walking speed, access needs), then the map. Nothing is kept here: every answer goes straight into the settings
-/// (src/onboarding.ts, docs/onboarding.md). It is a full-screen cover; `app.finishOnboarding()` closes it.
+/// (src/onboarding.ts, docs/onboarding.md). It is a full-screen cover; `app.showOnboarding` closes it.
 struct OnboardingScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(SettingsStore.self) private var store
     @Environment(LocationService.self) private var location
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Page { case welcome, demo, speed, access }
+    enum Page { case welcome, demo, speed, access }
+    /// Where the tour opens (scenes for pictures start further on).
+    static var firstPage = Page.welcome
 
-    @State private var page = Page.welcome
+    @State private var page = Self.firstPage
     @State private var player = DemoPlayer()
 
     var body: some View {
@@ -179,7 +181,7 @@ struct OnboardingScreen: View {
             }
         } actions: {
             primary("Open the map") {
-                app.finishOnboarding()
+                app.showOnboarding = false
                 location.start() // the location prompt comes only now
             }
             quiet("Back") { go(.speed) }

@@ -85,7 +85,7 @@ final class WalkPaceTests: XCTestCase {
 
     func testALoggedWalkChangesTheSpeedAndLeavesANotice() {
         let (pace, defaults) = store()
-        pace.logDevWalk(kmh: 6.5)
+        pace.log(metres: 1083, kmh: 6.5)
         let to = pace.check(current: 4.7)
         XCTAssertEqual(to, 6.5)
         XCTAssertEqual(pace.data.notice, PaceData.Notice(from: 4.7, to: 6.5))
@@ -96,23 +96,55 @@ final class WalkPaceTests: XCTestCase {
 
     func testAPaceThatFitsChangesNothing() {
         let (pace, _) = store()
-        pace.logDevWalk(kmh: 4.7)
+        pace.log(metres: 783, kmh: 4.7)
         XCTAssertNil(pace.check(current: 4.7))
         XCTAssertNil(pace.data.notice)
     }
 
     func testForgetDeletesWhatWasMeasured() {
         let (pace, defaults) = store()
-        pace.logDevWalk(kmh: 6)
+        pace.log(metres: 1000, kmh: 6)
         pace.forget()
         XCTAssertTrue(pace.data.walks.isEmpty)
         XCTAssertNil(defaults.data(forKey: WalkPace.key))
     }
 
+    func testALoggedWalkIsKeptInStretches() {
+        let (pace, _) = store()
+        pace.log(metres: 1000, kmh: 6) // 600 s: four stretches of 150 s
+        XCTAssertEqual(pace.data.walks.count, 4)
+        XCTAssertEqual(pace.data.walks[0].s, 150)
+        XCTAssertEqual(pace.data.walks[0].m, 250)
+        XCTAssertTrue(pace.data.dev)
+        XCTAssertFalse(pace.log(metres: 0, kmh: 6))
+        XCTAssertEqual(pace.data.walks.count, 4) // a walk without a length replaces nothing
+    }
+
+    func testANoticeAboutASpeedNoLongerInUseGoes() {
+        let (pace, _) = store()
+        pace.log(metres: 1083, kmh: 6.5)
+        _ = pace.check(current: 4.7)
+        pace.dropStaleNotice(on: true, current: 6.5)
+        XCTAssertNotNil(pace.data.notice)
+        pace.dropStaleNotice(on: true, current: 3)
+        XCTAssertNil(pace.data.notice)
+        pace.showSample(current: 6.5) // from the fastest: the one below it
+        XCTAssertEqual(pace.data.notice?.to, 5.5)
+        pace.dropStaleNotice(on: false, current: 6.5) // a sample stays until it is closed
+        XCTAssertNotNil(pace.data.notice)
+        pace.deleteWalks()
+        XCTAssertTrue(pace.data.walks.isEmpty && pace.data.notice != nil)
+    }
+
     func testTheDeveloperStateText() {
-        XCTAssertTrue(PaceDecision.state(on: false, seconds: 0, stretches: 0, usual: nil, current: 4.7).hasPrefix("Off."))
-        XCTAssertEqual(PaceDecision.state(on: true, seconds: 0, stretches: 0, usual: nil, current: 4.7), "Nothing recorded yet.")
-        XCTAssertTrue(PaceDecision.state(on: true, seconds: 200, stretches: 1, usual: nil, current: 4.7).contains("A change needs at least 8 min"))
-        XCTAssertTrue(PaceDecision.state(on: true, seconds: 900, stretches: 5, usual: 6.5, current: 4.7).contains("from Normal to Fast"))
+        func data(_ walks: [PaceData.Walk], dev: Bool = false) -> PaceData { PaceData(walks: walks, dev: dev) }
+        XCTAssertTrue(PaceDecision.state(on: false, data: data([]), current: 4.7).hasPrefix("Off."))
+        XCTAssertEqual(PaceDecision.state(on: true, data: data([]), current: 4.7), "Nothing recorded yet.")
+        XCTAssertEqual(PaceDecision.state(on: true, data: data([walk(5, seconds: 200)]), current: 4.7),
+                       "3 min 20 s of walking in 1 stretch. A change needs at least 8 min of walking in 3 stretches.")
+        XCTAssertEqual(PaceDecision.state(on: true, data: data(Array(repeating: walk(6.5, seconds: 180), count: 5)), current: 4.7),
+                       "15 min of walking in 5 stretches, usual pace 6.5 km/h. At the next start the speed changes from Normal to Fast.")
+        XCTAssertEqual(PaceDecision.state(on: true, data: data([walk(4.7, seconds: 60)], dev: true), current: 4.7),
+                       "1 min of walking in 1 stretch (logged here), usual pace 4.7 km/h. That fits Normal, the speed in use.")
     }
 }

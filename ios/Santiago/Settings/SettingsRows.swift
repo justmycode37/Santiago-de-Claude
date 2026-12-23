@@ -17,19 +17,71 @@ struct SettingIcon: View {
     }
 }
 
-/// A title with a smaller note under it.
+/// A title with a smaller note under it. At the largest text sizes the tile goes and the words have the row.
 struct SettingLabel: View {
     let title: LocalizedStringKey
     var note: LocalizedStringKey?
     var symbol: String?
     var color: MapColor = .navy
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
-            if let symbol { SettingIcon(symbol: symbol, color: color) }
+            if let symbol, !typeSize.isAccessibilitySize { SettingIcon(symbol: symbol, color: color) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(title).foregroundStyle(.primary)
                 if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+/// A row with a value at its end, under the title where there is no room beside it.
+struct SettingValue: View {
+    let title: LocalizedStringKey
+    let value: Text
+    var symbol: String?
+    var color: MapColor = .navy
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                SettingLabel(title: title, symbol: symbol, color: color).fixedSize()
+                Spacer(minLength: 8)
+                value.foregroundStyle(.secondary).lineLimit(1).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                SettingLabel(title: title, symbol: symbol, color: color)
+                value.foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Minutes, up and down.
+struct SettingStepper: View {
+    let title: LocalizedStringKey
+    var symbol: String?
+    var color: MapColor = .navy
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step = 1
+
+    var body: some View {
+        Stepper(value: $value, in: range, step: step) {
+            SettingValue(title: title, value: Text("\(value) min").monospacedDigit(), symbol: symbol, color: color)
+                .contentTransition(.numericText(value: Double(value)))
+                .animation(.snappy, value: value)
+        }
+        .accessibilityElement()
+        .accessibilityLabel(title)
+        .accessibilityValue("\(value) min")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: value = min(range.upperBound, value + step)
+            case .decrement: value = max(range.lowerBound, value - step)
+            @unknown default: break
             }
         }
     }

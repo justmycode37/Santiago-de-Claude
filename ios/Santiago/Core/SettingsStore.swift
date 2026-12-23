@@ -11,7 +11,7 @@ enum TransportMode: String, Codable, CaseIterable, Sendable, Identifiable {
         case .tram: return "Tram"
         case .bus: return "Bus"
         case .ship: return "Boat"
-        case .cableway: return "Cableway"
+        case .cableway: return "Cable car and funicular"
         }
     }
     /// The engine's modes this choice stands for.
@@ -49,8 +49,17 @@ struct Settings: Codable, Equatable, Sendable {
     /// Events and places: the map groups switched off (all but events, toilets and drinking water at first).
     var mapHidden: [String] = MapGroup.defaultHidden
     var liveVehicles = false
+    /// The route drawn at its heights when the map is tilted: through a station's floors, rides in tunnels under the land.
     var stations3dMap = true
+    /// Buildings in 3D when the map is tilted.
+    var buildings3d = true
+    /// Two fingers turn the map (else they only zoom and tilt it).
+    var twoFingerTurn = true
     var firstPerson = false
+    /// While a trip is followed: the phone buzzes once when your stop is next.
+    var alightBuzz = true
+    /// While a trip is followed: its next step on the lock screen, and an alert when a platform changes or a ride is cancelled.
+    var tripNotice = true
     var newcomer = false
     var lowVision = false
     var freeFood = false
@@ -76,14 +85,32 @@ struct Settings: Codable, Equatable, Sendable {
         walkKmh = Settings.nearestPreset(v(.walkKmh, d.walkKmh)).kmh; autoSpeed = v(.autoSpeed, d.autoSpeed)
         avoidHills = v(.avoidHills, d.avoidHills); ignoreHills = v(.ignoreHills, d.ignoreHills)
         flatterChanges = v(.flatterChanges, d.flatterChanges)
-        extraChangeMin = min(15, max(0, v(.extraChangeMin, d.extraChangeMin)))
-        maxWalkMin = min(60, max(5, v(.maxWalkMin, d.maxWalkMin)))
-        lessOutside = v(.lessOutside, d.lessOutside); modes = v(.modes, d.modes); mapHidden = v(.mapHidden, d.mapHidden)
+        if avoidHills { ignoreHills = false }
+        // (a number out of its range is not one that was picked here)
+        let extra = v(.extraChangeMin, d.extraChangeMin), walk = v(.maxWalkMin, d.maxWalkMin)
+        extraChangeMin = Settings.extraChangeRange.contains(extra) ? extra : d.extraChangeMin
+        maxWalkMin = Settings.maxWalkRange.contains(walk) ? walk : d.maxWalkMin
+        lessOutside = v(.lessOutside, d.lessOutside); 
+        // (a type or a layer this build does not know is left out, not the whole list)
+        modes = Settings.types(v(.modes, [String]()).compactMap(TransportMode.init(rawValue:)))
+        if let hidden = try? c.decodeIfPresent([String].self, forKey: .mapHidden) {
+            mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
+        }
         liveVehicles = v(.liveVehicles, d.liveVehicles); stations3dMap = v(.stations3dMap, d.stations3dMap)
+        buildings3d = v(.buildings3d, d.buildings3d); twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
+        alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
         firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)
         freeFood = v(.freeFood, d.freeFood); women = v(.women, d.women); adaptiveSport = v(.adaptiveSport, d.adaptiveSport)
         fareTracking = v(.fareTracking, d.fareTracking); searchHistory = v(.searchHistory, d.searchHistory)
         devOptions = v(.devOptions, d.devOptions); language = v(.language, d.language); appearance = v(.appearance, d.appearance)
+    }
+
+    static let extraChangeRange = 0...15, maxWalkRange = 5...60, maxWalkStep = 5
+
+    /// The transport types as they are kept: nil for all of them, and for none, as there is no journey without one.
+    static func types(_ on: some Sequence<TransportMode>) -> [TransportMode]? {
+        let on = Set(on), all = TransportMode.allCases
+        return on.isEmpty || on.count == all.count ? nil : all.filter(on.contains)
     }
 
     struct SpeedPreset: Hashable, Sendable { let label: String; let kmh: Double }
