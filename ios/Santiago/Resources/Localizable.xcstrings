@@ -5281,6 +5281,28 @@
         }
       }
     },
+    "As of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stand %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "État à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornato alle %@"
+          }
+        }
+      }
+    },
     "Asian": {
       "extractionState": "manual",
       "localizations": {
@@ -9943,24 +9965,24 @@
         }
       }
     },
-    "Connections unavailable right now": {
+    "Connections could not be loaded": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbindungen momentan nicht verfügbar"
+            "value": "Verbindungen konnten nicht geladen werden"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Correspondances indisponibles pour le moment"
+            "value": "Les correspondances n’ont pas pu être chargées"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Collegamenti non disponibili al momento"
+            "value": "Impossibile caricare i collegamenti"
           }
         }
       }
@@ -11502,28 +11524,6 @@
         }
       }
     },
-    "Departures near map centre": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abfahrten im Kartenausschnitt"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Départs près du centre de la carte"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Partenze vicino al centro della mappa"
-          }
-        }
-      }
-    },
     "Departures unavailable": {
       "localizations": {
         "de": {
@@ -11988,6 +11988,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fine"
+          }
+        }
+      }
+    },
+    "Don’t show this again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr anzeigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus afficher"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non mostrare più"
           }
         }
       }
@@ -24012,28 +24034,6 @@
         }
       }
     },
-    "No connection · as of %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Internetverbindung · Stand %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pas de connexion · état à %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nessuna connessione · dati delle %@"
-          }
-        }
-      }
-    },
     "No connection · departures as of %@": {
       "localizations": {
         "de": {
@@ -24294,6 +24294,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessun percorso escursionistico con questo nome."
+          }
+        }
+      }
+    },
+    "No internet connection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Internetverbindung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de connexion Internet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna connessione a Internet"
+          }
+        }
+      }
+    },
+    "No internet · as of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Internet · Stand %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas d’Internet · état à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niente Internet · aggiornato alle %@"
           }
         }
       }
@@ -25024,24 +25068,24 @@
         }
       }
     },
-    "No stops nearby. Move the map or search for a stop.": {
+    "No stops near you": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keine Haltestellen in der Nähe. Karte verschieben oder eine Haltestelle suchen."
+            "value": "Keine Haltestellen in Ihrer Nähe"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun arrêt à proximité. Déplacez la carte ou recherchez un arrêt."
+            "value": "Aucun arrêt près de vous"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessuna fermata nelle vicinanze. Sposta la mappa o cerca una fermata."
+            "value": "Nessuna fermata vicino a te"
           }
         }
       }
@@ -25836,6 +25880,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non aggiornato dalle %@."
+          }
+        }
+      }
+    },
+    "Not updated · as of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht aktualisiert · Stand %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non actualisé · état à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non aggiornato · dati delle %@"
           }
         }
       }
@@ -38557,6 +38623,28 @@
         }
       }
     },
+    "The app only knows roughly where you are. To say when to leave it needs “Precise Location”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die App weiss nur ungefähr, wo Sie sind. Um zu sagen, wann Sie losmüssen, braucht sie «Genauer Standort»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’app ne sait qu’à peu près où vous êtes. Pour dire quand partir, elle a besoin de « Position exacte »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’app sa solo approssimativamente dove sei. Per dire quando partire le serve «Posizione esatta»."
+          }
+        }
+      }
+    },
     "The best ones in this area": {
       "extractionState": "manual",
       "localizations": {
@@ -39570,24 +39658,24 @@
         }
       }
     },
-    "The stops whose departures you see: those nearest the middle of the map, and the ones you open. Also the vehicles and trains you follow or look at.": {
+    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open and more often while you are moving, and the ones you open. Also the vehicles and trains you follow or look at.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene nahe der Kartenmitte und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen."
+            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und öfter, wenn Sie unterwegs sind, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les arrêts dont vous voyez les départs : les plus proches du centre de la carte et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez."
+            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte et plus souvent quand vous vous déplacez, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le fermate di cui vedi le partenze: le più vicine al centro della mappa e quelle che apri. Anche i veicoli e i treni che segui o guardi."
+            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta e più spesso mentre ti sposti, e quelle che apri. Anche i veicoli e i treni che segui o guardi."
           }
         }
       }
@@ -45638,6 +45726,28 @@
         }
       }
     },
+    "While the Now page is open: your exact position together with where you go, which is Home, Work and the places you saved a journey to or search for most, four at most. It asks for each about every minute and a half, up to four times a minute while you are moving, and stops when you leave the page. That is how it can say when to leave.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solange die Seite «Jetzt» offen ist: Ihre genaue Position zusammen mit Ihren Zielen, also Zuhause, Arbeit und die Orte, zu denen Sie eine Reise gespeichert haben oder die Sie am häufigsten suchen, höchstens vier. Gefragt wird für jeden etwa alle anderthalb Minuten, unterwegs bis zu viermal pro Minute, und nicht mehr, sobald Sie die Seite verlassen. Nur so kann sie sagen, wann Sie losmüssen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tant que la page « Maintenant » est ouverte : votre position exacte avec vos destinations, c’est-à-dire le domicile, le travail et les lieux vers lesquels vous avez enregistré un trajet ou que vous cherchez le plus, quatre au maximum. La demande part pour chacun environ toutes les minutes et demie, jusqu’à quatre fois par minute quand vous vous déplacez, et s’arrête quand vous quittez la page. C’est ainsi qu’elle peut dire quand partir."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finché la pagina «Adesso» è aperta: la tua posizione esatta insieme alle tue destinazioni, cioè casa, lavoro e i luoghi verso cui hai salvato un viaggio o che cerchi di più, al massimo quattro. La richiesta parte per ognuno circa ogni minuto e mezzo, fino a quattro volte al minuto mentre ti sposti, e si ferma quando lasci la pagina. Così può dire quando partire."
+          }
+        }
+      }
+    },
     "While you follow a trip, a quiet notification shows its next step, and one with sound if a platform changes or a ride is cancelled.": {
       "localizations": {
         "de": {
@@ -47043,6 +47153,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "La tua classe"
+          }
+        }
+      }
+    },
+    "Your exact location is needed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr genauer Standort wird benötigt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre position exacte est nécessaire"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serve la tua posizione esatta"
           }
         }
       }

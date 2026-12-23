@@ -32,8 +32,8 @@ Not another maps app and not another timetable form: the app **answers first**. 
 
 ## Now
 
-Large heading. A card each for **Work, Home and the usual routes** (saved trips, then the ones searched most; at most four, worked out on the phone, nothing new
-is sent anywhere): name, first line and platform, and large at the end *in how many minutes to leave*, with the arrival below. The next one if the first cannot
+Large heading. A card each for **Work, Home and the usual routes** (saved trips, then the ones searched most; at most four, chosen on the phone;
+while the page is on show your position goes to our server with each of them, as for any journey, and Settings › Privacy says so): name, first line and platform, and large at the end *in how many minutes to leave*, with the arrival below. The next one if the first cannot
 be reached any more; "from here" is where you are. A tap opens its connections, holding it changes or removes it. A place that is where you are already has no card.
 Below: **From here**, the departures of the nearest stops as they are today. First day: one quiet row "Add Home and Work", then the departures.
 Pull to refresh; minutes go on by themselves; offline what is known, and said so.
