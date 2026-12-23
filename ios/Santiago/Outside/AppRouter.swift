@@ -41,21 +41,23 @@ final class AppRouter {
         if addons.isEnabled(addon) { open(link) } else if !app.path.contains(.addons) { forAddon = nil }
     }
 
-    func go(_ app: AppModel, _ search: SearchStore, _ addons: Addons, _ hikes: HikeStore) {
+    func go(_ app: AppModel, _ search: SearchStore, _ addons: Addons, _ outdoors: Outdoors) {
         task?.cancel()
         search.sharedTask?.cancel()
         task = Task {
-            await clearTheWay(app, search)
+            await clearTheWay(app, search, outdoors)
             // (closing the tour may bring the question about the position: then it waits on)
             guard !Task.isCancelled, isReady(app, search), let link = waiting?.link else { return }
             waiting = nil
-            if let addon = link.addon { openPage(link, of: addon, app, search, addons, hikes) } else { await carryOut(link, app, search) }
+            if let addon = link.addon { openPage(link, of: addon, app, search, addons, outdoors.hikes) } else { await carryOut(link, app, search) }
         }
     }
 
-    private func clearTheWay(_ app: AppModel, _ search: SearchStore) async {
+    private func clearTheWay(_ app: AppModel, _ search: SearchStore, _ outdoors: Outdoors) async {
         let isCovered = app.showSettings || app.showAR || app.showOnboarding || app.showMapLayers || app.station3D != nil || app.tripSheet != nil || search.page != nil
+            || outdoors.openMap != nil
         (app.showSettings, app.showAR, app.showMapLayers, app.station3D, app.tripSheet, search.page) = (false, false, false, nil, nil, nil)
+        outdoors.openMap = nil
         app.menu.close()
         if app.showOnboarding {
             app.showOnboarding = false
@@ -78,9 +80,9 @@ final class AppRouter {
         case .event(let id): app.open(.event(id))
         case .hikes: app.open(.outdoor(.hikes))
         case .hike(let id):
-            app.open(.outdoor(.hikes))
-            // (one of somebody else's own hikes is not here: the list, as on the web)
-            if id.hasPrefix("s:") || hikes.mine.contains(where: { $0.id == id }) { app.open(.outdoor(.hike(id))) }
+            // (one of somebody else's own hikes is not here: the list, as on the web. A hike opens on the map: no list is left behind on this page)
+            let isHere = id.hasPrefix("s:") || hikes.mine.contains { $0.id == id }
+            app.open(.outdoor(isHere ? .hike(id) : .hikes))
         case .go, .share, .journey: break
         }
     }
