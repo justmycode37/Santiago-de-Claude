@@ -144,7 +144,7 @@ struct ShowAllButton: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        Button { withAnimation(.snappy) { isOn = true } } label: {
+        Button { Haptics.play(.select); withAnimation(.snappy) { isOn = true } } label: {
             Text("Show all \(count)").foregroundStyle(Palette.accentInk).frame(minHeight: 44)
         }
         .buttonStyle(.row)
