@@ -3,7 +3,7 @@ import Foundation
 
 /// A place the traveller can search for, save, or travel from and to: a stop, an address, a point of interest, a
 /// dropped pin or the current position. The one type search, saved places and the journey planner share.
-struct AppPlace: Identifiable, Hashable, Codable, Sendable {
+nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
     enum Kind: String, Codable, Sendable { case stop, address, poi, pin, currentLocation, event }
 
     var id: String
