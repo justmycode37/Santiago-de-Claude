@@ -95,6 +95,18 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.journey(id: "b")?.id, "b2")
     }
 
+    func testTheSettingsThatPlanTheTripAgain() {
+        let before = store.planSettings, all = app.settings.settings
+        defer { app.settings.settings = all }
+        app.settings.settings.liveVehicles.toggle()
+        XCTAssertEqual(store.planSettings, before, "nothing a plan asks for")
+        app.settings.settings.lessOutside.toggle()
+        XCTAssertNotEqual(store.planSettings, before)
+        app.settings.settings.lessOutside.toggle()
+        app.settings.settings.maxWalkMin += 5
+        XCTAssertNotEqual(store.planSettings, before)
+    }
+
     func testAnswersThatHaveNoJourney() async {
         engine.plan = { _ in throw KanteError(reason: .refused, code: 5) }
         await plan()
@@ -486,7 +498,12 @@ final class JourneyStoreTests: XCTestCase {
             var j = Fx.direct("a", dep: 10)
             let by = UInt32(engine!.now.timeIntervalSince1970) + 600 - j.dep
             (j.dep, j.arr) = (j.dep + by, j.arr + by)
-            for i in j.legs.indices { j.legs[i].ride.from.dep += by; j.legs[i].ride.to.arr += by }
+            j.legs = j.legs.map { l in
+                var l = l
+                if var w = l.walkLeg { (w.dep, w.arr) = (w.dep + by, w.arr + by); l.walk = w }
+                if var r = l.rideLeg { (r.from.dep, r.from.aimedDep, r.to.arr, r.to.aimedArr) = (r.from.dep + by, r.from.aimedDep + by, r.to.arr + by, r.to.aimedArr + by); l.ride = r }
+                return l
+            }
             return .with { $0.journeys = [j] }
         }
         await plan()

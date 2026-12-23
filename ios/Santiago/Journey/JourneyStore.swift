@@ -257,6 +257,10 @@ final class JourneyStore {
     private struct PlanKey: Equatable { var trip: TripKey, lessOutside: Bool }
     private var wantedKey: PlanKey { PlanKey(trip: tripKey, lessOutside: app.settings.settings.lessOutside) }
 
+    /// The settings that decide which journeys are found: changed in Settings, the trip on show is planned again.
+    struct PlanSettings: Equatable { var options: Kante_V1_PlanOptions, lessOutside: Bool }
+    var planSettings: PlanSettings { PlanSettings(options: app.settings.settings.planOptions, lessOutside: app.settings.settings.lessOutside) }
+
     /// Plans the trip from or to somewhere else, for an add-on that covers the rest; nil: the whole trip again.
     func take(_ detour: TripDetour?) {
         if detour != nil { forgetLink() }

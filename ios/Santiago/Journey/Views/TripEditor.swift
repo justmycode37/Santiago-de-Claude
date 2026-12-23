@@ -9,7 +9,7 @@ struct TripEditor: View {
     @Environment(\.dynamicTypeSize) private var size
 
     /// The settings when Settings was opened from here.
-    @State private var before: Kante_V1_PlanOptions?
+    @State private var before: JourneyStore.PlanSettings?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -31,9 +31,9 @@ struct TripEditor: View {
         }
         .onChange(of: app.showSettings) { _, shown in
             // (what is changed in Settings counts for the journeys on show)
-            if shown { before = settings.settings.planOptions } else if let was = before {
+            if shown { before = store.planSettings } else if let was = before {
                 before = nil
-                if was != settings.settings.planOptions, app.to != nil { app.planTripAgain() }
+                if was != store.planSettings, app.to != nil { app.planTripAgain() }
             }
         }
         .sensoryFeedback(.selection, trigger: store.query)
