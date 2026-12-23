@@ -58,12 +58,21 @@ def tracks(c, core, reach=95, near=32):
                 xyz, known = track_heights(c, q, flags[2])
                 out.append(dict(xyz=xyz, gauge=flags[0], dual=flags[1], kind=flags[2], rack=flags[3], funicular=flags[4], street=flags[5], known=known))
     # only what is joined to the station's tracks or runs through it
-    keep = [t for t in out if shapely.LineString(t['xyz'][:, :2]).distance(core) < near]; ends = [shapely.LineString(t['xyz'][:, :2]) for t in keep]
-    for t in out:
-        if not any(t is k for k in keep) and ends and min(shapely.LineString(t['xyz'][:, :2]).distance(e) for e in ends) < .3: keep.append(t)
+    flat = [shapely.LineString(t['xyz'][:, :2]) for t in out]; kept = {i for i, l in enumerate(flat) if l.distance(core) < near}; new = set(kept)
+    while new:
+        ends = shapely.union_all([flat[i] for i in new]); new = {i for i, l in enumerate(flat) if i not in kept and l.distance(ends) < .3}; kept |= new
+    keep = [out[i] for i in sorted(kept)]
     meet(keep)
-    for t in keep:
-        t['xyz'] = thin(t['xyz'], .03); t['fades'] = [bool(core.distance(shapely.Point(t['xyz'][i, :2])) > reach - 3) for i in (0, -1)]  # (where the station's piece of it ends)
+    # An end where the railway goes on but the station's piece of it does not: it fades there. (Into a tunnel it does not.)
+    own = shapely.STRtree(shapely.points([t['xyz'][i, :2] for t in keep for i in (0, -1)])) if keep else None
+    def goes_on(t, i):
+        p = shapely.Point(t['xyz'][i, :2])
+        if len(own.query(p, predicate='dwithin', distance=.3)) > 1: return False
+        there = [k for k in rail_tree().query(p, predicate='dwithin', distance=.3)]
+        if any(r['under'][k] for k in there): return False
+        return len(there) > 1 or any(shapely.Point(shapely.get_coordinates(r['line'][k])[j]).distance(p) > .5 for k in there for j in (0, -1)) and not any(shapely.Point(shapely.get_coordinates(r['line'][k])[j]).distance(p) < .5 for k in there for j in (0, -1))
+    on = [[goes_on(t, i) for i in (0, -1)] for t in keep]
+    for t, f in zip(keep, on): t['xyz'] = thin(t['xyz'], .03); t['fades'] = f
     return keep
 
 
@@ -108,8 +117,23 @@ class Rail:
         q = a + d * t[:, None]; return np.hypot(*(p - q[:, :2]).T), q[:, 2], self.of[k], d[:, :2] / np.sqrt(l)[:, None]
 
 
+def split(poly, ts):
+    """The pieces of a platform a track runs through."""
+    lines = [shapely.LineString(t['xyz'][:, :2]) for t in ts if not t['street']]; flat = shapely.make_valid(shapely.force_2d(poly))
+    if sum(l.intersection(flat.buffer(-.2)).length for l in lines) < 4: return [poly]
+    z = float(np.median(shapely.get_coordinates(poly, include_z=True)[:, 2])) if poly.has_z else None; q = [p for p in shapely.get_parts(flat.difference(shapely.union_all([l.buffer(1.52, cap_style='flat') for l in lines]))) if p.geom_type == 'Polygon' and p.area > 6 and not p.buffer(-.35).is_empty]
+    return [shapely.force_3d(p, z) if z is not None else p for p in q] if sum(p.area for p in q) > .3 * flat.area else [poly]
+
+
 def platform(c, poly, rail, edge=2.4):
     """A platform as a solid thing: rings (n, 3) with a corner at least every 12 m, which edges have a track, how far it is over the rail; None: nothing to stand on (it lies under the ground)."""
+    # The survey's own height (it is within some 0.3 m) says which tracks are at its level where there are two, one over the other.
+    survey = shapely.get_coordinates(poly, include_z=True) if poly.has_z else None; own = float(np.median(survey[:, 2])) if poly.has_z else np.nan; near = []
+    for t in rail.ts if np.isfinite(own) else []:
+        line = shapely.LineString(t['xyz'][:, :2])
+        if (away := line.distance(poly)) < 40: near.append((away, abs(float(np.interp(line.project(poly.representative_point()), shapely.line_locate_point(line, shapely.points(t['xyz'][:, :2])), t['xyz'][:, 2])) - own) > 2.2))
+        else: near.append((away, False))
+    if any(off for _, off in near): rail = Rail([t for t, (_, off) in zip(rail.ts, near) if not off])
     poly = shapely.force_2d(poly); poly = poly if poly.is_valid else poly.buffer(0)
     if poly.geom_type != 'Polygon': poly = max(shapely.get_parts(poly), key=lambda q: q.area)
     # room for the trains: a survey's outline may lie a little too near to the track
@@ -133,8 +157,13 @@ def platform(c, poly, rail, edge=2.4):
         q = shapely.get_coordinates(ring)[:-1]; mid = (q + np.roll(q, -1, 0)) / 2; ad, z, _, _ = rail.at(q); ma, _, _, md = rail.at(mid); way = np.roll(q, -1, 0) - q; way /= np.maximum(1e-6, np.hypot(*way.T))[:, None]
         rings.append(np.column_stack([q, z + h])); flags.append((ma < edge) & (np.abs((way * md).sum(1)) > .9) & (ring is poly.exterior))
     if not np.isfinite(rings[0][:, 2]).all():  # no track near by: the ground itself
-        for r in rings: r[:, 2] = rasters.sample(c, 'ground', r[:, 0], r[:, 1]); r[:, 2] = np.where(np.isfinite(r[:, 2]), r[:, 2], np.nanmedian(g) if np.isfinite(g).any() else 0)
+        for r in rings: r[:, 2] = rasters.sample(c, 'ground', r[:, 0], r[:, 1]); r[:, 2] = np.where(np.isfinite(r[:, 2]) & ~(np.abs(r[:, 2] - own) > 1.2), r[:, 2], own if np.isfinite(own) else np.nanmedian(g) if np.isfinite(g).any() else 0)
     else: refine(c, rings, p, g, h, rail)
+    # What is far from the survey's own height, or without one from the ground, followed the wrong track.
+    for r in rings:
+        there = survey[np.hypot(r[:, None, 0] - survey[None, :, 0], r[:, None, 1] - survey[None, :, 1]).argmin(1), 2] if survey is not None else rasters.sample(c, 'ground', r[:, 0], r[:, 1]) + .1
+        off = np.isfinite(there) & (np.abs(r[:, 2] - there) > 1.3)
+        if off.any(): r[off, 2] = there[off] if off.mean() < .5 or survey is not None else r[off, 2]; r[:, 2] = there if off.mean() > .5 and np.isfinite(there).all() else r[:, 2]
     return dict(poly=poly, rings=rings, edges=flags, over=float(h), sbb=sbb, seen=seen, measured=level)
 
 
@@ -175,6 +204,7 @@ def bodies(c, key, plats, ts, rail):
     for b in buildings.load(key):
         t = b['tris']; o = buildings.outline(t); inside = shapely.intersection(lines, o.buffer(-1)).length; on = o.intersection(solid).area
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]); a = np.linalg.norm(n, axis=1); steep = np.abs(n[:, 2]) < .15 * a
+        if o.is_empty: continue
         mid = shapely.get_coordinates(o.representative_point())[0]; z = rail.at(mid[None])[1][0] if rail.tree is not None else np.nan
         if b['kind'] in buildings.CANOPY: out.append(dict(id=b['id'], kind='roof', tris=t, outline=o)); continue
         if inside > 25 or on > .55 * o.area and np.isfinite(z) and t[:, :, 2].max() - z > 3:
@@ -220,6 +250,17 @@ def columns(body, plats, rail, wells=None, gap=9.5):
     for p in plats:
         m = shapely.contains_xy(p['poly'], out[:, 0], out[:, 1]); foot[m] = height_on(p, out[m])
     ok = np.isfinite(top) & np.isfinite(foot) & (top - foot > 1.9) & (top - foot < 25); return np.column_stack([out, foot, top])[ok]
+
+
+def under_all(bodies, step=1.):
+    """Columns end at the lowest roof over them, and stand once where roofs lie over one another."""
+    had = np.zeros((0, 2))
+    for b in sorted((b for b in bodies if len(b['columns'])), key=lambda b: float(np.median(b['columns'][:, 3]))):
+        k = b['columns']; box = shapely.MultiPoint(k[:, :2]).buffer(1)
+        for o in bodies:
+            if o is b or not o['outline'].intersects(box): continue
+            z = under_side(o['tris'], k[:, :2]); lower = np.isfinite(z) & (z > k[:, 2] + 1.9) & (z < k[:, 3]); k[lower, 3] = z[lower]
+        far = np.array([not len(had) or np.hypot(*(had - q).T).min() > 2.5 for q in k[:, :2]], bool); b['columns'] = k[far]; had = np.concatenate([had, k[far, :2]])
 
 
 def height_on(p, q):

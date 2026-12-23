@@ -18,7 +18,7 @@ enum StationShader {
     struct Mouth { float2 middle, along, size; float height, pad; };
     constant int kTrack = 18, kKerb = 19, kStreet = 20, kPost = 5, kSign = 10, kInk = 11, kFace = 12, kGlass = 15;
 
-    /// `Place`: a, how much of it is there (0…1; below 0, the other pixels); b, metres of a step.
+    /// `Place`: a, how much of it is there (0…1; below 0, the other pixels); b, metres of a step; c, see `forward`.
     struct Out {
         float4 at [[position]];
         float3 p;
@@ -31,8 +31,7 @@ enum StationShader {
 
     /// As if it stood this much higher, metres, but only for what hides what: the land is drawn simpler than it is, flattens the steps between
     /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
-    /// vehicles that do the same, keep their order.
-    constant float before = 0.7;
+    /// vehicles that do the same, keep their order. (`Place.c`: 0.7 m, more where the land is still coarse)
     inline float4 forward(float4 at, float3 p, float by) {
         float d = length(p), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
         at.z *= d / max(d - nearer, d * 0.5);
@@ -48,7 +47,7 @@ enum StationShader {
         o.share = c.share / 127.0;
         o.tone = c.tone;
         o.well = 0;
-        o.at = forward(clipOf(w, o.p), o.p, before);
+        o.at = forward(clipOf(w, o.p), o.p, place.c);
         return o;
     }
 
@@ -124,8 +123,8 @@ enum StationShader {
         float4 q = clipOf(w, o.p * t);
         float own = r.at.z / r.at.w;
         // a corner in the plane or behind the eye keeps its own depth
-        r.at = forward(r.at, o.p, before);
-        if (r.at.w > 0.5 && q.w > 0.5) { float4 f = forward(q, o.p * t, before + 0.04); r.at.z = mix(f.z / f.w, own, 0.0002) * r.at.w; }
+        r.at = forward(r.at, o.p, place.c);
+        if (r.at.w > 0.5 && q.w > 0.5) { float4 f = forward(q, o.p * t, place.c + 0.04); r.at.z = mix(f.z / f.w, own, 0.0002) * r.at.w; }
         return r;
     }
     fragment float4 wellFragment(Well in [[stage_in]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Mouth* mouths [[buffer(4)]], constant float& shown [[buffer(3)]]) {
@@ -146,7 +145,7 @@ enum StationShader {
     struct Letter { float4 at [[position]]; float3 p, n; float2 uv; };
     vertex Letter letterVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
         Out o = cornerOut(corners[i], w, place);
-        return { forward(clipOf(w, o.p), o.p, before + 0.01), o.p, o.n, o.uv / 32000 };
+        return { forward(clipOf(w, o.p), o.p, place.c + 0.01), o.p, o.n, o.uv / 32000 };
     }
     fragment float4 letterFragment(Letter in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]], texture2d<float> letters [[texture(4)]]) {
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
@@ -170,7 +169,7 @@ enum StationShader {
         // 1.4 cm, but at least 0.7 pixels: thinner ones are paler instead
         float one = length(o.p) / w.focal, wide = max(0.007, 0.35 * one);
         o.p += side * wide * (c.v < 0 ? -1 : 1);
-        return { forward(clipOf(w, o.p), o.p, before), o.p, clamp(0.007 / wide, 0.12, 1.0) * saturate(1.6 - length(o.p) / 220) };
+        return { forward(clipOf(w, o.p), o.p, place.c), o.p, clamp(0.007 / wide, 0.12, 1.0) * saturate(1.6 - length(o.p) / 220) };
     }
     fragment float4 wireFragment(Wire in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         return float4(hazed(w, tones[w.dark > 0.5][16] * 0.8, in.p), 1) * in.share * abs(shown);

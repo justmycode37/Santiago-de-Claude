@@ -8,6 +8,8 @@ final class StationPart: WorldPart {
     private final class Standing {
         let row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head
         var fades: [StationFade], aways: [Double], away = Double.infinity, isUp = false, wanted = 0.0, began = 0.0
+        /// How much higher it counts as being than the land that hides it: more while the land there is only roughly known.
+        var before: Float = 0.7
         init(row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head) {
             (self.row, self.frame, self.level, self.slice, self.mesh) = (row, frame, level, slice, mesh)
             fades = mesh.pieces.map { _ in StationFade() }
@@ -74,10 +76,10 @@ final class StationPart: WorldPart {
 
     private struct Draw { var station: Standing, span: Range<Int>, shown: Float }
     private var draws: [Draw] = [], near: [(station: Standing, detail: Float, tails: Float)] = [], measured: [(away: Double, triangles: SIMD3<Int32>)] = []
-    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true, tight = 1.0
+    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, tight = 1.0
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
-        let now = frame.time, has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true
+        let now = frame.time, has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || abs($0.sea - frame.up(0)) > 2 } ?? true
         var waits = has || isStale
         if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = false }
 
@@ -104,6 +106,7 @@ final class StationPart: WorldPart {
                 if changes, let l = f.before { add(l, t - 1) }
             }
             guard isSeen else { continue }
+            if let place = file?.rows[s.row].place { s.before = Float(min(5, max(0.7, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
             if tails > 0 { near.append((s, detail, tails)); triangles += (s.mesh.tails.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
@@ -129,7 +132,7 @@ final class StationPart: WorldPart {
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         guard let file, let gpu else { return }
         let now = frame.time
-        chosen = (frame.eye, frame.look, now)
+        chosen = (frame.eye, frame.look, frame.up(0), now)
         isStale = false
         let k = min(1.5, frame.focal / StationDetail.focal) * world.quality.radius * (world.lean ? 0.6 : 1), most = StationDetail.reach.none * k
         // The eye on Mercator's square, for a first look over all of them.
@@ -211,7 +214,14 @@ final class StationPart: WorldPart {
 
     func shrink() { if let gpu { while drop(gpu, now: ProcessInfo.processInfo.systemUptime) {} } }
 
-    var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, tight: Double) { (standing.count, coming.count, bytes, triangles, tight) }
+    /// `calls`: how often the graphics chip is told to draw, over all passes.
+    var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double) {
+        let details = near.reduce(0) { n, s in
+            let m = s.station.mesh
+            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
+        }
+        return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
+    }
 
     // MARK: Drawn
 
@@ -232,7 +242,7 @@ final class StationPart: WorldPart {
 
     private func bind(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ s: Standing, _ shown: Float) {
         var place = frame.place(s.frame, height: s.level), shown = shown
-        (place.a, place.b) = (shown, s.mesh.step)
+        (place.a, place.b, place.c) = (shown, s.mesh.step, s.before)
         e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
         e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset, index: 3)
         e.setFragmentBytes(&shown, length: 4, index: 2)
@@ -258,6 +268,7 @@ final class StationPart: WorldPart {
             bind(e, frame, s, shown(n))
             if span == \.wells {
                 var place = frame.place(s.frame, height: s.level), a = shown(n)
+                place.c = s.before
                 e.setVertexBuffer(s.slice.buffer, offset: s.slice.offset + s.mesh.mouths, index: 4)
                 e.setFragmentBuffer(s.slice.buffer, offset: s.slice.offset + s.mesh.mouths, index: 4)
                 e.setFragmentBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)

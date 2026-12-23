@@ -3,8 +3,9 @@
 (`baked/<key>.pickle`), so that `--write` alone puts the file together from what is there."""
 import argparse, os, pickle, sys, time, traceback
 from pathlib import Path
-import numpy as np, shapely
-import buildings, rasters, shape, sst, ways
+import numpy as np, shapely, warnings
+warnings.filterwarnings('ignore', category=RuntimeWarning)
+import buildings, rasters, shape, spare, sst, ways
 from catalogue import ROOT, stations
 from sources import CACHE
 
@@ -15,13 +16,16 @@ LANDMARK_OF = {}
 def bake(s):
     c = rasters.crop(s['key'], rasters.area(s)); core = shapely.union_all([p for p, under in s['platforms'] if not under]); note = {}
     if core.is_empty: core = shapely.MultiPoint([(x, y) for x, y, *_ in s['places']]).buffer(6)
-    ts = shape.tracks(c, core); rail = shape.Rail(ts); plats = [p for q, under in s['platforms'] if (p := shape.platform(c, q, rail)) is not None and not (under and p['seen'] < .5)]
-    flights, lifts = ways.flights(s, c, plats, ts, rail, core); decks = ways.decks(c, core, ts, rail)
+    ts = shape.tracks(c, core); rail = shape.Rail(ts); plats = [p for whole, under in s['platforms'] for q in shape.split(whole, ts) if (p := shape.platform(c, q, rail)) is not None and not (under and p['seen'] < .5)]
+    beside = []
+    if not s['platforms'] and ts:
+        more, beside = spare.polygons(s, core, rail); plats = [p for whole in more for q in shape.split(whole, ts) if (p := shape.platform(c, q, rail)) is not None]
+    flights, lifts = ways.flights(s, c, plats, ts, rail, core); flights += beside; decks = ways.decks(c, core, ts, rail)
     wells = [q['line'].buffer(q['width'] / 2 + .2, cap_style='flat') for q in flights] + [shapely.Point(l['xy']).buffer(1.7) for l in lifts]; taken = shapely.union_all(wells) if wells else shapely.Polygon()
     bs = shape.bodies(c, s['key'], plats, ts, rail); houses = shapely.union_all([b['outline'] for b in bs if b['kind'] == 'house']) if any(b['kind'] == 'house' for b in bs) else shapely.Polygon()
     for b in bs:
         b['columns'] = shape.columns(b, plats, rail, taken) if b['kind'] != 'house' else np.zeros((0, 4)); b['mesh'] = shape.weld(b['tris'])
-    bs = [b for b in bs if len(b['mesh'][1])]
+    bs = [b for b in bs if len(b['mesh'][1])]; shape.under_all(bs)
     for l in lifts:
         d = rail.at(l['xy'][None])[3][0]; l['turn'] = float(np.arctan2(d[1], d[0]))
     for t in ts: t['wire'] = ways.is_electric(s, t)
