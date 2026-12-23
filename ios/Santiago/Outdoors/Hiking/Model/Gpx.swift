@@ -7,6 +7,8 @@ import Foundation
 nonisolated struct Gpx: Sendable {
     var name: String
     var points: [HikePoint]
+    /// Where a track or segment after the first one begins, in `points`.
+    var starts: [Int]
     /// The way between one track or segment and the next, which nobody recorded (km).
     var gapKm: Double
 
@@ -23,6 +25,7 @@ nonisolated struct Gpx: Sendable {
         let isTrack = tracks.points.count >= 2, read = isTrack ? tracks : routes
         guard read.points.count >= 2 else { return nil }
         points = read.points
+        starts = read.starts
         gapKm = read.gapKm
         func name(_ tag: Tag, until stops: [String]) -> String { first[tag].map { Self.name(in: xml, from: $0, until: stops) } ?? "" }
         let own = isTrack ? name(.trk, until: ["<trkseg", "<trkpt", "</trk"]) : name(.rte, until: ["<rtept", "</rte"])
@@ -143,6 +146,7 @@ nonisolated struct Gpx: Sendable {
     /// Collects the points of the tracks, or of the routes.
     private struct Reader {
         var points: [HikePoint] = []
+        var starts: [Int] = []
         var gapKm = 0.0
         private var open: Range<Int>?, height: Double?, heightFrom: Int?
         /// A new track, segment or route began since the last point.
@@ -171,7 +175,10 @@ nonisolated struct Gpx: Sendable {
             guard let lat = Gpx.attribute("lat", in: x[attributes]), let lon = Gpx.attribute("lon", in: x[attributes]),
                   abs(lat) <= 90, abs(lon) <= 180, lat != 0 || lon != 0 else { return }
             let p = HikePoint(lon, lat, height)
-            if parted, let last = points.last { gapKm += LiveGeo.distKm(last.at.coordinate, p.at.coordinate) }
+            if parted, let last = points.last {
+                gapKm += LiveGeo.distKm(last.at.coordinate, p.at.coordinate)
+                starts.append(points.count)
+            }
             parted = false
             points.append(p)
         }

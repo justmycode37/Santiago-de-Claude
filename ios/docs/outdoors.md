@@ -108,7 +108,8 @@ deleted once read. A `hikes.json` that is damaged is set aside as `hikes-damaged
 - Two resorts that tell of the same lift: closed counts, whoever is read first. The web app takes the first resort's word.
 - A difficulty the app does not know counts as the hardest (the files have none today).
 - An area has a card of its own; the web app shows its lifts and runs on the map only. The figures on it come from the same files.
-- Hikes can be exported as GPX, for a watch or another app.
+- Hikes can be exported as GPX, for a watch or another app. A hike in several parts keeps where each begins and goes out as one segment
+  a part, so that the gaps between them do not count as walked. Hikes imported before that go out in one piece.
 - The names of places Apple's map writes itself can lie under a sign: MapKit does not say where they are.
 
 ## Tests and scenes

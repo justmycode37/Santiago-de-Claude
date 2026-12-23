@@ -109,6 +109,39 @@ final class OutdoorsScreensTests: XCTestCase {
         XCTAssertEqual(back.points.map(\.height), [800, 912.3, nil])
     }
 
+    func testAHikeInPartsStaysAsLong() throws {
+        func part(_ n: Int, _ lat: Double) -> [HikePoint] { (0..<n).map { HikePoint(8, lat + Double($0) * 1e-4, 500) } }
+        func gpx(_ parts: [[HikePoint]]) -> Data {
+            Data(("<gpx><trk>" + parts.map { "<trkseg>" + $0.map { "<trkpt lat=\"\($0.at.lat)\" lon=\"\($0.at.lon)\"/>" }.joined() + "</trkseg>" }.joined() + "</trk></gpx>").utf8)
+        }
+        // whole, and one so long that it is thinned (a part of two points goes)
+        for parts in [[part(20, 47), part(2, 47.1), part(1, 47.15), part(30, 47.2)], [part(3000, 47), part(2, 47.5), part(3000, 47.6)]] {
+            let hike = try XCTUnwrap(Hike(gpx: gpx(parts), fileName: "a.gpx", id: "1"))
+            XCTAssertEqual(hike.km, parts.map { Hike.km($0) }.reduce(0, +), accuracy: 0.05)
+            for h in [hike, hike.reversed] {
+                let file = GpxFile(h)
+                XCTAssertEqual(file.text.components(separatedBy: "<trkseg>").count - 1, h.starts.count + 1)
+                let back = try XCTUnwrap(Hike(gpx: Data(file.text.utf8), fileName: file.name, id: "1"))
+                XCTAssertEqual(back.points.map(\.at), h.points.map(\.at))
+                XCTAssertEqual(back.starts, h.starts)
+                XCTAssertEqual(back.km, h.km, accuracy: 0.05)
+                XCTAssertEqual(Hike.list(try JSONEncoder().encode([h])).hikes, [h])
+            }
+            XCTAssertEqual(hike.reversed.reversed, hike)
+        }
+        XCTAssertEqual(try XCTUnwrap(Hike(gpx: gpx([part(20, 47), part(1, 47.15), part(30, 47.2)]), fileName: "a", id: "1")).starts, [20, 21])
+    }
+
+    /// Kept before the app wrote where a part begins, or damaged: one line, as it was.
+    func testAnOldHikeHasOnePart() throws {
+        for starts in ["", #","starts":[0]"#, #","starts":[2,1]"#, #","starts":[3]"#] {
+            let old = #"[{"id":"g:1","name":"A","stretch":"","gapKm":1.5,"points":[[8,47],[8,47.1],[8,47.2]]\#(starts)}]"#
+            let hike = try XCTUnwrap(Hike.list(Data(old.utf8)).hikes.first)
+            XCTAssertEqual(hike.gapKm, 1.5)
+            XCTAssertEqual(hike.parts.map(\.count), [3])
+        }
+    }
+
     func testNoControlCharacterBreaksTheFile() {
         XCTAssertEqual(GpxFile.escaped("a\u{0}\u{8}b\nc"), "abc")
     }
