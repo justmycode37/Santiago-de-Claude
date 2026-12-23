@@ -220,6 +220,11 @@ final class VehicleLayer: MapLayer {
         func alpha(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale || !v.live ? faded : 1 }
     }
 
+    #if DEBUG
+    /// What is drawn and where its zero lies on the screen, for the tests: MapKit draws nothing offscreen.
+    var debugContent: (CALayer, CGPoint)? { ground.flatMap { g in g.origin.map { (g.content, $0) } } }
+    #endif
+
     // MARK: Touch and VoiceOver
 
     func hits(at point: CGPoint) -> [MapHit<String>] {
