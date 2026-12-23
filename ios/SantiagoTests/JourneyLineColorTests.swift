@@ -3,9 +3,10 @@ import XCTest
 @testable import Santiago
 
 final class JourneyLineColorTests: XCTestCase {
-    /// The bundled table, read from the resources folder the logic script points at.
+    /// The bundled table, from the folder the logic script points at or the one in the checkout.
     private func table() throws -> LineColors.Table {
-        let dir = try XCTUnwrap(ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"], "run through ios/scripts/test-logic.sh")
+        let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data").path
         return try JSONDecoder().decode(LineColors.Table.self, from: Data(contentsOf: URL(fileURLWithPath: dir + "/Journey/journey-line-colors.json")))
     }
 
