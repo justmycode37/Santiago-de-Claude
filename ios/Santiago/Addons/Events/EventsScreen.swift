@@ -173,7 +173,7 @@ struct EventRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
-                Text(verbatim: event.whenLine).font(.subheadline).foregroundStyle(Palette.accentInk).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                Text(verbatim: event.whenLine).font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                 Text(verbatim: place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
         }

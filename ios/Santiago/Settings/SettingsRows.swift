@@ -134,7 +134,7 @@ struct SpeedSlider: View {
     var body: some View {
         VStack(spacing: 12) {
             VStack(spacing: 2) {
-                Text(LocalizedStringKey(stops[index].label)).font(.title2.bold()).foregroundStyle(Palette.accentInk)
+                Text(LocalizedStringKey(stops[index].label)).font(.title2.bold())
                     .contentTransition(.opacity)
                 Text(Self.notes[index]).font(.footnote).foregroundStyle(.secondary)
             }

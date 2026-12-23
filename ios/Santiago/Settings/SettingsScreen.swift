@@ -264,7 +264,7 @@ struct SettingsScreen: View {
         Section {
             Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play.fill") }.tint(.primary).id(SettingsPlace.about)
             NavigationLink(value: SettingsPlace.privacy) { SettingLabel(title: "Privacy", symbol: "hand.raised.fill") }
-            NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Acknowledgements", symbol: "heart.fill", color: .rose) }
+            NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Acknowledgements", symbol: "heart.fill") }
         }
     }
 

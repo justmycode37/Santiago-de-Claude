@@ -51,7 +51,7 @@ struct FareSuggestionsScreen: View {
         Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text(r.ranked.count > 1 ? "Suggested for your second-class trips" : "Your second-class ticket estimate")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.accentInk)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
                 Text(verbatim: best.title).font(.title2.bold())
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) { cost(best).fixedSize(); Text(verbatim: period).fixedSize().foregroundStyle(.secondary) }
@@ -63,7 +63,7 @@ struct FareSuggestionsScreen: View {
                     Label {
                         Text("Estimated savings of \(savings.chf) over \(period) compared with buying the same route tickets.")
                     } icon: { Image(systemName: "arrow.down.circle.fill") }
-                        .font(.subheadline.weight(.medium)).foregroundStyle(Palette.live)
+                        .font(.subheadline.weight(.medium))
                         .padding(.top, 4)
                 }
             }
@@ -133,7 +133,6 @@ struct FareSuggestionsScreen: View {
             if r.missingCount > 0 {
                 NavigationLink { TripHistoryScreen() } label: {
                     Label { Text("Fares are missing on \(r.missingCount) travel days") } icon: { Image(systemName: "exclamationmark.circle") }
-                        .foregroundStyle(Palette.warn)
                 }
             }
         } header: { Text("Last 30 days") }
@@ -142,7 +141,7 @@ struct FareSuggestionsScreen: View {
     private func nothingYet(_ r: FareRecommendation) -> some View {
         Section {
             VStack(spacing: 8) {
-                Image(systemName: "ticket").font(.system(size: 38)).foregroundStyle(Palette.accentInk).padding(.bottom, 4).accessibilityHidden(true)
+                Image(systemName: "ticket").font(.system(size: 38)).foregroundStyle(.secondary).padding(.bottom, 4).accessibilityHidden(true)
                 Text(r.tripCount > 0 ? "Add fares to compare tickets" : "No recent trips").font(.title3.bold())
                 Text(r.tripCount > 0 ? "Enter ticket prices for your recent trips in Trip history."
                      : fares.trips.isEmpty ? "Open the fare on a journey, then choose Confirm trip."
@@ -169,7 +168,7 @@ private struct CostBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.rose.opacity(0.45)).frame(width: geo.size.width * share)
+                Capsule().fill(.tertiary).frame(width: geo.size.width * share)
                 Capsule().fill(Palette.accent).frame(width: geo.size.width * min(best, share))
             }
         }
@@ -264,7 +263,7 @@ struct FareProfileScreen: View {
                 Toggle("All routes are within the GA validity area", isOn: flag(\.covered))
             } footer: {
                 if let age = draft.age, !(16...130).contains(age), age > 130 || !typingAge {
-                    Text("Enter an age from 16 to 130. This one was not saved.").foregroundStyle(Palette.warn)
+                    Text("Enter an age from 16 to 130. This one was not saved.").foregroundStyle(Palette.alert)
                 } else if draft.age == nil || draft.covered == nil { Text("Add your age and route coverage to compare eligible passes.") }
             }
             if draft.covered == true {

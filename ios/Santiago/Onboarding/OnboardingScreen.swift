@@ -167,10 +167,9 @@ struct OnboardingScreen: View {
         List {
             Section {
                 VStack(spacing: 10) {
-                    Image(systemName: symbol).font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 72, height: 72).background(Palette.navy.gradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    Image(systemName: symbol).font(.system(size: 48, weight: .regular)).frame(height: 60)
                         .accessibilityHidden(true)
-                    Text("Question \(number) of 2").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.accentInk).padding(.top, 6)
+                    Text("Question \(number) of 2").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
                     Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     Text(note).font(.title3).foregroundStyle(.secondary)
                 }

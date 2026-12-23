@@ -48,7 +48,7 @@ struct EventDetailScreen: View {
     private func head(_ event: CommunityEvent) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: event.title).font(.title.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            Text(verbatim: event.whenLine).font(.headline).foregroundStyle(Palette.accentInk)
+            Text(verbatim: event.whenLine).font(.headline).foregroundStyle(.secondary)
             if event.isOver(at: AppClock.now) {
                 Label("This event is over", systemImage: "clock.badge.xmark").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
             }
@@ -91,7 +91,7 @@ struct EventDetailScreen: View {
 
     private func fact(_ symbol: String, _ text: String, _ small: String?, label: LocalizedStringKey? = nil, note: LocalizedStringKey? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(Palette.accentInk).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 if let label { Text(label).font(.footnote).foregroundStyle(.secondary) }
                 Text(verbatim: text).textSelection(.enabled)

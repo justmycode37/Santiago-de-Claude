@@ -138,10 +138,10 @@ struct DrawWalkScreen: View {
     var body: some View {
         MapReader { map in
             Map(initialPosition: app.map.region.map { .region($0) } ?? .automatic) {
-                if points.count > 1 { MapPolyline(coordinates: points).stroke(Palette.walk, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)) }
+                if points.count > 1 { MapPolyline(coordinates: points).stroke(Palette.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)) }
                 ForEach(points.indices, id: \.self) { i in
                     Annotation("", coordinate: points[i]) {
-                        Circle().fill(Palette.navy).stroke(.white, lineWidth: 2).frame(width: i == 0 || i == points.count - 1 ? 16 : 11)
+                        Circle().fill(Palette.accent).stroke(.white, lineWidth: 2).frame(width: i == 0 || i == points.count - 1 ? 16 : 11)
                     }
                 }
             }

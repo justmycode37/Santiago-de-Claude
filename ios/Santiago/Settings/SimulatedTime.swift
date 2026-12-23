@@ -14,7 +14,7 @@ struct SimulatedTime: View {
                             .font(.subheadline.weight(.semibold))
                     }
                     .buttonStyle(.glassProminent)
-                    .tint(Palette.rose)
+                    .tint(Palette.accent)
                     .accessibilityLabel("Simulated time: \(text). Tap to go back to the real time")
                 }
                 .padding(.top, 4)

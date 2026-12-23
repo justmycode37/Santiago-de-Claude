@@ -1,5 +1,6 @@
 import SwiftUI
 
+/// Of the markers on the map.
 extension EventKind {
     var color: MapColor {
         switch self {
@@ -11,16 +12,16 @@ extension EventKind {
     }
 }
 
-/// An event's picture, over its category's colour and glyph until it is there (and where there is none).
+/// An event's picture, over its category's glyph until it is there (and where there is none).
 struct EventPicture: View {
     let event: CommunityEvent
     var glyph: CGFloat = 24
 
     var body: some View {
         Rectangle()
-            .fill(event.cat.color.fill.gradient)
+            .fill(Color(.secondarySystemFill))
             .overlay {
-                Image(systemName: event.cat.symbol).font(.system(size: glyph, weight: .semibold)).foregroundStyle(event.cat.color.ink)
+                Image(systemName: event.cat.symbol).font(.system(size: glyph)).foregroundStyle(.secondary)
             }
             .overlay {
                 if let url = event.imageURL {
