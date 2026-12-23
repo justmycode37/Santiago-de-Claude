@@ -36,10 +36,12 @@ STROKES = {'S': ((0, 0, 1, .2), (0, .4, 1, .6), (0, .8, 1, 1), (0, .6, .22, .8),
 def sbb(b, a, c, u, z, h, depth=0.2, box=3.0, order=('SBB', 'CFF', 'FFS'), back=0.0, mat='white-metal'):
     """The red box with the railways' letters beside it, h high, beginning at u; returns where it ends."""
     if b.lod == 2: return u
-    P, _ = b.on_wall(a, c); b._block(P, u, u + box * h, z - h * 0.1, z + h * 1.1, depth, 'red', back=back); s = u + box * h + 0.35 * h
+    P, _ = b.on_wall(a, c); s = u + box * h + 0.35 * h
+    def piece(u0, u1, z0, z1, m): b._block(P, u0, u1, z0, z1, depth, m, back=back); b.face([P(u1, z0, back), P(u0, z0, back), P(u0, z1, back), P(u1, z1, back)], m)      # (they often stand free)
+    piece(u, u + box * h, z - h * 0.1, z + h * 1.1, 'red')
     for w in order if b.lod == 0 else ():
         for ch in w:
-            for x0, y0, x1, y1 in STROKES[ch]: b._block(P, s + 0.62 * h * x0, s + 0.62 * h * x1, z + h * y0, z + h * y1, depth, mat, back=back)
+            for x0, y0, x1, y1 in STROKES[ch]: piece(s + 0.62 * h * x0, s + 0.62 * h * x1, z + h * y0, z + h * y1, mat)
             s += 0.76 * h
         s += 0.24 * h
     return s
