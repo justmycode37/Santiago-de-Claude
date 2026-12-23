@@ -1,0 +1,151 @@
+name: 3D Decode Benchmark
+
+on:
+  push:
+    branches: [neon/decode]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-decode-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+
+jobs:
+  bench:
+    name: Release A/B benchmark & equivalence
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache real swisstopo test tiles
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/santiago-decode-bench
+          key: swisstopo-decode-bench-v1
+
+      - name: Fetch real swisstopo tiles once if missing
+        run: |
+          python3 - <<'PY'
+          import os, json, gzip, urllib.request
+
+          cache = os.path.expanduser("~/Library/Caches/santiago-decode-bench")
+          manifest_path = os.path.join(cache, "manifest.json")
+          if os.path.exists(manifest_path):
+              print("Using cached swisstopo tiles:", manifest_path)
+              raise SystemExit(0)
+
+          os.makedirs(cache, exist_ok=True)
+          UA = "MapClient/1.0"
+
+          def fetch(url, dest):
+              if os.path.exists(dest):
+                  return os.path.getsize(dest)
+              os.makedirs(os.path.dirname(dest), exist_ok=True)
+              req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      data = resp.read()
+                      if resp.headers.get("Content-Encoding") == "gzip" or (len(data) >= 2 and data[:2] == b"\x1f\x8b"):
+                          try:
+                              data = gzip.decompress(data)
+                          except Exception:
+                              pass
+                      with open(dest, "wb") as f:
+                          f.write(data)
+                      return len(data)
+              except Exception:
+                  return -1
+
+          sb3_base = "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/20261116/sb3_0/"
+          land_base = "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/20250101/"
+          tree_base = "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/10/"
+          vt_base = "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/"
+          vt_relief = "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.relief.vt/v1.0.0/"
+
+          views = {
+              "bern": {
+                  "sb3": [(11, 636 + dx, 1166 + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)],
+                  "land": [
+                      (11, 2132, 1558),
+                      (12, 4265, 3116), (12, 4264, 3116),
+                      (13, 8530, 6232), (13, 8530, 6233), (13, 8531, 6232), (13, 8531, 6233),
+                      (14, 17061, 12465), (14, 17060, 12465), (14, 17061, 12464), (14, 17060, 12464),
+                      (15, 34123, 24930), (15, 34122, 24930), (15, 34123, 24931), (15, 34122, 24931),
+                  ],
+                  "trees": [(10, 336 + dx, 581 + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)],
+                  "vt": [(14, 8530, 5766), (14, 8531, 5766), (14, 8530, 5767), (14, 8531, 5767), (13, 4265, 2883)],
+              },
+              "zurich": {
+                  "sb3": [(11, 1329 + dx, 1610 + dy) for dx in (-1, 0, 1, 2) for dy in (-2, -1, 0, 1)],
+                  "land": [
+                      (11, 2145, 1563),
+                      (12, 4290, 3126), (12, 4290, 3125),
+                      (13, 8580, 6252), (13, 8581, 6252), (13, 8580, 6253), (13, 8581, 6253),
+                      (14, 17161, 12504), (14, 17160, 12504), (14, 17161, 12505), (14, 17160, 12505),
+                      (15, 34322, 25008), (15, 34323, 25008), (15, 34322, 25009), (15, 34323, 25009),
+                  ],
+                  "trees": [(10, 583 + dx, 802 + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)],
+                  "vt": [(14, 8580, 5737), (14, 8581, 5737), (14, 8580, 5738), (14, 8581, 5738), (13, 4290, 2868)],
+              },
+              "lauterbrunnen": {
+                  "sb3": [(11, 928 + dx, 800 + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)],
+                  "land": [
+                      (11, 2137, 1554),
+                      (12, 4275, 3108), (12, 4275, 3107),
+                      (13, 8551, 6216), (13, 8550, 6216), (13, 8551, 6215), (13, 8550, 6215),
+                      (14, 17103, 12433), (14, 17102, 12433), (14, 17103, 12432), (14, 17102, 12432),
+                      (15, 34207, 24866), (15, 34206, 24866), (15, 34207, 24865), (15, 34206, 24865),
+                  ],
+                  "trees": [(10, 441 + dx, 399 + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)],
+                  "vt": [(14, 8551, 5789), (14, 8550, 5789), (14, 8551, 5790), (14, 8550, 5790), (13, 4275, 2894)],
+              },
+          }
+
+          manifest = {}
+          for vname, spec in views.items():
+              m = {"buildings": [], "land": [], "trees": [], "base": [], "relief": []}
+              for z, x, y in spec["sb3"]:
+                  rel = f"buildings/sb3_0-{z}-{x}-{y}.b3dm"
+                  n = fetch(f"{sb3_base}{z}/{x}/{y}.b3dm", os.path.join(cache, rel))
+                  if n > 0: m["buildings"].append({"set": "sb3_0", "z": z, "x": x, "y": y, "file": rel, "bytes": n})
+              for z, x, y in spec["land"]:
+                  rel = f"land/{z}-{x}-{y}.terrain"
+                  n = fetch(f"{land_base}{z}/{x}/{y}.terrain?v=1.43646.0", os.path.join(cache, rel))
+                  if n > 0: m["land"].append({"z": z, "x": x, "y": y, "file": rel, "bytes": n})
+              for z, x, y in spec["trees"]:
+                  rel = f"trees/{z}-{x}-{y}.i3dm"
+                  n = fetch(f"{tree_base}{x}/{y}.i3dm", os.path.join(cache, rel))
+                  if n > 0: m["trees"].append({"z": z, "x": x, "y": y, "file": rel, "bytes": n})
+              for z, x, y in spec["vt"]:
+                  rel = f"base/{z}-{x}-{y}.pbf"
+                  n = fetch(f"{vt_base}{z}/{x}/{y}.pbf", os.path.join(cache, rel))
+                  if n > 0: m["base"].append({"z": z, "x": x, "y": y, "file": rel, "bytes": n})
+                  rel2 = f"relief/{z}-{x}-{y}.pbf"
+                  n2 = fetch(f"{vt_relief}{z}/{x}/{y}.pbf", os.path.join(cache, rel2))
+                  if n2 > 0: m["relief"].append({"z": z, "x": x, "y": y, "file": rel2, "bytes": n2})
+              manifest[vname] = m
+              print(f"{vname}: bldg={len(m['buildings'])}, land={len(m['land'])}, trees={len(m['trees'])}, base={len(m['base'])}, relief={len(m['relief'])}")
+          with open(manifest_path, "w") as f:
+              json.dump(manifest, f, indent=2)
+          PY
+
+      - name: Build release once & run alternating OLD vs NEW benchmark + equivalence
+        run: |
+          set +e
+          DECODE_BENCH=1 DECODE_ROUNDS=5 DECODE_SUMMARY_MD="$GITHUB_STEP_SUMMARY" \
+            ios/scripts/test-logic.sh -c release --filter DecodeBenchTests | tee bench.txt
+          ok=${PIPESTATUS[0]}
+          log=$(ls -t "${TMPDIR%/}"/santiago-logic-*/test.log | head -1)
+          echo "=== BENCHMARK REPORT ==="
+          sed -n '/DECODE_BENCH_START/,/DECODE_BENCH_END/p' "$log"
+          if [ $ok -ne 0 ]; then
+            echo "=== FAILURE TAIL ==="
+            tail -n 120 "$log"
+          fi
+          exit $ok
