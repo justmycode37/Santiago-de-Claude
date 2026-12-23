@@ -14,6 +14,6 @@ tram platform B, one stop on tram 9, the walk to the main entrance. `DemoPlayer`
 3.8 s and until the map is there; after 12 s without one it says so and "Continue" goes on; a finger held on the picture (or on
 the button at its edge) plays it at twice the speed; with Reduce Motion "Next" shows each act as a still.
 
-The tram is rose, not the web's red: the app's palette.
+The tram has the official colour of Bern's line 9 (yellow), the walks are in the accent.
 
 Tests: `OnboardingTests`.
