@@ -15,7 +15,7 @@ nonisolated struct BuildingVertex: BitwiseCopyable, Equatable, Sendable {
 nonisolated struct BuildingInfo: BitwiseCopyable, Equatable, Sendable {
     /// Its foot and its highest point, metres above the cell's `level`.
     var foot: Float, top: Float
-    /// Its number in swisstopo's data, the first 32 of 48 bits, for choosing by it.
+    /// The first 32 bits of its number in swisstopo's data.
     var key: UInt32
     /// 1: a station's. 2: under the land or a roof on posts, no shade at its foot. 4: left out, a landmark stands there.
     var flags: UInt32
@@ -31,7 +31,7 @@ nonisolated struct BuildingMesh: Sendable {
     /// What fits 16-bit numbers together; most cells have one. All ranges are of the mesh's own arrays.
     struct Part: BitwiseCopyable, Sendable {
         var vertices = Span(), infos = Span(), edges = Span(), feet = Span()
-        /// The triangles: every wall and roof; without what is smaller than about 2 m; blocks.
+        /// The triangles: every wall and roof; without what is smaller than about 1 m; without what is smaller than 3 m, and without sheds.
         var near = Span(), middle = Span(), far = Span()
     }
     struct Span: BitwiseCopyable, Sendable {
@@ -52,6 +52,8 @@ nonisolated struct BuildingMesh: Sendable {
     /// The number of each building (48 bits) and its middle, in the order of `infos`.
     var keys: [UInt64] = [], middles: [SIMD2<Float>] = []
 
+    /// A new number makes the phone decode its tiles again.
+    static let version = 1
     static let foot = 0.3
     /// Walls go on this far under the ground, metres: the land is drawn a little higher or lower than it is.
     static let below = 12.0
@@ -225,9 +227,9 @@ private nonisolated struct Builder {
         func at(_ i: UInt16) -> SIMD3<Float> { let p = v[first + Int(i)]; return SIMD3(Float(p.x), Float(p.y), Float(p.z)) }
         lines(own, at, isFoot: { v[first + Int($0)].building & BuildingVertex.foot != 0 }, down: Int16(down), v, first, &m.feet)
         let size = high - low
-        middle += Self.coarser(own, base - first, m.vertices.count - first, v, first, grid: 22)
+        middle += Self.coarser(own, base - first, m.vertices.count - first, v, first, grid: 12)
         // (a shed is not seen from afar)
-        if size.z > 5 || max(size.x, size.y) > 14 { far += Self.coarser(own, base - first, m.vertices.count - first, v, first, grid: 60) }
+        if size.z > 5 || max(size.x, size.y) > 14 { far += Self.coarser(own, base - first, m.vertices.count - first, v, first, grid: 35) }
     }
 
     private static func triple(_ a: UInt16, _ b: UInt16, _ c: UInt16) -> UInt64 {

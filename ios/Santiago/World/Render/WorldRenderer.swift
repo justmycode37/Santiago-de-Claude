@@ -73,7 +73,14 @@ final class WorldRenderer {
             (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
             compose = try await gpu.device.makeRenderPipelineState(descriptor: d)
             await buildParts()
-        } catch { Logger(subsystem: "app.omniroute.santiago", category: "World").error("no world: \(error)") }
+        } catch { giveUp("no world: \(error)") }
+    }
+
+    /// What could not be built, for the tests: on a phone the rest goes on without it.
+    private(set) var troubles: [String] = []
+    private func giveUp(_ why: String) {
+        troubles.append(why)
+        Logger(subsystem: "app.omniroute.santiago", category: "World").error("\(why, privacy: .public)")
     }
 
     private func buildParts() async {
@@ -85,7 +92,7 @@ final class WorldRenderer {
                 try await part.build(gpu)
                 parts.append(part)
                 wantsFrame()
-            } catch { Logger(subsystem: "app.omniroute.santiago", category: "World").error("without \(String(describing: type(of: part))): \(error)") }
+            } catch { giveUp("without \(type(of: part)): \(error)") }
         }
     }
 
