@@ -254,8 +254,7 @@ final class MapHost: NSObject {
         for m in list {
             gone.remove(m.id)
             guard let a = s.markers[m.id] else {
-                let a = MarkerAnnotation(m, surface: s)
-                a.isOut = !m.zooms.contains(frame.zoom)
+                let a = MarkerAnnotation(m, surface: s, zoom: frame.zoom)
                 s.markers[m.id] = a
                 new.append(a)
                 continue
@@ -264,7 +263,7 @@ final class MapHost: NSObject {
             guard old != m else { continue }
             changed = true
             a.marker = m
-            a.isOut = !m.zooms.contains(frame.zoom)
+            a.zoomed(frame.zoom)
             if old.coordinate.latitude != m.coordinate.latitude || old.coordinate.longitude != m.coordinate.longitude { glide.append((a, m.coordinate)) }
             var look = old
             look.coordinate = m.coordinate
@@ -324,8 +323,7 @@ final class MapHost: NSObject {
                 let p = view.convert(a.coordinate, toPointTo: view)
                 guard seen.contains(p) else { continue }
                 let m = a.marker
-                var icon = a.iconRect(at: p)
-                if m.selected { icon = MarkerView.grownRect(icon, anchor: m.icon.anchor) }
+                let icon = a.iconRect(at: p)
                 var places: [CGRect] = []
                 if let name = m.name {
                     let size = m.nameStyle.image(name, theme).size
@@ -419,15 +417,15 @@ final class MapHost: NSObject {
 
     private func zoomed() {
         for p in byOverlay.values { p.zoomed(frame.zoom) }
-        var changed = false
+        var some = false
         for s in surfaces {
-            for a in s.markers.values where a.marker.zooms.contains(frame.zoom) == a.isOut {
-                a.isOut.toggle()
-                changed = true
-                markerView(a)?.faded()
+            for a in s.markers.values {
+                let (changed, went) = a.zoomed(frame.zoom)
+                if changed { markerView(a)?.zoomed(theme: theme, went: went) }
+                some = some || went
             }
         }
-        if changed { namesSoon() }
+        if some { namesSoon() }
     }
 
     private func settleSoon() {
@@ -523,6 +521,11 @@ final class MapHost: NSObject {
         }
     }
 
+    /// VoiceOver opens something: a tap in the middle of it.
+    func activated(_ id: String, of s: MapSurface, at c: CLLocationCoordinate2D) {
+        if let pick = model.pickPoint { pick(c) } else { s.layer?.tapped(id, at: c) }
+    }
+
     @objc private func pressed() {
         guard press.state == .began, model.pickPoint == nil else { return }
         UIImpactFeedbackGenerator(style: .medium, view: view).impactOccurred(at: press.location(in: view))
@@ -542,8 +545,7 @@ final class MapHost: NSObject {
                 guard let rank = a.marker.rank, a.isThere else { continue }
                 let at = view.convert(a.coordinate, toPointTo: view)
                 guard near.contains(at) else { continue }
-                var icon = a.iconRect(at: at)
-                if a.marker.selected { icon = MarkerView.grownRect(icon, anchor: a.marker.icon.anchor) }
+                let icon = a.iconRect(at: at)
                 var d = MapTapPicker.distance(p, to: icon)
                 if let name = a.marker.name, let side = a.nameSide, side < a.marker.nameStyle.sides.count {
                     let r = MarkerAnnotation.nameRect(a.marker.nameStyle.sides[side], icon: icon, size: a.marker.nameStyle.image(name, theme).size)

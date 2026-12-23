@@ -23,9 +23,17 @@ struct AddonStores: ViewModifier {
         var eventsOn: Bool
     }
 
+    /// The whole screen, also under the sheet; of a tilted map, which shows as far as the horizon, what lies round the middle.
+    private var view: MKCoordinateRegion? {
+        guard let r = app.map.region, let seen = app.map.visibleBounds else { return nil }
+        let near = GeoBox(center: r.center, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta, margin: 1)
+        let box = GeoBox(west: max(seen.west, near.west), south: max(seen.south, near.south), east: min(seen.east, near.east), north: min(seen.north, near.north))
+        return MKCoordinateRegion(center: box.center, span: MKCoordinateSpan(latitudeDelta: box.north - box.south, longitudeDelta: box.east - box.west))
+    }
+
     private var mapState: MapState {
         let s = app.settings.settings
-        return MapState(region: app.map.region.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
+        return MapState(region: view.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
                         placesOn: addons.isEnabled(.places), eventsOn: addons.isEnabled(.events))
     }
 
@@ -57,8 +65,8 @@ struct AddonStores: ViewModifier {
 
     private func refreshMap() {
         let s = app.settings.settings
-        places.update(region: app.map.region, zoom: app.map.zoom, hidden: s.mapHidden, enabled: addons.isEnabled(.places))
-        events.update(region: app.map.region, zoom: app.map.zoom, settings: s, enabled: addons.isEnabled(.events))
+        places.update(region: view, zoom: app.map.zoom, hidden: s.mapHidden, enabled: addons.isEnabled(.places))
+        events.update(region: view, zoom: app.map.zoom, settings: s, enabled: addons.isEnabled(.events))
     }
 }
 

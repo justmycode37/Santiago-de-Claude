@@ -49,6 +49,7 @@ nonisolated struct ZoomCurve: Hashable, Sendable {
     init(_ value: Double) { stops = [Stop(zoom: 0, value: value)] }
 
     func value(at zoom: Double) -> Double {
+        if stops.count == 1 { return stops[0].value }
         guard let first = stops.first, let last = stops.last else { return 0 }
         if zoom <= first.zoom { return first.value }
         for (a, b) in zip(stops, stops.dropFirst()) where zoom <= b.zoom {
