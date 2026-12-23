@@ -2095,13 +2095,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld in der Nähe auf dem Weg"
+            "value": "%1$lld unterwegs in der Nähe"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld sur le chemin, à proximité"
+            "value": "%1$lld en route à proximité"
           }
         },
         "it": {
@@ -2934,13 +2934,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 auf dem Weg, %1$@ entfernt"
+            "value": "1 unterwegs, %1$@ entfernt"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 sur le chemin, à %1$@"
+            "value": "1 en route, à %1$@"
           }
         },
         "it": {
@@ -4755,7 +4755,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déjà à bord?"
+            "value": "Déjà à bord ?"
           }
         },
         "it": {
@@ -9126,7 +9126,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer vos recherches récentes et fréquentes sur cet appareil? Vos lieux et trajets enregistrés sont conservés."
+            "value": "Effacer vos recherches récentes et fréquentes sur cet appareil ? Vos lieux et trajets enregistrés sont conservés."
           }
         },
         "it": {
@@ -11243,7 +11243,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer les parcours enregistrés? Cette action est irréversible."
+            "value": "Supprimer les parcours enregistrés ? Cette action est irréversible."
           }
         },
         "it": {
@@ -25631,7 +25631,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pas ce véhicule?"
+            "value": "Pas ce véhicule ?"
           }
         },
         "it": {
@@ -28091,7 +28091,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere un punto sulla mappa"
+            "value": "Scegli un punto sulla mappa"
           }
         }
       }
@@ -30562,7 +30562,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer %1$@?"
+            "value": "Supprimer %1$@ ?"
           }
         },
         "it": {
@@ -30827,7 +30827,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réinitialiser tous les réglages? Vos lieux et trajets enregistrés et votre historique de recherche sont conservés."
+            "value": "Réinitialiser tous les réglages ? Vos lieux et trajets enregistrés et votre historique de recherche sont conservés."
           }
         },
         "it": {
@@ -37800,7 +37800,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare la mappa per impostare casa"
+            "value": "Tocca la mappa per impostare casa"
           }
         }
       }
@@ -37822,7 +37822,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare la mappa per impostare il luogo di lavoro"
+            "value": "Tocca la mappa per impostare il lavoro"
           }
         }
       }
@@ -40896,7 +40896,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pour savoir dans quel véhicule vous êtes, votre position exacte quand vous touchez « Déjà à bord? »."
+            "value": "Pour savoir dans quel véhicule vous êtes, votre position exacte quand vous touchez « Déjà à bord ? »."
           }
         },
         "it": {
@@ -45191,7 +45191,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Où aller?"
+            "value": "Où aller ?"
           }
         },
         "it": {
@@ -45301,7 +45301,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans lequel êtes-vous?"
+            "value": "Dans lequel êtes-vous ?"
           }
         },
         "it": {
