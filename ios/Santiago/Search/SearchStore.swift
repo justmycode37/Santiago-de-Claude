@@ -34,6 +34,8 @@ final class SearchStore {
     var assigning: SavedRole?
     /// It is waiting for a tap on the map.
     var pickingOnMap: SavedRole?
+    /// The hiking add-on is on: "Hikes" is a category.
+    var offersHikes = false
     /// The spot was tapped, and what stands there is being looked up.
     var isNamingSpot = false
     @ObservationIgnored var spotTask: Task<Void, Never>?
@@ -168,7 +170,7 @@ final class SearchStore {
 
     func setQuery(_ text: String) {
         query = text
-        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents())
+        typedCategory = typed.isEmpty ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes)
         session.type(text)
         lookForLines()
     }

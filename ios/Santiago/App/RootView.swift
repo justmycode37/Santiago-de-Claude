@@ -1,8 +1,8 @@
 import MapKit
 import SwiftUI
 
-/// The map fills the screen; a sheet that is always there holds search, places, journeys and the rest (as Apple
-/// Maps). Settings, the tour and the AR camera open over it.
+/// The map fills the screen; at its top floats what belongs to it (`TopBar`), and a sheet that is always there holds search,
+/// places, journeys and the rest. Settings, the tour and the AR camera open over it.
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
@@ -14,8 +14,10 @@ struct RootView: View {
     var body: some View {
         @Bindable var app = app
         MapScreen() // (it goes under the bars by itself, and its buttons keep clear of them)
+            .overlay(alignment: .top) { EdgeBlur().frame(height: 112).ignoresSafeArea(edges: .top) }
             .overlay(alignment: .top) {
                 VStack(spacing: 8) {
+                    TopBar()
                     SimulatedTime()
                     LocationCard()
                 }
@@ -28,6 +30,7 @@ struct RootView: View {
             }) {
                 MainSheet()
                     .journeyNotices()
+                    .modifier(TripSheets())
                     .sheet(isPresented: $app.showSettings) { SettingsScreen() }
                     .fullScreenCover(isPresented: $app.showAR) { ARScreen() }
             }
@@ -49,27 +52,36 @@ struct RootView: View {
 }
 
 /// The sheet and its navigation. It has no background of its own, so it is the system's glass while the map shows
-/// behind it.
+/// behind it; at its full height, where the system fills it, it has the app's.
 struct MainSheet: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var background: Color { app.detent == .large && !isBelowCard ? Palette.sheet : .clear }
+
+    /// With the trip's card at the top the sheet stops below it; with very large text the card needs the room itself, and the
+    /// sheet goes over it.
+    private var isBelowCard: Bool { app.showsTrip && !typeSize.isAccessibilitySize }
+    private var detents: Set<PresentationDetent> { isBelowCard ? [.peek, .half, .belowCard] : [.peek, .half, .large] }
 
     var body: some View {
         @Bindable var app = app
         NavigationStack(path: $app.path) {
             HomeSheet()
                 .id(app.clockEra)
-                .containerBackground(.clear, for: .navigation)
+                .containerBackground(background, for: .navigation)
                 .navigationDestination(for: SheetRoute.self) {
-                    SheetDestination(route: $0).containerBackground(.clear, for: .navigation)
+                    SheetDestination(route: $0).containerBackground(background, for: .navigation)
                 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
-        .presentationDetents([.peek, .half, .large], selection: $app.detent)
-        .presentationBackgroundInteraction(.enabled(upThrough: .half))
+        .presentationDetents(detents, selection: Binding { isBelowCard && app.detent == .large ? .belowCard : app.detent } set: { app.detent = $0 == .belowCard ? .large : $0 })
+        .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? .belowCard : .half))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()
         .sensoryFeedback(.selection, trigger: app.detent)
+        .softEdges()
         .searchNotices()
+        .outdoorNotices()
     }
 }

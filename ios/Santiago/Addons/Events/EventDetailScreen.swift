@@ -25,7 +25,6 @@ struct EventDetailScreen: View {
                         .frame(height: 210)
                         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                     head(event)
-                    actions(event)
                     facts(event)
                     about(event)
                     related(event)
@@ -33,6 +32,8 @@ struct EventDetailScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
             }
+            .softEdges()
+            .safeAreaBar(edge: .bottom, spacing: 0) { actions(event) }
             .navigationTitle(Text(LocalizedStringKey(event.cat.label)))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { app.map.show(event.place.coordinate) }
@@ -55,24 +56,18 @@ struct EventDetailScreen: View {
         }
     }
 
-    @ViewBuilder
     private func actions(_ event: CommunityEvent) -> some View {
         let over = event.isOver(at: AppClock.now)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                if !over { CardAction("Journey", symbol: "arrow.triangle.turn.up.right.diamond.fill", prominent: true) { showJourney(event) }.disabled(finding != nil) }
-                if !over, event.start != nil { CardAction("Calendar", symbol: "calendar.badge.plus") { addingToCalendar = true } }
-                if let url = event.link {
-                    ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(EventDates.text(event.when, locale: AppText.locale))")) {
-                        CardActionLabel("Share", symbol: "square.and.arrow.up")
-                    }
-                    .buttonStyle(PressFade())
+        return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", isBusy: finding != nil) { showJourney(event) } others: {
+            if !over, event.start != nil { RoundGlassButton("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
+            if let url = event.link {
+                ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(EventDates.text(event.when, locale: AppText.locale))")) {
+                    RoundGlassLabel("square.and.arrow.up")
                 }
-                if let url = URL(string: event.url) { CardAction("Website", symbol: "safari") { openURL(url) } }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Share")
             }
-            if finding != nil {
-                HStack(spacing: 8) { ProgressView(); Text("Finding your current location…") }.font(.footnote).foregroundStyle(.secondary)
-            }
+            if let url = URL(string: event.url) { RoundGlassButton("safari", label: "Website") { openURL(url) } }
         }
     }
 

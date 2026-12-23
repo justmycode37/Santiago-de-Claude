@@ -29,11 +29,14 @@ struct JourneyMapPartsTests {
         #expect(JourneyMapParts.stopLabel(from: from, to: to, name: name) == want)
     }
 
-    @Test func theOutlineStandsOutFromTheLine() {
-        #expect(JourneyMapParts.edge(0x344D77, dark: false) == 0xFFFFFF)
-        #expect(JourneyMapParts.edge(0xFDC300, dark: false) == 0x151C26)
-        #expect(JourneyMapParts.edge(0xFDC300, dark: true) == 0x10151E)
-        #expect(JourneyMapParts.edge(0x1A1A1A, dark: true) == 0xF5F7FC)
+    @Test func onlyALineThatWouldNotStandOutHasAnOutline() throws {
+        #expect(JourneyMapParts.edge(0x344D77, dark: false) == nil)
+        #expect(JourneyMapParts.edge(0xFDC300, dark: true) == nil)
+        // a colour near the ground's has a deeper tone of itself round it, or a lighter one
+        for (color, ground, dark) in [(0xFDC300, 0xFFFFFF, false), (0x1A1A1A, 0x151515, true)] as [(UInt32, UInt32, Bool)] {
+            let edge = try #require(JourneyMapParts.edge(color, dark: dark))
+            #expect(LineColors.contrast(edge, ground) > LineColors.contrast(color, ground))
+        }
     }
 
     @Test func whatIsNotLookedAtFades() {

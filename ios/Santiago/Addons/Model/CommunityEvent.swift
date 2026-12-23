@@ -20,15 +20,15 @@ nonisolated enum EventKind: String, Codable, CaseIterable, Sendable {
 
     var symbol: String {
         switch self {
-        case .language: return "bubble.left.fill"
+        case .language: return "bubble.left"
         case .food: return "fork.knife"
-        case .legal: return "scalemass.fill"
-        case .jobs: return "briefcase.fill"
-        case .workshop: return "paintbrush.fill"
-        case .community: return "heart.fill"
-        case .sport: return "sportscourt.fill"
-        case .kids: return "book.fill"
-        case .health: return "cross.fill"
+        case .legal: return "scalemass"
+        case .jobs: return "briefcase"
+        case .workshop: return "paintbrush"
+        case .community: return "heart"
+        case .sport: return "sportscourt"
+        case .kids: return "book"
+        case .health: return "cross"
         }
     }
 }

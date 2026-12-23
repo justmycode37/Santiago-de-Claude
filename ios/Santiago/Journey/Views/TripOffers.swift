@@ -24,10 +24,9 @@ private struct TripOfferCard: View {
         Button { offer.take() } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: offer.symbol)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(Palette.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .font(.system(size: 20))
+                    .foregroundStyle(Palette.accentInk)
+                    .frame(width: 28)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: offer.title).font(.headline).multilineTextAlignment(.leading)
                     WrapLayout(spacing: 5, lineSpacing: 4) {

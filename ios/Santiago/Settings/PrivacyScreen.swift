@@ -4,7 +4,7 @@ import SwiftUI
 /// The base is the web app's notice (index.html #privacyPage); what differs here is written for this app.
 struct PrivacyScreen: View {
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 Text("There is no account, no advertising and no analytics. To plan a journey the app has to send some things over the internet. This page lists all of them.")
             }
@@ -55,7 +55,7 @@ struct PrivacyScreen: View {
 
     private func row(_ host: PrivacyHost) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: host.name).font(.headline)
+            Text(LocalizedStringKey(host.name)).font(.headline)
             if !host.domains.isEmpty { Text(verbatim: host.domains.joined(separator: "\n")).font(.caption.monospaced()).foregroundStyle(.secondary) }
             Text(host.gets)
         }

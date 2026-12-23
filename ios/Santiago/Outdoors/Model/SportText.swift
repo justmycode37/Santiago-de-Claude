@@ -2,109 +2,123 @@ import Foundation
 
 /// The words both add-ons use: of lifts, runs, trails, places and ways (src/extensions/sport-area.ts, ski/index.ts, mtb/index.ts).
 nonisolated extension Sport {
-    /// "Ski here", "Ride down to …".
-    var verb: String { self == .ski ? "Ski" : "Ride" }
     /// "Ski route", "Bike route".
-    var routeTitle: String { self == .ski ? "Ski route" : "Bike route" }
-    var byMode: String { self == .ski ? "on skis" : "by bike" }
-    /// "a ski area".
-    var noun: String { self == .ski ? "ski" : "bike" }
+    var routeTitle: String { self == .ski ? String(localized: "Ski route") : String(localized: "Bike route") }
+    var areaTitle: String { self == .ski ? String(localized: "Ski area") : String(localized: "Mountain bike area") }
     /// SF Symbol.
     var symbol: String { self == .ski ? "figure.skiing.downhill" : "figure.outdoor.cycle" }
-    private var somewhere: String { self == .ski ? "a restaurant" : "a place" }
-    private var onSpot: String { self == .ski ? "on the slopes" : "near a trail" }
 
     /// What a lift is called without a name of its own.
     func liftName(_ kind: String) -> String {
         switch kind {
-        case "chair_lift": return "Chair lift"
-        case "gondola", "mixed_lift": return "Gondola"
-        case "cable_car": return "Cable car"
-        case "funicular": return "Funicular"
-        default: return self == .ski ? skiLiftName(kind) : "Lift"
+        case "chair_lift": return String(localized: "Chair lift")
+        case "gondola", "mixed_lift": return String(localized: "Gondola")
+        case "cable_car": return String(localized: "Cable car")
+        case "funicular": return String(localized: "Funicular")
+        default: return self == .ski ? skiLiftName(kind) : String(localized: "Lift")
         }
     }
 
     private func skiLiftName(_ kind: String) -> String {
         switch kind {
-        case "drag_lift", "j-bar": return "Drag lift"
-        case "t-bar": return "T-bar"
-        case "platter": return "Button lift"
-        case "rope_tow": return "Rope tow"
-        case "magic_carpet": return "Magic carpet"
-        default: return "Lift"
+        case "drag_lift", "j-bar": return String(localized: "Drag lift")
+        case "t-bar": return String(localized: "T-bar")
+        case "platter": return String(localized: "Button lift")
+        case "rope_tow": return String(localized: "Rope tow")
+        case "magic_carpet": return String(localized: "Magic carpet")
+        default: return String(localized: "Lift")
         }
     }
 
     func placeName(_ kind: String) -> String {
         switch kind {
-        case "restaurant": return "Restaurant"
-        case "cafe": return "Café"
-        case "bar", "pub": return "Bar"
-        case _ where self == .ski: return "Snack bar"
-        case "fast_food": return "Snack bar"
-        case "alpine_hut": return "Mountain hut"
-        case "bicycle": return "Bike shop"
-        case "bicycle_rental": return "Bike rental"
-        case "bicycle_repair_station": return "Repair station"
-        default: return "Place"
+        case "restaurant": return String(localized: "Restaurant")
+        case "cafe": return String(localized: "Café")
+        case "bar", "pub": return String(localized: "Bar")
+        case _ where self == .ski: return String(localized: "Snack bar")
+        case "fast_food": return String(localized: "Snack bar")
+        case "alpine_hut": return String(localized: "Mountain hut")
+        case "bicycle": return String(localized: "Bike shop")
+        case "bicycle_rental": return String(localized: "Bike rental")
+        case "bicycle_repair_station": return String(localized: "Repair station")
+        default: return String(localized: "Place")
         }
     }
 
     /// "Red run", "S2 trail".
     func wayName(_ grade: Int?) -> String {
-        guard let grade else { return self == .ski ? "Run" : "Trail" }
-        guard self == .ski else { return "S\(grade) trail" }
+        guard let grade else { return self == .ski ? String(localized: "Run") : String(localized: "Trail") }
+        guard self == .ski else { return String(localized: "S\(grade) trail") }
         switch SkiGrade(rawValue: grade) {
-        case .novice: return "Beginners’ run"
-        case .easy: return "Blue run"
-        case .intermediate: return "Red run"
-        case .advanced, .expert: return "Black run"
-        case .freeride: return "Ski route"
-        case nil: return "Run"
+        case .novice: return String(localized: "Beginners’ run")
+        case .easy: return String(localized: "Blue run")
+        case .intermediate: return String(localized: "Red run")
+        case .advanced, .expert: return String(localized: "Black run")
+        case .freeride: return String(localized: "Ski route")
+        case nil: return String(localized: "Run")
         }
     }
 
     /// The hardest a way takes: "With red", "Up to S2".
     func hardestName(_ grade: Int) -> String {
-        guard self == .ski else { return "Up to S\(grade)" }
+        guard self == .ski else { return String(localized: "Up to S\(grade)") }
         switch SkiGrade(rawValue: grade) {
-        case .intermediate: return "With red"
-        case .advanced: return "With black"
-        case .expert: return "With expert runs"
-        case .freeride: return "With ski routes"
-        default: return "Blue runs"
+        case .intermediate: return String(localized: "With red")
+        case .advanced: return String(localized: "With black")
+        case .expert: return String(localized: "With expert runs")
+        case .freeride: return String(localized: "With ski routes")
+        default: return String(localized: "Blue runs")
         }
     }
 
     // MARK: Messages
 
-    var notInAnArea: String { "That place is not in a \(noun) area." }
-    var areaNotLoaded: String { "The \(noun) area could not be loaded. Check your connection." }
-    var noStart: String { "No start for it \(onSpot)." }
+    var notInAnArea: String { self == .ski ? String(localized: "That place is not in a ski area.") : String(localized: "That place is not in a bike area.") }
+    var areaNotLoaded: String {
+        self == .ski ? String(localized: "The ski area could not be loaded. Check your connection.") : String(localized: "The bike area could not be loaded. Check your connection.")
+    }
+    var noStart: String { self == .ski ? String(localized: "No start for it on the slopes.") : String(localized: "No start for it near a trail.") }
 
     /// You are outside the area, or your position is not known: how to start.
     func howToStart(area: String?) -> String {
-        area.map { "You are not in \($0). Tap a lift or \(somewhere) there and choose Start, or hold a spot \(self == .ski ? "on its slopes" : "near its trails")." }
-            ?? "Turn on your location, or tap a lift or \(somewhere) and choose Start, or hold a spot \(onSpot)."
+        switch (self, area) {
+        case (.ski, let area?): return String(localized: "You are not in \(area). Tap a lift or a restaurant there and choose Start, or hold a spot on its slopes.")
+        case (.ski, nil): return String(localized: "Turn on your location, or tap a lift or a restaurant and choose Start, or hold a spot on the slopes.")
+        case (.mtb, let area?): return String(localized: "You are not in \(area). Tap a lift or a place there and choose Start, or hold a spot near its trails.")
+        case (.mtb, nil): return String(localized: "Turn on your location, or tap a lift or a place and choose Start, or hold a spot near a trail.")
+        }
     }
 
     /// `picked`: the start is one you picked, not your position.
     func noWay(from: String, picked: Bool) -> String {
-        "No way there \(byMode) from \(from)." + (self == .mtb && picked ? " Close this to ride from where you are." : "")
+        guard self == .mtb else { return String(localized: "No way there on skis from \(from).") }
+        return picked ? String(localized: "No way there by bike from \(from). Close this to ride from where you are.") : String(localized: "No way there by bike from \(from).")
     }
 
     /// The same, within a journey.
     func noWayOnTrip(from: String, liftStates: Bool) -> String {
-        self == .ski ? "No runs\(liftStates ? " or open lifts" : "") lead there from \(from)." : "No trails lead there from \(from)."
+        guard self == .ski else { return String(localized: "No trails lead there from \(from).") }
+        return liftStates ? String(localized: "No runs or open lifts lead there from \(from).") : String(localized: "No runs lead there from \(from).")
     }
 
     /// Once a start is picked and no end yet.
     func startPicked(_ title: String) -> String {
-        "Start: \(title). " + (self == .ski ? "Now tap a restaurant or a lift, or hold a spot on the slopes." : "Now tap a place or a lift, or hold a spot near a trail.")
+        self == .ski ? String(localized: "Start: \(title). Now tap a restaurant or a lift, or hold a spot on the slopes.")
+            : String(localized: "Start: \(title). Now tap a place or a lift, or hold a spot near a trail.")
     }
 
-    func welcome(_ area: String) -> String { "\(area): \(self == .ski ? "runs" : "bike trails") and lifts are on the map." }
+    func welcome(_ area: String) -> String {
+        self == .ski ? String(localized: "\(area): runs and lifts are on the map.") : String(localized: "\(area): bike trails and lifts are on the map.")
+    }
+
+    // MARK: Within a journey
+
+    func downTo(_ place: String) -> String { self == .ski ? String(localized: "Ski down to \(place)") : String(localized: "Ride down to \(place)") }
+    func to(_ place: String) -> String { self == .ski ? String(localized: "Ski to \(place)") : String(localized: "Ride to \(place)") }
+    func thereFrom(_ place: String) -> String { self == .ski ? String(localized: "Ski there from \(place)") : String(localized: "Ride there from \(place)") }
+    func aboutThen(_ time: String) -> String { self == .ski ? String(localized: "About \(time) on skis, then ") : String(localized: "About \(time) by bike, then ") }
+    func thenAbout(_ time: String) -> String { self == .ski ? String(localized: ", then about \(time) on skis") : String(localized: ", then about \(time) by bike") }
+    var noWayNow: String { self == .ski ? String(localized: "No way on skis right now") : String(localized: "No way by bike right now") }
 }
 
 nonisolated enum SportText {
@@ -120,21 +134,34 @@ nonisolated enum SportText {
     }
 
     /// The top of a lift, as a start: "Furi, top", "Chair lift, top".
-    static func liftTop(_ l: SportLift, _ sport: Sport) -> String { "\(l.name ?? sport.liftName(l.kind)), top" }
+    static func liftTop(_ l: SportLift, _ sport: Sport) -> String { String(localized: "\(l.name ?? sport.liftName(l.kind)), top") }
 
     /// "With red · 2 lifts", "By lift", "On foot".
     static func label(_ r: SportRoute, _ sport: Sport) -> String {
-        guard r.usesWays else { return r.liftCount > 0 ? "By lift" : "On foot" }
+        guard r.usesWays else { return r.liftCount > 0 ? String(localized: "By lift") : String(localized: "On foot") }
         return sport.hardestName(r.hardest) + (r.liftCount > 0 ? " · \(lifts(r.liftCount))" : "")
     }
 
     /// A bike route in figures: "4.2 km · 350 m up · 120 m down · hardest S2 · 1 lift".
     static func summary(_ r: SportRoute) -> String {
-        ([distance(r.metres), "\(Int(r.up.rounded())) m up", "\(Int(r.down.rounded())) m down"] + (r.usesWays ? ["hardest S\(r.hardest)"] : [])
+        ([distance(r.metres), up(r.up), String(localized: "\(String(Int(r.down.rounded()))) m down")] + (r.usesWays ? [String(localized: "hardest S\(r.hardest)")] : [])
             + (r.liftCount > 0 ? [lifts(r.liftCount)] : [])).joined(separator: " · ")
     }
 
-    private static func lifts(_ n: Int) -> String { "\(n) lift\(n > 1 ? "s" : "")" }
+    /// "350 m up"
+    static func up(_ m: Double) -> String { String(localized: "\(String(Int(m.rounded()))) m up") }
+
+    /// (the number as text: "%lld lifts" are those of a station, another word in German, French and Italian)
+    private static func lifts(_ n: Int) -> String { n == 1 ? String(localized: "1 lift") : String(localized: "\(String(n)) lifts") }
+
+    /// When a ski area's lifts run, for its card.
+    static func season(_ now: Date) -> String {
+        guard SportTrip.isSkiSeason(now) else { return String(localized: "The ski season is usually from December to April.") }
+        return SportTrip.areLiftHours(now) ? String(localized: "Lifts usually run until 16:30.") : String(localized: "Lifts are usually closed now. They run from 08:30 to 16:30.")
+    }
+
+    /// "12.3 km" of a hike.
+    static func hikeKm(_ km: Double) -> String { String(format: "%.1f km", km) }
 
     /// A step of the way, as listed.
     struct Step: Identifiable, Hashable, Sendable {
@@ -156,7 +183,7 @@ nonisolated enum SportText {
             if l.kind == .walk, l.metres < 100 { return nil }
             let what: String
             switch l.kind {
-            case .walk: what = "On foot"
+            case .walk: what = String(localized: "On foot")
             case .lift: what = sport.liftName(l.liftKind ?? "")
             case .way: what = sport.wayName(l.grade)
             }
@@ -173,6 +200,15 @@ nonisolated struct SportPace: Hashable, Sendable, Identifiable {
     /// Bikes: metres climbed in an hour.
     var climb = 0.0
     var id: String { name }
+    /// "Steady", in the app's language.
+    var shownName: String {
+        switch name {
+        case "Relaxed": return String(localized: "Relaxed")
+        case "Steady": return String(localized: "Steady")
+        case "Fast": return String(localized: "Fast")
+        default: return String(localized: "Mine")
+        }
+    }
 
     static func presets(_ sport: Sport) -> [SportPace] {
         sport == .ski ? [SportPace(name: "Relaxed", kmh: 15), SportPace(name: "Steady", kmh: 25), SportPace(name: "Fast", kmh: 40)]
@@ -189,14 +225,15 @@ nonisolated struct SportPace: Hashable, Sendable, Identifiable {
     /// "Steady, 16 km/h on the flat, 600 m an hour up", "Mine, 31 km/h measured".
     func label(_ sport: Sport) -> String {
         let mine = name == "Mine", speed = Int(kmh)
-        guard sport == .mtb else { return "\(name), \(speed) km/h\(mine ? " measured" : "")" }
-        return "\(name), \(speed) km/h on the flat, \(Int(climb)) m an hour up\(mine ? ", measured" : "")"
+        guard sport == .mtb else { return mine ? String(localized: "\(shownName), \(speed) km/h measured") : "\(shownName), \(speed) km/h" }
+        return mine ? String(localized: "\(shownName), \(speed) km/h on the flat, \(String(Int(climb))) m an hour up, measured")
+            : String(localized: "\(shownName), \(speed) km/h on the flat, \(String(Int(climb))) m an hour up")
     }
 
     /// In the settings, once enough was measured.
     func note(_ sport: Sport) -> String {
-        sport == .ski ? "Your pace: \(Int(kmh)) km/h on a blue run. Pick “Mine” under a ski route to use it."
-            : "Your pace: \(Int(kmh)) km/h on the flat, \(Int(climb)) m an hour up. Pick “Mine” under a bike route to use it."
+        sport == .ski ? String(localized: "Your pace: \(Int(kmh)) km/h on a blue run. Pick “Mine” under a ski route to use it.")
+            : String(localized: "Your pace: \(Int(kmh)) km/h on the flat, \(String(Int(climb))) m an hour up. Pick “Mine” under a bike route to use it.")
     }
 }
 
@@ -221,8 +258,8 @@ nonisolated struct SportStats: Hashable, Sendable {
         guard let last = h.lastDay else { return nil }
         lastDay = last
         let all = h.tally(), day = h.tally([last])
-        func speed(_ t: SportTally) -> Cell { Cell(main: "\(Int((t.m / t.s * 3.6).rounded())) km/h", small: "top \(Int(t.top.rounded()))") }
-        func climb(_ t: SportTally) -> Cell { Cell(main: "\(Int((t.dz / t.s * 3600).rounded())) m/h", small: "\(Int(t.dz.rounded())) m up") }
+        func speed(_ t: SportTally) -> Cell { Cell(main: "\(Int((t.m / t.s * 3.6).rounded())) km/h", small: String(localized: "top \(Int(t.top.rounded()))")) }
+        func climb(_ t: SportTally) -> Cell { Cell(main: "\(Int((t.dz / t.s * 3600).rounded())) m/h", small: SportText.up(t.dz)) }
         func sum(_ d: SportHistory.Day, _ keys: [String]) -> SportTally? {
             let t = keys.compactMap { d[$0] }
             return t.isEmpty ? nil : t.dropFirst().reduce(t[0]) { SportTally(s: $0.s + $1.s, m: $0.m + $1.m, dz: $0.dz + $1.dz, top: max($0.top, $1.top)) }
@@ -233,12 +270,12 @@ nonisolated struct SportStats: Hashable, Sendable {
         }
         if h.sport == .ski {
             // Runs of one name are one row: both black ones.
-            for (name, grades) in [("Beginners’ run", [SkiGrade.novice]), ("Blue run", [.easy]), ("Red run", [.intermediate]), ("Black run", [.advanced, .expert]), ("Ski route", [.freeride])] {
+            for (name, grades) in [(String(localized: "Beginners’ run"), [SkiGrade.novice]), (String(localized: "Blue run"), [.easy]), (String(localized: "Red run"), [.intermediate]), (String(localized: "Black run"), [.advanced, .expert]), (String(localized: "Ski route"), [.freeride])] {
                 add(name, grades.first { all[$0.word] != nil }?.rawValue, grades.map(\.word), speed)
             }
         } else {
             for d in BikeRouter.grades { add("S\(d)", d, ["down\(d)"], speed) }
-            add("Climbing", nil, BikeRouter.grades.map { "up\($0)" }, climb)
+            add(String(localized: "Climbing"), nil, BikeRouter.grades.map { "up\($0)" }, climb)
         }
     }
 }

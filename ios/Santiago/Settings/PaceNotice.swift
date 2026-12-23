@@ -14,7 +14,7 @@ struct PaceNotice: View {
                     app.openSettings(at: .speed)
                 } label: {
                     HStack(alignment: .top, spacing: 12) {
-                        SettingIcon(symbol: "figure.walk.motion", size: 34)
+                        SettingIcon(symbol: "figure.walk.motion")
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Walking speed set to \(Text(LocalizedStringKey(Settings.nearestPreset(n.to).label)))").font(.headline)
                             Text("Was \(Text(LocalizedStringKey(Settings.nearestPreset(n.from).label))). Based on how you walk.")

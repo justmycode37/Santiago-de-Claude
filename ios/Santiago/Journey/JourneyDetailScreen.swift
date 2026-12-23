@@ -258,6 +258,6 @@ struct Notice: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background((severe ? Palette.rose : Palette.tang).opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background((severe ? Palette.alert : Palette.warn).opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

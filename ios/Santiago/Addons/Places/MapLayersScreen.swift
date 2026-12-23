@@ -9,12 +9,12 @@ struct MapLayersScreen: View {
     private var hiddenGroups: [MapGroup] { MapGroup.placeGroups.filter { store.settings.mapHidden.contains($0.rawValue) } }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 ForEach(MapGroup.placeGroups) { group in
                     Toggle(isOn: binding(group)) {
                         HStack(spacing: 12) {
-                            SettingIcon(symbol: PlaceGlyph.symbol(group.glyph), color: group.color)
+                            SettingIcon(symbol: PlaceGlyph.symbol(group.glyph))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(LocalizedStringKey(group.label))
                                 if let note = group.note { Text(LocalizedStringKey(note)).font(.footnote).foregroundStyle(.secondary) }
