@@ -24,42 +24,20 @@ IN = 0.26                      # how far the panes lie behind the bands' lips
 def build(b):
     head = [SOFFIT] + [SOFFIT + FLOOR * i for i in range(1, 10)]
     body = [446.75 + FLOOR * i for i in range(9)]
-    volume(b, 'head', HEAD, SOFFIT, TOP, [(z, z + 1.08) for z in head] + [(512.35, TOP)], (1, 1, -1, 1, 1))
-    volume(b, 'body', BODY, 443.9, SOFFIT + 0.05, [(z, z + 1.08) for z in body], (-1, 1, -1, 1, 1))
-    volume(b, 'base', BASE, 438.85, 444.35, [(438.85, 440.0), (442.85, 444.35)], (-1, 1, 1, 1, 1, 1))
+    volume(b, 'head', HEAD, SOFFIT, TOP, [(z, z + 1.08) for z in head] + [(512.35, TOP)])
+    volume(b, 'body', BODY, 443.9, SOFFIT + 0.05, [(z, z + 1.08) for z in body])
+    volume(b, 'base', BASE, 438.85, 444.35, [(438.85, 440.0), (442.85, 444.35)])
     overhangs(b); ground(b); roof(b); terrace(b); sign(b)
 
 
-def volume(b, name, ring, z0, z1, bands, start):
-    """Panes in a plane behind bands with a lip at their foot; behind the panes the posts of the inner front, one or two to a window."""
-    pane, posts = offset(ring, -IN if b.lod < 2 else -0.05), offset(ring, -IN + 0.06); n = len(ring)
+def volume(b, name, ring, z0, z1, bands):
+    """Glass in one plane behind bands with a lip at their foot. (The joints of the panes and bands are flush: they would be drawn lines.)"""
     with b.part(name):
         for (z, t) in bands:
             if b.lod == 0: b.rings([[(x, y, h) for x, y in offset(ring, o)] for o, h in ((-IN - 0.05, z), (0, z), (0, z + 0.09), (-0.07, z + 0.09), (-0.07, t), (-IN - 0.05, t))], BAND, tone=TONE)
             elif b.lod == 1: b.rings([[(x, y, h) for x, y in offset(ring, o)] for o, h in ((-IN - 0.05, z), (-0.03, z), (-0.03, t), (-IN - 0.05, t))], BAND, tone=TONE)
             else: b.rings([[(x, y, h) for x, y in offset(ring, -0.03)] for h in (z, t)], BAND, tone=TONE)
-        gaps = [(t, z) for (_, t), (z, _) in zip(bands, bands[1:])]
-        if bands[0][0] > z0 + 0.3: gaps.insert(0, (z0, bands[0][0]))
-        if bands[-1][1] < z1 - 0.3: gaps.append((bands[-1][1], z1))
-        posts_far = gaps if len(gaps) == 1 else [(sum(gaps[0]) / 2, sum(gaps[-1]) / 2)]  # (ends in the middle of a window, where the light is right)
-        for i in range(n):
-            a, c = pane[i], pane[(i + 1) % n]; P, l = b.on_wall(a, c); m = 2.815; k = max(1, round(l / m)); m = l / k if abs(l / k - m) < 0.12 else m
-            us = [0.0] + [q for q in ((m * j if start[i] > 0 else l - m * j) for j in range(1, k + 1)) if 0.7 < q < l - 0.7] + [l]; us.sort()
-            if b.lod == 0:
-                for z, t in gaps:
-                    for u, v in zip(us, us[1:]): b.face([P(u, z - 0.03), P(v, z - 0.03), P(v, t + 0.03), P(u, t + 0.03)], GLASS, tone=b.random.choice((-10, -5, 0, 0, 4, 9)))
-            else: b.face([P(0, z0), P(l, z0), P(l, z1 - 0.05), P(0, z1 - 0.05)], GLASS)
-            if b.lod == 2: continue
-            Q, lq = b.on_wall(posts[i], posts[(i + 1) % n]); o = (P(0, 0)[0] - Q(0, 0)[0]) * (c[0] - a[0]) / l + (P(0, 0)[1] - Q(0, 0)[1]) * (c[1] - a[1]) / l
-            for j, (u, v) in enumerate(zip(us, us[1:])):  # (the posts of two walls meet at the corner)
-                w = v - u; strips = [(0, o + 0.2)] if j == 0 else [(o + u - 0.2, o + u + 0.2)]
-                if w > 2: strips += [(o + u + w / 2 - 0.13, o + u + w / 2 + 0.13)] + ([(o + u + w * 0.25 + 0.02, o + u + w * 0.25 + 0.12)] if b.lod == 0 else [])
-                if j == len(us) - 2: strips.append((o + v - 0.2, lq))
-                for s, q in strips:  # (storey by storey; a long one would take its shade from its hidden ends)
-                    for z, t in gaps if b.lod == 0 else posts_far: b.face([Q(s, z - 0.03), Q(q, z - 0.03), Q(q, t + 0.03), Q(s, t + 0.03)], POST, tone=TONE - 26)
-                for s, turn in ([(o + 0.2, 1)] if j == 0 else []) + ([(o + v - 0.2, -1)] if j == len(us) - 2 else []): q = [Q(s, z0 + 0.02), Q(s, z0 + 0.02, -0.07), Q(s, z1 - 0.06, -0.07), Q(s, z1 - 0.06)]; b.face(q[::turn], POST, tone=TONE - 26)
-                if b.lod == 0 and j:
-                    for z, t in bands: b.face([P(u - 0.02, z + 0.12, IN - 0.02), P(u + 0.02, z + 0.12, IN - 0.02), P(u + 0.02, t - 0.03, IN - 0.02), P(u - 0.02, t - 0.03, IN - 0.02)], BAND, tone=-24)
+        b.rings([[(x, y, h) for x, y in offset(ring, -IN if b.lod < 2 else -0.05)] for h in (z0, z1 - 0.05)], GLASS)
 
 
 def overhangs(b):
