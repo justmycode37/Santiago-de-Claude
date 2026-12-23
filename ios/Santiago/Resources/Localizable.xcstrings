@@ -13876,8 +13876,7 @@
             "value": "Escursioni"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Hill": {
       "extractionState": "manual",
@@ -18408,8 +18407,7 @@
             "value": "Mountain bike"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Mountain hut": {
       "extractionState": "manual",
@@ -27395,8 +27393,7 @@
             "value": "Comprensori sciistici"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Ski history deleted.": {
       "localizations": {
