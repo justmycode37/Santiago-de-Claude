@@ -1,0 +1,60 @@
+// LOGIC_TEST
+import CoreGraphics
+import CoreLocation
+import Foundation
+import Metal
+import Testing
+@testable import Santiago
+
+/// The world drawn into a picture: the shaders compile, and things are where the camera has them.
+struct WorldRenderTests {
+    private func grid(_ picture: (WorldPicture) async throws -> Void) async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let p = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
+            $0.add(GridPart(CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391), height: 540))
+        }
+        try await picture(try #require(p))
+    }
+
+    /// The numbers in the shaders' own structures lie where Swift puts them.
+    @Test func bothSidesAgreeOnTheLayout() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let l = try await device.makeLibrary(source: WorldShaders.common + """
+        kernel void sizes(device uint* out [[buffer(0)]], constant World& w [[buffer(1)]], constant Place& p [[buffer(2)]]) {
+            out[0] = sizeof(World); out[1] = sizeof(Place); out[2] = uint(w.focal); out[3] = uint(w.rise); out[4] = uint(p.rise);
+        }
+        """, options: nil)
+        let state = try await device.makeComputePipelineState(function: try #require(l.makeFunction(name: "sizes")))
+        let c = try #require(device.makeCommandQueue()?.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder())
+        let out = try #require(device.makeBuffer(length: 64, options: .storageModeShared))
+        var u = WorldUniforms(), p = WorldPlace(offset: .zero, scale: 1, rise: 9)
+        (u.focal, u.rise) = (17, 5)
+        e.setComputePipelineState(state)
+        e.setBuffer(out, offset: 0, index: 0)
+        e.setBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+        e.setBytes(&p, length: MemoryLayout<WorldPlace>.stride, index: 2)
+        e.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        e.endEncoding()
+        await withCheckedContinuation { done in c.addCompletedHandler { _ in done.resume() }; c.commit() }
+        let v = out.contents().bindMemory(to: UInt32.self, capacity: 5)
+        #expect((0..<5).map { Int(v[$0]) } == [MemoryLayout<WorldUniforms>.stride, MemoryLayout<WorldPlace>.stride, 17, 5, 9])
+    }
+
+    /// A red post of 100 m at the middle of the map stands on the middle of the screen, as tall as the camera says.
+    @Test(arguments: [(60.0, 0.0), (35, 200)]) func thePostStandsWhereItShould(pitch: Double, bearing: Double) async throws {
+        try await grid { p in
+            let c = p.camera(46.9489, 7.4391, 16, pitch, bearing), out = await p.draw(c)
+            #expect(out.error == nil && p.renderer.blend == 1)
+            let f = try #require(p.renderer.frame), at = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+            @MainActor func red(_ height: Double) throws -> Bool { let v = p.colour(try #require(f.point(f.metres(at, height: 540 + height)))); return v.x > 0.4 && v.y < 0.3 && v.z < 0.3 }
+            #expect(try red(3) && red(50) && red(96) && !red(108))
+        }
+    }
+
+    @Test func flatThereIsNoWorld() async throws {
+        try await grid { p in
+            await p.draw(p.camera(46.9489, 7.4391, 16, 1))
+            #expect(p.renderer.blend == 0 && p.colour(CGPoint(x: 100, y: 100)) == SIMD3(1, 0, 1))
+        }
+    }
+}
