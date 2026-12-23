@@ -29,14 +29,35 @@ nonisolated struct LatLon: Hashable, Codable, Sendable {
 nonisolated enum Folding {
     /// Lower case, without accents, ß as ss, spaces collapsed: what two spellings of a name are compared by.
     static func fold(_ s: String) -> String {
-        s.lowercased()
-            .folding(options: [.diacriticInsensitive], locale: nil)
-            .replacingOccurrences(of: "ß", with: "ss")
-            .split(whereSeparator: { $0.isWhitespace })
-            .joined(separator: " ")
+        var out = String.UnicodeScalarView(), space = false
+        func put(_ u: Unicode.Scalar) {
+            if space, !out.isEmpty { out.append(" ") }
+            space = false
+            out.append(u)
+        }
+        // (only the accents of Latin, Greek and Cyrillic go: other scripts' marks are part of their words)
+        for u in s.lowercased().decomposedStringWithCanonicalMapping.unicodeScalars where !(0x300...0x36F).contains(u.value) {
+            if u.properties.isWhitespace { space = true } else if u == "ß" { put("s"); put("s") } else { put(u) }
+        }
+        return String(out)
     }
 
-    /// The words of a text (letters and digits, folded).
+    /// The words of a text in any script (letters and digits with their marks, folded).
+    static func anyWords(_ s: String) -> [String] {
+        fold(s).unicodeScalars.split { u in
+            switch u.properties.generalCategory {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber, .letterNumber, .otherNumber,
+                 .nonspacingMark, .spacingMark, .enclosingMark: return false
+            default: return true
+            }
+        }.map { String(Substring($0)) }
+    }
+
+    /// Whether the text starts with the word, compared by code points: in Devanagari or Thai a word being typed ends in the
+    /// middle of what Swift counts as one character.
+    static func starts(_ text: String, with word: String) -> Bool { text.unicodeScalars.starts(with: word.unicodeScalars) }
+
+    /// The words of a text (Latin letters and digits, folded), as the search compares names.
     static func words(_ s: String) -> [String] {
         fold(s).split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) }).map(String.init)
     }

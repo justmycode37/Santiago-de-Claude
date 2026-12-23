@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-/// tools/test_search_history.mts and tools/test_saved_places.mts, on the Swift port.
+/// "search-history, saved-places, saved-journeys & recent-shortcuts" of tools/test_places_storage.mts, on the Swift port.
 @MainActor
 final class SearchHistoryTests: XCTestCase {
     let min = 60e3, day = 24 * 3600e3
@@ -279,5 +279,205 @@ final class SearchHistoryTests: XCTestCase {
         for i in 0..<SavedLog.maxFavs { XCTAssertTrue(s.addFav(place("P\(i)", (7 + Double(i) / 50, 46), kind: "other", origin: "place"), now: t0 + Double(i))) }
         XCTAssertFalse(s.addFav(place("One more", (9, 46), kind: "other", origin: "place"), now: t0 + 99))
         XCTAssertEqual(s.list.count, SavedLog.maxFavs)
+    }
+
+    func testMuchUsedIsOneUseAQuarterHour() {
+        var log = HistoryLog()
+        for i in stride(from: 0.0, through: 30 * 24 * 6, by: 1) { log.record(P("Busy", (7.5, 47)), now: t0 + i * 10 * min) }
+        XCTAssertEqual(log.list[0].s, 0.5, accuracy: 0.01)
+    }
+
+    func testTypedTextInAnyScript() {
+        var log = HistoryLog()
+        log.record(P("Москва", (37.6173, 55.7558)), now: t0)
+        log.record(P("القاهرة", (31.2357, 30.0444)), now: t0 + min)
+        log.record(P("東京駅", (139.7671, 35.6812)), now: t0 + 2 * min)
+        func hit(_ t: String) -> String { titles(log.matching(t, 5, now: t0 + 3 * min)) }
+        XCTAssertEqual(["моск", "МОСКВА", "القا", "東京", "zzz"].map(hit), ["Москва", "Москва", "القاهرة", "東京駅", ""])
+        log = HistoryLog()
+        log.record(P("नमस्ते दिल्ली", (77.2, 28.6)), now: t0)
+        log.record(P("กรุงเทพ", (100.5, 13.75)), now: t0 + min)
+        log.record(P("ベルン", (7.44, 46.95)), now: t0 + 2 * min)
+        XCTAssertEqual(["दिल्", "ते", "กรุง", "เทพ", "ベル", "ルン"].map(hit), ["नमस्ते दिल्ली", "", "กรุงเทพ", "", "ベルン", ""], "marks stay in their word")
+        var s = SavedLog()
+        s.setRole(.home, kramgasse, now: t0)
+        s.setRole(.work, office, now: t0)
+        for (p, name) in [(cafe, "Дом друзей"), (zurich, "بيت أمي"), (place("Tokyo Station", (139.7671, 35.6812)), "東京駅")] {
+            s.addFav(p, now: t0)
+            s.rename(s.find(p)!.id, name)
+        }
+        func typed(_ t: String, _ names: [SavedRole: String] = [:]) -> String { s.matching(t, 5, roleNames: names).map(\.label).joined(separator: ", ") }
+        XCTAssertEqual(["дом", "ДОМ д", "بيت", "東京", "дом zzz"].map { typed($0) }, ["Дом друзей", "Дом друзей", "بيت أمي", "東京駅", ""])
+        XCTAssertEqual(["zuhause", "arb", "home"].map { typed($0, [.home: "Zuhause", .work: "Arbeit"]) }, ["Kramgasse 12", "Wankdorf City", "Kramgasse 12"])
+        XCTAssertEqual(typed("дом", [.home: "Дом"]), "Kramgasse 12, Дом друзей")
+    }
+
+    /// A star under Home or Work is kept with its name, and is back once the role moves or goes.
+    func testAStarUnderHomeComesBack() {
+        func roles(_ s: SavedLog) -> String { s.list.map { "\($0.role.rawValue):\($0.role == .fav ? $0.label : $0.p.title)" }.joined(separator: ", ") }
+        func starred() -> SavedLog {
+            var s = SavedLog()
+            s.addFav(cafe, now: t0)
+            s.rename(s.find(cafe)!.id, "Anna")
+            s.addFav(zurich, now: t0 + min)
+            XCTAssertTrue(s.setRole(.home, cafe, now: t0 + 2 * min))
+            return s
+        }
+        var s = starred()
+        XCTAssertEqual(roles(s), "home:Café Fédéral, fav:Zürich HB")
+        XCTAssertEqual(s.get(.home)?.label, "Anna")
+        s.setRole(.home, kramgasse, now: t0 + 3 * min)
+        XCTAssertEqual(roles(s), "home:Kramgasse 12, fav:Anna, fav:Zürich HB")
+        s = starred()
+        s.setRole(.home, cafe, now: t0 + 3 * min)
+        s.setRole(.work, cafe, now: t0 + 4 * min)
+        XCTAssertEqual(roles(s), "work:Café Fédéral, fav:Zürich HB")
+        s.remove(s.get(.work)!.id)
+        XCTAssertEqual(roles(s), "fav:Anna, fav:Zürich HB")
+        s.remove(s.find(cafe)!.id)
+        XCTAssertEqual(roles(s), "fav:Zürich HB")
+        s = SavedLog()
+        s.setRole(.home, cafe, now: t0)
+        s.setRole(.home, kramgasse, now: t0 + min)
+        XCTAssertEqual(roles(s), "home:Kramgasse 12", "never starred: no star")
+        s = SavedLog()
+        for i in 0..<SavedLog.maxFavs { s.addFav(place("Fav \(i)", (7 + Double(i) / 100, 46), kind: "address", origin: "address"), now: t0 + Double(i)) }
+        s.setRole(.home, s.list[0].p, now: t0 + 99)
+        XCTAssertTrue(s.addFav(cafe, now: t0 + 100), "not one of the 30 meanwhile")
+        s.setRole(.home, kramgasse, now: t0 + 101)
+        XCTAssertEqual(s.list.count, SavedLog.maxFavs + 2, "back as one over them, none lost")
+        XCTAssertEqual(s.find(cafe)?.role, .fav)
+        XCTAssertFalse(s.addFav(office, now: t0 + 102))
+    }
+
+    func testStoredSavedPlacesThatAreNotRight() {
+        let d = defaults()
+        let k = #"{"title":"Kramgasse 12","sub":"","kind":"address","origin":"address","lat":46.9478,"lon":7.4512}"#
+        let o = #"{"title":"Wankdorf City","sub":"","kind":"station","origin":"kante","lat":46.9681,"lon":7.4648}"#
+        let c = #"{"title":"Café Fédéral","sub":"","kind":"cafe","origin":"place","lat":46.9467,"lon":7.4440}"#
+        d.set(Data("""
+        {"v":1,"items":[{"id":"a","role":"home","t":1,"p":\(k)},{"id":"b","role":"home","t":1,"p":\(o)},{"id":"c","role":"fav","t":1,"p":\(c.replacingOccurrences(of: "\"cafe\"", with: "\"<img>\""))},
+         {"id":"d","role":"boss","t":1,"p":\(c)},{"id":"e","role":"fav","t":"x","p":\(c)},{"id":"a","role":"fav","t":1,"p":\(o)},
+         {"id":"f","role":"fav","t":1,"p":\(k)},{"id":"g","role":"fav","t":1,"star":5,"p":\(c),"name":"\(String(repeating: "x", count: 500))"},null,7]}
+        """.utf8), forKey: SavedPlaces.key)
+        let s = SavedPlaces(defaults: d)
+        XCTAssertEqual(names(s.log), "home:Kramgasse 12, fav:Café Fédéral")
+        XCTAssertNil(s.list.last?.star)
+        d.set(Data("{not json".utf8), forKey: SavedPlaces.key)
+        XCTAssertEqual(SavedPlaces(defaults: d).count, 0)
+    }
+
+    // MARK: Saved journeys
+
+    private let hour = 3600
+    private var js0: Int { 1_797_000_000 }
+    private var jt0: Double { Double(js0) * 1000 }
+    private func end(_ title: String, _ ll: (Double, Double), id: String = "") -> Kante_V1_ShareEnd {
+        var e = Kante_V1_ShareEnd()
+        e.title = title
+        e.pos.lonE7 = Int32((ll.0 * 1e7).rounded()); e.pos.latE7 = Int32((ll.1 * 1e7).rounded())
+        if !id.isEmpty { e.kanteID = id }
+        return e
+    }
+    private func trip(_ rides: String, dep: Int = 3600, to: Kante_V1_ShareEnd? = nil) -> Kante_V1_SharedJourney {
+        var j = Kante_V1_SharedJourney()
+        j.from = end("Bern", (7.4391, 46.9490), id: "st:8507000")
+        j.to = to ?? end("Zürich HB", (8.5402, 47.3782), id: "st:8503000")
+        j.mode = .depart
+        j.at = UInt32(js0 + dep)
+        j.rides = rides
+        j.description_p = "\(rides) · IC 8"
+        return j
+    }
+    private func add(_ log: inout SavedJourneyLog, _ rides: String, _ dep: Int = 3600, to: Kante_V1_ShareEnd? = nil) -> Bool {
+        log.add(trip(rides, dep: dep, to: to), dep: js0 + dep, arr: js0 + dep + hour, now: jt0)
+    }
+    private func rides(_ log: SavedJourneyLog, _ now: Double? = nil) -> String { log.list(now: now ?? jt0).map(\.record.rides).joined(separator: ", ") }
+
+    func testSavedJourneys() {
+        var log = SavedJourneyLog()
+        let basel = end("Basel SBB", (7.5895, 47.5476))
+        XCTAssertTrue(add(&log, "ic|1", 3 * hour))
+        XCTAssertTrue(add(&log, "ic|2"))
+        XCTAssertTrue(add(&log, "ic|3", 2 * hour, to: basel))
+        XCTAssertEqual(rides(log), "ic|2, ic|3, ic|1", "the next to leave first")
+        XCTAssertNil(log.find(trip("ic|3"), now: jt0), "to another place")
+        XCTAssertFalse(add(&log, "ic|2"), "saved already")
+        var near = trip("ic|2")
+        near.from = end("Your location", (7.43912, 46.94902))
+        XCTAssertNotNil(log.find(near, now: jt0))
+        var quay = trip("ic|2")
+        quay.from = end("Bern", (7.4395, 46.9485), id: "st:8507000")
+        XCTAssertNotNil(log.find(quay, now: jt0), "the station, wherever its point")
+        quay.from.kanteID = ""
+        XCTAssertNil(log.find(quay, now: jt0))
+        // the stop on the way, and how long
+        func via(_ stay: UInt32, _ ll: (Double, Double) = (7.9077, 47.3519), id: String = "st:8500218") -> Kante_V1_SharedJourney {
+            var j = trip("ic|2")
+            j.via = end("Olten", ll, id: id)
+            j.viaStayS = stay
+            return j
+        }
+        XCTAssertNil(log.find(via(300), now: jt0))
+        XCTAssertTrue(log.add(via(300), dep: js0 + hour, arr: js0 + 2 * hour, now: jt0))
+        XCTAssertNil(log.find(via(1800), now: jt0))
+        XCTAssertNotNil(log.find(via(300, (7.9085, 47.3525)), now: jt0))
+        XCTAssertNil(log.find(via(300, id: ""), now: jt0))
+        let id = log.find(trip("ic|1"), now: jt0)!.id
+        log.remove(id, now: jt0)
+        log.remove("nope", now: jt0)
+        XCTAssertNil(log.find(trip("ic|1"), now: jt0))
+    }
+
+    func testASavedJourneyStaysForTwoHoursAfterItsArrival() {
+        var log = SavedJourneyLog()
+        XCTAssertFalse(add(&log, "ic|0", -3 * hour), "over since two hours")
+        XCTAssertTrue(add(&log, "ic|1", -hour / 2))
+        XCTAssertTrue(add(&log, "ic|2", -2 * hour))
+        XCTAssertTrue(add(&log, "ic|3"))
+        XCTAssertEqual(rides(log), "ic|2, ic|1, ic|3")
+        XCTAssertEqual(rides(log, jt0 + Double(hour) * 1000), "ic|1, ic|3")
+        let e = log.find(trip("ic|3"), now: jt0)!, late = e.arr + 600
+        log.extend(e.id, arr: late, now: jt0)
+        log.extend(e.id, arr: js0, now: jt0)
+        XCTAssertEqual(log.find(trip("ic|3"), now: jt0)?.arr, late)
+        var full = SavedJourneyLog()
+        for i in 0..<SavedJourneyLog.maxJourneys { XCTAssertTrue(add(&full, "ic|\(i)", hour + i * 60)) }
+        XCTAssertFalse(add(&full, "ic|more"))
+        var bad = trip("")
+        XCTAssertFalse(log.add(bad, dep: js0, arr: js0 + 1, now: jt0), "no rides")
+        bad = trip("x"); bad.from.pos.lonE7 = 2_000_000_000
+        XCTAssertFalse(log.add(bad, dep: js0, arr: js0 + 1, now: jt0))
+        XCTAssertFalse(log.add(trip("x"), dep: js0 + 10, arr: js0, now: jt0), "it arrives before it leaves")
+    }
+
+    func testSavedJourneysAreKept() {
+        let d = defaults(), s = SavedJourneys(defaults: d)
+        XCTAssertTrue(s.add(trip("ic|1"), dep: js0 + hour, arr: js0 + 2 * hour, now: jt0))
+        SearchHistory(defaults: d).clear()
+        let back = SavedJourneys(defaults: d)
+        XCTAssertEqual(back.list(now: jt0).map(\.record.description_p), ["ic|1 · IC 8"])
+        d.set(Data(#"{"v":1,"items":[{"id":"a","j":"AAAA","dep":1,"arr":2,"t":3},{"id":"b"},null]}"#.utf8), forKey: SavedJourneys.key)
+        XCTAssertEqual(SavedJourneys(defaults: d).list(now: 1).count, 0)
+    }
+
+    func testTheIconsShortcuts() {
+        let d = defaults(), h = SearchHistory(defaults: d), s = SavedPlaces(defaults: d), now = SearchHistory.now() - 60 * min
+        func labels() -> String { RecentShortcut.list(history: h, saved: s).map(\.label).joined(separator: ", ") }
+        let thun = place("Thun", (7.6296, 46.7548), kanteID: "st:8507100"), bern = place("Bern", (7.4391, 46.9490), kanteID: "st:8507000")
+        XCTAssertEqual(labels(), "")
+        h.record(place: thun, now: now)
+        h.record(place: zurich, now: now + min)
+        h.record(.category(.init(key: "restaurants", label: "Restaurants")), now: now + 2 * min)
+        XCTAssertEqual(labels(), "Zürich HB, Thun")
+        h.record(.trip(from: bern, to: thun), now: now + 3 * min)
+        XCTAssertEqual(labels(), "Bern → Thun, Zürich HB")
+        s.setRole(.home, zurich)
+        XCTAssertEqual(labels(), "Bern → Thun, Thun")
+        let first = RecentShortcut.list(history: h, saved: s)[0]
+        XCTAssertEqual(RecentShortcut.id(in: first.link), first.id)
+        for other in ["#go=recent&id=", "#go=home", "#go=recent&id=a b", "#go=recent&id=abc&x=1"] { XCTAssertNil(RecentShortcut.id(in: other), other) }
+        h.isOn = { false }
+        XCTAssertEqual(labels(), "")
     }
 }
