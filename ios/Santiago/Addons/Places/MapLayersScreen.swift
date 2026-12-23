@@ -14,7 +14,7 @@ struct MapLayersScreen: View {
                 ForEach(MapGroup.placeGroups) { group in
                     Toggle(isOn: binding(group)) {
                         HStack(spacing: 12) {
-                            SettingIcon(symbol: PlaceGlyph.symbol(group.glyph), color: group.color)
+                            SettingIcon(symbol: PlaceGlyph.symbol(group.glyph))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(LocalizedStringKey(group.label))
                                 if let note = group.note { Text(LocalizedStringKey(note)).font(.footnote).foregroundStyle(.secondary) }

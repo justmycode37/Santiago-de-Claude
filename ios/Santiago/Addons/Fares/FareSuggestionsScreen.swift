@@ -29,10 +29,10 @@ struct FareSuggestionsScreen: View {
             Section {
                 NavigationLink { FareProfileScreen() } label: {
                     SettingValue(title: "Travel profile", value: fares.profile.hasHalfFare == true ? Text("Half Fare") : Text("Full fare"),
-                                 symbol: "person.text.rectangle.fill")
+                                 symbol: "person.text.rectangle")
                 }
                 NavigationLink { TripHistoryScreen() } label: {
-                    SettingValue(title: "Trip history", value: Text(verbatim: "\(fares.trips.count)"), symbol: "ticket.fill", color: .rose)
+                    SettingValue(title: "Trip history", value: Text(verbatim: "\(fares.trips.count)"), symbol: "ticket")
                 }
             } footer: {
                 if !r.ranked.isEmpty { Text("Estimates repeat your recent travel pattern. Check fares and validity with SBB.") }
@@ -62,7 +62,7 @@ struct FareSuggestionsScreen: View {
                 if savings > 0 {
                     Label {
                         Text("Estimated savings of \(savings.chf) over \(period) compared with buying the same route tickets.")
-                    } icon: { Image(systemName: "arrow.down.circle.fill") }
+                    } icon: { Image(systemName: "arrow.down.circle") }
                         .font(.subheadline.weight(.medium)).foregroundStyle(Palette.live)
                         .padding(.top, 4)
                 }

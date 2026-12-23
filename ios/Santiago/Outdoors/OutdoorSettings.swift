@@ -11,13 +11,13 @@ struct OutdoorSettings: View {
         let store = outdoors.store(sport), recorder = store.recorder
         Section {
             if let lifts = store.lifts {
-                SettingToggle(title: "Lift busyness", note: "Which lifts are open, and about how long the wait is (an estimate).", symbol: "clock", color: .navy,
+                SettingToggle(title: "Lift busyness", note: "Which lifts are open, and about how long the wait is (an estimate).", symbol: "clock",
                               isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) }))
             }
             SettingToggle(title: sport == .ski ? "Track my skiing speed" : "Track my riding speed",
                           note: sport == .ski ? "In a ski area, your location measures how fast you ski on each kind of run. Kept only on this device."
                               : "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb. Kept only on this device.",
-                          symbol: "speedometer", color: .navy, isOn: Binding(get: { recorder.isOn }, set: { recorder.isOn = $0 }))
+                          symbol: "speedometer", isOn: Binding(get: { recorder.isOn }, set: { recorder.isOn = $0 }))
             if let stats = recorder.stats { SportStatsTable(sport: sport, stats: stats) }
             if let mine = recorder.mine { Text(mine.note(sport)).font(.footnote).foregroundStyle(.secondary) }
             if !recorder.history.isEmpty {

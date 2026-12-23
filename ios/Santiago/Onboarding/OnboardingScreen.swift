@@ -149,7 +149,7 @@ struct OnboardingScreen: View {
     private func need(_ title: LocalizedStringKey, _ note: LocalizedStringKey?, _ symbol: String, _ color: MapColor,
                       _ key: WritableKeyPath<Settings, Bool>, _ includedIn: KeyPath<Settings, Bool>? = nil) -> some View {
         let included = includedIn.map { store.settings.effective[keyPath: $0] } ?? false
-        return SettingToggle(title: title, note: note, symbol: symbol, color: color,
+        return SettingToggle(title: title, note: note, symbol: symbol,
                              isOn: Binding(get: { included || store.settings[keyPath: key] }, set: { on in withAnimation { store.settings[keyPath: key] = on } }))
             .disabled(included)
     }

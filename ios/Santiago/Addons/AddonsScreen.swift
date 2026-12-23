@@ -66,7 +66,7 @@ struct AddonDetailScreen: View {
             if !addon.needs.isEmpty {
                 Section {
                     ForEach(addon.needs, id: \.self) { need in
-                        SettingLabel(title: need.title, note: need.note(addon), symbol: need.symbol, color: need.color)
+                        SettingLabel(title: need.title, note: need.note(addon), symbol: need.symbol)
                     }
                 } header: { Text("What it needs") }
             }
@@ -162,7 +162,7 @@ struct AddonPreferences: View {
         case .station3D:
             Section {
                 SettingToggle(title: "First-person walk-through", note: "The 3D station view offers a walk-through from your eye level.",
-                              symbol: "eye.fill", isOn: $store.settings.firstPerson)
+                              symbol: "eye", isOn: $store.settings.firstPerson)
             } header: { Text("Settings") }
         case .ar, .hiking:
             EmptyView()
@@ -172,15 +172,15 @@ struct AddonPreferences: View {
             OutdoorSettings(sport: .mtb)
         case .events:
             Section {
-                SettingToggle(title: "Community events", note: "Show events on the map.", symbol: "calendar", color: .tang, isOn: layerBinding(.events))
+                SettingToggle(title: "Community events", note: "Show events on the map.", symbol: "calendar", isOn: layerBinding(.events))
                 NavigationLink(value: SettingsPlace.events) { SettingLabel(title: "All events", symbol: "list.bullet") }
             } header: { Text("Settings") }
             Section {
-                SettingToggle(title: "Blind or low vision", note: "Events and groups for blind and low-vision people.", symbol: "eye.fill", color: .rose,
+                SettingToggle(title: "Blind or low vision", note: "Events and groups for blind and low-vision people.", symbol: "eye",
                               isOn: $store.settings.lowVision)
-                SettingToggle(title: "Free food", symbol: "fork.knife", color: .tang, isOn: $store.settings.freeFood)
-                SettingToggle(title: "Women’s groups", symbol: "person.fill", color: .rose, isOn: $store.settings.women)
-                SettingToggle(title: "Adaptive sport", note: "Sport for disabled people.", symbol: "figure.roll", color: .sun,
+                SettingToggle(title: "Free food", symbol: "fork.knife", isOn: $store.settings.freeFood)
+                SettingToggle(title: "Women’s groups", symbol: "person", isOn: $store.settings.women)
+                SettingToggle(title: "Adaptive sport", note: "Sport for disabled people.", symbol: "figure.roll",
                               isOn: $store.settings.adaptiveSport)
             } header: { Text("Events for you") } footer: {
                 Text("You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event.")
@@ -189,17 +189,17 @@ struct AddonPreferences: View {
             let shown = MapGroup.placeGroups.filter { !store.settings.mapHidden.contains($0.rawValue) }.count
             Section {
                 NavigationLink(value: SettingsPlace.mapLayers) {
-                    SettingValue(title: "Map layers", value: Text("\(shown) of \(MapGroup.placeGroups.count)"), symbol: "square.3.layers.3d", color: .rose)
+                    SettingValue(title: "Map layers", value: Text("\(shown) of \(MapGroup.placeGroups.count)"), symbol: "square.3.layers.3d")
                 }
             } header: { Text("Settings") }
         case .fares:
             Section {
-                SettingToggle(title: "Trip history", note: "Save rides you confirm on this device for fare suggestions.", symbol: "ticket.fill",
+                SettingToggle(title: "Trip history", note: "Save rides you confirm on this device for fare suggestions.", symbol: "ticket",
                               isOn: $store.settings.fareTracking)
                 if store.settings.fareTracking {
                     NavigationLink(value: SettingsPlace.fares) {
                         SettingLabel(title: "Fare suggestions", note: fares.trips.isEmpty ? "See how your saved trips compare" : "\(fares.trips.count) saved trips",
-                                     symbol: "chart.bar.fill", color: .rose)
+                                     symbol: "chart.bar")
                     }
                 } else if !fares.trips.isEmpty { // (trips stay when they are no longer kept: they can be cleared from here)
                     Button("Clear saved trips", role: .destructive) { clearTrips = true }
@@ -221,17 +221,16 @@ struct AddonPreferences: View {
     }
 }
 
-/// The add-on's tile: its colour with a glyph.
+/// The add-on's symbol: plain, in the accent.
 struct AddonIcon: View {
     let addon: Addon
     var size: CGFloat = 40
 
     var body: some View {
         Image(systemName: addon.symbol)
-            .font(.system(size: size * 0.46, weight: .semibold))
-            .foregroundStyle(addon.color.ink)
+            .font(.system(size: size * 0.6))
+            .foregroundStyle(Palette.accentInk)
             .frame(width: size, height: size)
-            .background(addon.color.fill.gradient, in: RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
             .accessibilityHidden(true)
     }
 }
