@@ -1,9 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "9": {
-      "extractionState": "manual"
-    },
     " · arrive %@": {
       "localizations": {
         "de": {
@@ -310,6 +307,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ ogni due settimane, %2$@"
+          }
+        }
+      }
+    },
+    "%@ for some of the toilets": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ für einen Teil der WCs"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pour une partie des toilettes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ per alcuni dei WC"
           }
         }
       }
@@ -3437,6 +3456,9 @@
         }
       }
     },
+    "9": {
+      "extractionState": "manual"
+    },
     "A careful pace, or with small children": {
       "localizations": {
         "de": {
@@ -4012,6 +4034,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aggiungi %@"
+          }
+        }
+      }
+    },
+    "Add Home and Work": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuhause und Arbeit hinzufügen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter domicile et travail"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiungi casa e lavoro"
           }
         }
       }
@@ -9899,6 +9943,28 @@
         }
       }
     },
+    "Connections unavailable right now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindungen momentan nicht verfügbar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correspondances indisponibles pour le moment"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collegamenti non disponibili al momento"
+          }
+        }
+      }
+    },
     "Contact %@ to enrol": {
       "localizations": {
         "de": {
@@ -13943,6 +14009,28 @@
         }
       }
     },
+    "Fee %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebühr %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarif %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tariffa %@"
+          }
+        }
+      }
+    },
     "Fewer stairs": {
       "localizations": {
         "de": {
@@ -15236,6 +15324,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Da"
+          }
+        }
+      }
+    },
+    "From here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von hier"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D’ici"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da qui"
           }
         }
       }
@@ -19476,6 +19586,28 @@
         }
       }
     },
+    "Leave": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losgehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti"
+          }
+        }
+      }
+    },
     "Leave %@": {
       "localizations": {
         "de": {
@@ -19494,6 +19626,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partenza %@"
+          }
+        }
+      }
+    },
+    "Leave at": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losgehen um"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir à"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti alle"
+          }
+        }
+      }
+    },
+    "Leave at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um %@ losgehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti alle %@"
           }
         }
       }
@@ -19538,6 +19714,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esci dalla prima persona"
+          }
+        }
+      }
+    },
+    "Leave in": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losgehen in"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir dans"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti tra"
           }
         }
       }
@@ -23788,6 +23986,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna connessione"
+          }
+        }
+      }
+    },
+    "No connection found right now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurzeit keine Verbindung gefunden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune correspondance trouvée pour le moment"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun collegamento trovato al momento"
+          }
+        }
+      }
+    },
+    "No connection · as of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Internetverbindung · Stand %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de connexion · état à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna connessione · dati delle %@"
           }
         }
       }
@@ -34052,6 +34294,28 @@
         }
       }
     },
+    "Show what leaves near you": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigen, was in der Nähe fährt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir ce qui part près de vous"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra cosa parte qui vicino"
+          }
+        }
+      }
+    },
     "Show where I am": {
       "localizations": {
         "de": {
@@ -34202,6 +34466,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lo mostra sulla mappa"
+          }
+        }
+      }
+    },
+    "Shows the connections": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt die Verbindungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche les correspondances"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra i collegamenti"
           }
         }
       }
@@ -46845,6 +47131,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Posizione attuale"
+          }
+        }
+      }
+    },
+    "Your location shows the stops around you and starts journeys there.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Standort zeigt die Haltestellen um Sie herum, und Reisen beginnen dort."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre position montre les arrêts autour de vous et les trajets partent de là."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tua posizione mostra le fermate intorno a te e i viaggi iniziano da lì."
           }
         }
       }

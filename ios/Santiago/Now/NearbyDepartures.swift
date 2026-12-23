@@ -29,11 +29,10 @@ protocol StopDirectory: AnyObject {
 final class NearbyDepartures {
     struct Stop: Identifiable {
         var stop: NearbyStop
-        /// nil while its board has not come.
-        var services: [BoardDeparture]?
+        /// The last one read; nil while none has come.
+        var board: NearbyBoard?
+        /// The last try had no answer.
         var failed = false
-        /// When a board that could not be renewed was read.
-        var asOf: Date?
         var id: String { stop.id }
     }
 
@@ -44,16 +43,20 @@ final class NearbyDepartures {
     /// The point is where the traveller is (else the map's middle).
     private(set) var isHere = true
 
-    @ObservationIgnored private let kante: KanteClient
+    @ObservationIgnored private let ask: @Sendable (NearbyStop) async throws -> [BoardDeparture]
+    @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var anchor: CLLocationCoordinate2D?
     @ObservationIgnored private var refreshed: ContinuousClock.Instant? // (not the app's clock, which can jump)
-    @ObservationIgnored private var kept: [String: (board: [BoardDeparture], at: Date)] = [:]
+    @ObservationIgnored private var kept: [String: NearbyBoard] = [:]
     @ObservationIgnored private var version = 0
 
     /// Moving the map by less than this keeps the stops.
     private static let moved = 65.0, every = Duration.seconds(30)
 
-    init(kante: KanteClient = .shared) { self.kante = kante }
+    init(now: @escaping () -> Date = { AppClock.now }, ask: (@Sendable (NearbyStop) async throws -> [BoardDeparture])? = nil) {
+        self.now = now
+        self.ask = ask ?? { try await Self.board($0, .shared) }
+    }
 
     /// Renews what is shown for the stops near `c`: when it moved, when it is older than 30 s, or when asked to.
     func refresh(near c: CLLocationCoordinate2D, me: CLLocation?, directory: StopDirectory?, force: Bool = false) async {
@@ -71,32 +74,25 @@ final class NearbyDepartures {
         guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         stops = near.map { s in
             if var old = stops.first(where: { $0.id == s.id }) { old.stop = s; return old }
-            return Stop(stop: s, services: kept[s.id].map { DepartureBoard.services($0.board, now: AppClock.now) }, asOf: nil)
+            return Stop(stop: s, board: kept[s.id])
         }
         phase = .shown
         await withTaskGroup(of: (String, [BoardDeparture]?).self) { group in
-            for s in near { group.addTask { [kante] in (s.id, try? await Self.board(s, kante)) } }
+            for s in near { group.addTask { [ask] in (s.id, try? await ask(s)) } }
             for await (id, board) in group {
                 guard request == version, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
                 if let board {
-                    kept[id] = (board, AppClock.now)
-                    stops[i].services = DepartureBoard.services(board, now: AppClock.now)
-                    stops[i].failed = false
-                    stops[i].asOf = nil
-                } else if let old = kept[id], !DepartureBoard.services(old.board, now: AppClock.now).isEmpty {
-                    stops[i].services = DepartureBoard.services(old.board, now: AppClock.now)
-                    stops[i].asOf = old.at
-                } else {
-                    stops[i].services = []
-                    stops[i].failed = true
+                    kept[id] = NearbyBoard(departures: board, at: now())
+                    stops[i].board = kept[id]
                 }
+                stops[i].failed = board == nil
             }
         }
         if request == version { refreshed = .now }
         if kept.count > 20 { kept = kept.filter { k, _ in stops.contains { $0.id == k } } }
     }
 
-    private static func board(_ s: NearbyStop, _ kante: KanteClient) async throws -> [BoardDeparture] {
+    private nonisolated static func board(_ s: NearbyStop, _ kante: KanteClient) async throws -> [BoardDeparture] {
         var r = Kante_V1_DeparturesRequest()
         r.station = s.place.kanteID ?? s.id
         r.limit = 200
@@ -126,7 +122,7 @@ extension LargeHeading where Trailing == EmptyView {
     init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
 }
 
-/// "Nearby departures" on Now.
+/// "From here" on Now.
 struct NearbyDeparturesView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scene
@@ -135,7 +131,7 @@ struct NearbyDeparturesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if model.phase != .idle {
-                LargeHeading(model.isHere ? "Nearby departures" : "Departures near map centre")
+                LargeHeading(model.isHere ? "From here" : "Departures near map centre")
             }
             switch model.phase {
             case .idle: EmptyView()
@@ -190,20 +186,18 @@ private struct NearbyStopSection: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.row)
-            if let services = entry.services {
+            switch NearbyBoard.shown(entry.board, failed: entry.failed, now: now) {
+            case .loading: NearbySkeleton(rows: 2)
+            case .unavailable: note("Departures unavailable")
+            case .none: note("No departures in the next hours.")
+            case .departures(let services, let asOf):
                 ForEach(services) { d in
                     ThinLine()
-                    NearbyDepartureRow(departure: d, now: now, stale: entry.asOf != nil) {
+                    NearbyDepartureRow(departure: d, now: now, stale: asOf != nil) {
                         if d.cancelled || d.api.tripID.isEmpty { openBoard() } else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
                     }
                 }
-                if services.isEmpty {
-                    note(entry.failed ? "Departures unavailable" : "No departures in the next hours.")
-                } else if let asOf = entry.asOf {
-                    note("Departures as of \(SwissTime.clock(asOf))")
-                }
-            } else {
-                NearbySkeleton(rows: 2)
+                if let asOf { note("Departures as of \(SwissTime.clock(asOf))") }
             }
         }
         .padding(.bottom, 14)

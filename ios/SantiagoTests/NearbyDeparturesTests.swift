@@ -1,0 +1,77 @@
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+/// The boards of the stops near you: what is there while a new one is asked for, and when none comes.
+@MainActor final class NearbyDeparturesTests: XCTestCase {
+    private final class Stops: StopDirectory {
+        var names = ["a"]
+        func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] { names.map { NearbyStop(id: $0, name: $0, coordinate: c, distance: 10) } }
+    }
+    /// Answers when it is told to.
+    private actor Boards {
+        private var waiting: [CheckedContinuation<[BoardDeparture], any Error>] = []
+        var isHeld = false, fails = false
+        func hold(_ on: Bool) { isHeld = on }
+        func fail(_ on: Bool) { fails = on }
+        var count: Int { waiting.count }
+        func ask() async throws -> [BoardDeparture] {
+            if fails { throw URLError(.timedOut) }
+            if isHeld { return try await withCheckedThrowingContinuation { waiting.append($0) } }
+            return NearbyDeparturesTests.departures
+        }
+        func answer() { waiting.forEach { $0.resume(returning: NearbyDeparturesTests.departures) }; waiting = [] }
+    }
+    private nonisolated static let departures: [BoardDeparture] = {
+        var d = Kante_V1_Departure(), res = Kante_V1_DeparturesResponse()
+        (d.tripID, d.headsign, d.live, d.dep) = ("t", "Thun", true, UInt32(Fx.at(20)))
+        d.line = Fx.s3
+        res.departures = [d]
+        return DepartureBoard.board(res)
+    }()
+
+    private var time = Date(kante: Fx.noon)
+    private let stops = Stops(), boards = Boards()
+    private let bern = CLLocationCoordinate2D(latitude: 46.949, longitude: 7.439), away = CLLocationCoordinate2D(latitude: 46.959, longitude: 7.439)
+
+    /// "live", or "old": what the first stop's rows are shown as.
+    private func shown(_ m: NearbyDepartures) -> String? {
+        guard let s = m.stops.first else { return nil }
+        switch NearbyBoard.shown(s.board, failed: s.failed, now: time) {
+        case .loading: return "loading"
+        case .unavailable: return "unavailable"
+        case .none: return "none"
+        case .departures(_, let asOf): return asOf == nil ? "live" : "old"
+        }
+    }
+
+    func testAKeptBoardIsShownAsOldWhileANewOneIsOnItsWay() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await m.refresh(near: bern, me: nil, directory: stops)
+        XCTAssertEqual(shown(m), "live")
+        stops.names = ["b"]
+        await m.refresh(near: away, me: nil, directory: stops)
+        // back at the first stop five minutes later, and the answer takes its time
+        time += 300
+        stops.names = ["a"]
+        await boards.hold(true)
+        let refresh = Task { await m.refresh(near: bern, me: nil, directory: stops) }
+        while await boards.count == 0 { await Task.yield() }
+        XCTAssertEqual(m.stops.first?.id, "a")
+        XCTAssertEqual(shown(m), "old")
+        await boards.answer()
+        await refresh.value
+        XCTAssertEqual(shown(m), "live")
+    }
+
+    func testWithoutAnAnswerTheLastBoardStaysWithItsTime() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await m.refresh(near: bern, me: nil, directory: stops)
+        await boards.fail(true)
+        await m.refresh(near: bern, me: nil, directory: stops, force: true)
+        XCTAssertEqual(shown(m), "old")
+        await boards.fail(false)
+        await m.refresh(near: bern, me: nil, directory: stops, force: true)
+        XCTAssertEqual(shown(m), "live")
+    }
+}

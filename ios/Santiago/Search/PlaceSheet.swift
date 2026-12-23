@@ -27,6 +27,7 @@ struct PlaceSheet: View {
                 if current.kind == .stop {
                     StopCardBoard(stop: current)
                 } else {
+                    if !details.facts.isEmpty { Text(verbatim: SearchWords.facts(details.facts)) }
                     if !details.summary.isEmpty { Text(verbatim: details.summary) }
                     PlaceCardPhoto(details: details)
                 }
@@ -96,6 +97,7 @@ struct PlaceSheet: View {
 
     @ViewBuilder private var attribution: some View {
         let commons = details.photo?.contains("wikimedia") == true
+        if !details.source.isEmpty { Text("Source: \(details.source)").font(.caption).foregroundStyle(.secondary) }
         if commons || current.info?[PlaceInfo.osmID] != nil || current.kanteID?.hasPrefix("poi:") == true { PlaceAttribution(commons: commons) }
     }
 
@@ -200,7 +202,7 @@ private struct PlaceCardPhoto: View {
     }
 }
 
-/// Address, hours, phone, website, access, and the place in Apple Maps.
+/// Address, hours, what a place on the map says of itself, phone, website, access, and the place in Apple Maps.
 private struct PlaceCardInfo: View {
     let place: AppPlace
     let details: PlaceDetails
@@ -213,6 +215,10 @@ private struct PlaceCardInfo: View {
                     .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = address } }
             }
             hours
+            fact("Fee", details.fee, symbol: "banknote")
+            fact("Floor", details.floor, symbol: "stairs")
+            fact("About", details.about, symbol: "info.circle")
+            fact("Run by", details.runBy, symbol: "building.2")
             if let tel = ContactText.telURL(details.phone) {
                 row("Phone", symbol: "phone") { Link(details.phone, destination: tel) }
                     .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = details.phone } }
@@ -229,6 +235,10 @@ private struct PlaceCardInfo: View {
             Button { PlaceLinks.openInMaps(place) } label: { rowLabel(symbol: "map") { Text("Open in Apple Maps").foregroundStyle(Palette.accentInk) } }
                 .buttonStyle(.row)
         }
+    }
+
+    @ViewBuilder private func fact(_ label: LocalizedStringKey, _ value: String, symbol: String) -> some View {
+        if !value.isEmpty { row(label, symbol: symbol) { Text(verbatim: value) } }
     }
 
     private static func host(_ url: URL) -> String {

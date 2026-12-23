@@ -17,6 +17,8 @@ enum Palette {
     /// A card on the page, a sheet at its full height: White, and Charcoal or Midnight.
     static let card = Color(light: 0xFFFFFF, dark: 0x212121)
     static let sheet = Color(light: 0xFFFFFF, dark: 0x151515)
+    /// A card on a page that is `sheet` itself (Now): Milk, Charcoal.
+    static let tile = Color(light: 0xF6F6F6, dark: 0x212121)
     /// Lines between rows: Cloud, Iron.
     static let line = Color(light: 0xE5E5E5, dark: 0x444444)
     /// Behind a field or a chip in the sheet: a breath of Cloud or Iron. (The system's fills look dirty where glass is under them.)

@@ -92,9 +92,7 @@ final class PlacesTests: XCTestCase {
         XCTAssertNil(ContactText.webURL(""))
         XCTAssertNil(ContactText.webURL("javascript:alert(1)")?.scheme.flatMap { $0 == "javascript" ? $0 : nil })
         var x = MapPlaceDetails(); x.p = "+41 31 000 00 00;+41 79 000 00 00"
-        XCTAssertEqual(PlaceCard.rows(x).map(\.value), ["+41 31 000 00 00"])
-        x.p = "–"
-        XCTAssertEqual(PlaceCard.rows(x).count, 0)
+        XCTAssertEqual(PlaceDetails.from(info: card(x).info ?? [:]).phone, "+41 31 000 00 00")
     }
 
     func testRankingPutsMajorPlacesAndNamedPlacesFirst() throws {
@@ -165,14 +163,32 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(PlaceCard.tags(noToilet), ["Wheelchair accessible", "No wheelchair toilet"])
     }
 
-    func testCardRows() {
+    private func card(_ x: MapPlaceDetails) -> AppPlace {
+        MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: "Bahnhof WC", details: x),
+                 category: MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")).appPlace(sources: ["OpenStreetMap", "Stadt Bern"])
+    }
+
+    func testTheCardSaysAllThatIsKnownOfAPlaceOnTheMap() {
         var x = MapPlaceDetails()
-        x.a = "Neuengasse 15, 3011 Bern"; x.h = "24/7"; x.u = "https://www.example.ch/page"; x.f = "mixed"; x.pr = "CHF 2.00"
-        let rows = PlaceCard.rows(x)
-        XCTAssertEqual(rows.map(\.label), ["Address", "Open", "Fee", "Website"])
-        XCTAssertEqual(rows[1].value, "Day and night")
-        XCTAssertEqual(rows[2].value, "CHF 2.00 for some of the toilets")
-        XCTAssertEqual(rows[3].value, "example.ch")
+        (x.a, x.h, x.p, x.u) = ("Neuengasse 15, 3011 Bern", "Mo-Fr 08:00-17:00", "+41 31 000 00 00;+41 79 1", "https://www.example.ch/page")
+        (x.f, x.pr, x.ft, x.w, x.tw, x.e, x.c, x.k) = ("yes", "CHF 1.00", "Shower CHF 5.00", "yes", "yes", 1, 1, "customers")
+        (x.l, x.d, x.o, x.s) = ("-1", "Beside the lift", "Stadt Bern", 1)
+        let info = card(x).info ?? [:], d = PlaceDetails.from(info: info)
+        XCTAssertEqual(d.facts, ["Fee CHF 1.00", "Wheelchair accessible", "Wheelchair toilet", "Eurokey", "Baby changing", "Customers only"])
+        XCTAssertEqual([d.fee, d.floor, d.about, d.runBy, d.source], ["Shower CHF 5.00", "-1", "Beside the lift", "Stadt Bern", "Stadt Bern"])
+        XCTAssertEqual([d.phone, d.website, d.weekLines.first], ["+41 31 000 00 00", "https://www.example.ch/page", "Monday: 08:00–17:00"])
+        // every key it is given says something on the card; the address is the card's own (`PlaceCardInfo.address`)
+        for key in info.keys where key != PlaceInfo.address {
+            XCTAssertNotEqual(PlaceDetails.from(info: info.filter { $0.key != key }), d, "\(key) is not shown")
+        }
+        XCTAssertEqual(info[PlaceInfo.address], x.a)
+    }
+
+    func testAFeeForSomeOfTheToilets() {
+        var x = MapPlaceDetails()
+        (x.f, x.pr) = ("mixed", "CHF 2.00")
+        XCTAssertEqual(PlaceDetails.from(info: card(x).info ?? [:]).fee, "CHF 2.00 for some of the toilets")
+        XCTAssertEqual(PlaceDetails.from(info: card(x).info ?? [:]).facts, ["Partly free"])
     }
 
     func testPlaceBecomesAnAppPlace() throws {
@@ -184,10 +200,10 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(app.name, "Bahnhof WC")
         XCTAssertEqual(app.subtitle, "Public toilet")
         XCTAssertEqual(app.kind, .poi)
-        XCTAssertEqual(app.info?["opening_hours"], "Mo-Fr 08:00-17:00")
-        XCTAssertEqual(app.info?["phone"], "+41 31 000 00 00")
-        XCTAssertEqual(app.info?["tags"], "Free")
-        XCTAssertEqual(app.info?["source"], "OpenStreetMap")
+        XCTAssertEqual(app.info?[PlaceInfo.openingHours], "Mo-Fr 08:00-17:00")
+        XCTAssertEqual(app.info?[PlaceInfo.phone], "+41 31 000 00 00")
+        XCTAssertEqual(app.info?[PlaceInfo.facts], "Free")
+        XCTAssertEqual(app.info?[PlaceInfo.source], "OpenStreetMap")
         XCTAssertEqual(app.coordinate.latitude, 46.95, accuracy: 1e-9)
     }
 

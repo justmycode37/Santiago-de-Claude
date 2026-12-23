@@ -184,4 +184,9 @@ final class SearchStoreTests: XCTestCase {
             XCTAssertFalse(SearchWords.parts("Public holiday · hours may differ")[0].contains("holiday"))
         }
     }
+
+    func testTheFactsOfAPlaceOnTheMapInOneLine() {
+        XCTAssertEqual(SearchWords.facts(["Fee CHF 1.00", "Wheelchair toilet", "Eurokey"]), "Fee CHF 1.00\u{A0}· Wheelchair toilet\u{A0}· Eurokey")
+        XCTAssertEqual(SearchWords.facts(["Fee"]), "Fee")
+    }
 }
