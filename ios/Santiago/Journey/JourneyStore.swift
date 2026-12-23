@@ -161,6 +161,8 @@ final class JourneyStore {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// What the last plan was for (the ends and the time): a screen that appears again does not plan again.
     @ObservationIgnored private var planKey: PlanKey?
+    /// The last plan started at a place that is only roughly the traveller's.
+    @ObservationIgnored private var wasStartRough = false
     /// The trip the detour is for.
     @ObservationIgnored private var detourKey: TripKey?
     /// A journey's id changes when its live times move: where a new plan has the same rides, the old id leads to it.
@@ -257,6 +259,10 @@ final class JourneyStore {
     private struct PlanKey: Equatable { var trip: TripKey, lessOutside: Bool }
     private var wantedKey: PlanKey { PlanKey(trip: tripKey, lessOutside: app.settings.settings.lessOutside) }
 
+    /// The settings that decide which journeys are found: changed in Settings, the trip on show is planned again.
+    struct PlanSettings: Equatable { var options: Kante_V1_PlanOptions, lessOutside: Bool }
+    var planSettings: PlanSettings { PlanSettings(options: app.settings.settings.planOptions, lessOutside: app.settings.settings.lessOutside) }
+
     /// Plans the trip from or to somewhere else, for an add-on that covers the rest; nil: the whole trip again.
     func take(_ detour: TripDetour?) {
         if detour != nil { forgetLink() }
@@ -278,9 +284,11 @@ final class JourneyStore {
         return true
     }
 
-    /// Plans where the trip, the time or Less outside have changed since the last plan, or the last one failed.
+    /// Plans where the trip, the time or Less outside have changed since the last plan, the last one failed, or the exact start is known by now.
     func planIfNeeded() {
-        if planKey == wantedKey, phase != .idle, !isFailed { return }
+        if planKey == wantedKey, phase != .idle, !isFailed, !(wasStartRough && !app.isStartRough) { return }
+        // (the position was taken away on the way: the journey they follow goes on by its timetable)
+        if followedID != nil, app.to != nil, app.origin == nil { return }
         plan()
     }
 
@@ -322,6 +330,7 @@ final class JourneyStore {
         let settings = app.settings.settings, start = JourneyEnd(from), end = JourneyEnd(to)
         let query = detour?.leaves(now: now()).map { TimeQuery(date: $0) } ?? query
         planKey = wantedKey
+        wasStartRough = detour?.from == nil && app.isStartRough
         if app.from != nil || detour?.from != nil, start.isSame(as: end) {
             if detour != nil { return take(nil) }
             show(nil)
@@ -547,7 +556,7 @@ final class JourneyStore {
     func cameOnline() async {
         if isFailed, canRetry { plan() } else { await returned() }
     }
-    private var isHereNow: Bool { app.location.location.map { now().timeIntervalSince($0.timestamp) < 90 } ?? false }
+    private var isHereNow: Bool { app.location.fixAge.map { $0 < 90 } ?? false }
     private var isListGone: Bool {
         let detail = app.path.contains { route in switch route { case .journeyDetail, .tracking: return true; default: return false } }
         return phase == .loaded && query.isNow && shared == nil && sharedBySender == nil && join == nil && onboardJourney == nil && !detail

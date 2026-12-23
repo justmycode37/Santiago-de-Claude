@@ -88,7 +88,7 @@ struct StopCardBoard: View {
                         Button { search.openVehicle(vehicle) } label: { StopBoardRow(row: row) }.buttonStyle(.row).accessibilityHint("Follows it on the map")
                     } else { StopBoardRow(row: row) }
                 }
-                if let t = model?.staleSince { Text("No connection · departures as of \(SwissTime.clock(t.kanteSeconds))").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
+                if let note = model?.staleNote { Text(verbatim: note).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
                 if list.hasMore {
                     Button("Later departures") { withAnimation(.smooth) { limit += DepartureBoard.few } }
                         .font(.body.weight(.medium)).foregroundStyle(Palette.accentInk)

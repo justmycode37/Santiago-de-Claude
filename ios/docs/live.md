@@ -29,7 +29,7 @@ glass under the bar, whatever the sheet shows. On another screen the bar says in
 
 `GpsMode` asks for as little as the step needs: precise on foot, at a stop, soon to get off or with the app on screen; ten metres on board out
 of sight; a rough place in the hour before the trip; nothing earlier, nor after it. Background location runs only while a journey is followed, with
-the blue indicator, and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
+the blue indicator (without a journey nothing is asked for out of sight: [architecture.md](architecture.md)), and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
 not resume in the background, so a wait on a platform would end the guidance. With "Precise Location" off a fix says nothing of the way: only a rough
 place is asked for, the timetable does the rest, and the page says so with a button that asks for the exact position until the app is left.
 

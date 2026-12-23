@@ -91,6 +91,7 @@ final class AppModel {
         self.settings = settings
         self.location = location
         self.kante = kante
+        if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
@@ -103,6 +104,20 @@ final class AppModel {
         if let from { return from }
         if let c = location.location?.coordinate { return .currentLocation(c) }
         return nil
+    }
+
+    /// The trip starts where the traveller is, and that is known only roughly: the way to the first stop may be another one.
+    var isStartRough: Bool { from == nil && location.location != nil && location.isRough }
+
+    /// What wants to know where the traveller is, by what is on the screen.
+    var locationNeeds: Set<LocationNeed> {
+        var needs: Set<LocationNeed> = []
+        if map.follow != .none { needs.insert(.map) }
+        if !path.isEmpty || to != nil || searching { needs.insert(.way) }
+        if showAR || station3D != nil { needs.insert(.camera) }
+        if !map.isCovered { needs.insert(.compass) }
+        if settings.settings.autoSpeed { needs.insert(.measure) }
+        return needs
     }
 
     func open(_ route: SheetRoute) {

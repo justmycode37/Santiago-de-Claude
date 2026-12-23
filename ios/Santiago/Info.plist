@@ -65,6 +65,8 @@
 	<dict>
 		<key>FollowJourney</key>
 		<string>With your exact position Santiago can tell you when to turn, board and get off on this journey.</string>
+		<key>PlanJourney</key>
+		<string>With your exact position the journey starts where you are, not somewhere in the area.</string>
 	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Santiago uses your location to plan journeys from where you are, follow your route and show nearby stops.</string>

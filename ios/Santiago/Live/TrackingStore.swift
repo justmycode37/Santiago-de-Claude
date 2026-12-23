@@ -259,7 +259,6 @@ final class TrackingStore {
         if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
         if f.isOver(arrivedAt: arrivedAt, now: now) { return stop() }
         app.location.setTracking(f.gpsMode(isHidden: isHidden, isPrecise: app.location.isPrecise, now: now))
-        app.location.setHeading(!isHidden)
         keepsScreenOn = f.keepsScreenOn(now: now)
 
         let g = f.guidance(now: now, edges: edges), at = f.progress(now: now), step = place?.i
@@ -307,7 +306,7 @@ final class TrackingStore {
     func setHidden(_ on: Bool) {
         guard on != isHidden else { return }
         isHidden = on
-        if !on { app.location.setHeading(true) } // (also where the trip has ended out of sight)
+        app.location.setInFront(!on)
         guard let f = follower else { return }
         if on { reminders.rules.hidden(f, now: now) } else {
             reminders.run(reminders.rules.shown())

@@ -9231,6 +9231,28 @@
         }
       }
     },
+    "Choose a start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start wählen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir un départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli una partenza"
+          }
+        }
+      }
+    },
     "Choose where the trip starts": {
       "localizations": {
         "de": {
@@ -31244,6 +31266,28 @@
         }
       }
     },
+    "Precise location is off: your start may be a few kilometres off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genauer Standort ist aus: Ihr Start kann ein paar Kilometer danebenliegen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La position exacte est désactivée : votre départ peut être à quelques kilomètres."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La posizione esatta è disattivata: la partenza può essere a qualche chilometro."
+          }
+        }
+      }
+    },
     "Prefer flatter routes": {
       "localizations": {
         "de": {
@@ -41224,6 +41268,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il pianificatore di viaggi è disattivato: impossibile aprire il viaggio condiviso."
+          }
+        }
+      }
+    },
+    "The last place you were at, to about 10 metres, so that the map opens there. It goes when you turn off location for the app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der letzte Ort, an dem Sie waren, auf etwa 10 Meter genau, damit die Karte dort aufgeht. Er wird gelöscht, wenn Sie den Standort für die App ausschalten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dernier endroit où vous étiez, à environ 10 mètres près, pour que la carte s’ouvre là. Il est effacé quand vous désactivez la position pour l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’ultimo posto in cui eri, con una precisione di circa 10 metri, perché la mappa si apra lì. Viene cancellato quando disattivi la posizione per l’app."
           }
         }
       }

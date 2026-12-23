@@ -22,7 +22,7 @@ nonisolated enum JourneyPlanning {
     /// missed with the current delays is left out where another one works.
     static func offers(_ res: Kante_V1_PlanResponse, arriveBy: Bool, time: UInt32?, via: Bool = false) -> Offers {
         let sound: (Kante_V1_Journey) -> Bool = { !isCancelled($0) && !isMissed($0) }
-        var list = res.journeys.filter { !$0.legs.isEmpty && runsForward($0) }
+        var list = res.journeys.filter { isWhole($0) && runsForward($0) }
         if list.contains(where: sound) { list = list.filter { isCancelled($0) || !isMissed($0) } }
         var walk: Kante_V1_Journey?
         // (on foot all the way does not go by the via)
@@ -42,6 +42,11 @@ nonisolated enum JourneyPlanning {
             walk = j
         }
         return Offers(list: list.map(Journey.init), walk: walk.map(Journey.init))
+    }
+
+    /// Every part of it is there: a ride without the stop to get on or off, or a leg that is neither ride nor walk, is nothing to travel by.
+    static func isWhole(_ j: Kante_V1_Journey) -> Bool {
+        !j.legs.isEmpty && j.legs.allSatisfy { leg in leg.rideLeg.map { $0.hasFrom && $0.hasTo && $0.from.hasQuay && $0.to.hasQuay } ?? (leg.walkLeg != nil) }
     }
 
     /// A journey that goes back in time (a ride reaching a stop before the one before it, a ride or walk starting

@@ -59,6 +59,16 @@ struct SourcesTests {
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
     }
 
+    /// What was looked up already is shown as it is: as a key it would be looked up once more, and a "%" or "*" in it read as a sign.
+    @Test func aTextIsLookedUpOnce() throws {
+        try #require(Self.app.count > 100)
+        for s in Self.app {
+            for (i, line) in s.lines.enumerated() {
+                #expect(line.firstMatch(of: #/(?:SheetNote\(LocalizedStringKey\(|LocalizedStringKey\((?:why|message|text|\w+\.(?:text|partialNote|Message)\b))/#) == nil, "\(s.name):\(i + 1) shows a finished text: Text(verbatim:)")
+            }
+        }
+    }
+
     @Test func englishStringsAreFound() {
         func found(_ code: String) -> [String] { Self.englishStrings(Source(name: "x", lines: code.components(separatedBy: "\n"))).map(\.words) }
         #expect(found(#"var a: String { "Not now" }"#) == ["Not now"])
