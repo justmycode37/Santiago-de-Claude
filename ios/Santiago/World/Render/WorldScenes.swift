@@ -29,6 +29,7 @@ enum WorldScenes {
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
         "world-hide": { app, at in
             app.detent = .peek
+            app.map.style = .standard
             let host = app.map.hostView()
             let c = camera(at)
             app.map.setCamera(center: c.center, zoom: c.zoom, heading: 0, pitch: 0, duration: 0)

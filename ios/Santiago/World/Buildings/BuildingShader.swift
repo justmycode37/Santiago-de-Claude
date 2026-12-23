@@ -36,6 +36,10 @@ enum BuildingShader {
         n = dot(n, in.p * up) > 0 ? -n : n;
         // (light from all of the sky, more from the sun's side: walls in the shade differ from each other too)
         float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz);
+        // Houses of a few pixels would flicker between white roofs and grey walls: far away the two come closer to each other.
+        float calm = 0.6 * smoothstep(0.5, 2.0, length(in.p) / w.focal);
+        isRoof = mix(isRoof, 0.6, calm);
+        light = mix(light, 0.5 + 0.5 * w.sun.z, calm);
         float3 c = mix(w.wall.rgb, w.roof.rgb, isRoof) * (1 + in.tint * 0.035);
         // (a flat roof has the colour it is given)
         c = min(c * (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (0.5 - 0.5 * w.sun.z)), 1.0);
