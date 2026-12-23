@@ -42,7 +42,7 @@ final class JourneyMapLayer: MapLayer {
     private func read() {
         let journey = shown
         focus = app.journeys.focusedPart
-        endName = app.journeys.plannedTo?.name ?? String(localized: "Destination")
+        endName = app.journeys.plannedTo?.shownName ?? String(localized: "Destination")
         via = journey == nil ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
         friend = journey == nil ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {

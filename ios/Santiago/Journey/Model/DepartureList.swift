@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 /// What the board of a stop, or of one of its boarding points, lists (`draw` of src/app/platforms.ts).
@@ -17,19 +18,34 @@ nonisolated struct DepartureList: Sendable {
     var note: String?
     var hasMore: Bool
 
+    /// The platform a board is of: its key, and its boarding points by their place in `BoardStop.edges`.
+    struct Edge: Equatable, Sendable {
+        var key: String
+        var points: [Int]
+
+        init(key: String, points: [Int]) { (self.key, self.points) = (key, points) }
+
+        /// Two points can have one name (a bus stop's "A" on either side): the one nearest `near`, or both.
+        init(_ ref: String, of all: [PlatformEdge], near: CLLocationCoordinate2D? = nil) {
+            let key = QuayText.key(ref), same = all.indices.filter { all[$0].key == key }
+            let one = near.flatMap { c in same.min { OutsideModel.distanceM(all[$0].coordinate, c) < OutsideModel.distanceM(all[$1].coordinate, c) } }
+            self.init(key: key, points: one.map { [$0] } ?? same)
+        }
+    }
+
     static var nothing: String { String(localized: "No departures in the next hours.") }
     static var others: String { String(localized: "From other platforms:") }
 
-    /// `edge`: the boarding point the board is of, by its place in `BoardStop.edges`, and its key; nil for the whole stop.
-    init(_ board: [BoardDeparture], edge: (index: Int, key: String)?, now: Date, limit: Int) {
+    /// `edge`: the platform the board is of; nil for the whole stop.
+    init(_ board: [BoardDeparture], edge: Edge?, now: Date, limit: Int) {
         let all = board.filter { $0.date >= now }
         func movedAway(_ d: BoardDeparture) -> Bool {
             guard let edge, !edge.key.isEmpty, let planned = d.plannedPlatform else { return false }
-            return QuayText.key(planned) == edge.key && !d.edges.contains(edge.index)
+            return QuayText.key(planned) == edge.key && !d.edges.contains(where: edge.points.contains)
         }
         // (a stop the map does not know has no edges: its platforms go by their name)
-        func isHere(_ d: BoardDeparture, _ e: (index: Int, key: String)) -> Bool {
-            d.edges.contains(e.index) || movedAway(d) || (d.edges.isEmpty && !e.key.isEmpty && QuayText.key(d.platform ?? "") == e.key)
+        func isHere(_ d: BoardDeparture, _ e: Edge) -> Bool {
+            d.edges.contains(where: e.points.contains) || movedAway(d) || (d.edges.isEmpty && !e.key.isEmpty && QuayText.key(d.platform ?? "") == e.key)
         }
         let here = edge.map { e in all.filter { isHere($0, e) } } ?? all
         let pool = here.isEmpty ? all : here

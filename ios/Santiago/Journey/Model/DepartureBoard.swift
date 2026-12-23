@@ -144,17 +144,17 @@ actor DepartureBoardLoader {
     }
 
     /// What is known of the board from the last minute, without the departures that have left; nil when nothing is.
-    func recent(_ station: String, at stop: BoardStop? = nil, edge: Int? = nil) -> [BoardDeparture]? {
+    func recent(_ station: String, at stop: BoardStop? = nil, edges: [Int] = []) -> [BoardDeparture]? {
         let t = now()
         func fresh(_ at: Date) -> Bool { abs(t.timeIntervalSince(at)) < DepartureBoard.recentS } // (the clock can be set back)
         let known: [BoardDeparture]
-        if let b = boards[key(station, edge)], fresh(b.at) { known = b.board } else if let s = stops[station], fresh(s.at) { known = DepartureBoard.board(s.data, stop: stop) } else { return nil }
+        if let b = boards[key(station, edges)], fresh(b.at) { known = b.board } else if let s = stops[station], fresh(s.at) { known = DepartureBoard.board(s.data, stop: stop) } else { return nil }
         let left = known.filter { $0.date >= t }
         return left.isEmpty ? nil : left
     }
     /// The station's own name and whether it has live data, as its last answer said.
     func info(_ station: String) -> (name: String?, realtime: Bool)? { stops[station].map { ($0.data.hasStation ? $0.data.station.name : nil, $0.data.realtime) } }
-    private func key(_ station: String, _ edge: Int?) -> String { "\(station)|\(edge.map(String.init) ?? "")" }
+    private func key(_ station: String, _ edges: [Int]) -> String { "\(station)|\(edges.map(String.init).joined(separator: ","))" }
 
     /// The engine has no such station (any other refusal, a time it does not cover say, is not about the stop).
     private static func isNoStation(_ e: Error) -> Bool {
@@ -162,16 +162,16 @@ actor DepartureBoardLoader {
         return e.code == 5 || e.message?.contains("unknown station") == true
     }
 
-    /// The board of a station ("st:Parentch:1:sloid:7000"), empty where the engine does not know it. `edge`: one boarding
-    /// point of `stop`, for which at least a few departures are asked for. `topUp`: the engine adds them itself.
-    func load(_ station: String, at stop: BoardStop? = nil, edge: Int? = nil, topUp: Bool = false) async throws -> [BoardDeparture] {
+    /// The board of a station ("st:Parentch:1:sloid:7000"), empty where the engine does not know it. `edges`: boarding
+    /// points of `stop`, for which at least a few departures are asked for. `topUp`: the engine adds them itself.
+    func load(_ station: String, at stop: BoardStop? = nil, edges: [Int] = [], topUp: Bool = false) async throws -> [BoardDeparture] {
         if case .some(.none) = stationOf[station] { return [] }
         var data: Kante_V1_DeparturesResponse?
         for id in (stationOf[station] ?? nil).map({ [$0] }) ?? [station, station.replacingOccurrences(of: "Parent", with: "")] {
             var r = Kante_V1_DeparturesRequest()
             r.station = id
             r.limit = DepartureBoard.limit
-            if edge != nil, topUp { r.topUp = UInt32(DepartureBoard.few) }
+            if !edges.isEmpty, topUp { r.topUp = UInt32(DepartureBoard.few) }
             do {
                 data = try await ask(r)
                 stationOf[station] = .some(id)
@@ -181,17 +181,17 @@ actor DepartureBoardLoader {
         guard var data else { stationOf[station] = .some(nil); return [] }
         if stops.count >= 50 { stops = [:]; boards = [:] }
         stops[station] = (now(), data)
-        if let edge, let stop, DepartureBoard.board(data, stop: stop).filter({ !$0.cancelled && $0.edges.contains(edge) }).count < DepartureBoard.few {
-            await add(to: &data, stop: stop, edge: edge)
+        if !edges.isEmpty, let stop, DepartureBoard.board(data, stop: stop).filter({ !$0.cancelled && $0.edges.contains(where: edges.contains) }).count < DepartureBoard.few {
+            await add(to: &data, stop: stop, edges: edges)
         }
         let board = DepartureBoard.board(data, stop: stop)
-        boards[key(station, edge)] = (now(), board)
+        boards[key(station, edges)] = (now(), board)
         return board
     }
 
-    /// The next departures of one boarding point, where the whole stop's answer has too few of them.
-    private func add(to data: inout Kante_V1_DeparturesResponse, stop: BoardStop, edge: Int) async {
-        let own = DepartureBoard.edges(of: data.quays, at: stop).filter { $0.value.contains(edge) }.map(\.key).sorted()
+    /// The next departures of the boarding points, where the whole stop's answer has too few of them.
+    private func add(to data: inout Kante_V1_DeparturesResponse, stop: BoardStop, edges: [Int]) async {
+        let own = DepartureBoard.edges(of: data.quays, at: stop).filter { $0.value.contains(where: edges.contains) }.map(\.key).sorted()
         func id(_ d: Kante_V1_Departure) -> String { "\(d.tripID)|\(d.serviceDate)|\(d.seq)" }
         var have = Set(data.departures.map(id))
         let until = now().timeIntervalSince1970 + 86400, given = Dictionary(data.topUps.map { ($0.quayID, $0.departures) }, uniquingKeysWith: { a, _ in a })
