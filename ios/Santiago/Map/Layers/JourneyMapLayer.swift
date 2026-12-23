@@ -193,7 +193,7 @@ final class JourneyMapLayer: MapLayer {
             out.append(m)
         }
         if let end = parts.end {
-            var m = MapMarker(id: "end", coordinate: end, icon: .pin(symbol: "mappin", fill: UIColor(Palette.pin), ink: .white, key: "end"))
+            var m = MapMarker(id: "end", coordinate: end, icon: .pin(symbol: "mappin", fill: UIColor(Palette.pin), ink: UIColor(Palette.onAccent), key: "end"))
             m.name = endName
             m.spoken = endName
             m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])

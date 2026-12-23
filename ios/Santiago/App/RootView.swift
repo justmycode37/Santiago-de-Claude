@@ -49,18 +49,19 @@ struct RootView: View {
 }
 
 /// The sheet and its navigation. It has no background of its own, so it is the system's glass while the map shows
-/// behind it.
+/// behind it; at its full height, where the system fills it, it has the app's.
 struct MainSheet: View {
     @Environment(AppModel.self) private var app
+    private var background: Color { app.detent == .large ? Palette.sheet : .clear }
 
     var body: some View {
         @Bindable var app = app
         NavigationStack(path: $app.path) {
             HomeSheet()
                 .id(app.clockEra)
-                .containerBackground(.clear, for: .navigation)
+                .containerBackground(background, for: .navigation)
                 .navigationDestination(for: SheetRoute.self) {
-                    SheetDestination(route: $0).containerBackground(.clear, for: .navigation)
+                    SheetDestination(route: $0).containerBackground(background, for: .navigation)
                 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }

@@ -6,19 +6,22 @@ Quiet and native: the app should look as if it came with the iPhone. Content fir
 
 All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.secondary`, `.tertiary` and the system's fills.
 
-| | For | Never for |
-|---|---|---|
-| `accent`, `accentInk` (system blue) | what can be tapped or is chosen, the way on the map | decoration |
-| `alert` (red) | late, cancelled, not possible | |
-| `warn` (orange) | a tight change, a notice | |
-| `live` (green) | live, open, works | |
-| `walk`, `marker` (grey) | walks; places on the map | |
-| `pin` (red) | the destination on the map | |
+| | Light | Dark | For |
+|---|---|---|---|
+| `accent`, `accentInk` | Petrol `#176B87` | Petrol `#65B5CE` | what can be tapped or is chosen, switches, the way and its end on the map, live and open (`live`, `pin`) |
+| `onAccent` | White | Midnight `#151515` | text and symbols on the accent |
+| `page` | Milk `#F6F6F6` | Midnight `#151515` | behind the cards of a grouped list |
+| `card` | White | Charcoal `#212121` | a card, a place's disc on the map |
+| `sheet` | White | Midnight `#151515` | the sheet at its full height (lower it is glass) |
+| `line` | Cloud `#E5E5E5` | Iron `#444444` | between rows |
+| `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | walks; a place's glyph on the map |
+| `alert` | red | red | late, cancelled, not possible; nothing else |
+| `warn` | orange | orange | a tight change, a notice; nothing else |
 
 - **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)): it is what stands on the vehicle. A
-  line without one is blue.
+  line without one is petrol.
 - A colour is never the only sign: a word, a symbol or a shape says the same.
-- Switches keep the system's green, so there is no `.tint` on the whole app.
+- Grouped lists and forms are a `GroupedList`, which has the page, the cards and switches in the accent.
 - The web app keeps its own four colours; they are not used here.
 
 ## Symbols

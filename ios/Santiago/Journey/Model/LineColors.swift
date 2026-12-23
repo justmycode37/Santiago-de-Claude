@@ -98,7 +98,7 @@ nonisolated struct LineColor: Hashable, Sendable {
 
 /// Line colours: a line is shown in the colour it is known by (Bern's tram 9 yellow, Zürich's tram 10 pink), by
 /// operator and line number from `journey-line-colors.json` (made from the web app's table by
-/// ios/scripts/build-journey-data.mjs; docs/line-colours.md). A line without one is blue, whatever its kind (on the web
+/// ios/scripts/build-journey-data.mjs; docs/line-colours.md). A line without one is petrol, whatever its kind (on the web
 /// long-distance trains are rose and the rest navy).
 nonisolated enum LineColors {
     // MARK: - Lookup
@@ -192,7 +192,7 @@ nonisolated enum LineColors {
 
     static let white: UInt32 = 0xFFFFFF, ink: UInt32 = 0x14161A, night: UInt32 = 0x16191E
     /// For lines without a colour of their own: the accent's blue, dark enough for white words.
-    static let plain = LineColor(bg: 0x0071E3, fg: white, line: 0x0071E3, darkLine: 0x409CFF)
+    static let plain = LineColor(bg: 0x176B87, fg: white, line: 0x176B87, darkLine: 0x65B5CE)
 
     private static func hex(_ s: String) -> UInt32? { s.count == 6 ? UInt32(s, radix: 16) : nil }
     private static func channels(_ c: UInt32) -> [Double] { [Double((c >> 16) & 255), Double((c >> 8) & 255), Double(c & 255)] }

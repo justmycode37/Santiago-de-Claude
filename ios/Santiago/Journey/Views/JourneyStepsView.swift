@@ -87,7 +87,7 @@ private struct TripPartRows: View {
         RailRow(above: part.place != nil || side == .end ? rail : nil, below: part.place != nil || side == .start ? rail : nil) {
             if let duration = part.duration { RailTime(clock: duration) }
         } mark: {
-            Image(systemName: part.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).frame(width: 24, height: 24)
+            Image(systemName: part.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.onAccent).frame(width: 24, height: 24)
                 .background(Palette.accent, in: Circle()).accessibilityHidden(true)
         } content: {
             Button { part.open() } label: {

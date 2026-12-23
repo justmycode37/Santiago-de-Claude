@@ -52,7 +52,7 @@ struct ChipStyle: ButtonStyle {
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
-            .foregroundStyle(on ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(on ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.primary))
             .background(on ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: Capsule())
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
@@ -109,7 +109,7 @@ struct CardActionLabel: View {
             Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
         .padding(.vertical, 6)
-        .foregroundStyle(prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(Palette.accentInk))
+        .foregroundStyle(prominent ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(Palette.accentInk))
         .frame(maxWidth: .infinity, minHeight: 56)
         .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -137,7 +137,7 @@ extension ButtonStyle where Self == RowButtonStyle {
     static var row: RowButtonStyle { RowButtonStyle() }
 }
 
-/// The green dot of live data: it breathes slowly, and stays still with Reduce Motion.
+/// The sign of live data: it breathes slowly, and stays still with Reduce Motion.
 struct LiveDot: View {
     @Environment(\.accessibilityReduceMotion) private var still
 

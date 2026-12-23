@@ -78,7 +78,7 @@ sentence it does not know stays English. Alerts are shown as the operators wrote
 ## Where it differs from the web app
 
 - **Line colours** are the operators' own (the web's table, `journey-line-colors.json`) on badges and on the map. A line the table
-  does not have is blue, whatever its kind (the web: rose or navy). Walks are grey dots.
+  does not have is petrol, whatever its kind (the web: rose or navy). Walks are grey dots.
 - **Native additions**: "Add to calendar" (the system's own page, no permission needed), a word on the row where a train will be
   fairly or very full, platform chips on a stop's board.
 - **The map** has no rides in tunnels drawn as such and no depth to a tilted walk: MapKit's overlays lie flat on the ground.

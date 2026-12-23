@@ -105,7 +105,7 @@ struct HomeSheet: View {
                     .transition(.scale.combined(with: .opacity))
             } else {
                 Button { app.showSettings = true } label: {
-                    Image(systemName: "gearshape.fill")
+                    Image(systemName: "gearshape")
                         .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 48, height: 48)

@@ -178,7 +178,7 @@ struct DeparturesScreen: View {
             if let ref, !ref.isEmpty { Text(verbatim: ref).font(.headline).minimumScaleFactor(0.5).lineLimit(1) }
             else { Image(systemName: mode?.symbol ?? "tram.fill").font(.system(size: 20, weight: .semibold)) }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Palette.onAccent)
         .padding(4)
         .frame(width: 42, height: 42)
         .background(Palette.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

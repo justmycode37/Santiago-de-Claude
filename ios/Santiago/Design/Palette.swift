@@ -1,30 +1,40 @@
 import SwiftUI
 import UIKit
 
-/// The app's colours, few and the system's own: one accent, greys for the rest (`.primary`, `.secondary`, the system's fills),
-/// and red, orange and green only where they say something. A transport line has the colour it is known by (`LineColors`).
-/// Symbols are plain SF Symbols in one colour, without a coloured tile or disc behind them. docs/design.md.
+/// The app's colours, few and calm: petrol blue as the one accent, whites and greys for the rest, and red and orange only where
+/// something is wrong or tight. A transport line has the colour it is known by (`LineColors`). Symbols are plain SF Symbols in one
+/// colour, without a coloured tile or disc behind them. docs/design.md.
 enum Palette {
-    /// What can be tapped or is chosen: buttons, links, the way on the map.
-    static let accent = Color(.systemBlue)
+    /// Petrol: what can be tapped or is chosen (buttons, links, switches), the way on the map, what is live.
+    static let accent = Color(light: 0x176B87, dark: 0x65B5CE)
     /// The accent as text or outline.
-    static let accentInk = Color(.systemBlue)
-    /// Late, cancelled, not possible. (Red, orange and green are the system's for text: its own ones are too light on white.)
+    static let accentInk = accent
+    /// Text and symbols on the accent: the light petrol of the dark mode needs dark ones.
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x151515)
+
+    /// Behind grouped lists: Milk, Midnight.
+    static let page = Color(light: 0xF6F6F6, dark: 0x151515)
+    /// A card on the page, a sheet at its full height: White, and Charcoal or Midnight.
+    static let card = Color(light: 0xFFFFFF, dark: 0x212121)
+    static let sheet = Color(light: 0xFFFFFF, dark: 0x151515)
+    /// Lines between rows: Cloud, Iron.
+    static let line = Color(light: 0xE5E5E5, dark: 0x444444)
+    /// Walks, and a place's sign on the map, whatever its kind (the glyph says which): Iron, Cloud.
+    static let walk = Color(light: 0x444444, dark: 0xE5E5E5)
+    static let marker = walk
+
+    /// Late, cancelled, not possible.
     static let alert = Color(light: 0xD70015, dark: 0xFF6961)
     /// A tight change, a notice.
     static let warn = Color(light: 0xC93400, dark: 0xFFB340)
-    /// Live, open now, works.
-    static let live = Color(light: 0x248A3D, dark: 0x30DB5B)
-    /// Walks, in the timeline and on the map.
-    static let walk = Color(.systemGray)
-    /// Where the way ends, on the map.
-    static let pin = Color(.systemRed)
-    /// A place's sign on the map, whatever its kind: the glyph says which.
-    static let marker = Color(.systemGray)
+
+    /// Live, open now, works; where the way ends on the map: no colours of their own.
+    static let live = accent
+    static let pin = accent
 
     @available(*, deprecated, message: "accent, or a grey") static let navy = accent
     @available(*, deprecated, message: "alert where it is one, else a grey") static let rose = alert
-    @available(*, deprecated, message: "walk, or a grey") static let sun = Color(.systemGray3)
+    @available(*, deprecated, message: "walk, or a grey") static let sun = line
     @available(*, deprecated, message: "warn where it is one, else a grey") static let tang = warn
 }
 
