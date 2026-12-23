@@ -21,9 +21,11 @@ final class PerfMeter: NSObject {
     private static var tInitEnd: Stamp?
     private static var tHomeAppear: Stamp?
     private static var tFirstFrame: Stamp?
-    private static var tUsable: Stamp?
+    private static var tUsableCached: Stamp?
+    private static var tUsableLive: Stamp?
     private static var tMapReady: Stamp?
-    private static var usableInfo = ""
+    private static var cachedInfo = ""
+    private static var liveInfo = ""
 
     private nonisolated static let pidRusage: (@convention(c) (Int32, Int32, UnsafeMutableRawPointer?) -> Int32)? = {
         guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "proc_pid_rusage") else { return nil }
@@ -76,9 +78,16 @@ final class PerfMeter: NSObject {
     }
 
     static func departuresShown(stops: Int, services: Int, stale: Bool) {
-        guard tUsable == nil, stops > 0, services > 0 else { return }
-        tUsable = snap()
-        usableInfo = "stops=\(stops) services=\(services) stale=\(stale ? 1 : 0)"
+        guard stops > 0, services > 0 else { return }
+        if stale {
+            guard tUsableCached == nil else { return }
+            tUsableCached = snap()
+            cachedInfo = "stops=\(stops) services=\(services) stale=1"
+        } else {
+            guard tUsableLive == nil else { return }
+            tUsableLive = snap()
+            liveInfo = "stops=\(stops) services=\(services) stale=0"
+        }
     }
 
     // MARK: Scenes
@@ -88,7 +97,7 @@ final class PerfMeter: NSObject {
             // Wait up to 8s for departures + map to settle.
             let deadline = ContinuousClock.now + .seconds(8)
             while ContinuousClock.now < deadline {
-                if tUsable != nil && (tMapReady != nil || app.map.viewport != nil) { break }
+                if tUsableLive != nil && (tMapReady != nil || app.map.viewport != nil) { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
             if tMapReady == nil, app.map.viewport != nil { tMapReady = snap() }
@@ -106,7 +115,8 @@ final class PerfMeter: NSObject {
             add("init_end", tInitEnd)
             add("home_appear", tHomeAppear)
             add("first_frame", tFirstFrame)
-            add("usable", tUsable, extra: usableInfo)
+            add("usable_cached", tUsableCached, extra: cachedInfo)
+            add("usable_live", tUsableLive, extra: liveInfo)
             add("map_ready", tMapReady)
             add("settled", end)
             write(out)

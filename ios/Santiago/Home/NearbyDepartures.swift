@@ -49,15 +49,54 @@ final class NearbyDepartures {
     @ObservationIgnored private var refreshed: ContinuousClock.Instant? // (not the app's clock, which can jump)
     @ObservationIgnored private var kept: [String: (board: [BoardDeparture], at: Date)] = [:]
     @ObservationIgnored private var version = 0
+    @ObservationIgnored private var hydrated = false
+    @ObservationIgnored private var cachedSnapshot: NearbySnapshot?
+    @ObservationIgnored private var rawResponses: [String: Kante_V1_DeparturesResponse] = [:]
 
     /// Moving the map by less than this keeps the stops.
     private static let moved = 65.0, every = Duration.seconds(30)
+    /// Stored nearby snapshot is valid for immediate display within this radius and age.
+    private static let cacheRadiusM = 150.0, cacheMaxAgeS = 3600.0
 
     init(kante: KanteClient = .shared) { self.kante = kante }
+
+    /// Hydrates stored stops & departures immediately (marked with `asOf: savedAt`, never as live) so the first frame
+    /// shows usable boards while live data is fetched in parallel.
+    private func hydrateIfNeeded(near c: CLLocationCoordinate2D) {
+        guard !hydrated, !PerfFlags.useOld else { return }
+        hydrated = true
+        guard !AppClock.shared.isSimulated, let snap = NearbySnapshot.load() else { return }
+        cachedSnapshot = snap
+        let dist = OutsideModel.distanceM(c, CLLocationCoordinate2D(latitude: snap.lat, longitude: snap.lon))
+        guard dist <= Self.cacheRadiusM else { return }
+        let now = AppClock.now
+        let age = now.timeIntervalSince(snap.savedAt)
+        guard age >= -60, age <= Self.cacheMaxAgeS else { return }
+        var restored: [Stop] = []
+        var totalServices = 0
+        for item in snap.stops {
+            let ns = NearbyStop(id: item.id, name: item.name, coordinate: .init(latitude: item.lat, longitude: item.lon), distance: item.distance)
+            guard let response = try? Kante_V1_DeparturesResponse(serializedBytes: item.response) else { continue }
+            let board = DepartureBoard.board(response)
+            kept[ns.id] = (board, snap.savedAt)
+            let services = DepartureBoard.services(board, now: now)
+            totalServices += services.count
+            // Only show cached stops that still have upcoming departures, explicitly marked as stored (`asOf`).
+            restored.append(Stop(stop: ns, services: services.isEmpty ? nil : services, failed: false, asOf: services.isEmpty ? nil : snap.savedAt))
+        }
+        if totalServices > 0 {
+            stops = restored
+            phase = .shown
+            #if DEBUG
+            PerfMeter.departuresShown(stops: restored.count, services: totalServices, stale: true)
+            #endif
+        }
+    }
 
     /// Renews what is shown for the stops near `c`: when it moved, when it is older than 30 s, or when asked to.
     func refresh(near c: CLLocationCoordinate2D, me: CLLocation?, directory: StopDirectory?, force: Bool = false) async {
         guard let directory else { return }
+        hydrateIfNeeded(near: c)
         let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
         isHere = me.map { $0.distance(from: here) < 100 } ?? false
         let hasMoved = anchor.map { here.distance(from: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) > Self.moved } ?? true
@@ -66,21 +105,49 @@ final class NearbyDepartures {
         let request = version
         anchor = c
         if hasMoved && stops.isEmpty { phase = .loading }
+
+        // Speculatively start fetching departures for cached nearby stops in parallel with StopStore.load()!
+        var speculative: [String: Task<(board: [BoardDeparture], raw: Kante_V1_DeparturesResponse)?, Never>] = [:]
+        if !PerfFlags.useOld, let snap = cachedSnapshot,
+           OutsideModel.distanceM(c, CLLocationCoordinate2D(latitude: snap.lat, longitude: snap.lon)) <= Self.moved {
+            for item in snap.stops {
+                let ns = NearbyStop(id: item.id, name: item.name, coordinate: .init(latitude: item.lat, longitude: item.lon), distance: item.distance)
+                speculative[ns.id] = Task { [kante] in try? await Self.fetchBoard(ns, kante) }
+            }
+        }
+
         let near = await directory.nearestStops(to: c, count: 3)
-        guard request == version, !Task.isCancelled else { return }
+        guard request == version, !Task.isCancelled else {
+            for t in speculative.values { t.cancel() }
+            return
+        }
+        let nearIDs = Set(near.map(\.id))
+        for (id, t) in speculative where !nearIDs.contains(id) { t.cancel() }
+
         guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         stops = near.map { s in
             if var old = stops.first(where: { $0.id == s.id }) { old.stop = s; return old }
-            return Stop(stop: s, services: kept[s.id].map { DepartureBoard.services($0.board, now: AppClock.now) }, asOf: nil)
+            if let k = kept[s.id] {
+                let svc = DepartureBoard.services(k.board, now: AppClock.now)
+                return Stop(stop: s, services: svc.isEmpty ? nil : svc, asOf: svc.isEmpty ? nil : k.at)
+            }
+            return Stop(stop: s, services: nil, asOf: nil)
         }
         phase = .shown
-        await withTaskGroup(of: (String, [BoardDeparture]?).self) { group in
-            for s in near { group.addTask { [kante] in (s.id, try? await Self.board(s, kante)) } }
-            for await (id, board) in group {
+        await withTaskGroup(of: (String, (board: [BoardDeparture], raw: Kante_V1_DeparturesResponse)?).self) { group in
+            for s in near {
+                if let existing = speculative[s.id] {
+                    group.addTask { (s.id, await existing.value) }
+                } else {
+                    group.addTask { [kante] in (s.id, try? await Self.fetchBoard(s, kante)) }
+                }
+            }
+            for await (id, fetched) in group {
                 guard request == version, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
-                if let board {
-                    kept[id] = (board, AppClock.now)
-                    stops[i].services = DepartureBoard.services(board, now: AppClock.now)
+                if let fetched {
+                    kept[id] = (fetched.board, AppClock.now)
+                    rawResponses[id] = fetched.raw
+                    stops[i].services = DepartureBoard.services(fetched.board, now: AppClock.now)
                     stops[i].failed = false
                     stops[i].asOf = nil
                     #if DEBUG
@@ -96,15 +163,68 @@ final class NearbyDepartures {
                 }
             }
         }
-        if request == version { refreshed = .now }
-        if kept.count > 20 { kept = kept.filter { k, _ in stops.contains { $0.id == k } } }
+        if request == version {
+            refreshed = .now
+            if !PerfFlags.useOld, !AppClock.shared.isSimulated {
+                saveSnapshot(near: c)
+            }
+        }
+        if kept.count > 20 {
+            let live = Set(stops.map(\.id))
+            kept = kept.filter { live.contains($0.key) }
+            rawResponses = rawResponses.filter { live.contains($0.key) }
+        }
     }
 
-    private static func board(_ s: NearbyStop, _ kante: KanteClient) async throws -> [BoardDeparture] {
+    private func saveSnapshot(near c: CLLocationCoordinate2D) {
+        let items: [NearbySnapshot.Item] = stops.compactMap { entry in
+            guard var raw = rawResponses[entry.id] else { return nil }
+            // Keep up to 48 departures (plenty for 1h of 4 distinct services) to keep the cache tiny (~4 KB).
+            if raw.departures.count > 48 { raw.departures = Array(raw.departures.prefix(48)) }
+            guard let bytes = try? raw.serializedData() else { return nil }
+            return NearbySnapshot.Item(id: entry.stop.id, name: entry.stop.name, lat: entry.stop.coordinate.latitude, lon: entry.stop.coordinate.longitude, distance: entry.stop.distance, response: bytes)
+        }
+        guard !items.isEmpty else { return }
+        let snap = NearbySnapshot(lat: c.latitude, lon: c.longitude, savedAt: AppClock.now, stops: items)
+        cachedSnapshot = snap
+        Task.detached(priority: .background) { snap.save() }
+    }
+
+    private static func fetchBoard(_ s: NearbyStop, _ kante: KanteClient) async throws -> (board: [BoardDeparture], raw: Kante_V1_DeparturesResponse) {
         var r = Kante_V1_DeparturesRequest()
         r.station = s.place.kanteID ?? s.id
         r.limit = 200
-        return DepartureBoard.board(try await kante.departures(r))
+        let raw = try await kante.departures(r)
+        return (DepartureBoard.board(raw), raw)
+    }
+}
+
+private nonisolated struct NearbySnapshot: Codable, Sendable {
+    struct Item: Codable, Sendable {
+        var id: String
+        var name: String
+        var lat: Double
+        var lon: Double
+        var distance: Double
+        var response: Data
+    }
+    var lat: Double
+    var lon: Double
+    var savedAt: Date
+    var stops: [Item]
+
+    private static var url: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("nearby-departures.json")
+    }
+
+    static func load() -> NearbySnapshot? {
+        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(NearbySnapshot.self, from: data)
+    }
+
+    func save() {
+        guard let url, let data = try? JSONEncoder().encode(self) else { return }
+        try? data.write(to: url, options: .atomic)
     }
 }
 
@@ -167,9 +287,14 @@ struct NearbyDeparturesView: View {
 
     private var middle: CLLocationCoordinate2D { app.map.region?.center ?? app.here }
 
+    private struct RefreshKey: Equatable {
+        var lat: Int, lon: Int, peek: Bool, active: Bool, hasStops: Bool
+    }
+
     /// Asked again when the map has moved, the sheet opens or the app comes back.
-    private var key: String {
-        String(format: "%.4f %.4f", middle.latitude, middle.longitude) + "\(app.detent == .peek)\(scene == .active)\(app.stops == nil)"
+    private var key: RefreshKey {
+        RefreshKey(lat: Int((middle.latitude * 1e4).rounded()), lon: Int((middle.longitude * 1e4).rounded()),
+                   peek: app.detent == .peek, active: scene == .active, hasStops: app.stops != nil)
     }
 }
 
