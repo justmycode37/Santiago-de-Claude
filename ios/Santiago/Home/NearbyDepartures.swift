@@ -71,7 +71,7 @@ final class NearbyDepartures {
         guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         stops = near.map { s in
             if var old = stops.first(where: { $0.id == s.id }) { old.stop = s; return old }
-            return Stop(stop: s, services: kept[s.id].map { Self.services($0.board) }, asOf: nil)
+            return Stop(stop: s, services: kept[s.id].map { DepartureBoard.services($0.board, now: AppClock.now) }, asOf: nil)
         }
         phase = .shown
         await withTaskGroup(of: (String, [BoardDeparture]?).self) { group in
@@ -80,11 +80,11 @@ final class NearbyDepartures {
                 guard request == version, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
                 if let board {
                     kept[id] = (board, AppClock.now)
-                    stops[i].services = Self.services(board)
+                    stops[i].services = DepartureBoard.services(board, now: AppClock.now)
                     stops[i].failed = false
                     stops[i].asOf = nil
-                } else if let old = kept[id], !Self.services(old.board).isEmpty {
-                    stops[i].services = Self.services(old.board)
+                } else if let old = kept[id], !DepartureBoard.services(old.board, now: AppClock.now).isEmpty {
+                    stops[i].services = DepartureBoard.services(old.board, now: AppClock.now)
                     stops[i].asOf = old.at
                 } else {
                     stops[i].services = []
@@ -102,17 +102,28 @@ final class NearbyDepartures {
         r.limit = 200
         return DepartureBoard.board(try await kante.departures(r))
     }
+}
 
-    /// The next vehicle of each line and direction, the first four.
-    static func services(_ board: [BoardDeparture], now: Date = AppClock.now, limit: Int = 4) -> [BoardDeparture] {
-        var seen = Set<String>(), out: [BoardDeparture] = []
-        for d in board where d.date >= now {
-            guard seen.insert("\(d.line.label)|\(d.headsign)|\(d.cancelled)").inserted else { continue }
-            out.append(d)
-            if out.count == limit { break }
+/// A heading of the home sheet and the search: large, bold and tight, with something to do at its end.
+struct LargeHeading<Trailing: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder var trailing: () -> Trailing
+
+    init(_ title: LocalizedStringKey, @ViewBuilder trailing: @escaping () -> Trailing) { (self.title, self.trailing) = (title, trailing) }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.title2.bold()).tracking(-0.4).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            trailing().font(.body).foregroundStyle(Palette.accentInk)
         }
-        return out
+        .padding(.top, 16)
+        .padding(.bottom, 4)
     }
+}
+
+extension LargeHeading where Trailing == EmptyView {
+    init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
 }
 
 /// "Nearby departures" on the home sheet.
@@ -124,7 +135,7 @@ struct NearbyDeparturesView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if model.phase != .idle {
-                SheetHeading(model.isHere ? "Nearby departures" : "Departures near map centre")
+                LargeHeading(model.isHere ? "Nearby departures" : "Departures near map centre")
             }
             switch model.phase {
             case .idle: EmptyView()
@@ -160,19 +171,20 @@ struct NearbyDeparturesView: View {
 
 private struct NearbyStopSection: View {
     @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
     let entry: NearbyDepartures.Stop
     let now: Date
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { app.open(.departures(entry.stop.place)) } label: {
+            Button(action: openBoard) {
                 HStack(spacing: 6) {
-                    Text(verbatim: entry.stop.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(verbatim: entry.stop.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
                     Text(Measurement(value: (entry.stop.distance / 10).rounded() * 10, unit: UnitLength.meters),
                          format: .measurement(width: .abbreviated, usage: .road))
                         .font(.subheadline)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.medium))
                 }
                 .foregroundStyle(.secondary)
                 .frame(minHeight: 44)
@@ -180,9 +192,9 @@ private struct NearbyStopSection: View {
             .buttonStyle(.row)
             if let services = entry.services {
                 ForEach(services) { d in
-                    Divider()
+                    ThinLine()
                     NearbyDepartureRow(departure: d, now: now, stale: entry.asOf != nil) {
-                        app.open(.departures(entry.stop.place))
+                        if d.cancelled || d.api.tripID.isEmpty { openBoard() } else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
                     }
                 }
                 if services.isEmpty {
@@ -194,11 +206,39 @@ private struct NearbyStopSection: View {
                 NearbySkeleton(rows: 2)
             }
         }
-        .padding(.bottom, 10)
+        .padding(.bottom, 14)
     }
 
+    private func openBoard() { app.open(.departures(entry.stop.place)) }
+
     private func note(_ text: LocalizedStringKey) -> some View {
-        Text(text).font(.footnote).foregroundStyle(.secondary).padding(.vertical, 8)
+        Text(text).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
+    }
+}
+
+/// Between departures: hair-thin.
+struct ThinLine: View {
+    var body: some View { Rectangle().fill(.separator).frame(height: 0.5).accessibilityHidden(true) }
+}
+
+/// A line's badge large, as the home sheet leads its rows with: the vehicle's outline and the number, in the line's colour.
+struct LargeLineBadge: View {
+    let line: ShownLine
+
+    var body: some View {
+        let color = LineColors.color(for: line), shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        HStack(spacing: 5) {
+            Image(systemName: line.mode.symbol.replacingOccurrences(of: ".fill", with: "")).font(.footnote.weight(.semibold))
+            Text(verbatim: line.label.isEmpty ? "?" : line.label).font(.title3.bold()).fixedSize()
+        }
+        .lineLimit(1)
+        .foregroundStyle(color.badgeForeground)
+        .padding(.horizontal, 9)
+        .frame(minWidth: 76, minHeight: 38)
+        .background(color.badgeBackground, in: shape)
+        .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(line.mode.word) \(line.label)"))
     }
 }
 
@@ -208,36 +248,52 @@ struct NearbyDepartureRow: View {
     let now: Date
     var stale = false
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // (very large text: the minutes stand beside the badge, where it goes below them)
+        let isLarge = typeSize.isAccessibilitySize
         Button(action: action) {
-            HStack(spacing: 12) {
-                LineBadge(departure.line, icon: true).frame(minWidth: 62, alignment: .leading)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: departure.headsign).font(.body.weight(.medium)).lineLimit(1)
-                    if let p = departure.platform {
-                        Text("\(departure.noun) \(p)")
-                            .font(.subheadline)
-                            .foregroundStyle(departure.changedPlatform ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.secondary))
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 14) {
+                    LargeLineBadge(line: departure.line)
+                    if !isLarge { direction }
+                    Spacer(minLength: 4)
+                    HStack(spacing: 7) {
+                        if departure.api.live, !departure.cancelled, !stale {
+                            Circle().fill(Palette.live).frame(width: 7, height: 7).accessibilityLabel("Live")
+                        }
+                        time
                     }
                 }
-                Spacer(minLength: 8)
-                HStack(spacing: 5) {
-                    if departure.api.live, !departure.cancelled, !stale { LiveDot() }
-                    time
-                }
+                if isLarge { direction }
             }
-            .frame(minHeight: 58)
+            .padding(.vertical, 10)
+            .frame(minHeight: 64)
         }
         .buttonStyle(.row)
         .accessibilityElement(children: .combine)
+    }
+
+    private var direction: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(verbatim: departure.towards).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
+            if let p = departure.platform {
+                if let planned = departure.plannedPlatform {
+                    Text(verbatim: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
+                        .accessibilityLabel(Text(verbatim: "\(departure.noun) \(p), \(String(localized: "not \(planned)"))"))
+                } else {
+                    Text(verbatim: "\(departure.noun) \(p)").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     @ViewBuilder private var time: some View {
         let minutes = Int((departure.date.timeIntervalSince(now) / 60).rounded())
         Group {
             if departure.cancelled {
-                Text("Cancelled").foregroundStyle(Palette.alert)
+                Text("Cancelled").font(.body.weight(.semibold)).foregroundStyle(Palette.alert)
             } else if minutes >= 60 {
                 Text(verbatim: SwissTime.clock(departure.date))
             } else if minutes < 1 {
@@ -246,8 +302,10 @@ struct NearbyDepartureRow: View {
                 Text("\(minutes) min").contentTransition(.numericText(countsDown: true))
             }
         }
-        .font(.body.weight(.semibold).monospacedDigit())
-        .animation(.default, value: minutes)
+        .font(.title3.bold().monospacedDigit())
+        .lineLimit(1)
+        .fixedSize()
+        .animation(.snappy, value: minutes)
     }
 }
 
@@ -258,17 +316,17 @@ private struct NearbySkeleton: View {
     var body: some View {
         VStack(spacing: 0) {
             ForEach(0..<rows, id: \.self) { _ in
-                HStack(spacing: 12) {
-                    RoundedRectangle(cornerRadius: 8).frame(width: 62, height: 30)
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 10).frame(width: 76, height: 38)
                     VStack(alignment: .leading, spacing: 6) {
                         Capsule().frame(width: 150, height: 12)
                         Capsule().frame(width: 60, height: 10)
                     }
                     Spacer()
-                    Capsule().frame(width: 50, height: 12)
+                    Capsule().frame(width: 50, height: 14)
                 }
                 .foregroundStyle(.fill.tertiary)
-                .frame(minHeight: 58)
+                .frame(minHeight: 64)
             }
         }
         .accessibilityElement(children: .ignore)

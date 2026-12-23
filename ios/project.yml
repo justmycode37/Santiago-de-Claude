@@ -129,15 +129,29 @@ targets:
         GENERATE_INFOPLIST_FILE: "YES"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Santiago.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Santiago"
         BUNDLE_LOADER: "$(TEST_HOST)"
+  SantiagoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: SantiagoUITests
+        type: syncedFolder
+    dependencies:
+      - target: Santiago
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
 schemes:
   Santiago:
     build:
       targets:
         Santiago: all
         SantiagoTests: [test]
+        SantiagoUITests: [test]
     test:
       # (in English; what the last run saved on the simulator, scripts/dev.sh takes away)
       commandLineArguments:
         "-AppleLanguages (en)": true
       targets:
         - SantiagoTests
+        - SantiagoUITests
