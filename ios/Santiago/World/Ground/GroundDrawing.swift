@@ -37,7 +37,7 @@ actor GroundDrawing {
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?
 
-    func map(_ page: TileKey, dark: Bool, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
+    func map(_ page: TileKey, dark: Bool, decks: Bool = false, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
         guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
@@ -52,12 +52,12 @@ actor GroundDrawing {
         }
         let tiles = ["base": open(base, false), "relief": open(relief, true)]
         while read.count > 8, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
-        Self.draw(page, up: up, style, dark, memory.to) { tiles[$0] ?? nil }
+        Self.draw(page, up: up, style, dark, noBridges: decks && page.level >= BridgePart.level, memory.to) { tiles[$0] ?? nil }
         Self.water(memory.to, style.water)
         return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
 
-    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
+    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, noBridges: Bool, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
         let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below, space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
@@ -93,6 +93,7 @@ actor GroundDrawing {
             }
             let bend = l.bend / metres
             for k in takes {
+                if noBridges, l.from == "transportation", layer.value(layer.features[Int(k)], "brunnel") == .text("bridge") { continue }
                 let f = layer.features[Int(k)], low = at(f.low), high = at(f.high), room = 40.0
                 guard high.x > -room, high.y > -room, low.x < Double(n) + room, low.y < Double(n) + room else { continue }
                 let scene = GroundStyle.Scene(zoom: zoom, layer: layer, feature: f)

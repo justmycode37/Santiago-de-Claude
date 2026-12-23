@@ -22,7 +22,7 @@ nonisolated struct LandMesh: Sendable {
         var low: Float = 0, high: Float = 0
     }
 
-    static let version = 6
+    static let version = 7
     static let side = 4, full: Float = 32767, hang: UInt16 = 0x8000
 
     var low: Float, range: Float
@@ -117,10 +117,12 @@ nonisolated struct LandMesh: Sendable {
 
     /// The ways up on walls, evened out. There swisstopo's points stand in a zigzag of the wall's upper and its lower edge, and each looks another way: drawn so, a cliff
     /// is a comb. So where the land is steeper than 50° the way up is that of its heights, smoothed over some 8 m. Less steep land takes a good half of it near by, so that
-    /// ridges and edges are rounded by the light and slopes are quiet. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
+    /// ridges and edges are rounded by the light and slopes are quiet. Short, low slopes in otherwise even land (quays, ramps, dams of up to some 5 m) have next to no light of
+    /// their own: they are a few rough triangles, and drew bright streaks along every river in a town. The shape stays as it is. Points at the tile's edge keep theirs, which the neighbour has too.
     static func calm(_ points: inout [Point], _ triangles: [UInt32], range: Float, wide: Double, tall: Double) {
-        guard Double(range) > min(wide, tall) / 40 else { return }
-        let side = 96, n = side + 1, step = full / Float(side), scale = range / 65535
+        let side = 96, n = side + 1, isNear = max(wide, tall) / Double(side) < 7
+        guard Double(range) > (isNear ? 1.5 : min(wide, tall) / 40) else { return }
+        let step = full / Float(side), scale = range / 65535
         // The heights on an even grid…
         var field = [Float](repeating: .nan, count: n * n)
         field.withUnsafeMutableBufferPointer { f in points.withUnsafeBufferPointer { p in
@@ -142,8 +144,8 @@ nonisolated struct LandMesh: Sendable {
         guard !field[0].isNaN else { return }
         // …smoothed, twice each way…
         let (dx, dy) = (Float(wide) / Float(side), Float(tall) / Float(side))
-        func smooth(_ stride: Int, _ across: Int, _ cell: Float) {
-            let reach = max(1, min(8, Int((6 / cell).rounded())))
+        func smooth(_ field: inout [Float], _ stride: Int, _ across: Int, _ cell: Float, _ metres: Float) {
+            let reach = max(1, min(8, Int((metres / cell).rounded())))
             var line = [Float](repeating: 0, count: n)
             for l in 0..<n { for _ in 0..<2 {
                 for i in 0..<n {
@@ -154,18 +156,52 @@ nonisolated struct LandMesh: Sendable {
                 for i in 0..<n { field[l * across + i * stride] = line[i] }
             } }
         }
-        smooth(1, n, dx)
-        smooth(n, 1, dy)
+        // (near by also how high the land is within some 25 m of a place, and its lie there without what is small)
+        var height = [Float](), even = [Float]()
+        if isNear {
+            var (low, high) = (field, field)
+            func spread(_ stride: Int, _ across: Int, _ cell: Float) {
+                let reach = max(1, min(16, Int((25 / cell).rounded())))
+                var (a, b) = ([Float](repeating: 0, count: n), [Float](repeating: 0, count: n))
+                for l in 0..<n {
+                    for i in 0..<n {
+                        var (x, y) = (Float.infinity, -Float.infinity)
+                        for j in Swift.stride(from: max(0, i - reach), through: min(n - 1, i + reach), by: 2) { x = min(x, low[l * across + j * stride]); y = max(y, high[l * across + j * stride]) }
+                        (a[i], b[i]) = (x, y)
+                    }
+                    for i in 0..<n { low[l * across + i * stride] = a[i]; high[l * across + i * stride] = b[i] }
+                }
+            }
+            spread(1, n, dx)
+            spread(n, 1, dy)
+            height = zip(low, high).map { $1 - $0 }
+        }
+        smooth(&field, 1, n, dx, 6)
+        smooth(&field, n, 1, dy, 6)
+        if isNear {
+            even = field
+            smooth(&even, 1, n, dx, 20)
+            smooth(&even, n, 1, dy, 20)
+        }
         // (from afar a cell is a whole flank: there the relief stays as crisp as it was measured)
         let soft = 0.6 * max(0, min(1, (12 - max(dx, dy)) / 8))
         // …and how they lean there.
-        func slope(_ x: Int, _ y: Int) -> SIMD2<Float> {
+        func slope(_ field: [Float], _ x: Int, _ y: Int) -> SIMD2<Float> {
             let (w, e, o, s) = (max(0, x - 1), min(side, x + 1), max(0, y - 1), min(side, y + 1))
             return SIMD2((field[y * n + e] - field[y * n + w]) / (Float(e - w) * dx), (field[o * n + x] - field[s * n + x]) / (Float(s - o) * dy))
         }
         for i in points.indices where points[i].x > 0 && points[i].x < 32767 && points[i].y > 0 && points[i].y < 32767 {
             let (u, v) = (Float(points[i].x) / step, Float(points[i].y) / step), x = min(side - 1, Int(u)), y = min(side - 1, Int(v)), (fx, fy) = (u - Float(x), v - Float(y))
-            let g = (slope(x, y) * (1 - fx) + slope(x + 1, y) * fx) * (1 - fy) + (slope(x, y + 1) * (1 - fx) + slope(x + 1, y + 1) * fx) * fy
+            func lie(_ f: [Float]) -> SIMD2<Float> { (slope(f, x, y) * (1 - fx) + slope(f, x + 1, y) * fx) * (1 - fy) + (slope(f, x, y + 1) * (1 - fx) + slope(f, x + 1, y + 1) * fx) * fy }
+            var g = lie(field)
+            if isNear {
+                let k = max(0, min(1, (10 - height[y * n + x]) / 5))
+                if k > 0 {
+                    g += (lie(even) - g) * k
+                    let up = 1 / (1 + simd_length_squared(g)).squareRoot(), new = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127 * (1 - k) - g * up * k
+                    points[i].lean = SIMD2(Int8((new.x * 127).rounded()), Int8((new.y * 127).rounded()))
+                }
+            }
             let up = 1 / (1 + simd_length_squared(g)).squareRoot(), t = max(0, min(1, (0.643 - up) / 0.18)), s = max(0, min(1, (0.998 - up) / 0.03)), much = max(t * t * (3 - 2 * t), soft * s)
             guard much > 0 else { continue }
             let old = SIMD2<Float>(Float(points[i].lean.x), Float(points[i].lean.y)) / 127
