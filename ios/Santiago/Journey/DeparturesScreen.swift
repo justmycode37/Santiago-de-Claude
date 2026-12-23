@@ -247,7 +247,7 @@ struct DeparturesScreen: View {
                 }
                 if board.hasMore {
                     Divider()
-                    Button { Haptics.play(.select); withAnimation(.snappy) { limit += DepartureBoard.few } } label: {
+                    Button { withAnimation(.snappy) { limit += DepartureBoard.few } } label: {
                         Label("Later departures", systemImage: "chevron.down").labelStyle(TightLabel(spacing: 6)).font(.subheadline.weight(.semibold))
                             .foregroundStyle(Palette.accentInk).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }

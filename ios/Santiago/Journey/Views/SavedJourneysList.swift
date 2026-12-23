@@ -13,7 +13,7 @@ struct SavedJourneysList: View {
             VStack(alignment: .leading, spacing: 0) {
                 SheetHeading("Saved journeys") {
                     if list.count > SavedJourneyLog.shown {
-                        Button(all ? "Show less" : "Show all") { Haptics.play(.select); withAnimation(.snappy) { all.toggle() } }.foregroundStyle(Palette.accentInk)
+                        Button(all ? "Show less" : "Show all") { withAnimation(.snappy) { all.toggle() } }.foregroundStyle(Palette.accentInk)
                     }
                 }
                 let shown = all ? list : Array(list.prefix(SavedJourneyLog.shown))

@@ -260,7 +260,6 @@ private struct PlaceCardInfo: View {
                 }
             }
             .tint(.secondary)
-            .haptic(.select, trigger: showsHours)
         } else if !details.hoursText.isEmpty {
             row("Opening hours", symbol: "clock") { Text(verbatim: details.hoursText) }
         }

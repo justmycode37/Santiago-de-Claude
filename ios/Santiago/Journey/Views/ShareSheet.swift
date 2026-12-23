@@ -43,9 +43,7 @@ struct ShareItems: Identifiable {
 struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let page = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        page.completionWithItemsHandler = { _, isDone, _, _ in if isDone { Haptics.play(.success) } }
-        return page
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
     }
     func updateUIViewController(_ page: UIActivityViewController, context: Context) {}
 }

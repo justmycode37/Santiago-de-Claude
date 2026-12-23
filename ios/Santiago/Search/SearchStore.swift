@@ -297,7 +297,6 @@ final class SearchStore {
     func pick(_ r: SearchResult) {
         app?.detent = .half
         if let role = assigning { assign(role, r.appPlace); return }
-        Haptics.play(.select)
         setQuery("")
         if r.isPlace { select(r) } else { plan(to: r.appPlace) }
     }
@@ -306,7 +305,6 @@ final class SearchStore {
         if assigning != nil {
             guard case .place = e.item else { return } // (a category or a trip is nobody's home)
         }
-        if case .place = e.item {} else { Haptics.play(.select) }
         switch e.item {
         case .place(let p): pick(p.searchResult)
         case .category(let c):
@@ -320,7 +318,7 @@ final class SearchStore {
         if let role = assigning { assign(role, r.appPlace); return }
         setQuery("")
         // Home and Work are planned at once, a starred place as picking it in the list would
-        if s.role == .fav { pick(r) } else { Haptics.play(.select); plan(to: r.appPlace) }
+        if s.role == .fav { pick(r) } else { plan(to: r.appPlace) }
     }
 
     private var ends: TripEnds? { app.map { TripEnds(trip: $0, history: history) } }
@@ -415,6 +413,7 @@ final class SearchStore {
         noticeCount += 1
         notice = SearchNotice(id: noticeCount, text: text, kind: kind, undo: undo)
         AccessibilityNotification.Announcement(text).post()
+        if let h = kind.haptic { Haptics.play(h) }
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(undo == nil ? 3 : 6))

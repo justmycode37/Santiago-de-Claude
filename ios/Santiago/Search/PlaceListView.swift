@@ -42,10 +42,9 @@ struct PlaceListView: View {
 
     private var filters: some View {
         HStack(spacing: 8) {
-            Button { search.showOpenOnly(!list.openNow) } label: { Label("Open now", systemImage: list.openNow ? "checkmark" : "clock") }
+            Button { Haptics.play(.select); search.showOpenOnly(!list.openNow) } label: { Label("Open now", systemImage: list.openNow ? "checkmark" : "clock") }
                 .buttonStyle(.chip(on: list.openNow))
                 .accessibilityAddTraits(list.openNow ? .isSelected : [])
-                .haptic(.select, trigger: list.openNow)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)

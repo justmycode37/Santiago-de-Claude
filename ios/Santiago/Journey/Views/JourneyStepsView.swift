@@ -153,7 +153,7 @@ private struct Expander: View {
 
     var body: some View {
         let isOpen = open.contains(key)
-        Button { Haptics.play(.select); if isOpen { open.remove(key) } else { open.insert(key) } } label: {
+        Button { if isOpen { open.remove(key) } else { open.insert(key) } } label: {
             HStack(spacing: 5) {
                 text.multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").imageScale(.small).fontWeight(.semibold).rotationEffect(.degrees(isOpen ? 180 : 0))
@@ -637,7 +637,7 @@ private struct OtherWays: View {
 
     var body: some View {
         let isOpen = open.contains(key)
-        Button { Haptics.play(.select); if isOpen { open.remove(key) } else { open.insert(key) } } label: {
+        Button { if isOpen { open.remove(key) } else { open.insert(key) } } label: {
             HStack(spacing: 5) {
                 Text("Or")
                 ForEach(Array(ways.badges.enumerated()), id: \.offset) { LineBadge($1, compact: true) }

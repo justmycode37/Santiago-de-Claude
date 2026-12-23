@@ -23,7 +23,6 @@ private struct SearchNotices: ViewModifier {
                 }
             }
             .animation(.snappy(duration: 0.3), value: notice?.id)
-            .haptic(trigger: notice?.id) { _, id in id == nil ? nil : notice?.kind.haptic }
     }
 }
 
