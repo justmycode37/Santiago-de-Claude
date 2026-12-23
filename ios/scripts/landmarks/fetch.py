@@ -10,6 +10,7 @@ Everything ends up in the landmark's local frame (kit/frame.py):
   ground.npz     bare ground (swissALTI3D), the same way
   above.jpg/json SWISSIMAGE 10 cm from above, north up, 0.1 m a pixel; the JSON has x and y of its upper left corner
   buildings.npz  swissBUILDINGS3D: tris (n, 3, 3), of (which building each belongs to); buildings.json has their ids and heights
+Each file keeps the origin and radius it was cropped for; what no longer fits landmarks.json is fetched anew, and the other tools stop until it is.
 Nothing big is written to disk: the archives are read as a stream or in ranges and only what lies in the radius is kept."""
 import argparse, io, json, math, re, struct, sys, time, urllib.error, urllib.request, zlib
 import numpy as np
@@ -151,7 +152,7 @@ def points(ls):
         p, c = np.concatenate(p), np.concatenate(c)
         _, one = np.unique(np.round(p * 100).astype(np.int32), axis=0, return_index=True)  # (overlapping queries give a point twice)
         p, c = p[one], c[one]
-        np.savez_compressed(fr.folder(l['id']) / 'points.npz', xyz=p, cls=c, year=max(y))
+        np.savez_compressed(fr.folder(l['id']) / 'points.npz', xyz=p, cls=c, year=max(y), origin=fr.origin(l))
         print(f'  {l["id"]}: {len(p)} points, {len(p) / (math.pi * l["radius"] ** 2):.0f} per m², scanned {sorted(y)}')
 
 
@@ -207,7 +208,7 @@ def raster(l, collection, wanted, step):
 def heights(l, name, collection):
     out, o, years = raster(l, collection, r'_0\.5_2056.*\.tif$', 0.5)
     if out is None: print(f'  {l["id"]}: no {name}'); return
-    np.savez_compressed(fr.folder(l['id']) / f'{name}.npz', z=np.round(out, 2).astype(np.float32), x0=o, y0=o, step=0.5, year=max(years))
+    np.savez_compressed(fr.folder(l['id']) / f'{name}.npz', z=np.round(out, 2).astype(np.float32), x0=o, y0=o, step=0.5, year=max(years), origin=fr.origin(l))
     print(f'  {l["id"]}: {name} {out.shape[1]}×{out.shape[0]}, {np.nanmin(out):.1f}–{np.nanmax(out):.1f} m, {sorted(years)}')
 
 
@@ -217,7 +218,7 @@ def above(l):
     if out is None: print(f'  {l["id"]}: no picture from above'); return
     d = fr.folder(l['id'])
     Image.fromarray(np.nan_to_num(out[::-1, :, :3]).clip(0, 255).astype(np.uint8)).save(d / 'above.jpg', quality=90)
-    (d / 'above.json').write_text(json.dumps({'x0': -l['radius'], 'y1': l['radius'], 'step': 0.1, 'year': max(years)}))
+    (d / 'above.json').write_text(json.dumps({'x0': -l['radius'], 'y1': l['radius'], 'step': 0.1, 'year': max(years), 'origin': fr.origin(l)}))
     print(f'  {l["id"]}: picture from above {out.shape[1]}×{out.shape[0]}, {sorted(years)}')
 
 
@@ -298,7 +299,7 @@ def buildings(l):
     _, one = np.unique(np.concatenate([key, of[:, None]], 1), axis=0, return_index=True)
     tris, of = tris[one], of[one]; area = np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1)
     tris, of = tris[area > 1e-4], of[area > 1e-4]
-    d = fr.folder(l['id']); np.savez_compressed(d / 'buildings.npz', tris=tris, of=of.astype(np.int32)); (d / 'buildings.json').write_text(json.dumps(info, indent=1, ensure_ascii=False))
+    d = fr.folder(l['id']); np.savez_compressed(d / 'buildings.npz', tris=tris, of=of.astype(np.int32), origin=fr.origin(l)); (d / 'buildings.json').write_text(json.dumps(info, indent=1, ensure_ascii=False))
     print(f'  {l["id"]}: {len(info)} surveyed buildings, {len(tris)} triangles')
 
 
@@ -308,8 +309,7 @@ def main():
     a.add_argument('--again', action='store_true', help='also what is there already'); a.add_argument('--only', default='buildings,surface,ground,above,points')
     a = a.parse_args(); ls = [l for l in fr.landmarks() if a.all or l['id'] in a.ids or (a.group is not None and l['group'] == a.group)]
     if not ls: sys.exit('Which landmark? See landmarks.json')
-    files = {'points': 'points.npz', 'surface': 'surface.npz', 'ground': 'ground.npz', 'above': 'above.jpg', 'buildings': 'buildings.npz'}
-    need = lambda l, k: k in a.only.split(',') and (a.again or not (fr.folder(l['id']) / files[k]).exists())
+    old = {l['id']: fr.stale(l, missing=True) for l in ls}; need = lambda l, k: k in a.only.split(',') and (a.again or k in old[l['id']])
     for l in ls:
         if need(l, 'buildings'): buildings(l)
         if need(l, 'surface'): heights(l, 'surface', 'ch.swisstopo.swisssurface3d-raster')
