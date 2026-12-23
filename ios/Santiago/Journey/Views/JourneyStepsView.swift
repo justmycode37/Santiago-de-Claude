@@ -239,19 +239,12 @@ private struct WalkExtras: View {
     @Binding var focus: StepFocus?
     @Binding var open: Set<String>
 
-    @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
-    @Environment(Addons.self) private var addons
 
     private var isOpen: Bool { open.contains("walk-\(step)") || (focus?.step == step && focus?.direction != nil) }
 
     var body: some View {
-        if addons.isEnabled(.station3D),
-           let request = store.timeline?.stationRequest(step, here: app.from == nil ? app.location.location?.coordinate : nil, to: store.plannedTo?.coordinate) {
-            Button { app.open(.station3DWalk(request)) } label: { Label("Station in 3D", systemImage: "cube.transparent") }
-                .buttonStyle(.chip())
-                .padding(.vertical, 3)
-        }
+        StationStepButton(step: step)
         if directions.count > 1 {
             Expander(key: "walk-\(step)", text: Text(isOpen ? "Hide directions" : "Walking directions (\(directions.count))"),
                      open: Binding(get: { isOpen ? open.union(["walk-\(step)"]) : open }, set: { open = $0; if !$0.contains("walk-\(step)"), focus?.step == step { focus = nil } }))
