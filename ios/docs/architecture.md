@@ -44,8 +44,7 @@ The app should feel as if Apple had made it: the map is the app, and glass float
   (`SheetHeader`); swipe back works everywhere.
 - **Type**: the system's text styles with Dynamic Type, up to the accessibility sizes (layouts turn vertical with
   `ViewThatFits` / `AnyLayout`, nothing is cut). Numbers that change use `.monospacedDigit()` and `.contentTransition(.numericText())`.
-- **Colour**: only `Palette` (navy, rose, sun, tang) plus the system's neutrals and the lines' own colours. Sun carries navy glyphs,
-  never white. Walks on the map are sun. Light and dark both, contrast 4.5:1 for text.
+- **Look**: [design.md](design.md). One accent, greys, plain SF Symbols; colours only from `Palette`, lines in their own.
 - **Symbols**: SF Symbols, hierarchical where it helps, `.symbolEffect` for state changes.
 - **Rows** are lists: inset grouped in Settings, plain in the sheet, 44 pt targets, swipe actions and context menus for
   what the web has as small buttons (forget, star, set as home).
