@@ -51,7 +51,7 @@ struct PlaceListView: View {
 
     @ViewBuilder private var empty: some View {
         let isOffline = !search.isOnline && list.message != nil
-        SheetNote(LocalizedStringKey(list.emptyText), symbol: isOffline ? "wifi.slash" : list.openNow ? "clock" : "mappin.slash") {
+        SheetNote("\(list.emptyText)", symbol: isOffline ? "wifi.slash" : list.openNow ? "clock" : "mappin.slash") {
             if list.openNow, !list.found.isEmpty {
                 Button("Show all places") { search.showOpenOnly(false) }.buttonStyle(.chip())
             } else if let c = list.category {

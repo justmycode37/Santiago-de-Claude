@@ -2,7 +2,15 @@ import SwiftUI
 
 /// Words the code knows only while it runs (a kind of place, a state such as "Open"), in the app's language.
 nonisolated enum SearchWords {
-    static func string(_ word: String) -> String { AppText.string(word) }
+    static func string(_ word: String) -> String {
+        switch word {
+        // (those of the tables the catalog does not find by itself, scripts/build-string-catalog.mjs)
+        case "Monday": String(localized: "Monday")
+        case "tomorrow": String(localized: "tomorrow")
+        case "Trip": String(localized: "Trip")
+        default: AppText.string(word)
+        }
+    }
 
     /// A grey line of parts ("Pharmacy · 120 m · Neuengasse 15"): each part that is one of the app's words in its language, the
     /// names and numbers between them as they are.
@@ -10,6 +18,7 @@ nonisolated enum SearchWords {
 
     /// One part: "Closed", "Pharmacy", "Closes 18:30", "Opens Mon 08:00".
     static func part(_ s: String) -> String {
+        if s.hasPrefix("Postcode ") { return String(localized: "Postcode \(String(s.dropFirst(9)))") }
         if s.hasPrefix("Closes ") { return String(localized: "Closes \(time(s.dropFirst(7)))") }
         if s.hasPrefix("Opens ") { return String(localized: "Opens \(time(s.dropFirst(6)))") }
         return string(s)

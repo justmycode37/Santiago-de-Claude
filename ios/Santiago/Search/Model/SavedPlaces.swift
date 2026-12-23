@@ -11,7 +11,7 @@ nonisolated enum SavedRole: String, Codable, Sendable, CaseIterable {
 nonisolated enum SavedIcon {
     static let star = "star.fill"
     /// Each with what VoiceOver calls it.
-    static let names: KeyValuePairs = [
+    private static let names: KeyValuePairs<String, String.LocalizationValue> = [
         star: "Star", "heart.fill": "Heart", "person.fill": "Person", "figure.2.and.child.holdinghands": "Family", "graduationcap.fill": "School",
         "book.fill": "Book", "cross.fill": "Health", "dumbbell.fill": "Gym", "figure.pool.swim": "Swimming", "fork.knife": "Food",
         "cup.and.saucer.fill": "Café", "cart.fill": "Groceries", "bag.fill": "Shopping", "music.note": "Music", "leaf.fill": "Nature",
@@ -19,7 +19,7 @@ nonisolated enum SavedIcon {
         "flag.fill": "Flag",
     ]
     static let all = names.map(\.key)
-    static func name(_ symbol: String) -> String { names.first { $0.key == symbol }?.value ?? "Symbol" }
+    static func name(_ symbol: String) -> String { String(localized: names.first { $0.key == symbol }?.value ?? "Symbol") }
 }
 
 /// A kept place: what it is (as the search history keeps a place), your name for it if you gave one, when it was saved.

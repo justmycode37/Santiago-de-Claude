@@ -83,6 +83,7 @@ final class SearchStore {
         #endif
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
+        KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
         savedTrips = SavedTrips(app)
         engine = LiveSearchEngine(app.kante)
         places = Self.placeSearch(engine)
@@ -322,7 +323,7 @@ final class SearchStore {
         }
     }
 
-    static let sameEnds = "Start and destination can't be the same"
+    static var sameEnds: String { String(localized: "Start and destination can't be the same") }
 
     /// A place chosen from a list of places or from its pin on the map: it is remembered, and its card opens.
     func select(_ r: SearchResult) {
@@ -347,7 +348,7 @@ final class SearchStore {
     /// A place another app shared: planned to where it has a spot, else its text is searched for. False when there is none.
     @discardableResult
     func openShared(_ shared: SharedPlace.Shared) -> Bool {
-        guard let place = SharedPlace(shared) else { flash("No place found in what was shared."); return false }
+        guard let place = SharedPlace(shared) else { flash(String(localized: "No place found in what was shared.")); return false }
         guard let at = place.at else {
             ends?.startAfresh()
             app?.popToRoot()
@@ -434,15 +435,15 @@ struct SavedTrips {
 extension SavedTrips {
     init(_ app: AppModel) {
         self.init(list: { [weak app] in
-            let now = Date()
+            let now = AppClock.now
             return app?.journeys.saved.list(now: now).map { Trip(id: $0.id, title: $0.title, subtitle: $0.subtitle(now: now)) } ?? []
         }, open: { [weak app] id in
-            guard let app, let e = app.journeys.saved.list().first(where: { $0.id == id }) else { return }
+            guard let app, let e = app.journeys.saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return }
             app.journeys.open(saved: e)
         }, remove: { [weak app] id in
-            guard let saved = app?.journeys.saved, let e = saved.list().first(where: { $0.id == id }) else { return nil }
-            saved.remove(id)
-            return { saved.restore(e) }
+            guard let saved = app?.journeys.saved, let e = saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return nil }
+            saved.remove(id, now: AppClock.now)
+            return { saved.restore(e, now: AppClock.now) }
         })
     }
 }

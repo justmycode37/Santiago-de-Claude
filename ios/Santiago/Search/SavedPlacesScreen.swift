@@ -151,7 +151,7 @@ struct SavedPlaceEditor: View {
                 .background(symbol == icon ? AnyShapeStyle(Palette.sun) : AnyShapeStyle(.fill.tertiary), in: Circle())
         }
         .buttonStyle(PressFade())
-        .accessibilityLabel(Text(verbatim: SearchWords.string(SavedIcon.name(symbol))))
+        .accessibilityLabel(Text(verbatim: SavedIcon.name(symbol)))
         .accessibilityAddTraits(symbol == icon ? .isSelected : [])
         .sensoryFeedback(.selection, trigger: icon) { _, new in new == symbol }
     }

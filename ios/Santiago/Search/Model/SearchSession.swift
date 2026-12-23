@@ -77,10 +77,10 @@ final class SearchSession {
         case searching, noResults, noConnection, unavailable
         var text: String {
             switch self {
-            case .searching: return "Searching…"
-            case .noResults: return "No results"
-            case .noConnection: return "No connection. The search works again once you’re online."
-            case .unavailable: return "Search unavailable"
+            case .searching: return String(localized: "Searching…")
+            case .noResults: return String(localized: "No results")
+            case .noConnection: return String(localized: "No connection. The search works again once you’re online.")
+            case .unavailable: return String(localized: "Search unavailable")
             }
         }
     }
@@ -91,7 +91,7 @@ final class SearchSession {
     var hasMore: Bool { results.count > visible.count }
     /// Said above the rows while `isPartial`.
     var partialNote: String {
-        env.isOnline() ? "Stops and addresses could not be loaded." : "No connection: stops and addresses show once you’re online."
+        env.isOnline() ? String(localized: "Stops and addresses could not be loaded.") : String(localized: "No connection: stops and addresses show once you’re online.")
     }
     /// The places among the rows, which the map can show together.
     var places: [SearchResult] { results.filter(\.isPlace) }

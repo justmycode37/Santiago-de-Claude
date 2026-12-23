@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The places you keep: stars, and Home and Work being set by a search or a tap on the map (src/app/saved-places-ui.ts).
 extension SearchStore {
-    static let cannotChange = "Could not change your saved places on this device."
+    static var cannotChange: String { String(localized: "Could not change your saved places on this device.") }
 
     func role(of p: AppPlace) -> SavedRole? { p.historyPlace.flatMap { saved.find($0)?.role } }
 
@@ -14,17 +14,17 @@ extension SearchStore {
             if found.role == .fav { saved.remove(found.id) }
         } else if !saved.addFav(hp) {
             let full = saved.list.count { $0.role == .fav } >= SavedLog.maxFavs
-            flash(full ? "You can star up to \(SavedLog.maxFavs) places. Remove one in Settings." : Self.cannotChange)
+            flash(full ? String(localized: "You can star up to \(SavedLog.maxFavs) places. Remove one in Settings.") : Self.cannotChange)
         }
     }
 
     func setRole(_ role: SavedRole, _ p: AppPlace) {
-        let hp = p.historyPlace, was = hp.flatMap(saved.find)?.role
-        guard let hp, saved.setRole(role, hp) else { flash("\(role.name) could not be saved on this device."); return }
+        let hp = p.historyPlace, was = hp.flatMap(saved.find)?.role, name = AppText.string(role.name)
+        guard let hp, saved.setRole(role, hp) else { flash(String(localized: "\(name) could not be saved on this device.")); return }
         if let was, was != role, was != .fav {
-            flash("\(role.name) saved. It is no longer your \(was.rawValue).", .done)
+            flash(String(localized: "\(name) saved. It is no longer your \(KindWord.inSentence(was.name))."), .done)
         } else {
-            flash("\(role.name) saved", .done)
+            flash(String(localized: "\(name) saved"), .done)
         }
     }
 

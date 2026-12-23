@@ -162,7 +162,7 @@ extension SearchStore {
     /// Shows the places: the camera takes them all in.
     func fit(_ places: [SearchResult]) { if !places.isEmpty { app?.map.fit(places.map(\.coordinate), maxZoom: 16) } }
 
-    static let onlySwitzerland = "Pins can only be placed in Switzerland."
+    static var onlySwitzerland: String { String(localized: "Pins can only be placed in Switzerland.") }
 
     /// What a pin is called until what stands there is known.
     static let pinName = "Dropped pin"

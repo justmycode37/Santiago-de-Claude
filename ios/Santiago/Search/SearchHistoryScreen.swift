@@ -27,7 +27,7 @@ struct SearchHistoryScreen: View {
                 Section {
                     Button("Clear search history", role: .destructive) { confirmClear = true }
                         .foregroundStyle(Palette.alert)
-                        .confirmationDialog(Text("Clear your recent and frequent searches on this device? Your saved places stay."),
+                        .confirmationDialog(Text("Clear your recent and frequent searches on this device? Your saved places and journeys stay."),
                                             isPresented: $confirmClear, titleVisibility: .visible) {
                             Button("Clear search history", role: .destructive) {
                                 withAnimation { search.history.clear() }
