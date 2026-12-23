@@ -43,7 +43,10 @@ cd "$work"
 # The whole output goes to a file; shown are what failed (or, when it did not build, the errors) and both summaries: the
 # XCTest one comes long before the end, so a plain `tail` would hide it.
 log="$work/test.log"; ok=0
-SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" > "$log" 2>&1 || ok=$?
+# Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
+locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
+slot="$locks/logic-1"; lockf -skt 0 "$slot" true 2>/dev/null || slot="$locks/logic-2"
+SANTIAGO_RESOURCES="$S/Resources/Data" lockf -k "$slot" nice -n 12 swift test "$@" > "$log" 2>&1 || ok=$?
 grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
 grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
 grep -E "Test run with" "$log" | tail -1 || true
