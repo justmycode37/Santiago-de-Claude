@@ -126,6 +126,34 @@ struct WorldLineTests {
         }
     }
 
+    /// The buffers are full: the line there is stays, and the new one comes once there is room again.
+    @Test func aLineWithoutRoomWaits() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let part = LinePart()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60), arena = p.renderer.gpu.arena
+        func isBlue(_ north: Double) throws -> Bool {
+            let f = try #require(p.renderer.frame), c = p.colour(try #require(f.point(f.metres(Self.at(-30, north), height: 540))))
+            return c.z > 0.9 && c.x < 0.1
+        }
+        func draw(_ isDone: () throws -> Bool) async throws { for _ in 0..<200 { await p.draw(camera); if try isDone() { return }; try await Task.sleep(for: .milliseconds(5)) } }
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, 40), Self.at(300, 40)]]))]
+        try await draw { part.isSettled }
+        #expect(try isBlue(40))
+        let limit = arena.limit
+        var others: [WorldArena.Slice] = []
+        arena.limit = 0
+        for n in [1 << 20, 1 << 14, 256] { while let s = arena.take(n) { others.append(s) } }
+        part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]))]
+        for _ in 0..<30 { await p.draw(camera); try await Task.sleep(for: .milliseconds(5)) }
+        #expect(try isBlue(40) && !isBlue(-40) && !part.isSettled)
+        arena.limit = limit
+        others.forEach { arena.give($0, after: 0) }
+        try await draw { part.isSettled }
+        await p.draw(camera)
+        #expect(try !isBlue(40) && isBlue(-40))
+    }
+
     /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies.
     @Test func aTunnelIsFainter() async throws {
         try await draw([Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45...0.9]))]) { p, at in
