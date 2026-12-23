@@ -68,22 +68,16 @@ nonisolated struct TripLine: Equatable, Sendable {
 }
 
 nonisolated extension TripLine {
-    /// The trip that is being followed, with its live times.
-    init?(_ plan: TripPlan) {
-        guard let first = plan.firstTime, let last = plan.lastTime else { return nil }
-        let rides = plan.steps.filter(\.isRide).compactMap { s -> (line: ShownLine, start: Double, end: Double)? in
-            guard let line = s.shown, let a = s.departs ?? s.t0, let b = s.arrives ?? s.t1 else { return nil }
-            return (line, a, b)
+    /// A journey with its live times.
+    init(_ t: JourneyTimeline) {
+        let rides = t.steps.compactMap { s -> (line: ShownLine, start: Double, end: Double)? in
+            guard s.kind == .ride, let n = s.ride, let a = s.t0, let b = s.t1 else { return nil }
+            return (t.rides[n].line, a, b)
         }
-        self.init(departure: first, arrival: last, late: plan.steps.last(where: \.isRide)?.rideTo?.delayArrMin ?? 0, rides: rides)
+        self.init(departure: t.start, arrival: t.end, late: t.rides.last?.to.lateMinutes(arrival: true) ?? 0, rides: rides)
     }
 
-    /// The time on the trip that a place on it stands for: GPS and the vehicle know better than the clock how far along you are.
-    static func time(of place: TripPlace?, on plan: TripPlan, now: Double) -> Double {
-        guard let place, plan.steps.indices.contains(place.i), plan.lens.indices.contains(place.i) else { return now }
-        let s = plan.steps[place.i], length = plan.lens[place.i]
-        if place.ended { return plan.lastTime ?? now }
-        guard let a = s.t0, let b = s.t1 else { return now }
-        return a + (b - a) * (length > 0 ? min(1, max(0, place.kmIn / length)) : 1)
-    }
+    /// The time that a share (0…1) of the trip stands for (`TripFollower.share`: GPS and the vehicle know better than the clock how far
+    /// along you are).
+    func time(at share: Double) -> Double { departure + min(1, max(0, share)) * (arrival - departure) }
 }

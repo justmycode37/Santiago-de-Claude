@@ -1,38 +1,37 @@
 import SwiftUI
 
 /// What floats over the map at the top of the screen (Santiago's layout, docs/design.md): the trip's card while journeys or a
-/// journey are open, and beside it the round buttons. The sheet stops below the card.
+/// journey are open, the followed journey's bar and what the app asks on the way (Live/TripPill.swift), and beside it the round
+/// buttons. The sheet stops below the card, and below the bar.
 struct TopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @Environment(\.accessibilityReduceMotion) private var still
-    /// The lower edges of the trip's card and of the bar under way, each while it is up (one goes while the other comes).
+    /// The lower edges of the trip's card and of the bar under way, each while it is up (one goes while the other comes), and of the
+    /// question under it; 0 without one.
     @State private var card: CGFloat = 0
     @State private var pill: CGFloat = 0
-
-    private var following: (plan: TripPlan, line: TripLine)? {
-        guard case .tracking = app.path.last, let plan = tracking.plan, let line = TripLine(plan) else { return nil }
-        return (plan, line)
-    }
+    @State private var question: CGFloat = 0
 
     var body: some View {
-        let following = following
         HStack(alignment: .top, spacing: 10) {
-            ZStack(alignment: .top) {
-                if app.showsTrip {
-                    TripCard()
-                        .opacity(app.menuOpen ? 0.2 : 1) // (glass on glass is not readable)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { card = $0 }
-                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
-                } else if let following {
-                    FollowedTrip(plan: following.plan, line: following.line)
-                        .opacity(app.menuOpen ? 0.2 : 1)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pill = $0 }
-                        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
-                } else {
-                    SearchAreaButton().padding(.top, 4)
+            VStack(spacing: 8) {
+                ZStack(alignment: .top) {
+                    if app.showsTrip {
+                        TripCard()
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { card = $0 }
+                            .transition(slide)
+                    } else if tracking.isTracking {
+                        TripPill()
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pill = $0 }
+                            .transition(slide)
+                    } else {
+                        SearchAreaButton().padding(.top, 4)
+                    }
                 }
+                TripQuestions().onGeometryChange(for: CGFloat.self) { $0.size.height > 0 ? $0.frame(in: .global).maxY : 0 } action: { question = $0 }
             }
+            .opacity(app.menuOpen ? 0.2 : 1) // (glass on glass is not readable)
             .frame(maxWidth: .infinity)
             // (the fan is wider than its buttons: it goes over what is beside it)
             MapControls().fixedSize().frame(width: RoundGlassButton.size, alignment: .topTrailing)
@@ -40,9 +39,15 @@ struct TopBar: View {
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .animation(.smooth(duration: 0.35), value: app.path.last)
-        .onChange(of: app.showsTrip ? card : following != nil ? pill : 0, initial: true) { _, edge in app.topCard = edge }
+        .animation(.smooth(duration: 0.35), value: tracking.isTracking)
+        .onChange(of: edge, initial: true) { _, y in app.topCard = y }
         .background { if app.menuOpen { closer } }
     }
+
+    private var edge: CGFloat {
+        tracking.isAsking && question > 0 ? question : app.showsTrip ? card : tracking.isTracking ? pill : 0
+    }
+    private var slide: AnyTransition { still ? .opacity : .move(edge: .top).combined(with: .opacity) }
 
     /// While the fan is open a tap beside it closes it.
     private var closer: some View {
@@ -50,21 +55,6 @@ struct TopBar: View {
             .frame(width: 4000, height: 4000)
             .onTapGesture { withAnimation(still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05)) { app.menuOpen = false } }
             .accessibilityHidden(true)
-    }
-}
-
-/// The bar of the trip that is being followed. (A view of its own: where you are is read every second.)
-private struct FollowedTrip: View {
-    let plan: TripPlan
-    let line: TripLine
-
-    @Environment(AppModel.self) private var app
-    @Environment(TrackingStore.self) private var tracking
-
-    var body: some View {
-        JourneyPill(line: line, at: TripLine.time(of: tracking.place, on: plan, now: tracking.now)) {
-            if case .tracking = app.path.last { app.path.removeLast() }
-        }
     }
 }
 
