@@ -190,6 +190,28 @@ land. Low Power Mode and `thermalState` `.serious` start further down, at 60 Hz.
 Frames are measured round the wait for the drawable, which `preDrawInMapView` already contains. In the background the pages and meshes are let go. GPU times, heat and memory count only from a real iPhone 15;
 until then the renderer runs on macOS into a texture, with fixed cameras and stored tiles, as the test of its pictures.
 
+## Threads, memory, and when things go wrong
+
+**Threads.** The state of the world (`WorldRenderer`, the parts, their stores) lives on the main actor, as MapLibre draws there. A frame does arithmetic and writes commands, nothing else.
+Loading, reading from the disk, decoding, making the meshes and drawing the ground's pages run in the background and hand over finished bytes (`TileBlob`), at most 1 MB a frame
+(`TileFeed.deliver`): six loads and two decoders at a time. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
+back is handed out again only after the frame that last read it is done (`WorldArena.sweep`).
+
+**Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96, buildings 96 and trees 24 MB, and landmarks what is left. The ground's pages have 48 MB, 64 on a phone with
+6 GB or more. The multisampled targets are memoryless. Measured on the Mac: Zürich's 8,988 buildings 57 MB, Bern's 6,429 28 MB. A part that gets no room keeps what it has and asks again later: coarser, not empty.
+On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150, base map 120, trees 60) and loses its oldest first; iOS may take all of it.
+
+| | What happens |
+|---|---|
+| Memory warning, or the app goes to the background | each part gives back what is not in the picture, land goes down to half its limit, empty blocks are freed; the rest comes back from the disk |
+| In the background | MapLibre draws no frames, so nothing is asked for or handed over; loads under way end and are kept |
+| No network | what is on the disk, else coarser land; all of Switzerland is in the app coarsely, and the landmarks. What failed is asked for again after 2, 4, 8 … 120 s, and at once when the network is back |
+| 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
+| A damaged tile or model | it is left out; the decoders check every length before they read |
+| A frame lost on the graphics chip (`MTLCommandBufferError.memoryless`) | stored targets from the next frame on |
+| A shader that does not build | the world goes on without that part; without the first one the flat map stays, tilted |
+| Heat, Low Power Mode | detail starts further down (`Budget.strain`) |
+
 ## Rules
 
 1. Nothing pops: every tile, level and model comes and goes by morph or dither. What has settled is drawn by a pipeline without `discard`, before what fades.

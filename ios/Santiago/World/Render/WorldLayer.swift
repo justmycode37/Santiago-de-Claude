@@ -2,6 +2,7 @@ import CoreLocation
 import MapLibre
 import Metal
 import MetalKit
+import Network
 import simd
 
 /// The world as a layer of the map: the one place where the drawing touches MapLibre. It draws on the main thread, as MapLibre does.
@@ -33,6 +34,8 @@ final class WorldMap: MapWorld {
     private weak var host: MapHost?
     private weak var layerNow: WorldLayer?
     private var watching: [any NSObjectProtocol] = []
+    private let path = NWPathMonitor()
+    private var isOffline = false
 
     init?(_ host: MapHost, device: (any MTLDevice)?) {
         guard let device, let r = WorldRenderer(device: device, feed: TileFeed()) else { return nil }
@@ -52,6 +55,12 @@ final class WorldMap: MapWorld {
             center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
             center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
         ]
+        // (out of a tunnel: what failed is asked for at once, not after its pause)
+        path.pathUpdateHandler = { [weak self] p in
+            let offline = p.status != .satisfied
+            Task { @MainActor in self?.network(offline) }
+        }
+        path.start(queue: .global(qos: .utility))
         strain()
         WorldParts.add(to: r)
         // (for the next start; not while the map is still being drawn for the first time)
@@ -61,7 +70,15 @@ final class WorldMap: MapWorld {
         }
     }
 
-    isolated deinit { watching.forEach(NotificationCenter.default.removeObserver) }
+    isolated deinit {
+        watching.forEach(NotificationCenter.default.removeObserver)
+        path.cancel()
+    }
+
+    private func network(_ offline: Bool) {
+        if isOffline, !offline { renderer.context.feed.again() }
+        isOffline = offline
+    }
 
     private func strain() {
         let p = ProcessInfo.processInfo
