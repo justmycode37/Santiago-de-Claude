@@ -169,8 +169,8 @@
 				692BB79908D637200E125323 /* SantiagoShared */,
 				A100D099DB4CEBEEC12888E5 /* SantiagoTests */,
 				6D5B5A1D73562743B739BF83 /* SantiagoUITests */,
-				C918FEB06A01DD82C66012DB /* SantiagoWidgets */,
 				7BEE6B64B56B7F73D4E133FC /* SantiagoWidgets */,
+				C918FEB06A01DD82C66012DB /* SantiagoWidgets */,
 				9332495D15791B8395847D37 /* Products */,
 			);
 			sourceTree = "<group>";
