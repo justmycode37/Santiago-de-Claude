@@ -340,7 +340,7 @@ nonisolated extension JourneyTimeline {
         var over: SpareLine?
         if !change, journey.longWalks.contains(kind) {
             over = SpareLine(Spare(0, estimated: false, extraMin: 0))
-            (over!.text, over!.note) = (String(localized: "Longer than your maximum walk"), "\(c.maxWalkMin) min")
+            (over!.text, over!.note) = (String(localized: "Longer than your maximum walk"), SwissTime.minutes(c.maxWalkMin))
         }
         return WalkItem(step: i, isChange: change, lead: lead, target: target.text, targetIsName: target.isName, duration: dur(seconds), meta: meta, stepFree: feats.stepFree,
                         spare: spare.flatMap { $0.easy ? nil : SpareLine($0) }, onward: onward, notes: walkNotes(i, spare: spare, c), overMaximum: over,

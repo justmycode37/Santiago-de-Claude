@@ -281,7 +281,7 @@ struct NearbyDepartureRow: View {
             if departure.cancelled {
                 Text("Cancelled").font(.body.weight(.semibold)).foregroundStyle(Palette.alert)
             } else if let minutes {
-                if minutes == 0 { Text("Now") } else { Text("\(minutes) min").contentTransition(.numericText(countsDown: true)) }
+                if minutes == 0 { Text("Now") } else { Text(verbatim: SwissTime.minutes(minutes)).contentTransition(.numericText(countsDown: true)) }
             } else {
                 Text(verbatim: SwissTime.clock(departure.date))
             }

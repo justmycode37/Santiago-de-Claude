@@ -148,7 +148,7 @@ final class OutdoorsTextTests: XCTestCase {
         XCTAssertEqual(SportText.summary(r), "4.2 km · 352 m up · 118 m down · hardest S2 · 1 lift")
         XCTAssertEqual(SportText.label(SportRoute(seconds: 60, metres: 60, legs: [r.legs[0]], hardest: 1), .ski), "On foot")
         XCTAssertEqual(SportText.label(SportRoute(seconds: 60, metres: 60, legs: [r.legs[1]], hardest: 1), .ski), "By lift")
-        XCTAssertEqual([10, 90, 3900].map(SportText.minutes), ["1 min", "2 min", "1 h 5 min"])
+        XCTAssertEqual([10, 90, 3900].map(SportText.minutes), ["1 min", "2 min", "1 h 05 min"])
         XCTAssertEqual([20, 940, 960].map(SportText.distance), ["0 m", "950 m", "1.0 km"])
         XCTAssertEqual(SportText.liftTop(Out.lift(nil, "chair_lift", path), .mtb), "Chair lift, top")
     }

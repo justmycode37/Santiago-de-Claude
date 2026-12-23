@@ -165,7 +165,7 @@ nonisolated struct StationRideSay: Hashable, Sendable {
     var text = ""
     var source: String?
 
-    private static func minutes(_ s: Int) -> String { s < 45 ? String(localized: "under a minute") : String(localized: "\(Int((Double(s) / 60).rounded())) min") }
+    private static func minutes(_ s: Int) -> String { s < 45 ? String(localized: "under a minute") : SwissTime.minutes(Int((Double(s) / 60).rounded())) }
 
     /// `shared`: the other vehicle uses the same track. `details`: Developer options are on.
     init(_ r: StationRide, travelClass k: Int, wheelchair: Bool, shared: Bool, details: Bool) {
