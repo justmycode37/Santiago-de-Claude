@@ -45,7 +45,7 @@ final class SearchStore {
     @ObservationIgnored weak var app: AppModel?
     @ObservationIgnored var listTask: Task<Void, Never>?
     @ObservationIgnored var listID = 0
-    @ObservationIgnored private weak var tiles: PlacesStore?
+    @ObservationIgnored private var tiles: MapPlacesSearch?
     @ObservationIgnored private var engine = LiveSearchEngine(.shared)
     @ObservationIgnored private(set) var places: PlaceSearch
     @ObservationIgnored private var connection: ConnectionWatch?
@@ -91,7 +91,7 @@ final class SearchStore {
     }
 
     /// The map's places answer in the search too.
-    func use(_ places: PlacesStore) { tiles = places }
+    func use(_ places: PlacesStore) { if tiles?.store !== places { tiles = MapPlacesSearch(places) } }
 
     /// A search of its own for a field ("from", "via"), with everything this one knows. Whoever shows it keeps it.
     func makeSession(_ field: SearchField) -> SearchSession {
