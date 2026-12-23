@@ -122,7 +122,8 @@ struct ExplorePage: View {
         guard isShown else { return }
         await events.load()
         let ask = ExploreStore.engine(app), ski = outdoors.ski
-        let openLifts: ((String) async -> Int?)? = asksLifts ? { await ski.openLifts($0) } : nil
+        var openLifts: ((String) async -> Int?)?
+        if asksLifts { openLifts = { (id: String) async -> Int? in await ski.openLifts(id) } }
         while !Task.isCancelled {
             let now = AppClock.now
             var kinds: Set<Suggestion.Kind> = [.trip]
