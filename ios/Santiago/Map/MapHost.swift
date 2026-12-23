@@ -122,6 +122,7 @@ final class MapHost: NSObject {
     /// A finger comes down: MapLibre stops the camera where it is, whatever comes of the touch. So it is not sent on later.
     private func touched() {
         move = nil
+        world?.stop()
         guard insetsEnd > CACurrentMediaTime() else { return }
         insetsEnd = 0
         Task { [weak self] in self?.insetsAgain() } // (after MapLibre has stopped)
@@ -725,10 +726,10 @@ final class MapHost: NSObject {
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
 
-    /// The camera stays above the land: softly down, at once up again.
+    /// The camera stays above the land: softly down, at once up again. Not down on the way somewhere: MapLibre would end the move there.
     private func tiltLimit() {
         let most = min(MapZoom.pitch, world?.highestPitch ?? MapZoom.pitch), now = map.maximumPitch
-        if abs(most - now) > 0.1 { map.maximumPitch = most > now ? most : max(most, min(now, frame.pitch) - 1.5) }
+        if abs(most - now) > 0.1, most > now || move == nil { map.maximumPitch = most > now ? most : max(most, min(now, frame.pitch) - 1.5) }
     }
 
     /// The world's ground has another height now: what stands on it goes along.
@@ -779,6 +780,7 @@ final class MapHost: NSObject {
         if let move, move.end <= CACurrentMediaTime() { self.move = nil }
         isMoving = false
         readFrame()
+        if world != nil { tiltLimit() }
         if frame.pitch > 0, model.follow == .none, move == nil, let r = world?.rest() {
             send(Camera(center: r.center, zoom: r.zoom, heading: frame.heading, pitch: frame.pitch))
             readFrame()

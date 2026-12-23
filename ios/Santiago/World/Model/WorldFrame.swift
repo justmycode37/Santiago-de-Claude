@@ -208,6 +208,9 @@ nonisolated struct WorldAnchor: Sendable {
     /// The camera flies: the plane goes from where it is to the land at the end in one curve, not over the land between.
     mutating func fly(to height: Double, at time: Double, takes: Double) { flight = (shift, height, time, max(0.01, takes)) }
 
+    /// The flight was broken off: the plane stays where it is. `rest` puts it right once the finger is off.
+    mutating func stop() { if flight != nil { (flight, isLoose) = (nil, false) } }
+
     /// - Parameter land: the height of the land at a place, metres above the sea; nil where it is not known yet
     /// - Parameter isClear: whether the land in the middle is known finely enough. Coarse land is off by hundreds of metres: from there the
     ///   plane follows as finer land comes, and only then it stands still
