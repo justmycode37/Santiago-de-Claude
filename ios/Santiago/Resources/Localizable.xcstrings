@@ -13715,7 +13715,8 @@
             "value": "Gratis"
           }
         }
-      }
+      },
+      "extractionState": "manual"
     },
     "Free food": {
       "localizations": {
