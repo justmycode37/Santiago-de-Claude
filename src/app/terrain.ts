@@ -118,15 +118,13 @@ const warmDem = () => ((demWarm = true), safely(() => map.getLayer(SHADE) && map
 let restTimer = 0, demHeld = false;
 const dem = () => internals().style?.tileManagers[DEM];
 const holdDem = (on: boolean) => void (demHeld = on, safely(() => (on ? dem()?.pause?.() : dem()?.resume?.())));
-const rested = () => {
-  clearTimeout(restTimer);
-  restTimer = window.setTimeout(() => {
-    if (map.isMoving() || map.getPitch() > 0 || map.getZoom() < FROM_ZOOM) return;
-    if (!demWarm) warmDem();
-    if (demHeld) holdDem(false);
-    warmArea();
-  }, WARM_AFTER);
-};
+function resting() {
+  if (map.isMoving() || map.getPitch() > 0 || map.getZoom() < FROM_ZOOM) return;
+  if (!demWarm) warmDem();
+  if (demHeld) (holdDem(false), fewerTiles()); // (`resume()` asks for the tiles of where it was held; the latter makes the map ask for those here)
+  warmArea();
+}
+const rested = () => (clearTimeout(restTimer), void (restTimer = window.setTimeout(resting, WARM_AFTER)));
 function moving() {
   clearTimeout(restTimer);
   queue.splice(0).forEach((u) => done.delete(u)); // what the new view needs comes first
@@ -223,7 +221,7 @@ function warmArea() {
 export function start() {
   for (const [ev, fn] of [
     ['pitch', syncTerrain], ['terrain', drapeLean], ['zoomend', meshDetail],
-    ['webglcontextrestored', () => (leanPainter(), watchShaders())], ['style.load', () => ((demHeld = false), fewerTiles(), syncTerrain())],
+    ['webglcontextrestored', () => (leanPainter(), watchShaders())], ['style.load', () => (demHeld && holdDem(false), fewerTiles(), syncTerrain())],
   ] as const) map.on(ev as never, fn as never);
   leanPainter();
   watchShaders();
@@ -231,7 +229,7 @@ export function start() {
     [xray, syncTerrain, () => ((shadersWarm = true), nextShader()), () => map.triggerRepaint()].forEach((f) => f());
     map.on('styledata', () => styles++);
     for (const [ev, fn] of [['movestart', moving], ['zoomstart', () => demWarm && !demHeld && map.getPitch() === 0 && holdDem(true)], ['moveend', rested]] as const) map.on(ev, fn);
-    rested();
+    resting();
   }, WARM_AFTER));
   map.on('idle', settle);
 }

@@ -1,7 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
+import { bearingDeg, boxAround, cumKm, distM, mercX, mercY, projectOnto } from '../geo.ts';
 import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
@@ -455,7 +455,7 @@ export function mapPadding() {
   const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? 444 : 48;
   return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12), left: side, right: 48 };
 }
-const FLIGHT_ZOOMS = 3, LOOK_THERE_MS = 500, NEAR_PX = 28;
+const FLIGHT_ZOOMS = 3, LOOK_THERE_MS = 500, NEAR_PX = 28, CLEAR_PX = 16;
 const boundsOf = (coords: LngLat[]) => coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
 const fitOptions = (maxZoom: number) => ({ padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: 0 });
 export function fitCoords(coords: LngLat[], maxZoom = 17) {
@@ -464,7 +464,7 @@ export function fitCoords(coords: LngLat[], maxZoom = 17) {
   // Far out or in it cuts: a flight asks for the tiles of every zoom it passes, megabytes nobody gets to see, before those it ends at
   map.fitBounds(box, { ...options, duration: Math.abs(zoom - map.getZoom()) > FLIGHT_ZOOMS ? 0 : 700 });
 }
-type Aim = { center?: maplibregl.LngLatLike; zoom?: number };
+type Aim = { center?: maplibregl.LngLatLike; zoom?: number; padding?: Partial<maplibregl.PaddingOptions> };
 /** Where the camera went as this journey was asked for: both its ends in view, whose tiles then come while the engine plans. */
 let aimed: { req: number; at: Aim } | null = null;
 function fitEnds(from: LngLat, to: LngLat) {
@@ -472,16 +472,22 @@ function fitEnds(from: LngLat, to: LngLat) {
   aimed = at ? { req: journey.req, at } : null;
   fitCoords([from, to], 15.5);
 }
-/** Whether that camera shows all of `coords`, about as large as it could: no second flight then. */
+/** Whether that camera shows all of `coords`, about as large as it could and clear of the sheet as it now lies: no second flight then. */
 function inAim(coords: LngLat[], maxZoom: number): boolean {
   const at = aimed?.req === journey.req && coords.length ? aimed.at : null;
   aimed = null;
   const box = at && boundsOf(coords), want = box && map.cameraForBounds(box, fitOptions(maxZoom));
   if (!at || !box || !want || want.zoom! - at.zoom! > 0.6) return false;
-  const middle = map.project(at.center!), scale = 2 ** (at.zoom! - map.getZoom()), away = (p: maplibregl.LngLatLike) => map.project(p).sub(middle).mult(scale);
-  if (!map.isMoving() && (Math.abs(map.getZoom() - at.zoom!) > 0.05 || away(map.getCenter()).mag() > 4)) return false; // moved by hand meanwhile
-  const p = mapPadding(), w = (innerWidth - p.left - p.right) / 2 + NEAR_PX, h = (innerHeight - p.top - p.bottom) / 2 + NEAR_PX;
-  return [box.getNorthWest(), box.getSouthEast()].map(away).every((q) => Math.abs(q.x) <= w && Math.abs(q.y) <= h);
+  // In px from the middle of the view it ends at, flat and north up, wherever the camera is on its way there
+  const middle = maplibregl.LngLat.convert(at.center!), world = 512 * 2 ** at.zoom!;
+  const away = ({ lng, lat }: maplibregl.LngLat) => ({ x: (mercX(lng) - mercX(middle.lng)) * world, y: (mercY(lat) - mercY(middle.lat)) * world });
+  const off = away(map.getCenter());
+  if (!map.isMoving() && (Math.abs(map.getZoom() - at.zoom!) > 0.05 || Math.hypot(off.x, off.y) > 4 || map.getPitch() || map.getBearing())) return false; // moved by hand meanwhile
+  const p = mapPadding(), is = { top: 0, bottom: 0, left: 0, right: 0, ...((map.isMoving() && at.padding) || map.getPadding()) }; // (where the middle lies)
+  const x = (innerWidth + is.left - is.right) / 2, y = (innerHeight + is.top - is.bottom) / 2;
+  const low = innerWidth < 700 ? sheet.y - CLEAR_PX : innerHeight - p.bottom + NEAR_PX; // (the sheet grows a little with its list: no reason to move)
+  return [box.getNorthWest(), box.getSouthEast()].map(away).every((q) => x + q.x >= p.left - NEAR_PX && x + q.x <= innerWidth - p.right + NEAR_PX
+    && y + q.y >= p.top - NEAR_PX && y + q.y <= low);
 }
 export function fitJourney() {
   const steps = journey.steps, all = [...steps.flatMap(stepCoords), ...(journey.list ? friendPaths().flat() : [])];
@@ -580,7 +586,8 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
-  if (!keepQuery && !following) fitEnds(journey.origin.ll, r.lngLat);
+  // Not before the home sheet, which hears of the journey in a microtask, has kept its own view for Back and given its space free
+  if (!keepQuery && !following) ((a) => queueMicrotask(() => !stale() && fitEnds(a, r.lngLat)))(journey.origin.ll);
   const join = journey.join;
   if (join) joinPlanned();
   const from = journey.origin.ll, asked = journey.origin.query || journey.query, via0 = journey.via;

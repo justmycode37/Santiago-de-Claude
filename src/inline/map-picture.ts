@@ -9,9 +9,10 @@ const state = history.state as { layers?: { layers?: { k?: string }[] } } | null
 try {
   const html = document.documentElement, pic = readPicture(localStorage.getItem(MAP_PICTURE));
   const saved = cleanLocation(JSON.parse(localStorage.getItem(LAST_LOCATION) || 'null')), view = localStorage.getItem('mapView') === 'satellite' ? 'satellite' : 'map';
-  // (the screen's size, not the window's: asking for that lays the page out, half read, before anything is painted)
+  // (by a media query: asking for the window's size lays the page out, half read, before anything is painted. The height may differ by the browser's bars)
+  const near = (side: string, px: number, by: number) => matchMedia(`(min-${side}: ${px - by}px) and (max-${side}: ${px + by}px)`).matches;
   const fits = pic && !html.dataset.startFailure && !html.dataset.onboarding && !askedFor(location.hash, location.search, elsewhere)
-    && pic.theme === html.dataset.theme && pic.view === view && pic.screen[0] === screen.width && pic.screen[1] === screen.height && pic.zoom === (saved ? SAVED_ZOOM : FALLBACK_ZOOM);
+    && pic.theme === html.dataset.theme && pic.view === view && near('width', pic.w, 1) && near('height', pic.h, 120) && pic.zoom === (saved ? SAVED_ZOOM : FALLBACK_ZOOM);
   const shift = fits ? pictureShift(pic, saved || FALLBACK) : null;
   if (pic && shift) {
     const img = Object.assign(new Image(), { id: 'mapPicture', alt: '', decoding: 'sync', src: pic.image });

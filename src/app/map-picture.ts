@@ -6,10 +6,15 @@ import { MAP_PICTURE } from '../storage-names.ts';
 import { readPicture, type MapPicture } from '../map-picture-format.ts';
 import { distM } from '../geo.ts';
 
-const SCALE = 1.5, QUALITY = 0.72, SAME_M = 40, FRESH_MS = 7 * 864e5, GIVE_UP_MS = 12000;
+const SCALE = 1.5, MAX_PX = 1e6, MAX_CHARS = 5e5, QUALITY = 0.72, SAME_M = 40, FRESH_MS = 7 * 864e5, GIVE_UP_MS = 12000;
 type Kept = MapPicture & { taken?: number };
 const KEY = defineKey<Kept | null>(MAP_PICTURE, { parse: (raw) => readPicture(raw) ?? undefined, serialize: (p) => p && JSON.stringify(p), default: () => null });
 const plain = () => map.getPitch() === 0 && map.getBearing() === 0;
+/** Whether the ground in view is all there: MapLibre also rests where tiles failed to load. */
+function groundDrawn(): boolean {
+  const tiles = map.style?.tileManagers?.[map.getSource('swissimage_wmts') ? 'swissimage_wmts' : 'base_v1.0.0'], ids = tiles?.getIds() ?? [];
+  return ids.length > 0 && ids.every((id) => tiles!.getTileByID(id)?.hasData());
+}
 /** The picture of the start, now in the map: it moves with it, under the markers, until the map, once `styled`, has drawn itself. */
 export function followPicture(styled: () => boolean): void {
   const img = document.getElementById('mapPicture') as HTMLImageElement | null, pic = img && KEY.get();
@@ -36,11 +41,12 @@ export function followPicture(styled: () => boolean): void {
 /** At the first map drawn, before the vehicles and places are: a picture of it, unless the one kept is as good. */
 export async function keepPicture(theme: string, view: string): Promise<void> {
   const box = map.getContainer(), [w, h] = [box.clientWidth, box.clientHeight], zoom = map.getZoom();
-  if (!plain() || !w || !h || document.body.classList.contains('journey-mode')) return;
+  if (!plain() || !w || !h || document.body.classList.contains('journey-mode') || !groundDrawn()) return;
+  if (w < 700 && document.querySelector<HTMLElement>('.search-wrap')?.dataset.detent !== 'mid') return; // the home sheet moved already: the map opens with it half up
   const centre = map.unproject([w / 2, h / 2]).toArray() as LngLat, open = map.project(map.getCenter()), old = KEY.get();
   if (old && old.theme === theme && old.view === view && old.w === w && old.h === h && old.zoom === zoom && distM(old.centre, centre) < SAME_M
     && Date.now() - (old.taken ?? 0) < FRESH_MS) return;
-  const out = Object.assign(document.createElement('canvas'), { width: Math.round(w * SCALE), height: Math.round(h * SCALE) });
+  const scale = Math.min(SCALE, Math.sqrt(MAX_PX / (w * h))), out = Object.assign(document.createElement('canvas'), { width: Math.round(w * scale), height: Math.round(h * scale) });
   map.redraw(); // (its canvas is empty again after each frame)
   out.getContext('2d')!.drawImage(map.getCanvas(), 0, 0, out.width, out.height);
   const as = (type: string) => new Promise<Blob | null>((done) => out.toBlob(done, type, QUALITY));
@@ -51,5 +57,6 @@ export async function keepPicture(theme: string, view: string): Promise<void> {
     const r = new FileReader();
     Object.assign(r, { onload: () => done(r.result as string), onerror: () => no(r.error) }).readAsDataURL(blob);
   });
-  KEY.set({ centre, at: [open.x, open.y], zoom, w, h, screen: [screen.width, screen.height], theme, view, image, taken: Date.now() });
+  if (image.length > MAX_CHARS) return; // the browser gives all the app keeps some 5 MB
+  KEY.set({ centre, at: [open.x, open.y], zoom, w, h, theme, view, image, taken: Date.now() });
 }

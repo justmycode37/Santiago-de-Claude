@@ -386,9 +386,10 @@ function streets(tile: MapTile): StreetSegment[] {
       line.slice(1).map((b, i) => ({ a: line[i] as LngLat, b: b as LngLat, separated: !!p.brunnel || p.subclass === 'steps' || !!Number(p.layer) }))));
   return streetCache.set(tile, result).get(tile)!;
 }
+/** (`minZ`: the zoom it was made for; one of the last zoom the source has serves every zoom above it too) */
 const loadedAt = (src: string, origin: LngLat, minZ: number) => map.style?.tileManagers[src]?.getRenderableIds()
   .map((id) => map.style.tileManagers[src].getTileByID(id))
-  .find((t) => !!t && t.tileID.canonical.z >= minZ && Math.floor(mercX(origin[0]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.x
+  .find((t) => !!t && t.tileID.overscaledZ >= minZ && Math.floor(mercX(origin[0]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.x
     && Math.floor(mercY(origin[1]) * 2 ** t.tileID.canonical.z) === t.tileID.canonical.y);
 export function walkingGrade(path: RoutedWalk, fix: Fix | null, now: number): HillCue | null {
   const origin = path.coords[0], f = path.facts;

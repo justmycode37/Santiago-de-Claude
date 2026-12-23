@@ -96,16 +96,39 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascr
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
 const gz = new Map();
 const zipped = (key, body) => gz.get(key) ?? gz.set(key, zlib.gzipSync(body, { level: 6 })).get(key);
+/** The fields of a protobuf message, `null` if it is not one: [number and type, value (varint) or bytes]. */
+function fieldsOf(b) {
+  const out = [], varint = () => { let v = 0, m = 1, c; do { if (at >= b.length) return NaN; v += ((c = b[at++]) & 127) * m; m *= 128; } while (c > 127); return v; };
+  let at = 0;
+  while (at < b.length) {
+    const key = varint(), type = key % 8, size = type === 0 ? 0 : type === 1 ? 8 : type === 5 ? 4 : type === 2 ? varint() : NaN, value = type === 0 ? varint() : b.subarray(at, at += size);
+    if (Number.isNaN(size) || Number.isNaN(value) || key < 8 || at > b.length) return null;
+    out.push([key, value]);
+  }
+  return out;
+}
+/** A gRPC-web body without the five bytes before its one message. */
+const message = (b) => (b.length >= 5 && b[0] === 0 && b.readUInt32BE(1) === b.length - 5 ? b.subarray(5) : b);
+/** How many seconds lie between two requests that differ in nothing but their times (`uint32`s since 1970), else Infinity. */
+function timeApart(a, b) {
+  if (a.equals(b)) return 0;
+  const x = fieldsOf(a), y = fieldsOf(b);
+  if (!x || !y || x.length !== y.length) return Infinity;
+  return x.reduce((sum, [key, v], i) => {
+    const [other, w] = y[i];
+    if (key !== other) return Infinity;
+    if (typeof v !== 'number') return sum + timeApart(v, w);
+    return v === w ? sum : v > 1e9 && w > 1e9 ? sum + Math.abs(v - w) : Infinity;
+  }, 0);
+}
 /** The recorded answer to a request, or (POST) to one that differs only in its time. */
 function recorded(method, url, body) {
   const base = CACHE + sha1(`${method} ${url} ${sha1(body)}`), own = cacheRead(base);
   if (own || method !== 'POST') return own && { ...own, base };
-  let best = null, least = 13;
+  let best = null, least = Infinity;
   for (const f of fs.existsSync(CACHE + sha1(url)) ? fs.readFileSync(CACHE + sha1(url), 'utf8').trim().split('\n') : []) {
     const m = cacheRead(CACHE + f), b = m && Buffer.from(m.body64, 'base64');
-    if (!b || b.length !== body.length) continue;
-    let d = 0;
-    for (let i = 0; i < b.length; i++) if (b[i] !== body[i]) d++;
+    const d = b ? timeApart(message(b), message(body)) : Infinity;
     if (d < least) [least, best] = [d, { ...m, base: CACHE + f }];
   }
   return best;

@@ -6,7 +6,7 @@ import type { RouteFeature } from './journey-map.ts';
 type Stroke = { color: string; from: number; to: number; alpha: number; dash?: number[] };
 type Part = { path: Path2D; points: LngLat[]; strokes: Stroke[] };
 const BIG = 2 ** 20, TILE = 512, GIVE_UP_MS = 8000, LINE_WAIT_MS = 3000, WALK = '#FFD34B', WALK_EDGE = '#14161A';
-let shown: { canvas: HTMLCanvasElement; parts: Part[]; handed: boolean; since: number } | null = null;
+let shown: { canvas: HTMLCanvasElement; parts: Part[]; handed: boolean; timer: number } | null = null;
 const width = (s: Stroke, zoom: number) => s.from + (s.to - s.from) * Math.min(1, Math.max(0, (zoom - 10) / 7)); // as zoomW() in journey-map.ts
 /** The strokes of the layers route-ride, route-walk and route-walk-approx, each with its casing. */
 function strokesOf(p: RouteFeature['properties'], dark: boolean): Stroke[] {
@@ -43,8 +43,7 @@ function draw() {
 }
 function onRender() {
   if (!shown) return;
-  // MapLibre's own line is in the frame just drawn, or never comes
-  if ((shown.handed && map.getSource('route') && map.isSourceLoaded('route')) || performance.now() - shown.since > GIVE_UP_MS) return endQuickLine();
+  if (shown.handed && map.getSource('route') && map.isSourceLoaded('route')) return endQuickLine(); // MapLibre's own line is in the frame just drawn
   draw();
 }
 export function quickLine(features: RouteFeature[], dark: boolean): void {
@@ -59,8 +58,8 @@ export function quickLine(features: RouteFeature[], dark: boolean): void {
   });
   const canvas = Object.assign(document.createElement('canvas'), { className: 'quick-line' });
   canvas.setAttribute('aria-hidden', 'true');
-  shown = { canvas, parts, handed: false, since: performance.now() };
-  map.getCanvas().after(canvas); // over the map, under its markers
+  shown = { canvas, parts, handed: false, timer: window.setTimeout(endQuickLine, GIVE_UP_MS) }; // (that line may never come)
+  (document.querySelector('#map #mapPicture') || map.getCanvas()).after(canvas); // over the map and its kept picture, under the markers
   map.on('render', onRender);
   draw();
 }
@@ -69,6 +68,7 @@ export const handOver = (): void => { if (shown) shown.handed = true; };
 export function endQuickLine(): void {
   if (!shown) return;
   map.off('render', onRender);
+  clearTimeout(shown.timer);
   shown.canvas.remove();
   shown = null;
 }

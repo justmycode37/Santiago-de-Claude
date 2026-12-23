@@ -419,9 +419,9 @@ test('firstTiles XYZ/TMS/maxzoom/hidden layers and styleFiles sprites/fonts', ()
 });
 
 test('the kept picture of the map: what is not one is not read; where it goes when the map opens somewhere else', () => {
-  const pic: MapPicture = { centre: [7.4391, 46.94554], at: [195, 186], zoom: 15, w: 390, h: 844, screen: [390, 844], theme: 'light', view: 'map', image: 'data:image/webp;base64,AAAA' };
+  const pic: MapPicture = { centre: [7.4391, 46.94554], at: [195, 186], zoom: 15, w: 390, h: 844, theme: 'light', view: 'map', image: 'data:image/webp;base64,AAAA' };
   deepEq(readPicture(JSON.stringify(pic)), pic);
-  for (const bad of [null, '', '{', 'null', '[]', JSON.stringify({ ...pic, centre: [7] }), JSON.stringify({ ...pic, screen: undefined }), JSON.stringify({ ...pic, zoom: '15' }),
+  for (const bad of [null, '', '{', 'null', '[]', JSON.stringify({ ...pic, centre: [7] }), JSON.stringify({ ...pic, at: undefined }), JSON.stringify({ ...pic, zoom: '15' }),
     JSON.stringify({ ...pic, image: 'https://example.ch/a.webp' }), JSON.stringify({ ...pic, image: 'data:image/svg+xml;base64,AAAA' })]) eq(readPicture(bad), null, String(bad));
   const same = pictureShift(pic, [7.4391, 46.949])!, east = pictureShift(pic, [7.4401, 46.949])!;
   assert(Math.abs(same[0]) <= 1 && Math.abs(same[1]) <= 1, `opened where it was taken: not moved (${same})`);

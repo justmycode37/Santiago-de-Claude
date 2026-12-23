@@ -38,8 +38,8 @@ not covered. The times are for comparing builds, not a promise for a certain pho
 
 ## Results since the changes below, 23 December 2026
 
-Medians in ms, two to four sessions, before (commit 5101ac2b4) → after, both measured the same way. *Seen*: a map, or the journey's line, is on
-the screen, whoever drew it. *Page*: from the page's arrival. *Answer*: from the engine's answer.
+Medians in ms, two to four sessions, before (commit 5101ac2b4) → after, both measured the same way. *Seen*: a map, or the journey's line, is
+drawn, whoever drew it (for the quick line: the first frame after its canvas is there; not whether something covers it). *Page*: from the page's arrival. *Answer*: from the engine's answer.
 
 | | 4G, `--cpu 1` | 4G, `--cpu 4` | Train, `--cpu 4` |
 | --- | --: | --: | --: |
@@ -92,8 +92,7 @@ Medians in ms at `--cpu 4`. *First tile*: any map in view. *Full*: every tile an
 | Train, map, again | 668 | 3,129 | 3,192 | 0.45 MB |
 | Train, satellite, first visit | 1,099 | 2,010 | 12,900 | 5.3 MB |
 
-Changing to satellite on 4G: 2,438 on the first visit, 2,250 with everything kept. Short trips are no faster: Bern
-Wankdorf takes 3,111 to the line, Thun 3,032.
+Changing to satellite on 4G: 2,438 on the first visit, 2,250 with everything kept.
 
 With a faster processor (4G, first visit): the map is full after 3,167 (`--cpu 2`) and 1,860 (`--cpu 1`), the line is there
 after 1,220 and 645. But all is drawn only after 3,000 and 3,956, with 4.8 and 9.5 MB: see the terrain below.

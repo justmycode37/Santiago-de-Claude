@@ -1,4 +1,4 @@
-// Tests for via handling across replanning, history reload, GPS tracking & engine refusals (19 scenarios).
+// Tests for via handling across replanning, history reload, GPS tracking & engine refusals (20 scenarios).
 //   node --experimental-test-module-mocks tools/test_via_plan.mts
 import fs from 'node:fs';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
@@ -956,6 +956,20 @@ group('26: a "Leave now" list whose departures have all left');
   deepEq([await back(), fromE(), phone.asked, S.journey.origin?.label], [1, 900, 1, 'Your location'], '26e. a new position is asked for once, and planned from');
   const old = await lockedHere(true);
   deepEq([await back(), S.journey.options === old, S.journey.list, phone.asked], [0, true, true, 2], '26e. none comes, precise or coarse: the old list stays');
+}
+
+group('27: The camera leaves for the journey only once the home sheet has kept its view');
+{
+  const map = given['map.ts'].map as { fitBounds: () => void }, list = page.body.classList, order: string[] = [], add = list.add;
+  fresh(null);
+  list.remove('journey-mode');
+  list.add = (...c: string[]) => (add.apply(list, c as never), void (c.includes('journey-mode') && queueMicrotask(() => order.push('home')))); // as its MutationObserver hears of it
+  map.fitBounds = () => void order.push('camera');
+  answer = fromHere(O, [nowSec() + 60]);
+  await PILL.startJourney(DEST, false, { ll: O, label: 'Map centre' });
+  await settle();
+  [list.add, map.fitBounds] = [add, nothing];
+  deepEq(order.slice(0, 2), ['home', 'camera'], '27. a jump ends within its call: Back would return to the route, not to where the map was');
 }
 
 finish('via_plan');
