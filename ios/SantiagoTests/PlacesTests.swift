@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import CoreLocation
 import XCTest
 @testable import Santiago
@@ -42,11 +43,14 @@ final class PlacesTests: XCTestCase {
     func testATileFileParsesRowsWithAndWithoutNamesAndDetails() throws {
         let index = try PlaceParsing.index(Data(indexJSON.utf8))
         let tile = """
-        {"v":"v1","rows":[[7.44,46.95,0,"Bahnhof WC",{"f":"yes","pr":"CHF 1.00","w":"yes","e":1,"c":1,"s":1}],[7.45,46.96,1,0],[7.46,46.97,2,0,{"a":"Hauptstrasse 1"}],[7.47,46.98,9,0]]}
+        {"v":"v1","x":[7440000,10000,10000,10000],"y":[46950000,10000,10000,10000],"c":[0,1,1,1,2,1,9,1],"n":["Bahnhof WC",0,0,0],
+         "d":{"f":[[0],["yes"]],"pr":[[0],["CHF 1.00"]],"w":[[0],["yes"]],"e":[[0],[1]],"c":[[0],[1]],"s":[[0],[1]],"a":[[2],["Hauptstrasse 1"]],"zz":[[1],[null]]}}
         """
         let places = try XCTUnwrap(PlaceParsing.places(tile: "3-49-371", data: Data(tile.utf8), index: index))
         XCTAssertEqual(places.count, 3) // the row with a category the index does not know is dropped
         XCTAssertEqual(places[0].title, "Bahnhof WC")
+        XCTAssertEqual(places[2].row.lon, 7.46)
+        XCTAssertEqual(places[2].row.lat, 46.97)
         XCTAssertEqual(places[0].id, "3-49-371:0")
         XCTAssertEqual(places[0].row.details?.e, 1)
         XCTAssertEqual(places[1].title, "Drinking water") // unnamed: the kind
@@ -56,8 +60,40 @@ final class PlacesTests: XCTestCase {
 
     func testATileOfAnotherBuildIsRejected() throws {
         let index = try PlaceParsing.index(Data(indexJSON.utf8))
-        let tile = #"{"v":"older","rows":[[7.44,46.95,0,0]]}"#
+        let tile = #"{"v":"older","x":[7440000],"y":[46950000],"c":[0,1],"n":[0],"d":{}}"#
         XCTAssertNil(try PlaceParsing.places(tile: "3-49-371", data: Data(tile.utf8), index: index))
+    }
+
+    /// Every damage of tools/test_infra.mts: nothing of a file whose columns do not fit is used, and none stops the app.
+    func testATileWhoseColumnsDoNotFitIsRefused() throws {
+        func rows(_ json: String) -> [PlaceRow]? { (try? JSONDecoder().decode(PlaceTileFile.self, from: Data(json.utf8)))?.rows() }
+        func file(x: String = "[7440000,10,10]", y: String = "[46950000,10,10]", c: String = "[3,2,0,1]", n: String = #"["A",0,0]"#,
+                  d: String = #"{"a":[[0,2],["Weg 1","Weg 2"]]}"#) -> String { #"{"v":"v1","x":\#(x),"y":\#(y),"c":\#(c),"n":\#(n),"d":\#(d)}"# }
+        let good = try XCTUnwrap(rows(file()))
+        XCTAssertEqual(good.map(\.cat), [3, 3, 0])
+        XCTAssertEqual(good.map { $0.details?.a }, ["Weg 1", nil, "Weg 2"])
+        XCTAssertEqual(rows(file(x: "[]", y: "[]", c: "[]", n: "[]", d: "{}"))?.count, 0)
+        for bad in [file(x: "[7440000,10]"), file(y: "[46950000]"), file(n: "[0]"), file(c: "[3,2,0]"), file(c: "[3,2]"), file(c: "[3,4]"),
+                    file(c: "[3,2,0,0,1,1]"), file(c: "[3,-1,0,4]"), file(c: "[3,9223372036854775807]"), file(d: #"{"a":[[0,99],["x","y"]]}"#),
+                    file(d: #"{"a":[[0,0],["x","y"]]}"#), file(d: #"{"a":[[0,2],["x"]]}"#), file(d: #"{"a":[[-1],["x"]]}"#),
+                    file(d: #"{"a":[[1,9223372036854775807],["x","y"]]}"#), file(d: #"{"a":[[0]]}"#), file(d: "7"),
+                    file(x: "[9223372036854775807,9223372036854775807,1]"), #"{"v":"v1","rows":[[7.44,46.95,0,0]]}"#] {
+            XCTAssertNil(rows(bad), bad)
+        }
+    }
+
+    func testTheFirstOfSeveralPhonesAndWebsites() {
+        XCTAssertEqual(ContactText.first(" +41 31 000 00 00 ; +41 79 000 00 00"), "+41 31 000 00 00")
+        XCTAssertEqual(ContactText.telURL("+41 31 000 00 00; +41 79 1")?.absoluteString, "tel:+41310000000")
+        XCTAssertNil(ContactText.telURL("on request"))
+        XCTAssertNil(ContactText.telURL(nil))
+        XCTAssertEqual(ContactText.webURL("example.ch; b.ch")?.absoluteString, "https://example.ch")
+        XCTAssertNil(ContactText.webURL(""))
+        XCTAssertNil(ContactText.webURL("javascript:alert(1)")?.scheme.flatMap { $0 == "javascript" ? $0 : nil })
+        var x = MapPlaceDetails(); x.p = "+41 31 000 00 00;+41 79 000 00 00"
+        XCTAssertEqual(PlaceCard.rows(x).map(\.value), ["+41 31 000 00 00"])
+        x.p = "–"
+        XCTAssertEqual(PlaceCard.rows(x).count, 0)
     }
 
     func testRankingPutsMajorPlacesAndNamedPlacesFirst() throws {
