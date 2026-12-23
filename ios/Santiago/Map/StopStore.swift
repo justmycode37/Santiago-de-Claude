@@ -50,22 +50,17 @@ extension PlatformStop {
 }
 
 extension PlatformStop.Mode {
-    nonisolated var symbol: String {
+    nonisolated var line: LineMode {
         switch self {
-        case .train: return LineMode.train.symbol
-        case .tram: return LineMode.tram.symbol
-        case .bus: return LineMode.bus.symbol
-        case .boat: return LineMode.boat.symbol
-        case .cable: return LineMode.cable.symbol
+        case .train: return .train
+        case .tram: return .tram
+        case .bus: return .bus
+        case .boat: return .boat
+        case .cable: return .cable
         }
     }
+    nonisolated var symbol: String { line.symbol }
 
     /// What its edges are called: trains and cable cars have platforms, boats piers, the rest bays.
-    nonisolated var noun: String {
-        switch self {
-        case .train, .cable: return String(localized: "Platform")
-        case .boat: return String(localized: "Pier")
-        case .tram, .bus: return String(localized: "Bay")
-        }
-    }
+    nonisolated var noun: String { QuayText.Kind(line).word }
 }

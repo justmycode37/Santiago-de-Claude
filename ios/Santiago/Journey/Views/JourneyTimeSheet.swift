@@ -1,53 +1,80 @@
 import SwiftUI
 
-/// "Leave at" or "Arrive by" a date and time (src/app/time-picker.ts). Dates and times are Swiss, as the timetable
-/// is, whatever zone the phone is in.
+/// "Depart at" or "Arrive by" a date and a time (src/app/time-picker.ts). Both are Swiss, as the timetable is, whatever zone the
+/// phone is in, and within the days the timetable has.
 struct JourneyTimeSheet: View {
-    @Binding var query: JourneyStore.TimeQuery
-    var onDone: () -> Void
+    let query: JourneyTimeQuery
+    var meta: Kante_V1_Meta?
+    /// The journey on show: its times are where the picker starts.
+    var journey: JourneyTimeline?
+    let onSearch: (JourneyTimeQuery) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    /// The way last asked for, for the next time.
+    @AppStorage("santiago.journey-time.arriveBy") private var lastArriveBy = false
     @State private var arriveBy = false
     @State private var date = AppClock.now
+    @State private var isTouched = false
+
+    /// The app's language with a day of 24 hours, as every other time in the app is written.
+    private static var locale: Locale {
+        var parts = Locale.Components(locale: AppText.locale)
+        parts.hourCycle = .zeroToTwentyThree
+        return Locale(components: parts)
+    }
+
+    private var covered: ClosedRange<Date> {
+        meta.flatMap { JourneyTimeQuery.covered(validFrom: $0.validFrom, validTo: $0.validTo) } ?? Date.distantPast...Date.distantFuture
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                Picker("When", selection: $arriveBy) {
-                    Text("Leave at").tag(false)
-                    Text("Arrive by").tag(true)
+                Section {
+                    Picker("Time", selection: $arriveBy) {
+                        Text("Depart at").tag(false)
+                        Text("Arrive by").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                DatePicker("Time", selection: $date, displayedComponents: [.date, .hourAndMinute])
-                    .datePickerStyle(.graphical)
-                    .environment(\.timeZone, SwissTime.zone)
+                Section {
+                    DatePicker("Date", selection: picked, in: covered, displayedComponents: .date)
+                    DatePicker("Time", selection: picked, displayedComponents: .hourAndMinute)
+                }
+                .environment(\.timeZone, SwissTime.zone)
+                .environment(\.locale, Self.locale)
+                Section {
+                    Button("Leave now") { onSearch(.init()); dismiss() }.disabled(query.isNow && !isTouched)
+                }
             }
             .navigationTitle(Text("When"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .bottomBar) {
-                    Button("Now") {
-                        query = .init()
-                        dismiss()
-                        onDone()
-                    }
-                }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        query = .picked(arriveBy: arriveBy, date)
+                    Button("Search") {
+                        lastArriveBy = arriveBy
+                        onSearch(.picked(arriveBy: arriveBy, min(max(date, covered.lowerBound), covered.upperBound)))
                         dismiss()
-                        onDone()
                     }
-                    .fontWeight(.semibold)
                 }
             }
         }
         .onAppear {
-            arriveBy = query.arriveBy
-            date = query.date ?? AppClock.now
+            arriveBy = query.isNow ? lastArriveBy : query.arriveBy
+            propose()
         }
-        .presentationDetents([.large])
+        .onChange(of: arriveBy) { _, _ in if !isTouched { propose() } }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var picked: Binding<Date> { Binding(get: { date }, set: { date = $0; isTouched = true }) }
+
+    private func propose() {
+        date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: AppClock.now)
     }
 }
+
+#Preview { Color.clear.sheet(isPresented: .constant(true)) { JourneyTimeSheet(query: .init()) { _ in } } }

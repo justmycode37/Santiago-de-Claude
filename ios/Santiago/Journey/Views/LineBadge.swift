@@ -7,10 +7,10 @@ extension LineColor {
     /// A line or bar in the colour (a ride on the map, the bar beside it in the timeline), moved off the background
     /// where the two would run together.
     var stroke: Color { Color(light: line, dark: darkLine) }
-    /// An outline for a badge whose colour is the page's.
+    /// An outline for a badge whose colour is the page's, on the theme where it is (black on dark, white on light).
     var outline: Color? {
-        guard let edge, let darkEdge else { return nil }
-        return Color(light: edge, dark: darkEdge)
+        guard edge != nil || darkEdge != nil else { return nil }
+        return Color(light: edge ?? bg, dark: darkEdge ?? bg)
     }
 }
 
@@ -48,7 +48,7 @@ struct LineBadge: View {
             .background(color.badgeBackground, in: shape)
             .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(line.mode == .train ? "Train" : line.mode == .tram ? "Tram" : line.mode == .bus ? "Bus" : line.mode == .boat ? "Boat" : "Cableway") \(line.label)")
+            .accessibilityLabel(Text(verbatim: "\(line.mode.word) \(line.label)"))
     }
 }
 
@@ -75,6 +75,6 @@ struct StopTimeView: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(late > 0 ? "\(SwissTime.clock(optional: expected)), \(late) minutes late" : SwissTime.clock(optional: expected ?? aimed))
+        .accessibilityLabel(Text(verbatim: [SwissTime.clock(optional: late > 0 ? expected : expected ?? aimed), late > 0 ? SheetTime.spoken(late: late) : nil].compactMap { $0 }.joined(separator: ", ")))
     }
 }

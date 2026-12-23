@@ -27,6 +27,7 @@ struct RootView: View {
                 app.showOnboarding = true
             }) {
                 MainSheet()
+                    .journeyNotices()
                     .sheet(isPresented: $app.showSettings) { SettingsScreen() }
                     .fullScreenCover(isPresented: $app.showAR) { ARScreen() }
             }
@@ -43,6 +44,7 @@ struct RootView: View {
                 // the sheet back.
                 if wants { sheetShown = false }
             }
+            .journeyLinks()
     }
 }
 

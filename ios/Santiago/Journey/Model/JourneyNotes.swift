@@ -44,7 +44,7 @@ nonisolated enum JourneyNotes {
 
     /// "2 min to spare", "tight", "too late".
     static func spareText(_ s: Int) -> String {
-        s < 0 ? "too late" : s < 60 ? "tight" : "\(s / 60) min to spare"
+        s < 0 ? String(localized: "too late") : s < 60 ? String(localized: "tight") : String(localized: "\(s / 60) min to spare")
     }
 
     /// What a row of the list says about a journey besides its times: `flag` (its tightest change: tight or missed;
@@ -105,13 +105,7 @@ nonisolated enum JourneyNotes {
 
     /// What a walk has in it, as the engine counts it: "30 steps up", "2 escalators", "lift".
     static func walkFeatures(_ w: Kante_V1_Walk) -> [String] {
-        func plural(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
-        var text: [String] = []
-        if w.stairsUp > 0 { text.append("\(plural(Int(w.stairsUp), "step", "steps")) up") }
-        if w.stairsDown > 0 { text.append("\(plural(Int(w.stairsDown), "step", "steps")) down") }
-        if w.escalators > 0 { text.append(w.escalators == 1 ? "escalator" : "\(w.escalators) escalators") }
-        if w.lifts > 0 { text.append(w.lifts == 1 ? "lift" : "\(w.lifts) lifts") }
-        return text
+        WalkParts.features(up: Int(w.stairsUp), down: Int(w.stairsDown), escalators: Int(w.escalators), lifts: Int(w.lifts))
     }
 
     /// Said where every part of the walk is the engine's, none a guess, and it has an escalator or lift or the
@@ -125,13 +119,13 @@ nonisolated enum JourneyNotes {
     static func stepFreeUnknown(_ w: Kante_V1_Walk, stepFreeAsked: Bool) -> Bool {
         stepFreeAsked && (w.approximate || w.hasApproxStart || w.hasApproxEnd)
     }
-    static let stepFreeUnknownText = "Step-free access not checked: part of this walk is not mapped"
+    static var stepFreeUnknownText: String { String(localized: "Step-free access not checked: part of this walk is not mapped") }
 
     /// A change with less time than the timetable's official change time there (seconds between getting off and the
     /// next departure) → "Shorter than the official 6 min change time here"; "" otherwise.
     static func officialShort(waitS: Int?, officialMinS: UInt32?) -> String {
         guard let waitS, let officialMinS, officialMinS > 0, waitS < Int(officialMinS) else { return "" }
-        return "Shorter than the official \(Int((Double(officialMinS) / 60).rounded(.up))) min change time here"
+        return String(localized: "Shorter than the official \(Int((Double(officialMinS) / 60).rounded(.up))) min change time here")
     }
 
     /// The walk to the first stop: how early that gets you there ("to be there 3 min early") when it is a minute or
@@ -139,7 +133,7 @@ nonisolated enum JourneyNotes {
     static func earlyText(walkArrival: UInt32?, rideDeparture: UInt32?) -> String {
         guard let walkArrival, let rideDeparture else { return "" }
         let s = Int(rideDeparture) - Int(walkArrival)
-        return s >= 60 ? "to be there \(SwissTime.shortDuration(s / 60 * 60)) early" : ""
+        return s >= 60 ? String(localized: "to be there \(SwissTime.shortDuration(s / 60 * 60)) early") : ""
     }
 
     // MARK: Rides
@@ -147,10 +141,10 @@ nonisolated enum JourneyNotes {
     /// Boarding without steps at a stop, as the stop register has it, for a traveller who asked for step-free ways.
     static func access(_ a: Kante_V1_QuayAccess) -> (text: String, ok: Bool)? {
         switch a {
-        case .autonomous: return ("Step-free boarding", true)
-        case .assisted: return ("Boarding with staff help", false)
-        case .assistedOnNotice: return ("Boarding help must be booked ahead", false)
-        case .notAccessible: return ("Not wheelchair accessible", false)
+        case .autonomous: return (String(localized: "Step-free boarding"), true)
+        case .assisted: return (String(localized: "Boarding with staff help"), false)
+        case .assistedOnNotice: return (String(localized: "Boarding help must be booked ahead"), false)
+        case .notAccessible: return (String(localized: "Not wheelchair accessible"), false)
         default: return nil
         }
     }
@@ -158,12 +152,12 @@ nonisolated enum JourneyNotes {
     /// A ride that runs every so often rather than to a timetable.
     static func headwayText(_ ride: JourneyRide) -> String {
         guard let h = ride.headwayS else { return "" }
-        return "Runs about every \(SwissTime.shortDuration(Int(h))); times are approximate"
+        return String(localized: "Runs about every \(SwissTime.shortDuration(Int(h))); times are approximate")
     }
 
     /// "Stay on board, it goes on as [S5] → Neuchâtel" for each leg the vehicle goes on as another line or place.
     static func continuesText(_ ride: JourneyRide) -> [String] {
-        ride.continuations.map { "Stay on board, it goes on as \(ShownLine($0.line, to: $0.headsign).label) → \($0.headsign)" }
+        ride.continuations.map { "\(String(localized: "Stay on board, it goes on as")) \(ShownLine($0.line, to: $0.headsign).label) → \($0.headsign)" }
     }
 
     // MARK: The leeway (src/app/leeway.ts)

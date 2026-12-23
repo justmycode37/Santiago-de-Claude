@@ -48,7 +48,7 @@ nonisolated extension JourneyTimeline {
         guard isLiveTime(now: t), offline || !asking else { return nil }
         let at = rides.filter { ($0.to.live(arrival: true) ?? 0) > t }.flatMap(\.live).filter { $0.trip?.isLive == true }.map(\.at).max()
         guard let at, offline || now.timeIntervalSince(at) >= 75 else { return nil }
-        return offline ? "Offline · check times at the stop" : "Live times unavailable"
+        return offline ? String(localized: "Offline · check times at the stop") : String(localized: "Live times unavailable")
     }
 
     // MARK: Walks
@@ -69,7 +69,7 @@ nonisolated extension JourneyTimeline {
     }
 
     /// "Go up to street level", where a walk ends on another floor than it starts and its line does not say so.
-    func levelChange(_ i: Int) -> (from: Double, to: Double, text: String)? {
+    func levelChange(_ i: Int) -> (from: Double, to: Double, text: String, short: String)? {
         let st = steps[i]
         guard st.isFoot else { return nil }
         let toRide = st.kind == .walk && !st.isFinal && st.via != .to
@@ -77,7 +77,13 @@ nonisolated extension JourneyTimeline {
         let after = st.nextRide.map { rides[$0].platform(at: 0).level } ?? 0
         let from = toRide || st.reroute != nil ? 0 : before, to = st.kind == .walk && !toRide ? 0 : after
         guard from != to else { return nil }
-        return (from, to, "Go \(to < from ? "down" : "up") to \(to == 0 ? "street level" : "level \(QuayText.level(Float(to)))")")
+        let floor = QuayText.level(Float(to))
+        switch (to < from, to == 0) {
+        case (true, true): return (from, to, String(localized: "Go down to street level"), String(localized: "down to street level"))
+        case (false, true): return (from, to, String(localized: "Go up to street level"), String(localized: "up to street level"))
+        case (true, false): return (from, to, String(localized: "Go down to level \(floor)"), String(localized: "down to level \(floor)"))
+        case (false, false): return (from, to, String(localized: "Go up to level \(floor)"), String(localized: "up to level \(floor)"))
+        }
     }
 
     // MARK: Along a ride
@@ -155,10 +161,10 @@ nonisolated struct LiveNews: Sendable {
     static func name(_ line: ShownLine) -> String {
         switch line.mode {
         case .train: return line.label
-        case .tram: return "Tram \(line.label)"
-        case .boat: return "Boat \(line.label)"
-        case .cable: return "Cable car \(line.label)"
-        default: return "Bus \(line.label)"
+        case .tram: return String(localized: "Tram \(line.label)")
+        case .boat: return String(localized: "Boat \(line.label)")
+        case .cable: return String(localized: "Cable car \(line.label)")
+        default: return String(localized: "Bus \(line.label)")
         }
     }
 
@@ -183,13 +189,14 @@ nonisolated struct LiveNews: Sendable {
             let riding = skip == .to && last.skip != .to && (r.to.live(arrival: true) ?? 0) > t
             if (dep == nil || dep! < t - 60) && !riding { said[i] = Said(late: late, platform: platform, cancelled: off, skip: skip); continue }
             let name = Self.name(r.line)
-            if off { if !last.cancelled { news.append("\(name) is cancelled.") } }
-            else if let skip { if skip != last.skip { news.append("\(name) no longer stops at \((skip == .from ? r.from : r.to).stopName).") } }
+            if off { if !last.cancelled { news.append(String(localized: "\(name) is cancelled.")) } }
+            else if let skip { if skip != last.skip { news.append(String(localized: "\(name) no longer stops at \((skip == .from ? r.from : r.to).stopName).")) } }
             else if let dep, !(unsure && last.cancelled) {
-                if let platform, let was = last.platform, platform != was { news.append("\(name) now leaves from \(QuayText.noun(for: r.line).lowercased()) \(platform).") }
+                if let platform, let was = last.platform, platform != was { news.append(QuayText.Kind(r.line).nowLeaves(name, from: platform)) }
                 if abs(late - last.late) >= 2 {
-                    let verb = late >= 1 ? "is \(late) min late, leaves" : late <= -1 ? "leaves \(-late) min early," : "is on time again, leaves"
-                    news.append("\(name) \(verb) at \(SwissTime.clock(UInt32(dep))).")
+                    let at = SwissTime.clock(UInt32(dep))
+                    news.append(late >= 1 ? String(localized: "\(name) is \(late) min late, leaves at \(at).")
+                        : late <= -1 ? String(localized: "\(name) leaves \(-late) min early, at \(at).") : String(localized: "\(name) is on time again, leaves at \(at)."))
                     said[i].late = late
                 }
             }
