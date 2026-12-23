@@ -10,7 +10,7 @@ struct StillHereTests {
         var accuracy = 6.0, delay = 4.0, hasReception = true
         /// Seconds the exact position was asked for.
         var asked = 0.0
-        private var since: Double?
+        var since: Double?
 
         mutating func second(_ now: Double, needs: Set<LocationNeed>) {
             guard LocationPlan.of(tracking: .off, needs: needs, isInFront: true, isSettled: true).filterM == nil else { return since = nil }
