@@ -28,9 +28,11 @@ no source still missing can change it: a stop, town or address of the engine at 
 | File | What it does |
 |---|---|
 | `SearchStore` (+`Places`, +`Saved`) | The one store (environment): typing, picking, Enter; lists, pins, "Search this area"; stars, Home and Work |
-| `SearchContent`, `SearchRows`, `CategoryChips` | The search: nothing typed, typing, the rows with their star, arrow, swipes and menu |
-| `SavedPlacesBar`, `SavedPlacesScreen`, `SearchHistoryScreen` | The favourites of the home sheet; edit, order, name and symbol; the history with its switch |
+| `Home/HomeSheet`, `Home/WhereField` | The sheet's first screen: Santiago's field, which stays while the search takes the place of the departures |
+| `SearchContent`, `SearchRows`, `CategoryChips` | The search: nothing typed, typing, the rows with their star, swipes and menu |
+| `SavedPlacesBar`, `SavedPlacesScreen`, `SearchHistoryScreen` | Home, Work and stars as chips; edit, order, name and symbol; the history with its switch |
 | `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |
+| `StopCardBoard` | On a stop's card: the stops beside it and its next departures (`DeparturesModel`) |
 | `SearchNoticeBar`, `SearchWords` | "Home saved", "Undo" (`.searchNotices()` on a screen); words known only while the app runs |
 | `Model/PlaceLinks` | The link a place is shared with |
 | `Model/PlaceList` | Which places a list shows, when the map moves, its words; what Enter takes |
@@ -63,7 +65,8 @@ no source still missing can change it: a stop, town or address of the engine at 
 - **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
 - **Starred places** have an order and a symbol of their own, and what is removed can be brought back for six seconds.
 - **Add-ons on a place's card** ("Ski route"): `PlaceAddons` in the environment, the web's slot `place.actions`. An add-on is a `PlaceAddon`
-  that gives its `PlaceAction`s for a place; they stand after "Save" ([outdoors.md](outdoors.md)).
+  that gives its `PlaceAction`s for a place; they stand on the card as chips ([outdoors.md](outdoors.md)).
+- **The arrow that fills a row's name in** is in the row's menu and among VoiceOver's actions, not on every row.
 - **A long press** opens the pin's card (Directions, Start from here) instead of a menu "From here / To here".
 
 ## Scenes
