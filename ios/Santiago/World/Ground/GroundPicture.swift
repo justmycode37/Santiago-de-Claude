@@ -18,6 +18,8 @@ final class GroundPicture {
     private var offset = 0
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
+    /// The page this frame copies, and its layer.
+    private var coming: (key: TileKey, layer: Int)?
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
     private var heights: [TileKey: (low: Double, high: Double, version: Int)] = [:]
     static let looks = 6
@@ -49,13 +51,18 @@ final class GroundPicture {
         let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark)
         if self.kind != kind {
             self.kind = kind
-            pages.clear()
-            maker.clear()
+            // (what is there stays until the new picture has come, page by page)
+            pages.show(kind.look)
+            maker.clear(keeping: true)
         }
+        let ring = world.gpu.ring
+        for n in ring.lost() { pages.lost(n) }
+        // (the last frame was not drawn after all)
+        if let c = coming { pages.leave(c.key); coming = nil }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
         var left = isBusy ? 1 : Self.looks, late = false
         let version = store.version, metre = frame.anchor.metre
-        pages.choose(frame, sharp: sharp, count: world.gpu.ring.frame, bounds: kind.bounds, most: kind.last) { [self] k in
+        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last) { [self] k in
             let old = heights[k]
             if let old, old.version == version { return (old.low, old.high) }
             let r = GroundPages.rect(k), half = r.width / metre / 2
@@ -71,25 +78,26 @@ final class GroundPicture {
             heights[k] = (out.0, out.1, version)
             return out
         }
-        let again = maker.prepare(kind, pages.wishes, frame, world, isBusy: isBusy) || pages.moving || late
+        var again = maker.prepare(kind, pages.wishes, frame, world, isBusy: isBusy) || pages.moving || late
+        // (its layer is taken before the table is written, so that this frame does not look for another page in it)
+        if let next = maker.next(pages.wishes), let layer = pages.take(next.key, count: ring.frame) { (coming, again) = ((next.key, layer), true) }
+        pages.fill(frame)
         write(frame, world)
         return again
     }
 
     /// Copies what is ready into its layers.
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
-        guard let texture else { return }
         // (one page of 1.1 MB is all a frame uploads)
-        maker.hand(pages.wishes, world.gpu.ring) { key, buffer in
-            guard let layer = pages.take(key, count: world.gpu.ring.frame), let e = commands.makeBlitCommandEncoder() else { return false }
-            let n = GroundPages.full
-            e.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
-                   to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-            e.generateMipmaps(for: views[layer])
-            e.endEncoding()
-            pages.made(key, at: frame.time)
-            return true
-        }
+        guard let texture, let (key, layer) = coming, let next = maker.next(pages.wishes), next.key == key, let e = commands.makeBlitCommandEncoder() else { return }
+        let n = GroundPages.full
+        e.copy(from: next.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
+               to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        e.generateMipmaps(for: views[layer])
+        e.endEncoding()
+        coming = nil
+        maker.sent(world.gpu.ring.frame)
+        pages.made(key, at: frame.time, count: world.gpu.ring.frame)
     }
 
     private func write(_ frame: WorldFrame, _ world: WorldContext) {

@@ -2,7 +2,7 @@
 
 Every railway, rack railway, metro and funicular stop of Switzerland as a solid thing: platforms at their measured height, tracks, roofs on
 columns, stairs one can look into, signs. In the drawn map's whites and greys, never photorealistic: every face one even tone, its form only from light and
-soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. Colours: walls a quiet petrol grey, the houses' own times (0.92, 1.03, 1.07) dark and (0.925, 0.97, 0.98) light, 0.12 of that on roofs (`petrol`, `kRoofPetrol` in `WorldShaders.common`, shared with
+soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. Colours: the houses' own, with a breath of petrol on the walls (times (0.97, 1.01, 1.03) dark, (0.97, 0.99, 0.995) light) and none on roofs (`petrol`, `kRoofPetrol` in `WorldShaders.common`, shared with
 the houses), platforms and ballast plain grey. Canopies without walls and glass are the houses' see-through sheet (`sheetOf`) with a soft shadow on what lies below.
 
 A script bakes each station once on the Mac into a short description (outlines, lines, heights). The app carries all of them, and builds
@@ -24,7 +24,7 @@ the meshes off the main thread when a station comes near.
 
 ## The file
 
-`Resources/Stations/stations.bin` (version 2), 5.2 MB for 1,921 stations: a head, a table (place, reach, lowest and highest point, where its data is), then each
+`Resources/Stations/stations.bin` (version 2), 5.6 MB for 1,921 stations: a head, a table (place, reach, lowest and highest point, where its data is), then each
 station deflated by itself, so one is read without the others. Numbers are metres round the station's middle in steps of 2 cm, heights above its `level`.
 A station is a list of records: platforms (ring, holes, heights, kerb, which sides have a track), tracks (line, gauge, bridge), roofs and buildings (corners,
 triangles, thickness, the id they replace), columns, flights, lifts, decks, masts, things (kind, place, direction, text), the ballast between tracks, piers. Each track says where its wire hangs, each platform how deep its walls go. `StationFile` reads it, and
@@ -81,11 +81,34 @@ On 23 December 2026, all 1,927 stations (1,921 have something above the ground; 
 
 | | Half | 90 % | 95 % | 99 % | Of |
 |---|---|---|---|---|---|
-| Platform tops | 0.00 | 0.08 | 0.27 | 1.17 | 2,887 platforms (their height is fitted to the same scan, so this shows where the fit fails, not how true the scan is) |
-| Platform edges | 0.10 | 0.34 | 0.48 | 0.87 | 474,718 points of SBB's |
+| Platform tops | 0.00 | 0.08 | 0.28 | 1.17 | 2,887 platforms (their height is fitted to the same scan, so this shows where the fit fails, not how true the scan is) |
+| Platform edges | 0.10 | 0.34 | 0.48 | 0.89 | 473,258 points of SBB's |
 | Roofs | 0.14 | 0.50 | 1.59 | 5.00 | 2,974 roofs and buildings |
 
 No track runs through a platform, and no funicular platform has a step where there is a slope or a stair. What is left, by `check.txt`: 103 roofs and 30 houses the scan has elsewhere (built or pulled down
-between the two surveys), 72 platforms over the scan's land (most on bridges, which the scan leaves out) and 21 under it (Le Châble under its deck; Châtel-St-Denis, rebuilt 3.8 m lower than the old land),
+between the two surveys), 73 platforms over the scan's land (most on bridges, which the scan leaves out) and 23 under it (Le Châble under its deck; Châtel-St-Denis, rebuilt 3.8 m lower than the old land),
 52 stations wholly underground, 12 without a platform in any source.
 `look.sh` draws a station from anywhere with the world's renderer on the Mac, in a release build; it compiles only when something changed.
+
+## Making the files anew
+
+In `ios/scripts/world-stations/`, everything kept under `~/Library/Caches/santiago-stations` (1.5 GB at most; the country's OpenStreetMap file, 550 MB, is deleted after use):
+
+```bash
+python="$(./setup.sh)"                 # once: a Python 3.12 with requirements.txt, by uv or venv
+$python sources.py tlm sbb osm         # the open data; what is there stays, --again fetches it anew
+$python rasters.py                     # heights round each station, by range requests
+$python buildings.py                   # their roofs, halls and houses
+$python bake.py --jobs 4               # Resources/Stations/stations.bin
+$python check.py --jobs 4              # against the scan, into check.txt
+$python stops.py fetch && $python stops.py bake   # stops.bin: trams, buses, boats
+```
+
+Nothing passes silently: `buildings.py` takes a 403 for "no such tile" only while the server answers otherwise, and `bake.py` writes nothing when a station failed or is missing, or when
+there would be fewer than the app has (`--fewer` if that is meant). Only stations of the current catalogue are written, whatever older ones lie in the cache.
+
+## Trams, buses and boats
+
+`Resources/Stations/stops.bin`, 3.1 MB: 14,471 platforms, 7,966 shelters, 26,840 stop signs, 3,699 benches, 1,707 ticket machines and 281 landing stages of OpenStreetMap, in the stations' own format by
+squares of 640 m. They have no heights: `StopsOnLand` lays them on the land there is, again when finer land has come. A second `StationPart` (`StationPart.stops()`) draws them, up to 800 m away.
+A platform drawn as a line is made 1.8 m wide, away from its street; a stop only said to have a shelter gets a plain one. Shelters over 25 m² that are buildings are left to `BuildingPart`.

@@ -10,7 +10,7 @@ nonisolated enum TreeShape {
 
     /// A fir in widths of its crown (its half): its height, how high the middle of its lower ball is, the size of both balls, and from which way up on its surface is the upper one's.
     static let high: Float = 4.2, low: Float = 0.42
-    static let cone: [(foot: Float, tip: Float, turn: Float)] = [(1, 0.2), (0.92, 0.27)].map { ($0.0, $0.1, ($0.0 - $0.1) / (high - $0.1 - low)) }
+    static let cone: [(foot: Float, tip: Float, turn: Float)] = [(1, 0.27), (0.92, 0.35)].map { ($0.0, $0.1, ($0.0 - $0.1) / (high - $0.1 - low)) }
 
     /// How far a crown reaches at most, in its widths.
     static let bulge = 1.2
@@ -21,7 +21,7 @@ nonisolated enum TreeShape {
         var up: SIMD4<Float>
     }
     /// The finenesses, from near to far. The uppermost ring is close to the tip, or few triangles would make a point of it.
-    static let near = (sides: 14, rings: [26, 52, 78, 105, 131, 157] as [Float], trunk: 6), middle = (sides: 10, rings: [38, 76, 116, 152] as [Float], trunk: 5), coarse = (sides: 8, rings: [52, 97, 148] as [Float], trunk: 3)
+    static let near = (sides: 16, rings: [26, 52, 78, 105, 131, 157] as [Float], trunk: 6), middle = (sides: 12, rings: [38, 76, 116, 152] as [Float], trunk: 5), coarse = (sides: 10, rings: [52, 97, 148] as [Float], trunk: 3)
 
     /// - Parameters: sides: round the crown; at: its rings, degrees from its foot (0) to its tip (180); trunk: sides of the trunk
     struct Mesh: Sendable { var points: [Point], each: Int, triangles: [UInt16] }
