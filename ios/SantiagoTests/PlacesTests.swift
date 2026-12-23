@@ -1,0 +1,172 @@
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+final class PlacesTests: XCTestCase {
+    private let indexJSON = """
+    {"generated":"2026-11-27T23:51:35.144Z","version":"v1","about":"x","sources":["OpenStreetMap","Stadt Bern"],
+     "cats":[["toilets","wc",2,"Public toilet"],["water","drop",3,"Drinking water"],["rest","bench",5,"Bench"],["transit","sign",5,"Platform sector sign"]],
+     "tiles":[["3-48-370",6,46.25,6.125,46.375,40],["3-49-371",7.375,46.875,7.5,47,12],["3-49-372",7.375,47,7.5,47.125,3]]}
+    """
+
+    func testTheIndexParses() throws {
+        let index = try PlaceParsing.index(Data(indexJSON.utf8))
+        XCTAssertEqual(index.version, "v1")
+        XCTAssertEqual(index.cats[0].group, "toilets")
+        XCTAssertEqual(index.cats[0].mapGroup, .toilets)
+        XCTAssertEqual(index.tiles.count, 3)
+        XCTAssertEqual(index.tiles[1].key, "3-49-371")
+        XCTAssertEqual(index.tiles[1].count, 12)
+    }
+
+    func testTilesTouchingABox() throws {
+        let index = try PlaceParsing.index(Data(indexJSON.utf8))
+        // Bern's centre is in the second tile only
+        let bern = GeoBox(center: .init(latitude: 46.948, longitude: 7.4474), latitudeDelta: 0.02, longitudeDelta: 0.02)
+        XCTAssertEqual(index.tiles(touching: bern).map(\.key), ["3-49-371"])
+        // a box across the border of two tiles gets both; edges that only touch do not count
+        let across = GeoBox(west: 7.4, south: 46.99, east: 7.45, north: 47.01)
+        XCTAssertEqual(index.tiles(touching: across).map(\.key), ["3-49-371", "3-49-372"])
+        let edge = GeoBox(west: 7.5, south: 46.9, east: 7.6, north: 46.95)
+        XCTAssertEqual(index.tiles(touching: edge).map(\.key), [])
+    }
+
+    func testBoxWithMargin() {
+        let b = GeoBox(center: .init(latitude: 46.9, longitude: 7.4), latitudeDelta: 0.04, longitudeDelta: 0.08, margin: 0.25)
+        XCTAssertEqual(b.west, 7.4 - 0.06, accuracy: 1e-9)
+        XCTAssertEqual(b.east, 7.4 + 0.06, accuracy: 1e-9)
+        XCTAssertEqual(b.south, 46.9 - 0.03, accuracy: 1e-9)
+        XCTAssertEqual(b.north, 46.9 + 0.03, accuracy: 1e-9)
+    }
+
+    func testATileFileParsesRowsWithAndWithoutNamesAndDetails() throws {
+        let index = try PlaceParsing.index(Data(indexJSON.utf8))
+        let tile = """
+        {"v":"v1","rows":[[7.44,46.95,0,"Bahnhof WC",{"f":"yes","pr":"CHF 1.00","w":"yes","e":1,"c":1,"s":1}],[7.45,46.96,1,0],[7.46,46.97,2,0,{"a":"Hauptstrasse 1"}],[7.47,46.98,9,0]]}
+        """
+        let places = try XCTUnwrap(PlaceParsing.places(tile: "3-49-371", data: Data(tile.utf8), index: index))
+        XCTAssertEqual(places.count, 3) // the row with a category the index does not know is dropped
+        XCTAssertEqual(places[0].title, "Bahnhof WC")
+        XCTAssertEqual(places[0].id, "3-49-371:0")
+        XCTAssertEqual(places[0].row.details?.e, 1)
+        XCTAssertEqual(places[1].title, "Drinking water") // unnamed: the kind
+        XCTAssertNil(places[1].row.name)
+        XCTAssertEqual(places[2].row.details?.a, "Hauptstrasse 1")
+    }
+
+    func testATileOfAnotherBuildIsRejected() throws {
+        let index = try PlaceParsing.index(Data(indexJSON.utf8))
+        let tile = #"{"v":"older","rows":[[7.44,46.95,0,0]]}"#
+        XCTAssertNil(try PlaceParsing.places(tile: "3-49-371", data: Data(tile.utf8), index: index))
+    }
+
+    func testRankingPutsMajorPlacesAndNamedPlacesFirst() throws {
+        let index = try PlaceParsing.index(Data(indexJSON.utf8))
+        let named = MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7, lat: 46, cat: 0, name: "A"), category: index.cats[0])
+        let unnamed = MapPlace(tile: "t", index: 1, row: PlaceRow(lon: 7, lat: 46, cat: 0), category: index.cats[0])
+        let bench = MapPlace(tile: "t", index: 2, row: PlaceRow(lon: 7, lat: 46, cat: 2, name: "B"), category: index.cats[2])
+        XCTAssertLessThan(named.order, unnamed.order)
+        XCTAssertLessThan(unnamed.order, bench.order)
+    }
+
+    // MARK: Zoom and thinning
+
+    func testZoomOfAView() {
+        // a 390-point-wide view of 0.0879° is zoom 14 on the web's 256-point tiles
+        XCTAssertEqual(PlaceLayout.zoom(longitudeDelta: 360 * 390 / (256 * 16384)), 14, accuracy: 1e-9)
+        XCTAssertTrue(PlaceLayout.shows(longitudeDelta: 0.06))
+        XCTAssertFalse(PlaceLayout.shows(longitudeDelta: 1))
+    }
+
+    func testSpacingShrinksWithZoom() {
+        XCTAssertEqual(PlaceLayout.spacing(zoom: 12), 16)
+        XCTAssertEqual(PlaceLayout.spacing(zoom: 15), 12)
+        XCTAssertEqual(PlaceLayout.spacing(zoom: 17), 8)
+        XCTAssertEqual(PlaceLayout.spacing(zoom: 20), 3)
+    }
+
+    private func place(_ i: Int, lon: Double, lat: Double, cat: MapPlaceCategory, name: String? = nil) -> MapPlace {
+        MapPlace(tile: "t", index: i, row: PlaceRow(lon: lon, lat: lat, cat: 0, name: name), category: cat)
+    }
+
+    func testCrowdedIconsKeepOnlyTheBetterRankedOne() {
+        let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+        let bench = MapPlaceCategory(group: "rest", glyph: "bench", rank: 5, label: "Bench")
+        let box = GeoBox(west: 7.40, south: 46.94, east: 7.42, north: 46.96) // 0.02° across 390 points
+        let near = [place(0, lon: 7.4100, lat: 46.9500, cat: bench), place(1, lon: 7.4101, lat: 46.9500, cat: wc)]
+        let shown = PlaceLayout.select(near, in: box, groups: [.toilets, .rest], zoom: 15)
+        XCTAssertEqual(shown.map(\.id), ["t:1"]) // the toilet is placed first, the bench has no room left
+        let far = [place(0, lon: 7.4100, lat: 46.9500, cat: bench), place(1, lon: 7.4190, lat: 46.9500, cat: wc)]
+        XCTAssertEqual(PlaceLayout.select(far, in: box, groups: [.toilets, .rest], zoom: 15).count, 2)
+    }
+
+    func testOnlyShownGroupsInsideTheBoxAndNoSigns() {
+        let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+        let sign = MapPlaceCategory(group: "transit", glyph: "sign", rank: 5, label: "Platform sector sign")
+        let box = GeoBox(west: 7.40, south: 46.94, east: 7.42, north: 46.96)
+        let places = [place(0, lon: 7.41, lat: 46.95, cat: wc), place(1, lon: 7.30, lat: 46.95, cat: wc), place(2, lon: 7.411, lat: 46.9505, cat: sign)]
+        XCTAssertEqual(PlaceLayout.select(places, in: box, groups: [.toilets, .transit], zoom: 18).map(\.id), ["t:0"])
+        XCTAssertEqual(PlaceLayout.select(places, in: box, groups: [.water], zoom: 18), [])
+    }
+
+    func testTheNumberOfIconsIsCapped() {
+        let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+        let box = GeoBox(west: 7.0, south: 46.0, east: 7.1, north: 46.1)
+        let many = (0..<400).map { place($0, lon: 7.0 + Double($0 % 20) * 0.005, lat: 46.0 + Double($0 / 20) * 0.005, cat: wc) }
+        XCTAssertLessThanOrEqual(PlaceLayout.select(many, in: box, groups: [.toilets], zoom: 19, limit: 50).count, 50)
+    }
+
+    // MARK: The card
+
+    func testToiletTags() {
+        var x = MapPlaceDetails()
+        x.f = "yes"; x.pr = "CHF 1.00"; x.tw = "yes"; x.e = 1; x.c = 1; x.k = "key"
+        XCTAssertEqual(PlaceCard.tags(x), ["Fee CHF 1.00", "Wheelchair toilet", "Eurokey", "Baby changing", "Key needed"])
+        var free = MapPlaceDetails()
+        free.f = "no"; free.w = "limited"
+        XCTAssertEqual(PlaceCard.tags(free), ["Free", "Partly wheelchair accessible"])
+        var noToilet = MapPlaceDetails()
+        noToilet.w = "yes"; noToilet.tw = "no"
+        XCTAssertEqual(PlaceCard.tags(noToilet), ["Wheelchair accessible", "No wheelchair toilet"])
+    }
+
+    func testCardRows() {
+        var x = MapPlaceDetails()
+        x.a = "Neuengasse 15, 3011 Bern"; x.h = "24/7"; x.u = "https://www.example.ch/page"; x.f = "mixed"; x.pr = "CHF 2.00"
+        let rows = PlaceCard.rows(x)
+        XCTAssertEqual(rows.map(\.label), ["Address", "Open", "Fee", "Website"])
+        XCTAssertEqual(rows[1].value, "Day and night")
+        XCTAssertEqual(rows[2].value, "CHF 2.00 for some of the toilets")
+        XCTAssertEqual(rows[3].value, "example.ch")
+    }
+
+    func testPlaceBecomesAnAppPlace() throws {
+        let index = try PlaceParsing.index(Data(indexJSON.utf8))
+        var d = MapPlaceDetails()
+        d.h = "Mo-Fr 08:00-17:00"; d.p = "+41 31 000 00 00"; d.f = "no"
+        let p = MapPlace(tile: "3-49-371", index: 4, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: "Bahnhof WC", details: d), category: index.cats[0])
+        let app = p.appPlace(sources: index.sources)
+        XCTAssertEqual(app.name, "Bahnhof WC")
+        XCTAssertEqual(app.subtitle, "Public toilet")
+        XCTAssertEqual(app.kind, .poi)
+        XCTAssertEqual(app.info?["opening_hours"], "Mo-Fr 08:00-17:00")
+        XCTAssertEqual(app.info?["phone"], "+41 31 000 00 00")
+        XCTAssertEqual(app.info?["tags"], "Free")
+        XCTAssertEqual(app.info?["source"], "OpenStreetMap")
+        XCTAssertEqual(app.coordinate.latitude, 46.95, accuracy: 1e-9)
+    }
+
+    func testAnIndexWhoseNamesWouldLeaveTheCacheFolderIsRefused() throws {
+        for name in ["163a0ab5d6", "3-47-369", "v1.2_b"] { XCTAssertTrue(PlaceParsing.isFileName(name), name) }
+        for name in ["", "..", ".hidden", "../../Documents", "a/b", "a\\b", "a b", "é", String(repeating: "a", count: 65)] {
+            XCTAssertFalse(PlaceParsing.isFileName(name), name)
+        }
+        func index(version: String, tile: String) -> Data {
+            Data(#"{"generated":"g","version":"\#(version)","sources":[],"cats":[],"tiles":[["\#(tile)",7,46,8,47,1]]}"#.utf8)
+        }
+        XCTAssertNoThrow(try PlaceParsing.index(index(version: "abc", tile: "3-1-2")))
+        XCTAssertThrowsError(try PlaceParsing.index(index(version: "../..", tile: "3-1-2")))
+        XCTAssertThrowsError(try PlaceParsing.index(index(version: "abc", tile: "../../../Library/Preferences/x")))
+        XCTAssertThrowsError(try PlaceParsing.index(index(version: "index.json", tile: "3-1-2")))
+    }
+}

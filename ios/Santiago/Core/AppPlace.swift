@@ -1,0 +1,56 @@
+import CoreLocation
+import Foundation
+
+/// A place the traveller can search for, save, or travel from and to: a stop, an address, a point of interest, a
+/// dropped pin or the current position. The one type search, saved places and the journey planner share.
+struct AppPlace: Identifiable, Hashable, Codable, Sendable {
+    enum Kind: String, Codable, Sendable { case stop, address, poi, pin, currentLocation, event }
+
+    var id: String
+    var name: String
+    /// A second line: locality, street, category.
+    var subtitle: String?
+    var latitude: Double
+    var longitude: Double
+    var kind: Kind
+    /// The engine's id for a station ("st:Parentch:1:sloid:7000") or place, when it has one.
+    var kanteID: String?
+    /// An SF Symbol for the place.
+    var symbol: String?
+    /// Category words, e.g. "restaurant".
+    var category: String?
+    /// What else is known (opening hours, phone, website, photo URL …), keys as the engine's PoiInfo.
+    var info: [String: String]?
+
+    var coordinate: CLLocationCoordinate2D {
+        get { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+        set { latitude = newValue.latitude; longitude = newValue.longitude }
+    }
+
+    init(id: String = UUID().uuidString, name: String, subtitle: String? = nil, coordinate: CLLocationCoordinate2D,
+         kind: Kind, kanteID: String? = nil, symbol: String? = nil, category: String? = nil, info: [String: String]? = nil) {
+        self.id = id
+        self.name = name
+        self.subtitle = subtitle
+        self.latitude = coordinate.latitude
+        self.longitude = coordinate.longitude
+        self.kind = kind
+        self.kanteID = kanteID
+        self.symbol = symbol
+        self.category = category
+        self.info = info
+    }
+
+    static func currentLocation(_ c: CLLocationCoordinate2D) -> AppPlace {
+        AppPlace(id: "here", name: "My location", coordinate: c, kind: .currentLocation, symbol: "location.fill")
+    }
+
+    /// The place as the engine's PlaceRef for planning.
+    var kanteRef: Kante_V1_PlaceRef {
+        var ref = Kante_V1_PlaceRef()
+        ref.pos = Kante_V1_Coord(coordinate)
+        if let kanteID { ref.id = kanteID }
+        if kind != .currentLocation { ref.name = name }
+        return ref
+    }
+}

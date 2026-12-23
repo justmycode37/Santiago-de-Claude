@@ -1,0 +1,447 @@
+import CoreLocation
+import Foundation
+
+/// The station 3D models (stations3d/SCHEMA.md in the web app): one walking graph, the floors, platforms, stairs,
+/// escalators and lifts of a station complex, in a local frame in metres around `origin` (x = east, y = north).
+/// Everything here is plain data, readable off the main actor.
+nonisolated enum Station3D {
+    /// A point in the model's local frame (metres).
+    typealias XY = SIMD2<Double>
+    /// A point with its level (the OpenStreetMap level number; fractional on stairs and ramps).
+    struct XYL: Hashable, Sendable {
+        var x: Double, y: Double, level: Double
+        init(_ x: Double, _ y: Double, _ level: Double) { self.x = x; self.y = y; self.level = level }
+        var xy: XY { XY(x, y) }
+    }
+
+    /// Closed when `from <= day < until`; a missing bound is open-ended. `true` in old models: always closed.
+    struct Closure: Decodable, Hashable, Sendable {
+        var from: String?
+        var until: String?
+        var note: String?
+
+        init(from: String? = nil, until: String? = nil, note: String? = nil) {
+            self.from = from; self.until = until; self.note = note
+        }
+
+        init(from decoder: Decoder) throws {
+            // `closed: true` (old models): closed with no dates; `false` never becomes a closure (`decodeClosure`)
+            if let c = try? decoder.singleValueContainer(), (try? c.decode(Bool.self)) != nil {
+                self.init()
+                return
+            }
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(from: try? c.decodeIfPresent(String.self, forKey: .from),
+                      until: try? c.decodeIfPresent(String.self, forKey: .until),
+                      note: try? c.decodeIfPresent(String.self, forKey: .note))
+        }
+        private enum CodingKeys: String, CodingKey { case from, until, note }
+
+        /// Whether it is closed on `day` ("YYYY-MM-DD").
+        func active(on day: String) -> Bool {
+            let f = Closure.validDay(from), u = Closure.validDay(until)
+            return (f == nil || f! <= day) && (u == nil || day < u!)
+        }
+
+        static func validDay(_ s: String?) -> String? {
+            guard let s, s.count >= 10 else { return nil }
+            let d = String(s.prefix(10))
+            let ok = d.enumerated().allSatisfy { i, ch in (i == 4 || i == 7) ? ch == "-" : ch.isASCII && ch.isNumber }
+            return ok ? d : nil
+        }
+    }
+
+    struct Notice: Decodable, Hashable, Sendable {
+        var text: String
+        var from: String?
+        var until: String?
+        init(text: String, from: String? = nil, until: String? = nil) { self.text = text; self.from = from; self.until = until }
+        init(from decoder: Decoder) throws {
+            if let c = try? decoder.singleValueContainer(), let s = try? c.decode(String.self) {
+                self.init(text: s); return
+            }
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(text: (try? c.decode(String.self, forKey: .text)) ?? "",
+                      from: try? c.decodeIfPresent(String.self, forKey: .from),
+                      until: try? c.decodeIfPresent(String.self, forKey: .until))
+        }
+        private enum CodingKeys: String, CodingKey { case text, from, until }
+    }
+
+    struct Level: Decodable, Hashable, Sendable {
+        var id: Double
+        var z: Double
+        var name: String
+        init(id: Double, z: Double, name: String) { self.id = id; self.z = z; self.name = name }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(Double.self, forKey: .id)
+            z = try c.decode(Double.self, forKey: .z)
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        }
+        private enum CodingKeys: String, CodingKey { case id, z, name }
+    }
+
+    struct Area: Decodable, Sendable {
+        enum Kind: String, Decodable, Sendable { case platform, floor, room, plaza, other }
+        var level: Double
+        var kind: Kind
+        var ring: [XY]
+        var holes: [[XY]]
+        var refs: [String]
+        var name: String
+        var closed: Closure?
+
+        init(level: Double, kind: Kind, ring: [XY], holes: [[XY]] = [], refs: [String] = [], name: String = "", closed: Closure? = nil) {
+            self.level = level; self.kind = kind; self.ring = ring; self.holes = holes; self.refs = refs; self.name = name; self.closed = closed
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            level = (try? c.decode(Double.self, forKey: .level)) ?? 0
+            kind = Kind(rawValue: (try? c.decode(String.self, forKey: .kind)) ?? "") ?? .other
+            ring = try c.decodeXYs(.ring) ?? []
+            holes = (try? c.decodeIfPresent([[[Double]]].self, forKey: .holes))?.map { $0.compactMap(XY.from) } ?? []
+            refs = (try? c.decodeIfPresent([LooseString].self, forKey: .refs))?.map(\.value) ?? []
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            closed = c.decodeClosure(.closed)
+        }
+        private enum CodingKeys: String, CodingKey { case level, kind, ring, holes, refs, name, closed }
+    }
+
+    struct Track: Decodable, Sendable {
+        var level: Double
+        var line: [XY]
+        var ref: String?
+        /// "narrow_gauge", "tram", "light_rail"; nil = standard gauge.
+        var kind: String?
+        init(level: Double, line: [XY], ref: String? = nil, kind: String? = nil) { self.level = level; self.line = line; self.ref = ref; self.kind = kind }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            level = (try? c.decode(Double.self, forKey: .level)) ?? 0
+            line = try c.decodeXYs(.line) ?? []
+            ref = (try? c.decodeIfPresent(LooseString.self, forKey: .ref))?.value
+            kind = try? c.decodeIfPresent(String.self, forKey: .kind)
+        }
+        private enum CodingKeys: String, CodingKey { case level, line, ref, kind }
+    }
+
+    /// Stairs, an escalator or a ramp (`line`), or a lift (`xy` and `levels`).
+    struct Connector: Decodable, Sendable {
+        var kind: String
+        var line: [XYL]
+        var width: Double
+        var oneway: String?
+        var xy: XY?
+        var levels: [Double]
+        var name: String
+        var closed: Closure?
+        init(kind: String, line: [XYL] = [], width: Double = 2, oneway: String? = nil, xy: XY? = nil, levels: [Double] = [], name: String = "", closed: Closure? = nil) {
+            self.kind = kind; self.line = line; self.width = width; self.oneway = oneway; self.xy = xy; self.levels = levels; self.name = name; self.closed = closed
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = (try? c.decode(String.self, forKey: .kind)) ?? ""
+            line = (try? c.decodeIfPresent([[Double]].self, forKey: .line))?.compactMap(XYL.from) ?? []
+            width = (try? c.decodeIfPresent(Double.self, forKey: .width)) ?? 2
+            oneway = try? c.decodeIfPresent(String.self, forKey: .oneway)
+            xy = (try? c.decodeIfPresent([Double].self, forKey: .xy)).flatMap(XY.from)
+            levels = (try? c.decodeIfPresent([Double].self, forKey: .levels)) ?? []
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            closed = c.decodeClosure(.closed)
+        }
+        private enum CodingKeys: String, CodingKey { case kind, line, width, oneway, xy, levels, name, closed }
+    }
+
+    /// A platform or stop edge of the complex, tied to the graph.
+    struct Stop: Decodable, Sendable, Identifiable {
+        var id: String { "\(uic)|\(ref)|\(node)" }
+        var uic: String
+        var ref: String
+        var mode: String
+        var name: String
+        var level: Double
+        var xy: XY
+        var node: Int
+        var nodes: [Int]
+        var closed: Closure?
+        var note: String?
+        var at: XY?
+        init(uic: String, ref: String, mode: String = "train", name: String = "", level: Double = 0, xy: XY, node: Int, nodes: [Int] = [], closed: Closure? = nil, at: XY? = nil) {
+            self.uic = uic; self.ref = ref; self.mode = mode; self.name = name; self.level = level; self.xy = xy; self.node = node
+            self.nodes = nodes; self.closed = closed; self.at = at
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            uic = (try? c.decode(LooseString.self, forKey: .uic))?.value ?? ""
+            ref = (try? c.decodeIfPresent(LooseString.self, forKey: .ref))?.value ?? ""
+            mode = (try? c.decodeIfPresent(String.self, forKey: .mode)) ?? ""
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            level = (try? c.decodeIfPresent(Double.self, forKey: .level)) ?? 0
+            xy = (try? c.decodeIfPresent([Double].self, forKey: .xy)).flatMap(XY.from) ?? .zero
+            node = (try? c.decodeIfPresent(Int.self, forKey: .node)) ?? -1
+            nodes = (try? c.decodeIfPresent([Int].self, forKey: .nodes)) ?? []
+            closed = c.decodeClosure(.closed)
+            note = try? c.decodeIfPresent(String.self, forKey: .note)
+            at = (try? c.decodeIfPresent([Double].self, forKey: .at)).flatMap(XY.from)
+        }
+        private enum CodingKeys: String, CodingKey { case uic, ref, mode, name, level, xy, node, nodes, closed, note, at }
+
+        var isTrain: Bool { ["train", "cable", "cableway", "rack", "funicular"].contains(mode) }
+    }
+
+    struct Sector: Decodable, Sendable {
+        var ref: String
+        var name: String
+        var xy: XY?
+        var node: Int?
+        init(ref: String, name: String, xy: XY?, node: Int? = nil) { self.ref = ref; self.name = name; self.xy = xy; self.node = node }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            ref = (try? c.decode(LooseString.self, forKey: .ref))?.value ?? ""
+            name = (try? c.decode(LooseString.self, forKey: .name))?.value ?? ""
+            xy = (try? c.decodeIfPresent([Double].self, forKey: .xy)).flatMap(XY.from)
+            node = try? c.decodeIfPresent(Int.self, forKey: .node)
+        }
+        private enum CodingKeys: String, CodingKey { case ref, name, xy, node }
+    }
+
+    struct SectorSpan: Decodable, Sendable {
+        var ref: String
+        var name: String
+        var a: XY
+        var b: XY
+        var line: [XY]?
+        init(ref: String, name: String, a: XY, b: XY, line: [XY]? = nil) { self.ref = ref; self.name = name; self.a = a; self.b = b; self.line = line }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            ref = (try? c.decode(LooseString.self, forKey: .ref))?.value ?? ""
+            name = (try? c.decode(LooseString.self, forKey: .name))?.value ?? ""
+            a = (try? c.decode([Double].self, forKey: .a)).flatMap(XY.from) ?? .zero
+            b = (try? c.decode([Double].self, forKey: .b)).flatMap(XY.from) ?? .zero
+            line = try c.decodeXYs(.line)
+        }
+        private enum CodingKeys: String, CodingKey { case ref, name, a, b, line }
+    }
+
+    struct Entrance: Decodable, Sendable {
+        var name: String
+        var level: Double
+        var xy: XY
+        var node: Int
+        var closed: Closure?
+        init(name: String, level: Double, xy: XY, node: Int, closed: Closure? = nil) { self.name = name; self.level = level; self.xy = xy; self.node = node; self.closed = closed }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            level = (try? c.decodeIfPresent(Double.self, forKey: .level)) ?? 0
+            xy = (try? c.decodeIfPresent([Double].self, forKey: .xy)).flatMap(XY.from) ?? .zero
+            node = (try? c.decodeIfPresent(Int.self, forKey: .node)) ?? -1
+            closed = c.decodeClosure(.closed)
+        }
+        private enum CodingKeys: String, CodingKey { case name, level, xy, node, closed }
+    }
+
+    struct POI: Decodable, Sendable {
+        var kind: String
+        var name: String
+        var level: Double
+        var xy: XY
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = (try? c.decode(String.self, forKey: .kind)) ?? ""
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            level = (try? c.decodeIfPresent(Double.self, forKey: .level)) ?? 0
+            xy = (try? c.decodeIfPresent([Double].self, forKey: .xy)).flatMap(XY.from) ?? .zero
+        }
+        private enum CodingKeys: String, CodingKey { case kind, name, level, xy }
+    }
+
+    /// An edge of the walking graph. `len`: horizontal metres; undirected unless `oneway` (then only a → b).
+    struct Edge: Decodable, Sendable {
+        var a: Int
+        var b: Int
+        var kind: String
+        var len: Double?
+        var oneway: Bool
+        var name: String
+        var outdoor: Bool
+        var wheelchair: Bool?
+        var incline: Double?
+        var closed: Closure?
+        init(a: Int, b: Int, kind: String = "walk", len: Double? = nil, oneway: Bool = false, name: String = "", outdoor: Bool = false,
+             wheelchair: Bool? = nil, incline: Double? = nil, closed: Closure? = nil) {
+            self.a = a; self.b = b; self.kind = kind; self.len = len; self.oneway = oneway; self.name = name; self.outdoor = outdoor
+            self.wheelchair = wheelchair; self.incline = incline; self.closed = closed
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            a = (try? c.decode(Int.self, forKey: .a)) ?? -1
+            b = (try? c.decode(Int.self, forKey: .b)) ?? -1
+            kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? "walk"
+            len = try? c.decodeIfPresent(Double.self, forKey: .len)
+            oneway = (try? c.decodeIfPresent(Bool.self, forKey: .oneway)) ?? false
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+            outdoor = (try? c.decodeIfPresent(Bool.self, forKey: .outdoor)) ?? false
+            wheelchair = try? c.decodeIfPresent(Bool.self, forKey: .wheelchair)
+            incline = try? c.decodeIfPresent(Double.self, forKey: .incline)
+            closed = c.decodeClosure(.closed)
+        }
+        private enum CodingKeys: String, CodingKey { case a, b, kind, len, oneway, name, outdoor, wheelchair, incline, closed }
+    }
+
+    struct Graph: Decodable, Sendable {
+        var nodes: [XYL]
+        var edges: [Edge]
+        init(nodes: [XYL], edges: [Edge]) { self.nodes = nodes; self.edges = edges }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            nodes = (try? c.decode([[Double]].self, forKey: .nodes))?.map { XYL.from($0) ?? XYL(0, 0, 0) } ?? []
+            edges = (try? c.decode([Edge].self, forKey: .edges)) ?? []
+        }
+        private enum CodingKeys: String, CodingKey { case nodes, edges }
+    }
+
+    /// A station complex: `stations3d/<key>.js`.
+    struct Model: Decodable, Sendable {
+        var key: String
+        var name: String
+        var built: String
+        var attribution: [String]
+        var notices: [Notice]
+        /// [lng, lat] of the local frame's origin.
+        var origin: XY
+        var uics: [String]
+        /// Bottom to top.
+        var levels: [Level]
+        var areas: [Area]
+        var tracks: [Track]
+        var connectors: [Connector]
+        var stops: [Stop]
+        var sectors: [Sector]
+        var sectorSpans: [SectorSpan]
+        var entrances: [Entrance]
+        var pois: [POI]
+        var graph: Graph
+
+        init(key: String, name: String, origin: XY = .zero, uics: [String] = [], levels: [Level], areas: [Area] = [], tracks: [Track] = [],
+             connectors: [Connector] = [], stops: [Stop] = [], sectors: [Sector] = [], sectorSpans: [SectorSpan] = [],
+             entrances: [Entrance] = [], graph: Graph) {
+            self.key = key; self.name = name; built = ""; attribution = []; notices = []; self.origin = origin; self.uics = uics
+            self.levels = levels; self.areas = areas; self.tracks = tracks; self.connectors = connectors; self.stops = stops
+            self.sectors = sectors; self.sectorSpans = sectorSpans; self.entrances = entrances; pois = []; self.graph = graph
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            key = try c.decode(String.self, forKey: .key)
+            name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? key
+            built = (try? c.decodeIfPresent(String.self, forKey: .built)) ?? ""
+            attribution = (try? c.decodeIfPresent([String].self, forKey: .attribution)) ?? []
+            notices = (try? c.decodeIfPresent([Notice].self, forKey: .notices)) ?? []
+            origin = (try? c.decode([Double].self, forKey: .origin)).flatMap(XY.from) ?? .zero
+            uics = (try? c.decodeIfPresent([LooseString].self, forKey: .uics))?.map(\.value) ?? []
+            levels = ((try? c.decodeIfPresent([Level].self, forKey: .levels)) ?? []).sorted { $0.id < $1.id }
+            areas = (try? c.decodeIfPresent([Area].self, forKey: .areas)) ?? []
+            tracks = (try? c.decodeIfPresent([Track].self, forKey: .tracks)) ?? []
+            connectors = (try? c.decodeIfPresent([Connector].self, forKey: .connectors)) ?? []
+            stops = (try? c.decodeIfPresent([Stop].self, forKey: .stops)) ?? []
+            sectors = (try? c.decodeIfPresent([Sector].self, forKey: .sectors)) ?? []
+            sectorSpans = (try? c.decodeIfPresent([SectorSpan].self, forKey: .sectorSpans)) ?? []
+            entrances = (try? c.decodeIfPresent([Entrance].self, forKey: .entrances)) ?? []
+            pois = (try? c.decodeIfPresent([POI].self, forKey: .pois)) ?? []
+            graph = try c.decode(Graph.self, forKey: .graph)
+        }
+        private enum CodingKeys: String, CodingKey {
+            case key, name, built, attribution, notices, origin, uics, levels, areas, tracks, connectors, stops, sectors, sectorSpans, entrances, pois, graph
+        }
+
+        // MARK: Frame and heights
+
+        private var kx: Double { 111_320 * cos(origin.y * .pi / 180) }
+        private static let ky = 110_540.0
+
+        /// Local metres of a WGS 84 position.
+        func toLocal(_ c: CLLocationCoordinate2D) -> XY {
+            XY((c.longitude - origin.x) * kx, (c.latitude - origin.y) * Model.ky)
+        }
+        /// The WGS 84 position of a local point.
+        func toCoordinate(_ p: XY) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: origin.y + p.y / Model.ky, longitude: origin.x + p.x / kx)
+        }
+
+        /// Metres above level 0 for a level number: piecewise linear through `levels[].z`.
+        func z(_ level: Double) -> Double {
+            Station3D.height(of: level, levels: levels)
+        }
+
+        /// The nearest whole level's entry.
+        func levelInfo(_ level: Double) -> Level? {
+            guard let best = levels.min(by: { abs($0.id - level) < abs($1.id - level) }), abs(best.id - level) < 0.5 else { return nil }
+            return best
+        }
+
+        /// The notices that hold on `day` ("YYYY-MM-DD").
+        func activeNotices(on day: String) -> [Notice] {
+            notices.filter { n in
+                guard !n.text.isEmpty else { return false }
+                if Closure.validDay(n.from) == nil && Closure.validDay(n.until) == nil { return true }
+                return Closure(from: n.from, until: n.until).active(on: day)
+            }
+        }
+
+        /// Platform refs ("7", "12") of the train platforms, sorted.
+        var platformRefs: [String] {
+            let refs = Set(stops.filter { $0.isTrain && !$0.ref.isEmpty }.map(\.ref))
+            return refs.sorted { a, b in
+                let ka = StationRouter.platformKey(a), kb = StationRouter.platformKey(b)
+                if let ia = Int(ka), let ib = Int(kb), ia != ib { return ia < ib }
+                return a.localizedStandardCompare(b) == .orderedAscending
+            }
+        }
+    }
+
+    /// Piecewise linear interpolation of a level number through the levels' heights (4.5 m a level without them).
+    static func height(of level: Double, levels: [Level]) -> Double {
+        let lv = levels.filter { $0.id.isFinite && $0.z.isFinite }
+        if lv.isEmpty { return level * 4.5 }
+        if lv.count == 1 { return lv[0].z + (level - lv[0].id) * 4.5 }
+        var i = 0
+        while i < lv.count - 2 && level > lv[i + 1].id { i += 1 }
+        let a = lv[i], b = lv[i + 1]
+        return a.z + (level - a.id) * (b.z - a.z) / (b.id - a.id)
+    }
+}
+
+// MARK: - Decoding helpers
+
+/// A string that may come as a number in the data (refs, stop ids).
+nonisolated struct LooseString: Decodable, Sendable {
+    var value: String
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let s = try? c.decode(String.self) { value = s }
+        else if let i = try? c.decode(Int.self) { value = String(i) }
+        else if let d = try? c.decode(Double.self) { value = String(d) }
+        else { value = "" }
+    }
+}
+
+nonisolated extension SIMD2 where Scalar == Double {
+    static func from(_ a: [Double]) -> SIMD2<Double>? { a.count >= 2 ? SIMD2(a[0], a[1]) : nil }
+    var length: Double { (x * x + y * y).squareRoot() }
+}
+
+nonisolated extension Station3D.XYL {
+    static func from(_ a: [Double]) -> Station3D.XYL? { a.count >= 2 ? Station3D.XYL(a[0], a[1], a.count > 2 ? a[2] : 0) : nil }
+}
+
+nonisolated extension KeyedDecodingContainer {
+    func decodeXYs(_ key: Key) throws -> [SIMD2<Double>]? {
+        (try? decodeIfPresent([[Double]].self, forKey: key))?.compactMap(SIMD2<Double>.from)
+    }
+    /// `closed`: an object, `true` (always) or `false` / missing (open).
+    func decodeClosure(_ key: Key) -> Station3D.Closure? {
+        if let b = try? decodeIfPresent(Bool.self, forKey: key) { return b ? Station3D.Closure() : nil }
+        return try? decodeIfPresent(Station3D.Closure.self, forKey: key)
+    }
+}
