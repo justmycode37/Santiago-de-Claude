@@ -81,7 +81,7 @@ final class JourneyMapLayer: MapLayer {
             let ink = UIColor(hex: MapDraw.ink), sun = UIColor(hex: MapDraw.walk)
             switch l.kind {
             case .ride:
-                let bg = l.color?.bg ?? LineColors.fallbackNavy.bg
+                let bg = l.color?.bg ?? LineColors.plain.bg
                 let edge = Self.edge(bg)
                 add("edge", edge, .init([(10, 12), (17, 13)]), dim: 0.5, order: 1)
                 add("line", UIColor(hex: bg), .init([(10, 7), (17, 8)]), order: 2)

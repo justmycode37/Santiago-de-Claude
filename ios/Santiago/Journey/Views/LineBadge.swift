@@ -19,7 +19,7 @@ extension LineColor {
 struct LineBadge: View {
     let line: ShownLine
     var compact = false
-    /// With the vehicle's pictogram, larger: on boards, where the badge leads the row.
+    /// Larger: on boards, where the badge leads the row.
     var icon = false
 
     init(_ line: ShownLine, compact: Bool = false, icon: Bool = false) {
@@ -35,11 +35,8 @@ struct LineBadge: View {
     var body: some View {
         let color = LineColors.color(for: line)
         let shape = RoundedRectangle(cornerRadius: icon ? 8 : 6, style: .continuous)
-        HStack(spacing: 5) {
-            if icon { Image(systemName: line.mode.symbol).font(.system(size: 12, weight: .semibold)) }
-            Text(verbatim: line.label.isEmpty ? "?" : line.label)
-        }
-            .font(.system(compact ? .caption : icon ? .callout : .subheadline, weight: .bold))
+        Text(verbatim: line.label.isEmpty ? "?" : line.label)
+            .font(.system(compact ? .caption : icon ? .callout : .subheadline, weight: .semibold))
             .foregroundStyle(color.badgeForeground)
             .lineLimit(1)
             .fixedSize()
