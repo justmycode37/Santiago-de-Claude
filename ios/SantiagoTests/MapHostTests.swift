@@ -181,6 +181,11 @@ struct MapHostTests {
         world.land = { _ in true }
         model.setCamera(zoom: 15, duration: 0)
         #expect(await until { behind() == ["near", "far"] })
+        host.world = nil
+        #expect(behind().isEmpty, "without a world nothing is behind it")
+        host.world = world
+        model.setCamera(zoom: 15.2, duration: 0)
+        #expect(await until { behind() == ["near", "far"] })
         model.setCamera(pitch: 0, duration: 0)
         #expect(await until { behind().isEmpty && markers.count == 3 })
     }

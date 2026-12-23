@@ -365,7 +365,7 @@ final class MapHost: NSObject {
             guard world !== oldValue else { return }
             if let style, let old = oldValue.flatMap({ style.layer(withIdentifier: $0.identifier) }) { style.removeLayer(old) }
             if let style, let world { style.addLayer(world.layer()) }
-            if world == nil { showsFlat = true }
+            if world == nil { showsFlat = true; hideBehindLand(for: 0) }
         }
     }
 
