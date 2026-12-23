@@ -82,7 +82,7 @@ private struct EmptySearch: View {
             LargeHeading("Saved journeys").sheetRow(separator: .hidden)
             ForEach(allTrips ? trips : Array(trips.prefix(Self.tripsShown))) { SavedTripRow(trip: $0) }
             if trips.count > Self.tripsShown {
-                Button(allTrips ? "Show fewer" : "Show all") { withAnimation { allTrips.toggle() } }
+                Button(allTrips ? "Show fewer" : "Show all") { Haptics.play(.select); withAnimation { allTrips.toggle() } }
                     .buttonStyle(.moreRow).sheetRow(separator: .hidden)
             }
         }
@@ -205,7 +205,7 @@ private struct TypedSearch: View {
         ForEach(session.visible) { FoundRow(result: $0).sheetRow() }
         if session.placeCategory == nil { showPlaces }
         if session.hasMore {
-            Button("Show more…") { withAnimation { session.isExpanded = true } }.buttonStyle(.moreRow).sheetRow(separator: .hidden)
+            Button("Show more…") { Haptics.play(.select); withAnimation { session.isExpanded = true } }.buttonStyle(.moreRow).sheetRow(separator: .hidden)
         }
         if session.visible.contains(where: \.fromOSM) { PlaceAttribution().sheetRow(separator: .hidden) }
         if session.results.isEmpty, search.lines.isEmpty, let message = session.message { note(message).sheetRow(separator: .hidden) }

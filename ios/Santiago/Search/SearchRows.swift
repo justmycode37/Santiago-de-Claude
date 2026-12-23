@@ -164,6 +164,11 @@ struct StarButton: View {
     let role: SavedRole?
     @Environment(SearchStore.self) private var search
 
+    /// (Home and Work say so in a message)
+    static func haptic(_ old: SavedRole?, _ new: SavedRole?) -> Haptic? {
+        switch (old, new) { case (nil, .fav): .toggle(true); case (.fav, nil): .toggle(false); default: nil }
+    }
+
     var body: some View {
         switch role {
         case .home, .work:
@@ -173,7 +178,7 @@ struct StarButton: View {
         case .fav, nil:
             RowIconButton(symbol: role == nil ? "star" : "star.fill", label: role == nil ? Text("Save this place") : Text("Remove from saved places"),
                           tint: role == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accentInk)) { search.toggleStar(place) }
-                .sensoryFeedback(.selection, trigger: role)
+                .haptic(trigger: role, StarButton.haptic)
         }
     }
 }
