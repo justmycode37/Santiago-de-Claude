@@ -58,9 +58,10 @@ def roof(b):
         b.add(v, [t for i in range(n) for t in q(i, 0)], ROOF, crease=30); b.add(v, [t for i in range(n) for t in q(i, 1)], RIM, crease=30)
         H, M = (he(r), r, north(r)), v[1]; b.face([(E, N, EDGE), H, M, (E, e0, EDGE)], RIM); b.face([H, (C, e0, inner(e0)), M], ROOF)
         # the southern half between the beams
-        step = [(1.2, south(1.2))] + SHEDS; far = [(1.2, 458.45), (-41.25, 458.4), (-47.75, 458.07), (-55.95, 458.5)]
+        step = [(1.2, south(1.2))] + SHEDS; far = [(1.2, south(1.2)), (1.2, 458.45), (-41.25, 458.4), (-47.75, 458.07), (-55.95, 458.5)]
         for x0, x1, p in ((W + 0.4, BEAMS[14], step), (BEAMS[13], BEAMS[8], step), (BEAMS[7], BEAMS[1], ROWS)): strip(b, x0, x1, p if b.lod < 2 else far, ROOF)
-        for x0, x1 in ((BEAMS[14], BEAMS[13]), (BEAMS[8], BEAMS[7]), (BEAMS[1], BEAMS[0])): strip(b, x0, x1, [(1.2, 457.7), (-47.0, 457.7), (-47.0, 458.5), (-51.7, 458.25), (-55.95, 458.5)] if b.lod < 2 else far, ROOF)
+        for x0, x1 in ((BEAMS[14], BEAMS[13]), (BEAMS[8], BEAMS[7]), (BEAMS[1], BEAMS[0])): strip(b, x0, x1, [(1.2, south(1.2)), (1.2, 457.7), (-47.0, 457.7), (-47.0, 458.5), (-51.7, 458.25), (-55.95, 458.5)] if b.lod < 2 else far, ROOF)
+        if b.lod == 2: b.face([(C, 17, inner(17)), (C, 1.2, 458.45), (C, -41.25, 458.4), (C, -47.75, 458.07), (C, -55.95, 458.5), (C, -55.95, inner(-55.95))], RIM); b.face([(C, 17, inner(17)), (C, e0, inner(e0)), (C, 21.9, 460.03), (C, 19, 460.03)], ROOF)
         # the edge: thin to the lake, higher where the roof rises behind it
         T = 458.64; u = wz(W, 22)
         for ring in ([(W, N), (E, N)], [(E, N), (E, S)]): (x0, y0), (x1, y1) = ring; b.face([(x1, y1, CEIL), (x0, y0, CEIL), (x0, y0, EDGE), (x1, y1, EDGE)], RIM)
@@ -173,7 +174,7 @@ def hall(b):
         near = b.lod < 2; q = [(22.4, 25.1, 442.9, 450.95), (15.4, 20.1, 446.75, 449.6), (5.9, 14.4, 447.2, 450.1), (1.6, 14.0, 442.8, 445.7)]
         b.wall((x1, yn), (x0, yn), low, top, PANEL, [n(*w) for w in q] + ([O(x1 - 18.4, 444.28, 1.4, 0.4, depth=0.5)] if b.lod == 0 else []))
         if near:  # their eastern sides are cut at a slant
-            for a, c, z0, z1 in ((18.0, 20.1, 446.75, 449.6), (11.9, 14.4, 447.2, 450.1), (12.4, 14.0, 442.8, 445.7)): b.prism([(c, yn - 0.02), (a, yn - d), (c, yn - d)], z0, z1, PANEL, top=False)
+            for a, c, z0, z1 in ((18.0, 20.1, 446.75, 449.6), (11.9, 14.4, 447.2, 450.1), (12.4, 14.0, 442.8, 445.7)): b.face([(c, yn - 0.02, z0), (a, yn - d + 0.03, z0), (a, yn - d + 0.03, z1), (c, yn - 0.02, z1)], PANEL)
         b.wall((x0, yn), (x0, yb), low, top, PANEL, [O(yn - 21.75, 446.7, 5.7, 2.35, depth=0.6)] if near else [])
         b.wall((x1, yb), (x1, yn), low, top, PANEL, [e(14.8, 24.3, 448.75, 450.3), e(15.7, 24.3, 442.45, 444.3)] if near else [])
         b.flat(rect(x0, yb, x1, yn), low, PANEL, up=False); b.flat(rect(x0, yb, x1, yn), top, 'paving')
@@ -188,7 +189,7 @@ def hall(b):
         b.face([(xi, -2.9, GROUND), (xi, yb, GROUND), (xi, yb, UP), (xi, -2.9, UP)], PANEL); b.face([(x1, -2.9, low - 0.6), (xi, -2.9, low - 0.6), (xi, -2.9, UP), (x1, -2.9, UP)], PANEL)
         b.face([(x1, -46.6, GROUND), (x1, -16, GROUND), (x1, -16, 441.2), (x1, -2.9, 441.2), (x1, -2.9, UP), (x1, -46.6, UP)], PANEL)
         b.face([(x1, -16, GROUND), (xi, -16, GROUND), (xi, -16, 441.2), (x1, -16, 441.2)], PANEL); b.face([(xi, -16, GROUND), (xi, -2.9, GROUND), (xi, -2.9, 441.2), (xi, -16, 441.2)], GLASS); b.face([(xi, -16, 441.2), (xi, -2.9, 441.2), (x1, -2.9, 441.2), (x1, -16, 441.2)], PANEL)
-        under(b, x0, x1, ys)
+        under(b, x0, x1 + 0.1, ys)
         # the galleries, and the lower blocks at the foot
         for y0, y1, z0, z1 in ((-45.8, 27.4, 445.8, 448.85), (-45.8, 12.5, 442.1, 445.1)): b.box(xi - 0.2, y0, z0, 34.7, y1, z1, PANEL, bottom=PANEL)
         b.box(xi - 0.2, 2.8, 438.9, 33.7, 27.4, 441.75, PANEL, bottom=PANEL); b.box(xi - 0.2, -8.0, GROUND, 33.7, 17.4, 437.9, PANEL); b.box(x1 - 0.1, -48.0, GROUND, 33.7, -40.0, 438.1, PANEL)
