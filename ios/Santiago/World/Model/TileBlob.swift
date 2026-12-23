@@ -37,6 +37,8 @@ nonisolated struct TileBlob: Sendable {
     func array<T: BitwiseCopyable>(_ i: Int, as type: T.Type = T.self) -> [T] { read(i, as: type) { Array($0) } }
     /// The one value a block was written of; nil when it holds something else.
     func value<T: BitwiseCopyable>(_ i: Int, as type: T.Type = T.self) -> T? { read(i, as: type) { $0.count == 1 ? $0[0] : nil } }
+    /// Where a block begins, bytes: the same on the graphics chip, where the whole tile is copied to.
+    func offset(_ i: Int) -> Int { blocks.indices.contains(i) ? blocks[i].lowerBound : 0 }
     func size(_ i: Int) -> Int { blocks.indices.contains(i) ? blocks[i].count : 0 }
 
     struct Writer {

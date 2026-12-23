@@ -53,6 +53,11 @@ final class WorldMap: MapWorld {
         ]
         strain()
         WorldParts.add(to: r)
+        // (for the next start; not while the map is still being drawn for the first time)
+        Task(priority: .background) {
+            try? await Task.sleep(for: .seconds(20))
+            await BuildingSets.ask(TileFeed.web)
+        }
     }
 
     isolated deinit { watching.forEach(NotificationCenter.default.removeObserver) }

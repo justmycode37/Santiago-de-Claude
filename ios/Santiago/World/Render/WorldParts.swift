@@ -5,5 +5,6 @@ enum WorldParts {
         #if DEBUG
         r.add(GridPart(GridPart.site.middle, height: GridPart.site.height))
         #endif
+        r.add(BuildingPart(stations: BuildingPart.stations()))
     }
 }

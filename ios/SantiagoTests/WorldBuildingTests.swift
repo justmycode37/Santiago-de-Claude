@@ -96,4 +96,37 @@ import Testing
         #expect(round.contains(own) && round.allSatisfy { $0.distance(to: bern) <= 500 } && Set(round).count == round.count)
         #expect(set.cells(round: CLLocationCoordinate2D(latitude: 10, longitude: 10), radius: 500).isEmpty)
     }
+
+    @Test func aLevelStaysAtItsBorder() {
+        let focal = 1300.0, border = BuildingDetail.reach(focal: focal, tight: 1)
+        #expect(BuildingDetail.level(away: 100, focal: focal, tight: 1, now: nil) == .near)
+        #expect(BuildingDetail.level(away: border.middle + 50, focal: focal, tight: 1, now: nil) == .middle)
+        #expect(BuildingDetail.level(away: border.far + 50, focal: focal, tight: 1, now: nil) == .far)
+        // Just past the border, or just before it, it keeps the one it has.
+        #expect(BuildingDetail.level(away: border.middle * 1.04, focal: focal, tight: 1, now: .near) == .near)
+        #expect(BuildingDetail.level(away: border.middle * 0.96, focal: focal, tight: 1, now: .middle) == .middle)
+        #expect(BuildingDetail.level(away: border.far * 0.96, focal: focal, tight: 1, now: .far) == .far)
+    }
+
+    @Test func tooManyTrianglesBringTheCoarserLevelsNearer() {
+        let cells = (0..<100).map { (away: 100.0 + Double($0) * 20, triangles: SIMD3<Int32>(9000, 3000, 500)) }
+        func sum(_ t: Double) -> Int { cells.reduce(0) { $0 + Int($1.triangles[BuildingDetail.level(away: $1.away, focal: 1300, tight: t, now: nil).rawValue]) } }
+        let t = BuildingDetail.tight(cells, focal: 1300, most: 260_000, now: 1)
+        #expect(t < 1 && sum(t) <= 260_000)
+        // Asked again it stays, and opens up when they are gone.
+        #expect(BuildingDetail.tight(cells, focal: 1300, most: 260_000, now: t) == t)
+        #expect(BuildingDetail.tight([], focal: 1300, most: 260_000, now: t) == 1)
+    }
+
+    @Test func aFadeIsFinishedBeforeTheNext() {
+        var f = BuildingFade()
+        #expect(f.isGone(0))
+        f.go(to: .far, at: 1)
+        let early = f.go(to: .near, at: 1.1)
+        #expect(!early && f.level == .far && f.isMoving(1.1) && f.share(1.125) == 0.5)
+        f.go(to: .near, at: 1.3)
+        #expect(f.level == .near && f.before == .far)
+        f.go(to: nil, at: 2)
+        #expect(!f.isGone(2.1) && f.isGone(2.3))
+    }
 }
