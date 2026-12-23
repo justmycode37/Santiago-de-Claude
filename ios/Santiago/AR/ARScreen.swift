@@ -121,8 +121,7 @@ private struct CameraAccessPage: View {
                     Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     } label: { Text("Open Settings").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 4) }
-                        .buttonStyle(.glassProminent)
-                        .controlSize(.large)
+                        .mainButton()
                         .padding(.top, 16)
                 }
             }

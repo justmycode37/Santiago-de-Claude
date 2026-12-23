@@ -61,6 +61,13 @@ extension ButtonStyle where Self == ChipStyle {
     static func chip(on: Bool = false) -> ChipStyle { ChipStyle(on: on) }
 }
 
+extension View {
+    /// The one filled button of a screen (Start, Directions, Continue): a large glass capsule in the accent.
+    func mainButton() -> some View {
+        buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large).tint(Palette.accent).foregroundStyle(Palette.onAccent)
+    }
+}
+
 /// The large buttons side by side on a card (Directions, Call, Website, Save), as on an Apple Maps place card: the first is filled.
 struct CardAction: View {
     let title: LocalizedStringKey
