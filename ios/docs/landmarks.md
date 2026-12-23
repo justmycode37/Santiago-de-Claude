@@ -105,6 +105,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 | Model (seen from above) to scan | median 0.3 m |
 | Outline against the survey (or the scan, see `outline`) | median 0.3 m |
 | Each top (spire, cross, corner tower) | 0.5 m |
+| How far level 1 and 2 reach beyond level 0 | 0.3 m |
 | Faces seen from behind | 0.5 m² near, 1.0 m² middle, the mean of 90 directions |
 | Flicker (different tones in one plane) | 0.5 m² near, 1.0 m² middle |
 | Loose pieces, exclusions without a reason | none |

@@ -129,6 +129,13 @@ class Kit(unittest.TestCase):
         b = build.Builder(0); b.box(-1, -3, 0, 1, 4, 6, 'plaster', bottom=True); b.box(-1, -0.1, 5.9, 1, 4, 9.5, 'plaster'); b.dormer(0, -3, 180, 5.9, 2.0, 1.8, 3.0)  # (no wider than its cheeks, so that one sees the eaves from below and from behind)
         total, rows = make.inside_out(slm.level(b, cull=True), -50.0, step=0.04); self.assertLess(total, 0.01, rows[:5])
 
+    def test_a_coarser_level_must_not_stick_out(self):
+        import check
+        def level(lod, top): b = build.Builder(lod); b.box(0, 0, 0, 10, 10, top, 'plaster'); return b.triangles()[0]
+        self.assertEqual(check.sticks_out([level(0, 8), level(1, 8), level(2, 7)]), [0, 0]); self.assertAlmostEqual(check.sticks_out([level(0, 8), level(1, 8), level(2, 18)])[1], 10, places=3)
+        l = dict(id='eth', replaces=['ch.1'])
+        with tempfile.TemporaryDirectory() as d: self.assertTrue([q for q in check.verdict(dict(out=[0.0, 9.7]), None, l, Path(d)) if 'beyond level 0' in q]); self.assertFalse([q for q in check.verdict(dict(out=[0.17, 0.0]), None, l, Path(d)) if 'beyond level 0' in q])
+
     def test_a_front_of_glass_all_over_is_one_plain_wall(self):
         for lod in (0, 1, 2):
             b = build.Builder(lod); b.curtain((0, 0), (20, 0), 0, 30, 9, 2.0); T, N, M, S, Q = b.triangles(); self.assertEqual(len(T), 2); self.assertEqual({materials.MATERIALS[int(m)].name for m in M}, {'glass-wall'})

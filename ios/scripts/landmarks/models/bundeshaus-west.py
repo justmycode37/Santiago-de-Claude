@@ -2,7 +2,7 @@
 import bern_wing as wing
 from kit.build import Opening as O
 
-IGNORE = []
+IGNORE = [([(0.1, -5.1), (1.1, -5.1), (1.1, -4.1), (0.1, -4.1)], 568.6, 582, 'the flagpole: too thin for the scan, its place and height are from photos')]
 
 
 def north(b, a, c, X, face, five, one, attic):
