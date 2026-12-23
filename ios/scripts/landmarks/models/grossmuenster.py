@@ -23,15 +23,15 @@ def build(b):
 
 def deep(u, z, w, h, iw, shape='arch', foot=0.25, glass='glass', depth=0.5):
     """A window in a splayed reveal: a deep niche with the narrower pane in its back."""
-    d = (w - iw) / 2; return O(u, z, w, h, shape, depth, sill=None, lights=[O(u, z + foot, iw, h - foot - d * (1.0 if shape == 'arch' else 1.3), shape, 0.12, glass)], plate=depth - 0.12)
+    d = (w - iw) / 2; return O(u, z, w, h, shape, depth, glass, sill=None, lights=[O(u, z + foot, iw, h - foot - d * (1.0 if shape == 'arch' else 1.3), shape, 0.12, glass)], plate=depth - 0.12)
 
 
 def frieze(b, a, c, u0, u1, z, pitch=0.85, h=0.95, out=0.17):
     """A row of little blind arches hanging under a string course whose foot is at z."""
     if b.lod: return
-    P, l = b.on_wall(a, c); n = max(2, round((u1 - u0) / pitch)); s = (u1 - u0) / n; r = s / 2 - 0.09; zc = z - h + r * 0.4; foot = z - h; pts = [(u0, foot)]
+    P, l = b.on_wall(a, c); n = max(2, round((u1 - u0) / pitch)); s = (u1 - u0) / n; r = s / 2 - 0.09; zc = z - h; foot = z - h; pts = [(u0, foot)]
     for i in range(n):
-        m = u0 + (i + 0.5) * s; arc = [(m - r * math.cos(math.pi * k / 4), zc + r * math.sin(math.pi * k / 4)) for k in range(5)]; pts += [(m - r, foot), *arc, (m + r, foot)]
+        m = u0 + (i + 0.5) * s; arc = [(m - r * math.cos(math.pi * k / 4), zc + r * math.sin(math.pi * k / 4)) for k in range(5)]; pts += arc
     pts += [(u1, foot)]; b.face([P(u, q, out) for u, q in pts] + [P(u1, z, out), P(u0, z, out)], S)
     for (u, q), (v, w) in zip(pts, pts[1:]): b.face([P(u, q, 0), P(v, w, 0), P(v, w, out), P(u, q, out)], S)
 
@@ -52,13 +52,15 @@ def tower(b, s):
             if i == 3: ops = [deep(m, 421.4, 1.15, 2.6, 0.5), slit(428.2), slit(434.4)]
             if i == out: ops = [deep(m, 420.4, 1.3, 3.3, 0.6), slit(427.6, 1.9)] + ([slit(433.4, 1.8)] if s < 0 else [slit(434.4)])
             big = [deep(m, 441.95, 3.5, 6.0, 1.75, 'pointed', 0.1, 'dark', 0.75)]; small = [deep(m, 450.75, 2.6, 4.15, 1.45, 'pointed', 0.1, 'glass', 0.6)]
-            b.wall(a, c, FOOT, BELFRY - 0.3, S, ops); b.wall(a, c, BELFRY - 0.3, UPPER - 0.3, S, big); b.wall(a, c, UPPER - 0.3, TOP - 0.2, S, small)
+            b.wall(a, c, FOOT, BELFRY - 0.3, S, ops)
+            if b.lod == 2: continue
+            b.wall(a, c, BELFRY - 0.3, UPPER - 0.3, S, big); b.wall(a, c, UPPER - 0.3, TOP - 0.2, S, small)
             if b.lod == 0:  # tracery: a middle post and two pointed lights under a cross of ribs
                 P, _ = b.on_wall(a, c)
                 for z0, zs, w in ((442.1, 445.1, 1.75), (450.9, 452.6, 1.45)):
                     d = -0.72 if w > 1.5 else -0.57; b._block(lambda u, z, o=0.0, P=P, d=d: P(u, z, o + d), m - 0.08, m + 0.08, z0, zs + 0.9, 0.12, S)
                     for k in (-1, 1):
-                        for (u, z), (v, y) in (((k * w * 0.5, zs), (k * w * 0.25, zs + 0.62)), ((k * w * 0.25, zs + 0.62), (0, zs)), ((0, zs + 0.9), (k * w * 0.3, zs + 1.05)), ((0, zs + 0.9), (k * w * 0.25, zs + 0.62))): b.beam(P(m + u, z, d + 0.06), P(m + v, y, d + 0.06), 0.1, 0.12, S, caps=False)
+                        for (u, z), (v, y) in (((k * w * 0.5, zs), (k * w * 0.25, zs + 0.62)), ((k * w * 0.25, zs + 0.62), (0, zs))): b.beam(P(m + u, z, d + 0.06), P(m + v, y, d + 0.06), 0.1, 0.12, S, caps=False)
             if b.lod < 2:
                 b.block(a, c, m - 1.95, m + 1.95, BELFRY - 0.05, BELFRY + 0.98, 0.3, S); b.block(a, c, m - 1.45, m + 1.45, UPPER - 0.05, UPPER + 0.95, 0.3, S)
                 for u in (0.0, l - 1.0):  # corner lesenes; above them the ribbed corner piers with their ogee gables
@@ -83,6 +85,7 @@ def parapet(b, full):
     z0, z1 = TOP, 458.0; p = offset(full, 0.02); q = offset(full, -0.3)
     if b.lod == 2: b.prism(p, z0 - 0.1, z1 - 0.6, S); return
     b.flat(q, 456.62, 'gravel')
+    if b.lod == 1: b.prism(Polygon(p).difference(Polygon(q)), z0 - 0.05, z1, S); return
     for i in range(4):
         a, c = p[i], p[(i + 1) % 4]; l = math.dist(a, c); k = (l - 1.9) / 5; rings = [O(0.95 + k * (j + 0.5), z0 + 0.5, 1.0, 1.0, 'round', 0.14, S) for j in range(5)] if b.lod == 0 else []
         b.wall(a, c, z0 - 0.05, z1 - 0.15, S, rings); b.wall(q[(i + 1) % 4], q[i], z0 + 0.5, z1 - 0.15, S)
@@ -95,7 +98,7 @@ def crown(b):
     """The octagon with its ogee gables, the dome, and the gilt crown at its tip."""
     p = ngon(0, 0, 5.45, 8); W = 'limestone'; rr = 2.95
     if b.lod == 2:
-        b.rings([[(x * k, y * k, z) for x, y in p] for k, z in ((1.08, 456), (1.08, 464.3), (1.0, 466.6), (0.97, 467.5))], W, 30); b.rings([[(x * k, y * k, z) for x, y in p] for k, z in ((0.92, 467.5), (0.85, 469.6), (0.48, 471.6), (0.06, 472.4))], 'zinc', 30); return
+        b.rings([[(x * k, y * k, z) for x, y in p] for k, z in ((1.06, 456), (1.06, 464.6), (0.98, 467.5))], W, 30); b.rings([[(x * k, y * k, z) for x, y in p] for k, z in ((0.94, 467.5), (0.8, 470.0), (0.06, 472.6))], 'zinc', 30); return
     for i in range(8):
         a, c = p[i], p[(i + 1) % 8]; l = math.dist(a, c); u = l / 2; P, _ = b.on_wall(a, c)
         b.wall(a, c, 456.5, 467.45, W, [O(u, 456.7, 1.62, 8.3, 'pointed', 0.42, W)])
@@ -106,8 +109,9 @@ def crown(b):
                 for (u0, z0), (u1, z1) in zip(pts, pts[1:]): b.beam(P(u + u0, z0, 0.14), P(u + u1, z1, 0.14), 0.42, 0.28, W, caps=False)
                 b.beam(P(u + k * 0.98, 466.75, 0.02), P(u - k * 0.98, 467.2, 0.02), 0.12, 0.1, W, caps=False)
             b.block(a, c, 0, l, 466.45, 466.65, 0.1, W)
-        x, y = a; k = 1.045; b.lathe(x * k, y * k, [(0.33, 456.5), (0.33, 463.4), (0.3, 464.2), (0.0, 465.7)], W, 8, 30)
+        x, y = a; k = 1.045; b.lathe(x * k, y * k, [(0.33, 456.5), (0.33, 463.4), (0.3, 464.2), (0.0, 465.7)], W, 6, 30)
         b.hull([(x * k + d * y * 0.05 + 0, y * k - d * x * 0.05, z) for d in (-1, 1) for k, z in ((1.0, 463.6), (1.12, 463.6), (1.0, 467.3), (1.04, 467.3))], W)
+    b.flat(p, 467.44, W)
     b.sweep(p, [(-0.05, 467.3), (0.1, 467.32), (0.16, 467.5), (0.16, 467.6), (-0.4, 467.68)], W)
     prof = [(2.5, 467.62), (2.5, 468.35), (2.42, 469.2), (2.2, 470.1), (1.8, 470.95), (1.32, 471.6), (0.75, 472.1), (0.34, 472.4), (0.2, 472.8), (0.13, 473.6)]; prof = prof if b.lod == 0 else prof[::2] + prof[-1:]
     b.rings([[(x / 2.725 * r, y / 2.725 * r, z) for x, y in p] for r, z in prof], 'zinc', 20)
@@ -139,7 +143,7 @@ def west(b):
                     if not q.is_empty and q.length > 0.2: (u0, z0), (u1, z1) = q.coords[0], q.coords[-1]; b.beam(P(u0, z0, -0.5), P(u1, z1, -0.5), 0.17, 0.22, S, caps=False)
             for d in (-2.35, 2.35): b.block(a, c, m + d - 0.35, m + d + 0.35, 430.75, 431.05, 0.5, S); b.statue(x - 0.3, -d, 431.05, 1.75, S, 270)
         b.hull([(-0.72, -y - 0.05, 437.0), (-0.72, y + 0.05, 437.0), (-0.72, -y - 0.05, 437.22), (-0.72, y + 0.05, 437.22), (7.9, -y - 0.05, 437.0), (7.9, y + 0.05, 437.0), (7.9, -y - 0.05, 441.0), (7.9, y + 0.05, 441.0)], R)
-        b.wall((7.65, 4.0), (7.65, -4.0), 440.4, 440.41, 'slate', [], gable=[(8.0, 440.41), (4.0, 444.2)])
+        b.wall((7.65, 3.7), (7.65, -3.7), 440.4, 440.41, 'slate', [], gable=[(7.4, 440.41), (3.7, 444.15)])
         if b.lod == 0: b.box(7.5, -0.35, 441.8, 7.7, 0.35, 443.2, 'dark')
 
 
@@ -161,9 +165,9 @@ def aisle(b, s):
             for v0, v1 in d: b.block(a, c, v0, v1, FOOT, e - 0.15, 0.24, S)
             if s < 0: b.block(a, c, u(15.8) - 1.75, u(15.8) + 1.75, 421.35, 421.6, 0.2, S)
         string(b, [a, c], e - 0.1, h=0.35, out=0.36)
-        prof = [(s * 6.0, 432.02), (s * 13.3, 429.42), (s * 13.3, 429.22), (s * 6.0, 431.6)]; x1 += 0.25 if s < 0 else 0; roof(b, x0 - 0.05, x1, prof, s)
+        prof = [(s * 6.0, 432.02), (s * 13.3, 429.42), (s * 13.3, 429.22), (s * 6.0, 431.6)]; x1 += 0.25 if s < 0 else 0.08; roof(b, x0 - 0.05, x1, prof, s)
         if s < 0: b.face([(XE, -12.47, 424.0), (XE, -5.9, 427.5), (XE, -5.9, 431.9), (XE, -12.47, 429.5)], S)
-        else: b.face([(x1, 5.9, FOOT), (x1, 12.47, FOOT), (x1, 12.47, 429.5), (x1, 5.9, 431.9)], S)
+        else: b.face([(34.5, 5.9, FOOT), (34.5, 12.47, FOOT), (34.5, 12.47, 429.5), (34.5, 5.9, 431.9)], S)
 
 
 def roof(b, x0, x1, prof, s, mat=R):
@@ -239,9 +243,9 @@ def portal(b):
     x0, x1, y0, y = 9.6, 21.55, 12.4, 14.35; m = 15.75
     with b.part('north portal'):
         a, c = (x1, y), (x0, y); u = x1 - m
-        b.wall(a, c, FOOT, 425.0, S, [O(u, 417.6, 4.7, 6.8, 'arch', 0.5, foot=True, lights=[O(u, 417.6, 3.6, 6.2, 'arch', 0.5, S)], plate=0.35)])
+        b.wall(a, c, FOOT, 425.0, S, [O(u, 417.6, 4.7, 6.8, 'arch', 0.9, S, foot=True, lights=[O(u, 417.6, 3.6, 6.2, 'arch', 0.5, S)], plate=0.35)])
         if b.lod == 0:
-            b.box(m - 1.4, y - 0.98, 417.4, m + 1.4, y - 0.78, 421.9, 'bronze'); b.box(m - 1.8, y - 0.9, 421.9, m + 1.8, y - 0.55, 422.3, S, bottom=True)
+            b.box(m - 1.35, y - 0.95, 417.4, m + 1.35, y - 0.72, 421.95, 'dark'); b.box(m - 1.75, y - 0.9, 421.9, m + 1.75, y - 0.6, 422.3, S, bottom=True)
             b.face([(m + 1.25 * math.cos(math.pi * i / 10), y - 0.76, 422.4 + 1.25 * math.sin(math.pi * i / 10)) for i in range(11)][::-1], 'glass')
             for s in (-1, 1):
                 for d, e in ((1.98, 0.62), (2.5, 0.2)): b.column(m + s * d, y - e, 417.5, 422.1, 0.15, S, 'corinthian', 8)
@@ -262,8 +266,9 @@ def portal(b):
 def turret(b):
     x, y = 46.7, 0.12; red = 'red'; hexa = lambda r, z, k=6, p=0.0: [(x + r * math.cos(math.tau * i / k + p), y + r * math.sin(math.tau * i / k + p), z) for i in range(k)]
     with b.part('ridge turret'):
+        if b.lod == 2: b.rings([hexa(1.45, 442.4), hexa(1.45, 447.6)], red); b.rings([hexa(1.7, 447.6), hexa(0.95, 449.8), hexa(0.05, 467.2)], red); return
         b.rings([hexa(1.38, 442.4), hexa(1.38, 445.55)], red); b.rings([hexa(1.62, 445.55), hexa(1.62, 445.95)], 'wood', cap0='wood', cap1='wood')
-        if b.lod == 2: b.rings([hexa(1.4, 445.9), hexa(1.4, 447.6)], 'dark'); b.rings([hexa(1.85, 447.6), hexa(1.0, 449.6), hexa(0.05, 467.2)], red, cap0=red); return
+
         for i in range(6):
             p, q = hexa(1.5, 445.9)[i], hexa(1.5, 445.9)[(i + 1) % 6]; b.beam(p, (*p[:2], 447.65), 0.24, 0.24, 'wood', caps=False); b.beam((*p[:2], 446.75), (*q[:2], 446.75), 0.12, 0.1, 'wood', caps=False)
             if b.lod == 0: [b.beam(tuple(np.array(p) + (np.array(q) - p) * t), tuple(np.array(p) + (np.array(q) - p) * t + [0, 0, 0.8]), 0.06, 0.06, 'wood', caps=False) for t in (0.2, 0.4, 0.6, 0.8)]
