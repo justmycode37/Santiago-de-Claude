@@ -57,27 +57,6 @@ nonisolated struct PlaceTile: Decodable, Hashable, Sendable {
     }
 }
 
-/// A box in degrees.
-nonisolated struct GeoBox: Hashable, Sendable {
-    var west: Double
-    var south: Double
-    var east: Double
-    var north: Double
-
-    init(west: Double, south: Double, east: Double, north: Double) {
-        self.west = west; self.south = south; self.east = east; self.north = north
-    }
-
-    /// The box a map region shows, with `margin` (a fraction of its size) more on each side: the places are loaded for
-    /// a quarter of the view more all around so a small pan does not wait for tiles.
-    init(center: CLLocationCoordinate2D, latitudeDelta: Double, longitudeDelta: Double, margin: Double = 0) {
-        let h = latitudeDelta * (1 + 2 * margin) / 2, w = longitudeDelta * (1 + 2 * margin) / 2
-        self.init(west: center.longitude - w, south: center.latitude - h, east: center.longitude + w, north: center.latitude + h)
-    }
-
-    func contains(lon: Double, lat: Double) -> Bool { lon >= west && lon <= east && lat >= south && lat <= north }
-}
-
 nonisolated struct PlaceIndex: Decodable, Sendable {
     var generated: String
     var version: String

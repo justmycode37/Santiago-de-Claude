@@ -75,11 +75,11 @@ final class SearchStore {
 
     private var here: LatLon { app.map { LatLon($0.here) } ?? LatLon(lat: 46.948, lon: 7.4474) }
     private var gps: LatLon? { app?.location.location.map { LatLon($0.coordinate) } }
-    private var middle: LatLon { app?.visibleRegion.map { LatLon($0.center) } ?? here }
+    private var middle: LatLon { app?.map.region.map { LatLon($0.center) } ?? here }
 
     /// How far around the map's middle nearby places are looked for: the part of the map in view, 1 to 10 km.
     private var radiusKm: Double {
-        guard let r = app?.visibleRegion else { return 1.5 }
+        guard let r = app?.map.region else { return 1.5 }
         return min(max(hypot(r.span.longitudeDelta / 2 * 76, r.span.latitudeDelta / 2 * 111), 1), 10)
     }
 
@@ -316,7 +316,7 @@ final class SearchStore {
         let id = listID
         show(PlaceList(title: c.label, text: q, category: c, places: [], loading: true), fit: false)
         let origin = here, center = middle, radius = radiusKm, client = app.kante
-        let view = app.visibleRegion
+        let view = app.map.region
         listTask = Task { [weak self] in
             // the engine's places (photos, cuisine, hours known) and Photon's, as the search combines them
             async let online = Self.withTimeout(5) { try? await PhotonSearch.search(q, center: center, origin: origin, radiusKm: radius) }
@@ -374,18 +374,11 @@ final class SearchStore {
 
     // MARK: The map
 
-    /// Shows the places: the camera takes them all in, a little above the middle (the sheet covers the lower part).
-    func fit(_ places: [SearchResult]) {
-        guard let app, !places.isEmpty else { return }
-        let lats = places.map(\.position.lat), lons = places.map(\.position.lon)
-        let span = max((lats.max()! - lats.min()!) * 1.5, (lons.max()! - lons.min()!) * 1.5, 0.006)
-        let center = CLLocationCoordinate2D(latitude: (lats.max()! + lats.min()!) / 2 - span * 0.2, longitude: (lons.max()! + lons.min()!) / 2)
-        withAnimation { app.camera = .region(MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span))) }
-    }
+    /// Shows the places: the camera takes them all in.
+    func fit(_ places: [SearchResult]) { app?.map.fit(places.map(\.coordinate), maxZoom: 16) }
 
     private func focusAbove(_ p: LatLon) {
-        guard let app else { return }
-        app.focus(CLLocationCoordinate2D(latitude: p.lat - 0.0016, longitude: p.lon), span: 0.01)
+        app?.map.show(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon))
     }
 
     /// Long-press on the map: a pin, named by what stands there, with a card to go there from or to.
