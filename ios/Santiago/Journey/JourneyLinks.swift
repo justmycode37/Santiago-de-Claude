@@ -24,6 +24,7 @@ private struct JourneyLinks: ViewModifier {
     private func open(_ url: URL) {
         guard SharedJourney.isLink(url) else { return }
         (app.showSettings, app.showAR) = (false, false)
+        app.tripSheet = nil
         if app.detent == .peek { app.detent = .half }
         Task { await store.open(link: url) }
     }

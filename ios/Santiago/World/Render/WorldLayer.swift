@@ -86,7 +86,7 @@ final class WorldMap: MapWorld {
         let was = isCovered
         isCovered = withObservationTracking { host.model.isCovered } onChange: { [weak self] in
             // (it says so before the value is the new one)
-            Task { @MainActor in self?.cover() }
+            Task { @MainActor [weak self] in self?.cover() }
         }
         if was, !isCovered { layerNow?.setNeedsDisplay() }
     }

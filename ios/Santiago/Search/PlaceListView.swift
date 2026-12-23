@@ -7,11 +7,8 @@ struct PlaceListView: View {
     let list: PlaceList
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: list.found.isEmpty ? nil : count, onClose: search.closeList)
-                .padding(.top, -12) // (it stands under the search field, not at the top of the sheet)
-            if list.knowsHours || list.openNow { filters }
-            List {
+        List {
+            Group {
                 if list.loading, list.places.isEmpty {
                     ForEach(0..<5, id: \.self) { _ in ListedPlaceSkeleton().sheetRow() }
                 } else if list.places.isEmpty {
@@ -22,9 +19,16 @@ struct PlaceListView: View {
                 }
                 if list.places.contains(where: \.fromOSM) { PlaceAttribution().sheetRow(separator: .hidden) }
             }
-            .sheetList()
             .opacity(list.loading && !list.places.isEmpty ? 0.5 : 1)
-            .animation(.default, value: list.places.map(\.id))
+        }
+        .sheetList()
+        .animation(.smooth, value: list.places.map(\.id))
+        .safeAreaBar(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: list.found.isEmpty ? nil : count, onClose: search.closeList)
+                    .padding(.top, -14) // (it stands under the search field, not at the top of the sheet)
+                if list.knowsHours || list.openNow { filters }
+            }
         }
         .accessibilityAction(.escape) { search.closeList() }
         .task(id: list.loading) {
@@ -61,7 +65,7 @@ struct PlaceListView: View {
     }
 }
 
-/// A place of the list: name, what it is, "Open · Closes 18:30 · 120 m", its address, and its photo.
+/// A place of the list: name, what and where it is, "Open · Closes 18:30", and its photo.
 struct ListedPlaceRow: View {
     let place: SearchResult
     @Environment(SearchStore.self) private var search
@@ -70,20 +74,19 @@ struct ListedPlaceRow: View {
     var body: some View {
         let shared = place.appPlace
         Button { search.select(place) } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 SearchIconView(icon: place.icon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: place.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                    if !kind.isEmpty { Text(verbatim: SearchWords.line(kind)).font(.subheadline).foregroundStyle(.secondary) }
-                    if let line { line.font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 5 : 2) }
-                    if let a = place.address, !a.isEmpty { Text(verbatim: a).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1) }
+                    if !about.isEmpty { Text(verbatim: about).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 6 : 1) }
+                    if let open = place.openText, !open.isEmpty { OpenText.text(open, isOpen: place.openNow, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary) }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 if !typeSize.isAccessibilitySize, let url = place.photo.flatMap(URL.init(string:)) { PlaceThumbnail(url: url, isLogo: place.photoIsLogo, size: 60) }
             }
-            .padding(.vertical, 10)
-            .frame(minHeight: 72)
+            .padding(.vertical, 9)
+            .frame(minHeight: 58)
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.row)
@@ -93,14 +96,10 @@ struct ListedPlaceRow: View {
         .modifier(PlaceSwipes(place: shared))
     }
 
-    private var kind: String { place.category.flatMap { $0.isEmpty ? nil : $0 } ?? place.subtitle.components(separatedBy: " · ")[0] }
-
-    private var line: Text? {
-        var parts: [Text] = []
-        if let open = place.openText, !open.isEmpty { parts.append(OpenText.text(open, isOpen: place.openNow)) }
-        if let d = place.distance { parts.append(Text(verbatim: Distance.place(d))) }
-        guard let first = parts.first else { return nil }
-        return parts.dropFirst().reduce(first) { Text("\($0)\(Text(verbatim: " ·\u{A0}"))\($1)") }
+    /// "Italian · 170 m · Bubenbergplatz 8, Bern"
+    private var about: String {
+        let kind = place.category.flatMap { $0.isEmpty ? nil : $0 } ?? place.subtitle.components(separatedBy: " · ")[0]
+        return SearchWords.join([SearchWords.line(kind), place.distance.map(Distance.place) ?? "", place.address ?? ""].filter { !$0.isEmpty }, stacked: typeSize.isAccessibilitySize)
     }
 }
 
@@ -108,7 +107,7 @@ struct ListedPlaceRow: View {
 private struct ListedPlaceSkeleton: View {
     var body: some View {
         HStack(spacing: 12) {
-            Circle().frame(width: 36, height: 36)
+            Circle().frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 8) {
                 Capsule().frame(width: 170, height: 13)
                 Capsule().frame(width: 90, height: 11)
