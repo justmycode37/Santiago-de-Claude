@@ -35,6 +35,10 @@ nonisolated enum WalkWords {
         case "Enter the building": String(localized: "Enter the building")
         case "Exit the building": String(localized: "Exit the building")
         case "Go through the entrance into the building": String(localized: "Go through the entrance into the building")
+        case "Enter the underpass": String(localized: "Enter the underpass")
+        case "Leave the underpass": String(localized: "Leave the underpass")
+        case "Go through the entrance into the underpass": String(localized: "Go through the entrance into the underpass")
+        case "Change floor here (stairs or lift not mapped)": String(localized: "Change floor here (stairs or lift not mapped)")
         case "Cross the street": String(localized: "Cross the street")
         case "Cross the street at the zebra crossing": String(localized: "Cross the street at the zebra crossing")
         case "Cross the street at the traffic lights": String(localized: "Cross the street at the traffic lights")
@@ -44,8 +48,9 @@ nonisolated enum WalkWords {
 
     private static func start(_ s: String) -> String? {
         if let m = s.wholeMatch(of: #/Head ([a-z-]+)/#) { return compass(m.1).map { String(localized: "Head \($0)") } }
-        guard let m = s.wholeMatch(of: #/Start on level (\S+), heading ([a-z-]+)/#) else { return nil }
-        return compass(m.2).map { String(localized: "Start on level \(String(m.1)), heading \($0)") }
+        guard let m = s.wholeMatch(of: #/Start on level ([^\s,]+)(?:, heading ([a-z-]+))?/#) else { return nil }
+        guard let to = m.2 else { return String(localized: "Start on level \(String(m.1))") }
+        return compass(to).map { String(localized: "Start on level \(String(m.1)), heading \($0)") }
     }
 
     private static func compass(_ s: Substring) -> String? {
@@ -64,13 +69,20 @@ nonisolated enum WalkWords {
 
     private static func walk(_ s: String) -> String? {
         if let m = s.wholeMatch(of: #/Continue for ([\d.]+ k?m)/#) { return String(localized: "Continue for \(String(m.1))") }
-        guard let m = s.wholeMatch(of: #/Walk ([\d.]+ k?m)(?: (.+))?/#) else { return nil }
-        let far = String(m.1)
-        guard let way = m.2 else { return String(localized: "Go \(far) on foot") }
+        if let m = s.wholeMatch(of: #/Take the moving walkway \(([\d.]+ k?m)\)/#) { return String(localized: "Take the moving walkway (\(String(m.1)))") }
+        // (the level comes after the way: "Walk 40 m along Aarstrasse on level 1")
+        guard let m = s.wholeMatch(of: #/Walk ([\d.]+ k?m)(?: (.+?))??(?: on level (\S+))?/#), let out = walk(String(m.1), m.2) else { return nil }
+        return m.3.map { String(localized: "\(out) on level \(String($0))") } ?? out
+    }
+
+    private static func walk(_ far: String, _ way: Substring?) -> String? {
+        guard let way else { return String(localized: "Go \(far) on foot") }
         switch way {
         case "along the platform": return String(localized: "Walk \(far) along the platform")
         case "along the road": return String(localized: "Walk \(far) along the road")
         case "through the underpass": return String(localized: "Walk \(far) through the underpass")
+        case "through the tunnel": return String(localized: "Walk \(far) through the tunnel")
+        case "across the bridge": return String(localized: "Walk \(far) across the bridge")
         case "through the passage": return String(localized: "Walk \(far) through the passage")
         case "across the square": return String(localized: "Walk \(far) across the square")
         case "across the hall": return String(localized: "Walk \(far) across the hall")
@@ -98,9 +110,11 @@ nonisolated enum WalkWords {
         }
     }
 
-    /// "Take the stairs up to level 1 (24 steps)", "Take the lift", "Go up to level 1 (stairs or lift not mapped)".
+    /// "Take the stairs up to level 1 (24 steps)", "Take the lift", "Go up to level 1 (stairs or lift not mapped)"; a lift whose
+    /// floor is not known goes "to Bahnhofplatz".
     private static func climb(_ s: String) -> String? {
-        guard let m = s.wholeMatch(of: #/(Take the stairs|Take the escalator|Take the ramp|Take the lift|Go)(?: (up|down))?(?: to (ground level|level (\S+)))?(?: \((.+)\))?/#),
+        if let m = s.wholeMatch(of: #/(Take the lift)(?: (up|down))? to (?!ground level$|level \S+$)(.+)/#), let out = way(m.1, m.2) { return String(localized: "\(out), to \(String(m.3))") }
+        guard let m = s.wholeMatch(of: #/(Take the stairs|Take the escalator|Take the ramp beside the stairs|Take the ramp|Take the lift|Go)(?: (up|down))?(?: to (ground level|level (\S+)))?(?: \((.+)\))?/#),
               var out = way(m.1, m.2) else { return nil }
         if let level = m.4 { out = String(localized: "\(out) to level \(String(level))") } else if m.3 != nil { out = String(localized: "\(out) to ground level") }
         guard let more = m.5 else { return out }
@@ -118,6 +132,8 @@ nonisolated enum WalkWords {
             up.map { $0 ? String(localized: "Take the escalator up") : String(localized: "Take the escalator down") } ?? String(localized: "Take the escalator")
         case "Take the ramp":
             up.map { $0 ? String(localized: "Take the ramp up") : String(localized: "Take the ramp down") } ?? String(localized: "Take the ramp")
+        case "Take the ramp beside the stairs":
+            up.map { $0 ? String(localized: "Take the ramp beside the stairs up") : String(localized: "Take the ramp beside the stairs down") } ?? String(localized: "Take the ramp beside the stairs")
         case "Take the lift":
             up.map { $0 ? String(localized: "Take the lift up") : String(localized: "Take the lift down") } ?? String(localized: "Take the lift")
         case "Go": up.map { $0 ? String(localized: "Go up") : String(localized: "Go down") }
