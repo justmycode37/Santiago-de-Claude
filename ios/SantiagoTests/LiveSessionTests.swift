@@ -455,6 +455,25 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertNil(notices.pending[TripReminders.leaveID])
     }
 
+    func testATripLeftWhileItWasFollowedIsOverWithIt() async throws {
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live)
+        defer { window.isHidden = true }
+        list("a", in: 5)
+        live.tracking.start(journeyID: "a")
+        app.open(.tracking("a"))
+        app.journeys.close()
+        XCTAssertNotNil(app.to, "it is followed")
+        try await Task.sleep(for: .milliseconds(100))
+        live.tracking.stop()
+        await until("it is over") { app.to == nil }
+        XCTAssertTrue(app.mapPath.isEmpty)
+        // its page is open: that is for them to leave
+        app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
+        app.paths[.now] = [.journeys]
+        live.hasEnded()
+        XCTAssertNotNil(app.to)
+    }
+
     /// The buttons of the notifications go to whoever was attached last.
     func testAChangedSettingLeavesTheReminderCentreAsItIs() async throws {
         struct Root: View {

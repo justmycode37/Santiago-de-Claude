@@ -44,10 +44,7 @@ struct LiveStores: ViewModifier {
             // the time to leave moves with the live times; that of a followed trip is the tracking's. (Closing its page, or planning another trip,
             // leaves it: Now shows it, `LeaveReminders`.)
             .onChange(of: leaveTimes) { _, _ in if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) } }
-            // (it may end while another page is on show: its guide does not wait on the map then)
-            .onChange(of: tracking.isTracking) { _, on in
-                if !on { app.paths[.map].removeAll { if case .tracking = $0 { true } else { false } } }
-            }
+            .onChange(of: tracking.isTracking) { _, on in if !on { live.hasEnded() } }
             .onChange(of: ReminderCenter.words) { _, _ in
                 tracking.relabel()
                 if !tracking.isTracking, let t = leaveTrip { reminders.syncLeave(t) }
