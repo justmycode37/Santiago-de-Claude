@@ -3,11 +3,15 @@ import CoreGraphics
 import CoreLocation
 import CoreText
 import Foundation
+import simd
 @testable import Santiago
 
 /// A few vehicles that go to and fro on straight ways, for the tests and for looking at them.
 @MainActor final class TownVehicles: WorldVehicles {
-    struct Way { var id: String, line: String, to: String, colour: UInt32, a: CLLocationCoordinate2D, b: CLLocationCoordinate2D, speed: Double, cars: [Double], width = 2.65, height = 3.6, isUnder = false }
+    struct Way { var id: String, line: String, to: String, colour: UInt32, a: CLLocationCoordinate2D, b: CLLocationCoordinate2D, speed: Double, cars: [Double], width = 2.65, height = 3.6, isUnder = false
+        /// It stands on this track, in the middle of it.
+        var track: [CLLocationCoordinate2D] = []
+    }
     var ways: [Way], isOn = true, alpha = 1.0, chosen = ""
     private(set) var asked = 0
     /// Now, for a vehicle that is at `a` then.
@@ -23,11 +27,21 @@ import Foundation
             var v = WorldVehicle(id: w.id, place: f.place(dir * at))
             var x = at + w.cars.reduce(0, +) / 2
             if isNear { for l in w.cars.reversed() { v.cars.insert(.init(rear: f.place(dir * (x - l + 0.4)), front: f.place(dir * x), isUnder: w.isUnder), at: 0); x -= l } }
+            if isNear, !w.track.isEmpty { v.cars = Self.cars(w.cars, on: w.track) }
             (v.width, v.height, v.cabAtRear, v.colour, v.darkColour, v.speed) = (w.width, w.height, w.cars.count > 2, w.colour, w.colour, w.speed)
             (v.steepest, v.onRails) = w.cars.count > 2 ? (0.04, true) : (0.12, false)
             (v.dot, v.badge, v.sign, v.isChosen) = ("dot \(w.colour)", "badge \(w.colour) \(w.line)", hasSigns ? "sign \(w.to)" : "", w.id == chosen)
             return v
         }
+    }
+    private static func cars(_ long: [Double], on track: [CLLocationCoordinate2D]) -> [WorldVehicle.Car] {
+        let f = LocalFrame(track[0]), p = track.map(f.metres), d = p.indices.dropFirst().reduce(into: [0.0]) { $0.append($0.last! + simd_distance(p[$1], p[$1 - 1])) }
+        func at(_ x: Double) -> CLLocationCoordinate2D {
+            let i = min(max(1, d.firstIndex { $0 >= x } ?? p.count - 1), p.count - 1)
+            return f.place(p[i - 1] + (p[i] - p[i - 1]) * (x - d[i - 1]) / max(d[i] - d[i - 1], 0.01))
+        }
+        var x = (d.last! - long.reduce(0, +)) / 2
+        return long.map { l in defer { x += l }; return .init(rear: at(x + 0.2), front: at(x + l - 0.2)) }
     }
     func picture(_ name: String, dark: Bool) -> (image: CGImage, size: CGSize)? {
         let p = name.split(separator: " ", maxSplits: 2).map(String.init), words = p[0] == "badge" ? p[2] : p[0] == "sign" ? name.dropFirst(5).description : ""
