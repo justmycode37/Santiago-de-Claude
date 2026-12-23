@@ -5,6 +5,10 @@ import UserNotifications
 /// nothing then, and the trip is followed in the background). Permission is asked when a trip is first followed.
 enum TrackNotifier {
     static func requestPermission() {
+        #if DEBUG
+        // (nobody answers it when a scene is photographed, and it would lie over every picture after that)
+        if ProcessInfo.processInfo.environment["SANTIAGO_SCENE"] != nil { return }
+        #endif
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
