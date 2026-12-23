@@ -252,7 +252,7 @@ final class SportWayLayer: MapLayer {
             // (your own position has its blue dot)
             if way.trip != .end, case .place(let name, let p)? = way.from { start(name, p) }
             if way.trip != .start {
-                var m = MapMarker(id: "end", coordinate: way.to.point.coordinate, icon: .pin(symbol: sport.symbol, fill: UIColor(Palette.pin), ink: UIColor(Palette.onAccent), key: "way-end"))
+                var m = MapMarker(id: "end", coordinate: way.to.point.coordinate, icon: .pin(symbol: sport.symbol))
                 m.name = way.to.title
                 m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
                 m.importance = -1000
@@ -283,7 +283,7 @@ extension MapIcon {
 
     /// An area or one of its places: a plain symbol, on the map's own ground so that it can be read; the open one in the accent.
     static func sport(_ symbol: String, isOpen: Bool, size: CGFloat) -> MapIcon {
-        .place(symbol: symbol, fill: isOpen ? UIColor(Palette.accent) : UIColor(Palette.card), ink: UIColor(isOpen ? Palette.onAccent : Palette.marker), key: "sport-\(isOpen)", size: size)
+        .place(symbol: symbol, selected: isOpen, size: size)
     }
 
     static let sportDot = MapIcon(key: "sport-dot", size: CGSize(width: 10, height: 10)) { g, r, _ in
