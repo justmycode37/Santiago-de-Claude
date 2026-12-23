@@ -12,7 +12,7 @@ Not seen in any photo: the hotel's northern side, the gallery's last stretch in 
 Left out: the glass balustrades, tables, umbrellas, ropes and machines of the cable car, the tracks, benches, gutters."""
 import math
 from kit.build import Opening as O, offset
-from models.castle import rampart, sheet
+from models.castle import rampart
 
 IGNORE = [([(60.6, -12.6), (52.6, -28.9), (54.9, -42.6), (59.4, -42.6), (62.0, -35.0), (57.6, -28.6), (63.2, -14.6)], 2050, 2069, 'covered bridge and lift to the cogwheel station, built 2022/23; the scan is of 2019'),
           ([(94.0, 0.2), (85.2, -12.9), (90.8, -16.6), (98.2, -5.2)], 2066.3, 2073, 'sloping roof beside the round hotel, built after the scan of 2019')]
@@ -39,6 +39,15 @@ def slant(b, top, foot, wall, roof, skip=()):
         if i in skip: continue
         a, c = top[i], top[(i + 1) % n]; b.face([(*a[:2], foot), (*c[:2], foot), c, a], wall)
     b.add(top, [(0, i, i + 1) for i in range(1, n - 1)], roof)
+
+
+def plate(b, top, low, mat, under='wood-dark'):
+    """A roof's plate: its corners (x, y, z) counter-clockwise, all in one plane or folded where a second list goes on; low: the level of its flat underside, or
+    ('thick', t)."""
+    z = (lambda q: q[2] - low[1]) if isinstance(low, tuple) else (lambda q: low)
+    b.face(top, mat)
+    for a, c in zip(top, top[1:] + top[:1]): b.face([(*a[:2], z(a)), (*c[:2], z(c)), c, a], mat)
+    if b.lod < 2: b.face([(*q[:2], z(q)) for q in top[::-1]], under)
 
 
 # --- the old hotel
@@ -78,10 +87,10 @@ def hotel(b):
         door = O(17.8, 2063.65, 1.1, 3.4, depth=0.3, glass='door', frame=(0.2, 0.05), frame_mat=STONE, foot=True)
         windows(b, S, E, F, H, ws, [door])
         ws = [(u, z, w, 1.4, n) for z in (2073.45, 2070.75) for u, w, n in ((2.75, 1.7, 3), (6.0, 0.95, 2), (9.2, 1.7, 3))] + [(2.9, 2065.85, 1.15, 2.3, 2), (9.05, 2065.85, 1.15, 2.3, 2)]
+        z = lambda w: 2075.0 + 0.0455 * (w - 0.3); e, n = 37.95, 12.05; b.face([(*E, H), (*NE, H), (*NE, z(11.45) - 0.3)], WALL)
         windows(b, E, NE, F, H, ws, [O(6.02, 2063.65, 1.05, 3.5, depth=0.3, glass='door', frame=(0.2, 0.05), frame_mat=STONE, foot=True)])
-        b.wall(NE, NW, F, H, WALL)
-        z = lambda w: 2075.0 + 0.0455 * (w - 0.3); e, n = 37.95, 12.05
-        sheet(b, [[(-1, 0, z(0)), (e, 0, z(0)), (e, n, z(n)), (-1, n, z(n))]], 0.42, 'gravel', 'wood-dark')
+        b.wall(NE, NW, 2056, z(11.45) - 0.3, WALL)
+        plate(b, [(-1, -0.04, z(0)), (e, -0.04, z(0)), (e, n, z(n)), (-1, n, z(n))], ('thick', 0.42), 'gravel')
         if b.lod < 2: b.box(0.9, -0.78, 2074.3, e + 0.02, 0.05, 2074.64, 'gravel', bottom='wood-dark')
         if b.lod < 2:
             b.band([S, E, NE, NW], 2069.12, 2069.48, 0.1, STONE, closed=False)
@@ -89,27 +98,30 @@ def hotel(b):
         if b.lod == 0:
             letters(b, S, E, 'PILATUS=KULM', 19.15, 2067.62, 1.105, 1.08, 'black'); b.block(S, E, L - 0.75, L + 0.04, F, 2069.12, 0.06, STONE); b.block(E, NE, -0.04, 0.7, F, 2069.12, 0.06, STONE)
         if b.lod < 2:                                                                  # the ventilation behind the roof
-            b.box(13.0, 12.1, 2072, 21.5, 13.9, 2075.6, ZINC); b.box(18.2, 12.2, 2075.5, 21.4, 13.8, 2077.35, ZINC); b.lathe(14.0, 13.1, [(0.75, 2075.5), (0.75, 2076.6), (0.35, 2077.4), (0, 2077.4)], ZINC, 12); b.lathe(16.6, 13.1, [(0.5, 2075.5), (0.5, 2076.3), (0.3, 2076.9), (0, 2076.9)], ZINC, 10)
+            b.box(13.0, 12.1, 2072, 21.5, 13.9, 2075.6, ZINC, bottom=True); b.box(18.2, 12.2, 2075.5, 21.4, 13.8, 2077.35, ZINC); b.lathe(14.0, 13.1, [(0.75, 2075.5), (0.75, 2076.6), (0.35, 2077.4), (0, 2077.4)], ZINC, 12); b.lathe(16.6, 13.1, [(0.5, 2075.5), (0.5, 2076.3), (0.3, 2076.9), (0, 2076.9)], ZINC, 10)
     with b.part('tower'), b.at(-88.856, -9.061, 0, 25.728):
         ws = [(u, z, 0.95, 1.35, 2) for z in (2073.45, 2070.65, 2067.98) for u in (3.55, 5.85, 7.6, 9.55, 11.75)] + [(0.3, z, 0.95, 1.35, 2) for z in (2073.5, 2070.72)] + [(0.6, 2065.6, 1.05, 2.2, 2), (11.85, 2065.0, 0.95, 1.5, 2)]
-        windows(b, (-1.8, 0), (13.75, 0), F, 2074.72, [(u + 1.8, *r) for u, *r in ws]); b.wall((13.75, 0), (13.75, 1.2), F, 2074.72, WALL); b.wall((-2.45, 9.3), (-1.8, 0), F, 2074.9, WALL); b.wall((13.8, 11.4), (1.9, 11.4), F, 2074.9, WALL)
+        windows(b, (-1.8, 0), (13.75, 0), F, 2074.72, [(u + 1.8, *r) for u, *r in ws]); b.wall((13.75, 0), (13.75, 1.2), F, 2074.72, WALL); b.wall((-2.45, 9.3), (-1.8, 0), 2056, 2074.9, WALL); b.wall((13.8, 11.4), (1.9, 11.4), 2056, 2074.9, WALL)
         z = lambda w: 2075.12 + 0.0375 * w
-        sheet(b, [[(-2.25, 0, z(0)), (1.9, 0, z(0)), (1.9, 11.7, z(11.7)), (1.1, 11.7, z(11.7)), (-1.53, 9.75, z(9.75)), (-3.0, 9.6, z(9.6))]], 0.4, 'gravel', 'wood-dark')
-        b.wall((1.9, 11.4), (-2.45, 9.3), F, 2074.9, WALL)
+        plate(b, [(-2.25, 0, z(0)), (1.9, 0, z(0)), (1.9, 11.7, z(11.7)), (1.1, 11.7, z(11.7)), (-1.53, 9.75, z(9.75)), (-3.0, 9.6, z(9.6))], 2074.7, 'gravel')
+        b.wall((1.9, 11.4), (-2.45, 9.3), 2056, 2074.9, WALL)
         if b.lod < 2: b.box(-2.3, -0.78, 2074.3, 14.0, 0.05, 2074.66, 'gravel', bottom='wood-dark')
+        if b.lod == 2:
+            w = [(1.4, -0.3), (14.2, -0.3), (14.6, 12), (1.5, 12)]; b.prism(w, 2074.5, 2077.5, WALL, top=False); b.prism(w, 2077.5, 2077.98, 'gravel'); return
         w = [(1.7, 0.02), (13.8, 0.02), (13.9, 8.9), (16.1, 8.7), (16.3, 10.6), (13.9, 10.8), (13.9, 11.75), (1.8, 11.75)]; T = 2077.62
         for i in range(8):
             a, c = w[i], w[(i + 1) % 8]; z0 = 2074.5; q = {0: [(u - 1.7, 2076.25, 0.9, 1.3, 2) for u in (3.55, 5.85, 9.25, 11.65)], 1: [(2.5, 2076.35, 0.9, 1.3, 2), (7.4, 2076.35, 0.9, 1.3, 2)]}.get(i, [])
             windows(b, a, c, z0, T, q) if q else b.wall(a, c, z0, T, WALL)
-        r = [(1.08, -0.67), (8.0, -0.67), (8.0, 12.36), (1.17, 12.35)], [(8.0, -0.67), (14.54, -0.66), (14.59, 8.34), (16.7, 8.09), (16.94, 11.09), (14.6, 11.38), (14.62, 12.37), (8.0, 12.36)]; h = lambda u: 2078.06 - 0.03 * abs(u - 8)
+        h = lambda u: 2078.06 - 0.03 * abs(u - 8); west = [(1.08, -0.67), (8.0, -0.67), (8.0, 12.36), (1.17, 12.35)]; rest = [(8.0, -0.67), (14.54, -0.66), (14.59, 8.34), (16.7, 8.09), (16.94, 11.09), (14.6, 11.38), (14.62, 12.37), (8.0, 12.36)]
         with b.part('roof'):
-            for p in r: b.face([(x, y, h(x)) for x, y in p], 'gravel')
-            o = [r[0][0], *r[1][1:7], r[0][3]]; b.prism(o, 2077.5, 2077.86, 'gravel', top=False, bottom='wood-dark')
-            for (x0, y0), (x1, y1) in zip(o, o[1:] + o[:1]):
-                if abs(h(x0) - h(x1)) < 1 and x0 != x1 and abs(x0 - x1) > 3: b.face([(x0, y0, 2077.86), (x1, y1, 2077.86), (x1, y1, h(x1)), (8.0, y0, h(8.0)), (x0, y0, h(x0))], 'gravel')
+            for p in (west, rest):
+                b.face([(x, y, h(x)) for x, y in p], 'gravel')
+                if b.lod < 2: b.flat(p, 2077.5, 'wood-dark', up=False)
+                for (x0, y0), (x1, y1) in zip(p, p[1:] + p[:1]):
+                    if (x0, x1) != (8.0, 8.0): b.face([(x0, y0, 2077.5), (x1, y1, 2077.5), (x1, y1, h(x1)), (x0, y0, h(x0))], 'gravel')
         if b.lod == 0:                                                                 # the glazed porch of the entrance
-            b.box(3.6, -1.95, 2063.4, 7.6, 0.0, 2065.75, 'glass'); b.face([(3.4, -2.2, 2065.75), (7.8, -2.2, 2065.75), (7.8, 0, 2066.65), (3.4, 0, 2066.65)], 'copper'); b.face([(3.4, 0, 2066.6), (7.8, 0, 2066.6), (7.8, -2.2, 2065.7), (3.4, -2.2, 2065.7)], 'copper')
-            for x, s in ((3.6, 1), (7.6, -1)): b.face([(x, -1.95, 2065.75), (x, 0, 2065.75), (x, 0, 2066.6)][::-s], 'glass')
+            b.box(3.9, -1.65, 2063.4, 7.4, 0.02, 2065.5, 'glass', top=False); plate(b, [(3.7, -1.9, 2065.5), (7.6, -1.9, 2065.5), (7.6, 0.02, 2066.35), (3.7, 0.02, 2066.35)], ('thick', 0.1), 'copper', 'copper')
+            for x, s in ((3.9, 1), (7.4, -1)): b.face([(x, -1.65, 2065.5), (x, 0, 2065.5), (x, 0, 2066.25)][::-s], 'glass')
         if b.lod < 2: b.flag(7.9, 1.2, 2077.95, 5.2, 2.0)
 
 
@@ -117,17 +129,18 @@ def wing(b):
     a, c = (-103.926, -18.789), (-89.10, -9.17); z = lambda x, y: 2069.82 + 0.0275 * ((x + 100) * -0.24 + (y + 10) * 0.97)
     with b.part('wing'):
         ops = [O(u, 2064.5, 1.15, 2.25, depth=0.25, frame=(0.14, 0.04), frame_mat=STONE, head='cornice', sill=(0.2, 0.12, 0.15)) for u in (2.85, 6.15, 9.3, 12.45, 15.7)]
-        b.wall(a, c, 2063.1, 2069.7, WALL, ops); P, l = b.on_wall(a, c)
-        b.wall(P(0, 0, 0.12), P(l, 0, 0.12), 2058.5, 2063.2, 'rubble', [O(u, 2061.8, 0.55, 0.85, depth=0.3, glass='dark') for u in (3.05, 5.9, 9.25, 12.3)]); b.face([P(0, 2063.2, 0), P(0, 2063.2, 0.12), P(l, 2063.2, 0.12), P(l, 2063.2, 0)], STONE)
+        b.wall(a, c, 2063.1, 2069.4, WALL, ops); P, l = b.on_wall(a, c)
+        b.wall(P(0, 0, 0.12), P(l, 0, 0.12), 2058.5, 2063.2, 'rubble', [O(u, 2061.8, 0.55, 0.85, depth=0.3, glass='dark') for u in (3.05, 5.9, 9.25, 12.3)]); b.face([P(0, 2063.2, 0), P(0, 2063.2, 0.12), P(l, 2063.2, 0.12), P(l, 2063.2, 0)], STONE); b.face([P(0, 2058.5, 0), P(0, 2058.5, 0.12), P(0, 2063.2, 0.12), P(0, 2063.2, 0)], 'rubble')
         if b.lod == 0:
             for q in ops:
                 for s in (-1, 1): m = q.u + s * (q.w / 2 + 0.45); b._block(P, m - 0.3, m + 0.3, q.z, q.z + q.h, 0.07, SHUT)
-        w = [a, (-109.15, -10.4), (-109.2, -9.0), (-99.2, -2.4), (-96.6, -3.4)]
-        for p, q in zip([w[3], w[2], w[1]], [w[2], w[1], w[0]]): b.wall(p, q, 2058.5, 2069.75, WALL)
+        w = [a, (-109.15, -10.4), (-109.2, -9.0), (-99.2, -2.4), (-97.5, -3.7), (-94.6, -1.75)]
+        for p, q in zip([w[5], w[4], w[3], w[2], w[1]], [w[4], w[3], w[2], w[1], w[0]]): b.wall(p, q, 2056, 2069.4 if q == a else 2069.6, WALL)
         r = [(-103.49, -19.46), (-89.04, -10.08), (-90.33, -10.0), (-95.35, -2.36), (-97.67, -3.88), (-99.07, -2.02), (-109.54, -8.81), (-109.26, -10.5)]
-        sheet(b, [[(x, y, z(x, y)) for x, y in r]], 0.4, 'gravel', 'wood-dark')
+        plate(b, [(x, y, z(x, y)) for x, y in r], ('thick', 0.4), 'gravel')
+    if b.lod == 2: return
     with b.part('annex'):
-        slant(b, [(-99.47, -1.49, 2072.52), (-97.67, -3.88, 2072.57), (-95.35, -2.36, 2072.94), (-93.13, 1.63, 2073.47), (-90.31, 3.46, 2073.92), (-91.55, 6.09, 2073.96), (-95.17, 4.13, 2073.40)], 2067, WALL, 'gravel')
+        slant(b, [(-99.47, -1.49, 2072.52), (-97.6, -3.84, 2072.57), (-95.35, -2.36, 2072.94), (-93.13, 1.63, 2073.47), (-90.31, 3.46, 2073.92), (-91.55, 6.09, 2073.96), (-95.17, 4.13, 2073.40)], 2056, WALL, 'gravel')
 
 
 # --- the terraces before it
@@ -138,7 +151,9 @@ TS = [(-70.95, -11.80), (-35.76, 0.11), (-23.85, 4.14), (-0.57, -0.66)]
 def terraces(b):
     LOW = [(-93.59, -12.26), (-91.11, -16.11), (-87.67, -14.83), (-85.67, -19.11), (-69.14, -11.19), (-70.95, -11.6), (-72.27, -7.9), (-84.71, -13.9), (-86.46, -10.16)]; D = 2063.66
     with b.part('hotel terrace'):
-        b.prism([(-86.46, -10.16), (-84.71, -13.9), (-72.27, -7.9), *TS, (-9.35, 12.18), (-11.04, 18.95), (-28.8, 19.3), (-46.49, 21.1), (-80, 4)], 2062.2, D, 'paving', bottom=True)
+        b.flat([(-86.46, -10.16), (-84.71, -13.9), (-72.27, -7.9), *TS, (-9.35, 12.18), (-11.04, 18.95), (-28.8, 19.3), (-46.49, 21.1), (-80, 4)], D, 'paving')
+        k = [(-86.0, -9.8), (-9.6, 11.6), (-11.4, 18.6), (-28.8, 18.9), (-46.4, 20.7), (-80, 3.6)]                    # its body, seen from the north only
+        for p, q in zip(k[1:], k[2:] + k[:1]): b.wall(p, q, 2054.5, D - 0.02, GREY)
         a, c = TS[0], TS[1]; P, l = b.on_wall(a, c)                                    # the glazed front under it
         b.wall(P(0, 0, 0.1), P(l, 0, 0.1), 2054.5, 2058.5, 'rubble'); b.face([P(0, 2058.5, 0), P(0, 2058.5, 0.1), P(l, 2058.5, 0.1), P(l, 2058.5, 0)], GREY)
         b.curtain(a, c, 2058.4, 2063.3, 1, l / 20, band=0.3, slab=GREY, fin=0.16, fin_w=0.12, fin_mat='steel')
@@ -147,20 +162,22 @@ def terraces(b):
         a, c = (-72.27, -7.9), TS[0]; b.wall(a, c, 2054.5, D, GREY)
         b.wall((-84.71, -13.9), (-72.27, -7.9), 2059.8, D, 'rubble', [O(u, 2060.1, 2.3, 2.5, depth=0.8, glass='dark', foot=True) for u in (1.9, 5.0, 8.1, 11.2)]); b.wall((-86.46, -10.16), (-84.71, -13.9), 2059.8, D, 'rubble')
         b.rail([(-86.46, -10.16), (-84.71, -13.9), (-72.27, -7.9), TS[0], TS[1]], D, 1.15, 'steel', step=2.0, r=0.035)
-        rampart(b, TS[1:], offset(TS[1:], -0.32, False), 2064.5, 2062.3, GREY)         # the concrete parapet over the lower walk
+        rampart(b, TS[1:], offset(TS[1:], -0.32, False), 2064.5, 2062.3, GREY, caps=(b.lod < 2, b.lod < 2))         # the concrete parapet over the lower walk
         q = offset(TS[1:], -0.6, False)
         for p, s in zip(q, q[1:]): b.wall(p, s, 2054.5, 2062.5, 'rubble')
         if b.lod < 2: b.flat([*TS[1:], *q[::-1]], 2062.3, GREY, up=False)
-        if b.lod == 0: b.stairs((-21.4, 1.55), (-21.0, 3.3), 2056.9, 2060.7, 5.6, GREY)
+        if b.lod < 2: b.prism([(-35.3, -1.6), (-23.7, 2.3), (-21.4, 1.55), (-21.0, 3.45), (-23.85, 4.05), (-35.7, 0.05)], 2054.5, 2060.35, GREY); b.stairs((-21.4, 1.55), (-21.0, 3.3), 2056.9, 2060.35, 5.2, GREY)
     with b.part('lower terrace'):
         b.flat(LOW, 2060.12, 'paving'); path = LOW[:5]; q = offset(path, 0.12, False)
         for p, s in zip(path, path[1:]): b.wall(p, s, 2053.5, 2060.12, 'rubble')
         if b.lod < 2: b.band(path, 2059.7, 2060.14, 0.12, GREY, closed=False)
         b.rail(path[1:], 2060.12, 1.1, 'steel', step=2.0, r=0.035)
+    with b.part('service building'):
+        b.prism([(-86.6, -16.9), (-84.5, -21.61), (-75.71, -17.4), (-75.22, -18.42), (-73.38, -17.54), (-73.87, -16.52), (-70.64, -14.97), (-71.83, -12.62)] if b.lod < 2 else [(-86.6, -16.9), (-84.5, -21.61), (-70.6, -15.2), (-71.83, -12.62)], 2050, 2057.4, GREY)
     with b.part('north terrace'):
         V = [(-46.49, 21.18), (-28.82, 19.43), (-10.7, 19.05)]; rampart(b, V, offset(V, -0.45, False), 2068.6, 2063, GREY)
         if b.lod == 0: b.block(V[0], V[1], 1.0, 2.4, 2063.4, 2066.3, 0.04, 'door'); b.block(V[0], V[1], 5.6, 6.6, 2063.4, 2065.9, 0.04, 'door')
-        b.prism([(-46.4, 21.4), (-28.8, 19.7), (-10.8, 19.3), (-10.6, 24.1), (-28, 26.5), (-44.5, 27)], 2065.5, 2067.42, 'paving', bottom=True)
+        b.prism([(-46.4, 21.4), (-28.8, 19.7), (-10.8, 19.3), (-10.6, 24.1), (-28, 26.5), (-44.5, 27)], 2057, 2067.42, 'paving')
         s = [(-27.0, 8.6), (-9.5, 12.3)]; rampart(b, s, offset(s, -0.3, False), [2064.35, 2068.0], 2063, GREY); b.face([(-27, 8.75, 2063.6), (-9.45, 12.4, 2067.2), (-10.75, 19.2, 2067.4), (-28.8, 19.5, 2063.6)], 'paving')
 
 
@@ -187,12 +204,16 @@ def gallery(b):
     with b.part('gallery'):
         S = [W[1], *G]; T = [*N[:3]]
         b.flat([*G, *N, *W], DECK, 'paving')
-        rampart(b, S, offset(S, -0.32, False), TOP, [2066.5, 2066.5, 2066.1, 2066.5, 2066.1], GREY); rampart(b, [*N, W[0]], offset([*N, W[0]], -0.32, False), TOP, [2065.83, 2066.5, 2066.4, 2063.3, 2063.3], GREY)
+        if b.lod == 2:                                                                 # from afar the parapet and the deck are one
+            for p in (S, [*N, W[0]]):
+                for a, c in zip(p, p[1:]): b.wall(a, c, 2066.3, DECK, GREY)
+        else: rampart(b, S, offset(S, -0.32, False), TOP, [2066.5, 2066.5, 2066.1, 2066.5, 2066.1], GREY); rampart(b, [*N, W[0]], offset([*N, W[0]], -0.32, False), TOP, [2065.83, 2066.5, 2066.4, 2063.3, 2063.3], GREY)
         r = [(-9.0, 12.3), (-0.4, 1.0), (24.9, 1.95), (41.85, 0.25), (50.6, 3.1)]; low, up = 2059.8, 2062.58; u1 = [x + 0.4 for x in (2.76, 5.28, 8.11, 11.0, 13.75, 16.45, 19.2, 21.95, 24.4)]
         front(b, S, [2066.5, 2066.5, 2066.1, 2066.5, 2066.1], [2063.65, 2064.35, 2065.0, 2064.1, 2064.9], [2063.35] * 5, r, [2055.5] * 5,
               [[2, 5.2, 8.4, 11.6], [1.5, 5.26, 8.93, 9.75, 13.52, 17.3, 18.0, 21.75], [1.2, 5.0, 8.72, 9.54, 13.35, 16.4], [0.6, 4.37, 4.71]],
               [[], [hole(u, low) for u in u1] + [hole(u, up) for u in u1[1:]], [hole(u, low) for u in (0.9, 3.6, 6.8, 10.2, 13.4, 16.2)] + [hole(u, up) for u in (0.9, 3.4, 6.6)], [hole(u, low + 0.2) for u in (1.85, 3.9)]])
         front(b, T, [2065.83, 2066.5, 2066.4], [2064.57, 2063.99, 2064.1], [2062.94, 2063.28, 2063.3], offset(T, -0.35, False), [2052, 2052, 2052], [[0.75, 3.4, 5.94, 6.8, 8.62, 10.59, 14.46, 15.17, 19.02, 22.6], [0.6, 4.1, 8.1, 12.1, 16.2]], [[], []])
+        i = offset(T, -0.5, False)[0]; b.face([(*i, 2062.9), (*N[0], 2062.9), (*N[0], 2066.4), (*i, 2066.4)][::-1], GREY); i = offset(S, -0.5, False)[0]; b.face([(*W[1], 2063.3), (*i, 2063.3), (*i, 2066.5), (*W[1], 2066.5)][::-1], GREY)
         b.wall(N[2], N[3], 2056, 2066.4, GREY); b.wall(N[3], W[0], 2060, 2066.4, GREY); b.face([(*N[2], 2063.3), (*N[2], 2066.4), (*offset(T, -0.5, False)[2], 2066.4), (*offset(T, -0.5, False)[2], 2063.3)], GREY)
     with b.part('kiosks'):
         shed(b, [(-3.17, 13.67, 2070.35), (-1.69, 6.70, 2070.95), (6.81, 7.50, 2071.65), (5.62, 12.32, 2071.25)], DECK, [(2, 0, 1), (1, 0.6, 1)])
@@ -212,28 +233,31 @@ def shed(b, top, z, glazed):
 # --- the ring terrace and the round hotel
 
 def ring(b):
-    n = b.pick(15, 8, 4); A, Z = (107.9, 162.55), (191.3, 240.9); north, south = arc(R, *A, n), arc(R, *Z, b.pick(12, 6, 3)); E = [(82.7, -26.4), (89.5, -15.4), (85.8, -12.9), (94.0, -0.3), (96.6, 7.8), (82, 30), (73.05, 30.08)]
+    n = b.pick(15, 8, 3); A, Z = (107.9, 162.55), (191.3, 240.9); north, south = arc(R, *A, n), arc(R, *Z, b.pick(12, 6, 2)); E = [(82.7, -26.4), (89.5, -15.4), (85.8, -12.9), (94.0, -0.3), (96.6, 7.8), (82, 30), (73.05, 30.08)]
     with b.part('ring terrace'):
         b.flat([*north, *south, (73.28, -21.7), *E], RING, 'paving'); b.flat([(96.4, 7.4), (99.0, 10.7), (81.6, 36.2), (78, 40), (76.5, 37), (81.8, 29.7)], 2065.85, 'paving'); b.face([(82, 30, 2065.8), (96.6, 7.8, 2065.8), (96.6, 7.8, RING), (82, 30, RING)][::-1], GREY)
         for p, q in zip(*(lambda e: (e, e[1:]))([(99.0, 10.7), (81.6, 36.2), (78, 40)])): b.wall(p, q, 2050, 2065.85, GREY)
-        for p in (north, south): rampart(b, p, offset(p, -0.3, False), RIM, SILL, 'steel')
+        for p in (north, south): rampart(b, p, offset(p, -0.3, False), RIM, SILL, 'black')
+        e = [south[-1], *offset([(73.28, -21.7), *E[:5], (99.0, 10.7)], -0.15, False)]
+        for p, q in zip(e, e[1:]): b.wall(p, q, 2055, RING if q[1] < 9 else 2065.85, GREY)
+        b.wall((50.45, 2.95), (51.7, 2.95), 2055.5, SILL + 0.1, GREY)
         steps = [(119, 122.6, 2062.63), (122.6, 128.5, 2063.0), (128.5, 134.5, 2063.4), (134.5, 140.5, 2063.7), (140.5, 146.5, 2064.0), (146.5, 152.5, 2064.3)]; r = R - 0.4
         if b.lod == 2:
-            b.bow(*C, R, *A, 2052, 2063.4, GREY, step=3.6); b.bow(*C, R, *A, 2063.4, SILL, 'glass', step=3.6); b.bow(*C, R, *Z, 2058, SILL, GREY, step=4.2); return
-        under(b, north, SILL, 'steel'); under(b, south, SILL, 'steel')
+            b.bow(*C, R, *A, 2052, 2063.4, GREY, step=4.9); b.bow(*C, R, *A, 2063.4, SILL, 'glass', step=4.9); b.bow(*C, R, *Z, 2056, 2063.4, GREY, step=4.2); b.bow(*C, R, *Z, 2063.4, SILL, 'glass', step=4.2); return
+        under(b, north, SILL, 'black'); under(b, south, SILL, 'black')
         foot = lambda a: 2061.0 + 1.4 * (a - 116.6) / 30.4
         for k, (a0, a1, z) in enumerate(steps):                                        # the panorama windows on their stepped sill
             a0 = 112.9 if k == 0 else a0; m = b.pick(2, 1); p, q = arc(r, a0, a1, m), arc(R - 0.05, a0, a1, m); s = q
             for i in range(m):
                 b.face([(*p[i], z), (*p[i + 1], z), (*p[i + 1], SILL), (*p[i], SILL)], 'glass'); f0, f1 = foot(a0 + (a1 - a0) * i / m), foot(a0 + (a1 - a0) * (i + 1) / m)
                 b.face([(*s[i], f0), (*s[i + 1], f1), (*s[i + 1], z), (*s[i], z)], GREY); b.face([(*s[i], z), (*s[i + 1], z), (*p[i + 1], z), (*p[i], z)], GREY); b.face([(*p[i], f0), (*p[i + 1], f1), (*s[i + 1], f1), (*s[i], f0)], GREY)
-            if k: b.face([(*q[0], steps[k - 1][2]), (*q[0], z), (*p[0], z), (*p[0], steps[k - 1][2])][::-1], GREY)
+            if k: b.face([(*q[0], steps[k - 1][2]), (*q[0], z), (*p[0], z), (*p[0], steps[k - 1][2])], GREY)
         if b.lod == 0:
             for k in range(13):
                 a = 117 + 2.95 * k; z = next(s[2] for s in steps if a < s[1]); t = math.radians(a); e = (math.cos(t), math.sin(t)); b.beam((C[0] + (r + 0.05) * e[0], C[1] + (r + 0.05) * e[1], z), (C[0] + (r + 0.05) * e[0], C[1] + (r + 0.05) * e[1], SILL), 0.13, 0.16, 'steel', up=(*e, 0), caps=False)
-        b.bow(*C, r, 152.5, A[1], 2052, SILL, GREY); b.bow(*C, r - 0.35, 108.5, 152.6, 2050, 2062.7, 'rubble', step=2.4)
+        b.bow(*C, r, 152.5, A[1], 2052, SILL, GREY); b.bow(*C, r - 0.35, 106, 154, 2050, 2062.7, 'rubble', step=2.4); b.wall(arc(r, A[1], 163, 1)[0], offset(N[:3], -0.35, False)[0], 2050, SILL, GREY)
         a, z = arc(r, 152.5, 153, 1)[0], arc(R - 0.05, 152.5, 153, 1)[0]; b.face([(*z, 2062.6), (*z, 2064.3), (*a, 2064.3), (*a, 2062.6)][::-1], GREY)
-        ops = [O(1.4 + 2.35 * k, 2063.35, 2.0, 2.7, depth=0.3) for k in range(11)]; b.bow(*C, r, *Z, 2058, SILL, GREY, ops)   # the south-western windows, red columns behind them
+        ops = [O(1.4 + 2.35 * k, 2063.35, 2.0, 2.7, depth=0.3) for k in range(11)]; b.bow(*C, r, *Z, 2056, SILL, GREY, ops)   # the south-western windows, red columns behind them
         b.stairs((50.75, 3.4), (51.5, 17.8), RING - 0.03, DECK, 1.0, GREY, 3)
         b.face([(50.53, 2.79, 2058), (51.4, 18.13, 2058), (51.4, 18.13, DECK), (50.53, 2.79, DECK)], GREY)
 
@@ -281,7 +305,10 @@ def cable(b):
             h = [(L - 0.5, I + 0.07, low(I) + 0.2), (0.5, I + 0.07, low(I) + 0.2), (0.5, k, m), (L - 0.5, k, m)]; d = [(x, 13.5, v) for x, _, v in h]; b.face(d, 'dark')
             for i in range(4): j = (i + 1) % 4; b.face([h[i], d[i], d[j], h[j]][::-1], 'dark')
         b.face([(0, 0, low(0)), (0, I, low(I)), (L, I, low(I)), (L, 0, low(0))], 'white-metal')
-        g = 0.35; b.wall((L - g, 14.6), (g, 14.6), 2060, 2069.4, 'dark'); q = [((g, 14.6), (g, g)), ((g, g), (L - g, g)), ((L - g, g), (L - g, 14.6))]   # glass below the hall
+        if b.lod == 2:
+            for a, c in (((0.35, 13), (0.35, 0.35)), ((0.35, 0.35), (L, 0.35)), ((L, 0.35), (L, 13))): b.wall(a, c, 2066, 2069.4, 'glass')
+            b.prism([(-1.5, 13), (L, 13), (L, 17.6), (-1.5, 17.6)], 2050, 2068.9, GREY); return
+        g = 0.35; b.wall((L - g, 14.6), (g, 14.6), 2052, 2069.4, 'dark'); q = [((g, 14.6), (g, g)), ((g, g), (L - g, g)), ((L - g, g), (L - g, 14.6))]   # glass below the hall
         for a, c in q:
             b.wall(a, c, 2066.0, 2069.35, 'glass')
             if b.lod == 0:
@@ -314,15 +341,15 @@ def cogwheel(b):
             if long and b.lod == 0:
                 k = max(2, round((l - 0.9) / 2.4)); s = (l - 0.9) / k
                 for j in range(k): u = 0.45 + s * j; v = (2063.95, 2065.55) if j % 2 else (2065.55, 2063.95); b.beam(P(u + 0.05, v[0], -0.13), P(u + s - 0.05, v[1], -0.13), 0.14, 0.12, ZINC, caps=False)   # the truss
-        b.prism([(53.35, -26.2), (55.7, -27.2), (56.0, -26.5), (53.65, -25.5)], 2054, U + 0.05, GREY, top=False)
+        b.prism([(54.75, -26.6), (56.9, -27.5), (57.35, -26.5), (55.2, -25.6)], 2054, U + 0.05, GREY, top=False)
         b.prism([(58.33, -41.72), (59.66, -38.74), (57.32, -37.75), (56.17, -40.82)], 2050, 2067.9, ZINC)
 
 
 def east(b):
     with b.part('east building'):
         p = [(82.54, -26.64), (87.97, -30.19), (93.69, -21.21), (101.25, -8.17), (96.47, -4.77), (89.67, -15.44)]
-        b.prism(p, 2060, 2070.75, WALL, top=False); b.prism(offset(p, 0.12), 2070.7, 2071.3, 'steel', bottom=True) if b.lod < 2 else b.prism(p, 2070.75, 2071.3, 'steel')
+        b.prism(p, 2056, 2070.75, WALL, top=False); b.prism(offset(p, 0.12), 2070.7, 2071.3, 'steel', bottom=True) if b.lod < 2 else b.prism(p, 2070.75, 2071.3, 'steel')
         if b.lod == 0: P, l = b.on_wall(p[0], p[1]); b._block(P, 1.6, 3.4, 2067.6, 2069.0, 0.04, 'glass'); P, l = b.on_wall(p[5], p[0]); b._block(P, 7.0, 9.0, 2067.6, 2069.0, 0.04, 'glass')
-        slant(b, [(87.02, -30.12, 2068.93), (94.12, -34.64, 2069.63), (109.55, -10.39, 2077.70), (102.58, -5.96, 2077.02)], 2060, GREY, GREY)
-        slant(b, [(94.01, -0.31, 2070.05), (85.80, -12.91, 2070.05), (90.76, -16.15, 2072.27), (97.66, -5.30, 2072.22)], 2064, 'aluminium', ZINC)
-        b.prism([(96.67, 7.8), (98.25, 5.86), (100.78, 7.72), (99.3, 9.7)], 2062, 2068.3, GREY)
+        slant(b, [(87.02, -30.12, 2068.93), (94.12, -34.64, 2069.63), (109.55, -10.39, 2077.70), (102.58, -5.96, 2077.02)], 2056, GREY, GREY)
+        slant(b, [(94.01, -0.31, 2070.05), (85.80, -12.91, 2070.05), (90.76, -16.15, 2072.27), (97.66, -5.30, 2072.22)], 2056, 'aluminium', ZINC)
+        b.prism([(96.67, 7.8), (98.25, 5.86), (100.78, 7.72), (99.3, 9.7)], 2056, 2068.3, GREY)
