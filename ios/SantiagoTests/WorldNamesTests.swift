@@ -230,6 +230,34 @@ struct WorldNamesTests {
         #expect(letters("5\u{2032}\u{202f}山") == Array("5' ".unicodeScalars.map(\.value)))
     }
 
+    /// A map that stands still: names come with their letters, take on the dark map's colours right after, and stand where the land is, not where the map's middle is.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesComeToAMapAtRest() async throws {
+        // (one of them on a mountain so high that it is behind the eye)
+        let two = Self.packed([Thing(layer: "place", points: [Self.at(0, 0)], words: ["name:latin": "ABCDE", "class": "village", "rank": "5"]),
+                               Thing(layer: "place", points: [Self.at(0, 400)], words: ["name:latin": "FGHIJ", "class": "village", "rank": "5"])])
+        let here = "/14/\(Self.key.x)/\(Self.key.y).pbf", font = Self.letters(), middle = LocalFrame(Self.valley)
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "names-\(UUID())"), fetch: { url in
+            let path = url.path
+            if path.hasSuffix("tiles.json") { return (Data("{}".utf8), 200) }
+            if path.contains("/fonts/") { return (font, 200) }
+            return path.hasSuffix(here) ? (two, 200) : (Data(), 404)
+        })
+        GroundDrawing.folder = Self.folder
+        let part = NamePart(), made = await WorldPicture(feed: feed) { $0.add(GridPart(Self.valley, height: 800, heights: { middle.metres($0).y > 200 ? 4500 : 800 })); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+        var shown: [NamePart.Shown] = []
+        part.show = { shown = $0 }
+        #expect(await p.rest(camera) { !shown.isEmpty })
+        #expect(shown.map(\.name.text) == ["ABCDE"])
+        let light = try #require(shown.first).name.look.ink
+        p.renderer.context.look = .dark
+        #expect(await p.rest(camera) { shown.first.map { $0.name.look.ink.x > light.x } == true }, "the change is not forgotten")
+        // …and they are there again after the tiles were given back.
+        p.renderer.shrink()
+        shown = []
+        #expect(await p.rest(camera) { !shown.isEmpty })
+    }
+
     @Test func longNamesAreBrokenAndHeightsAreSmaller() throws {
         let g = try NameGlyphs(Self.letters())
         var look = Self.look

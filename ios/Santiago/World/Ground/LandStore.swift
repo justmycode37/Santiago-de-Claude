@@ -95,7 +95,8 @@ final class LandStore {
     }
 
     /// Metres above the sea on the finest mesh there is; nil where there is no land (yet).
-    func height(at p: CLLocationCoordinate2D) -> Double? {
+    func height(at p: CLLocationCoordinate2D) -> Double? { Self.height(at: p, slots) }
+    nonisolated static func height(at p: CLLocationCoordinate2D, _ slots: [TileKey: LandSlot]) -> Double? {
         var k = LandGrid.key(LandTree.last, p)
         while k.level >= LandTree.first {
             if let s = slots[k]?.sheet { return s.spot(mercator: LocalFrame.x(p.longitude), LocalFrame.y(p.latitude)).map { Double($0.height) } }
