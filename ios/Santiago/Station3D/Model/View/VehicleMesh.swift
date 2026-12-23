@@ -78,7 +78,7 @@ nonisolated enum VehicleMesh {
     }
 
     /// What is painted on both sides, in metres along and up.
-    struct Mark: Sendable { enum Kind: Sendable { case window, faint, frame, door, sun, rose, number(String, sun: Bool) }; var kind: Kind; var x0: Float, x1: Float, h0: Float, h1: Float }
+    struct Mark: Sendable { enum Kind: Sendable { case window, faint, frame, door, number(String) }; var kind: Kind; var x0: Float, x1: Float, h0: Float, h1: Float }
     static func marks(_ s: Skin) -> [Mark] {
         let L = s.length
         var out = [Mark(kind: .frame, x0: 0.3, x1: L - 0.3, h0: 0.62, h1: 0.72)]
@@ -99,16 +99,14 @@ nonisolated enum VehicleMesh {
             for x in [0.4, L - 2.6] { add(.window, x, x + 2.2, 2.3, 3.2) }
             var x: Float = 4.2
             while x + 1.2 < L - 4.2 { add(.faint, x, x + 1.2, 2.2, 2.9); x += 2.2 }
-            add(.rose, L / 2 - 1.6, L / 2 + 1.6, 1.4, 1.9)
         default:
             add(.frame, 0.3, L - 0.3, 4.02, 4.1)
             for d in rail { add(.door, d, d + 1.4, 0.75, 2.55) }
             var x: Float = 4.4
             while x + 1.5 < L - 4.2 { add(.window, x, x + 1.5, 1.3, 2.15); add(.window, x, x + 1.5, 2.65, 3.55); x += 1.95 }
-            if s.paint == .first || s.paint == .both { add(.sun, 0.3, s.paint == .first ? L - 0.3 : L / 2, 3.72, 3.86) }
-            if s.paint == .restaurant { add(.rose, 0.3, L - 0.3, 3.72, 3.86) }
+            if s.paint == .first || s.paint == .both { add(.frame, 0.3, s.paint == .first ? L - 0.3 : L / 2, 3.72, 3.86) }
             let numbers = s.paint == .first ? ["1", "1"] : s.paint == .second ? ["2", "2"] : s.paint == .both ? ["1", "2"] : []
-            for (i, n) in numbers.enumerated() { let x = i == 0 ? 2.9 : L - 2.9; add(.number(n, sun: n == "1"), x - 0.6, x + 0.6, 2.72, 3.48) }
+            for (i, n) in numbers.enumerated() { let x = i == 0 ? 2.9 : L - 2.9; add(.number(n), x - 0.6, x + 0.6, 2.72, 3.48) }
         }
         return out
     }

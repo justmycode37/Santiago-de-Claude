@@ -14,7 +14,7 @@ struct Station3DTrains: View {
 }
 
 extension StationRide {
-    var symbol: String { switch train.mode { case .tram: "tram.fill"; case .bus: "bus.fill"; default: "train.side.front.car" } }
+    var symbol: String { switch train.mode { case .tram: "tram"; case .bus: "bus"; default: "train.side.front.car" } }
 }
 
 private struct RideCard: View {
@@ -31,9 +31,8 @@ private struct RideCard: View {
             head {
                 HStack(spacing: 12) {
                     Image(systemName: ride.symbol)
-                        .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(ride.isBoarding ? Palette.navy : Color(hex: 0x1B7F4B), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .font(.title3)
+                        .frame(minWidth: 28)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(say.name).font(.headline).lineLimit(type.isAccessibilitySize ? 3 : 1).minimumScaleFactor(0.8)
@@ -83,7 +82,7 @@ private struct RideCard: View {
                         HStack(spacing: 6) {
                             HStack(spacing: 1) {
                                 ForEach(1...3, id: \.self) { i in
-                                    Image(systemName: "person.fill").foregroundStyle(i <= level ? (level == 3 ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.primary)) : AnyShapeStyle(.quaternary))
+                                    Image(systemName: "person.fill").foregroundStyle(i <= level ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary))
                                 }
                             }
                             .font(.caption2)
@@ -112,7 +111,7 @@ private struct CoachStrip: View {
                 HStack(alignment: .top, spacing: 3) {
                     ForEach(cars) { car in
                         VStack(spacing: 3) {
-                            CoachCell(car: car, isFirst: car.id == cars.first?.id, isLast: car.id == cars.last?.id, isBoarding: ride.isBoarding, unit: unit)
+                            CoachCell(car: car, isFirst: car.id == cars.first?.id, isLast: car.id == cars.last?.id, unit: unit)
                             Text(car.startsSector ? car.sector : " ").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .ignore)
@@ -135,7 +134,6 @@ private struct CoachCell: View {
     let car: StationRide.Car
     let isFirst: Bool
     let isLast: Bool
-    let isBoarding: Bool
     let unit: CGFloat
 
     private var coach: TrainCoach? { car.coach }
@@ -149,19 +147,14 @@ private struct CoachCell: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: isFirst ? 13 : 5, bottomLeadingRadius: isFirst ? 6 : 5, bottomTrailingRadius: isLast ? 6 : 5, topTrailingRadius: isLast ? 13 : 5, style: .continuous)
         HStack(spacing: 3) {
             if let c = coach {
-                if c.kind == .restaurant { Image(systemName: "fork.knife") } else if c.kind == .coach, let k = c.classes { Text(verbatim: k == .both ? "1|2" : "\(k.rawValue)") } else if c.kind == .sleeper { Image(systemName: "bed.double.fill") }
+                if c.kind == .restaurant { Image(systemName: "fork.knife") } else if c.kind == .coach, let k = c.classes { Text(verbatim: k == .both ? "1|2" : "\(k.rawValue)") } else if c.kind == .sleeper { Image(systemName: "bed.double") }
             }
             if let mark { Image(systemName: mark).font(.system(size: 10 * unit)) }
         }
-        .font(.system(size: 13 * unit, weight: .bold, design: .rounded))
-        .foregroundStyle(car.mine ? (isBoarding ? Color(hex: 0x344D77) : .white) : .primary)
+        .font(.system(size: 13 * unit, weight: .semibold, design: .rounded))
+        .foregroundStyle(car.mine ? Palette.onAccent : .primary)
         .frame(width: (isShort ? 26 : 46) * unit, height: 30 * unit)
-        .background(car.mine ? AnyShapeStyle(isBoarding ? Palette.sun : Color(hex: 0x1B7F4B)) : isShort ? AnyShapeStyle(.fill) : AnyShapeStyle(.fill.secondary), in: shape)
-        .overlay(alignment: .top) {
-            // (as on the coaches: first class has a yellow band)
-            if let k = coach?.classes, k != .second, !car.mine { Palette.sun.frame(height: 4) }
-        }
-        .clipShape(shape)
+        .background(car.mine ? AnyShapeStyle(Palette.accent) : isShort ? AnyShapeStyle(.fill) : AnyShapeStyle(.fill.secondary), in: shape)
         .overlay { if coach == nil { shape.strokeBorder(.secondary.opacity(0.5), style: .init(lineWidth: 1, dash: [3, 2])) } }
         .opacity(coach?.closed == true ? 0.35 : 1)
     }

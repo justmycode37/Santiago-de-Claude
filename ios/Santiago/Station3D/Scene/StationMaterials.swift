@@ -47,7 +47,7 @@ enum StationMaterials {
     """
     private static let cutArguments = "texture2d<float> cutMap;\nfloat4 cutFrame;\nfloat cutY;\nfloat4 sight;\nfloat sightY;\n"
 
-    /// A sky above, a warm ground below and a low sun from the south-west.
+    /// A sky above, the ground below and a low sun from the south-west.
     private static let light = """
     float3 n = normalize(in.wn);
     float3 toEye = scn_frame.inverseViewTransform[3].xyz - in.wp;
@@ -147,8 +147,8 @@ enum StationMaterials {
 
     /// Everything a shader reads has a value from the start.
     private static func set(_ m: SCNMaterial, look: StationLook, eyeHeight eye: Bool) {
-        let warm: UInt32 = eye ? (look.dark ? 0x6A665F : 0xD6D0C6) : 0x8A8F99, k: Float = eye ? 0.73 : 0.7
-        m.setValue(vector(LinearColour.hex(warm) * k), forKey: "ground")
+        let below: UInt32 = eye ? (look.dark ? 0x747474 : 0xDEDEDE) : 0x8F8F8F, k: Float = eye ? 0.73 : 0.7
+        m.setValue(vector(LinearColour.hex(below) * k), forKey: "ground")
         m.setValue(vector(SIMD4(k, k, k, 1)), forKey: "sky")
         m.setValue(NSNumber(value: eye ? 0.175 : 0.445 as Float), forKey: "sun")
         m.setValue(NSNumber(value: 0 as Float), forKey: "glow")

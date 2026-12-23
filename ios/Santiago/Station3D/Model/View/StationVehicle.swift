@@ -42,14 +42,14 @@ nonisolated struct StationVehicle: Sendable {
             let name = c.kind == .restaurant ? String(localized: "Restaurant") : c.kind == .sleeper ? String(localized: "Sleeper") : c.classes == .both ? "1 | 2" : c.classes.map { "\($0.rawValue)" } ?? ""
             let note = c.closed ? String(localized: "closed") : c.declassed ? String(localized: "open to all") : ""
             if name.isEmpty && note.isEmpty { continue }
-            out.append(add(.coach(yours: on, alight: alight, first: c.classes == .first || c.classes == .both, closed: c.closed), name, middle(car), on ? 96 : 34, up: 5.3, near: on ? nil : 190, after: note))
+            out.append(add(.coach(yours: on, closed: c.closed), name, middle(car), on ? 96 : 34, up: 5.3, near: on ? nil : 190, after: note))
         }
         let on = layout.cars.filter { targets.contains($0.idx) }
         if !on.isEmpty {
             let secs = sector.map { [$0] } ?? Set(on.flatMap { $0.coach?.sectors ?? [] }).sorted(), p = middle(on[(on.count - 1) / 2]) + layout.side * 3
             let where_ = secs.isEmpty ? "" : String(localized: "sector \(secs.count > 1 ? "\(secs[0])–\(secs[secs.count - 1])" : secs[0])")
             let what = alight ? String(localized: "You get off here") : nearest ? String(localized: "Nearest door") : String(localized: "Get on here")
-            out.append(add(.board(alight: alight), what, p, 99, up: 1.4, after: where_))
+            out.append(add(.board, what, p, 99, up: 1.4, after: where_))
         } else if !knowsCoaches, let a = sectors.first, let b = sectors.last {
             out.append(add(.vehicle, a == b ? String(localized: "Train stops in sector \(a)") : String(localized: "Train stops in sectors \(a)–\(b)"), middle(half), 92, up: 5.3))
         }

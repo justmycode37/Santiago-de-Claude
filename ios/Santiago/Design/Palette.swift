@@ -11,9 +11,11 @@ enum Palette {
     static let tang = Color(hex: 0xFF7241)
 
     /// Accent fill: buttons, switches, sliders.
-    static let accent = navy
+    static let accent = Color(light: 0x176B87, dark: 0x65B5CE)
+    /// A glyph or word on the accent.
+    static let onAccent = Color(light: 0xFFFFFF, dark: 0x151515)
     /// Accent as text or outline.
-    static let accentInk = Color(light: 0x344D77, dark: 0x9DB4DD)
+    static let accentInk = accent
     /// Delays and late times: rose, deepened for text on white.
     static let alert = Color(light: 0xA8456B, dark: 0xE28CAD)
     /// Tight changes: tang, deepened for text on white.

@@ -28,7 +28,7 @@ extension StationSceneController {
 
     private func draw(_ v: StationVehicle) {
         let l = v.layout, floor = Float(plan.z(l.level)) * stretch, y = l.kind == .train ? Float(plan.z(l.level) - plan.bedDepth(l.level)) * stretch + 0.15 : floor
-        let plain = LinearColour.hex(look.hologram(target: false, alight: false)), mine = LinearColour.hex(look.hologram(target: true, alight: v.role == .alight))
+        let plain = LinearColour.hex(look.hologram(target: false)), mine = LinearColour.hex(look.hologram(target: true))
         func at(_ p: XY, _ up: Float = 0) -> V3 { var s = plan.scene(p, 0); s.y = y + up; return s }
         struct Key: Hashable { var skin: VehicleMesh.Skin; var on: Bool }
         var shells: [Key: MeshData] = [:], edges = MeshData(), ground = MeshData(), zone = MeshData()
@@ -57,8 +57,8 @@ extension StationSceneController {
             g.w = look.dark ? 0.2 : 0.16
             ground.band(a, b, 3.4, lift: 0.2, g)
             if on {
-                let s = V3(Float(l.side.x), 0, Float(-l.side.y)) * 3, c = v.role == .alight ? LinearColour.hex(StationLook.greenDark) : look.route
-                zone.band(a + d * 0.08 + s, b - d * 0.08 + s, 1.7, lift: floor - y + 0.1, c)
+                let s = V3(Float(l.side.x), 0, Float(-l.side.y)) * 3
+                zone.band(a + d * 0.08 + s, b - d * 0.08 + s, 1.7, lift: floor - y + 0.1, look.route)
             }
         }
         // the way it leaves
@@ -122,16 +122,16 @@ extension StationSceneController {
             c.renderingOrder = order
             n.addChildNode(c)
         }
-        let blue: UInt32 = 0x0A84FF, white = SIMD4<Float>(repeating: 1), sun = LinearColour.hex(StationLook.sun), ink = LinearColour.hex(StationLook.ink)
+        let accent = look.accent, white = look.white
         func arrow(_ d: inout MeshData, _ c: SIMD4<Float>) { d.triangle(V3(3.1, 0, 0), V3(1.2, 0, -1.25), V3(1.2, 0, 1.25), c) }
-        add(accuracyDisc, 20) { $0.ring(.zero, inner: 0, outer: 1, LinearColour.hex(blue, alpha: 0.14), segments: 48) }
-        add(youArrow, 21) { arrow(&$0, LinearColour.hex(blue, alpha: 0.9)) }
+        add(accuracyDisc, 20) { $0.ring(.zero, inner: 0, outer: 1, LinearColour.hex(accent, alpha: 0.14), segments: 48) }
+        add(youArrow, 21) { arrow(&$0, LinearColour.hex(accent, alpha: 0.9)) }
         you.addChildNode(accuracyDisc); you.addChildNode(youArrow)
         add(you, 22) { $0.ring(.zero, inner: 0, outer: 1.45, white, segments: 36) }
-        add(you, 23) { $0.ring(.zero, inner: 0, outer: 1.05, LinearColour.hex(blue), segments: 36) }
-        add(walker, 24) { arrow(&$0, ink) }
-        add(walker, 25) { $0.ring(.zero, inner: 0, outer: 1.45, ink, segments: 36) }
-        add(walker, 26) { $0.ring(.zero, inner: 0, outer: 1.05, sun, segments: 36) }
+        add(you, 23) { $0.ring(.zero, inner: 0, outer: 1.05, LinearColour.hex(accent), segments: 36) }
+        add(walker, 24) { arrow(&$0, look.routeCase) }
+        add(walker, 25) { $0.ring(.zero, inner: 0, outer: 1.45, look.routeCase, segments: 36) }
+        add(walker, 26) { $0.ring(.zero, inner: 0, outer: 1.05, white, segments: 36) }
     }
 
     /// Takes a position from the phone: your point, and the step you are at.

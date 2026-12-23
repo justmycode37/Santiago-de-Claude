@@ -108,7 +108,7 @@ nonisolated struct StationWorldBuilder {
         for w in plan.shownWalls("edge") { strip(w.line, z: w.z, height: StationWorld.kerbH, look.kerb) }
         railings()
         for r in solid.rooms where plan.onLevel(r.level) && plan.lineIn(r.ring) {
-            let c = r.kind == "room" ? look.room : LinearColour.mix(look.room, LinearColour.hex(look.pin(r.kind)), 0.22)
+            let c = look.room
             prism([r.ring], y0: Float(r.z * S) + 0.02, height: Float(min(r.height, StationWorld.roomH)), top: c, side: LinearColour.dim(c, 0.85))
         }
         for t in plan.shownTracks {
@@ -137,7 +137,7 @@ nonisolated struct StationWorldBuilder {
 
     mutating func pins(_ list: [Solid.Pin]) {
         for p in list {
-            let foot = V(p.x, p.y, p.z), c = LinearColour.hex(look.pin(p.kind))
+            let foot = V(p.x, p.y, p.z), c = look.pin
             out.body.bar(foot, foot + V3(0, 1.6, 0), 0.14, c)
             out.body.sphere(foot + V3(0, 1.8, 0), radius: 0.45, c, around: 10, down: 8)
         }

@@ -50,7 +50,7 @@ nonisolated extension StationWorldBuilder {
 
     private mutating func escalator(_ p0: V3, _ p1: V3, _ c: Station3D.Solid.Connector, _ eye: Bool) {
         let (lo, hi) = p1.y >= p0.y ? (p0, p1) : (p1, p0), (from, to) = c.dir == "down" ? (hi, lo) : (lo, hi)
-        let w = Float(min(1.2, max(1, c.width))), colour = c.dir == "up" ? look.up : c.dir == "down" ? look.down : look.bothWays
+        let w = Float(min(1.2, max(1, c.width))), colour = look.escalator
         out.body.band(from, to, w, lift: 0.12, colour)
         // arrows the way it runs
         if c.dir == "up" || c.dir == "down" {

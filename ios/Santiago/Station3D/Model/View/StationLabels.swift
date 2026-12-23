@@ -4,10 +4,10 @@ import simd
 /// A name or sign in the station view: what it says, where it stands and how much it matters.
 nonisolated struct StationLabel: Hashable, Sendable {
     enum Style: Hashable, Sendable {
-        case level, platform(chosen: Bool), sector, place, entrance, shop(String), landmark, start, end, facility(String)
+        case level, platform(chosen: Bool), sector, place, entrance, shop, landmark, start, end, facility
         /// A change of floor further on, and the next one.
         case step, next
-        case coach(yours: Bool, alight: Bool, first: Bool, closed: Bool), vehicle, board(alight: Bool)
+        case coach(yours: Bool, closed: Bool), vehicle, board
     }
     var style: Style
     var text: String
@@ -61,11 +61,11 @@ nonisolated enum StationLabels {
     }
     static func facility(_ kind: String) -> (String, String) {
         switch kind {
-        case "tickets": (String(localized: "Tickets"), "ticket.fill")
-        case "toilets": (String(localized: "Toilets"), "toilet.fill")
-        case "info": (String(localized: "Information"), "info.circle.fill")
-        case "meeting-point": (String(localized: "Meeting point"), "person.2.fill")
-        case "lockers": (String(localized: "Lockers"), "lock.fill")
+        case "tickets": (String(localized: "Tickets"), "ticket")
+        case "toilets": (String(localized: "Toilets"), "toilet")
+        case "info": (String(localized: "Information"), "info.circle")
+        case "meeting-point": (String(localized: "Meeting point"), "person.2")
+        case "lockers": (String(localized: "Lockers"), "lock")
         default: (kind.prefix(1).uppercased() + kind.dropFirst().replacingOccurrences(of: "-", with: " "), "mappin")
         }
     }
@@ -103,7 +103,7 @@ nonisolated enum StationLabels {
             default: break
             }
         }
-        for p in solid.pins where !p.name.isEmpty && plan.keeps(p.level, XY(p.x, p.y)) { add(.shop(p.kind), p.name, XY(p.x, p.y), p.z, 15, up: 2.9, near: 110) }
+        for p in solid.pins where !p.name.isEmpty && plan.keeps(p.level, XY(p.x, p.y)) { add(.shop, p.name, XY(p.x, p.y), p.z, 15, up: 2.9, near: 110) }
         var named = Set<String>()
         for sh in solid.shell where sh.kind == "building" && !sh.name.isEmpty && plan.isAround(sh.ring) && named.insert(sh.name).inserted {
             add(.landmark, sh.name, sh.ring.reduce(.zero, +) / Double(sh.ring.count), sh.base, 20, up: 1.5, near: 220)
@@ -113,7 +113,7 @@ nonisolated enum StationLabels {
             add(.end, endName(route.toStop), b.xy, plan.z(b.level), 100, up: 3.2)
             for q in plan.model.pois where used.contains(q.level.rounded()) && plan.distanceToWay(q.xy) <= 35 {
                 let (name, symbol) = facility(q.kind)
-                add(.facility(q.kind), name, q.xy, plan.z(q.level), 40, up: 2.2, near: 160, symbol: symbol)
+                add(.facility, name, q.xy, plan.z(q.level), 40, up: 2.2, near: 160, symbol: symbol)
             }
         }
         return out

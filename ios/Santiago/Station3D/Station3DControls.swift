@@ -44,7 +44,7 @@ struct Station3DControls: View {
                 Text(store.title).font(.headline).lineLimit(1)
                 if let sub { Text(sub).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
                 if let you = StationSay.you(store.user) {
-                    Text(you.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(you.sure ? AnyShapeStyle(Palette.live) : store.user.away != nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.warn)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(you.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(you.sure ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .multilineTextAlignment(.center)
@@ -115,12 +115,12 @@ private struct FloorTag: View {
         let on = store.state.floor == id, p = store.user.visible ? store.user.levelProbs[id] ?? 0 : 0
         Text(StationSay.tag(id))
             .font(.system(size: 17, weight: .semibold, design: .rounded))
-            .foregroundStyle(on ? Color.white : .primary)
+            .foregroundStyle(on ? Palette.onAccent : .primary)
             .frame(width: 38, height: 38)
             .background {
                 Circle().fill(on ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.clear))
-                if !on, p > 0.03 { Rectangle().fill(Palette.live.opacity(0.3)).frame(height: 38 * p).frame(maxHeight: .infinity, alignment: .bottom).clipShape(Circle()) }
-                if store.isHere(id) { Circle().strokeBorder(Palette.live, lineWidth: 2) }
+                if !on, p > 0.03 { Rectangle().fill(Palette.accent.opacity(0.2)).frame(height: 38 * p).frame(maxHeight: .infinity, alignment: .bottom).clipShape(Circle()) }
+                if store.isHere(id) { Circle().strokeBorder(on ? Palette.onAccent : Palette.accent, lineWidth: 1.5).padding(on ? 2 : 0) }
             }
             .frame(width: 48, height: 46)
             .contentShape(Rectangle())

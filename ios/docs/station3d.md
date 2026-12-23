@@ -55,5 +55,7 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
 
 - Gestures are those of Apple Maps: one finger moves, two turn, tilt and pinch, a double tap goes nearer. The web orbits with one.
 - The card rests at three heights and goes down while the way is played or walked in first person.
-- Colours are the app's palette: escalators are navy going up and orange (tang) going down; on the web teal and orange.
+- The model is in neutrals; your way, your coach and the platform you go to are in the accent. Escalators have one colour, chevrons
+  show which way they run, so there is no legend.
+- The directions are in the app's language (English, German, French, Italian).
 - Frame rates were not measured on an iPhone 12; the simulator says nothing about them.

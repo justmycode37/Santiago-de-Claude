@@ -63,9 +63,8 @@ struct Station3DCard: View {
                     rest = rest == .large ? .half : rest
                     store.controller?.go(to: i)
                 }
-                if i < r.steps.count - 1 { Divider().padding(.leading, 52) }
+                if i < r.steps.count - 1 { Divider().padding(.leading, 40) }
             }
-            if store.isWhole { Legend().padding(.top, 14) }
         } else if store.picks {
             Station3DPicker(store: store) { rest = .low }
         }
@@ -145,7 +144,7 @@ private struct Station3DGuide: View {
     /// The coach to use, where the way leads to it.
     @ViewBuilder private var lead: some View {
         if let ride = store.rides.first(where: { $0.isBoarding && !$0.hidden }), let l = store.say(ride).lead {
-            Label(l, systemImage: ride.symbol).font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk)
+            Label(l, systemImage: ride.symbol).font(.subheadline.weight(.medium))
         }
     }
 
@@ -153,9 +152,9 @@ private struct Station3DGuide: View {
         let s = r.steps[i], last = i == r.steps.count - 1
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                StepTile(step: s, size: 44)
+                StepSign(step: s, size: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(s.text).font(.headline).foregroundStyle(s.warn ? Palette.warn : .primary).fixedSize(horizontal: false, vertical: true)
+                    Text(s.text).font(.headline).fixedSize(horizontal: false, vertical: true)
                     Text(StationSay.step(i, of: r)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                     if last { lead.padding(.top, 2) } else { Text("Then: \(r.steps[i + 1].text)").font(.footnote).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? 2 : 1).padding(.top, 2) }
                 }
@@ -194,7 +193,7 @@ private struct Station3DGuide: View {
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
             .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            if let n = store.pickNote { Text(n).font(.subheadline).foregroundStyle(Palette.warn).fixedSize(horizontal: false, vertical: true) }
+            if let n = store.pickNote { Text(n).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
     }
 
@@ -221,7 +220,7 @@ private struct BarButton: View {
     var body: some View {
         Button(action: action) {
             Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                .foregroundStyle(prominent ? Color.white : Palette.accentInk)
+                .foregroundStyle(prominent ? Palette.onAccent : Palette.accentInk)
                 .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: Capsule())
@@ -239,7 +238,7 @@ private struct BarIcon: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).contentTransition(.symbolEffect(.replace))
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(Palette.accentInk)
                 .frame(width: 48, height: 48)
                 .background(.fill.tertiary, in: Circle())
@@ -252,18 +251,19 @@ private struct BarIcon: View {
 
 // MARK: - The steps
 
-private struct StepTile: View {
+/// What to do at a step, as a plain symbol.
+private struct StepSign: View {
     let step: StationRouter.Step
-    @ScaledMetric var size: CGFloat
+    let isOn: Bool
+    @ScaledMetric private var size: CGFloat
 
-    init(step: StationRouter.Step, size: CGFloat) { self.step = step; _size = ScaledMetric(wrappedValue: size, relativeTo: .headline) }
+    init(step: StationRouter.Step, size: CGFloat, isOn: Bool = false) { self.step = step; self.isOn = isOn; _size = ScaledMetric(wrappedValue: size, relativeTo: .headline) }
 
     var body: some View {
-        let size = min(size, 64), sun = step.kind == .walk, down = step.kind == .escalator && step.dir == "down"
-        StepGlyph(name: StationSay.symbol(step), size: size * 0.45)
-            .foregroundStyle(sun ? Color(hex: 0x344D77) : .white)
-            .frame(width: size, height: size)
-            .background(sun ? Palette.sun : down ? Palette.tang : step.kind == .arrive ? Color(hex: 0x1B7F4B) : Palette.navy, in: RoundedRectangle(cornerRadius: size * 0.27, style: .continuous))
+        let size = min(size, 44)
+        StepGlyph(name: StationSay.symbol(step), size: size)
+            .foregroundStyle(isOn ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(.primary))
+            .frame(width: size * 1.4, height: size * 1.4)
             .accessibilityHidden(true)
     }
 }
@@ -275,9 +275,9 @@ private struct StepGlyph: View {
     var body: some View {
         if StationGlyph.isDrawn(name) {
             Path(StationGlyph.escalator(down: name == StationGlyph.escalatorDown, side: size * 1.2))
-                .stroke(style: StrokeStyle(lineWidth: size * 0.13, lineCap: .round, lineJoin: .round))
+                .stroke(style: StrokeStyle(lineWidth: size * 0.1, lineCap: .round, lineJoin: .round))
                 .frame(width: size * 1.2, height: size * 1.2)
-        } else { Image(systemName: name).font(.system(size: size, weight: .semibold)) }
+        } else { Image(systemName: name).font(.system(size: size, weight: .regular)) }
     }
 }
 
@@ -289,41 +289,18 @@ private struct StepRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                StepTile(step: step, size: 32)
+                StepSign(step: step, size: 20, isOn: isOn)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(step.text).font(.subheadline.weight(isOn ? .semibold : .regular)).foregroundStyle(step.warn ? Palette.warn : .primary)
+                    Text(step.text).font(.subheadline.weight(isOn ? .semibold : .regular)).foregroundStyle(.primary)
                         .multilineTextAlignment(.leading)
                     if step.len > 0 { Text("\(step.len) m").font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 0)
-                if isOn { Image(systemName: "location.north.circle.fill").foregroundStyle(Palette.accentInk).accessibilityHidden(true) }
             }
             .padding(.vertical, 9)
         }
         .buttonStyle(.row)
         .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-}
-
-/// What the colours of the scene mean.
-private struct Legend: View {
-    var body: some View {
-        FlowRow(spacing: 14) {
-            item(Palette.navy, "Escalator up")
-            item(Palette.tang, "Escalator down")
-            item(Color(light: 0xE3DCCB, dark: 0xB9B2A5), "Stairs")
-            item(Color(light: 0x7FB2E5, dark: 0x9FC2E6), "Lift")
-            item(Palette.sun, "Your way")
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-    }
-    private func item(_ c: Color, _ name: LocalizedStringKey) -> some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(c).frame(width: 16, height: 9)
-            Text(name)
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

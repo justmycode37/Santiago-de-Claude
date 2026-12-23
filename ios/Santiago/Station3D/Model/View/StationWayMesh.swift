@@ -1,13 +1,13 @@
 import Foundation
 import simd
 
-/// The way as drawn: a round line with a dark case through the station, arrowheads on it, the paths to the coach doors
+/// The way as drawn: a round line in the accent with a deeper case through the station, arrowheads on it, the paths to the coach doors
 /// and, at eye height, a line on the floor (station3d-solid.ts `drawRoute`, `floorLine`, `drawActive`).
 nonisolated struct StationWayMesh: Sendable {
     typealias V3 = SIMD3<Float>
     static let lift: Float = 0.55, thick: Float = 0.5, thin: Float = 0.24, arrowM: Float = 9
     var core = MeshData()
-    /// The dark case: seen from inside only, so that it rims the core.
+    /// The case: seen from inside only, so that it rims the core.
     var rim = MeshData()
     /// Seen through everything else.
     var xray = MeshData()
@@ -67,12 +67,14 @@ nonisolated struct StationWayMesh: Sendable {
         }
         for p in paths { m.tube(p, 0.5, 0.78, look) }
         if let a = pieces.first?.pts.first, let z = pieces.last?.pts.last {
-            m.marks.cylinder(a - V3(0, 0.25, 0), radius: 1.1, height: 0.5, LinearColour.hex(StationLook.green))
-            m.marks.cylinder(z - V3(0, 0.25, 0), radius: 1.1, height: 0.5, LinearColour.hex(StationLook.rose))
+            // (the start is open, the end filled)
+            for p in [a, z] { m.marks.cylinder(p - V3(0, 0.25, 0), radius: 1.15, height: 0.5, look.routeCase) }
+            m.marks.cylinder(a - V3(0, 0.2, 0), radius: 0.8, height: 0.8, look.white)
+            m.marks.cylinder(z - V3(0, 0.2, 0), radius: 0.8, height: 0.8, look.route)
         }
         var line: [V3] = [], walk: [Bool] = []
         for p in pieces where p.pts.count > 1 { line += p.pts; walk += [Bool](repeating: p.walk, count: p.pts.count - 1) + [false] }
-        m.arrows(line, every: arrowM, lift: thick * 1.12, arrowhead, minimum: 0.3, on: walk, look.routeCase)
+        m.arrows(line, every: arrowM, lift: thick * 1.12, arrowhead, minimum: 0.3, on: walk, look.onRoute)
         return m
     }
 
@@ -81,7 +83,7 @@ nonisolated struct StationWayMesh: Sendable {
         let line = sw.xy.indices.map { plan.scene(sw.xy[$0], plan.z(sw.level[$0]), lift: 0.03 + (sw.walk[$0] ? 0 : 0.22)) }
         core.ribbon(line, 0.5, look.route)
         for p in paths { for (a, b) in zip(p, p.dropFirst()) where hypot(b.x - a.x, b.z - a.z) > 0.1 { core.band(a, b, 0.5, lift: 0.03 - Self.lift, look.route) } }
-        arrows(line, every: 4, lift: 0.02, Self.floorArrow, minimum: 0.05, on: nil, look.routeCase)
+        arrows(line, every: 4, lift: 0.02, Self.floorArrow, minimum: 0.05, on: nil, look.onRoute)
     }
 
     /// The step shown, brighter and with a white rim.
@@ -89,7 +91,7 @@ nonisolated struct StationWayMesh: Sendable {
         var m = StationWayMesh()
         guard let route = plan.route, route.steps.indices.contains(i), !plan.firstPerson else { return m }
         let s = route.steps[i], pts = plan.points(of: s).map { plan.scene($0, lift: lift) }, r = isThin(s.kind) && s.kind != .arrive ? thin * 1.2 : thick * 1.25
-        m.rim.tube(pts, radius: r * 1.6, SIMD4(repeating: 1))
+        m.rim.tube(pts, radius: r * 1.6, look.rim)
         m.core.tube(pts, radius: r, look.route)
         return m
     }
