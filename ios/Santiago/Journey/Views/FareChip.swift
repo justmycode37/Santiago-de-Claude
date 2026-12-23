@@ -81,10 +81,10 @@ private struct FareSheet: View {
                 } header: { Text(verbatim: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { footer(half: half) }
                 Section {
                     Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((amount ?? 0) < 0)
-                    NavigationLink("Fare suggestions") { FareSuggestionsScreen() }
+                    NavigationLink { FareSuggestionsScreen() } label: { Text("Fare suggestions") }
                 } footer: { if let outcome { Text(verbatim: said(outcome)) } }
             }
-            .navigationTitle("Trip fares")
+            .navigationTitle(Text("Trip fares"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

@@ -43,7 +43,7 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     /// How full its fullest train is expected to be, where that is worth a word (`Crowding.row`).
     var crowd: Int?
 
-    var flagText: String? { flag.map { $0 == .tight ? "Tight connection" : "Missed connection" } }
+    var flagText: String? { flag.map { $0 == .tight ? String(localized: "Tight connection") : String(localized: "Missed connection") } }
 }
 
 /// "Leave in 5 min": what to do first, on the sheet's head.
@@ -59,15 +59,17 @@ nonisolated struct FirstAction: Sendable {
 }
 
 nonisolated extension JourneyTimeline {
-    static func changesText(_ rides: Int, onFoot: String = "On foot") -> String {
-        rides == 0 ? onFoot : rides == 1 ? "Direct" : "\(rides - 1) \(rides == 2 ? "change" : "changes")"
+    static func changesText(_ rides: Int, onFoot: String = String(localized: "On foot")) -> String {
+        rides == 0 ? onFoot : rides == 1 ? String(localized: "Direct") : rides == 2 ? String(localized: "1 change") : String(localized: "\(rides - 1) changes")
     }
 
     /// "Leave in 5 min", "Leaves now", "Left 3 min ago"; "" an hour or more before (the time says it).
     static func leavePhrase(_ s: Double, onFoot: Bool) -> String {
-        if s < -45 { return "Left \(SwissTime.shortDuration(Int((-s).rounded()))) ago" }
-        if s < 60 { return onFoot ? "Leave now" : "Leaves now" }
-        return s < 3600 ? "\(onFoot ? "Leave" : "Leaves") in \(SwissTime.shortDuration(Int(s / 60) * 60))" : ""
+        if s < -45 { return String(localized: "Left \(SwissTime.shortDuration(Int((-s).rounded()))) ago") }
+        if s < 60 { return onFoot ? String(localized: "Leave now") : String(localized: "Leaves now") }
+        if s >= 3600 { return "" }
+        let left = SwissTime.shortDuration(Int(s / 60) * 60)
+        return onFoot ? String(localized: "Leave in \(left)") : String(localized: "Leaves in \(left)")
     }
 
     func chain(limit: Int = .max, showLong: Bool = false) -> JourneyChain {
@@ -101,22 +103,22 @@ nonisolated extension JourneyTimeline {
         let first = rides.first, t0 = start, t1 = max(end, t0 + 60), onFoot = steps.first?.kind == .walk, dep = first?.from.live(arrival: false)
         let secs = (onFoot ? t0 : dep ?? t0) - c.now, notes = JourneyNotes.rowNotes(journey, extraMin: extraMin, shown: rowSpares(now: c.now))
         let cancelled = !c.onboard && rides.contains { $0.trouble(now: Date(timeIntervalSince1970: c.now)) == .cancelled }
-        let late = first?.from.lateMinutes(arrival: false) ?? 0, phrase = c.onboard ? "On board" : Self.leavePhrase(secs, onFoot: onFoot)
+        let late = first?.from.lateMinutes(arrival: false) ?? 0, phrase = c.onboard ? String(localized: "On board") : Self.leavePhrase(secs, onFoot: onFoot)
         var board: JourneyRowModel.Board?
         if let first, let dep, !c.onboard, !cancelled { board = .init(clock: SwissTime.clock(UInt32(dep)), late: late >= 2 ? late : 0, platform: QuayInfo(first, arrival: false)) }
         return JourneyRowModel(
-            id: journey.id, title: cancelled ? "Cancelled" : phrase.isEmpty ? SwissTime.clock(UInt32(max(0, t0))) : phrase, cancelled: cancelled,
+            id: journey.id, title: cancelled ? String(localized: "Cancelled") : phrase.isEmpty ? SwissTime.clock(UInt32(max(0, t0))) : phrase, cancelled: cancelled,
             gone: cancelled || (!c.onboard && secs < -45), arrive: SwissTime.clock(UInt32(max(0, end))), chain: chain(showLong: true),
             duration: SwissTime.shortDuration(Int((t1 - t0).rounded())), changes: Self.changesText(rides.count), board: board, flag: notes.flag,
             alert: notes.alert.map { ($0.text, $0.severity) },
-            outside: c.lessOutside ? "\(OutsideModel.outside(of: journey, shelter: c.shelter).minutes) min outside" : nil, meeting: c.meeting, crowd: c.onboard ? nil : Crowding.row(rides))
+            outside: c.lessOutside ? outsideText(c) : nil, meeting: c.meeting, crowd: c.onboard ? nil : Crowding.row(rides))
     }
 
     /// "Leave in 5 min" and the platform of the first ride.
     func firstAction(_ c: SheetContext) -> FirstAction {
         let i = steps.firstIndex { $0.kind == .ride }, ride = i.map { rides[steps[$0].ride!] }, platform = ride.map { QuayInfo($0, arrival: false) }
         if c.onboard, let i, let t1 = steps[i].t1, c.now <= t1 + 60 {
-            return FirstAction(text: "On board · get off at", stop: ride!.to.stopName, state: .plain, late: 0)
+            return FirstAction(text: String(localized: "On board · get off at"), stop: ride!.to.stopName, state: .plain, late: 0)
         }
         let onFoot = steps.first?.kind == .walk
         guard let when = onFoot ? steps[0].t0 : i.flatMap({ steps[$0].t0 }) else { return FirstAction(text: "", state: .plain, late: 0, platform: platform) }
@@ -128,10 +130,11 @@ nonisolated extension JourneyTimeline {
     /// "12:04 – 13:10", "1 h 06 min · 2 changes · 9 min outside".
     func head(_ c: SheetContext) -> (times: String, summary: String) {
         let metres = rides.isEmpty ? walkMetres(0) ?? 0 : 0
-        var summary = "\(SwissTime.shortDuration(Int((end - start).rounded()))) · \(Self.changesText(rides.count, onFoot: metres > 0 ? "\(Self.distance(Double(metres))) on foot" : "On foot"))"
-        if c.lessOutside { summary += " · \(OutsideModel.outside(of: journey, shelter: c.shelter).minutes) min outside" }
+        var summary = "\(SwissTime.shortDuration(Int((end - start).rounded()))) · \(Self.changesText(rides.count, onFoot: metres > 0 ? String(localized: "\(Self.distance(Double(metres))) on foot") : String(localized: "On foot")))"
+        if c.lessOutside { summary += " · \(outsideText(c))" }
         return ("\(SwissTime.clock(UInt32(max(0, start)))) – \(SwissTime.clock(UInt32(max(0, end))))", summary)
     }
+    private func outsideText(_ c: SheetContext) -> String { String(localized: "\(OutsideModel.outside(of: journey, shelter: c.shelter).minutes) min outside") }
     /// Two minutes past its end: "This journey has ended".
     func hasEnded(now: Double) -> Bool { now > end + 120 }
 }
@@ -142,13 +145,14 @@ nonisolated enum JourneyListModel {
     static func rows(_ list: [JourneyTimeline], meetings: [String: Meeting] = [:], all: Bool = false, open: String? = nil,
                      onboard: Set<String> = [], _ c: SheetContext) -> (rows: [JourneyRowModel], hidden: Int) {
         let shown = list.filter { all || $0.journey.id == open || meetings[$0.journey.id]?.offered != false }
-        var last = "Today"
+        let now = Date(timeIntervalSince1970: c.now)
+        var last = SwissTime.dayLabel(now, now: now)
         let rows = shown.map { t -> JourneyRowModel in
             var own = c
             own.meeting = meetings[t.journey.id]
             own.onboard = onboard.contains(t.journey.id)
             var r = t.row(own)
-            let day = SwissTime.dayLabel(t.journey.departure, now: Date(timeIntervalSince1970: c.now))
+            let day = SwissTime.dayLabel(t.journey.departure, now: now)
             if day != last { r.day = day }
             last = day
             return r
@@ -159,18 +163,17 @@ nonisolated enum JourneyListModel {
     /// Set where nothing later came since the timetable ends: "No later journeys: the timetable ends on Sat 12 Dec."
     static func timetableEnd(last: Date, validTo: String, now: Date = Date()) -> String? {
         guard !validTo.isEmpty, SwissTime.date(last) >= validTo, let day = SwissTime.moment(date: validTo, time: "12:00") else { return nil }
-        return "No later journeys: the timetable ends on \(lowercased(SwissTime.dayLabel(day, now: now)))."
+        return String(localized: "No later journeys: the timetable ends on \(SwissTime.dayLabel(day, now: now, inSentence: true)).")
     }
 
     /// The timetable does not cover the day asked for.
     static func notCovered(asked: Date, validFrom: String, validTo: String, now: Date = Date()) -> String {
-        func day(_ d: String) -> String { SwissTime.moment(date: d, time: "12:00").map { lowercased(SwissTime.dayLabel($0, now: now)) } ?? d }
-        let date = SwissTime.date(asked), what = "The timetable for \(day(date)) isn't available"
-        if !validTo.isEmpty, date > validTo { return "\(what) yet — it covers trips until \(day(validTo))." }
-        if !validFrom.isEmpty, date < validFrom { return "\(what) — it covers trips from \(day(validFrom))." }
-        return "\(what)."
+        func day(_ d: String) -> String { SwissTime.moment(date: d, time: "12:00").map { SwissTime.dayLabel($0, now: now, inSentence: true) } ?? d }
+        let date = SwissTime.date(asked)
+        if !validTo.isEmpty, date > validTo { return String(localized: "The timetable for \(day(date)) isn't available yet — it covers trips until \(day(validTo)).") }
+        if !validFrom.isEmpty, date < validFrom { return String(localized: "The timetable for \(day(date)) isn't available — it covers trips from \(day(validFrom)).") }
+        return String(localized: "The timetable for \(day(date)) isn't available.")
     }
-    private static func lowercased(_ day: String) -> String { ["Today", "Tomorrow", "Yesterday"].contains(day) ? day.lowercased() : day }
 }
 
 nonisolated extension JourneyChain {
@@ -178,12 +181,14 @@ nonisolated extension JourneyChain {
     var spoken: String {
         var parts = items.map { item -> String in
             switch item {
-            case .walk(let minutes, let over): return "Walk \(minutes) \(minutes == 1 ? "minute" : "minutes")" + (over ? ", longer than your maximum walk" : "")
+            case .walk(let minutes, let over):
+                let walk = minutes == 1 ? String(localized: "Walk 1 minute") : String(localized: "Walk \(minutes) minutes")
+                return over ? "\(walk), \(String(localized: "longer than your maximum walk"))" : walk
             case .ride(let line): return "\(line.mode.word) \(line.label)"
-            case .via(let name, _): return "via \(name)"
+            case .via(let name, _): return String(localized: "via \(name)")
             }
         }
-        if more > 0 { parts.append("and \(more) more") }
+        if more > 0 { parts.append(String(localized: "and \(more) more")) }
         return parts.joined(separator: ", ")
     }
 }
@@ -191,15 +196,15 @@ nonisolated extension JourneyChain {
 nonisolated extension JourneyRowModel {
     /// The row in one sentence, for VoiceOver.
     var spoken: String {
-        var out = [title, "arrive \(arrive)", chain.spoken, duration, changes]
+        var out = [title, String(localized: "arrive \(arrive)"), chain.spoken, duration, changes]
         if let board {
-            out.append(["Board \(board.clock)", board.late > 0 ? "\(board.late) minutes late" : nil, board.platform.spoken].compactMap { $0 }.joined(separator: ", "))
+            out.append([String(localized: "Board \(board.clock)"), SheetTime.spoken(late: board.late), board.platform.spoken].compactMap { $0 }.joined(separator: ", "))
         }
         if let flagText { out.append(flagText) }
         if let alert { out.append(alert.text) }
-        if let crowd { out.append("Crowding \(Crowding.word(crowd))") }
+        if let crowd { out.append(Crowding.text(crowd)) }
         if let outside { out.append(outside) }
-        if let meeting { out.append("Meet at \(meeting.stop), \(SwissTime.clock(UInt32(max(0, meeting.at)))), \(meeting.text)") }
+        if let meeting { out.append("\(String(localized: "Meet at \(meeting.stop)")), \(SwissTime.clock(UInt32(max(0, meeting.at)))), \(meeting.text)") }
         return out.filter { !$0.isEmpty }.joined(separator: ". ")
     }
 }

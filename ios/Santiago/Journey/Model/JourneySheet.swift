@@ -44,9 +44,9 @@ nonisolated struct SpareLine: Hashable, Sendable {
     init(_ s: Spare) {
         level = s.level
         text = s.level != .missed ? s.text
-            : s.estimated ? "Change may be missed — about \(max(1, Int((-s.seconds / 60).rounded()))) min short"
-            : "Missed change — \(SwissTime.exactDuration(Int((-s.seconds).rounded()))) too late"
-        note = s.level == .missed ? nil : s.short ? "less than your \(s.extraMin) min extra change time" : s.estimated ? "the walk is estimated" : nil
+            : s.estimated ? String(localized: "Change may be missed — about \(max(1, Int((-s.seconds / 60).rounded()))) min short")
+            : String(localized: "Missed change — \(SwissTime.exactDuration(Int((-s.seconds).rounded()))) too late")
+        note = s.level == .missed ? nil : s.short ? String(localized: "less than your \(s.extraMin) min extra change time") : s.estimated ? String(localized: "the walk is estimated") : nil
     }
 }
 
@@ -62,7 +62,16 @@ nonisolated struct SheetTime: Hashable, Sendable {
         late = c.lateMinutes(arrival: arrival)
     }
     var delay: String? { late == 0 ? nil : "\(late > 0 ? "+" : "−")\(abs(late)) min" }
-    var spokenDelay: String? { late == 0 ? nil : "\(abs(late)) \(abs(late) == 1 ? "minute" : "minutes") \(late > 0 ? "late" : "early")" }
+    var spokenDelay: String? { Self.spoken(late: late) }
+    /// "3 minutes late", "1 minute early"; nil on time.
+    static func spoken(late: Int) -> String? {
+        switch late {
+        case 0: return nil
+        case 1: return String(localized: "1 minute late")
+        case -1: return String(localized: "1 minute early")
+        default: return late > 0 ? String(localized: "\(late) minutes late") : String(localized: "\(-late) minutes early")
+        }
+    }
 }
 
 nonisolated enum SheetItem: Sendable {
@@ -227,7 +236,7 @@ nonisolated extension JourneyTimeline {
             let q = QuayInfo(rides[n], arrival: false)
             return q.title.map { ($0, false) } ?? (rides[n].from.stopName, true)
         }
-        return st.toName.isEmpty ? ("your destination", false) : (st.toName, true)
+        return st.toName.isEmpty ? (String(localized: "your destination"), false) : (st.toName, true)
     }
 
     /// The directions of a walk, with a change of floor its line does not have, and the arrival.
@@ -238,18 +247,18 @@ nonisolated extension JourneyTimeline {
             let at = st.kind == .walk ? (st.isFinal || st.via == .to ? 0 : out.count) : (out.count + 1) / 2
             out.insert(WalkDirection(kind: l.to < l.from ? .stairsDown : .stairsUp, text: l.text, from: l.from, to: l.to), at: at)
         }
-        if !out.isEmpty { out.append(WalkDirection(kind: .arrive, text: "Arrive at \(walkTarget(i).text)", coordinates: line.last.map { [$0] } ?? [])) }
+        if !out.isEmpty { out.append(WalkDirection(kind: .arrive, text: String(localized: "Arrive at \(walkTarget(i).text)"), coordinates: line.last.map { [$0] } ?? [])) }
         return out
     }
 
     static func waitText(_ w: OutsideWait) -> String? {
         if w.secs < 120 { return nil }
-        if w.refuge { return "Wait indoors, \(max(1, Int(((w.refugeS ?? 0) / 60).rounded()))) min away" }
+        if w.refuge { return String(localized: "Wait indoors, \(max(1, Int(((w.refugeS ?? 0) / 60).rounded()))) min away") }
         switch w.cover {
-        case .indoor: return "Stop indoors"
-        case .under: return "Stop underground"
-        case .roof: return "Roof at the stop"
-        default: return "No roof known at the stop"
+        case .indoor: return String(localized: "Stop indoors")
+        case .under: return String(localized: "Stop underground")
+        case .roof: return String(localized: "Roof at the stop")
+        default: return String(localized: "No roof known at the stop")
         }
     }
 
@@ -266,7 +275,7 @@ nonisolated extension JourneyTimeline {
         }
         if st.kind == .walk, !st.isFinal, let n = st.nextRide, st.reroute == nil, let t0 = st.t0, let t1 = st.t1, rides[n].trouble() != .cancelled, let dep = rides[n].from.live(arrival: false) {
             let early = JourneyNotes.earlyText(walkArrival: UInt32(max(0, t1)), rideDeparture: UInt32(dep))
-            if !early.isEmpty { out.append(StepNote(text: "Leave by \(clock(t0)) \(early)")) }
+            if !early.isEmpty { out.append(StepNote(text: String(localized: "Leave by \(clock(t0)) \(early)"))) }
         }
         let said = st.walks.flatMap { JourneyNotes.walkAlerts(journey, $0) }
         out += said.map { a in
@@ -281,11 +290,11 @@ nonisolated extension JourneyTimeline {
 
     private func walkItem(_ i: Int, _ c: SheetContext) -> WalkItem {
         let st = steps[i], change = st.kind == .change, seconds = st.minutes > 0 ? Double(st.minutes * 60) : max(1, st.walkS ?? 0)
-        let target = walkTarget(i), spare = spare(at: i, now: c.now), lead = change ? "Change to" : "Walk to"
+        let target = walkTarget(i), spare = spare(at: i, now: c.now), lead = change ? String(localized: "Change to") : String(localized: "Walk to")
         if change {
             let a = rides[st.from!], b = rides[st.next!], p = QuayInfo(a, arrival: true), q = QuayInfo(b, arrival: false)
-            if st.minutes == 0, st.lines.isEmpty, a.to.stopName == b.from.stopName, !p.label.isEmpty, p.word == q.word, p.label == q.label {
-                let text = "Change at the same \(q.word.lowercased())"
+            if st.minutes == 0, st.lines.isEmpty, a.to.stopName == b.from.stopName, !p.label.isEmpty, p.kind == q.kind, p.label == q.label {
+                let text = q.kind.sameChange
                 return WalkItem(step: i, isChange: true, lead: text, target: "", targetIsName: false, duration: "", meta: [], stepFree: false,
                                 spare: spare.map(SpareLine.init), notes: [], directions: [], spoken: text, samePlatform: true)
             }
@@ -294,24 +303,24 @@ nonisolated extension JourneyTimeline {
         var meta: [String] = []
         if change, st.minutes == 0 {
             let p = QuayInfo(rides[st.from!], arrival: true), q = QuayInfo(rides[st.next!], arrival: false)
-            if !p.label.isEmpty, !q.label.isEmpty { meta.append(p.word == q.word ? "\(p.word) \(p.label) → \(q.label)" : "\(p.short) \(p.label) → \(q.short) \(q.label)") }
+            if !p.label.isEmpty, !q.label.isEmpty { meta.append(p.kind == q.kind ? "\(p.word) \(p.label) → \(q.label)" : "\(p.short) \(p.label) → \(q.short) \(q.label)") }
         }
         if metres > 0 { meta.append(Self.distance(Double(metres))) }
         if climb > 0 { meta.append("↑ \(climb) m") }
-        if let level { meta.append(String(level.text.dropFirst(3))) }
+        if let level { meta.append(level.short) }
         if !feats.text.isEmpty { meta.append(feats.text.joined(separator: ", ")) }
         if let spare, spare.easy { meta.append(spare.text) }
         var spoken = "\(lead) \(target.text), \(dur(seconds))"
         if metres > 0 { spoken += ", \(Self.distance(Double(metres)))" }
-        if climb > 0 { spoken += ", \(climb) m uphill" }
+        if climb > 0 { spoken += ", \(String(localized: "\(climb) m uphill"))" }
         if !feats.text.isEmpty { spoken += ", \(feats.text.joined(separator: ", "))" }
-        if feats.stepFree { spoken += ", step-free" }
+        if feats.stepFree { spoken += ", \(String(localized: "step-free"))" }
         let onward = viaSpare(at: i, now: c.now).flatMap { $0.level == .missed ? SpareLine($0) : nil }
         let kind: Kante_V1_WalkKind = st.via == .to ? .toVia : st.via == .from ? .fromVia : st.isFinal ? .egress : .access
         var over: SpareLine?
         if !change, journey.longWalks.contains(kind) {
             over = SpareLine(Spare(0, estimated: false, extraMin: 0))
-            (over!.text, over!.note) = ("Longer than your maximum walk", "\(c.maxWalkMin) min")
+            (over!.text, over!.note) = (String(localized: "Longer than your maximum walk"), "\(c.maxWalkMin) min")
         }
         return WalkItem(step: i, isChange: change, lead: lead, target: target.text, targetIsName: target.isName, duration: dur(seconds), meta: meta, stepFree: feats.stepFree,
                         spare: spare.flatMap { $0.easy ? nil : SpareLine($0) }, onward: onward, notes: walkNotes(i, spare: spare, c), overMaximum: over,
@@ -337,25 +346,25 @@ nonisolated extension JourneyTimeline {
             let arr = s.alight.live(arrival: true), dep = s.board.live(arrival: false), works = s.planned || s.spareS >= 0
             let gone = !works && dep != nil && arr != nil && dep! < arr!, here = s.alight.stopName, board = s.board.stopName
             return .stop(.init(clock: clock(arr), name: here, planned: s.planned, works: works, walk: works && s.walkS > 0 ? dur(Double(s.walkS)) : nil,
-                               next: gone ? "\(lb.label) leaves first" : "\(lb.label) \(clock(dep))", board: works && board != here ? board : nil,
+                               next: gone ? String(localized: "\(lb.label) leaves first") : "\(lb.label) \(clock(dep))", board: works && board != here ? board : nil,
                                spare: gone || (s.planned && warning != nil) ? nil : JourneyNotes.spareText(Int(s.spareS)), isEnd: last && ends))
         }
         var rows: [LadderItem.Row] = []
         if folds && !open {
-            rows = [row(planned, last: false), .fold(more: true, text: "Also at \(works.filter { $0.alight.seq != planned.alight.seq }.map(\.alight.stopName).joined(separator: ", "))")]
+            rows = [row(planned, last: false), .fold(more: true, text: String(localized: "Also at \(works.filter { $0.alight.seq != planned.alight.seq }.map(\.alight.stopName).joined(separator: ", "))"))]
         } else {
             for (n, s) in stops.enumerated() {
                 let prior = n > 0 ? Int(stops[n - 1].board.seq) : -1
                 for (seq, k) in b.seqIndex[0].sorted(by: { $0.key < $1.key }) where Int(seq) > prior && seq < s.board.seq && !stops.contains(where: { $0.board.seq == seq }) {
-                    rows.append(.passed(name: b.stops[k].stopName, note: "\(lb.label) only"))
+                    rows.append(.passed(name: b.stops[k].stopName, note: String(localized: "\(lb.label) only")))
                 }
                 rows.append(row(s, last: n == stops.count - 1))
             }
-            if folds { rows.append(.fold(more: false, text: "Fewer stops")) }
+            if folds { rows.append(.fold(more: false, text: String(localized: "Fewer stops"))) }
         }
         return LadderItem(step: i, from: la, to: lb, headsign: b.headsign, rows: rows, features: feats.text, stepFree: feats.stepFree, warning: warning,
                           warnsAtStop: stops.contains(where: \.planned), notes: walkNotes(i, spare: spare, c), directions: directions(i),
-                          tail: "\(la.label) \(ends ? "ends at" : "goes on to")", tailName: leg.headsign, endsHere: ends && !(folds && !open))
+                          tail: ends ? String(localized: "\(la.label) ends at") : String(localized: "\(la.label) goes on to"), tailName: leg.headsign, endsHere: ends && !(folds && !open))
     }
 
     // MARK: Rides
@@ -372,22 +381,22 @@ nonisolated extension JourneyTimeline {
             if groups[key] == nil { order.append(key) }
             groups[key, default: []].append(w)
         }
-        func end(_ w: JourneyNotes.Way) -> String { last ? "there \(clock(Double(w.arr)))" : next.map { JourneyNotes.spareText(Int($0) - Int(w.arr)) } ?? "" }
+        func end(_ w: JourneyNotes.Way) -> String { last ? String(localized: "there \(clock(Double(w.arr)))") : next.map { JourneyNotes.spareText(Int($0) - Int(w.arr)) } ?? "" }
         let shown = order.map { key -> RideItem.Ways.Way in
-            let list = groups[key]!, w = list[0], foot = w.walkS >= 60 ? "\(dur(Double(w.walkS))) on foot" : ""
+            let list = groups[key]!, w = list[0], foot = w.walkS >= 60 ? String(localized: "\(dur(Double(w.walkS))) on foot") : ""
             if let line = w.line, badges.count < 4, !badges.contains(where: { $0.category == line.category && $0.number == line.number }) { badges.append(line) }
             let title: String, details: [String]
             switch w.kind {
             case .ride:
                 let later = list.dropFirst().map { "\(clock(Double($0.dep))) (\(end($0)))" }
                 title = clock(Double(w.dep))
-                details = ["\(w.board ?? "") → \(w.alight ?? "")", foot, end(w), later.isEmpty ? "" : "also \(later.joined(separator: ", "))"]
-            case .stay: (title, details) = ("Stay on to \(w.alight ?? "")", [foot.isEmpty ? "" : "then \(foot)", end(w)])
-            case .walk: (title, details) = ("Walk \(dur(Double(w.walkS)))", [end(w)])
+                details = ["\(w.board ?? "") → \(w.alight ?? "")", foot, end(w), later.isEmpty ? "" : String(localized: "also \(later.joined(separator: ", "))")]
+            case .stay: (title, details) = (String(localized: "Stay on to \(w.alight ?? "")"), [foot.isEmpty ? "" : String(localized: "then \(foot)"), end(w)])
+            case .walk: (title, details) = (String(localized: "Walk \(dur(Double(w.walkS)))"), [end(w)])
             }
             return .init(kind: w.kind, line: w.line, title: title, details: details.filter { !$0.isEmpty })
         }
-        return .init(badges: badges, onFoot: groups["walk"] != nil, note: last ? "Each gets you there about as soon" : "Each still makes the next connection", ways: shown)
+        return .init(badges: badges, onFoot: groups["walk"] != nil, note: last ? String(localized: "Each gets you there about as soon") : String(localized: "Each still makes the next connection"), ways: shown)
     }
 
     private func stand(_ r: JourneyRide, _ q: QuayInfo, _ c: SheetContext) -> RideItem.Stand? {
@@ -395,10 +404,10 @@ nonisolated extension JourneyTimeline {
         let next = r.stops.count > 1 ? r.stops[1].stopName : nil
         let s = RideItem.Stand(
             side: q.edge.flatMap { $0.side.isEmpty ? nil : $0.side.prefix(1).uppercased() + $0.side.dropFirst() },
-            sectors: q.sectors.isEmpty ? nil : "\(q.sectors.filter(\.isLetter).count == 1 ? "Sector" : "Sectors") \(q.sectors)",
-            level: q.edge?.level.flatMap { $0 == 0 ? nil : "Level \(QuayText.level(Float($0)))" }, access: a?.text, accessOK: a?.ok ?? true,
-            next: next, compass: next == nil ? nil : q.travel, compassWord: next == nil ? nil : q.compass.map { "Leaves towards the \($0)" },
-            changed: q.planned.map { "Changed today: \(q.word) \(q.label) (was \($0))" }, unknown: q.edge == nil ? "Platform or bay unknown. Map pin shows the stop." : nil,
+            sectors: q.sectors.isEmpty ? nil : q.sectors.filter(\.isLetter).count == 1 ? String(localized: "Sector \(q.sectors)") : String(localized: "Sectors \(q.sectors)"),
+            level: q.edge?.level.flatMap { $0 == 0 ? nil : String(localized: "Level \(QuayText.level(Float($0)))") }, access: a?.text, accessOK: a?.ok ?? true,
+            next: next, compass: next == nil ? nil : q.travel, compassWord: next == nil ? nil : q.leavesTowards,
+            changed: q.planned.map { String(localized: "Changed today: \(q.word) \(q.label) (was \($0))") }, unknown: q.edge == nil ? String(localized: "Platform or bay unknown. Map pin shows the stop.") : nil,
             urgent: q.planned != nil || q.edge == nil || (access != .unspecified && a?.ok != true))
         return s
     }
@@ -424,27 +433,28 @@ nonisolated extension JourneyTimeline {
             let from = turn.map { stops[$0.k].live(arrival: false) } ?? t0, to = m < shown.count ? stops[shown[m].k].live(arrival: true) : t1
             let time = dur(max(0, (to ?? 0) - (from ?? 0)))
             return .init(line: turn?.line ?? r.line, headsign: turn?.to ?? r.headsign,
-                         summary: b > a ? "\(count) \(count == 1 ? "stop" : "stops") · \(time)" : count > 0 ? "Non-stop · \(time)" : time,
+                         summary: b > a ? (count == 1 ? String(localized: "1 stop · \(time)") : String(localized: "\(count) stops · \(time)")) : count > 0 ? String(localized: "Non-stop · \(time)") : time,
                          stops: a < b ? (a..<b).map { k in
                              .init(clock: clock(stops[k].live(arrival: true) ?? stops[k].live(arrival: false)), name: stops[k].stopName, onRequest: stops[k].onRequest,
                                    isVia: k == viaK, skipped: stops[k].skipped)
                          } : [],
-                         turn: turn.map { .init(time: SheetTime(stops[$0.k], arrival: true), text: $0.splits ? "Train splits at" : "at", stop: stops[$0.k].stopName, splits: $0.splits) })
+                         turn: turn.map { .init(time: SheetTime(stops[$0.k], arrival: true), text: $0.splits ? String(localized: "Train splits at") : String(localized: "at", comment: "before a stop’s name"), stop: stops[$0.k].stopName, splits: $0.splits) })
         }
         let trouble = r.trouble(aboard: c.riding.contains(n), now: Date(timeIntervalSince1970: c.now)), boarding = !aboard && i >= c.firstUnboarded
-        var notes = onward.filter { !$0.splits }.map { StepNote(text: "Stay on board, it goes on as", line: $0.line, name: $0.to) }
-        if let viaK { notes.append(StepNote(icon: .stay, text: "Via", name: stops[viaK].stopName, time: clock(stops[viaK].live(arrival: true) ?? stops[viaK].live(arrival: false)))) }
-        if let m = c.meeting, r.legs.contains(where: { $0.tripID == m.tripID }) { notes.append(StepNote(icon: .join, text: "Together from", name: m.stop, time: clock(m.at))) }
+        var notes = onward.filter { !$0.splits }.map { StepNote(text: String(localized: "Stay on board, it goes on as"), line: $0.line, name: $0.to) }
+        if let viaK { notes.append(StepNote(icon: .stay, text: String(localized: "Via"), name: stops[viaK].stopName, time: clock(stops[viaK].live(arrival: true) ?? stops[viaK].live(arrival: false)))) }
+        if let m = c.meeting, r.legs.contains(where: { $0.tripID == m.tripID }) { notes.append(StepNote(icon: .join, text: String(localized: "Together from"), name: m.stop, time: clock(m.at))) }
         let headway = JourneyNotes.headwayText(r)
         if boarding, !headway.isEmpty { notes.append(StepNote(icon: .clock, text: headway)) }
         let stand = boarding ? stand(r, q, c) : nil, train = boarding && r.line.mode == .train
         return RideItem(
             step: i, ride: n, line: r.line, headsign: r.headsign,
             board: !before.isEmpty ? .ladder : aboard ? .aboard(since: r.from.stopName) : .stop(SheetTime(r.from, arrival: false), name: r.from.stopName, platform: q),
-            trouble: trouble.map { $0 == .cancelled ? "Cancelled" : "No longer stops at \(($0 == .from ? r.from : r.to).stopName)" },
-            split: trouble == nil ? split.map { StepNote(icon: .alert, warning: true, text: "\(boarding ? "Board the section for" : "Stay in the section for") \($0.destination). Train splits at \($0.at).") } : nil,
+            trouble: trouble.map { $0 == .cancelled ? String(localized: "Cancelled") : String(localized: "No longer stops at \(($0 == .from ? r.from : r.to).stopName)") },
+            split: trouble == nil ? split.map { StepNote(icon: .alert, warning: true, text: boarding ? String(localized: "Board the section for \($0.destination). Train splits at \($0.at).")
+                : String(localized: "Stay in the section for \($0.destination). Train splits at \($0.at).")) } : nil,
             notes: notes, timetableOnly: !r.from.hasForecast(arrival: false) && !r.to.hasForecast(arrival: true), parts: (0...shown.count).map(part),
-            stand: stand, hasCoaches: train && r.mode == .rail, boardingTitle: train ? "Platform & coaches" : stand != nil && !stand!.urgent ? "Where to board" : nil,
+            stand: stand, hasCoaches: train && r.mode == .rail, boardingTitle: train ? String(localized: "Platform & coaches") : stand != nil && !stand!.urgent ? String(localized: "Where to board") : nil,
             otherWays: boarding ? otherWays(i) : nil,
             alight: after.isEmpty ? (SheetTime(r.to, arrival: true), r.to.stopName, QuayInfo(r, arrival: true)) : nil)
     }
@@ -454,7 +464,7 @@ nonisolated extension JourneyTimeline {
     /// The journey from top to bottom; `open`: the changes whose other stops are unfolded (by their step).
     func items(_ c: SheetContext, open: Set<Int> = []) -> [SheetItem] {
         var out: [SheetItem] = []
-        if let first = steps.first, first.kind == .walk { out.append(.place(.init(kind: .from, clock: clock(first.t0), name: c.origin))) }
+        if let first = steps.first, first.kind == .walk { out.append(.place(.init(kind: .from, clock: clock(first.t0), name: JourneyEnd.shown(c.origin)))) }
         let spot = viaSpot, arrival = viaArrival(now: c.now)
         for (i, st) in steps.enumerated() where st.kind != .arrive {
             var side: Bool? // the via's own row: before (false) or after this step
@@ -466,22 +476,22 @@ nonisolated extension JourneyTimeline {
             }
             func row() -> SheetItem {
                 .place(.init(kind: .via, clock: clock(arrival?.t ?? (side == true ? st.t1 : st.t0)), name: via!.place.title,
-                             note: via!.stayS > 0 ? "Via · stay at least \(dur(Double(via!.stayS)))" : "Via"))
+                             note: via!.stayS > 0 ? String(localized: "Via · stay at least \(dur(Double(via!.stayS)))") : String(localized: "Via")))
             }
             if side == false { out.append(row()) }
             let stops = ladder(i)
             out.append(st.kind == .ride ? .ride(rideItem(i, c)) : !stops.isEmpty ? .ladder(ladderItem(i, stops, open: open.contains(i), c)) : .walk(walkItem(i, c)))
             if side == true { out.append(row()) }
         }
-        if let last = steps.last(where: { $0.kind != .arrive }), last.kind == .walk, last.isFinal { out.append(.place(.init(kind: .to, clock: clock(end), name: destination))) }
+        if let last = steps.last(where: { $0.kind != .arrive }), last.kind == .walk, last.isFinal { out.append(.place(.init(kind: .to, clock: clock(end), name: JourneyEnd.shown(destination)))) }
         return out
     }
 
     /// What stands above the steps: the engine's warnings, and a via the live times no longer go through.
     func notices() -> [StepNote] {
         var out = JourneyNotes.topAlerts(journey).map { StepNote(icon: .alert, warning: true, text: $0.text) }
-        if let via, viaSpot == nil { out.append(StepNote(icon: .alert, warning: true, text: "No longer goes through", name: via.place.title)) }
+        if let via, viaSpot == nil { out.append(StepNote(icon: .alert, warning: true, text: String(localized: "No longer goes through"), name: via.place.title)) }
         return out
     }
-    static let senderNote = "Timed with the sender's settings: your walks and changes may take longer."
+    static var senderNote: String { String(localized: "Timed with the sender's settings: your walks and changes may take longer.") }
 }

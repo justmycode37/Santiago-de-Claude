@@ -41,7 +41,7 @@ struct JourneyTimeSheet: View {
                     Button("Leave now") { onSearch(.init()); dismiss() }.disabled(query.isNow && !isTouched)
                 }
             }
-            .navigationTitle("When")
+            .navigationTitle(Text("When"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }

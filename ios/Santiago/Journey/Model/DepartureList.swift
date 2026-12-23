@@ -17,7 +17,8 @@ nonisolated struct DepartureList: Sendable {
     var note: String?
     var hasMore: Bool
 
-    static let nothing = "No departures in the next hours.", others = "From other platforms:"
+    static var nothing: String { String(localized: "No departures in the next hours.") }
+    static var others: String { String(localized: "From other platforms:") }
 
     /// `edge`: the boarding point the board is of, by its place in `BoardStop.edges`, and its key; nil for the whole stop.
     init(_ board: [BoardDeparture], edge: (index: Int, key: String)?, now: Date, limit: Int) {

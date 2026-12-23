@@ -30,8 +30,9 @@ struct RailRow<Time: View, Mark: View, Content: View>: View {
     var body: some View {
         let big = size.isAccessibilitySize
         HStack(alignment: .top, spacing: 0) {
-            if !big { time().frame(width: timeWidth, alignment: .leading).frame(minHeight: line) }
-            mark().frame(width: Rail.middle * 2, height: line).frame(width: Rail.width, alignment: .leading)
+            // (the clear views keep the columns where a row has no time or no mark: the frame of an empty view takes no room)
+            if !big { ZStack { Color.clear.frame(height: 0); time() }.frame(width: timeWidth, alignment: .leading).frame(minHeight: line) }
+            ZStack { Color.clear; mark() }.frame(width: Rail.middle * 2, height: line).frame(width: Rail.width, alignment: .leading)
             VStack(alignment: .leading, spacing: 5) {
                 if big { time() }
                 content()

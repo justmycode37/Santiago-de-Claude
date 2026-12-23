@@ -22,7 +22,8 @@ struct CoachOrderView: View {
             Text(verbatim: CoachOrder.nothing).foregroundStyle(.secondary)
         } else {
             if let s = order.section {
-                Text("\(Text(verbatim: s.name).bold()) · \(s.sectors.count == 1 ? "Sector" : "Sectors") \(s.sectors.joined(separator: ", "))")
+                let at = s.sectors.joined(separator: ", ")
+                Text("\(Text(verbatim: s.name).bold()) · \(s.sectors.count == 1 ? String(localized: "Sector \(at)") : String(localized: "Sectors \(at)"))")
             }
             WrapLayout(spacing: 10, lineSpacing: 4) {
                 Text(verbatim: order.caption(now: now, retrying: model.retrying)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -32,8 +33,8 @@ struct CoachOrderView: View {
             if let crowd = order.crowd {
                 WrapLayout(spacing: 12, lineSpacing: 4) {
                     Text("Expected crowding").foregroundStyle(.secondary)
-                    if let n = crowd.first { CrowdWord(name: "1st", level: n) }
-                    if let n = crowd.second { CrowdWord(name: "2nd", level: n) }
+                    if let n = crowd.first { CrowdWord(name: String(localized: "1st", comment: "1st class"), level: n) }
+                    if let n = crowd.second { CrowdWord(name: String(localized: "2nd", comment: "2nd class"), level: n) }
                 }
             } else if order.crowdFailed {
                 if model.retrying { waiting("Loading crowding…") } else {
@@ -69,7 +70,7 @@ struct CrowdWord: View {
                 }
             }
             .accessibilityHidden(true)
-            Text(verbatim: name.isEmpty ? "Crowding \(Crowding.word(level))" : "\(name) \(Crowding.word(level))")
+            Text(verbatim: name.isEmpty ? Crowding.text(level) : "\(name) \(Crowding.word(level))")
         }
         .font(.subheadline)
         .accessibilityElement(children: .combine)

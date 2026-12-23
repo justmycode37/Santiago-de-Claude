@@ -22,7 +22,7 @@ nonisolated struct Meeting: Hashable, Sendable {
 
     /// "1 h 12 min together · +14 min".
     var text: String {
-        "\(SwissTime.shortDuration(Int(togetherS))) together" + (extraS >= 60 ? " · +\(SwissTime.shortDuration(Int(extraS)))" : "")
+        String(localized: "\(SwissTime.shortDuration(Int(togetherS))) together") + (extraS >= 60 ? " · +\(SwissTime.shortDuration(Int(extraS)))" : "")
     }
 }
 

@@ -4,14 +4,38 @@ import Foundation
 /// `platformOf`, `splitPlatform`, `levelShort`). The engine knows the exact platform or stop edge of a ride; where it
 /// only knows the stop, nothing is made up.
 nonisolated enum QuayText {
-    /// The word for a line's boarding points: trains and cable cars have platforms, boats piers, the rest bays.
-    static func noun(for line: ShownLine) -> String {
-        switch line.mode {
-        case .train, .cable: return "Platform"
-        case .boat: return "Pier"
-        default: return "Bay"
+    /// A line's boarding points: trains and cable cars have platforms, boats piers, the rest bays.
+    enum Kind: Hashable, Sendable {
+        case platform, bay, pier
+
+        init(_ mode: LineMode) { self = mode == .train || mode == .cable ? .platform : mode == .boat ? .pier : .bay }
+        init(_ line: ShownLine) { self.init(line.mode) }
+
+        var word: String {
+            switch self {
+            case .platform: return String(localized: "Platform")
+            case .bay: return String(localized: "Bay")
+            case .pier: return String(localized: "Pier")
+            }
+        }
+        /// "Pl.", where there is little room.
+        var short: String { self == .platform ? String(localized: "Pl.", comment: "short for Platform") : word }
+        var sameChange: String {
+            switch self {
+            case .platform: return String(localized: "Change at the same platform")
+            case .bay: return String(localized: "Change at the same bay")
+            case .pier: return String(localized: "Change at the same pier")
+            }
+        }
+        func nowLeaves(_ line: String, from label: String) -> String {
+            switch self {
+            case .platform: return String(localized: "\(line) now leaves from platform \(label).")
+            case .bay: return String(localized: "\(line) now leaves from bay \(label).")
+            case .pier: return String(localized: "\(line) now leaves from pier \(label).")
+            }
         }
     }
+    static func noun(for line: ShownLine) -> String { Kind(line).word }
 
     /// The platform a ride stops at today ("7", "7AB", "H"); nil at a stop without one.
     static func label(_ stop: Kante_V1_StopCall) -> String? {
@@ -43,13 +67,13 @@ nonisolated enum QuayText {
     static func title(_ stop: Kante_V1_StopCall, line: ShownLine) -> String? {
         guard let p = label(stop) else { return nil }
         let (num, sectors) = split(p)
-        return "\(noun(for: line)) \(num)\(sectors.isEmpty ? "" : " · sectors \(sectors)")"
+        return "\(noun(for: line)) \(num)\(sectors.isEmpty ? "" : " · \(String(localized: "sectors \(sectors)"))")"
     }
 
     /// The rest of what is known of the point: its floor (when not street level) and the side of the street.
     static func detail(_ stop: Kante_V1_StopCall) -> String? {
         var parts: [String] = []
-        if stop.quay.hasLevel, stop.quay.level != 0 { parts.append("floor \(level(stop.quay.level))") }
+        if stop.quay.hasLevel, stop.quay.level != 0 { parts.append(String(localized: "floor \(level(stop.quay.level))")) }
         if !stop.quay.side.text.isEmpty, stop.quay.noun != .track { parts.append(stop.quay.side.text) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -107,9 +131,10 @@ nonisolated struct QuayInfo: Hashable, Sendable {
     var label: String
     /// "A–D".
     var sectors: String
+    var kind: QuayText.Kind
     /// "Platform", "Bay", "Pier"; short: "Pl.".
-    var word: String
-    var short: String { word == "Platform" ? "Pl." : word }
+    var word: String { kind.word }
+    var short: String { kind.short }
     var edge: PlatformPoint.Edge?
     /// The direction the vehicle leaves in, degrees.
     var travel: Double?
@@ -123,7 +148,7 @@ nonisolated struct QuayInfo: Hashable, Sendable {
         let num = !own.isEmpty && parsed.sectors.isEmpty ? stop.quay.label : parsed.num
         label = num.isEmpty ? at.edge?.ref ?? "" : num
         sectors = parsed.sectors.isEmpty ? own : parsed.sectors
-        word = QuayText.noun(for: ride.line)
+        kind = QuayText.Kind(ride.line)
         edge = at.edge
         travel = at.travel
         let plan = stop.hasPlannedLabel ? QuayText.split(stop.plannedLabel).num : ""
@@ -133,8 +158,19 @@ nonisolated struct QuayInfo: Hashable, Sendable {
 
     /// "Platform 7"; nil without a label.
     var title: String? { label.isEmpty ? nil : "\(word) \(label)" }
-    var spoken: String? { title.map { planned == nil ? $0 : "\($0), changed from \(planned!)" } }
-    var compass: String? {
-        travel.map { ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Int((LiveGeo.norm($0) / 45).rounded()) % 8] }
+    var spoken: String? { title.map { planned == nil ? $0 : String(localized: "\($0), changed from \(planned!)") } }
+    /// "Leaves towards the north-east".
+    var leavesTowards: String? {
+        guard let travel else { return nil }
+        switch Int((LiveGeo.norm(travel) / 45).rounded()) % 8 {
+        case 0: return String(localized: "Leaves towards the north")
+        case 1: return String(localized: "Leaves towards the north-east")
+        case 2: return String(localized: "Leaves towards the east")
+        case 3: return String(localized: "Leaves towards the south-east")
+        case 4: return String(localized: "Leaves towards the south")
+        case 5: return String(localized: "Leaves towards the south-west")
+        case 6: return String(localized: "Leaves towards the west")
+        default: return String(localized: "Leaves towards the north-west")
+        }
     }
 }

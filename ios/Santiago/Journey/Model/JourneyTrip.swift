@@ -99,13 +99,15 @@ nonisolated struct JourneyTrip: Sendable {
     }
 
     enum Message {
-        static let noVia = "Via stops aren't available right now"
-        static func viaLeftOut(_ name: String) -> String { "\(name) is too close to the start or destination to route through it. Planned without it this time." }
-        static let sameEnds = "Start and destination can't be the same"
-        static let noWay = "No public transport connection found for this trip."
-        static let wrong = "Something went wrong while looking for connections."
-        static let stays = "Couldn’t replan. Your journey stays as it was."
-        static func pageFailed(earlier: Bool) -> String { "\(earlier ? "Earlier" : "Later") journeys could not be loaded." }
+        static var noVia: String { String(localized: "Via stops aren't available right now") }
+        static func viaLeftOut(_ name: String) -> String { String(localized: "\(name) is too close to the start or destination to route through it. Planned without it this time.") }
+        static var sameEnds: String { String(localized: "Start and destination can't be the same") }
+        static var noWay: String { String(localized: "No public transport connection found for this trip.") }
+        static var wrong: String { String(localized: "Something went wrong while looking for connections.") }
+        static var stays: String { String(localized: "Couldn’t replan. Your journey stays as it was.") }
+        static func pageFailed(earlier: Bool) -> String {
+            earlier ? String(localized: "Earlier journeys could not be loaded.") : String(localized: "Later journeys could not be loaded.")
+        }
     }
 }
 

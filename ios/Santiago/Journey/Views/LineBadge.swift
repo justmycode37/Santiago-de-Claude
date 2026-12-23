@@ -75,6 +75,6 @@ struct StopTimeView: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(late > 0 ? "\(SwissTime.clock(optional: expected)), \(late) minutes late" : SwissTime.clock(optional: expected ?? aimed))
+        .accessibilityLabel(Text(verbatim: [SwissTime.clock(optional: late > 0 ? expected : expected ?? aimed), late > 0 ? SheetTime.spoken(late: late) : nil].compactMap { $0 }.joined(separator: ", ")))
     }
 }

@@ -36,7 +36,7 @@ struct JourneyRow: View {
                         }
                     }
                     if let text = row.flagText, let flag = row.flag {
-                        Label(text, systemImage: "exclamationmark.triangle.fill").labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(flag.color ?? Palette.warn)
+                        Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }.labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(flag.color ?? Palette.warn)
                     }
                     if let crowd = row.crowd { CrowdWord(level: crowd).foregroundStyle(.secondary) }
                 }

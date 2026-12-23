@@ -67,8 +67,8 @@ final class DeparturesModel {
             if Task.isCancelled || error is CancellationError { return }
             // (an old board stays where there is one)
             if phase == .loaded { staleSince = isOnline ? nil : askedAt }
-            else if !isOnline { phase = .failed("No connection. Departures load once you’re back online.") }
-            else { phase = .failed((error as? KanteError)?.reason == .refused ? "Departures could not be loaded." : "Departures unavailable right now.") }
+            else if !isOnline { phase = .failed(String(localized: "No connection. Departures load once you’re back online.")) }
+            else { phase = .failed((error as? KanteError)?.reason == .refused ? String(localized: "Departures could not be loaded.") : String(localized: "Departures unavailable right now.")) }
         }
     }
 
@@ -119,7 +119,7 @@ struct DeparturesScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
-        .navigationTitle("Departures")
+        .navigationTitle(Text("Departures"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
         .refreshable { await model.load(stop) }
@@ -185,11 +185,12 @@ struct DeparturesScreen: View {
         .accessibilityHidden(true)
     }
 
+    private var word: String { mode?.noun ?? QuayText.Kind.platform.word }
     /// "Platform 7 · Level −1", "Station", "Stop".
     private var subtitle: String {
-        guard let ref, !ref.isEmpty else { return mode == .train || mode == .cable ? "Station" : "Stop" }
+        guard let ref, !ref.isEmpty else { return mode == .train || mode == .cable ? String(localized: "Station") : String(localized: "Stop") }
         let level = model.edge.flatMap { $0.index >= 0 ? model.stop?.edges[$0.index].level : nil }
-        return "\(mode?.noun ?? "Platform") \(ref)" + (level.map { $0 == 0 ? "" : " · Level \(QuayText.level(Float($0)))" } ?? "")
+        return "\(word) \(ref)" + (level.map { $0 == 0 ? "" : " · \(String(localized: "Level \(QuayText.level(Float($0)))"))" } ?? "")
     }
 
     @ViewBuilder private var platforms: some View {
@@ -202,7 +203,7 @@ struct DeparturesScreen: View {
                         let on = model.edge?.key == p
                         Button { pick(on ? nil : p) } label: { Text(verbatim: p).monospacedDigit() }
                             .buttonStyle(.chip(on: on))
-                            .accessibilityLabel(Text(verbatim: "\(mode?.noun ?? "Platform") \(p)"))
+                            .accessibilityLabel(Text(verbatim: "\(word) \(p)"))
                             .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
@@ -340,7 +341,7 @@ private struct DepartureRow: View {
 
     private var spoken: String {
         let d = row.departure
-        return [SwissTime.clock(d.api.dep), "\(d.line.mode.word) \(d.line.label)", d.towards, d.cancelled ? "Cancelled" : d.lateMinutes > 0 ? "\(d.lateMinutes) min late" : nil,
-                row.platform.map { "\(d.noun) \($0)" + (row.insteadOf.map { ", not \($0)" } ?? "") }].compactMap { $0 }.joined(separator: ", ")
+        return [SwissTime.clock(d.api.dep), "\(d.line.mode.word) \(d.line.label)", d.towards, d.cancelled ? String(localized: "Cancelled") : d.lateMinutes > 0 ? SheetTime.spoken(late: d.lateMinutes) : nil,
+                row.platform.map { "\(d.noun) \($0)" + (row.insteadOf.map { ", \(String(localized: "not \($0)"))" } ?? "") }].compactMap { $0 }.joined(separator: ", ")
     }
 }

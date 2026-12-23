@@ -15,11 +15,11 @@ nonisolated struct SavedJourney: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// "Bern → Olten → Zürich HB".
-    var title: String { ([j.from.title] + (j.via.map { [$0.place.title] } ?? []) + [j.to.title]).joined(separator: " → ") }
+    var title: String { ([JourneyEnd.shown(j.from.title)] + (j.via.map { [$0.place.title] } ?? []) + [JourneyEnd.shown(j.to.title)]).joined(separator: " → ") }
 
     /// "Today · Stay 30 min · 14:05 – 15:10 · IC 8".
     func subtitle(now: Date) -> String {
-        [SwissTime.dayLabel(Date(timeIntervalSince1970: Double(dep)), now: now), j.via.flatMap { $0.stayS > 0 ? "Stay \(SwissTime.shortDuration($0.stayS))" : nil },
+        [SwissTime.dayLabel(Date(timeIntervalSince1970: Double(dep)), now: now), j.via.flatMap { $0.stayS > 0 ? JourneyVia.stayText($0.stayS, chip: true) : nil },
          j.description?.split(separator: "\n").first.map(String.init)].compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -91,9 +91,9 @@ nonisolated struct SavedJourneyLog: Sendable {
 
     /// What saving or removing a journey says.
     enum Message {
-        static let saved = "Journey saved. Find it in the search."
-        static let full = "You can save up to \(SavedJourneyLog.max) journeys. Remove one first."
-        static let over = "This journey is over, so it can’t be saved any more."
-        static let failed = "Could not change your saved journeys on this device."
+        static var saved: String { String(localized: "Journey saved. Find it in the search.") }
+        static var full: String { String(localized: "You can save up to \(SavedJourneyLog.max) journeys. Remove one first.") }
+        static var over: String { String(localized: "This journey is over, so it can’t be saved any more.") }
+        static var failed: String { String(localized: "Could not change your saved journeys on this device.") }
     }
 }

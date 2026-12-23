@@ -121,7 +121,7 @@ struct DelayText: View {
                 .fontWeight(.semibold)
                 .monospacedDigit()
                 .foregroundStyle(minutes > 0 ? Palette.alert : .secondary)
-                .accessibilityLabel(Text(verbatim: "\(abs(minutes)) \(abs(minutes) == 1 ? "minute" : "minutes") \(minutes > 0 ? "late" : "early")"))
+                .accessibilityLabel(Text(verbatim: SheetTime.spoken(late: minutes) ?? ""))
         }
     }
 }

@@ -30,11 +30,12 @@ nonisolated extension SwissTime {
     static func date(_ d: Date) -> String { dateFormatter.string(from: d) }
 
     /// "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov" ("Fri 1 Jan 2027" in another year): the Swiss day of `date`, seen at `now`.
-    static func dayLabel(_ date: Date, now: Date = Date()) -> String {
+    /// `inSentence`: "today", as within a sentence.
+    static func dayLabel(_ date: Date, now: Date = Date(), inSentence: Bool = false) -> String {
         let cal = calendar
-        if cal.isDate(date, inSameDayAs: now) { return "Today" }
-        if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) { return "Tomorrow" }
-        if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: yesterday) { return "Yesterday" }
+        if cal.isDate(date, inSameDayAs: now) { return inSentence ? String(localized: "today") : String(localized: "Today") }
+        if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) { return inSentence ? String(localized: "tomorrow") : String(localized: "Tomorrow") }
+        if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: yesterday) { return inSentence ? String(localized: "yesterday") : String(localized: "Yesterday") }
         let day = dayFormatter.string(from: date), year = cal.component(.year, from: date)
         return year == cal.component(.year, from: now) ? day : "\(day) \(year)"
     }
@@ -92,9 +93,9 @@ nonisolated struct JourneyTimeQuery: Equatable, Sendable {
     }
     /// "Leave now", "Leave 14:30", "Arrive by 09:00 Tomorrow".
     var title: String {
-        guard let date else { return "Leave now" }
-        let day = SwissTime.dayLabel(date) == "Today" ? "" : " " + SwissTime.dayLabel(date)
-        return "\(arriveBy ? "Arrive by" : "Leave") \(SwissTime.clock(date.kanteSeconds))\(day)"
+        guard let date else { return String(localized: "Leave now") }
+        let clock = SwissTime.clock(date.kanteSeconds), day = SwissTime.dayLabel(date), when = day == SwissTime.dayLabel(Date()) ? clock : "\(clock) \(day)"
+        return arriveBy ? String(localized: "Arrive by \(when)") : String(localized: "Leave \(when)")
     }
 }
 

@@ -33,7 +33,7 @@ struct JourneyDetailScreen: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
         }
-        .navigationTitle("Journey")
+        .navigationTitle(Text("Journey"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             store.select(id: journeyID)
@@ -57,7 +57,7 @@ struct JourneyDetailScreen: View {
             }
             if showsOnboard { OnboardCard() }
             JourneyStepsView(timeline: t, context: c, focus: $focus)
-            if store.shared == nil, store.sharedBySender != nil { QuietLine(text: Text(LocalizedStringKey(JourneyTimeline.senderNote)), symbol: "person.2") }
+            if store.shared == nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "person.2") }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -125,7 +125,7 @@ private struct JourneyHead: View {
             if timeline.hasEnded(now: context.now) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }
             else { first(timeline.firstAction(context)) }
             if let stale { QuietLine(text: Text(verbatim: stale), symbol: offline ? "wifi.slash" : "clock.arrow.circlepath") }
-            if shared != nil { QuietLine(text: Text(LocalizedStringKey(JourneyTimeline.senderNote)), symbol: "info.circle") }
+            if shared != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "info.circle") }
         }
     }
 
@@ -185,7 +185,7 @@ private struct JourneyButtons: View {
         }
         .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
-        .alert("Couldn't share the journey", isPresented: $shareFailed) {
+        .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
         } message: {
             Text("The engine could not keep the journey for a link. Try again in a moment.")
@@ -268,7 +268,7 @@ struct Notice: View {
     var severe = false
 
     var body: some View {
-        Label(LocalizedStringKey(text), systemImage: "exclamationmark.triangle.fill")
+        Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
             .font(.subheadline)
             .foregroundStyle(severe ? Palette.alert : Palette.warn)
             .fixedSize(horizontal: false, vertical: true)

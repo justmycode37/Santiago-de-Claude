@@ -162,7 +162,7 @@ private struct WalkStep: View {
                     if !item.meta.isEmpty || item.stepFree {
                         WrapLayout(spacing: 6, lineSpacing: 3) {
                             if !item.meta.isEmpty { Text(verbatim: item.meta.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                            if item.stepFree { Tag(text: "Step-free", symbol: "figure.roll", color: Palette.live) }
+                            if item.stepFree { Tag(text: String(localized: "Step-free"), symbol: "figure.roll", color: Palette.live) }
                         }
                     }
                 }
@@ -293,13 +293,13 @@ private struct LadderStep: View {
             }
             .buttonStyle(PressFade())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "Change to \(item.to.mode.word) \(item.to.label) to \(item.headsign)"))
+            .accessibilityLabel(Text("Change to \("\(item.to.mode.word) \(item.to.label)") to \(item.headsign)"))
             .accessibilityHint("Shows it on the map")
             .accessibilityAddTraits(.isButton)
             if !item.features.isEmpty || item.stepFree {
                 WrapLayout(spacing: 6, lineSpacing: 3) {
                     if !item.features.isEmpty { Text(verbatim: item.features.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary) }
-                    if item.stepFree { Tag(text: "Step-free", symbol: "figure.roll", color: Palette.live) }
+                    if item.stepFree { Tag(text: String(localized: "Step-free"), symbol: "figure.roll", color: Palette.live) }
                 }
             }
             if let w = item.warning, !item.warnsAtStop { SpareLineView(spare: w) }
@@ -315,9 +315,9 @@ private struct LadderStep: View {
                 RailRow(above: .lanes(from: a, to: b), below: .lanes(from: a, to: b), padding: 4) {} mark: {} content: {
                     WrapLayout(spacing: 6, lineSpacing: 2) { Text(verbatim: name); Text(verbatim: note).foregroundStyle(.secondary) }.font(.footnote).foregroundStyle(.secondary)
                 }
-            case .fold(let more, let text):
+            case .fold(_, let text):
                 RailRow(above: .lanes(from: a, to: b), below: lanes, padding: 0) {} mark: {} content: {
-                    Expander(key: "change-\(item.step)", text: Text(verbatim: more ? text : "Fewer stops"), open: $open)
+                    Expander(key: "change-\(item.step)", text: Text(verbatim: text), open: $open)
                 }
             }
         }
@@ -340,10 +340,10 @@ private struct LadderStep: View {
         } content: {
             WrapLayout(spacing: 6, lineSpacing: 2) {
                 Text(verbatim: s.name).fontWeight(s.planned ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
-                if s.planned { Tag(text: "Planned", color: Palette.accentInk) }
+                if s.planned { Tag(text: String(localized: "Planned"), color: Palette.accentInk) }
             }
             .font(s.planned ? .body : .subheadline)
-            Text(verbatim: [s.walk.map { "\($0) on foot" }, s.next, s.board.map { "from \($0)" }, s.spare].compactMap { $0 }.joined(separator: " · "))
+            Text(verbatim: [s.walk.map { String(localized: "\($0) on foot") }, s.next, s.board.map { String(localized: "from \($0)") }, s.spare].compactMap { $0 }.joined(separator: " · "))
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if s.planned, let w = item.warning { SpareLineView(spare: w) }
         }
@@ -433,7 +433,7 @@ private struct RideStep: View {
         if let first = item.parts.first {
             WrapLayout(spacing: 10, lineSpacing: 2) {
                 summary(first, 0)
-                if item.timetableOnly { Tag(text: "Timetable", symbol: "clock") }
+                if item.timetableOnly { Tag(text: String(localized: "Timetable"), symbol: "clock") }
             }
         }
         if let title = item.boardingTitle {
@@ -537,14 +537,18 @@ private struct RideStep: View {
 
     // MARK: Getting off
 
-    private func alight(_ a: (time: SheetTime?, name: String, platform: QuayInfo), _ own: Rail) -> some View {
-        RailRow(above: own, below: below) { RailTime(a.time).padding(.top, 16) } mark: {
+    @ViewBuilder private func alight(_ a: (time: SheetTime?, name: String, platform: QuayInfo), _ own: Rail) -> some View {
+        RailRow(above: own, below: own, padding: 0) {} mark: {} content: {
+            Text("Get off at").font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+        }
+        .accessibilityHidden(true)
+        RailRow(above: own, below: below, padding: 0) { RailTime(a.time) } mark: {
             Circle().fill(.background).overlay { Circle().strokeBorder(.primary, lineWidth: 3) }.frame(width: 16, height: 16).accessibilityHidden(true)
         } content: {
-            Text("Get off at").font(.footnote).foregroundStyle(.secondary)
-            StopLine(name: a.name, platform: a.platform)
+            StopLine(name: a.name, platform: a.platform).padding(.bottom, 7)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [String(localized: "Get off at \(a.name)"), a.time?.clock, a.time?.spokenDelay, a.platform.spoken].compactMap { $0 }.joined(separator: ", ")))
     }
 }
 

@@ -53,6 +53,17 @@ nonisolated struct JourneyEnd: Hashable, Codable, Sendable {
 
     /// The names the app gives an end that is where the traveller is, not a place.
     static let yourLocation = "Your location", mapCentre = "Map centre"
+    static let sharedStart = "Shared start", sharedDestination = "Shared destination"
+    /// These names are kept and sent in English and shown in the language of the app; a place's own name stays as it is.
+    static func shown(_ title: String) -> String {
+        switch title {
+        case yourLocation, "My location": return String(localized: "Your location")
+        case mapCentre: return String(localized: "Map centre")
+        case sharedStart: return String(localized: "Shared start")
+        case sharedDestination: return String(localized: "Shared destination")
+        default: return title
+        }
+    }
     /// "Your location" is the reader's own in a link.
     var isSenders: Bool { title == Self.yourLocation || title == Self.mapCentre || title == "My location" }
 }
@@ -71,7 +82,10 @@ nonisolated struct JourneyVia: Hashable, Codable, Sendable {
         return own.map { all.contains($0) ? all : (all + [$0]).sorted() } ?? all
     }
     /// "No stay", "30 min"; on the chip "Stay 30 min".
-    static func stayText(_ s: Int, chip: Bool = false) -> String { s <= 0 ? "No stay" : (chip ? "Stay " : "") + SwissTime.shortDuration(s) }
+    static func stayText(_ s: Int, chip: Bool = false) -> String {
+        let time = SwissTime.shortDuration(s)
+        return s <= 0 ? String(localized: "No stay") : chip ? String(localized: "Stay \(time)") : time
+    }
 }
 
 nonisolated struct SharedJourney: Hashable, Sendable {
@@ -115,8 +129,8 @@ nonisolated struct SharedJourney: Hashable, Sendable {
     /// It for whoever opens it, to whom "Your location" is their own: the stop it boards or gets off at instead.
     func namedForAll(board: JourneyEnd? = nil, alight: JourneyEnd? = nil) -> SharedJourney {
         var s = self
-        if from.isSenders { s.from = board ?? { var e = from; e.title = "Shared start"; return e }() }
-        if to.isSenders { s.to = alight ?? { var e = to; e.title = "Shared destination"; return e }() }
+        if from.isSenders { s.from = board ?? { var e = from; e.title = JourneyEnd.sharedStart; return e }() }
+        if to.isSenders { s.to = alight ?? { var e = to; e.title = JourneyEnd.sharedDestination; return e }() }
         return s
     }
 

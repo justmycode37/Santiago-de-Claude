@@ -32,7 +32,7 @@ struct JourneysScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
-        .navigationTitle(store.join == nil ? "Journeys" : "Join this trip")
+        .navigationTitle(store.join == nil ? Text("Journeys") : Text("Join this trip"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
