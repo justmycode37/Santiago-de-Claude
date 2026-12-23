@@ -17,24 +17,21 @@ enum WorldScenes {
             r.numbers.on = true
             let c = camera(at)
             for i in 1...4 {
-                app.map.move(center: nil, zoom: nil, heading: c.heading + Double(i) * 90, pitch: nil, duration: 2, curve: .linear)
+                app.map.setCamera(heading: c.heading + Double(i) * 90, duration: 2, curve: .linear)
                 try? await Task.sleep(for: .seconds(2))
             }
             let n = r.numbers
             r.numbers.on = false
-            func ms(_ v: [Double], _ p: Double) -> String { String(format: "%.1f", WorldNumbers.share(v, p) * 1000) }
-            let late = n.intervals.count { $0 > 1.5 / 60 }
-            note.text = "\(n.cpu.count) frames, \(String(format: "%.1f", Double(late) / Double(max(1, n.intervals.count)) * 100)) % late\ninterval \(ms(n.intervals, 0.5)) / \(ms(n.intervals, 0.95)) / \(ms(n.intervals, 0.99)) ms"
-                + "\nmain \(ms(n.cpu, 0.5)) / \(ms(n.cpu, 0.95)) / \(ms(n.cpu, 0.99)) ms\ngpu, map and world \(ms(n.gpu, 0.5)) / \(ms(n.gpu, 0.95)) ms"
             clock?.invalidate()
+            note.text = text(n)
         },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
         "world-hide": { app, at in
             app.detent = .peek
-            guard let host = app.map.host else { return }
+            let host = app.map.hostView()
             let c = camera(at)
-            app.map.move(center: c.center, zoom: c.zoom, heading: 0, pitch: 0, duration: 0)
+            app.map.setCamera(center: c.center, zoom: c.zoom, heading: 0, pitch: 0, duration: 0)
             try? await Task.sleep(for: .seconds(8))
             func tried(_ hide: (Bool) -> Void) async -> String {
                 TileCount.now.withLock { $0 = [:] }
@@ -48,11 +45,22 @@ enum WorldScenes {
             let first = TileCount.text(TileCount.now.withLock { $0 })
             let byZoom = await tried { host.showsFlat = !$0 }
             let layers = host.view.map.style?.layers ?? [], were = layers.map(\.isVisible)
-            let bySight = await tried { hides in for (l, was) in zip(layers, were) { l.isVisible = was && !hides } }
+            let bySight = await tried { hides in
+                for (l, was) in zip(layers, were) { l.isVisible = was && !hides }
+            }
             label(host)
             note.text = "at first \(first)\nBY ZOOM \(byZoom)\nBY VISIBILITY \(bySight)"
         },
     ]
+
+    private static func text(_ n: WorldNumbers) -> String {
+        func ms(_ v: [Double], _ p: Double) -> String { String(format: "%.1f", WorldNumbers.share(v, p) * 1000) }
+        func three(_ v: [Double]) -> String { [0.5, 0.95, 0.99].map { ms(v, $0) }.joined(separator: " / ") }
+        let late = Double(n.intervals.count { $0 > 1.5 / 60 }) / Double(max(1, n.intervals.count)) * 100
+        let lines = ["\(n.cpu.count) frames, " + String(format: "%.1f", late) + " % late (half, 95 %, 99 % under …)", "interval " + three(n.intervals) + " ms", "world on main " + three(n.cpu) + " ms",
+                     "gpu, map and world " + three(n.gpu) + " ms"]
+        return lines.joined(separator: "\n")
+    }
 
     private static func label(_ host: MapHost) {
         note.frame = CGRect(x: 12, y: 60, width: 370, height: 90)
@@ -69,7 +77,7 @@ enum WorldScenes {
         return (CLLocationCoordinate2D(latitude: at(0, 46.5935), longitude: at(1, 7.9091)), at(2, 14.2), at(3, 60), at(4, 180))
     }
 
-    private static func renderer(_ app: AppModel) -> WorldRenderer? { (app.map.host?.world as? WorldMap)?.renderer }
+    private static func renderer(_ app: AppModel) -> WorldRenderer? { (app.map.hostView().world as? WorldMap)?.renderer }
 
     private static let note = UILabel()
     private static var clock: Timer?
@@ -78,18 +86,21 @@ enum WorldScenes {
         app.detent = .peek
         app.settings.settings.liveVehicles = false
         app.map.style = .standard
-        guard let host = app.map.host else { return }
+        let host = app.map.hostView()
         let c = camera(at)
         if host.world == nil { host.world = WorldMap(host, device: MTLCreateSystemDefaultDevice()) }
-        app.map.move(center: c.center, zoom: c.zoom, heading: c.heading, pitch: 0, duration: 0)
+        app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: 0, duration: 0)
         try? await Task.sleep(for: .seconds(1.5))
-        app.map.move(center: nil, zoom: nil, heading: nil, pitch: c.pitch, duration: 0.8)
+        app.map.setCamera(pitch: c.pitch, duration: 0.8)
         label(host)
         clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated {
             guard let r = renderer(app), let f = r.frame else { note.text = "no frame"; return }
-            note.text = String(format: "blend %.2f  z %.2f  %.0f°  plane %.0f m  raised %.0f\n%d k triangles  main %.2f ms  gpu %.1f ms\nstep %d  lost %d  tiles %d + %d", r.blend, f.zoom, f.pitch, f.shift, r.raised,
-                               r.context.triangles / 1000, r.cpu * 1000, r.gpu.ring.gpuTime * 1000, r.budget.step, r.gpu.ring.failures, r.context.feed.counts.disk, r.context.feed.counts.network)
-                + r.troubles.map { "\n" + $0.prefix(200) }.joined()
+            let c = r.context, counts = c.feed.counts
+            var lines = [String(format: "blend %.2f  z %.2f  %.0f°  plane %.0f m  raised %.0f", r.blend, f.zoom, f.pitch, f.shift, r.raised)]
+            lines.append(String(format: "%d k triangles  main %.2f ms  gpu %.1f ms", c.triangles / 1000, r.cpu * 1000, r.gpu.ring.gpuTime * 1000))
+            lines.append("step \(r.budget.step)  lost \(r.gpu.ring.failures)  tiles \(counts.disk) + \(counts.network)")
+            lines += r.troubles.map { String($0.prefix(200)) }
+            note.text = lines.joined(separator: "\n")
         } }
     }
 }
