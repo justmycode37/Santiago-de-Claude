@@ -17,12 +17,14 @@ struct JourneyStepsView: View {
     let before: TripPart?
     let after: TripPart?
     @Binding var focus: StepFocus?
+    /// The step the traveller is on, while the journey is followed: those before it are behind them.
+    var current: Int?
 
     /// What is unfolded: "stops-2-0", "board-2", "ways-2", "walk-1", "change-1".
     @State private var open: Set<String> = []
 
-    init(timeline: JourneyTimeline, context: SheetContext, before: TripPart? = nil, after: TripPart? = nil, focus: Binding<StepFocus?>) {
-        (self.timeline, self.context, self.before, self.after) = (timeline, context, before, after)
+    init(timeline: JourneyTimeline, context: SheetContext, before: TripPart? = nil, after: TripPart? = nil, focus: Binding<StepFocus?>, current: Int? = nil) {
+        (self.timeline, self.context, self.before, self.after, self.current) = (timeline, context, before, after, current)
         _focus = focus
         #if DEBUG
         _open = State(initialValue: JourneyScenes.unfolded)
@@ -32,8 +34,12 @@ struct JourneyStepsView: View {
     var body: some View {
         let ladders = Set(timeline.steps.indices.filter { open.contains("change-\($0)") }), items = timeline.items(context, open: ladders)
         VStack(alignment: .leading, spacing: 0) {
-            if let before { TripPartRows(part: before, side: .start) }
-            ForEach(Array(items.enumerated()), id: \.offset) { n, item in
+            let passed = items.firstIndex { step($0).map { $0 >= current ?? 0 } ?? false } ?? items.count, shown = open.contains("passed") ? 0 : current == nil ? 0 : min(passed, items.count - 1)
+            if let current, current > 0, passed > 0 {
+                Expander(key: "passed", text: Text(open.contains("passed") ? "Hide what is behind you" : "Show what is behind you"), open: $open).padding(.bottom, 6)
+            }
+            if let before, shown == 0 { TripPartRows(part: before, side: .start) }
+            ForEach(Array(items.enumerated().dropFirst(shown)), id: \.offset) { n, item in
                 let above = n > 0 ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
                 Group {
                     switch item {
@@ -44,6 +50,7 @@ struct JourneyStepsView: View {
                     }
                 }
                 .opacity(isAside(item) ? 0.5 : 1)
+                .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
             }
             if let after { TripPartRows(part: after, side: .end) }
         }
@@ -51,12 +58,17 @@ struct JourneyStepsView: View {
     }
 
     private func isAside(_ item: SheetItem) -> Bool {
-        guard let focus else { return false }
+        let i = step(item)
+        if let focus { return i != focus.step }
+        guard let current else { return false }
+        return i.map { $0 < current } ?? (item.isStart && current > 0)
+    }
+    private func step(_ item: SheetItem) -> Int? {
         switch item {
-        case .place: return true
-        case .walk(let w): return w.step != focus.step
-        case .ladder(let l): return l.step != focus.step
-        case .ride(let r): return r.step != focus.step
+        case .place: return nil
+        case .walk(let w): return w.step
+        case .ladder(let l): return l.step
+        case .ride(let r): return r.step
         }
     }
 
@@ -71,6 +83,10 @@ struct JourneyStepsView: View {
             return .line(LineColors.color(for: line).stroke)
         }
     }
+}
+
+private extension SheetItem {
+    var isStart: Bool { if case .place(let p) = self { return p.kind == .from }; return false }
 }
 
 // MARK: - Pieces

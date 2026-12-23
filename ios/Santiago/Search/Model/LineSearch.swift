@@ -120,11 +120,14 @@ nonisolated enum LineSearch {
         return (category == q.category && number == q.number) || name == q.category + q.number
     }
 
+    /// What makes two vehicles run on the same line (`Group.id`).
+    static func key(_ line: Kante_V1_Line) -> String { [String(line.mode.rawValue), plain(line.category), plain(line.name), line.operator].joined(separator: "|") }
+
     /// The lines the vehicles belong to that the text names, the nearest first.
     static func groups(_ q: Query, _ vehicles: [Kante_V1_Vehicle], from: LatLon) -> [Group] {
         var found: [String: Group] = [:], order: [String] = []
         for v in vehicles where v.hasLine && matches(q, v.line) {
-            let key = [String(v.line.mode.rawValue), plain(v.line.category), plain(v.line.name), v.line.operator].joined(separator: "|")
+            let key = key(v.line)
             if found[key] == nil { found[key] = Group(id: key, line: v.line); order.append(key) }
             found[key]!.vehicles.append(v)
         }
