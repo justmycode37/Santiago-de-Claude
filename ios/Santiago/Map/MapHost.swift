@@ -104,8 +104,32 @@ final class MapHost: NSObject {
         }
         // What was in the middle stays there: with the finger on the sheet at once, else as smoothly as the sheet.
         let jump = abs(now.bottom - was.bottom) + abs(now.top - was.top)
-        map.setContentInset(now, animated: jump > 40 && view.window != nil && !UIAccessibility.isReduceMotionEnabled, completionHandler: nil)
+        let softly = jump > 40 && view.window != nil && !UIAccessibility.isReduceMotionEnabled
+        insetsEnd = softly ? CACurrentMediaTime() + 0.5 : 0
+        map.setContentInset(now, animated: softly, completionHandler: nil)
         if jump <= 40 { moved() }
+        settleSoon()
+    }
+
+    /// Until when the map may be on its way to new insets.
+    private var insetsEnd: CFTimeInterval = 0
+
+    /// A finger comes down: MapLibre stops the camera where it is, whatever comes of the touch. So it is not sent on later.
+    private func touched() {
+        move = nil
+        guard insetsEnd > CACurrentMediaTime() else { return }
+        insetsEnd = 0
+        Task { [weak self] in self?.insetsAgain() } // (after MapLibre has stopped)
+    }
+
+    /// The middle the map is drawn round is half way, though its insets are said to be the new ones. The same ones again it would not take,
+    /// so they come by way of others.
+    private func insetsAgain() {
+        var near = model.insets
+        near.bottom += 0.5
+        map.setContentInset(near, animated: false, completionHandler: nil)
+        map.setContentInset(model.insets, animated: false, completionHandler: nil)
+        moved()
         settleSoon()
     }
 
@@ -880,6 +904,7 @@ extension MapHost: UIGestureRecognizerDelegate {
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         if touch.view is UIControl { return false } // (the map's source)
+        if g === tap { touched() }
         if g === pan, pan.numberOfTouches == 0 { tapCount = touch.tapCount }
         return true
     }
