@@ -147,7 +147,7 @@ final class BuildingPart: WorldPart {
             if c.away <= reach { near.append(c.away) }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
-        crowd = BuildingDetail.within(near, most: max(80, Budget.calls - world.calls - Self.after), now: crowd)
+        crowd = BuildingDetail.within(near, most: max(80, (world.quality.isLight ? Budget.light.calls : Budget.calls) - world.calls - Self.after), now: crowd)
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
