@@ -144,19 +144,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ ist auf der anderen Strassenseite."
+            "value": "Auf der anderen Strassenseite: %@."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ est de l’autre côté de la route."
+            "value": "De l’autre côté de la rue : %@."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ è dall’altra parte della strada."
+            "value": "Dall’altro lato della strada: %@."
           }
         }
       }
@@ -10527,19 +10527,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nicht Ihr Fahrzeug: %1$@"
+            "value": "Nicht Ihres: %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pas le vôtre : %1$@"
+            "value": "Pas le vôtre : %@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non è il tuo: %1$@"
+            "value": "Non è il tuo: %@"
           }
         }
       }
@@ -20298,19 +20298,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sie sind bei %1$@."
+            "value": "Sie sind hier: %@."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous êtes à %1$@."
+            "value": "Vous êtes ici : %@."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Posizione: %1$@."
+            "value": "Sei qui: %@."
           }
         }
       }
@@ -20320,19 +20320,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sie schauen auf %1$@."
+            "value": "Sie schauen auf: %@."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous regardez %1$@."
+            "value": "Vous regardez : %@."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stai guardando %1$@."
+            "value": "Stai guardando: %@."
           }
         }
       }

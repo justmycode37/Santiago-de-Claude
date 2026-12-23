@@ -170,6 +170,8 @@ struct VehicleOutline: View {
         .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(strong ? 0.9 : 0.25), lineWidth: strong ? 1.5 : 0.5) }
         .frame(maxWidth: max(120, screen.width * 0.8))
         .fixedSize(horizontal: false, vertical: true)
+        // (whole, but no larger than this: it lies on the vehicle it speaks of, above the card)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
 
