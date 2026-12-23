@@ -27,12 +27,13 @@ struct RoundGlassButton: View {
 struct RoundGlassLabel: View {
     let symbol: String
     var isOn = false
+    @ScaledMetric(relativeTo: .body) private var size = 18.0
 
     init(_ symbol: String, isOn: Bool = false) { (self.symbol, self.isOn) = (symbol, isOn) }
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 18, weight: .medium))
+            .font(.system(size: min(max(size, 18), 24), weight: .medium)) // (grows with the text as far as the circle has room)
             .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
             .contentTransition(.symbolEffect(.replace))
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
@@ -101,6 +102,7 @@ struct FootBar<Others: View>: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
+        .background { EdgeBlur(edge: .bottom).padding(.top, -28).ignoresSafeArea(edges: .bottom) } // (no line of text shows beside or under the buttons)
     }
 }
 
