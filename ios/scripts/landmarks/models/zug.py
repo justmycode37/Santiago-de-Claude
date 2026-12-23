@@ -8,7 +8,7 @@ roof 440.35, skylights 443.35.
 Not known: the northern wall, the walls of the pavilion (windows in the storeys measured), the shop fronts under the platform roofs."""
 from kit.station import dial, sbb
 
-C, S, Z, G = 'concrete', 'steel', 'zinc', 'glass'; FOOT = 420.6
+C, S, Z, G, W = 'concrete', 'steel', 'zinc', 'glass', 'glass-wall'; FOOT = 420.6
 WEST = [(-28.2, 2.7), (-27.0, 6.0), (-23.0, 17.1), (-18.6, 31.9), (-15.1, 46.4), (-12.5, 61.2)]      # the two long sides, from the front to the north
 EAST = [(28.3, 1.9), (27.1, 5.8), (22.95, 19.6), (18.65, 33.8), (14.4, 47.9), (10.4, 61.2)]
 IGNORE = [([(-45, -40), (45, -40), (45, 190), (-45, 190)], 421.4, 429.3, 'trains, posts and wires under and beside the platform roofs'), ([(-45, -40), (45, -40), (45, 190), (-45, 190)], 430.25, 432.4, 'wires and masts over the platform roofs'), (-14, 100, -11, 103.5, 'a mast of the overhead line'), ([(-7, 58.8), (-5.8, 58.8), (-5.8, 60), (-7, 60)], 443.8, 450, 'an aerial')]
@@ -58,15 +58,15 @@ def walls(b):
 def front(b):
     with b.part('front'):
         x0, x1 = -17.1, 16.85
-        if b.lod == 2: b.box(x0, 0, 428.8, x1, 5.1, 441.6, G, top='glass-roof', bottom=True); b.wall((-15.6, 4.6), (15.6, 4.6), FOOT, 428.9, G); return
-        b.box(x0, 0.12, 428.8, x1, 5.08, 440.34, G, top='gravel', bottom=C)
-        for z in (428.7, 432.85, 436.4, 439.9): b.box(x0 - 0.05, 0.0, z, x1 + 0.05, 0.3, z + 0.35, S, bottom=True)
-        b.box(x0, 0.02, 440.25, x1, 0.12, 441.75, G)
+        if b.lod == 2: b.box(x0, 0, 428.8, x1, 5.1, 441.6, W, top='glass-roof', bottom=True); b.wall((-15.6, 4.6), (15.6, 4.6), FOOT, 428.9, W); return
+        b.box(x0, 0.12, 428.8, x1, 5.08, 440.34, W, top='gravel', bottom=C)
+        for z in (428.7, 439.9): b.box(x0 - 0.05, 0.0, z, x1 + 0.05, 0.3, z + 0.35, S, bottom=True)
+        b.box(x0, 0.02, 440.25, x1, 0.12, 441.75, W)
         b.rings([[(x, 0.0, 441.86), (x, 0.0, 441.74), (x, 3.7, 441.24), (x, 3.7, 441.36)] for x in (-16.7, 16.6)], 'glass-roof', 0, cap0=S, cap1=S)
         if b.lod == 0:
             for k in range(19): x = -16.4 + 32.7 * k / 18; b.hull([(x + d, y, z) for d in (-0.05, 0.05) for y, z in ((0.1, 441.76), (0.1, 440.3), (0.25, 440.3), (3.6, 441.27), (3.6, 441.1))], S)
         # the hall behind its row of pillars
-        b.wall((-15.6, 4.6), (15.6, 4.6), FOOT, 428.9, G); b.box(-15.5, 4.3, 425.0, 15.5, 4.7, 425.4, S, bottom=True)
+        b.wall((-15.6, 4.6), (15.6, 4.6), FOOT, 428.9, W)
         for k in range(-2, 3): b.box(k * 5.2 - 0.24, 3.75, FOOT, k * 5.2 + 0.24, 4.25, 428.8, C, top=False)
         if b.lod == 0:
             for k in range(-3, 3): b.box(k * 5.2 + 1.6, 4.35, FOOT, k * 5.2 + 3.6, 4.7, 424.0, 'dark', top=S)

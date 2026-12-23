@@ -151,10 +151,8 @@ def low(b):
 def shop(b):
     with b.part('shop'):
         P = [(8.3, 0.1), (20.7, 0.1), (17.95, 9.6), (17.2, 9.0), (8.3, 6.4)]; I = [(8.3, 0.5), (20.2, 0.5), (18.0, 8.4), (17.3, 8.7), (8.3, 6.4)]
-        b.prism(I, G, 513.95, 'glass', top=False); b.flat(P, 513.9, 'white-metal', up=False); J = offset(P, -0.2, closed=True)
+        b.prism(I, G, 513.95, 'glass-wall', top=False); b.flat(P, 513.9, 'white-metal', up=False); J = offset(P, -0.2, closed=True)
         b.rings([[(x, y, z) for x, y in p] for p, z in ((P, 513.9), (P, 514.9), (J, 514.9), (J, 514.7))], 'white-metal', closed=True); b.flat(J, 514.72, 'green-roof')
-        if b.lod < 2:
-            for x in (8.6, 11.4, 14.2, 17.0, 20.05): b.box(x - 0.09, 0.36, G, x + 0.09, 0.6, 513.95, D, top=False)
         p = lambda x, d, z: (x + 0.256 * d, 6.4 + 0.2652 * (x - 8.25) - 0.967 * d, z); sheet(b, [p(8.3, 1.75, 514.85), p(16.9, 1.75, 514.85), p(16.9, 0.02, 516.65), p(8.3, 0.02, 516.65)], 0.1, 'glass-roof')
 
 
