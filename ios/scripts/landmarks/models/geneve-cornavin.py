@@ -16,6 +16,7 @@ Y, YR, YF = 0.55, 0.3, 5.65                              # wall of the wings, of
 WINGS = ((-64.2, -46.0, 5), (-33.0, -13.2, 6), (13.2, 33.7, 6), (45.4, 78.4, 10), (90.4, 109.4, 6))
 BAYS = ((-46.0, -33.0), (33.7, 45.4), (78.4, 90.4))
 YB = {-1: 6.0, 1: 8.35}                                     # how far back the shoulders reach
+IGNORE = [(-1.6, -0.6, 1.3, 2.3, 'an antenna, and the thin flagpole of which the scan has only the foot')]
 DOORS = {(45.4, 3), (45.4, 6), (-33.0, 2), (13.2, 2), (90.4, 3)}
 
 
@@ -40,9 +41,10 @@ def wings(b):
             b.wall((x0, Y), (x1, Y), G, 399.0, S, [q for i in range(n) for q in windows(b, s * (i + 0.5)) + [shop(s * (i + 0.5), door=(x0, i) in DOORS)]])
         side = lambda n, s, l: [q for i in range(n) for q in windows(b, s + l * i) + [shop(s + l * i)]]
         b.wall((-64.2, 25.4), (-64.2, Y), G, 399.0, S, side(6, 2.8, 3.85)); b.wall((109.4, Y), (109.4, 14.1), G, 399.0, S, side(3, 2.9, 3.9))
-        back = lambda x0, x1, y, n: b.wall((x1, y), (x0, y), G, 401.9, S, [O((x1 - x0) * (i + 0.5) / n, z, 1.4, 2.0, depth=0.25) for i in range(n) for z in (391.6, 395.9)])
-        back(-53.9, -8.8, 19.2, 13); b.wall((-53.9, 25.4), (-64.2, 25.4), G, 399.0, S); b.wall((-53.9, 19.2), (-53.9, 25.4), G, 401.9, S); b.wall((-53.9, 25.4), (-60.0, 25.4), 398.8, 401.9, S)
-        b.prism(rect(-53.95, 19.0, -35.5, 25.4), G, 389.5, S, top='gravel'); b.prism(rect(-35.5, 19.0, -13.0, 25.4), G, 389.95, S, top='gravel')
+        back = lambda x0, x1, y, n: b.wall((x1, y), (x0, y), G, 401.95, S, [O((x1 - x0) * (i + 0.5) / n, z, 1.4, 2.0, depth=0.25) for i in range(n) for z in (391.6, 395.9)])
+        back(-53.9, -8.8, 19.2, 13); b.wall((-53.9, 25.4), (-64.2, 25.4), G, 399.0, S); b.wall((-53.9, 19.2), (-53.9, 25.4), G, 401.95, S); b.wall((-53.9, 25.4), (-60.0, 25.4), 398.8, 401.95, S)
+    with b.part('court'):                                # the low roofs between the western wing and the tracks
+        b.prism(rect(-53.95, 19.0, -45.0, 25.4), G, 389.5, S, top='gravel'); b.prism(rect(-45.0, 19.0, -8.6, 25.4), G, 389.9, S, top='glass-roof')
 
 
 def bays(b):
@@ -81,10 +83,12 @@ def roofs(b):
         b.rings([[(*v, z) for v in ((8.7, YF), (104.9, YF), (104.9, 10.8))] for z in (400.5, 402.1)], 'copper-brown', closed=False); b.flat(rect(8.7, YF, 104.9, 16.85), 402.1, 'gravel')
         if b.lod < 2:
             for x0, x1 in ((17.2, 34.5), (37.5, 54.0), (57.0, 73.5), (76.5, 93.0)): b.box(x0, 12.6, 402.1, x1, 14.9, 403.45, 'aluminium')
+        if b.lod < 2: b.box(42.0, 7.2, 402.1, 44.4, 8.6, 404.35, 'aluminium'); b.box(95.9, 15.6, 402.1, 98.3, 17.4, 404.45, 'aluminium'); b.box(-57.2, 16.3, 401.9, -55.7, 17.9, 403.95, 'aluminium')
         if b.lod == 0:
+            for x, y in ((8.95, 12.6), (-8.85, 7.0)): b.box(x - 0.5, y - 0.35, 402.0, x + 0.5, y + 0.35, 406.2, 'zinc')
             for i in range(9): b.box(19 + 9 * i, 7.4, 402.1, 21.4 + 9 * i, 9.6, 402.75, 'zinc', top='glass-roof')
     with b.part('hall-roof'):                            # over the galleries behind the eastern wing
-        P = [[(x, y, z) for y, z in ((25.4, 396.0), (25.4, 404.25), (20.3, 404.18), (17.1, 404.12), (16.8, 404.1), (16.8, 402.0))] for x in (8.7, 104.9)]
+        P = [[(x, y, z) for y, z in ((25.4, G), (25.4, 404.25), (20.3, 404.18), (17.1, 404.12), (16.8, 404.1), (16.8, 402.0))] for x in (8.7, 104.9)]
         for i, m in enumerate((S, 'zinc', 'glass-roof', 'zinc', 'zinc')): b.face([P[0][i], P[0][i + 1], P[1][i + 1], P[1][i]], m)
         for q in (P[1], P[0][::-1]): b.face(q, S)
 
@@ -102,7 +106,7 @@ def hall(b):
             b.wall((x0, f), (x1, f), G, 401.4, S, [O(u, 391.0, 0.78, 8.3, depth=0.5, tone=-4), O(u + s * 0.4, 385.5, 1.75, 3.0, depth=0.5)])
             q = [(s * X, f, G), (s * X, 8.4, G), (s * X, 8.4, 401.4), (s * X, f, 401.4)]; b.face(q if s > 0 else q[::-1], S)
             q = [(s * W, f, G), (s * W, 0, G), (s * W, 0, 401.4), (s * W, f, 401.4)]; b.face(q[::-1] if s > 0 else q, S)
-            t = YB[s]; x0, x1 = min(s * 13.4, s * B), max(s * 13.4, s * B); b.prism(rect(x0, -0.45, x1, t), 401.5, 403.66, 'zinc')
+            t = YB[s]; x0, x1 = min(s * 13.4, s * (B - 0.3)), max(s * 13.4, s * (B - 0.3)); b.prism(rect(x0, -0.45, x1, t), 402.2, 403.66, 'zinc')
         if b.lod < 2: b.block((-W, 0), (W, 0), 0.05, 2 * W - 0.05, 399.75, 399.98, 0.1, S)
         if b.lod == 0:                                   # capitals of the piers between the windows
             for s in (-1, 1):
@@ -115,11 +119,14 @@ def hall(b):
                 for x in (8.6, 10.0, 11.4, 12.8): b.box(s * x - 0.34, f - 0.9, 401.5, s * x + 0.34, f - 0.25, 401.94, S, top=False, bottom=True)
                 for i in range(6 if s > 0 else 4): y = 0.5 + 1.4 * i; b.box(min(s * (X + 0.25), s * (X + 0.95)), y - 0.34, 401.5, max(s * (X + 0.25), s * (X + 0.95)), y + 0.34, 401.94, S, top=False, bottom=True)
     with b.part('hall-top'):
-        ring = rect(-B, -0.25, B, 25.4); b.rings([[(*q, z) for q in offset(ring, d)] for d, z in ((0, 396.6), (0, 404.75), (0.12, 404.8), (0.12, 405.02), (0, 405.08))], S)
+        ring = rect(-B, -0.25, B, 25.4); b.rings([[(*q, z) for q in offset(ring, d)] for d, z in ((0, 402.2), (0, 404.75), (0.12, 404.8), (0.12, 405.02), (0, 405.08))], S)
+        for s in (-1, 1): q = [(s * B, 0.9, 396.6), (s * B, 25.4, 396.6), (s * B, 25.4, 402.25), (s * B, 0.9, 402.25)]; b.face(q if s > 0 else q[::-1], S)
         for s in (-1, 1): v = [(s * B, -0.25, 405.08), (s * B, 25.4, 405.08), (0, 25.4, 405.36), (0, -0.25, 405.36)]; b.face(v if s > 0 else v[::-1], 'zinc')
         b.face([(-B, -0.25, 405.08), (B, -0.25, 405.08), (0, -0.25, 405.36)], S); b.face([(B, 25.4, 405.08), (-B, 25.4, 405.08), (0, 25.4, 405.36)], S)
         if b.lod < 2: b.lathe(-0.2, 1.6, [(0.09, 405.2), (0.05, 411.5)], 'white-metal', 6, 60)
-        b.rings([[(x, y, z) for y, z in ((25.35, 396.4), (29.2, 396.4), (29.2, 397.55), (25.35, 399.3))] for x in (-13.0, 13.0)], 'zinc', cap0='zinc', cap1='zinc')
+        b.wall((B, 25.4), (-B, 25.4), G, 402.25, S)
+    with b.part('link'):                                 # the skylight between the hall and the first platform roof
+        b.rings([[(x, y, z) for y, z in ((25.35, 396.4), (29.2, 396.4), (29.2, 397.75), (25.35, 399.5))] for x in (-4.7, 4.7)], 'zinc', cap0='zinc', cap1='zinc')
     with b.part('clock'):
         a, c = (-W, 0), (W, 0)
         if b.lod < 2: b._block(b.on_wall(a, c)[0], W - 1.42, W + 1.42, 394.23, 397.07, -0.2, 'dark', back=-0.62)
@@ -135,10 +142,11 @@ def bridge(b):
         b.wall((X1, Y1), (104.9, Y1), Z0, Z1, 'aluminium'); b.flat(rect(X0, Y0, X1, Y1), Z0, 'aluminium', up=False)
         b.wall((104.9, 10.8), (108.8, 10.8), 400.0, Z1, 'aluminium'); b.wall((108.8, 10.8), (108.8, Y0), 399.4, Z1, 'aluminium'); b.wall((108.8, Y0), (X0, Y0), 398.6, Z1, 'aluminium'); b.wall((104.9, 16.8), (104.9, 10.8), 402.0, Z1, 'aluminium')
         b.flat([(104.9, 10.8), (108.8, 10.8), (108.8, Y0), (X1, Y0), (X1, Y1), (104.9, Y1)], Z1, 'gravel')
-        b.box(134.2, Y0 + 0.1, G, X1 - 0.05, Y1 - 0.1, Z0 + 0.1, 'concrete', top=False); b.wall((X0, Y0), (X0, Y1), G, Z0, S)
+        b.box(134.2, Y0 + 0.1, G, X1 - 0.05, Y1 - 0.1, Z0 + 0.1, 'concrete', top=False); b.wall((X0, Y0), (X0, Y1), G, Z0, S); b.wall((X0, Y1), (104.9, Y1), G, Z0, S)
         if b.lod < 2:
             for x0, x1, z in ((109.6, 117.0, 404.7), (119.0, 124.6, 404.6), (126.3, 133.6, 404.8)): b.box(x0, 20.2, Z1, x1, 23.8, z, 'aluminium')
             b.box(118.2, 16.4, Z1, 122.4, 19.6, 403.8, 'aluminium')
+            for x, y, z in ((112.8, 22.4, 405.4), (120.6, 22.2, 405.4), (128.3, 22.6, 405.35)): b.box(x - 0.45, y - 0.45, Z1 + 1, x + 0.45, y + 0.45, z, 'aluminium')
 
 
 # -- the canopy along the square
@@ -146,7 +154,7 @@ def bridge(b):
 def canopy(b):
     with b.part('canopy'):
         for x0, x1, y0, y1, z in ((-64.4, -14.6, -4.2, Y, 389.98), (-14.6, 14.2, -6.2, 0.0, 390.18), (14.2, 109.6, -4.2, Y, 389.98)):
-            P = [[(x, y, q) for y, q in ((y1 - 0.05, z - 0.3), (y1 - 0.05, z - 0.18), (y0 + 0.12, z - 0.02), (y0 + 0.12, z - 0.14))] for x in (x0, x1)]; b.rings(P, 'glass-roof', cap0='glass-roof', cap1='glass-roof')
+            P = [[(x, y, q) for y, q in ((y1 - 0.05, z - 0.3), (y1 - 0.05, z - 0.18), (y0 + 0.12, z - 0.02), (y0 + 0.12, z - 0.14))] for x in (x0 + 0.07, x1 - 0.07)]; b.rings(P, 'glass-roof', cap0='glass-roof', cap1='glass-roof')
             b.box(x0, y0, z - 0.42, x1, y0 + 0.14, z + 0.03, 'steel', bottom=True)
             for x, s in ((x0, 1), (x1, -1)) if b.lod < 2 else (): b.box(min(x, x + s * 0.14), y0 + 0.14, z - 0.42, max(x, x + s * 0.14), y1 - 0.02, z + 0.02, 'steel', bottom=True)
             if b.lod == 0:
@@ -156,4 +164,4 @@ def canopy(b):
         sbb(b, (-6.2, -5.7), (14, -5.7), 0.0, 390.45, 1.0, 0.12); sbb(b, (61.5, -3.8), (80, -3.8), 0.0, 390.25, 1.0, 0.12)
         if b.lod == 0:
             for x0, x1, y, z in ((-6.0, 5.0, -5.75, 390.1), (61.7, 72.6, -3.85, 389.9)):
-                for i in range(6): x = x0 + (x1 - x0) * i / 5; b.box(x - 0.05, y - 0.06, z, x + 0.05, y + 0.04, z + 0.6, 'steel')
+                for i in range(6): x = x0 + (x1 - x0) * i / 5; b.box(x - 0.05, y + 0.1, z, x + 0.05, y + 0.2, z + 0.6, 'steel')
