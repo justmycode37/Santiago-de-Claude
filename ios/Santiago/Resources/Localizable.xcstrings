@@ -1,9 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "9": {
-      "extractionState": "manual"
-    },
     " · arrive %@": {
       "localizations": {
         "de": {
@@ -3013,6 +3010,9 @@
           }
         }
       }
+    },
+    "9": {
+      "extractionState": "manual"
     },
     "A careful pace, or with small children": {
       "localizations": {
@@ -10420,6 +10420,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Grande magazzino"
+          }
+        }
+      }
+    },
+    "Departure %@, arrival %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt %@, Ankunft %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ %@, arrivée %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza %@, arrivo %@"
           }
         }
       }
@@ -33953,7 +33975,28 @@
         }
       }
     },
-    "Tell me where to get off": {},
+    "Tell me where to get off": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sagt mir, wo ich aussteigen muss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Me dire où descendre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dimmi dove scendere"
+          }
+        }
+      }
+    },
     "Temple": {
       "extractionState": "manual",
       "localizations": {
@@ -35727,28 +35770,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ticino"
-          }
-        }
-      }
-    },
-    "Ticket": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Billett"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Billet"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Biglietto"
           }
         }
       }
