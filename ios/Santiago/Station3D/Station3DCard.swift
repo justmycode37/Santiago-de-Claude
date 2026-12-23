@@ -39,7 +39,11 @@ struct Station3DCard: View {
         .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.bottom] } action: { height = $0[0] + $0[1]; safeBottom = $0[1] }
         .presentationDetents([.height(low), .half, .large], selection: Binding(
             get: { rest.detent(low: low) },
-            set: { d in rest = d == .large ? .large : d == .half ? .half : .low }))
+            set: { d in
+                let to: Station3DRest = d == .large ? .large : d == .half ? .half : .low
+                if to != rest { Haptics.play(.snap) }
+                rest = to
+            }))
         .presentationBackgroundInteraction(.enabled(upThrough: low > screen * 0.45 ? .height(low) : .half))
         .presentationContentInteraction(.resizes)
         .presentationDragIndicator(.visible)
@@ -98,9 +102,9 @@ private struct Station3DGuide: View {
                 HStack(spacing: 10) {
                     if store.route != nil {
                         start
-                        BarButton("Whole way") { store.controller?.showWhole() }
+                        BarButton("Whole way") { Haptics.play(.select); store.controller?.showWhole() }
                     } else {
-                        BarButton("Whole station") { store.controller?.showWhole() }
+                        BarButton("Whole station") { Haptics.play(.select); store.controller?.showWhole() }
                     }
                 }
                 .padding(.top, 10)
@@ -113,7 +117,7 @@ private struct Station3DGuide: View {
 
     private var start: some View { BarButton("Start", prominent: true) { store.controller?.go(to: 0) } }
     private var play: some View {
-        BarIcon(store.state.playing ? "pause.fill" : "play.fill", label: store.state.playing ? "Pause the play-through" : "Play the way through") { store.play() }
+        BarIcon(store.state.playing ? "pause.fill" : "play.fill", label: store.state.playing ? "Pause the play-through" : "Play the way through") { Haptics.play(.select); store.play() }
     }
 
     private func whole(_ r: StationRouter.Route) -> some View {
@@ -176,7 +180,7 @@ private struct Station3DGuide: View {
                     Spacer()
                 }
                 Menu {
-                    Picker("From", selection: Binding(get: { store.start?.id ?? "" }, set: { store.choose(start: $0) })) {
+                    Picker("From", selection: Binding(get: { store.start?.id ?? "" }, set: { Haptics.play(.select); store.choose(start: $0) })) {
                         ForEach(store.starts) { Text($0.name).tag($0.id) }
                     }
                 } label: {
@@ -338,7 +342,7 @@ private struct Station3DPicker: View {
                 Text(g.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 12).accessibilityAddTraits(.isHeader)
                 FlowRow(spacing: 8) {
                     ForEach(g.goals) { goal in
-                        Button { Task { await store.go(to: goal); if store.route != nil { chosen() } } } label: {
+                        Button { Haptics.play(.select); Task { await store.go(to: goal); if store.route != nil { chosen() } else { Haptics.play(.warning) } } } label: {
                             Text(goal.title).frame(minWidth: 20)
                         }
                         .buttonStyle(.chip())
