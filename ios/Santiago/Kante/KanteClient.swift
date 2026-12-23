@@ -19,6 +19,38 @@ nonisolated final class KanteClient: @unchecked Sendable {
     private var _isUp = true
     /// False after a failed request, true again after any answer.
     var isUp: Bool { lock.withLock { _isUp } }
+    private var _meta: Kante_V1_Meta?
+    private var metaTask: Task<Kante_V1_Meta?, Never>?
+    private var metaFailedAt = -Double.infinity
+    /// After a failed ask the engine is not asked what it can do again for this long (seconds).
+    static let retryS = 30.0
+
+    /// What the engine said of itself (its features, the days its timetable has); nil until it has answered once.
+    var knownMeta: Kante_V1_Meta? { lock.withLock { _meta } }
+    /// Whether the engine has this feature ("via", "via_place", "occupancy" …); false while it has not said.
+    func has(_ feature: String) -> Bool { knownMeta?.features.contains(feature) == true }
+
+    /// What the engine says of itself: asked once and kept, asked again at the earliest 30 s after a failure.
+    @discardableResult
+    func ready() async -> Kante_V1_Meta? {
+        let now = ProcessInfo.processInfo.systemUptime
+        let task: Task<Kante_V1_Meta?, Never>? = lock.withLock {
+            if let m = _meta { return Task { m } }
+            if let t = metaTask { return t }
+            guard now - metaFailedAt >= Self.retryS else { return nil }
+            let t = Task<Kante_V1_Meta?, Never> { [self] in
+                let m = try? await meta()
+                lock.withLock {
+                    metaTask = nil
+                    if let m { _meta = m } else { metaFailedAt = ProcessInfo.processInfo.systemUptime }
+                }
+                return m
+            }
+            metaTask = t
+            return t
+        }
+        return await task?.value
+    }
 
     init(baseURL: URL? = KanteClient.defaultURL, session: URLSession? = nil) {
         self.baseURL = baseURL
@@ -38,20 +70,20 @@ nonisolated final class KanteClient: @unchecked Sendable {
 
     // MARK: - The engine's calls
 
-    func meta() async throws -> Kante_V1_Meta { try await unary("GetMeta", Kante_V1_MetaRequest()) }
-    func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse { try await unary("Search", r) }
-    func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { try await unary("Reverse", r) }
-    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { try await unary("Plan", r, timeout: 40) }
+    func meta() async throws -> Kante_V1_Meta { try await unary("GetMeta", Kante_V1_MetaRequest(), timeout: 4) }
+    func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse { try await unary("Search", r, timeout: 3) }
+    func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { try await unary("Reverse", r, timeout: 3) }
+    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { try await unary("Plan", r, timeout: 15) }
     func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk { try await unary("PlanWalk", r) }
     func reach(_ r: Kante_V1_ReachRequest) async throws -> Kante_V1_ReachResponse { try await unary("Reach", r) }
     func departures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse { try await unary("Departures", r) }
     func trip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip { try await unary("GetTrip", r) }
     func formation(_ r: Kante_V1_FormationRequest) async throws -> Kante_V1_Formation { try await unary("GetFormation", r) }
     func vehicles(_ r: Kante_V1_VehiclesRequest) async throws -> Kante_V1_VehiclesResponse { try await unary("Vehicles", r) }
-    func due(_ r: Kante_V1_DueRequest) async throws -> Kante_V1_DueResponse { try await unary("Due", r) }
+    func due(_ r: Kante_V1_DueRequest) async throws -> Kante_V1_DueResponse { try await unary("Due", r, timeout: 6) }
     func identify(_ r: Kante_V1_IdentifyRequest) async throws -> Kante_V1_IdentifyResponse { try await unary("Identify", r) }
     func match(_ r: Kante_V1_MatchRequest) async throws -> Kante_V1_MatchResponse { try await unary("Match", r) }
-    func saveShare(_ r: Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse { try await unary("SaveShare", r) }
+    func saveShare(_ r: Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse { try await unary("SaveShare", r, timeout: 2.5) }
     func share(_ r: Kante_V1_GetShareRequest) async throws -> Kante_V1_SharedJourney { try await unary("GetShare", r) }
 
     /// The live vehicles as a stream: one `VehiclesResponse` per update, until the task is cancelled.
@@ -131,7 +163,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
     }
 
     private func unary<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
-        _ method: String, _ message: Req, timeout: TimeInterval = 20
+        _ method: String, _ message: Req, timeout: TimeInterval = 8
     ) async throws -> Res {
         do {
             let request = try request(method, message, timeout: timeout)
@@ -193,6 +225,9 @@ nonisolated struct KanteError: Error, LocalizedError, Sendable {
         case .refused: return message ?? "The journey engine couldn't answer that."
         }
     }
+
+    /// The day asked for is outside the timetable the engine has.
+    var isOutsideTimetable: Bool { reason == .refused && code == Self.outOfRange }
 
     static let invalidArgument = 3, notFound = 5, resourceExhausted = 8, failedPrecondition = 9, outOfRange = 11
 
