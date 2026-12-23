@@ -72,12 +72,27 @@ nonisolated enum StationLayout {
         }
     }
 
-    private static let evidenceNotes: [(String, String)] = [
-        ("outline", "Mapped platform outlines"), ("kerb", "Platform edges shown at schematic width"),
-        ("axis", "Mapped platform lines shown at schematic width"),
-        ("length", "ATLAS platform length · Position and width schematic"),
-        ("paving", "Trackside paving traced from aerial imagery · Platform boundary unknown"),
-    ]
+    /// What is said of how a layout is drawn. (Put into words when it is shown: the language can change while the layout is kept.)
+    enum Note: String, Hashable, Sendable {
+        case outline, kerb, axis, length, paving, none, swissTLM3D, heights, construction
+
+        /// What the platforms are drawn from, the best of it first; the raw value is the tag in the file.
+        static let evidence: [Note] = [.outline, .kerb, .axis, .length, .paving]
+
+        var text: String {
+            switch self {
+            case .outline: String(localized: "Mapped platform outlines")
+            case .kerb: String(localized: "Platform edges shown at schematic width")
+            case .axis: String(localized: "Mapped platform lines shown at schematic width")
+            case .length: String(localized: "ATLAS platform length · Position and width schematic")
+            case .paving: String(localized: "Trackside paving traced from aerial imagery · Platform boundary unknown")
+            case .none: String(localized: "Platform outlines unavailable · Boarding locations shown")
+            case .swissTLM3D: String(localized: "Includes swissTLM3D")
+            case .heights: String(localized: "Heights are schematic")
+            case .construction: String(localized: "Includes track mapped under construction")
+            }
+        }
+    }
 
     static func decode(_ data: Data, uic: String) throws -> (Station3D.Model, Station3D.Solid) {
         let dec = JSONDecoder()
@@ -129,14 +144,14 @@ nonisolated enum StationLayout {
             }
         }
 
-        var note = [evidenceNotes.first { has($0.0) }?.1 ?? "Platform outlines unavailable · Boarding locations shown"]
-        if sources.contains(where: { $0.contains("swissTLM3D") }) { note.append("Includes swissTLM3D") }
-        note.append("Heights are schematic")
-        if has("construction") { note.append("Includes track mapped under construction") }
+        var note = [Note.evidence.first { has($0.rawValue) } ?? .none]
+        if sources.contains(where: { $0.contains("swissTLM3D") }) { note.append(.swissTLM3D) }
+        note.append(.heights)
+        if has("construction") { note.append(.construction) }
         let b = s.bbox.count == 4 ? SIMD4(s.bbox[0], s.bbox[1], s.bbox[2], s.bbox[3]) : nil
         let model = Station3D.Model(key: key, name: s.name, origin: Station3D.XY.from(s.origin) ?? .zero, uics: [uic], levels: levels,
                                     graph: .init(nodes: [], edges: []), bbox: b, built: pack.built, attribution: attribution,
-                                    layoutNote: note.joined(separator: " · "))
+                                    layout: note)
         return (model, solid)
     }
 }

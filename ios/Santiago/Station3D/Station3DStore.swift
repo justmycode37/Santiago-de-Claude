@@ -55,7 +55,7 @@ final class Station3DStore {
         title = request.title ?? Station3DCatalog.entry(for: request.stationID)?.name ?? String(localized: "Station")
     }
 
-    var isLayout: Bool { model?.layoutNote != nil }
+    var isLayout: Bool { model?.layout != nil }
     var isBusy: Bool { state.playing || state.firstPerson }
     var isWhole: Bool { state.step == nil && state.floor == nil }
     private var prefs: StationRouter.Prefs { settings.settings.stationPrefs(day: request.day) }
@@ -77,9 +77,9 @@ final class Station3DStore {
             for a in model.attribution + solid.attribution where !sources.contains(a) { sources.append(a) }
             self.sources = sources.joined(separator: " · ")
 
-            let platform = model.layoutNote == nil ? nil : request.to?.ref
+            let platform = model.layout == nil ? nil : request.to?.ref
             let first: Route?
-            if model.layoutNote != nil {
+            if model.layout != nil {
                 let walk = await journeyWalk(), z = platform.flatMap { p in solid.labels.first { $0.kind == "platform" && $0.text == p }?.z }
                 hasJourneyWalk = walk != nil
                 first = await Self.walk(walk, in: model, level: z.flatMap { z in model.levels.first { $0.z == z }?.id } ?? 0)
@@ -96,7 +96,7 @@ final class Station3DStore {
             try Task.checkCancellation()
             if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: level.rounded()) }
             (self.model, controller, route, state) = (model, c, first, c.state)
-            if model.layoutNote == nil { choices = await Self.choices(model, day: request.day) }
+            if model.layout == nil { choices = await Self.choices(model, day: request.day) }
             phase = .ready
             startTrains()
         } catch is CancellationError {} catch Station3DLoader.LoadError.unknownStation {

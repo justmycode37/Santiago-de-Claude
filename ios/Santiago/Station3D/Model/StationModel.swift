@@ -354,15 +354,17 @@ nonisolated enum Station3D {
         var graph: Graph
         /// min x, min y, max x, max y of the model, in local metres.
         var bbox: SIMD4<Double>
-        /// Set on a layout (a station without a model): what its outlines are drawn from.
-        var layoutNote: String?
+        /// Set on a layout (a station without a model): what is said of how it is drawn.
+        var layout: [StationLayout.Note]?
+        /// The same in words, in the app's language.
+        var layoutNote: String? { layout?.map(\.text).joined(separator: " · ") }
 
         init(key: String, name: String, origin: XY = .zero, uics: [String] = [], levels: [Level], areas: [Area] = [], tracks: [Track] = [],
              connectors: [Connector] = [], stops: [Stop] = [], sectors: [Sector] = [], sectorSpans: [SectorSpan] = [],
              entrances: [Entrance] = [], props: [Prop] = [], graph: Graph, bbox: SIMD4<Double>? = nil, built: String = "",
-             attribution: [String] = [], layoutNote: String? = nil) {
+             attribution: [String] = [], layout: [StationLayout.Note]? = nil) {
             self.key = key; self.name = name; self.built = built; self.attribution = attribution; notices = []; self.props = props
-            self.bbox = bbox ?? Model.extent(of: graph.nodes.map(\.xy)); self.layoutNote = layoutNote; self.origin = origin; self.uics = uics
+            self.bbox = bbox ?? Model.extent(of: graph.nodes.map(\.xy)); self.layout = layout; self.origin = origin; self.uics = uics
             self.levels = levels; self.areas = areas; self.tracks = tracks; self.connectors = connectors; self.stops = stops
             self.sectors = sectors; self.sectorSpans = sectorSpans; self.entrances = entrances; pois = []; self.graph = graph
         }
@@ -387,7 +389,7 @@ nonisolated enum Station3D {
             pois = (try? c.decodeIfPresent([POI].self, forKey: .pois)) ?? []
             props = (try? c.decodeIfPresent([Prop].self, forKey: .props)) ?? []
             graph = try c.decode(Graph.self, forKey: .graph)
-            layoutNote = nil
+            layout = nil
             if let b = try? c.decodeIfPresent([Double].self, forKey: .bbox), b.count == 4 { bbox = SIMD4(b[0], b[1], b[2], b[3]) }
             else { bbox = Model.extent(of: graph.nodes.map(\.xy)) }
         }
