@@ -28,8 +28,11 @@ struct TripEditor: View {
             }
         }
         #endif
-        .task { features = Set(await app.kante.ready()?.features ?? []) }
-        .task(id: store.join?.needsStart) { if store.join?.needsStart == true { editing = .from } }
+        // (asked again once the network is back or the engine answers, while it has not said)
+        .task(id: "\(store.isOnline)|\(features.isEmpty ? store.answers : 0)") { if features.isEmpty, let meta = await app.kante.ready() { features = Set(meta.features) } }
+        .onChange(of: store.join?.needsStart == true, initial: true) { was, asks in
+            if asks { editing = .from } else if was, editing == .from { editing = nil }
+        }
         .sheet(item: $editing) { end in
             PlacePicker(end: end, stationsOnly: end == .via && !features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
         }
@@ -48,7 +51,9 @@ struct TripEditor: View {
 
     private func pick(_ end: TripEnd, _ place: AppPlace?) {
         switch end {
-        case .from: app.from = place
+        case .from:
+            app.from = place
+            store.startPicked()
         case .to: app.to = place
         case .via: store.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: store.via?.stayS ?? 0) }
         }
@@ -60,7 +65,7 @@ struct TripEditor: View {
     private var ends: some View {
         HStack(spacing: 4) {
             VStack(spacing: 0) {
-                row(.from, name: app.from?.name ?? String(localized: "Your location"), isPlaceholder: app.origin == nil) {
+                row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.origin == nil) {
                     Image(systemName: app.from == nil ? "location.circle.fill" : "circle").foregroundStyle(Palette.accentInk)
                 }
                 line
@@ -75,7 +80,7 @@ struct TripEditor: View {
                         }
                     line
                 }
-                row(.to, name: app.to?.name ?? String(localized: "Where to?"), isPlaceholder: app.to == nil) {
+                row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil) {
                     Image(systemName: "mappin.circle.fill").foregroundStyle(Palette.pin)
                 }
             }
@@ -114,7 +119,8 @@ struct TripEditor: View {
 
     private func swap() {
         let start = app.origin
-        app.from = app.to
+        // (where the traveller was when it became the destination is not where they start from now)
+        app.from = app.to?.kind == .currentLocation && app.location.location != nil ? nil : app.to
         app.to = start
         store.plan()
     }

@@ -72,7 +72,7 @@ enum JourneyScenes {
             await shared(app, trip)
             await ready(app)
             app.journeys.joinTrip()
-            if app.from == nil, let start = await DebugScene.place("Thun", app) { app.from = start; app.journeys.plan() }
+            if let start = await DebugScene.place("Thun", app) { app.from = start; app.journeys.startPicked(); app.journeys.plan() }
             await ready(app)
             app.detent = .large
         },
