@@ -1,0 +1,70 @@
+name: Load benchmark (neon/load)
+
+on:
+  push:
+    branches: [neon/load]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-load-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  ROUNDS: "5"
+
+jobs:
+  bench:
+    name: Load A/B benchmark (OLD vs NEW)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check runner hardware
+        run: |
+          echo "CPU: $(sysctl -n machdep.cpu.brand_string) ($(sysctl -n hw.ncpu) cores)"
+          echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
+          echo "Metal: $(swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()?.name ?? "nil")')"
+
+      - name: Cache recorded swisstopo tile responses
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/santiago-world-bench/recorded-net
+          key: load-bench-recorded-net-v1
+
+      - name: Build once in release and run alternating OLD vs NEW rounds
+        run: |
+          set -o pipefail
+          WORLD_LOAD_BENCH=ab \
+          WORLD_BENCH_DIR="$HOME/Library/Caches/santiago-world-bench" \
+          WORLD_BENCH_ROUNDS="$ROUNDS" \
+          WORLD_BENCH_SUMMARY="$PWD/bench-summary.md" \
+          WORLD_BENCH_TIMELINE="$PWD/bench-timeline.txt" \
+          ios/scripts/test-logic.sh -c release --filter WorldLoadBenchTests | tee bench-status.txt
+          cp "${TMPDIR%/}"/santiago-logic-*/test.log bench-full.log || true
+          if [ -f bench-summary.md ]; then
+            cat bench-summary.md
+            cat bench-summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Benchmark summary missing; tailing test log:"
+            tail -n 120 bench-full.log || true
+            exit 1
+          fi
+          if [ -f bench-timeline.txt ]; then
+            echo ""
+            cat bench-timeline.txt
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-bench-logs
+          path: |
+            bench-summary.md
+            bench-timeline.txt
+            bench-full.log
+          retention-days: 5
