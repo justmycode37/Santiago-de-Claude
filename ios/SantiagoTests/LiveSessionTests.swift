@@ -46,6 +46,8 @@ final class LiveSessionTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
+        // (the simulator's own position, where it may tell it, is none of the trip's)
+        app.location.pretend(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -3600)))
         (notices, rides) = (Notices(), Rides())
         restart()
     }
