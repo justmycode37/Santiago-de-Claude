@@ -36,6 +36,9 @@ struct RootView: View {
                     .modifier(TripSheets())
                     .sheet(isPresented: $app.showSettings) { SettingsScreen() }
                     .fullScreenCover(isPresented: $app.showAR) { ARScreen() }
+                    .fullScreenCover(item: $app.station3D) { r in
+                        Station3DScreen(request: r, settings: app.settings, onDone: { app.station3DDone(r) }, close: { app.station3D = nil })
+                    }
             }
             .fullScreenCover(isPresented: $app.showOnboarding, onDismiss: { sheetShown = true }) { OnboardingScreen() }
             .onAppear {
@@ -96,6 +99,7 @@ struct MainSheet: View {
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()
+        .stationsAhead(app)
         .sensoryFeedback(.selection, trigger: app.detent)
         .softEdges()
         .searchNotices()

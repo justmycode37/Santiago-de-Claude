@@ -131,7 +131,10 @@ private struct PlaceCardActions: View {
                 .mainButton()
                 RoundGlassButton("location", label: "Start here") { search.startHere(place) }
                 SavePlaceMenu(place: place)
-                if place.kind == .stop { RoundGlassButton("clock", label: "Departures") { search.openDepartures(place) } }
+                if place.kind == .stop {
+                    RoundGlassButton("clock", label: "Departures") { search.openDepartures(place) }
+                    StationCardAction(stationID: place.kanteID ?? place.id, name: place.name, platform: place.info?["platform"] ?? "", coordinate: place.coordinate, isRound: true)
+                }
                 if let tel = ContactText.telURL(details.phone) { RoundGlassButton("phone", label: "Call") { openURL(tel) } }
                 // (the website is a row of the card)
             }

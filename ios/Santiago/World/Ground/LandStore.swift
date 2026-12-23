@@ -132,8 +132,10 @@ nonisolated struct LandSource: TileSource {
     var dated = DatedSet.land
     let name = "land", limit = 250_000_000
     var version: Int { dated.start.day * 100 + LandMesh.version }
+    /// (its heights are looked up in the tile itself for as long as it stands)
+    var isMapped: Bool { true }
     func proof(_ key: TileKey) -> URL? { dated.proof }
-    func unproven(_ fetch: TileFeed.Fetch) async { await dated.ask(fetch) }
+    func refused(_ key: TileKey) { dated.lost() }
     func url(_ k: TileKey) -> URL? {
         let at = dated.now
         return LandGrid.exists(k) ? URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/\(at.day)/\(k.level)/\(k.x)/\(k.y).terrain?v=\(at.version)") : nil

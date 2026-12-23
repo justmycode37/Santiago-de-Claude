@@ -3,7 +3,7 @@ import simd
 
 /// One file of swisstopo's buildings (a "b3dm": a glTF with compressed meshes and a table of what is known of each building).
 nonisolated struct BuildingFile {
-    enum Failure: Error { case notAFile, noMesh }
+    enum Failure: Error { case notAFile, noMesh, damaged }
 
     struct Mesh {
         var mesh: DracoMesh
@@ -51,15 +51,18 @@ nonisolated struct BuildingFile {
         guard rtc.count == 3 else { throw Failure.notAFile }
         middle = SIMD3(rtc[0], rtc[1], rtc[2])
         func column<T>(_ name: String, _ read: (Any) -> T?) -> [T?] { (known[name] as? [Any])?.map(read) ?? [] }
-        func metres(_ v: Any) -> Double? { ((v as? NSNumber)?.doubleValue ?? (v as? String).flatMap(Double.init)).flatMap { $0.isFinite && $0 > 0 ? $0 : nil } }
+        func metres(_ v: Any) -> Double? { ((v as? NSNumber)?.doubleValue ?? (v as? String).flatMap(Double.init)).flatMap { $0 > 0 && $0 < 10_000 ? $0 : nil } }
         table = Table(top: column("DACH_MAX", metres), ground: column("GELAENDEPUNKT", metres), kind: column("OBJEKTART") { $0 as? String }, name: column("gml:id") { $0 as? String })
 
         guard try word(glb) == 0x4654_6c67 else { throw Failure.notAFile }
         let length = try word(glb + 12), gltf = try json(glb + 20, length), binAt = glb + 20 + length
         let bin = try word(binAt + 4) == 0x004e_4942 ? try part(binAt + 8, try word(binAt)) : try part(0, 0)
         let nodes = gltf["nodes"] as? [[String: Any]] ?? [], shapes = gltf["meshes"] as? [[String: Any]] ?? [], views = gltf["bufferViews"] as? [[String: Any]] ?? []
-        var out: [Mesh] = []
+        var out: [Mesh] = [], visits = 0
         func visit(_ i: Int, _ parent: [Double]?, _ depth: Int) throws {
+            // (nodes that name each other in a ring would be gone through for ever)
+            visits += 1
+            guard visits <= 4096 else { throw Failure.damaged }
             guard nodes.indices.contains(i), depth < 16 else { return }
             let node = nodes[i], own = Self.matrix(node), m = parent.map { Self.times($0, own) } ?? own
             if let k = node["mesh"] as? Int, shapes.indices.contains(k) {

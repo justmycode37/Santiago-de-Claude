@@ -30,7 +30,7 @@ def window(b, u, z, w, h, head='cornice', depth=0.28): return O(u, z, w, h, dept
 def pair(u, z, w, h, gap=0.3, **k): return [O(u - (w + gap) / 2, z, w, h, depth=0.28, **k), O(u + (w + gap) / 2, z, w, h, depth=0.28, **k)]
 
 
-IGNORE = [(-62, 10, -57.2, 22, 'the eaves of the glass hall next door')]
+IGNORE = [(-62, -1, -57.0, 22, 'the eaves of the glass hall next door'), (-130, 2, -57.0, 20.8, 'the glass hall next door'), (-123, 24, -120, 27, 'a mast of the overhead line'), (71, 18, 74, 22, 'a mast of the overhead line'), (-11.5, 0.4, -10.5, 1.4, 'one stray point over the arcade')]
 
 
 # -- the arcade and what stands on it
@@ -140,7 +140,7 @@ def towers(b):
                         r = [(u + k * 1.06 + q * math.cos(math.pi * i / 8), 457.37 + q * math.sin(math.pi * i / 8)) for q, i in [(0.54, i) for i in range(9)] + [(0.405, i) for i in range(8, -1, -1)]]; slab(b, a, c, r, 0.0, 0.08, S, back=False)
                     for i in range(7): v = 0.35 + (l - 0.7) * i / 6; b.block(a, c, v - 0.1, v + 0.1, 458.42, 458.78, 0.5, S)
             lv = ((0, 458.35), (0.08, 458.4), (0.08, 458.7), (0.68, 458.8), (0.71, 459.06), (-0.2, 459.2)); rim(b, ring, b.pick(lv, (lv[0], lv[3], lv[4], lv[5]), (lv[0], lv[4], lv[5])), S, closed=True)
-            m = (x0 + x1) / 2; n = (y0 + y1) / 2; f = [(2.62, 459.05), (2.62, 459.4), (2.45, 459.45), (2.3, 460.3), (2.12, 461.0), (1.85, 461.55), (1.45, 462.05), (0.9, 462.45), (0.2, 462.68)]; f = b.pick(f, f[1::2] + f[-1:], [f[0], f[4], f[-1]])
+            m = (x0 + x1) / 2; n = (y0 + y1) / 2; f = [(2.62, 459.05), (2.62, 459.4), (2.45, 459.45), (2.3, 460.3), (2.12, 461.0), (1.85, 461.55), (1.45, 462.05), (0.9, 462.45), (0.2, 462.68)]; f = b.pick(f, f[:1] + f[3::2] + f[-1:], [f[0], f[4], f[-1]])
             b.rings([[(m + dx * d, n + dy * d, z) for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for d, z in f], D, 32, cap1=D)
             if b.lod < 2: b.lathe(m, n, [(0.22, 462.6), (0.1, 462.85), (0.17, 463.1), (0.15, 463.25), (0.04, 463.4), (0.01, 464.2)], D, b.pick(8, 5), 50)
 
@@ -182,7 +182,7 @@ def pavilions(b):
                 if b.lod == 0:
                     b.block(a, c, 0, l, G, 439.7, 0.1, S)
                     for i in range(round(l / 1.1) + 1): v = 0.12 + (l - 0.24) * i / round(l / 1.1); b.block(a, c, v - 0.1, v + 0.1, 451.45, 451.85, 0.6, S)
-            rim(b, ring, b.pick(((0, 444.75), (0.1, 444.8), (0.35, 445.1), (0.35, 445.35), (0, 445.45)), ((0, 444.75), (0.35, 445.1), (0, 445.45)), ((0, 444.75), (0.35, 445.1), (0, 445.45))), S, closed=True)
+            if b.lod < 2: rim(b, ring, b.pick(((0, 444.75), (0.1, 444.8), (0.35, 445.1), (0.35, 445.35), (0, 445.45)), ((0, 444.75), (0.35, 445.1), (0, 445.45)), ((0, 444.75), (0.35, 445.1), (0, 445.45))), S, closed=True)
             rim(b, ring, b.pick(((0, 451.4), (0.08, 451.45), (0.08, 451.7), (0.95, 451.8), (0.98, 452.0)), ((0, 451.5), (0.95, 451.8), (0.98, 452.0)), ((0, 451.5), (0.98, 452.0))), S, closed=True)
             m = s * 51.02; X0, Y0_, X1, Y1_ = ring[0][0] - 0.98, y0 - 0.98, ring[1][0] + 0.98, y1 + 0.98
             hip(b, [(X0, Y0_, X1, Y1_, 452.0), (m - 0.03, 4.7, m + 0.03, 13.3, 455.1)], D)
@@ -192,7 +192,8 @@ def pavilions(b):
 
 def extras(b):
     with b.part('platform-roof'):                        # along the first track, up to the car deck over the platforms
-        b.rings([[(x, y, z) for y, z in ((YB - 0.05, 445.55), (24.2, 445.15), (24.2, 445.4), (YB - 0.05, 445.88))] for x in (-57.6, 57.6)][::-1], 'zinc', cap0='zinc', cap1='zinc')
+        b.rings([[(x, y, z) for y, z in ((YB - 0.05, 445.7), (23.65, 445.05), (25.0, 445.4), (25.0, 445.72), (23.8, 445.7), (23.6, 445.36), (YB - 0.05, 446.05))] for x in (-121.4, 74.6)], 'zinc', cap0='zinc', cap1='zinc')
+        for i in range(17) if b.lod == 0 else (): x = -119 + 12 * i; b.box(x - 0.13, 23.55, G, x + 0.13, 23.85, 445.2, 'steel')
         if b.lod == 0: b.lathe(-14.7, 20.9, [(0.09, 445.7), (0.05, 467.0)], 'steel', 5, 60)
         if b.lod < 2:
             b.box(25.3, 18.15, 451.4, 25.9, 19.4, 455.5, 'zinc')

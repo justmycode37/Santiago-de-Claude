@@ -8,11 +8,13 @@ final class LandmarkPart: WorldPart {
 
     /// A level on the graphics chip.
     private struct Mesh { var slice: WorldArena.Slice, indices: Int, count: Int, narrow: Bool }
-    private struct Model { var file: LandmarkFile, meshes: [Mesh?] }
+    private struct Model { var file: LandmarkFile, meshes: [Mesh?], place: Footprint? }
     private final class Standing {
         let entry: LandmarkIndex.Entry, frame: LocalFrame, stretch: SIMD2<Double>
         var model: Model?, fade = BuildingFade()
         var isLoading = false, isBroken = false, away = 0.0
+        /// When there last was no room for it.
+        var full = -Double.infinity
         init(_ e: LandmarkIndex.Entry) { (entry, frame, stretch) = (e, LocalFrame(e.origin), LandmarkFile.stretch(latitude: e.lat)) }
     }
     /// `Model` in the shader.
@@ -40,13 +42,15 @@ final class LandmarkPart: WorldPart {
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        guard let data = files("landmarks.json") else { return }
-        let index = try LandmarkIndex(data), l = try await gpu.library(LandmarkShader.source)
+        guard let index = try await Self.index(files) else { return }
+        let l = try await gpu.library(LandmarkShader.source)
         solid = try await gpu.pipeline(l, "landmarkVertex", "landmarkFragment")
         fading = try await gpu.pipeline(l, "landmarkVertex", "landmarkFading")
         materials = Array(index.materials.prefix(128))
         list = index.landmarks.map(Standing.init)
     }
+
+    @concurrent private nonisolated static func index(_ files: Files) async throws -> LandmarkIndex? { try files("landmarks.json").map { try LandmarkIndex($0) } }
 
     /// The materials' tones for light, dark or pictures from above. A buffer of its own each time: the last frame may still read the old one.
     private func tone(_ look: WorldLook, _ gpu: WorldGPU) {
@@ -85,7 +89,7 @@ final class LandmarkPart: WorldPart {
             if !stands {
                 // At once, not in a fade: it takes the plain one's place in this very frame.
                 s.fade = BuildingFade(at: Self.name(l))
-                world.replace(s.entry.replaces)
+                world.replace(s.entry.replaces, by: model.place)
             } else { s.fade.go(to: Self.name(l), at: now) }
             let changes = s.fade.isMoving(now)
             if !changes, best == model.meshes.count - 1, l == best { keep(s, world) { $0 == best } }
@@ -96,6 +100,7 @@ final class LandmarkPart: WorldPart {
                 guard let l, l.rawValue < model.meshes.count, let m = model.meshes[l.rawValue] else { return }
                 draws.append(Draw(it: s, mesh: m, shown: shown))
                 world.triangles += m.count / 3
+                world.calls += 1
             }
             draw(s.fade.level, changes ? t : 1)
             if changes { draw(s.fade.before, t - 1) }
@@ -126,18 +131,18 @@ final class LandmarkPart: WorldPart {
 
     /// Unpacks a level away from the main thread; the coarsest one first, which is there at once. - Parameter l: nil: the file, too
     private func load(_ s: Standing, _ l: Int?, _ world: WorldContext) {
-        guard !s.isLoading else { return }
+        guard !s.isLoading, ProcessInfo.processInfo.systemUptime - s.full > 2 else { return }
         s.isLoading = true
         let files: Files = files, known = s.model?.file, name = s.entry.id + ".slm"
         Task { [weak self, weak world] in
             let out = await Self.open(name, files, known, l)
             s.isLoading = false
             guard let self, let world else { return }
-            guard let (file, level, vertices, indices) = out else { s.isBroken = true; if s.fade.level != nil { leave(s, world) }; return }
-            if s.model == nil { s.model = Model(file: file, meshes: Array(repeating: nil, count: min(file.levels.count, 3))) }
+            guard let (file, level, vertices, indices, place) = out else { s.isBroken = true; if s.fade.level != nil { leave(s, world) }; return }
+            if s.model == nil { s.model = Model(file: file, meshes: Array(repeating: nil, count: min(file.levels.count, 3)), place: place) }
             guard s.model?.meshes[level] == nil else { return }
             let size = vertices.count * MemoryLayout<LandmarkVertex>.stride, narrow = file.isNarrow(level)
-            guard let slice = world.gpu.arena.take(size + indices.count * (narrow ? 2 : 4)) else { return }
+            guard let slice = world.gpu.arena.take(size + indices.count * (narrow ? 2 : 4)) else { s.full = ProcessInfo.processInfo.systemUptime; return }
             vertices.withUnsafeBytes { slice.contents.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
             if narrow {
                 let to = (slice.contents + size).bindMemory(to: UInt16.self, capacity: indices.count)
@@ -148,11 +153,11 @@ final class LandmarkPart: WorldPart {
         }
     }
 
-    @concurrent private nonisolated static func open(_ name: String, _ files: Files, _ known: LandmarkFile?, _ l: Int?) async -> (LandmarkFile, Int, [LandmarkVertex], [UInt32])? {
+    @concurrent private nonisolated static func open(_ name: String, _ files: Files, _ known: LandmarkFile?, _ l: Int?) async -> (LandmarkFile, Int, [LandmarkVertex], [UInt32], Footprint?)? {
         guard let file = known ?? files(name).flatMap({ try? LandmarkFile($0) }) else { return nil }
         let level = l ?? min(file.levels.count, 3) - 1
         guard let (v, i) = try? file.level(level), !v.isEmpty, !i.isEmpty else { return nil }
-        return (file, level, v, i)
+        return (file, level, v, i, known == nil ? file.footprint(v, i) : nil)
     }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {

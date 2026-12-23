@@ -33,6 +33,18 @@ def seen(T, s, directions=60, step=0.16):
     return out
 
 
+def bends(comp, corner, ft, most=12.0):
+    """Joins upright flat pieces that meet in a corner and look nearly the same way (at most `most` degrees apart): the facets of a bent wall
+    become one piece. Returns the piece of each triangle, and which pieces are bent."""
+    from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
+    n = comp.max() + 1; look = np.zeros((n, 3)); np.add.at(look, comp, ft); look /= np.maximum(1e-9, np.linalg.norm(look, axis=1))[:, None]; up = np.abs(ft[:, 2]) < 0.02
+    e = np.unique(np.stack([corner[up].ravel(), np.repeat(comp[up], 3)], 1), axis=0); a, b = [], []
+    for k in range(1, 13): same = e[k:, 0] == e[:-k, 0]; a.append(e[:-k, 1][same]); b.append(e[k:, 1][same])  # (no more pieces than that meet in a corner)
+    a, b = np.concatenate(a), np.concatenate(b); d = (look[a] * look[b]).sum(1); k = d > np.cos(np.radians(most)); a, b, d = a[k], b[k], d[k]
+    new = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(n, n)), directed=False)[1]; bent = np.zeros(new.max() + 1, bool); bent[new[a[d < np.cos(np.radians(1.0))]]] = True
+    return new[comp], bent
+
+
 def shade(T, N, ground=None, rays=64):
     """How open to the sky each corner is (0 … 1); what lies near counts more, the ground throws light back. One value for each point and
     direction, so faces side by side meet without a step; over a large flat face it is a soft gradient (its corners alone would leave streaks)."""
@@ -59,17 +71,21 @@ def shade(T, N, ground=None, rays=64):
     from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
     c3 = corner.reshape(-1, 3); node = np.unique(np.stack([np.repeat(pl, 3), corner], 1), axis=0, return_inverse=True)[1].ravel().reshape(-1, 3); m = node.max() + 1
     comp = connected_components(coo_matrix((np.ones(2 * len(node)), (np.r_[node[:, 0], node[:, 1]], np.r_[node[:, 1], node[:, 2]])), shape=(m, m)), directed=False)[1][node[:, 0]]
+    where = np.unique(np.ascontiguousarray(np.round(P0 * 50).astype(np.int32)).view('V12').ravel(), return_inverse=True)[1].reshape(-1, 3); comp, bent = bends(comp, where, ft)
     size = np.bincount(comp, area); count = np.bincount(comp); v = v.reshape(-1, 3); order = np.argsort(comp, kind='stable'); edges = np.r_[0, np.cumsum(count)]
     rng = np.random.default_rng(4); big = np.nonzero(size > 2)[0]; own, pts = [], []
     for c in big:
         i = order[edges[c]:edges[c + 1]]; k = int(np.clip(size[c] / 2, 16, 300)); t = i[rng.choice(len(i), k, p=area[i] / area[i].sum())]; r, q = np.sqrt(rng.random(k))[:, None], rng.random(k)[:, None]; A = T[t]; pts.append(A[:, 0] * (1 - r) + A[:, 1] * r * (1 - q) + A[:, 2] * r * q); own.append(t)
     if len(big): seen_ = np.split(opened(np.concatenate(pts), ft[np.concatenate(own)], ft[np.concatenate(own)]), np.cumsum([len(o) for o in own])[:-1])
-    for c, X0, y0 in zip(big, pts, seen_ if len(big) else []):
+    for c, X0, y0, t in zip(big, pts, seen_ if len(big) else [], own):
         i = order[edges[c]:edges[c + 1]]; ok = y0 >= 0
         if ok.sum() < 8: continue
-        n = ft[i[0]]; x = np.cross([0, 0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0, 0], n); x /= np.linalg.norm(x); y = np.cross(n, x); X0, y0 = X0[ok], y0[ok]; m = X0.mean(0); la, lb = max(1, np.ptp(X0 @ x)), max(1, np.ptp(X0 @ y))
-        def terms(X): a, b = np.clip((X - m) @ x / la, -0.6, 0.6), np.clip((X - m) @ y / lb, -0.6, 0.6); return np.stack([np.ones_like(a), a, b, a * a, b * b, a * b], 1)
-        lo, hi = np.percentile(y0, [10, 90]); q = np.linalg.lstsq(np.r_[terms(X0), np.eye(6) * 0.3 * np.array([0, 1, 1, 1, 1, 1])], np.r_[y0, np.zeros(6)], rcond=None)[0]; v[i] = np.clip(terms(T[i].reshape(-1, 3)) @ q, lo, hi).reshape(-1, 3)
+        n = ft[i[0]]; x = np.cross([0, 0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0, 0], n); x /= np.linalg.norm(x); y = np.cross(n, x); X0, y0, F0 = X0[ok], y0[ok], ft[t][ok]; m = X0.mean(0); la, lb = max(1, np.ptp(X0 @ x)), max(1, np.ptp(X0 @ y))
+        def terms(X, F):
+            b = np.clip((X - m) @ y / lb, -0.6, 0.6)
+            if bent[c]: return np.stack([np.ones(len(X)), F[:, 0], F[:, 1], b, b * 0, b * 0], 1)  # (straight up the wall, or its uneven triangles would show; round it by where each facet looks)
+            a = np.clip((X - m) @ x / la, -0.6, 0.6); return np.stack([np.ones_like(a), a, b, a * a, b * b, a * b], 1)
+        lo, hi = np.percentile(y0, [10, 90]); q = np.linalg.lstsq(np.r_[terms(X0, F0), np.eye(6) * 0.3 * np.array([0, 1, 1, 1, 1, 1])], np.r_[y0, np.zeros(6)], rcond=None)[0]; v[i] = np.clip(terms(T[i].reshape(-1, 3), np.repeat(ft[i], 3, 0)) @ q, lo, hi).reshape(-1, 3)
     return np.clip(v / 0.86, 0, 1)  # (what misses only a little of the sky is as light as an ordinary building)
 
 

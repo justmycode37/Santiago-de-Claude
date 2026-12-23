@@ -54,6 +54,7 @@ final class LandPart: WorldPart, WorldGround {
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset
         world.triangles += tree.triangles
+        world.calls += tree.runs.count
         // (only for what was not asked for yet: what is on its way wakes the map when it comes, and what cannot be had lets it rest)
         if !due, tree.wishes.contains(where: { !wanted.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
         return paints || tree.moving

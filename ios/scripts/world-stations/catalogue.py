@@ -11,6 +11,10 @@ to_lv95 = Transformer.from_crs(4326, 2056, always_xy=True).transform
 to_lonlat = Transformer.from_crs(2056, 4326, always_xy=True).transform
 
 
+# Tracks in a building, or below a deck beside a slope: one sees in from the end (Le Châble).
+INDOORS = 'in/auf Gebaeude'
+
+
 def kept(make):
     """The result is written down beside the sources until this file or they change."""
     @functools.lru_cache(1)
@@ -36,7 +40,7 @@ def rails():
     gauge = np.select([f['OBJEKTART'] == 'Normalspur', f['OBJEKTART'] == 'Schmalspur mit Normalspur', f['OBJEKTART'] == 'Kleinbahn'], [1.435, 1.435, .6], 1.0)
     return dict(line=g[keep], gauge=gauge, dual=f['OBJEKTART'] == 'Schmalspur mit Normalspur', kind=f['KUNSTBAUTE'], level=f['STUFE'].astype(int),
                 funicular=yes('STANDSEILB'), rack=yes('ZAHNRADBAH'), metro=f['VERKEHRSMI'] == 'Metro', street=yes('AUF_STRASS'),
-                under=(f['KUNSTBAUTE'] == 'Tunnel') | (f['STUFE'].astype(int) < 0) & (f['KUNSTBAUTE'] != 'Unterfuehrung'), uuid=f['UUID'])
+                under=(f['KUNSTBAUTE'] == 'Tunnel') | (f['STUFE'].astype(int) < 0) & ~np.isin(f['KUNSTBAUTE'], ['Unterfuehrung', INDOORS]), uuid=f['UUID'])
 
 
 @functools.lru_cache(1)

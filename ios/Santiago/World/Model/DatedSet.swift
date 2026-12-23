@@ -59,6 +59,9 @@ nonisolated final class DatedSet: Sendable {
         if isGone { state.withLock { $0.now = new } }
     }
 
+    /// The folder does not answer any more: finds out where the tiles are now.
+    func lost() { Task.detached(priority: .utility) { await self.ask(TileFeed.web) } }
+
     /// The day an address begins with: "20250101/…".
     static func day(_ path: Substring) -> Int? {
         let d = path.prefix { $0 != "/" }
