@@ -59,6 +59,15 @@ final class WorldContext {
     /// Fewer and only the nearest tiles: little data to use, or a phone in a pocket.
     var lean = false
 
+    /// The buildings of swisstopo's that something of ours stands in the place of (`BuildingMesh.key` of their ids): they are left
+    /// out at every level from the next frame on. A landmark puts its own in once its model is there to be drawn, not
+    /// before, and takes them out when it goes: so there is never a gap, and never both.
+    private(set) var replaced: Set<UInt64> = []
+    func replace(_ ids: [String], _ isThere: Bool = true) {
+        let keys = ids.map(BuildingMesh.key).filter { $0 != 0 }
+        if isThere { replaced.formUnion(keys) } else { replaced.subtract(keys) }
+    }
+
     init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed) = (gpu, feed) }
 
     func height(at p: CLLocationCoordinate2D) -> Double? { ground?.height(at: p) }
@@ -79,7 +88,7 @@ struct WorldLook: Equatable {
     static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
 
     static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.34, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
-                                 wall: rgb(0xEFEDE9), roof: rgb(0xFBFAF8), edge: rgb(0xC9C5BE), shade: 0.17)
+                                 wall: rgb(0xE5E5E5), roof: rgb(0xFFFFFF), edge: rgb(0xBDBDBD), shade: 0.17)
     static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.3, sky: rgb(0x151515), haze: rgb(0x191A1B), hazeAway: 30_000,
-                                wall: rgb(0x343536), roof: rgb(0x414243), edge: rgb(0x5C5E60), shade: 0.4)
+                                wall: rgb(0x3E4042), roof: rgb(0x505254), edge: rgb(0x6E7073), shade: 0.4)
 }

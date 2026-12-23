@@ -47,6 +47,7 @@ final class BuildingPart: WorldPart {
                 isStale = true
             }
         }
+        if store.replaced != world.replaced { store.replaced = world.replaced }
         let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
@@ -125,7 +126,7 @@ final class BuildingPart: WorldPart {
         case .decal:
             guard let edge else { return }
             var isSet = false
-            for d in draws where d.level == .near && d.cell.away < 780 {
+            for d in draws where d.level == .near && d.cell.away < (d.cell.hasStation ? 1560 : 780) {
                 if !isSet { e.setRenderPipelineState(edge); isSet = true }
                 bind(e, frame, d.cell, shown: abs(d.shown))
                 for p in d.cell.parts where p.edges.count > 0 {

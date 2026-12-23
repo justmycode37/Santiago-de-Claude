@@ -9,6 +9,9 @@ final class StandingCell {
     let vertices: Int, indices: Int, edges: Int, infos: Int
     /// At each level.
     let triangles: SIMD3<Int32>
+    /// The number of each building.
+    let keys: [UInt64]
+    private(set) var hasStation = false
     var fade = BuildingFade()
     /// Metres from the eye, and when it was last wanted.
     var away = 0.0, wanted = 0.0
@@ -24,6 +27,8 @@ final class StandingCell {
             p.vertices.range.upperBound <= nv && p.infos.range.upperBound <= no && p.edges.range.upperBound <= ne && [p.near, p.middle, p.far].allSatisfy { $0.range.upperBound <= ni }
         }) else { return nil }
         (self.cell, self.key, self.head, self.parts, self.slice) = (cell, key, head, parts, slice)
+        keys = blob.array(B.keys.rawValue)
+        guard keys.count == no else { return nil }
         frame = LocalFrame(cell.middle)
         func at(_ b: B) -> Int { slice.offset + blob.offset(b.rawValue) }
         (vertices, indices, edges, infos) = (at(.vertices), at(.indices), at(.edges), at(.infos))
@@ -40,9 +45,15 @@ final class StandingCell {
     }
 
     /// Sets one of `BuildingInfo`'s flags for the buildings it holds for.
-    func mark(_ flag: UInt32, _ keys: [UInt64], _ holds: (UInt64) -> Bool) {
+    func mark(_ flag: UInt32, _ holds: (UInt64) -> Bool) {
         let list = (slice.buffer.contents() + infos).assumingMemoryBound(to: BuildingInfo.self)
-        for (i, k) in keys.enumerated() where holds(k) { list[i].flags |= flag }
+        var some = false
+        for (i, k) in keys.enumerated() {
+            let isOne = holds(k)
+            some = some || isOne
+            if isOne != (list[i].flags & flag != 0) { list[i].flags ^= flag }
+        }
+        if flag == BuildingInfo.station { hasStation = some }
     }
 }
 
@@ -56,7 +67,12 @@ final class BuildingStore {
     var limit = 64 << 20
     var stations: StationBuildings?
     /// The buildings landmarks stand for.
-    var replaced: Set<UInt64> = []
+    var replaced: Set<UInt64> = [] {
+        didSet {
+            let changed = replaced.symmetricDifference(oldValue)
+            for c in cells.values where c.keys.contains(where: changed.contains) { c.mark(BuildingInfo.hidden, replaced.contains) }
+        }
+    }
 
     init(sets: BuildingSets) { self.sets = sets }
 
@@ -71,9 +87,8 @@ final class BuildingStore {
         while slice == nil, drop(gpu, now: now) { slice = gpu.arena.take(blob.bytes) }
         guard let slice else { return false }
         guard let c = StandingCell(cell, key, blob, slice) else { gpu.arena.give(slice, after: gpu.ring.frame); nothing(at: key); return true }
-        let keys = blob.array(BuildingMesh.Block.keys.rawValue, as: UInt64.self)
-        if let stations { c.mark(BuildingInfo.station, keys, stations.contains) }
-        if !replaced.isEmpty { c.mark(BuildingInfo.hidden, keys, replaced.contains) }
+        if let stations { c.mark(BuildingInfo.station, stations.contains) }
+        if !replaced.isEmpty { c.mark(BuildingInfo.hidden, replaced.contains) }
         c.wanted = now
         cells[key] = c
         bytes += slice.bytes

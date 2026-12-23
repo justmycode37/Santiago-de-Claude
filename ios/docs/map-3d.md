@@ -32,7 +32,8 @@ frames do.
   down or the map glides** (or land above the middle would run away under the finger). At rest the ray through the middle is met with the
   land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. A flight goes from the start's height to the end's in one curve, not over
   the land between.
-- The eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world.
+- The eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
+  tilt gives way: the eye is lifted to 15 m above it, softly (0.08 s up, 0.4 s back down), and never drawn inside it.
 - Taps, long presses, "pick a spot", markers and names meet the land by ray and height (`MapHost`'s projection), as MapLibre's own conversions only know the plane.
 - `World` lives outside the layer object: a change of style (light, dark) takes custom layers with it, and a new one is put in after `didFinishLoadingStyle`.
 
@@ -81,6 +82,14 @@ World/
   copied to the GPU the next time. Parts only give it an address, a decoder and a size.
 - **`Budget`** (Model): what a frame may cost, see below.
 
+### How a part hangs in
+A part is a class of `WorldPart` and one line in `WorldParts.add`. It makes its pipelines in `build` (in the background; the flat map stays until then, and a part
+that fails is left out), adds its `TileSource` to the feed, and draws in the passes `solid` (no `discard`), `fading` (dithered), `decal` and `glass`.
+`WorldMap` is what `MapHost` sees of it all (`MapWorld`); its layer is made anew for each style, the renderer stays.
+
+Shaders are text in Swift, made into programs as the app starts: the Mac needs no Metal toolchain to build the app. `WorldRenderTests` makes all of them on the Mac, so a
+mistake in one fails a test and is not first seen on a phone.
+
 ### The land
 A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine: a tile is only left for its
 children when all of them are there, so there is never a hole. The error is **measured per tile while decoding** (the file's own number is nominal, twice the measured one in the
@@ -107,6 +116,9 @@ Names are ours too in the world: placed at the land's height, with collisions an
   crossfade, never by a jump.
 - Colour: normal map in the calm tones of `design.md`, roofs tinted a little with their true colour from the photo; satellite with the photo on roofs
   up to about 15 m; higher ones lean in it (the Prime Tower's roof lies 14 m beside its foot) and get their mean colour.
+- Three levels in one file: all faces; corners within 1.2 m made one; corners within 3.5 m made one, without sheds. A cell changes where that is some 1.5 points on
+  the screen, sooner when the cells in view have more than 260,000 triangles together (`BuildingDetail`).
+- A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 64 MB are kept.
 - Baked contact shade everywhere. A soft shadow from one sun only once a phone has shown there is room for it, and none in satellite, whose photos have their own.
 
 ### Landmarks
