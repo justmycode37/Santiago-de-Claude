@@ -22,6 +22,7 @@ nonisolated struct LandOverview: Sendable {
     }
 
     var keys: Set<TileKey> { Set(places.keys) }
+    func contains(_ k: TileKey) -> Bool { places[k] != nil }
 
     /// The tile as swisstopo's service would send it.
     func tile(_ k: TileKey) -> Data? {
@@ -29,6 +30,8 @@ nonisolated struct LandOverview: Sendable {
     }
 
     /// The app's, mapped into memory; nil without an app round this.
-    static let app: LandOverview? = (Bundle.main.url(forResource: "land-overview", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "land-overview", withExtension: "bin"))
+    static let app: LandOverview? = (Bundle.main.url(forResource: "land-overview", withExtension: "bin", subdirectory: "Data/Map")
+        ?? Bundle.main.url(forResource: "land-overview", withExtension: "bin")
+        ?? ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(filePath: $0 + "/Map/land-overview.bin") })
         .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(LandOverview.init)
 }

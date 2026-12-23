@@ -34,6 +34,7 @@ final class LandPart: WorldPart, WorldGround {
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         let feed = world.feed, gpu = world.gpu
         if source == nil {
+            store.configureCache(folder: feed.folderURL)
             source = feed.add(LandSource()) { [weak self] key, blob in
                 guard let self else { return }
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
@@ -49,7 +50,7 @@ final class LandPart: WorldPart, WorldGround {
             let list = tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
             if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); feed.want(source, list) }
         }
-        let paints = picture.prepare(frame, world, store, isBusy: due)
+        let paints = picture.prepare(frame, world, store, isBusy: WorldLoadMode.legacy ? due : false)
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
         uniforms = room.offset
@@ -86,4 +87,11 @@ final class LandPart: WorldPart, WorldGround {
     }
 
     var numbers: (tiles: Int, triangles: Int, draws: Int, bytes: Int, strain: Double) { (tree.tiles, tree.triangles, tree.runs.count, store.bytes, tree.strain) }
+
+    /// Diagnostic state for load benchmarks (computed only on demand).
+    var loadState: (wishes: Int, pending: Bool, drawn: Set<TileKey>) {
+        let drawnPlaces = Set(tree.runs.map(\.place))
+        let drawn = Set(store.slots.compactMap { drawnPlaces.contains($0.value.place) ? $0.key : nil })
+        return (tree.wishes.count, store.hasPending, drawn)
+    }
 }

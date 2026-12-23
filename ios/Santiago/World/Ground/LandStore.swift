@@ -20,25 +20,87 @@ final class LandStore {
     private var busy: Set<TileKey> = []
     /// Tiles that came before the one above them.
     private var early: [TileKey: TileBlob] = [:]
+    /// Sheets already opened off the main thread while waiting for their parent.
+    private var earlySheets: [TileKey: LandSheet] = [:]
+    /// Pre-baked GPU-layout land tiles on disk (mapped, directly copied to GPU buffers on warm visits).
+    private var gpuShelf: TileShelf?
+
+    private nonisolated static let gpuVersion = LandMesh.version * 100 + 1
+
+    func configureCache(folder: URL) {
+        guard gpuShelf == nil else { return }
+        gpuShelf = TileShelf(folder: folder, name: "land-gpu", version: Self.gpuVersion + Self.cuts.count, limit: 120_000_000)
+    }
 
     func used(_ places: [Int], _ frame: Int) { for p in places { uses[p] = frame } }
     func nothing(at k: TileKey) { empty.insert(k) }
-    func isComing(_ k: TileKey) -> Bool { busy.contains(k) || early[k] != nil }
+    func isComing(_ k: TileKey) -> Bool { busy.contains(k) || early[k] != nil || earlySheets[k] != nil }
+    var hasPending: Bool { !busy.isEmpty || !early.isEmpty || !earlySheets.isEmpty }
 
-    /// Copies a tile over, away from the main thread; nothing draws from it before that is done. A tile waits for the one above it, whose heights it starts from.
+    /// Copies a tile over, away from the main thread; nothing draws from it before that is done.
+    /// On warm visits the GPU-layout mesh is mapped from disk and copied straight to the GPU without waiting for its parent.
     func put(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
         guard slots[key] == nil, !busy.contains(key) else { return }
+
+        if !WorldLoadMode.legacy, let shelf = gpuShelf, shelf.isOnDisk(key) != false {
+            busy.insert(key)
+            Task {
+                if case let .tile(baked) = await Self.readBaked(shelf, key), let meta = Self.parseBaked(baked) {
+                    defer { busy.remove(key) }
+                    guard slots[key] == nil else { return }
+                    let verticesBytes = meta.points * MemoryLayout<LandVertex>.stride
+                    let indexBytes = meta.corners * (meta.short ? 2 : 4)
+                    let size = verticesBytes + indexBytes
+                    while bytes + size > limit, drop(gpu) {}
+                    guard let slice = gpu.arena.take(size) else { return }
+                    let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points), triangles: slice.contents + verticesBytes)
+                    await Self.copyBaked(baked, to, verticesBytes: verticesBytes, indexBytes: indexBytes)
+                    bytes += slice.bytes
+                    let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
+                    let place = places.firstIndex { $0 == nil } ?? places.count
+                    if place == places.count { places.append(nil); uses.append(0) }
+                    places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short)
+                    uses[place] = gpu.ring.frame
+                    slots[key] = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, sourceBlob: blob, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born)
+                    version += 1
+                    cascadeChildren(of: key, gpu: gpu, now: now, done: done)
+                    done()
+                    return
+                }
+                busy.remove(key)
+                putStandard(key, blob, gpu, now: now, done: done)
+            }
+            return
+        }
+
+        putStandard(key, blob, gpu, now: now, done: done)
+    }
+
+    private func putStandard(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
+        guard slots[key] == nil, !busy.contains(key) else { return }
         let above = slots[LandGrid.parent(key)]?.sheet
-        guard above != nil || key.level == LandTree.first else { early[key] = blob; return }
+        guard above != nil || key.level == LandTree.first else {
+            early[key] = blob
+            if !WorldLoadMode.legacy, earlySheets[key] == nil {
+                Task { [weak self] in
+                    guard let sheet = await Self.open(key, blob) else { return }
+                    guard let self, self.slots[key] == nil, self.early[key] != nil else { return }
+                    self.earlySheets[key] = sheet
+                }
+            }
+            return
+        }
+        let preopened = earlySheets.removeValue(forKey: key)
         busy.insert(key)
+        let shelf = WorldLoadMode.legacy ? nil : gpuShelf
         Task {
             defer { busy.remove(key) }
-            guard let sheet = await Self.open(key, blob) else { return }
+            guard let sheet = preopened ?? (await Self.open(key, blob)) else { return }
             let vertices = sheet.points * MemoryLayout<LandVertex>.stride, size = vertices + sheet.corners * (sheet.short ? 2 : 4)
             while bytes + size > limit, drop(gpu) {}
             guard let slice = gpu.arena.take(size) else { return }
             let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: sheet.points), triangles: slice.contents + vertices)
-            let steps = await Self.copy(sheet, above, to)
+            let steps = await Self.copy(sheet, above, to, shelf: shelf, key: key)
             bytes += slice.bytes
             // (one after the other: a tile waits until the one above it has come in, so there are never two steps at once)
             let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
@@ -48,18 +110,54 @@ final class LandStore {
             uses[place] = gpu.ring.frame
             slots[key] = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born)
             version += 1
-            for q in 0..<4 { let c = LandGrid.child(key, q); if let b = early.removeValue(forKey: c) { put(c, b, gpu, now: now, done: done) } }
+            cascadeChildren(of: key, gpu: gpu, now: now, done: done)
             done()
         }
     }
 
+    private func cascadeChildren(of key: TileKey, gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
+        for q in 0..<4 {
+            let c = LandGrid.child(key, q)
+            if let b = early.removeValue(forKey: c) { put(c, b, gpu, now: now, done: done) }
+        }
+    }
+
     private nonisolated struct Memory: @unchecked Sendable { let vertices: UnsafeMutablePointer<LandVertex>, triangles: UnsafeMutableRawPointer }
+    private nonisolated struct BakedMeta: Sendable {
+        let low: Float, range: Float, points: Int, corners: Int, short: Bool
+        let steps: LandSheet.Steps, parts: [LandMesh.Part]
+    }
     /// Where the landmarks in the app want the land lower or higher. (Read once, by the first tile, away from the main thread.)
     private nonisolated static let cuts = LandmarkPart.bundled("landmarks.json").flatMap { try? LandmarkIndex($0) }?.cuts ?? []
     @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> LandSheet? { LandSheet(key, LandCut.apply(cuts, to: blob, key)) }
-    @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ above: LandSheet?, _ to: Memory) async -> LandSheet.Steps {
+    @concurrent private nonisolated static func readBaked(_ shelf: TileShelf, _ key: TileKey) async -> TileShelf.Kept? { shelf.read(key, isMapped: true) }
+
+    private nonisolated static func parseBaked(_ blob: TileBlob) -> BakedMeta? {
+        let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
+        guard head.count == 7, parts.count == 17 else { return nil }
+        let points = Int(head[2]), corners = Int(head[3]), short = points <= 65536
+        guard points > 2, corners >= 3, blob.size(2) == points * MemoryLayout<LandVertex>.stride, blob.size(3) == corners * (short ? 2 : 4) else { return nil }
+        return BakedMeta(low: head[0], range: head[1], points: points, corners: corners, short: short,
+                         steps: LandSheet.Steps(usual: head[4], most: head[5], edge: head[6]), parts: parts)
+    }
+
+    @concurrent private nonisolated static func copyBaked(_ blob: TileBlob, _ to: Memory, verticesBytes: Int, indexBytes: Int) async {
+        blob.read(2, as: UInt8.self) { if let p = $0.baseAddress { UnsafeMutableRawPointer(to.vertices).copyMemory(from: p, byteCount: verticesBytes) } }
+        blob.read(3, as: UInt8.self) { if let p = $0.baseAddress { to.triangles.copyMemory(from: p, byteCount: indexBytes) } }
+    }
+
+    @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ above: LandSheet?, _ to: Memory, shelf: TileShelf?, key: TileKey) async -> LandSheet.Steps {
         sheet.blob.read(3, as: UInt8.self) { to.triangles.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
-        return sheet.write(to: to.vertices, above: above)
+        let steps = sheet.write(to: to.vertices, above: above)
+        if let shelf {
+            var w = TileBlob.Writer()
+            w.add([sheet.low, sheet.range, Float(sheet.points), Float(sheet.corners), steps.usual, steps.most, steps.edge])
+            w.add(sheet.parts)
+            w.add(Array(UnsafeBufferPointer(start: to.vertices, count: sheet.points)))
+            sheet.blob.read(3, as: UInt8.self) { w.add(Array($0)) }
+            if let baked = try? w.blob() { shelf.writeAsync(key, baked) }
+        }
+        return steps
     }
 
     /// Gives back the tile that was of no use for longest: never one of the last frames, never one with a child that is there.
@@ -76,6 +174,7 @@ final class LandStore {
     /// Down to so many bytes, what is on the screen stays.
     func shrink(to size: Int, _ gpu: WorldGPU) {
         early = [:]
+        earlySheets = [:]
         while bytes > size, drop(gpu) {}
     }
 
@@ -89,23 +188,40 @@ final class LandStore {
         return nil
     }
 
-    /// The land that is there within a square, the finest first.
-    func sheets(in rect: MercatorRect) -> [LandSheet] {
-        var out: [LandSheet] = [], i = 0
+    /// The land slots within a square, the finest first, skipping parents fully covered by four children.
+    func slots(in rect: MercatorRect) -> [LandSlot] {
+        var queue: [LandSlot] = [], out: [LandSlot] = [], i = 0
         let roots = LandGrid.bounds(LandTree.first)
-        for y in roots.y { for x in roots.x { if let s = slots[TileKey(LandTree.first, x, y)]?.sheet, s.rect.meets(rect) { out.append(s) } } }
-        while i < out.count {
-            for q in 0..<4 { if let s = slots[LandGrid.child(out[i].key, q)]?.sheet, s.rect.meets(rect) { out.append(s) } }
+        for y in roots.y { for x in roots.x { if let slot = slots[TileKey(LandTree.first, x, y)], slot.rect.meets(rect) { queue.append(slot) } } }
+        while i < queue.count {
+            let slot = queue[i]
             i += 1
+            var allChildren = true
+            for q in 0..<4 {
+                if let child = slots[LandGrid.child(slot.key, q)] {
+                    if child.rect.meets(rect) { queue.append(child) }
+                } else {
+                    allChildren = false
+                }
+            }
+            if !allChildren { out.append(slot) }
         }
         return out.reversed()
     }
+
+    /// The land that is there within a square, the finest first.
+    func sheets(in rect: MercatorRect) -> [LandSheet] { slots(in: rect).map(\.sheet) }
 
     /// How far off that height may be, metres; 0 where no finer mesh exists, nil where there is no land yet.
     func off(at p: CLLocationCoordinate2D) -> Double? {
         var k = LandGrid.key(LandTree.last, p), finer: TileKey?
         while k.level >= LandTree.first {
-            if slots[k] != nil { return finer.map { empty.contains($0) ? 0 : LandGrid.nominal(Int(k.level)) * LandTree.share } ?? 0 }
+            if slots[k] != nil {
+                return finer.map { f in
+                    let absent = empty.contains(f) || (!WorldLoadMode.legacy && WorldIndex.app?.hasLand(f) == false)
+                    return absent ? 0 : LandGrid.nominal(Int(k.level)) * LandTree.share
+                } ?? 0
+            }
             (finer, k) = (k, LandGrid.parent(k))
         }
         return nil
@@ -115,14 +231,18 @@ final class LandStore {
 /// swisstopo's terrain: swissALTI3D as tiles of irregular meshes.
 nonisolated struct LandSource: TileSource {
     let name = "land", version = LandMesh.version
-    let limit = 250_000_000
+    /// 130 MB decoded + 120 MB GPU-layout cache in `LandStore` = 250 MB total land disk budget.
+    let limit = 130_000_000
     /// (its heights are looked up in the tile itself for as long as it stands)
     var isMapped: Bool { true }
     /// (a file that is always there: 403 means "no such tile" as well as "not now")
     func proof(_ key: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/layer.json") }
     func url(_ k: TileKey) -> URL? {
-        LandGrid.exists(k) ? URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/20250101/\(k.level)/\(k.x)/\(k.y).terrain?v=1.43646.0") : nil
+        guard LandGrid.exists(k) else { return nil }
+        if !WorldLoadMode.legacy, WorldIndex.app?.hasLand(k) == false { return nil }
+        return URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/20250101/\(k.level)/\(k.x)/\(k.y).terrain?v=1.43646.0")
     }
+    func hasInside(_ k: TileKey) -> Bool { k.level <= 9 && (LandOverview.app?.contains(k) ?? false) }
     func inside(_ k: TileKey) -> Data? { k.level > 9 ? nil : LandOverview.app?.tile(k) }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try LandMesh(QuantizedMesh(data), key).blob() }
 }
