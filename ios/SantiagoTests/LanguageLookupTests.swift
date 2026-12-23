@@ -95,6 +95,31 @@ import Testing
         #expect(await google.asked.count == 4 && AppText.string("Settings") == "‹Settings›")
     }
 
+    /// Google does not answer: asked again after ever longer pauses, and not at all offline or out of sight, until the app is back.
+    @Test func theWordsAreAskedForAgainLessAndLess() async throws {
+        #expect((1...4).map(LanguageStore.pause) == [.seconds(20), .seconds(40), .seconds(80), .seconds(160)])
+        #expect(LanguageStore.pause(after: 0) == .seconds(20) && LanguageStore.pause(after: 5000) == .seconds(3600))
+
+        let google = Google()
+        await google.setDown(true)
+        var isReachable = true, pauses: [Duration] = []
+        let store = LanguageStore(files: LanguageFiles(folder: folder), strings: [AppString(key: "Settings")], send: { try await google.answer($0) },
+                                  isReachable: { isReachable }, sleep: { pauses.append($0); if pauses.count == 3 { isReachable = false } })
+        store.use("ja")
+        try await wait { pauses.count == 3 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(pauses == [.seconds(20), .seconds(40), .seconds(80)] && store.state == .failed, "nothing more while it is out of reach")
+        store.woke()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(pauses.count == 3)
+        await google.setDown(false)
+        isReachable = true
+        store.woke()
+        try await wait { store.state == .ready }
+        #expect(String(localized: "Settings") == "‹Settings›" && pauses.count == 3)
+        store.use("de")
+    }
+
     @Test func withoutANetwork() async throws {
         let google = Google()
         await google.setDown(true)
