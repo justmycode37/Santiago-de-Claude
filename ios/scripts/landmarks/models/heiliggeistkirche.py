@@ -51,6 +51,7 @@ def urn(b, x, y, z, h, mat):
 
 def plinth(b, P, spans, z=PL, d=0.32):
     for u0, u1 in spans:
+        if b.lod: b._block(P, u0, u1, G, z, d + 0.05, W); continue
         b._block(P, u0, u1, G, z - 0.25, d, W); b._block(P, u0, u1, z - 0.27, z, d + 0.12, W)
         if b.lod == 0: b._block(P, u0, u1, G, 543.05, d + 0.1, W)
 
@@ -67,11 +68,11 @@ def sides(b):
             for k in (-3, -2, 2, 3): b.pilaster(a, c, u(C + (k - math.copysign(0.5, k)) * 5.03), 0.95, PL, AR, 0.35, W, 'corinthian')
             for y in (18.95, 17.35): [b.pilaster(a, c, u(C + q), 0.95, PL, AR, 0.35, W, 'corinthian') for q in (y - 0.35, 0.35 - y)]
             for q in (-2.52, 2.52):
-                b.box(X, C + q - 0.72, G, X + 1.25, C + q + 0.72, PL - 0.2, W); b.box(X, C + q - 0.82, PL - 0.22, X + 1.35, C + q + 0.82, PL, W, bottom=True)
-                b.column(X + 0.6, C + q, PL, AR, 0.46, W, 'corinthian', 14)
+                b.box(X - 0.3, C + q - 0.72, G, X + 1.25, C + q + 0.72, PL - 0.2, W); b.box(X - 0.25, C + q - 0.82, PL - 0.22, X + 1.35, C + q + 0.82, PL, W, bottom=True)
+                b.column(X + 0.6, C + q, PL, AR + 0.05, 0.46, W, 'corinthian', 14)
             if b.lod == 0:
                 b._block(P, u(C) - 1.3, u(C) + 1.3, 547.75, 548.05, 0.35, W); b._block(P, u(C) - 0.95, u(C) + 0.95, 548.9, 549.12, 0.22, W)
-                for k in range(3): b.box(X, C - 1.7, G, X + 1.75 - k * 0.35, C + 1.7, 541.95 + 0.15 * k, 'granite')
+                for k in range(3): b.box(X - 0.2 - 0.05 * k, C - 1.7, G, X + 1.75 - k * 0.35, C + 1.7, 541.95 + 0.15 * k, 'granite')
         with b.at(mirror=s < 0), b.part('balustrade'):
             x = 11.62; b.box(x - 0.35, S + 1.9, CO, x + 0.25, N - 1.9, 555.6, W); b.box(x - 0.3, C - 2.6, 555.5, x + 0.2, C + 2.6, 557.2, W)
             for q in (1, -1):
@@ -88,9 +89,9 @@ def entablature(b):
     path = half[1:-1] + [(-x, y) for x, y in half[1:-1]][::-1]
     if b.lod == 2: path = rect(-e - 0.1, ys - 0.1, e + 0.1, yn + 0.1)
     with b.part('entablature'):
-        b.sweep(path, [(-0.32, AR), (0, AR), (0.0, 553.5), (0.07, 553.55), (0.07, 553.8), (-0.05, 553.85)] if b.lod == 0 else [(-0.32, AR), (0, AR), (0, 554.0)], W)
+        b.sweep(path, [(-0.32, AR), (0, AR), (0.0, 553.5), (0.07, 553.55), (0.07, 553.8), (-0.05, 553.85)], W)
         if b.lod == 0: b.cornice(path, CO, 0.78, 1.32, W, dentils=0.95)
-        else: b.sweep(path, [(0, 554.0), (0, 554.4), (0.78, 554.85), (0.78, CO), (-0.05, CO + 0.04)], W)
+        else: b.sweep(path, [(-0.32, AR), (0, AR), (0, 554.4), (0.78, 554.85), (0.78, CO), (-0.05, CO + 0.04)], W)
         b.flat(path, CO + 0.02, 'zinc')
         if b.lod < 2:
             for s in (-1, 1): b.flat(rect(*sorted((s * 2.5, s * 5.0))[:1], S - 1.85, *sorted((s * 2.5, s * 5.0))[1:], S), AR, W, up=False); b.flat(rect(*sorted((s * X, s * (e + 0.75)))[:1], C - 3.15, *sorted((s * X, s * (e + 0.75)))[1:], C + 3.15), AR, W, up=False)
@@ -127,11 +128,11 @@ def front(b, south):
             for s in (-1, 1): [b.pilaster(a, c, u(s * x), 0.95, PL, AR, 0.32, W, 'corinthian') for x in (9.45, 11.1)]
             y = -1.4 if south else -0.42; d = 2.05 if south else 1.0
             for s in (-1, 1):
-                x0, x1 = sorted((s * 2.35, s * 5.1)); b.box(x0, -d, G, x1, 0, PL - 0.2, W); b.box(x0 - 0.12, -d - 0.12, PL - 0.24, x1 + 0.12, 0, PL, W, bottom=True); near and b.box(x0 - 0.12, -d - 0.12, G, x1 + 0.12, 0, 542.95, 'granite')
-                for x in (3.05, 4.42): b.column(s * x, y, PL, AR, 0.44, 'limestone' if south else W, 'corinthian', 16)
+                x0, x1 = sorted((s * 2.35, s * 5.1)); b.box(x0, -d, G, x1, 0.3, PL - 0.2, W); b.box(x0 - 0.12, -d - 0.12, PL - 0.24, x1 + 0.12, 0.25, PL, W, bottom=True); near and b.box(x0 - 0.12, -d - 0.12, G, x1 + 0.12, 0.2, 542.95, 'granite')
+                for x in (3.05, 4.42): b.column(s * x, y, PL, AR + 0.05, 0.44, 'limestone' if south else W, 'corinthian', 16)
             if near:
                 for k in range(4 if south else 3):
-                    q = 10.6 if south else 2.2; b.box(-q, -(2.0 if south else 1.6) + k * 0.33, G, q, 0, 542.2 + k * 0.3 - (0 if south else 0.1), 'granite')
+                    q = 10.6 if south else 2.2; b.box(-q, -(2.0 if south else 1.6) + k * 0.33, G, q, 0.35 + 0.05 * k, 542.23 + k * 0.3 - (0 if south else 0.1), 'granite')
                 rim(b, P, u(0), 1.95, 550.45, PL, 0.34, 0.12)      # the niche of the round window
                 rim(b, P, u(0), 1.5, 546.55 if south else 546.1, 545.9, 0.34, 0.28); b._block(P, u(0) - 1.35, u(0) + 1.35, 548.95, 549.2, 0.25, W)
                 if south:
@@ -184,7 +185,7 @@ def tower(b):
         for a, c in walls(up):
             b.wall(a, c, 569.1, 576.3, W, [O(up, 570.35, 1.3, 2.75, 'arch', 0.35, DARK, frame=(0.24, 0.08))] if b.lod < 2 else [])
             P, l = b.on_wall(a, c); ends = (0.33, l - 0.33)
-            if b.lod == 2: b.face([P(up + 2.6 * math.cos(math.tau * i / 12), 576.35 + 2.6 * math.sin(math.tau * i / 12), 0.1) for i in range(12)], 'black'); continue
+            if b.lod == 2: b.face([P(up + 2.6 * math.cos(math.tau * i / 8), 576.35 + 2.6 * math.sin(math.tau * i / 8), 0.1) for i in range(8)], 'black'); continue
             for u in ends: b.pilaster(a, c, u, 0.85, 569.75, 575.7, 0.17, W, 'corinthian')
             if near:
                 for u in ends: b._block(P, u - 0.5, u + 0.5, 569.1, 569.75, 0.24, W)
@@ -217,13 +218,13 @@ def spire(b):
         p = p if near else p[1::2] + p[-1:] if b.lod == 1 else [p[0], p[1], p[4], p[-1]]; b.rings([eight(*q) for q in p], CU, 25, cap1=CU)
     ring = lambda r, z: eight(r, r, z)
     with b.part('lantern'):
-        b.rings([ring(r, z) for r, z in ((1.38, 582.9), (1.28, 583.1), (1.28, 583.95), (1.42, 584.05), (1.42, 584.25))][:: b.pick(1, 2, 4)], CU, cap1=CU)
-        if b.lod == 2: b.rings([ring(1.15, 584.2), ring(1.15, 586.4)], DARK)
+        b.rings([ring(r, z) for r, z in ((1.38, 582.9), (1.28, 583.1), (1.28, 583.95), (1.42, 584.05), (1.42, 584.25))][:: b.pick(1, 2, 4)], CU, cap1=CU if b.lod < 2 else None)
+        if b.lod == 2: b.rings([ring(1.42, 584.25), ring(1.3, 586.3)], DARK)
         else:
             for i in range(8): t = math.pi / 8 + math.tau * i / 8; x, y = 1.24 * math.cos(t), 1.24 * math.sin(t); b.rings([[(x + 0.13 * math.cos(t + math.pi / 4 + math.pi / 2 * j) * R2, y + 0.13 * math.sin(t + math.pi / 4 + math.pi / 2 * j) * R2, z) for j in range(4)] for z in (584.2, 586.5)], CU)
-        b.rings([ring(r, z) for r, z in ((1.3, 586.3), (1.34, 586.85), (1.7, 587.05), (1.72, 587.15))][:: b.pick(1, 3, 3)], CU, cap0=CU)
+        b.rings([ring(r, z) for r, z in ((1.3, 586.3), (1.34, 586.85), (1.7, 587.05), (1.72, 587.15))][:: b.pick(1, 3, 3)], CU, cap0=CU if b.lod < 2 else None)
         q = [(1.72, 587.15), (1.5, 587.35), (1.27, 587.75), (1.08, 588.3), (0.92, 588.9), (0.76, 589.7), (0.62, 590.8), (0.48, 592.2), (0.34, 594.2), (0.2, 597.0), (0.07, 600.2)]
-        b.rings([ring(r, z) for r, z in (q if near else q[::2] if b.lod == 1 else [q[0], q[3], q[6], q[10]])], CU, cap1=CU); b.ball(0, 0, 600.35, 0.22, 'gold', 10); b.lathe(0, 0, [(0.04, 600.4), (0.03, 601.05), (0, 601.1)], 'gold', 5)
+        b.rings([ring(r, z) for r, z in (q if near else q[::2] if b.lod == 1 else [q[0], q[3], q[6], q[10]])], CU, cap1=CU if b.lod < 2 else None); b.ball(0, 0, 600.35, 0.22, 'gold', 10); b.lathe(0, 0, [(0.04, 600.4), (0.03, 601.05), (0, 601.1)], 'gold', 5)
     if b.lod == 2: return
     for i in range(4):
         with b.at(turn=90 * i), b.part('ornament'):
