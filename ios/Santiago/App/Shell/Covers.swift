@@ -13,7 +13,8 @@ struct MapSheetHost: ViewModifier {
     @State private var isThere = false
     /// Who has a cover up.
     @State private var host: CoverHost?
-    @State private var screen = MapSheet.Screen()
+    /// The height of the screen.
+    @State private var screen: CGFloat = 0
 
     private var isShown: Bool { isWanted && host != .page }
     private var wantsCover: Bool {
@@ -23,9 +24,7 @@ struct MapSheetHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: MapSheet.Screen.self) {
-                .init(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, bottom: min($0.safeAreaInsets.bottom, 40))
-            } action: { screen = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { screen = $0 }
             .sheet(isPresented: Binding { isShown } set: { if !$0, isShown { app.sheetPulledDown(search) } }, onDismiss: {
                 isThere = false
                 app.detent = .half

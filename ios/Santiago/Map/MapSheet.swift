@@ -4,8 +4,8 @@ import SwiftUI
 /// glass over the map; the more there is to read, the calmer its ground: at half height the map only just shines through, at full height
 /// not at all.
 struct MapSheet: View {
-    let screen: Screen
-    nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, bottom: CGFloat = 0 }
+    /// The height of the screen.
+    let screen: CGFloat
 
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
@@ -25,7 +25,7 @@ struct MapSheet: View {
     /// sheet goes over it.
     private var isBelowCard: Bool { app.showsTrip && !typeSize.isAccessibilitySize }
     /// As far up as it goes.
-    private var top: PresentationDetent { isBelowCard ? .below(card: app.topCard, screen: screen.height, bottom: screen.bottom) : .large }
+    private var top: PresentationDetent { isBelowCard ? .below(card: app.topCard, screen: screen) : .large }
 
     /// The list of places, or the wait for a tap on the map, lies under what is opened from it; else what was opened first is the ground
     /// itself, with nothing to go back to.
