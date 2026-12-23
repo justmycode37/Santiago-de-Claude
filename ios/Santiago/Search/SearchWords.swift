@@ -27,6 +27,7 @@ nonisolated enum SearchWords {
 
     /// One part: "Closed", "Pharmacy", "Tram, Bus", "Restaurant, Italian", "Closes 18:30", "Opens Mon 08:00".
     static func part(_ s: String) -> String {
+        if s.first?.isNumber == true, s.hasSuffix(" m") || s.hasSuffix(" km") { return s.replacingOccurrences(of: " ", with: "\u{A0}") } // (a number stays with its unit)
         if s.hasPrefix("Postcode ") { return String(localized: "Postcode \(String(s.dropFirst(9)))") }
         if s.hasPrefix("Closes ") { return String(localized: "Closes \(time(s.dropFirst(7)))") }
         if s.hasPrefix("Opens ") { return String(localized: "Opens \(time(s.dropFirst(6)))") }

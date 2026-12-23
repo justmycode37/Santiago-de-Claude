@@ -151,27 +151,6 @@ struct CardActionLabel: View {
     }
 }
 
-/// Views side by side, all as wide as the widest needs: `ViewThatFits` sees at once when they do not fit.
-struct EqualRow: Layout {
-    var spacing = 8.0
-    var minWidth = 0.0
-
-    private func width(_ all: Subviews) -> CGFloat { all.map { $0.sizeThatFits(.unspecified).width }.max().map { max($0, minWidth) } ?? 0 }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let gaps = spacing * CGFloat(max(subviews.count - 1, 0)), ideal = width(subviews) * CGFloat(subviews.count) + gaps
-        let w = max(proposal.width ?? ideal, 0), each = max((w - gaps) / CGFloat(max(subviews.count, 1)), 0)
-        return CGSize(width: w, height: subviews.map { $0.sizeThatFits(.init(width: each, height: nil)).height }.max() ?? 0)
-    }
-
-    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let each = max((b.width - spacing * CGFloat(max(subviews.count - 1, 0))) / CGFloat(max(subviews.count, 1)), 0)
-        for (i, v) in subviews.enumerated() {
-            v.place(at: CGPoint(x: b.minX + CGFloat(i) * (each + spacing), y: b.minY), proposal: .init(width: each, height: b.height))
-        }
-    }
-}
-
 /// A tap dims what is pressed, nothing else.
 struct PressFade: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
