@@ -274,11 +274,11 @@ private struct WalkExtras: View {
 
     private func stepper(_ n: Int) -> some View {
         HStack(spacing: 4) {
-            Button { focus?.direction = n - 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 40).contentShape(Rectangle()) }
+            Button { focus?.direction = n - 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .disabled(n <= 0)
                 .accessibilityLabel("Previous direction")
             Text("\(n + 1) of \(directions.count)").monospacedDigit().contentTransition(.numericText())
-            Button { focus?.direction = n + 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 40).contentShape(Rectangle()) }
+            Button { focus?.direction = n + 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .disabled(n + 1 >= directions.count)
                 .accessibilityLabel("Next direction")
         }
@@ -292,13 +292,18 @@ private struct WalkExtras: View {
 private struct DirectionLabel: View {
     let direction: WalkDirection
     let isOn: Bool
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
+        // (the levels under the words with very large text)
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: symbol).font(.subheadline).foregroundStyle(isOn ? Palette.accentInk : .secondary).frame(width: 22).accessibilityHidden(true)
-            Text(verbatim: WalkWords.local(direction.text)).font(.subheadline.weight(isOn ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let a = direction.from, let b = direction.to { Tag(text: "\(QuayText.level(Float(a))) → \(QuayText.level(Float(b)))").accessibilityLabel(Text("Level \(QuayText.level(Float(a))) to \(QuayText.level(Float(b)))")) }
+            Image(systemName: symbol).font(.subheadline).foregroundStyle(isOn ? Palette.accentInk : .secondary).frame(minWidth: 22).accessibilityHidden(true)
+            layout {
+                Text(verbatim: WalkWords.local(direction.text)).font(.subheadline.weight(isOn ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let a = direction.from, let b = direction.to { Tag(text: "\(QuayText.level(Float(a))) → \(QuayText.level(Float(b)))").fixedSize().accessibilityLabel(Text("Level \(QuayText.level(Float(a))) to \(QuayText.level(Float(b)))")) }
+            }
         }
         .padding(.vertical, 7)
         .padding(.horizontal, 8)
@@ -563,6 +568,7 @@ private struct RideStep: View {
                     .font(.subheadline)
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityValue(s.skipped ? Text("Not served") : Text(verbatim: ""))
             }
         }
     }

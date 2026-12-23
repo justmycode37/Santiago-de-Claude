@@ -111,6 +111,8 @@ final class JourneySheetTests: XCTestCase {
         let change = walk(timeline(), 1, ctx(0))
         XCTAssertEqual(change.meta.last, "5 min to spare")
         XCTAssertNil(change.spare)
+        XCTAssertTrue(change.spoken.contains(", Platform 4 to Platform 7"), change.spoken)
+        XCTAssertTrue(change.spoken.hasSuffix(", 5 min to spare"), change.spoken)
         let tight = walk(timeline(extraMin: 8), 1, ctx(0))
         XCTAssertEqual([tight.spare?.text, tight.spare?.note], ["5 min to spare", "less than your 8 min extra change time"])
         let missed = walk(timeline { $0.legs[3].ride.from.dep = Fx.at(43) }, 1, ctx(0))
