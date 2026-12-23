@@ -5,7 +5,7 @@
   photos.py <id> --search "Bundeshaus Südfassade" [--most 20]  a search
   photos.py <id> --file "File:Something.jpg" [--width 3000]     one, large
 They go to <shared>/<id>/photos/ with photos.json (address, author, licence, where it was taken from) and a contact sheet contact-*.jpg."""
-import argparse, io, json, re, time, urllib.parse, urllib.request
+import argparse, io, json, re, time, urllib.error, urllib.parse, urllib.request
 from kit import frame as fr
 
 API = 'https://commons.wikimedia.org/w/api.php'
@@ -18,12 +18,19 @@ def ask(url):
             with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=60) as r: return r.read()
         except urllib.error.HTTPError as e:
             if e.code not in (429, 503) or i == 4: raise
-            wait = e.headers.get('Retry-After') or ''; time.sleep(min(60, int(wait) + 1) if wait.isdigit() else 4 * 2 ** i)  # (they say how long)
+            time.sleep(10 * 2 ** i)
 
 
 def query(width, **q):
     q = {'action': 'query', 'format': 'json', 'prop': 'imageinfo|coordinates', 'iiprop': 'url|size|mime|extmetadata', 'iiurlwidth': width, 'colimit': 500, 'coprimary': 'all', **q}
     d = json.loads(ask(API + '?' + urllib.parse.urlencode(q))); return list(d.get('query', {}).get('pages', {}).values())
+
+
+def picture(i, width):
+    """A picture small enough to be kind to Wikimedia: the originals are rationed, the thumbnails of the listed sizes (w.wiki/GHa) are not."""
+    u = (i.get('thumburl') or i['url']).split('?')[0]
+    if '/thumb/' not in u and i['width'] > 330: w = max(q for q in (330, 500, 960, 1280, 1920, 3840) if q < i['width'] and q <= max(330, width)); u = u.replace('/commons/', '/commons/thumb/') + f'/{w}px-' + u.rsplit('/', 1)[1]
+    return ask(u)
 
 
 def main():
@@ -36,16 +43,18 @@ def main():
     new = []
     for p in pages:
         i = (p.get('imageinfo') or [{}])[0]
-        if i.get('mime') not in ('image/jpeg', 'image/png') or len(new) >= a.most: continue
+        if i.get('mime') not in ('image/jpeg', 'image/png', 'image/tiff') or len(new) >= a.most: continue
         old = next((k for k in known if k['title'] == p['title']), None)
         if old and not a.file: new.append(old); continue
         m = i.get('extmetadata', {}); txt = lambda k: re.sub('<[^>]+>', '', m.get(k, {}).get('value', '')).strip(); c = (p.get('coordinates') or [{}])[0]
         n = old['n'] if old else max([k['n'] for k in known], default=0) + 1; f = f'{n:03d}.jpg'
-        im = Image.open(io.BytesIO(ask(i.get('thumburl') or i['url']))).convert('RGB'); im.save(d / f, quality=92); time.sleep(1)
+        try: im = Image.open(io.BytesIO(picture(i, a.width))).convert('RGB')
+        except urllib.error.HTTPError as e: print(f"  left out, {e.code}: {p['title']}"); continue
+        im.save(d / f, quality=92); time.sleep(1.5)  # politely: Wikimedia answers 429 to more
         e = dict(n=n, file=f, title=p['title'], page=i['descriptionurl'], author=txt('Artist')[:80], licence=txt('LicenseShortName'), taken=txt('DateTimeOriginal')[:20], camera=[c['lat'], c['lon']] if c else None, size=im.size)
         if old: known[known.index(old)] = e
         else: known.append(e)
-        new.append(e); lst.write_text(json.dumps(known, indent=1, ensure_ascii=False))  # (after each, so that nothing is asked for twice)
+        new.append(e); lst.write_text(json.dumps(known, indent=1, ensure_ascii=False))
     cols, W, H = 5, 380, 290
     for s in range(0, len(new), 20):
         part = new[s:s + 20]; sheet = Image.new('RGB', (cols * W, -(-len(part) // cols) * H), 'white'); dr = ImageDraw.Draw(sheet)
