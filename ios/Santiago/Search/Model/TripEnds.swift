@@ -5,7 +5,7 @@ protocol TripHost: AnyObject {
     /// nil: where you are.
     var from: AppPlace? { get set }
     var to: AppPlace? { get set }
-    /// Leaving now again, whatever time was chosen for the trip before.
+    /// Leaving now again and by no stop on the way, whatever was chosen for the trip before.
     func resetTime()
 }
 

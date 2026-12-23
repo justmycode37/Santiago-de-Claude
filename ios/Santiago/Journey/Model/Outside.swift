@@ -78,27 +78,31 @@ nonisolated struct Shelter: Sendable {
         return s
     }()
 
-    private struct File: Decodable {
-        var q: [String: Entry]
-        struct Entry: Decodable {
-            var code: String
-            var refuge: Double?
-            init(from decoder: Decoder) throws {
-                var c = try decoder.unkeyedContainer()
-                code = try c.decode(String.self)
-                refuge = c.isAtEnd || ((try? c.decodeNil()) == true) ? nil : try? c.decode(Double.self)
-            }
-        }
-    }
-
     init(covers: [String: (Cover, Double?)]) { self.covers = covers }
 
     init(json: Data) throws {
-        let file = try JSONDecoder().decode(File.self, from: json)
-        covers = file.q.mapValues { e in
-            let cover: Cover = ["o": .open, "r": .roof, "u": .under, "i": .indoor][e.code] ?? .open
-            return (cover, e.refuge)
+        struct File: Decodable { var s: String }
+        self.init(packed: try JSONDecoder().decode(File.self, from: json).s)
+    }
+
+    /// The web's packed form (`shelterOf` of src/outside.ts): "10 0:1751r43,0:19o62;3 …": per stop the step from the
+    /// number before, then its boarding points with a letter for the cover and the seconds to an indoor space.
+    init(packed: String) {
+        var out: [String: (Cover, Double?)] = [:]
+        var stop = 0
+        for line in packed.split(separator: ";") {
+            let parts = line.split(separator: " ", maxSplits: 1)
+            guard parts.count == 2, let step = Int(parts[0]), step >= 0, step < 10_000_000 else { continue }
+            stop += step
+            for p in parts[1].split(separator: ",") {
+                guard let at = p.firstIndex(where: { $0.isASCII && $0.isLowercase }) else { continue }
+                let quay = p[..<at], refuge = p[p.index(after: at)...]
+                guard quay.allSatisfy({ $0.isNumber || $0 == ":" || $0 == "A" }), refuge.allSatisfy(\.isNumber) else { continue }
+                let cover: Cover = ["o": .open, "r": .roof, "u": .under, "i": .indoor][p[at]] ?? .open
+                out[quay.isEmpty ? "\(stop)" : "\(stop):\(quay)"] = (cover, Double(refuge))
+            }
         }
+        covers = out
     }
 
     /// What is over a boarding point (its quay id, an SLOID): the stop's, else "open".

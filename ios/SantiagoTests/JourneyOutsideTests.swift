@@ -144,14 +144,13 @@ final class JourneyOutsideTests: XCTestCase {
     }
 
     func testTheShelterDataFileIsRead() throws {
-        let json = #"{"date":"2026-12-07","q":{"258":["o",61],"10":["r",17],"9986":["r",null],"7000:0:1":["i",null],"x":["u",5]}}"#
+        let json = #"{"date":"2026-12-07","s":"10 r17;248 o61;6742 0:1i;2986 r"}"#
         let s = try Shelter(json: Data(json.utf8))
         XCTAssertEqual(s.covers["258"]?.0, .open)
         XCTAssertEqual(s.covers["258"]?.1, 61)
         XCTAssertEqual(s.covers["10"]?.0, .roof)
         XCTAssertNil(s.covers["9986"]?.1)
         XCTAssertEqual(s.covers["7000:0:1"]?.0, .indoor)
-        XCTAssertEqual(s.covers["x"]?.0, .under)
     }
 
     func testTheBundledShelterFileIsRead() throws {

@@ -365,7 +365,7 @@ final class SearchStore {
 }
 
 extension AppModel: TripHost {
-    func resetTime() { journeys.query = .init() }
+    func resetTime() { (journeys.query, journeys.via) = (.init(), nil) }
 }
 
 extension SearchArea {

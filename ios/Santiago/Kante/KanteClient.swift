@@ -104,27 +104,26 @@ nonisolated final class KanteClient: @unchecked Sendable {
             let task = Task {
                 do {
                     let request = try self.request("StreamVehicles", r, timeout: 3600)
-                    let (bytes, response) = try await self.session.bytes(for: request)
-                    try self.check(response)
                     var reader = GrpcWebFrameReader()
                     var buffer = [UInt8]()
                     var sawTrailers = false
-                    buffer.reserveCapacity(64 * 1024)
-                    for try await byte in bytes {
-                        buffer.append(byte)
-                        // Parse whenever a full frame may be there; frames are small so this stays cheap.
-                        if buffer.count >= 5 {
-                            for frame in try reader.feed(&buffer) {
-                                switch frame {
-                                case .data(let d):
-                                    continuation.yield(try Kante_V1_VehiclesResponse(serializedBytes: d))
-                                case .trailers(let t):
-                                    sawTrailers = true
-                                    if let error = KanteError.from(trailers: t) { throw error }
-                                }
+                    for try await part in self.session.parts(for: request) {
+                        guard case .data(let bytes) = part else {
+                            if case .response(let r) = part { try self.check(r) }
+                            continue
+                        }
+                        buffer.append(contentsOf: bytes)
+                        for frame in try reader.feed(&buffer) {
+                            switch frame {
+                            case .data(let d):
+                                continuation.yield(try Kante_V1_VehiclesResponse(serializedBytes: d))
+                            case .trailers(let t):
+                                sawTrailers = true
+                                if let error = KanteError.from(trailers: t) { throw error }
                             }
                         }
                     }
+                    try Task.checkCancellation()
                     // A stream cut off without its trailers (a proxy timeout, a restart, a network change) failed.
                     guard sawTrailers, buffer.isEmpty else { throw KanteError(reason: .down, message: "The answer was cut off") }
                     self.mark(true)
@@ -174,22 +173,27 @@ nonisolated final class KanteClient: @unchecked Sendable {
         }
     }
 
-    private func unary<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
+    /// Never on the caller's actor: an answer is read and decoded beside the main thread, whoever asks.
+    @concurrent private func unary<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
         _ method: String, _ message: Req, timeout: TimeInterval = 8
     ) async throws -> Res {
         do {
             let request = try request(method, message, timeout: timeout)
             // (read as it comes, so an answer longer than any the engine gives is dropped, not taken whole into memory)
-            let (bytes, response) = try await session.bytes(for: request)
-            try check(response)
             let limit = GrpcWebFrameReader.maxFrameBytes
-            guard response.expectedContentLength <= Int64(limit) else { throw KanteError(reason: .down, message: "The answer was too long") }
             var buffer = [UInt8]()
-            buffer.reserveCapacity(Int(max(0, min(response.expectedContentLength, Int64(limit)))))
-            for try await byte in bytes {
-                guard buffer.count < limit else { throw KanteError(reason: .down, message: "The answer was too long") }
-                buffer.append(byte)
+            for try await part in session.parts(for: request) {
+                switch part {
+                case .response(let response):
+                    try check(response)
+                    guard response.expectedContentLength <= Int64(limit) else { throw KanteError(reason: .down, message: "The answer was too long") }
+                    buffer.reserveCapacity(Int(max(0, response.expectedContentLength)))
+                case .data(let bytes):
+                    guard buffer.count + bytes.count <= limit else { throw KanteError(reason: .down, message: "The answer was too long") }
+                    buffer.append(contentsOf: bytes)
+                }
             }
+            try Task.checkCancellation()
             var reader = GrpcWebFrameReader()
             var result: Res?
             var sawTrailers = false
@@ -220,6 +224,33 @@ nonisolated final class KanteClient: @unchecked Sendable {
         mark(false)
         return KanteError(reason: .down, message: error.localizedDescription)
     }
+}
+
+/// An answer as it comes in: what the server says of it, then its bytes in the pieces the network has them in.
+private nonisolated enum AnswerPart: Sendable { case response(URLResponse), data(Data) }
+
+private nonisolated extension URLSession {
+    /// (`bytes(for:)` hands over one byte at a time)
+    func parts(for request: URLRequest) -> AsyncThrowingStream<AnswerPart, Error> {
+        AsyncThrowingStream { continuation in
+            let task = dataTask(with: request)
+            task.delegate = PartsReader(continuation)
+            continuation.onTermination = { _ in task.cancel() }
+            task.resume()
+        }
+    }
+}
+
+private nonisolated final class PartsReader: NSObject, URLSessionDataDelegate, Sendable {
+    private let continuation: AsyncThrowingStream<AnswerPart, Error>.Continuation
+    init(_ continuation: AsyncThrowingStream<AnswerPart, Error>.Continuation) { self.continuation = continuation }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
+        continuation.yield(.response(response))
+        return .allow
+    }
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) { continuation.yield(.data(data)) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) { continuation.finish(throwing: error) }
 }
 
 /// Why a call to the engine failed.

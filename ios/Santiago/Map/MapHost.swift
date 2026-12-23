@@ -17,6 +17,7 @@ final class MapHost: NSObject {
     private var placed: [MKOverlayLevel: [PlacedShape]] = [:]
     private var byOverlay: [ObjectIdentifier: PlacedShape] = [:]
     private var quiet: Set<ObjectIdentifier> = []
+    private var stops: [ObjectIdentifier: MapStops] = [:]
 
     init(model: MapModel) {
         self.model = model
@@ -219,6 +220,11 @@ final class MapHost: NSObject {
         if was != quiet.isEmpty { configure() }
     }
 
+    func setStops(_ left: MapStops?, by surface: MapSurface) {
+        stops[ObjectIdentifier(surface)] = left
+        model.stopsAsked(stops.values.min() ?? .all)
+    }
+
     // MARK: Layers
 
     func attach(_ layer: MapLayer) {
@@ -248,6 +254,7 @@ final class MapHost: NSObject {
             gone.remove(m.id)
             guard let a = s.markers[m.id] else {
                 let a = MarkerAnnotation(m, surface: s)
+                a.isOut = !m.zooms.contains(frame.zoom)
                 s.markers[m.id] = a
                 new.append(a)
                 continue
@@ -256,21 +263,30 @@ final class MapHost: NSObject {
             guard old != m else { continue }
             changed = true
             a.marker = m
+            a.isOut = !m.zooms.contains(frame.zoom)
             if old.coordinate.latitude != m.coordinate.latitude || old.coordinate.longitude != m.coordinate.longitude { glide.append((a, m.coordinate)) }
             var look = old
             look.coordinate = m.coordinate
             if look != m { markerView(a)?.update(theme: theme, heading: frame.heading, animated: true) }
         }
-        if !glide.isEmpty {
-            if moving > 0 {
-                UIView.animate(withDuration: moving, delay: 0, options: [.curveLinear, .allowUserInteraction]) { for (a, c) in glide { a.coordinate = c } }
-            } else {
-                for (a, c) in glide { a.coordinate = c }
-            }
-        }
+        self.glide(glide, moving)
         if !gone.isEmpty { remove(gone.compactMap { s.markers.removeValue(forKey: $0) }) }
         if !new.isEmpty { view.addAnnotations(new) }
         if changed || !gone.isEmpty || !new.isEmpty { namesSoon() }
+    }
+
+    func moveMarkers(_ to: [String: CLLocationCoordinate2D], of s: MapSurface, moving: TimeInterval) {
+        glide(to.compactMap { id, c in
+            guard let a = s.markers[id] else { return nil }
+            a.marker.coordinate = c
+            return (a, c)
+        }, moving)
+    }
+
+    private func glide(_ list: [(MarkerAnnotation, CLLocationCoordinate2D)], _ duration: TimeInterval) {
+        guard !list.isEmpty else { return }
+        guard duration > 0 else { for (a, c) in list { a.coordinate = c }; return }
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveLinear, .allowUserInteraction]) { for (a, c) in list { a.coordinate = c } }
     }
 
     private func remove(_ list: [MarkerAnnotation]) {
@@ -303,7 +319,7 @@ final class MapHost: NSObject {
         let seen = view.bounds.insetBy(dx: -60, dy: -60)
         var items: [MapLabelLayout.Item] = [], owners: [MarkerAnnotation] = []
         for s in surfaces {
-            for a in s.markers.values where a.marker.alpha > 0.05 {
+            for a in s.markers.values where a.isThere {
                 let p = view.convert(a.coordinate, toPointTo: view)
                 guard seen.contains(p) else { continue }
                 let m = a.marker
@@ -391,13 +407,26 @@ final class MapHost: NSObject {
         guard isReady else { return }
         let before = frame
         readFrame()
-        if abs(frame.zoom - before.zoom) > 0.0005 { for p in byOverlay.values { p.zoomed(frame.zoom) } }
+        if abs(frame.zoom - before.zoom) > 0.0005 { zoomed() }
         if abs(frame.heading - before.heading) > 0.05 {
             for s in surfaces { for a in s.markers.values where a.marker.rotation != nil { markerView(a)?.turned(heading: frame.heading) } }
         }
         for s in surfaces { s.layer?.cameraMoved(frame) }
         model.moveListeners.send(frame)
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
+    }
+
+    private func zoomed() {
+        for p in byOverlay.values { p.zoomed(frame.zoom) }
+        var changed = false
+        for s in surfaces {
+            for a in s.markers.values where a.marker.zooms.contains(frame.zoom) == a.isOut {
+                a.isOut.toggle()
+                changed = true
+                markerView(a)?.faded()
+            }
+        }
+        if changed { namesSoon() }
     }
 
     private func settleSoon() {
@@ -509,7 +538,7 @@ final class MapHost: NSObject {
         let perPoint = frame.metresPerPoint * MKMapPointsPerMeterAtLatitude(ground.coordinate.latitude)
         for s in surfaces {
             for a in s.markers.values {
-                guard let rank = a.marker.rank, a.marker.alpha > 0.05 else { continue }
+                guard let rank = a.marker.rank, a.isThere else { continue }
                 let at = view.convert(a.coordinate, toPointTo: view)
                 guard near.contains(at) else { continue }
                 var icon = a.iconRect(at: at)
@@ -523,7 +552,7 @@ final class MapHost: NSObject {
                                    z: Double(a.marker.band.zPriority(order: a.marker.selected ? 1 : a.marker.order * 0.9)), centre: hypot(p.x - icon.midX, p.y - icon.midY)))
             }
             for shape in s.shapes.values {
-                guard let rank = shape.shape.rank else { continue }
+                guard let rank = shape.shape.rank, !shape.isOut else { continue }
                 let d = shape.distance(to: ground) / max(perPoint, 1e-9) - shape.shape.width.value(at: frame.zoom) / 2
                 hits.append(MapHit(rank: rank, distance: max(0, d), target: Target(surface: s, id: shape.shape.id), z: key(shape.shape), centre: max(0, d)))
             }
@@ -595,7 +624,7 @@ extension MapHost: MKMapViewDelegate {
                 dot.insertSubview(c, at: 0)
                 cone = c
                 turnCone()
-            } else if let m = v as? MarkerView, let alpha = (m.annotation as? MarkerAnnotation)?.marker.alpha {
+            } else if let m = v as? MarkerView, let alpha = (m.annotation as? MarkerAnnotation)?.alpha {
                 m.alpha = 0
                 UIView.animate(withDuration: 0.2, delay: 0, options: .allowUserInteraction) { m.alpha = alpha }
             }

@@ -100,7 +100,14 @@ with all it drew.
 - `cameraSettled(_:)` is the place to choose what to draw for `viewport.bounds` and `viewport.zoom`. Hold back what is out
   of view: a few hundred markers are fine, thousands are not.
 - `themeChanged(_:)`: icons are drawn again by themselves. Only a layer that draws in its own way needs it.
-- `surface.setQuiet(true)` greys Apple's map while the layer shows something that matters more (the journey does).
+- `moveMarkers(["friend": here], moving: 1)` moves markers and does nothing else (no diffing, no new names): for what moves
+  many times a second.
+- `zooms` of a marker or shape (`ZoomSpan(from: 14, to: 17)`, as the web's `minzoom` and `maxzoom`): it fades in and out at
+  those while the map is moved, without the layer choosing again. A tile overlay needs its own `minimumZ` too, else
+  MapKit loads what is not seen.
+- What makes room for a layer that shows something to look at (a journey, a hike, a piste map):
+  `surface.setQuiet(true)` greys Apple's map, `surface.setStops(.edges)` leaves of the stops only the numbered platforms from
+  near, `.none` nothing; `nil` takes it back. It ends by itself with the layer. `app.map.shownStops` says what is left.
 
 ### Icons and names
 
@@ -120,7 +127,9 @@ MapShape(id: "hiking", geometry: .tiles(overlay), alpha: 0.7, band: .base)
 ```
 
 A line with an outline is two shapes, the outline with the lower `order`. `dash` is in line widths, as the web's
-`line-dasharray`. A dynamic `UIColor` follows light and dark.
+`line-dasharray`. `trim: 0.3...1` draws only that part of a `.line` (in shares of its length on the map: `JourneyMapParts.share(of:atKm:)`
+works it out from kilometres): the way behind you and the way ahead are two shapes of one line, and as you go only their `trim`
+changes. A dynamic `UIColor` follows light and dark.
 
 ### What lies on top
 
@@ -141,7 +150,8 @@ made by `scripts/build-platforms.sh` from the web app's data) and is read once, 
 
 - `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
   14; signs with names from 15.5, each edge with its number from 17 (`StopIndex`). Where signs would lie on each other the
-  more important one stays. While a journey is shown only the edges are: its own stops have the names.
+  more important one stays. While a journey is shown only the edges are
+  (`setStops(.edges)`): its own stops have the names.
 - A tap on a stop opens its departures, on an edge that edge's (`stop.place(edge:)` → `app.open(.departures(…))`).
 - `await app.stops?.nearestStops(to: here, count: 5)`: within a kilometre, by their nearest edge.
 - More (an edge's level, bearing, sectors, stops in a box): `await PlatformStore.shared.pack()`, see `PlatformPack.swift`.
