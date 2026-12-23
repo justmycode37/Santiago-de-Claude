@@ -33,7 +33,7 @@
 {"id": "berner-muenster", "name": "Berner Münster", "place": "Bern", "lat": 46.94724, "lon": 7.45159, "radius": 70, "group": 4, "axis": [-31.05, -1.02, 4.6], "replaces": ["ID_B9EE4B49-A5E0-41F4-9B53-57DC273E0253"]},
 {"id": "zytglogge", "name": "Zytglogge", "place": "Bern", "lat": 46.94795, "lon": 7.4478, "radius": 45, "group": 4, "replaces": ["ID_E51680BB-59CC-42CE-8FDE-15527D99BCC8"], "axis": [-0.68, 0.4, 0]},
 {"id": "kaefigturm", "name": "Käfigturm", "place": "Bern", "lat": 46.94815, "lon": 7.44399, "radius": 45, "group": 4, "replaces": ["ID_15F1FCA2-DEE2-49E2-8FAD-973F2320D33A"], "axis": [-4.04, 3.24, -7.4]},
-{"id": "heiliggeistkirche", "name": "Heiliggeistkirche", "place": "Bern", "lat": 46.94803, "lon": 7.44073, "radius": 46, "group": 4, "replaces": ["ID_A982228A-39BF-448D-ADC7-DD2EDBF51371"]},
+{"id": "heiliggeistkirche", "name": "Heiliggeistkirche", "place": "Bern", "lat": 46.94803, "lon": 7.44073, "radius": 46, "group": 4, "axis": [-0.035, 0, 13.6], "replaces": ["ID_A982228A-39BF-448D-ADC7-DD2EDBF51371"]},
 {"id": "kirchenfeldbruecke", "name": "Kirchenfeldbrücke", "place": "Bern", "lat": 46.9452, "lon": 7.4478, "radius": 135, "group": 4, "unsurveyed": "a bridge: not among the surveyed buildings", "replaces": []},
 {"id": "schloss-thun", "name": "Schloss Thun", "place": "Thun", "lat": 46.76008, "lon": 7.62986, "radius": 45, "group": 4, "replaces": ["ID_F8124400-D59A-4AAC-9864-DFC07258BD82"]},
 {"id": "jungfraujoch", "name": "Jungfraujoch, Sphinx und Berghaus", "place": "Fieschertal", "lat": 46.54748, "lon": 7.98505, "radius": 130, "group": 4, "replaces": ["ID_06BEBFD2-7D8E-4BD0-9336-F0B9B2BDE5D0"]},

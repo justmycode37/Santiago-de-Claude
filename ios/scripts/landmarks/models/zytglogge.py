@@ -7,7 +7,8 @@ eaves of the spire 576.5, ball 589.7, tip 591.6 (51 m over the street)."""
 import math
 from kit.build import Opening as O, rect, offset, circle, ngon
 
-IGNORE = []
+IGNORE = [(-9, -9, 9, -5.3, 'roof of the house that stands against the south wall, 552 to 557 m'), (-9, -5.3, -5.55, -0.7, 'turret roof of the same house before the west wall, 549 to 552 m'),
+          (-10, 1, -5.6, 5.1, 'roof of a stall before the western arch, 543 m')]
 W, P1, ROOF, CU, TIMBER = 'bern', 'plaster', 'tile-brown', 'copper', 'wood-dark'
 G = 540.0
 XL, YL, XU, YU = 5.3, 5.0, 5.2, 5.03                            # half widths: the lower part, the shaft over the ledge
