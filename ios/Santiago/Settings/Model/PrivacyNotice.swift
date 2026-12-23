@@ -34,6 +34,6 @@ enum PrivacyNotice {
         .init(name: "Wikidata", domains: ["www.wikidata.org"], gets: "Which places are in your results, for their photos."),
     ]
 
-    /// Websites that open only when you tap a link to them.
-    static let links = ["www.sbb.ch", "www.openstreetmap.org"]
+    /// Websites that open only when you tap a link to them, or whoever you share a place with does.
+    static let links = ["www.sbb.ch", "www.openstreetmap.org", "maps.apple.com"]
 }
