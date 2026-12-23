@@ -134,7 +134,6 @@ def old(b):
                 l = math.dist(a, c)
                 if a[0] == c[0] and l > 3: b.wall(a, c, G, 590.45, W, [arch(b, u) for u in row(l, 3.4)] if a[0] < 80 and a[1] > c[1] else []); continue
                 front = a[0] < c[0]; b.wall(a, c, G, 590.45, W, [arch(b, u) for u in row(l, 3.1)] if l > 2 else [])
-                if b.lod == 0: b.block(a, c, 0, l, 587.95, 588.1, 0.06, S)
             rim(b, eaves, b.pick(((0, 590.0), (0.1, 590.05), (0.1, 590.25), (0.45, 590.4), (0.55, 590.45), (0.55, 590.6)), ((0, 590.1), (0.5, 590.4), (0.55, 590.6)), ((0, 590.3), (0.55, 590.6))), S)
         with b.part(name + '-roof'): b.roof(roof, 590.6, pitch, 'slate')
 
