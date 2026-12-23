@@ -97,7 +97,7 @@ struct PlacePicker: View {
                 case .searching: ProgressView().frame(maxWidth: .infinity).padding(.vertical, 28)
                 case .noResults: SheetNote("No results", detail: Text("Check the spelling or try another name."), symbol: "magnifyingglass")
                 case .noConnection, .unavailable: SheetNote(verbatim: message.text, symbol: message == .noConnection ? "wifi.slash" : "exclamationmark.triangle") {
-                    Button("Try again") { Task { await s.searchNow() } }.buttonStyle(.chip())
+                    Button("Try again") { s.again() }.buttonStyle(.chip())
                 }
                 }
             }
