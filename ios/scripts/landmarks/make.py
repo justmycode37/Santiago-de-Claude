@@ -34,7 +34,7 @@ def flicker(L, thick=0.012):
 
 
 def floating(b, ground):
-    """Pieces that touch nothing on the way to the ground."""
+    """Pieces that touch nothing on the way to the ground, and do not stand on it by themselves."""
     from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components; from scipy.spatial import cKDTree
     T, _, M, _, Q = b.triangles(); V = np.unique(np.round(T.reshape(-1, 3) * 200).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1, 3); n = V.max() + 1
     c = connected_components(coo_matrix((np.ones(len(V) * 2), (np.r_[V[:, 0], V[:, 1]], np.r_[V[:, 1], V[:, 2]])), shape=(n, n)), directed=False)[1][V[:, 0]]
@@ -42,6 +42,10 @@ def floating(b, ground):
     m = c.max() + 1; pairs = cKDTree(P); d, i = pairs.query(P, k=6, distance_upper_bound=0.24, workers=4); a = np.repeat(C, 6); j = i.ravel(); ok = j < len(P); e = np.unique(np.stack([a[ok], C[j[ok]]], 1), axis=0); g = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(m, m)), directed=False)[1]
     size = np.bincount(g[C], minlength=g.max() + 1); main = np.argmax(size); lost = {}
     for t in np.nonzero(g[c] != main)[0]: lost.setdefault(g[c[t]], []).append(t)
+    if ground is not None and lost:
+        soil = np.asarray(ground, float).reshape(-1, 3); near = cKDTree(soil[:, :2])
+        def stands(t): v = T[t].reshape(-1, 3); v = v[np.argsort(v[:, 2])[:12]]; return bool((v[:, 2] < soil[near.query(v[:, :2])[1], 2] + 0.15).any())
+        lost = {k: t for k, t in lost.items() if not stands(t)}
     return [(Q[t[0]], len(t), np.round(T[t].reshape(-1, 3).min(0), 1).tolist(), np.round(T[t].reshape(-1, 3).max(0), 1).tolist()) for t in lost.values()]
 
 
@@ -51,7 +55,7 @@ def inside_out(L, foot, own=lambda p: p, step=0.2):
     from kit.ray import sphere
     T = L['tris'].astype(np.float64); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n /= np.maximum(1e-12, np.linalg.norm(n, axis=1))[:, None]; s = Scene(T); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(90); D = D[D[:, 2] > -0.45]; found = {}
     for d in D:
-        x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, float(np.sqrt(np.ptp(u) * np.ptp(v) / 1e6))); A, B = np.meshgrid(np.arange(u.min(), u.max(), k), np.arange(v.min(), v.max(), k))
+        x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, float(np.sqrt(np.ptp(u) * np.ptp(v) / 1e6))); A, B = np.meshgrid(np.arange(u.min() + k / 2, u.max(), k), np.arange(v.min() + k / 2, v.max(), k))
         o = c + A.ravel()[:, None] * x + B.ravel()[:, None] * y + d * (w.max() + 1)
         if d[2] < -0.02:  # (from below: from somebody's eyes on the ground outside, not through the ground)
             o = o - d * ((o[:, 2] - foot - 1.7) / d[2])[:, None]; o = o[s.hit(o, np.tile([0, 0, 1.0], (len(o), 1)))[0] < 0]
@@ -63,11 +67,11 @@ def inside_out(L, foot, own=lambda p: p, step=0.2):
 
 
 def index():
-    """The list the app reads: where each model stands, what it replaces, and the materials."""
+    """The list the app reads: where each model stands, what it replaces, and the materials. Only what passed check.py as it lies there is in it."""
     rows = []
     for l in fr.landmarks():
         p = fr.OUT / f"{l['id']}.slm"
-        if not p.exists(): continue
+        if not fr.passed(l['id']): continue
         d = slm.HEAD.unpack_from(p.read_bytes()[:slm.HEAD.size]); rows.append({'id': l['id'], 'name': l['name'], 'place': l['place'], 'lat': l['lat'], 'lon': l['lon'], 'foot': round(d[5], 2), 'top': round(d[6], 2), 'reach': round(d[7], 1), 'bytes': p.stat().st_size, 'replaces': l.get('replaces', [])})
     mats = [{'name': m.name, 'light': m.light, 'dark': m.dark, 'satellite': m.satellite, 'gloss': m.gloss, 'course': m.course} for m in MATERIALS]
     (fr.OUT / 'landmarks.json').write_text('{"version": 1,\n"materials": [\n' + ',\n'.join(json.dumps(m) for m in mats) + '\n],\n"landmarks": [\n' + ',\n'.join(json.dumps(r, ensure_ascii=False) for r in rows) + '\n]}\n')

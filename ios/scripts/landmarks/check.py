@@ -2,10 +2,12 @@
 """Measures a model against the laser scan and the surveyed building, and paints the errors.
 
   check.py <id> [--z 0.6]     writes <shared>/<id>/report.png and report.json, prints the numbers
-It ends with PASSED or FAILED (exit code 1); the limits are in LIMITS below. It also judges what the last make.py found (faces seen from
+It ends with PASSED or FAILED (exit code 1); the limits are in LIMITS below. Only a file that passed gets into the app's list (passed/<id>.txt). It also judges what the last make.py found (faces seen from
 behind, flicker, loose pieces, triangles). Left out of the measuring are plants, what lies under 1 m over the ground, and what a model names in
 IGNORE = [(x0, y0, x1, y1, 'the reason'), …] in its own frame (scaffolding, cranes, a neighbour's roof). Without a reason it fails.
-Only between two heights, and round any footprint: ([(x, y), …], z0, z1, 'the reason'): inside glass towers lie the mirror images of what stands round them."""
+Only between two heights, and round any footprint: ([(x, y), …], z0, z1, 'the reason'): inside glass towers lie the mirror images of what stands round them.
+The outline is measured against the survey, or against the scan if landmarks.json says `outline`: {"against": "scan", "why": …, "survey_offset_m": [east, north]}.
+Terraces, decks and canopies that no survey draws: "open": {"the part's name": "why"} in `outline` leaves such a part out of the outline alone, if the scan has it (SEEN of its top; what lies under plants does not count, but at least half must lie open)."""
 import argparse, json, math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -14,10 +16,11 @@ from scipy.spatial import cKDTree
 from kit import frame as fr, render, slm
 from kit.ray import Scene
 from kit.truth import Truth
-from make import module
+from make import index, module
 
 
 LIMITS = dict(scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), flicker=(0.5, 1.0, 9.0))  # metres, and m² by level
+SEEN = 0.8  # share of an open part's top that must lie within `top` metres of scan points
 
 
 def ignored(entry, x, y, z):
@@ -27,6 +30,50 @@ def ignored(entry, x, y, z):
     return k, why[0] if why else ''
 
 
+def against_scan(l):
+    """Whether the outline is compared with the scan and not with the survey, and what is missing for that in landmarks.json."""
+    o = l.get('outline')
+    if o is None or isinstance(o, dict) and set(o) == {'open'}: return False, []
+    o = o if isinstance(o, dict) else {}; bad = []; m = o.get('survey_offset_m'); number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    if o.get('against') != 'scan': bad.append('`outline` in landmarks.json: `against` can only be "scan"')
+    if not (isinstance(o.get('why'), str) and o['why'].strip()): bad.append('`outline` in landmarks.json has no reason (`why`)')
+    if not (isinstance(m, (list, tuple)) and len(m) == 2 and all(map(number, m)) and any(m)): bad.append('`outline` in landmarks.json does not say how far the survey lies from the scan (`survey_offset_m`: [east, north])')
+    return not bad, bad
+
+
+def open_parts(l):
+    """The parts left out of the outline ({name: why}), and what is missing for that in landmarks.json."""
+    o = l.get('outline'); o = o.get('open') if isinstance(o, dict) else None
+    if o is None: return {}, []
+    if not (isinstance(o, dict) and o): return {}, ['`open` in `outline` in landmarks.json must be {"part": "why"}']
+    bad = [f'`open` in landmarks.json: no reason for "{k}"' for k, w in o.items() if not (isinstance(w, str) and w.strip())]
+    return ({} if bad else o), bad
+
+
+def borne_out(x, y, z, tree, within=LIMITS['top']):
+    """The share of these points of a model that have a scan point near."""
+    return float((tree.query(np.stack([x, y, z], 1), distance_upper_bound=within)[0] <= within).mean()) if len(x) else 0.0
+
+
+def overgrown(x, y, z, xyz, cls, near=0.5):
+    """Which points of a model lie under a plant in the scan (class 3), which hides them from above."""
+    p = xyz[cls == 3]; out = np.zeros(len(x), bool)
+    if len(p) and len(x):
+        d, i = cKDTree(p[:, :2]).query(np.stack([x, y], 1), k=min(4, len(p)), distance_upper_bound=near); d, i = d.reshape(len(x), -1), i.reshape(len(x), -1); out = (np.append(p[:, 2], -np.inf)[i].max(1) > z + LIMITS['top'])
+    return out
+
+
+def footprint(x, y, x0, y0, shape, step, reach=0.45):
+    """The ground covered by scan points as a mask: gaps up to twice `reach` between them are filled, the border stays where the outermost points are."""
+    m = np.ones(shape, bool); i, j = ((x - x0) / step).round().astype(int), ((y - y0) / step).round().astype(int); ok = (i >= 0) & (j >= 0) & (i < shape[1]) & (j < shape[0]); m[j[ok], i[ok]] = False
+    near = np.pad(ndimage.distance_transform_edt(m) * step <= reach, 1); return ndimage.binary_opening(ndimage.distance_transform_edt(near)[1:-1, 1:-1] * step > reach, iterations=2)
+
+
+def moved(m, east, north, step):
+    """A mask moved by metres."""
+    return ndimage.shift(m.astype(np.uint8), (north / step, east / step), order=0).astype(bool)
+
+
 def verdict(res, mod, l, d):
     """What is not good enough yet, in words."""
     bad = []; say = lambda ok, text: None if ok else bad.append(text); L = LIMITS
@@ -34,6 +81,9 @@ def verdict(res, mod, l, d):
         say(res['scan']['median'] <= L['scan'], f"scan to model: median {res['scan']['median']:.2f} m, at most {L['scan']}"); say(res['scan']['p95'] <= L['scan95'], f"scan to model: 95 % {res['scan']['p95']:.2f} m, at most {L['scan95']}"); say(res['model']['median'] <= L['model'], f"model to scan: median {res['model']['median']:.2f} m, at most {L['model']}")
         for q in res['tops']: say(abs(q['error']) <= L['top'], f"top at {q['x']}, {q['y']}: {q['error']:+.2f} m, at most {L['top']}")
     else: bad.append('no laser scan: say in the notes what was measured against instead')
+    bad += against_scan(l)[1] + open_parts(l)[1] + fr.lowered_land(l)[1]; w = res.get('outline', {})
+    for k, v in res.get('open', {}).items(): say(v is not None, f'`open` in landmarks.json: the model has no part "{k}"'); say(v is None or v >= SEEN, f'open part "{k}": the scan has only {(v or 0) * 100:.0f} % of its top, at least {SEEN * 100:.0f} %')
+    if 'survey_moved' in w: say(w['survey_moved'] < w['survey'], f"`survey_offset_m` is not borne out: moved back by it the survey lies {w['survey_moved']:.2f} m from the scan's outline, as it is {w['survey']:.2f} m")
     if 'outline' in res: say(res['outline']['median'] <= L['outline'], f"outline: median {res['outline']['median']:.2f} m, at most {L['outline']}")
     elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
     for i in getattr(mod, 'IGNORE', []): say(isinstance(i[-1], str) and i[-1], f'IGNORE {i[:4]} has no reason')
@@ -68,7 +118,8 @@ def colours(e, most=0.6):
 
 def outline(m1, m2, step):
     """How far the border of one mask lies from the other's, both ways."""
-    edge = lambda m: m ^ ndimage.binary_erosion(m); a, b = edge(m1), edge(m2); da, db = ndimage.distance_transform_edt(~a) * step, ndimage.distance_transform_edt(~b) * step; return np.concatenate([db[a], da[b]])
+    edge = lambda m: m ^ ndimage.binary_erosion(m); a, b = edge(m1), edge(m2); da, db = ndimage.distance_transform_edt(~a) * step, ndimage.distance_transform_edt(~b) * step
+    return np.concatenate([db[a], da[b]])
 
 
 def highest(z, x0, y0, step, x, y, within=0.5):
@@ -86,8 +137,8 @@ def main():
     zm = above(T); mask = np.isfinite(zm) & (zm > land + 1.5); mask = ndimage.binary_opening(mask, iterations=2); ax, ay, tr = t.l.get('axis') or (0, 0, 0); c, s = math.cos(math.radians(tr)), math.sin(math.radians(tr)); own = lambda P: ((P[:, 0] - ax) * c + (P[:, 1] - ay) * s, -(P[:, 0] - ax) * s + (P[:, 1] - ay) * c)
     pt = t.points
     if pt:
-        P, cl = pt['xyz'].astype(np.float64), pt['cls']; ix, iy = ((P[:, 0] - gx[0, 0]) / step).round().astype(int), ((P[:, 1] - gy[0, 0]) / step).round().astype(int); ok = (ix >= 0) & (iy >= 0) & (ix < nx) & (iy < ny) & np.isin(cl, (1, 6, 17, 0, 9)); ix, iy, P = ix[ok], iy[ok], P[ok]; grown = ndimage.binary_dilation(mask, iterations=6); k = grown[iy, ix] & (P[:, 2] > land[iy, ix] + 1); P, ix, iy = P[k], ix[k], iy[k]; ox, oy = own(P)
-        for i in getattr(mod, 'IGNORE', []): out, why = ignored(i, ox, oy, P[:, 2]); k = ~out; P, ix, iy, ox, oy = P[k], ix[k], iy[k], ox[k], oy[k]; print(f"  left out: {out.sum()} points, {why or 'NO REASON GIVEN'}")
+        P, cl = pt['xyz'].astype(np.float64), pt['cls']; roofs = P[np.isin(cl, (6, 17))]; ix, iy = ((P[:, 0] - gx[0, 0]) / step).round().astype(int), ((P[:, 1] - gy[0, 0]) / step).round().astype(int); ok = (ix >= 0) & (iy >= 0) & (ix < nx) & (iy < ny) & np.isin(cl, (1, 6, 17, 0, 9)); ix, iy, P = ix[ok], iy[ok], P[ok]; grown = ndimage.binary_dilation(mask, iterations=6); k = grown[iy, ix] & (P[:, 2] > land[iy, ix] + 1); P, ix, iy = P[k], ix[k], iy[k]; ox, oy = own(P)
+        for i in getattr(mod, 'IGNORE', []): out, why = ignored(i, ox, oy, P[:, 2]); k = ~out; P, ix, iy, ox, oy = P[k], ix[k], iy[k], ox[k], oy[k]; print(f"  left out: {out.sum()} points, {why or 'NO REASON GIVEN'}"); roofs = roofs[~ignored(i, *own(roofs), roofs[:, 2])[0]]
         S, so = samples(T); d = distance(P, T, S, so); res['scan'] = dict(year=int(pt['year']), points=len(P), median=float(np.median(d)), p95=float(np.percentile(d, 95)), within_half=float((d < 0.5).mean()))
         up = np.isfinite(zm); zs = zm[np.clip(((S[:, 1] - gy[0, 0]) / step).round().astype(int), 0, ny - 1), np.clip(((S[:, 0] - gx[0, 0]) / step).round().astype(int), 0, nx - 1)]; seen = (np.abs(S[:, 2] - zs) < 0.15) & (S[:, 0] ** 2 + S[:, 1] ** 2 < (r - 1) ** 2); Sv = S[seen][:120000]; Sv = S[seen][np.random.default_rng(1).permutation(seen.sum())[:120000]]; dm = np.maximum(0, cKDTree(pt['xyz']).query(Sv, workers=4)[0] - 0.1); res['model'] = dict(median=float(np.median(dm)), p95=float(np.percentile(dm, 95)))
         # the tops: what stands out of its surroundings in the scan
@@ -99,9 +150,21 @@ def main():
             zz = max([highest(zm, gx[0, 0], gy[0, 0], step, q[0], q[1])] + ([T[..., 2][near].max()] if near.any() else []))
             u, v = own(q[None]); tops.append(dict(x=round(float(u[0]), 1), y=round(float(v[0]), 1), scan=round(float(q[2]), 2), model=round(float(zz), 2), error=round(float(zz - q[2]), 2)))
         res['tops'] = sorted(tops, key=lambda x: -x['scan'])
-    sv, _ = t.survey()
+    sv, _ = t.survey(); leave = open_parts(t.l)[0]
+    if leave and pt:  # (the parts' names are in the script, not in the file)
+        from make import builder
+        B, _, _, _, Q = builder(a.id, 0).triangles(); B = np.asarray(B, np.float64); Q = np.array([str(q).split('/')[0] for q in Q]); res['open'] = {}; tree = cKDTree(pt['xyz']); stands = lambda z: np.isfinite(z) & (z > land + 1.5)
+        for k, why in leave.items():
+            if not (Q == k).any(): res['open'][k] = None; continue
+            z = above(B[Q == k]); on = np.isfinite(z) & np.isfinite(zm) & (np.abs(z - zm) < 0.05); n = on.sum(); on[on] = ~overgrown(gx[on], gy[on], z[on], pt['xyz'], pt['cls']); res['open'][k] = borne_out(gx[on], gy[on], z[on], tree) if on.sum() > n / 2 else 0.0; print(f"  left out of the outline: {k} ({why}); the scan has {res['open'][k] * 100:.0f} % of its top")
+        mask &= ndimage.binary_opening(stands(above(B[~np.isin(Q, list(leave))])), iterations=2)
     if len(sv):
-        ms = np.isfinite(above(sv.astype(np.float64))); ms = ndimage.binary_opening(ms, iterations=2); o = outline(mask, ms, step); res['outline'] = dict(median=float(np.median(o)), p95=float(np.percentile(o, 95)), area_model=float(mask.sum() * step ** 2), area_survey=float(ms.sum() * step ** 2))
+        ms = np.isfinite(above(sv.astype(np.float64))); ms = ndimage.binary_opening(ms, iterations=2)
+        o = outline(mask, ms, step); res['outline'] = dict(median=float(np.median(o)), p95=float(np.percentile(o, 95)), area_model=float(mask.sum() * step ** 2), area_survey=float(ms.sum() * step ** 2))
+        if pt and against_scan(t.l)[0]:
+            ix_, iy_ = ((roofs[:, 0] - gx[0, 0]) / step).round().astype(int), ((roofs[:, 1] - gy[0, 0]) / step).round().astype(int); k = (ix_ >= 0) & (iy_ >= 0) & (ix_ < nx) & (iy_ < ny); q = roofs[k]; q = q[q[:, 2] > land[iy_[k], ix_[k]] + 1.5]; mp = footprint(q[:, 0], q[:, 1], gx[0, 0], gy[0, 0], land.shape, step); east, north = t.l['outline']['survey_offset_m']
+            if mp.any(): n = res['outline']; o = outline(mask, mp, step); res['outline'] = dict(against='scan', median=float(np.median(o)), p95=float(np.percentile(o, 95)), area_model=n['area_model'], area_scan=float(mp.sum() * step ** 2), model_to_survey=n['median'], survey=float(np.median(outline(ms, mp, step))), survey_moved=float(np.median(outline(moved(ms, -east, -north, step), mp, step))))
+            else: print('  no building points in the scan: the outline stays with the survey')
         zs = above(sv.astype(np.float64)); b = np.isfinite(zs) & np.isfinite(zm) & mask; dz = np.abs(zm - zs)[b]; res['survey'] = dict(median=float(np.median(dz)), p95=float(np.percentile(dz, 95)))
     # the picture
     if pt:
@@ -118,14 +181,15 @@ def main():
             for x, y in zip(gx[0, xx], gy[yy, 0]): u, v = (x - j['x0']) / j['step'], (j['y1'] - y) / j['step']; dr.rectangle((u, v, u + 1, v + 1), fill=colour)
         src.thumbnail((W, int(W / 1.15))); panels.append(src); sheet = Image.new('RGB', (W * 3, int(W / 1.15) + int(W / 1.5) + 30), 'white'); dr = ImageDraw.Draw(sheet)
         for i, p in enumerate([panels[0], panels[5], panels[1], panels[2], panels[3]][:5]): sheet.paste(p, ((i % 3) * W, (i // 3) * int(W / 1.15)) if i < 2 else ((i - 2) * W, int(W / 1.15)))
-        font = ImageFont.load_default(24); lines = [f"{t.l['name']}: scan of {res['scan']['year']}, {res['scan']['points']} points", f"scan to model: median {res['scan']['median']:.2f} m, 95 % {res['scan']['p95']:.2f} m", f"model to scan: median {res['model']['median']:.2f} m, 95 % {res['model']['p95']:.2f} m"] + ([f"outline to the survey: median {res['outline']['median']:.2f} m, 95 % {res['outline']['p95']:.2f} m"] if 'outline' in res else []) + ['', 'red: the model is too high, blue: too low, full at 0.6 m', 'outline: red the model, blue the survey (roofs lean in the photo)', '', 'tops (x, y in the own frame): scan, model, error'] + [f"{q['x']:7.1f} {q['y']:7.1f}   {q['scan']:.2f}  {q['model']:.2f}  {q['error']:+.2f}" for q in res['tops'][:22]]
+        font = ImageFont.load_default(24); lines = [f"{t.l['name']}: scan of {res['scan']['year']}, {res['scan']['points']} points", f"scan to model: median {res['scan']['median']:.2f} m, 95 % {res['scan']['p95']:.2f} m", f"model to scan: median {res['model']['median']:.2f} m, 95 % {res['model']['p95']:.2f} m"] + ([f"outline to the {res['outline'].get('against', 'survey')}: median {res['outline']['median']:.2f} m, 95 % {res['outline']['p95']:.2f} m"] if 'outline' in res else []) + ['', 'red: the model is too high, blue: too low, full at 0.6 m', 'outline: red the model, blue the survey (roofs lean in the photo)', '', 'tops (x, y in the own frame): scan, model, error'] + [f"{q['x']:7.1f} {q['y']:7.1f}   {q['scan']:.2f}  {q['model']:.2f}  {q['error']:+.2f}" for q in res['tops'][:22]]
         for i, s_ in enumerate(lines): dr.text((2 * W + 20, 16 + 25 * i), s_, fill='black', font=font)
         out = a.out or str(t.d / 'report.png'); sheet.save(out); print(out)
     (t.d / 'report.json').write_text(json.dumps(res, indent=1)); rnd = lambda q: {k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()}
     for k in ('scan', 'model', 'outline', 'survey'):
         if k in res: print(f'  {k}: {rnd(res[k])}')
+    if 'model_to_survey' in res.get('outline', {}): print(f"  note: the outline is measured against the scan ({t.l['outline']['why']}); to the survey it is {res['outline']['model_to_survey']:.2f} m")
     for q in res.get('tops', []): print(f"  top {q['x']:7.1f} {q['y']:7.1f}: scan {q['scan']:.2f}, model {q['model']:.2f}, {q['error']:+.2f}{'   LOOK' if abs(q['error']) > 0.5 else ''}")
-    bad = verdict(res, mod, t.l, t.d); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)
+    bad = verdict(res, mod, t.l, t.d); fr.note(a.id, not bad); index(); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)
 
 
 if __name__ == '__main__': main()
