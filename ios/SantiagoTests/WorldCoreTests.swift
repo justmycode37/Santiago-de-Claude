@@ -215,6 +215,14 @@ struct WorldBudgetTests {
         #expect(b.step == 0)
     }
 
+    /// The land gets lighter before the picture gets coarse, and long before houses go: no step takes more than one thing, and none gives one back.
+    @Test func lighterLandComesBeforeFewerHouses() {
+        let steps = Budget.steps, light = steps.firstIndex { $0.isLight }, fewer = steps.firstIndex { $0.radius < 1 }
+        #expect(light == 2 && fewer == 4 && steps[2].resolution == steps[1].resolution)
+        for (a, b) in zip(steps, steps.dropFirst()) { #expect(a.resolution >= b.resolution && a.radius >= b.radius && a.error <= b.error && (b.isLight || !a.isLight)) }
+        #expect(Budget.light.land < Budget.triangles.land && Budget.light.trees < Budget.triangles.trees)
+    }
+
     @Test func itEndsSomewhere() {
         var b = Budget()
         run(&b, 1000, 1 / 20)

@@ -10,6 +10,7 @@ nonisolated enum LandShader {
         float4 at [[position]];
         float3 p;                  // metres round the eye
         float2 lean;               // of the way up, to the east and to the north
+        float fine [[flat]];       // how much there is of the fine strokes on rock
     };
     struct LandPoint { LandOut out; float cut [[clip_distance]] [2]; };
 
@@ -26,6 +27,7 @@ nonisolated enum LandShader {
         LandPoint all;
         thread LandOut& o = all.out;
         o.p = p;
+        o.fine = t.morph.w;
         o.at = clipOf(w, p);
         o.lean = mix(float2(v.lean), float2(v.above), m) / 127 * t.heights.z;
         float2 cut = t.cut.x < 0 ? float2(1) : (f - t.cut.xy) * t.cut.zw;
@@ -45,7 +47,7 @@ nonisolated enum LandShader {
     // Strokes across a wall, as a draughtsman has them: layers that rise and fall a little, broken here and there, and short clefts between them. Not measured: only what
     // says "rock". The layers know only the place and the height, so they go on over a corner and from tile to tile. p: metres to the east, to the north and up;
     // to: how much the wall looks to the east or west, and to the north or south; pixel: how many metres a pixel is.
-    inline float rockStrokes(float3 p, float2 to, float pixel) {
+    inline float rockStrokes(float3 p, float2 to, float pixel, float fine) {
         // (slow bends need no noise: two waves cost a fraction of it)
         float high = p.z + (rockWave((p.xy + p.z * 0.3) / 83) - 0.5) * 30;
         float2 along = p.yx + (rockWave(p.zz / float2(23, 31) + p.xy / 90) - 0.5) * 9;
@@ -53,6 +55,7 @@ nonisolated enum LandShader {
         for (int i = 0; i < 2; i++) {
             // (gone before they are thinner than a pixel; and most pixels lie on none: those are asked for as little as can be)
             float gap = i == 0 ? 34 : 11, wide = (i == 0 ? 1.7 : 0.75) + pixel * 0.6, clear = 1 - smoothstep(gap * 0.05, gap * 0.12, pixel);
+            if (i == 1) clear *= fine;
             if (clear <= 0) continue;
             float row = floor(high / gap), d = abs(high - (row + 0.5) * gap);
             if (d < wide * 1.4) all = max(all, (1 - smoothstep(wide * 0.4, wide * 1.4, d)) * smoothstep(0.42, 0.62, rockNoise(p.xy / (gap * 1.9) + row * 7.3 + float(i) * 50)) * clear * (i == 0 ? 1 : 0.6));
@@ -105,7 +108,7 @@ nonisolated enum LandShader {
             if (pixel < 34 * 0.12) {
                 float3 at = float3(groundMetres(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
                 float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
-                float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel);
+                float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel, in.fine);
                 rock *= w.dark > 0 ? 1 + 0.22 * strokes : 1 - 0.1 * strokes;
             }
             ground.rgb = mix(ground.rgb, rock, wall);

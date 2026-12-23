@@ -27,7 +27,7 @@ nonisolated struct LandPlace: BitwiseCopyable, Sendable {
     var place = SIMD4<Float>.zero
     /// Its lowest height above the eye, how much there is above that, how much of all heights is seen (they grow as the map tilts), how deep the skirt hangs.
     var heights = SIMD4<Float>.zero
-    /// Metres from the eye where the coarser level begins to take over, 1 / how long that takes, how much of the tile has come in.
+    /// Metres from the eye where the coarser level begins to take over, 1 / how long that takes, how much of the tile has come in; how much there is of the fine strokes on rock.
     var morph = SIMD4<Float>.zero
     /// Which part of the tile is drawn: x and y are above zero in it, (point − xy) · zw.
     var cut = SIMD4<Float>.zero
@@ -65,6 +65,8 @@ nonisolated struct LandTree: Sendable {
     private(set) var strain = 1.0
     /// How fast the picture goes by: how many times its height above the map the eye moves in a second. Nobody sees the finest land then, and it would come too late.
     private(set) var haste = 0.0
+    /// How much there is of the fine strokes on rock: they go and come within half a second.
+    private(set) var strokes: Float = 1
     private var last = (x: 0.0, y: 0.0, time: -1.0)
 
     private var stack: [TileKey] = []
@@ -90,7 +92,8 @@ nonisolated struct LandTree: Sendable {
     ///   - error: points the land may be off (`Budget.Quality.error`)
     ///   - slots: the tiles that are there
     ///   - empty: tiles that do not exist
-    mutating func choose(_ frame: WorldFrame, error: Double, slots: [TileKey: LandSlot], empty: Set<TileKey>) {
+    ///   - isLight: fewer triangles, and only the main strokes on rock (`Budget.Quality.isLight`)
+    mutating func choose(_ frame: WorldFrame, error: Double, isLight: Bool = false, slots: [TileKey: LandSlot], empty: Set<TileKey>) {
         places.removeAll(keepingCapacity: true)
         runs.removeAll(keepingCapacity: true)
         visited.removeAll(keepingCapacity: true)
@@ -98,6 +101,8 @@ nonisolated struct LandTree: Sendable {
         stack.removeAll(keepingCapacity: true)
         (triangles, tiles, moving) = (0, 0, false)
         measure(frame)
+        let fine: Float = isLight ? 0 : 1
+        if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
         let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor, rise = frame.rise
         let roots = LandGrid.bounds(Self.first)
         for y in roots.y { for x in roots.x {
@@ -146,7 +151,7 @@ nonisolated struct LandTree: Sendable {
             p.place = SIMD4(Float(west - eye.x), Float(north - eye.y), Float(wide), Float(tall))
             let hang = max(0.5, Double(slot.steps.edge) * 1.5, LandGrid.nominal(level) * 1.5)
             p.heights = SIMD4(Float(frame.up(Double(sheet.low)) - eye.z), sheet.range * Float(rise), Float(rise), Float(hang * rise))
-            p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), 0)
+            p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), strokes)
 
             if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, slot, square, frame, nil) } else {
                 for q in 0..<4 where own >> q & 1 == 1 {
@@ -156,7 +161,7 @@ nonisolated struct LandTree: Sendable {
             }
         }
         // Slowly up, before there are too many, and more slowly down: it must not swing, and as the levels blend by distance nothing jumps.
-        let load = Double(triangles) / Double(Self.most), least = Self.strain(haste: haste)
+        let load = Double(triangles) / Double(isLight ? Budget.light.land : Self.most), least = Self.strain(haste: haste)
         if load > 0.86 { strain = min(4, strain * (load > 0.95 ? 1.06 : 1.03)) } else if strain < least { strain = min(least, strain * 1.03) } else if load < 0.72, strain > least { strain = max(least, strain * 0.99) }
         // (it goes on when the map has stopped, until the land is as fine as it can be)
         if load > 1 && strain < 4 || load < 0.72 && strain > 1 { moving = true }
