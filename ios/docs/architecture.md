@@ -71,7 +71,8 @@ The language is chosen in the app and changes at once, so words never go through
 
 `SourcesTests.stringsAreMadeInTheAppsLanguage` reads the code for a `String` made of English words that are not looked up. Files that
 were written before the rule are on its list; whoever works on one takes it off. After a build, `node scripts/build-string-catalog.mjs`
-takes new texts into the catalog, `--missing` and `--add` fill in German, French and Italian.
+takes new texts into the catalog, `--missing` and `--add` fill in German, French and Italian, and
+`scripts/check-strings.mjs` (part of `scripts/test-logic.sh`) checks them: [settings.md](settings.md).
 
 ## The map
 
