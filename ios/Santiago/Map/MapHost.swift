@@ -12,6 +12,13 @@ final class MapHost: NSObject {
     private(set) var theme: MapTheme
     private(set) var frame: MapCameraFrame
     private(set) var isReady = false
+    /// Its model has gone: what is still on its way ends here.
+    private var isClosed = false
+    func close() {
+        (isReady, isClosed) = (false, true)
+        settling?.cancel()
+        hiding?.cancel()
+    }
 
     private var map: GroundMap { view.map }
     private var surfaces: [MapSurface] = []
@@ -78,6 +85,7 @@ final class MapHost: NSObject {
 
     private func laidOut() {
         guard view.bounds.height > 0, view.bounds.size != laidSize else { return }
+        guard !isClosed else { return }
         let first = !isReady, keep = first ? model.start.center : viewport?.center ?? frame.center, zoom = first ? model.start.zoom : viewport?.zoom ?? frame.zoom
         laidSize = view.bounds.size
         placeCredit()
@@ -616,7 +624,7 @@ final class MapHost: NSObject {
             var rounds = 0
             while rounds < 2 {
                 try? await Task.sleep(for: .milliseconds(16))
-                guard let self, !isMoving else { break }
+                guard let self, !isMoving, !isClosed else { break }
                 if hideBehindLand(for: 0.001) { rounds += 1 }
             }
             self?.hiding = nil
@@ -643,10 +651,10 @@ final class MapHost: NSObject {
     private func namesSoon() {
         guard !namesQueued else { return }
         namesQueued = true
-        Task { @MainActor in
-            if self.isMoving { try? await Task.sleep(for: .milliseconds(16)) }
-            self.namesQueued = false
-            self.placeNames()
+        Task { @MainActor [weak self] in
+            if self?.isMoving == true { try? await Task.sleep(for: .milliseconds(16)) }
+            self?.namesQueued = false
+            self?.placeNames()
         }
     }
 
@@ -839,7 +847,7 @@ final class MapHost: NSObject {
                 if wait <= 0 { break }
                 try? await Task.sleep(for: .seconds(max(wait, 0.005)))
             }
-            guard let self else { return }
+            guard let self, !isClosed else { return }
             settling = nil
             settle()
         }

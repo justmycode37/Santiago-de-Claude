@@ -332,6 +332,25 @@ struct MapHostTests {
         #expect(layer.surface.markers["sign"]?.spoken == "Platform 7" && layer.surface.markers["arrow"]?.spoken == nil && layer.surface.markers["stop"]?.spoken == "Bern")
     }
 
+    /// The map may still be on its way to rest when its model goes: it ends then, and asks nothing of it.
+    @Test func aMapWithoutItsModelIsStill() async throws {
+        var model: MapModel? = MapModel(defaults: UserDefaults(suiteName: "map-host-tests")!)
+        let host = try #require(model?.hostView()), layer = Layer(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        model?.add(layer)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        #expect(await until { layer.settled > 0 })
+        model?.setCamera(center: Self.c(8.5412, 47.3779), duration: 0)
+        layer.surface.setMarkers([marker("one") { $0.name = "Zürich HB" }])
+        model = nil
+        #expect(!host.isReady)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!host.isReady)
+    }
+
     @Test func theMoreImportantNameHasTheRoom() async {
         #expect(await until { layer.settled > 0 })
         // (45 points apart: each name clear of the other's sign, not of its name)

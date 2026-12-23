@@ -289,6 +289,8 @@ final class MapModel {
         if let host, host.isReady { move(host) } else { pending.append(move) }
     }
 
+    isolated deinit { host?.close() }
+
     func hostView() -> MapHost {
         if let host { return host }
         let h = MapHost(model: self)
