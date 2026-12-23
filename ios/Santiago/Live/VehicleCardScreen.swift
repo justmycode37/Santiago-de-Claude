@@ -18,12 +18,11 @@ struct VehicleCardScreen: View {
         ScrollView {
             // (what is said of it moves on by the clock)
             TimelineView(.periodic(from: .now, by: 1)) { _ in content }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
+                .padding(.horizontal, 24)
                 .padding(.bottom, 24)
         }
         .sceneScroll()
-        .navigationTitle(Text("Vehicle"))
+        .safeAreaBar(edge: .bottom, spacing: 0) { actions }
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             vehicles.open(key)
@@ -35,20 +34,19 @@ struct VehicleCardScreen: View {
 
     private var content: some View {
         let said = vehicles.status(of: key, board: board), next = nextCall
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                WrapLayout(spacing: 8, lineSpacing: 4) {
-                    if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign), icon: true) }
-                    if !headsign.isEmpty { Text("to \(Text(verbatim: headsign))").font(.title2.bold()).fixedSize(horizontal: false, vertical: true) }
+        return VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)).font(.title3) }
+                    if !headsign.isEmpty { Text(verbatim: headsign).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
-                Text(verbatim: said.text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
-                if vehicle?.extra == true { QuietLine(text: Text("Extra journey, not in the timetable")) }
+                Text(verbatim: said.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+                if vehicle?.extra == true { Text("Extra journey, not in the timetable").foregroundStyle(.secondary) }
                 lateness(next)
                 if let o = trip.flatMap({ VehicleStatus.occupancy($0, from: next?.seq ?? 0) }) { crowding(o) }
             }
-            actions
             stops(next)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -58,11 +56,11 @@ struct VehicleCardScreen: View {
 
     @ViewBuilder private func lateness(_ next: Kante_V1_StopCall?) -> some View {
         if trip?.cancelled == true {
-            QuietLine(text: Text("Cancelled today"), color: Palette.alert).fontWeight(.semibold)
+            Text("Cancelled today").foregroundStyle(Palette.alert).fontWeight(.semibold)
         } else if let next, LiveText.isLive(trip?.liveInfo ?? vehicle?.liveInfo) {
             let late = next.delayMinutes
-            if late == 0 { QuietLine(text: Text("On time"), color: Palette.live) } else {
-                QuietLine(text: Text(late > 0 ? "\(late) min late" : "\(-late) min early"), color: late > 0 ? Palette.alert : nil).fontWeight(.semibold)
+            if late == 0 { Text("On time").fontWeight(.semibold) } else {
+                Text(late > 0 ? "\(late) min late" : "\(-late) min early").foregroundStyle(late > 0 ? Palette.alert : .primary).fontWeight(.semibold)
             }
         }
     }
@@ -73,7 +71,6 @@ struct VehicleCardScreen: View {
             if let n = Crowding.level(o.first) { CrowdWord(name: "1st", level: n) }
             if let n = Crowding.level(o.second) { CrowdWord(name: "2nd", level: n) }
         }
-        .font(.subheadline)
         .accessibilityElement(children: .combine)
     }
 
@@ -99,17 +96,25 @@ struct VehicleCardScreen: View {
 
     // MARK: Actions
 
+    /// They float at the foot of the sheet: following it, and the journey from on board it to the destination chosen.
     private var actions: some View {
-        let isFollowed = vehicles.followedKey == key
-        return HStack(spacing: 8) {
-            CardAction(isFollowed ? "Following" : "Follow", symbol: isFollowed ? "location.fill.viewfinder" : "location.viewfinder", prominent: !isFollowed) {
-                if isFollowed { vehicles.stopFollowing() } else { vehicles.follow(key) }
-            }
-            .accessibilityLabel(isFollowed ? "Stop following" : "Follow")
-            // on it already: the journey from on board it, to the destination chosen
-            if onboard.available, !tracking.isTracking {
-                CardAction("I’m on this", symbol: "figure.seated.side.right") { Task { await onboard.choose(vehicle: key) } }
-            }
+        let isFollowed = vehicles.followedKey == key, isMine = onboard.available && !tracking.isTracking
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { buttons(isFollowed, isMine); Spacer(minLength: 0) }
+            VStack(alignment: .leading, spacing: 8) { buttons(isFollowed, isMine) }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder private func buttons(_ isFollowed: Bool, _ isMine: Bool) -> some View {
+        if isFollowed {
+            Button { vehicles.stopFollowing() } label: { Text("Stop following").fontWeight(.medium).lineLimit(1).padding(.horizontal, 6) }.floating()
+        } else {
+            Button { vehicles.follow(key) } label: { Text("Follow").fontWeight(.semibold).lineLimit(1).padding(.horizontal, 12) }.mainButton()
+        }
+        if isMine {
+            Button { Task { await onboard.choose(vehicle: key) } } label: { Text("I’m on this").fontWeight(.medium).lineLimit(1).padding(.horizontal, 6) }.floating()
         }
     }
 

@@ -173,7 +173,7 @@ private struct TripButtons: View {
 
     private func glass(_ title: Text, action: @escaping () -> Void) -> some View {
         Button(action: action) { title.fontWeight(.medium).lineLimit(1).padding(.horizontal, 6) }
-            .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
+            .floating()
     }
 
     private var more: some View {

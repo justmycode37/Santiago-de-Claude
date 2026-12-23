@@ -10,9 +10,8 @@ struct OnboardCard: View {
     var body: some View {
         if isChosen || (store.available && !tracking.isTracking) {
             content
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .animation(.snappy(duration: 0.25), value: step)
                 .onChange(of: tripKey) { _, _ in store.reset() }
                 .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
@@ -79,7 +78,7 @@ struct OnboardCard: View {
 
     private var head: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(verbatim: said ?? "").font(.headline).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            Text(verbatim: said ?? "").font(.title3.bold()).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             if case .pick = store.state { RoundButton("arrow.clockwise", label: "Look again") { Task { await store.find() } } }
             CloseButton { store.reset() }
         }
@@ -114,9 +113,8 @@ struct OnboardCard: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFade())

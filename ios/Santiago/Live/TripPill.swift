@@ -165,6 +165,11 @@ struct AskCard: View {
     }
 }
 
+extension View {
+    /// A plain button that floats at the foot of a sheet, beside the filled one.
+    func floating() -> some View { buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large) }
+}
+
 /// The plain button beside the filled one: a word on a grey capsule.
 struct WideButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled

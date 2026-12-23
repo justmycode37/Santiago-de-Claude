@@ -10,11 +10,20 @@ thresholds, named alike in the Swift tuning enums.
 | `TrackingStore` | One followed journey: fixes and a tick a second go into the `TripFollower`, its `Guidance` goes to the screens, the reminders and the Live Activity |
 | `FollowCamera`, `ReminderCenter`, `LiveActivityTeller` | The map's camera, iOS's notifications, ActivityKit |
 | `LiveVehiclesStore`, `OnboardStore` | The vehicles for the map ([map.md](map.md)), a vehicle's or a line's card; "Already on board?" |
-| `TripNowCard`, `TrackingScreen` | The card over the map; the sheet: arrival, the trip on one line, the steps still ahead |
+| `TrackingScreen`, `NowHead`, `TripPill` | The sheet: what to do now, the steps still ahead, the buttons; over the map the trip on one line, and what the app asks |
 | `SantiagoShared/`, `SantiagoWidgets/` | What the app and the extension both compile; the extension |
 
 `LiveStores` makes the stores and connects them. `.tracking(id)` stays valid when following goes on with another journey (`tracking.follows(id)`):
 after "Replan" with the new best one, after "Looks like you're on …" with the one from that vehicle.
+
+## On the screen
+
+The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
+lowest says what to do now, to be read at arm's length: a very large heading, the platform with the line and where it goes, one grey line with
+the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). Pulled up come the time still
+to go and the steps; the sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket) float at
+its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
+glass under the bar, whatever the sheet shows. On another screen the bar says in a line what to do now, and leads back.
 
 ## GPS and the battery
 
@@ -56,6 +65,6 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 
 ## Looking at it
 
-`scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-steps`, `-peek`,
+`scripts/dev.sh shot <scene> out.png --wait 16`: `tracking-walk`, `-wait`, `-ride`, `-alight`, `-change`, `-missed`, `-arrived`, `-half`, `-steps`,
 `-timetable`, `vehicle`, `vehicle-full`, `line`, `onboard`, `onboard-ask`, `onboard-chosen`. They plan a real journey and travel it with made-up fixes.
 The Live Activity's states are previews in `TripLiveActivity.swift`. `LiveTripReplayTests` travels a whole journey with a delay, a missed change and a tunnel.

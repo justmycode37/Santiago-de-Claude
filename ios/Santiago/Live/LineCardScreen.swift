@@ -12,11 +12,12 @@ struct LineCardScreen: View {
             TimelineView(.periodic(from: .now, by: 3)) { _ in
                 if let line = live.line { content(line) }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 4)
+            .padding(.horizontal, 24)
             .padding(.bottom, 24)
         }
-        .navigationTitle(Text("Line"))
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            TimelineView(.periodic(from: .now, by: 3)) { _ in nearest }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard live.followedKey == nil, let all = live.line?.vehicles, !all.isEmpty else { return }
@@ -26,29 +27,17 @@ struct LineCardScreen: View {
     }
 
     private func content(_ line: LineSearch.Group) -> some View {
-        let (at, isKnown) = here, all = live.lineVehicles, pick = at.flatMap { NearVehicles.nearest(all, to: $0, known: isKnown) }
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) {
-                    LineBadge(ShownLine(line.line, to: line.headsigns.first ?? ""), icon: true)
-                    Text(verbatim: line.title).font(.title2.bold())
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
+        let (at, _) = here, all = live.lineVehicles
+        return VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: line.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 Text(all.isEmpty ? "None on the way nearby right now" : "\(all.count) on the way nearby · tap one on the map, or here")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            if let pick {
-                Button { app.open(.vehicle(pick.vehicle.tripKey)) } label: {
-                    Text(pick.coming ? "Follow the nearest coming your way" : isKnown ? "Follow the nearest" : "Follow the nearest to the map centre").frame(maxWidth: .infinity)
-                }
-                .mainButton()
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let at {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(NearVehicles.sorted(all, from: at).prefix(3), id: \.tripKey) { v in
-                        Button { app.open(.vehicle(v.tripKey)) } label: { row(v, from: at) }.buttonStyle(.row)
-                        Divider()
+                        Button { app.open(.vehicle(v.tripKey)) } label: { row(v, line, from: at) }.buttonStyle(.row)
                     }
                 }
             }
@@ -56,18 +45,31 @@ struct LineCardScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(_ v: Kante_V1_Vehicle, from p: CLLocationCoordinate2D) -> some View {
-        HStack(spacing: 10) {
+    @ViewBuilder private var nearest: some View {
+        let (at, isKnown) = here
+        if let pick = at.flatMap({ NearVehicles.nearest(live.lineVehicles, to: $0, known: isKnown) }) {
+            Button { app.open(.vehicle(pick.vehicle.tripKey)) } label: {
+                Text(pick.coming ? "Follow the nearest coming your way" : isKnown ? "Follow the nearest" : "Follow the nearest to the map centre").fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+            }
+            .mainButton()
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func row(_ v: Kante_V1_Vehicle, _ line: LineSearch.Group, from p: CLLocationCoordinate2D) -> some View {
+        HStack(spacing: 14) {
+            LineBadge(ShownLine(line.line, to: v.headsign))
             VStack(alignment: .leading, spacing: 2) {
-                Text("to \(Text(verbatim: v.headsign))").font(.body.weight(.semibold))
+                Text(verbatim: v.headsign).font(.body.weight(.semibold))
                 Text("Next stop: \(Text(verbatim: v.nextStop)) · \(JourneyTimeline.distance(LiveGeo.distM(p, NearVehicles.at(v))))").font(.subheadline).foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
 
