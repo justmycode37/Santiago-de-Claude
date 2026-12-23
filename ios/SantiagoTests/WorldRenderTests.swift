@@ -1,0 +1,113 @@
+// LOGIC_TEST
+import CoreGraphics
+import CoreLocation
+import Foundation
+import Metal
+import Testing
+@testable import Santiago
+
+/// The world drawn into a picture: the shaders compile, and things are where the camera has them.
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) struct WorldRenderTests {
+    private func grid(_ picture: (WorldPicture) async throws -> Void) async throws {
+        let p = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
+            $0.add(GridPart(CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391), height: 540))
+        }
+        try await picture(try #require(p))
+    }
+
+    /// A mistake in a shader shows here, not on a phone: every part of the app's world is built.
+    @Test func everyPartIsBuilt() async throws {
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { WorldParts.add(to: $0) }
+        let p = try #require(made)
+        #expect(p.renderer.isBuilt && p.renderer.troubles == [])
+    }
+
+    /// Rails before decks, decks before the land; and a train does not climb onto a road's bridge.
+    @MainActor @Test func aWayStandsOnRailsOnDecksOrOnTheLand() async throws {
+        final class Over: WorldRails, WorldDecks {
+            func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? { p.longitude < 7 ? (600, 2) : nil }
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { way == .road ? (580, 1) : nil }
+        }
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world")), over = Over()
+        let station = CLLocationCoordinate2D(latitude: 46.9, longitude: 6.9), valley = CLLocationCoordinate2D(latitude: 46.9, longitude: 7.1), ground = GridPart(valley, height: 540)
+        let p = try #require(await WorldPicture(feed: feed) { $0.add(ground) }), world = p.renderer.context
+        world.ground = ground
+        func height(_ at: CLLocationCoordinate2D, _ way: WorldWay) -> Double? { world.way(at: at, toward: .zero, on: way)?.height }
+        #expect(height(station, .rail) == 540 && height(valley, .road) == 540)
+        (world.rails, world.decks) = (over, over)
+        #expect(height(station, .rail) == 600 && height(station, .road) == 580 && height(station, .path) == 540)
+        #expect(height(valley, .rail) == 540 && height(valley, .road) == 580)
+    }
+
+    /// The numbers in the shaders' own structures lie where Swift puts them.
+    @Test func bothSidesAgreeOnTheLayout() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let l = try await device.makeLibrary(source: WorldShaders.common + """
+        kernel void sizes(device uint* out [[buffer(0)]], constant World& w [[buffer(1)]], constant Place& p [[buffer(2)]]) {
+            out[0] = sizeof(World); out[1] = sizeof(Place); out[2] = uint(w.focal); out[3] = uint(w.rise); out[4] = uint(p.rise);
+        }
+        """, options: nil)
+        let state = try await device.makeComputePipelineState(function: try #require(l.makeFunction(name: "sizes")))
+        let c = try #require(device.makeCommandQueue()?.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder())
+        let out = try #require(device.makeBuffer(length: 64, options: .storageModeShared))
+        var u = WorldUniforms(), p = WorldPlace(offset: .zero, scale: 1, rise: 9)
+        (u.focal, u.rise) = (17, 5)
+        e.setComputePipelineState(state)
+        e.setBuffer(out, offset: 0, index: 0)
+        e.setBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 1)
+        e.setBytes(&p, length: MemoryLayout<WorldPlace>.stride, index: 2)
+        e.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+        e.endEncoding()
+        await withCheckedContinuation { done in c.addCompletedHandler { _ in done.resume() }; c.commit() }
+        let v = out.contents().bindMemory(to: UInt32.self, capacity: 5)
+        #expect((0..<5).map { Int(v[$0]) } == [MemoryLayout<WorldUniforms>.stride, MemoryLayout<WorldPlace>.stride, 17, 5, 9])
+    }
+
+    /// A red post of 100 m at the middle of the map stands on the middle of the screen, as tall as the camera says.
+    @Test(arguments: [(60.0, 0.0), (35, 200)]) func thePostStandsWhereItShould(pitch: Double, bearing: Double) async throws {
+        try await grid { p in
+            let c = p.camera(46.9489, 7.4391, 16, pitch, bearing), out = await p.draw(c)
+            #expect(out.error == nil && p.renderer.blend == 1)
+            let f = try #require(p.renderer.frame), at = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+            @MainActor func red(_ height: Double) throws -> Bool { let v = p.colour(try #require(f.point(f.metres(at, height: 540 + height)))); return v.x > 0.4 && v.y < 0.3 && v.z < 0.3 }
+            #expect(try red(3) && red(50) && red(96) && !red(108))
+        }
+    }
+
+    /// What a frame on its way still reads is free after it, and then the memory goes back to the system: blocks nothing is in any more, and the pictures it draws into.
+    @MainActor @Test func aWarningGivesMemoryBack() async throws {
+        try await grid { @MainActor p in
+            let c = p.camera(46.9489, 7.4391, 16, 60), arena = p.renderer.gpu.arena
+            await p.draw(c)
+            let slice = try #require(arena.take(1 << 20)), held = arena.held
+            // (given back in the frame that is not even begun yet: nothing may take it before that one is done)
+            arena.give(slice, after: p.renderer.gpu.ring.frame + 1)
+            p.renderer.shrink()
+            #expect(arena.held == held && arena.used >= 1 << 20)
+            await p.draw(c)
+            p.renderer.shrink()
+            for _ in 0..<200 where arena.held > 0 { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(arena.held == 0 && arena.used == 0)
+            // …and the world is there again in the next frame.
+            #expect(await p.draw(c).error == nil)
+        }
+    }
+
+    /// Too much for the chip's own memory: less is drawn, for a while with a copy outside; and it is said once, not for ever.
+    @Test func aLostFrameTakesAStepDown() {
+        var b = Budget()
+        b.lost()
+        #expect(b.step == 1)
+        for _ in 0..<600 { b.frame(interval: 1 / 60, due: 1 / 60) }
+        #expect(b.step == 1, "not back up within ten seconds")
+        for _ in 0..<2400 { b.frame(interval: 1 / 60, due: 1 / 60) }
+        #expect(b.step == 0)
+    }
+
+    @Test func flatThereIsNoWorld() async throws {
+        try await grid { p in
+            await p.draw(p.camera(46.9489, 7.4391, 16, 1))
+            #expect(p.renderer.blend == 0 && p.colour(CGPoint(x: 100, y: 100)) == SIMD3(1, 0, 1))
+        }
+    }
+}
