@@ -1,49 +1,52 @@
 import CoreLocation
-import MapKit
 import UIKit
 
 /// A sheet of the map a layer draws on by itself, frame by frame, for what moves too much for markers (the vehicles). It
-/// hangs on one annotation in the middle of the screen, so MapKit moves it with the ground and it lies between the bands
-/// like any marker; what is on it is placed from `origin`.
+/// hangs on one place in the middle of the screen, goes with the ground like any marker and lies between the bands as one;
+/// what is on it is placed from `origin`.
 final class MapGround {
     let content = StillLayer()
     /// What VoiceOver finds on it, inside the view it is given.
     var elements: ((UIView) -> [UIAccessibilityElement])?
-    private let annotation: GroundAnnotation
+    private(set) var place: CLLocationCoordinate2D
+    let view = GroundView()
     private unowned let host: MapHost
 
     init(host: MapHost, band: MapBand) {
         self.host = host
-        annotation = GroundAnnotation(host.frame.center, zPriority: band.zPriority(order: 0.5))
-        annotation.ground = self
-        host.view.addAnnotation(annotation)
+        place = host.frame.center
+        view.ground = self
+        view.layer.zPosition = CGFloat(band.zPriority(order: 0.5))
+        content.position = .zero
+        view.layer.addSublayer(content)
+        host.add(self)
     }
 
-    /// The point of the screen the content's zero lies on; nil while MapKit does not show it. It is where MapKit puts the
-    /// annotation for this frame, not where its view lies this moment: that may still be the last frame's place.
-    var origin: CGPoint? {
-        host.view.view(for: annotation) == nil ? nil : host.view.convert(annotation.coordinate, toPointTo: host.view)
+    /// The point of the screen the content's zero lies on.
+    var origin: CGPoint? { view.center }
+
+    /// The map moved: to where its place is now.
+    func follow(_ project: MapProjection) {
+        guard let p = project.point(place), host.view.bounds.insetBy(dx: -4000, dy: -4000).contains(p) else { recentre(project); return }
+        view.center = p
     }
 
-    /// Brings it back to the middle of the screen when the map has moved on, also on the way: far off the screen MapKit takes
-    /// an annotation's view away, and all that is on this one with it. Its view goes there at once.
+    /// Brings it back to the middle of the screen when the map has moved on, also on the way.
     func recentre(_ project: MapProjection) {
         let b = host.view.bounds
-        if let p = project.point(annotation.coordinate), b.insetBy(dx: b.width * 0.1, dy: b.height * 0.1).contains(p) { return }
-        annotation.coordinate = host.view.convert(CGPoint(x: b.midX, y: b.midY), toCoordinateFrom: host.view)
+        if let p = project.point(place), b.insetBy(dx: b.width * 0.1, dy: b.height * 0.1).contains(p) { return }
+        place = host.view.coordinate(at: CGPoint(x: b.midX, y: b.midY))
+        if let p = project.point(place) { view.center = p }
     }
 
     #if DEBUG
     /// Where its view is on the screen, for `MapDrift`.
-    var seenAt: CGPoint? {
-        guard let v = host.view.view(for: annotation), let parent = v.superview else { return nil }
-        return parent.convert(v.layer.position, to: host.view)
-    }
+    var seenAt: CGPoint? { view.superview.map { $0.convert(view.layer.position, to: host.view) } }
     #endif
 
     func close() {
         content.sublayers = nil
-        host.view.removeAnnotation(annotation)
+        host.remove(self)
     }
 }
 
@@ -53,44 +56,20 @@ final class StillLayer: CALayer {
     override func action(forKey event: String) -> CAAction? { nil }
 }
 
-final class GroundAnnotation: NSObject, MKAnnotation {
-    @objc dynamic var coordinate: CLLocationCoordinate2D
-    let zPriority: Float
-    weak var ground: MapGround?
+final class GroundView: UIView {
+    fileprivate(set) weak var ground: MapGround?
 
-    init(_ c: CLLocationCoordinate2D, zPriority: Float) {
-        coordinate = c
-        self.zPriority = zPriority
-    }
-}
-
-final class GroundView: MKAnnotationView {
-    static let reuse = "ground"
-    private weak var shown: CALayer?
-
-    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        isEnabled = false
-        collisionMode = .none
-        displayPriority = .required
-        bounds = CGRect(x: 0, y: 0, width: 2, height: 2)
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: 2, height: 2))
+        layer.anchorPoint = .zero
         isUserInteractionEnabled = false
         isAccessibilityElement = false
     }
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
 
-    func update() {
-        guard let a = annotation as? GroundAnnotation, let g = a.ground else { return }
-        zPriority = MKAnnotationViewZPriority(rawValue: a.zPriority)
-        shown?.removeFromSuperlayer()
-        g.content.position = CGPoint(x: 1, y: 1)
-        layer.addSublayer(g.content)
-        shown = g.content
-    }
-
     override var accessibilityElements: [Any]? {
-        get { (annotation as? GroundAnnotation)?.ground?.elements?(self) }
+        get { ground?.elements?(self) }
         set {}
     }
 }

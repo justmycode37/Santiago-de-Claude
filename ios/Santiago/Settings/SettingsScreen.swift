@@ -245,7 +245,7 @@ struct SettingsScreen: View {
             SettingToggle(title: "Live vehicles",
                           note: s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : nil,
                           symbol: "bus", isOn: s.liveVehicles)
-            SettingToggle(title: "Buildings in 3D", symbol: "building.2", isOn: s.buildings3d)
+            if MapModel.has3D { SettingToggle(title: "Map in 3D", note: "Mountains and buildings stand up, and the map lies tilted.", symbol: "view.3d", isOn: s.map3d) }
             SettingToggle(title: "Turn the map with two fingers", note: "Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.",
                           symbol: "arrow.trianglehead.clockwise.rotate.90", isOn: s.twoFingerTurn)
         } header: {

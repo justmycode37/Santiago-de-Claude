@@ -1,0 +1,141 @@
+import MapLibre
+import UIKit
+
+/// The map on the screen: MapLibre's view with the ground, over it the markers, and in the corner who the map is from.
+final class MapCanvasView: UIView {
+    let map: GroundMap
+    /// Markers and what layers draw frame by frame. Touches go through it to the map (`MapHost` tells them apart).
+    let board = MarkerBoard()
+    let credit = MapCredit()
+    /// The map itself for VoiceOver, under its markers.
+    let handle = MapHandle()
+    var onLayout: (() -> Void)?
+
+    init() {
+        #if DEBUG
+        ShaderTimes.watch()
+        #endif
+        // (it starts with a size, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
+        map = GroundMap(frame: CGRect(x: 0, y: 0, width: 402, height: 874), styleJSON: MapStyle.empty)
+        super.init(frame: map.frame)
+        clipsToBounds = true
+        // (what VoiceOver finds here are the app's markers, not every street)
+        map.accessibilityElementsHidden = true
+        for v in [map, handle, board, credit] { addSubview(v) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if map.frame != bounds { map.frame = bounds }
+        board.frame = bounds
+        onLayout?()
+    }
+
+    func point(for c: CLLocationCoordinate2D) -> CGPoint { map.convert(c, toPointTo: map) }
+    func coordinate(at p: CGPoint) -> CLLocationCoordinate2D { map.convert(p, toCoordinateFrom: map) }
+
+    // MARK: A curtain while the ground changes
+
+    private var curtain: UIView?
+
+    /// What is seen now stays (at the start: the ground's colour) until `lift`: another style is loaded behind it.
+    func cover(_ color: UIColor?) {
+        curtain?.removeFromSuperview()
+        let c: UIView
+        if let color { c = UIView(); c.backgroundColor = color } else if let picture = map.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
+        c.frame = bounds
+        c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        c.isUserInteractionEnabled = false
+        insertSubview(c, aboveSubview: map)
+        curtain = c
+        Task { [weak self, weak c] in // (with a slow network better a part of the map than none)
+            try? await Task.sleep(for: .seconds(1.5))
+            if let self, let c, curtain === c { lift() }
+        }
+    }
+
+    func lift() {
+        guard let c = curtain else { return }
+        curtain = nil
+        UIView.animate(withDuration: 0.25, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in c.removeFromSuperview() }
+    }
+}
+
+/// `MLNMapView` that tells of each frame right before it draws it, when what lies over it can still go with it.
+final class GroundMap: MLNMapView {
+    var onFrame: (() -> Void)?
+
+    /// (MapLibre calls this in every frame, before it draws, to move views to where the camera is in that frame)
+    override func updateUserLocationAnnotationView() {
+        onFrame?()
+        #if DEBUG
+        MapCost.drawingSince = CACurrentMediaTime()
+        #endif
+    }
+}
+
+/// The map as VoiceOver has it: a swipe up or down zooms, one with three fingers moves it.
+final class MapHandle: UIView {
+    var onZoom: ((Double) -> Void)?
+    /// The way over the screen the map is to show more of; → whether it can.
+    var onMove: ((CGVector) -> Bool)?
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = true
+        accessibilityTraits = .adjustable
+        accessibilityLabel = String(localized: "Map")
+        accessibilityHint = String(localized: "Swipe up or down to zoom, with three fingers to move the map.")
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    override func accessibilityIncrement() { onZoom?(1) }
+    override func accessibilityDecrement() { onZoom?(-1) }
+
+    /// (the map goes with the fingers)
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        let way: CGVector
+        switch direction {
+        case .left: way = CGVector(dx: 1, dy: 0)
+        case .right: way = CGVector(dx: -1, dy: 0)
+        case .up: way = CGVector(dx: 0, dy: 1)
+        case .down: way = CGVector(dx: 0, dy: -1)
+        default: return false
+        }
+        guard onMove?(way) == true else { return false }
+        UIAccessibility.post(notification: .pageScrolled, argument: nil)
+        return true
+    }
+}
+
+final class MarkerBoard: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+}
+
+/// Who the map is from, small, above the sheet; a tap leads to them.
+final class MapCredit: UIButton {
+    private static let sources = [("© swisstopo", "https://www.swisstopo.admin.ch/en"), ("MapLibre", "https://maplibre.org")]
+
+    init() {
+        super.init(frame: .zero)
+        accessibilityLabel = Self.sources[0].0
+        showsMenuAsPrimaryAction = true
+        menu = UIMenu(children: Self.sources.map { name, address in
+            UIAction(title: name) { _ in if let url = URL(string: address) { UIApplication.shared.open(url) } }
+        })
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    /// (a finger covers more than the words)
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -8, dy: -14).contains(point) }
+
+    func show(_ theme: MapTheme) {
+        setImage(MapNameStyle(size: 10, weight: .regular, ink: 0x515151, darkInk: 0xBDBDBD, maxWidth: 220).image(Self.sources[0].0, theme), for: .normal)
+        sizeToFit()
+    }
+}

@@ -3,7 +3,7 @@ import MapKit
 import Observation
 import UIKit
 
-/// How the map looks: Apple's map or its satellite pictures with names (the web's "map" and "satellite").
+/// How the map looks: swisstopo's map in our colours or its satellite pictures with names (the web's "map" and "satellite").
 enum MapStyleChoice: String, CaseIterable, Identifiable {
     case standard, satellite
     var id: String { rawValue }
@@ -12,7 +12,7 @@ enum MapStyleChoice: String, CaseIterable, Identifiable {
 /// Whether the map keeps to the traveller.
 enum MapFollow: Equatable {
     case none
-    /// The blue dot stays in the middle.
+    /// The traveller's dot stays in the middle.
     case location
     /// …and the map turns the way the phone points.
     case heading
@@ -51,7 +51,7 @@ struct MapCameraFrame {
 }
 
 /// The map as the rest of the app sees it: what it shows and how to move it (docs/map.md). `Map/` alone touches
-/// `MKMapView`; a feature draws through a `MapLayer`.
+/// MapLibre's view; a feature draws through a `MapLayer`.
 @Observable
 final class MapModel {
     // MARK: What it shows (once it has come to rest)
@@ -67,7 +67,7 @@ final class MapModel {
     var zoom: Double { viewport?.zoom ?? start.zoom }
     var heading: Double { viewport?.heading ?? 0 }
     var pitch: Double { viewport?.pitch ?? 0 }
-    var is3D: Bool { pitch > 5 }
+    var is3D: Bool { Self.has3D ? in3D : pitch > 5 }
 
     // MARK: How it looks
 
@@ -80,25 +80,31 @@ final class MapModel {
     }
 
     /// The parts of the map the top bar and the sheet cover, from the screen's edges. The middle of the map, what `fit`
-    /// fits into and Apple's label keep clear of them. The shell sets it while the sheet moves.
+    /// fits into and the map's source keep clear of them. The shell sets it while the sheet moves.
     var insets = UIEdgeInsets(top: 60, left: 0, bottom: 280, right: 0) {
         didSet { if insets != oldValue { host?.insetsChanged() } }
     }
 
+    /// How much of the map's lower end is covered this moment, however much that is: who the map is from stands above it. The shell sets it.
+    var covered: CGFloat = 0 { didSet { if covered != oldValue { host?.placeCredit() } } }
+
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
     /// meanwhile. The shell sets it.
     var isCovered = false
-    /// Settings › Map and display: buildings stand up while tilted, two fingers turn the map.
-    var buildings = true { didSet { if buildings != oldValue { host?.optionsChanged() } } }
+    /// Whether there is a world in 3D to look across: until then the map opens flat, and "3D" only tilts it.
+    static let has3D = false
+    /// The map lies tilted wherever it is near enough (`MapTilt`). The setting `map3d`; the shell keeps both the same.
+    var in3D = MapModel.has3D { didSet { if in3D != oldValue { host?.tiltChanged() } } }
+    /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 
-    /// Which way the phone points, degrees from north: the cone of the blue dot.
-    @ObservationIgnored var facing: Double? { didSet { host?.facing = facing } }
+    /// Which way the phone points, degrees from north: the cone of the dot.
+    var facing: Double? { didSet { if facing != oldValue { host?.travellerChanged() } } }
+    /// Where the traveller is, and to how many metres (nil: not known).
+    private(set) var here: (at: CLLocationCoordinate2D, accuracy: Double?)?
 
-    /// Whether the blue dot is on the map (the app may use the location).
-    var showsUser = false {
-        didSet { if showsUser != oldValue { host?.userChanged() } }
-    }
+    /// Whether the traveller's dot is on the map (the app may use the location).
+    var showsUser = false
 
     // MARK: Following the traveller
 
@@ -111,7 +117,7 @@ final class MapModel {
         }
     }
 
-    /// The locate button, as on Apple Maps: off → in the middle → turned the way you face → in the middle.
+    /// The locate button: off → in the middle → turned the way you face → in the middle.
     func cycleFollow() {
         switch follow {
         case .none: follow = .location
@@ -168,6 +174,7 @@ final class MapModel {
     /// `duration: 1, curve: .linear`, so that it glides from one place to the next. Ends `follow`.
     /// - Parameters:
     ///   - zoom: the web's zoom; or `distance`: metres from the camera to the middle
+    ///   - pitch: 0 is how the map lies: flat, in 3D as `MapTilt` has it
     ///   - by: who follows something with it (`takeCamera`); without the camera it moves nothing
     func setCamera(center: CLLocationCoordinate2D? = nil, zoom: Double? = nil, distance: Double? = nil, heading: Double? = nil,
                    pitch: Double? = nil, duration: TimeInterval = 0.6, curve: Curve = .smooth, by follower: AnyObject? = nil) {
@@ -178,9 +185,10 @@ final class MapModel {
 
     /// Between looking straight down and across the land.
     func toggle3D() {
+        if Self.has3D { in3D.toggle(); return }
         if is3D { setCamera(pitch: 0) } else { setCamera(zoom: zoom < Self.min3DZoom ? Self.min3DZoom : nil, pitch: 60) }
     }
-    /// MapKit does not tilt a map that shows more than a city.
+    /// From further away there is nothing to see across.
     static let min3DZoom = 13.0
 
     /// How far the camera is right now, metres (for a camera that follows and keeps what a pinch chose).
@@ -229,12 +237,16 @@ final class MapModel {
     private static let styleKey = "santiago.map.style", placeKey = "santiago.map.last"
 
     /// A fix: the first one in Switzerland opens the map there, and the last is kept for the next start (to about 10 m).
-    func located(_ c: CLLocationCoordinate2D) {
+    /// - Parameter speed: metres a second; nil: not known
+    func located(_ c: CLLocationCoordinate2D, accuracy: Double? = nil, speed: Double? = nil) {
+        here = (c, accuracy)
+        host?.travellerChanged()
         guard Self.switzerland.contains(c) else { return }
         if !viewChosen {
             viewChosen = true
             run { $0.move(center: c, zoom: 15, distance: nil, heading: 0, pitch: 0, duration: 0, curve: .smooth) }
         }
+        keeper.place(c, speed: speed)
         if Date().timeIntervalSince(savedAt) > 30 {
             savedAt = Date()
             defaults.set([(c.latitude * 1e4).rounded() / 1e4, (c.longitude * 1e4).rounded() / 1e4], forKey: Self.placeKey)
@@ -246,6 +258,9 @@ final class MapModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var savedAt = Date.distantPast
     @ObservationIgnored private(set) var layers: [MapLayer] = []
+    /// Parts of the map that are kept for where there is no network.
+    @ObservationIgnored let keeper = MapKeep()
+    @ObservationIgnored private lazy var whereYouAre = WhereYouAre(map: self)
     /// The map view, made when it is first shown and kept.
     @ObservationIgnored private var host: MapHost?
     @ObservationIgnored private var pending: [(MapHost) -> Void] = []
@@ -274,6 +289,7 @@ final class MapModel {
         if let host { return host }
         let h = MapHost(model: self)
         host = h
+        h.attach(whereYouAre)
         for l in layers { h.attach(l) }
         return h
     }
@@ -288,7 +304,7 @@ final class MapModel {
     func settled(_ v: MapViewport) { viewport = v }
     func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }
 
-    /// MapKit ended following by itself (a pan).
+    /// The map ended following by itself (a pan).
     func followEnded(_ mode: MapFollow) { if follow != mode { follow = mode } }
 
     func gesture(_ g: MapGesture) {
