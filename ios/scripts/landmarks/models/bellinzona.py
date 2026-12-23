@@ -11,7 +11,8 @@ from kit.build import Opening as O, rect
 from kit.station import slab, dial, rim, hip
 
 W, S, B, T, Z, G = 'plaster', 'limestone', 'granite', 'tile-brown', 'zinc', 239.3
-IGNORE = [([(13, -10), (36, -10), (36, -5.9), (13, -5.9)], 241.5, 246, 'the sunshades of the cafe')]
+IGNORE = [([(13, -10), (36, -10), (36, -5.9), (13, -5.9)], 241.5, 246, 'the sunshades of the cafe'),
+          ([(-81, -9), (-47.3, -9), (-47.3, 8.2), (-81, 8.2)], 246.3, 256, 'the roof of the neighbouring house over the edge of the platform roof')]
 X0, X1, YF, YM, YN = -15.15, 12.85, -8.4, -7.15, 9.5       # the house: its sides, the risalits, the middle, the wall to the platform
 XA, XB = -8.2, 6.4                                         # inner edges of the risalits
 LW, NEW, LE, YS = -35.4, 33.25, 115.2, -5.4                # the wings: ends, where the new part begins, front
@@ -52,7 +53,7 @@ def panels(b, a, c, us):
 def bands(b, path, closed=False, eaves=True):
     """Plinth-to-eaves mouldings of the wings; the house has the same up to its first floor."""
     rim(b, path, b.pick(((0, 245.85), (0.14, 245.95), (0.14, 246.18), (0, 246.24)), ((0, 245.85), (0.14, 245.98), (0, 246.24)), ((0, 245.85), (0.14, 246.05), (0, 246.24))), S, closed) if b.lod < 2 else None
-    if eaves: rim(b, path, b.pick(((0, 247.85), (0.07, 247.88), (0.07, 248.05), (0.0, 248.1), (0.0, 248.55), (0.18, 248.7), (0.4, 248.8), (0.45, 248.86), (0.45, E)), ((0, 248.5), (0.4, 248.8), (0.45, E)), ((0, 248.5), (0.45, 248.8), (0.45, E))), S, closed)
+    if eaves: rim(b, path, b.pick(((0, 247.85), (0.07, 247.88), (0.07, 248.05), (0.04, 248.1), (0.04, 248.55), (0.18, 248.7), (0.4, 248.8), (0.45, 248.86), (0.45, E)), ((0, 248.5), (0.4, 248.8), (0.45, E)), ((0, 248.5), (0.45, 248.8), (0.45, E))), S, closed)
     else: rim(b, path, b.pick(((0, 248.6), (0.1, 248.65), (0.1, 248.85), (0.3, 249.0), (0.3, 249.2), (0, 249.28)), ((0, 248.6), (0.3, 249.0), (0, 249.28)), ((0, 248.6), (0.3, 249.0), (0, 249.28))), S, closed)
 
 
