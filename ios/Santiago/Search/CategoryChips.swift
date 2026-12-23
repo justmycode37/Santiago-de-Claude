@@ -48,14 +48,14 @@ struct DiscChipLabel: View {
     var body: some View {
         let d = SearchIconView.width(32, scale)
         HStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: d * 0.47)).frame(width: d, height: d).background(.fill.tertiary, in: Circle()).accessibilityHidden(true)
+            Image(systemName: symbol).font(.system(size: d * 0.47)).frame(width: d, height: d).background(Palette.sheet, in: Circle()).accessibilityHidden(true)
             title.font(.body.weight(.medium)).multilineTextAlignment(.leading)
         }
         .foregroundStyle(.primary)
         .padding(.leading, 6)
         .padding(.trailing, 16)
         .padding(.vertical, 6)
-        .background(.fill.quaternary, in: Capsule())
+        .background(Palette.quiet, in: Capsule())
         .contentShape(Capsule())
     }
 }

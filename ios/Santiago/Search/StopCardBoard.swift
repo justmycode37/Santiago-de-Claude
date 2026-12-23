@@ -45,7 +45,7 @@ struct StopCardBoard: View {
                         .lineLimit(1)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
-                        .background(.fill.quaternary, in: Capsule())
+                        .background(Palette.quiet, in: Capsule())
                         .contentShape(Capsule())
                     }
                     .buttonStyle(PressFade())

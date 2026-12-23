@@ -59,9 +59,9 @@ struct RowLabel: View {
                     }
                     .font(.subheadline)
                 } else if !subtitle.isEmpty {
-                    grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 5 : open == nil ? 2 : 1)
+                    grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 6 : 1)
                 }
-                if let open { OpenText.text(open.text, isOpen: open.isOpen).font(.subheadline).foregroundStyle(.secondary) }
+                if let open { OpenText.text(open.text, isOpen: open.isOpen, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary) }
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
@@ -72,7 +72,7 @@ struct RowLabel: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var grey: some View { Text(verbatim: SearchWords.line(subtitle)).foregroundStyle(.secondary) }
+    private var grey: some View { Text(verbatim: SearchWords.line(subtitle, stacked: typeSize.isAccessibilitySize)).foregroundStyle(.secondary) }
 
     private func button(_ link: (title: LocalizedStringKey, action: () -> Void)) -> some View {
         Button(action: link.action) { Text(link.title).fontWeight(.medium).foregroundStyle(Palette.accentInk).contentShape(Rectangle().inset(by: -12)) }.buttonStyle(PressFade())
@@ -110,8 +110,8 @@ struct RowIconButton: View {
     }
 }
 
-/// A row the search found for the typed text: a tap takes it; its star keeps it, its arrow puts its name into the field, and a
-/// stop has its departures in its grey line. What the buttons do is also in its menu, under a swipe and among VoiceOver's actions.
+/// A row the search found for the typed text: a tap takes it, its star keeps it, and a stop has its departures in its grey
+/// line. The rest is in its menu, under a swipe and among VoiceOver's actions: also to put its name into the field.
 struct FoundRow: View {
     let result: SearchResult
     @Environment(SearchStore.self) private var search
@@ -135,12 +135,7 @@ struct FoundRow: View {
                 }
             }
             if !isPlain, !typeSize.isAccessibilitySize {
-                Group {
-                    StarButton(place: place, role: role)
-                    // (a photo or a logo needs the room: its menu has it too)
-                    if result.photo == nil { RowIconButton(symbol: "arrow.up.left", label: Text("Fill in the search box")) { search.fill(result) } }
-                }
-                .accessibilityHidden(true) // (they are actions of the row)
+                StarButton(place: place, role: role).accessibilityHidden(true) // (an action of the row; the menu fills its name in)
             }
         }
         .padding(.trailing, isPlain ? 0 : -10)

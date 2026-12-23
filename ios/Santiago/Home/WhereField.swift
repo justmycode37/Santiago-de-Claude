@@ -23,7 +23,8 @@ struct WhereField: View {
     let leave: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
-    @ScaledMetric(relativeTo: .title2) private var pin = 24.0
+    @ScaledMetric(relativeTo: .title2) private var scale = 1.0
+    private var pin: CGFloat { 24 * min(scale, 1.4) }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -75,7 +76,7 @@ struct WhereField: View {
         .padding(.leading, 16)
         .padding(.trailing, 5)
         .frame(minHeight: 54)
-        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Palette.quiet, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .onTapGesture { focused.wrappedValue = true }
     }

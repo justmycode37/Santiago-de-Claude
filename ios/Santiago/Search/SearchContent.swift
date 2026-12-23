@@ -142,24 +142,18 @@ private struct HistorySections: View {
     }
 }
 
-/// A recent search: a place, a category or a trip. While typing, its arrow puts its name into the field.
+/// A recent search: a place, a category or a trip. While typing, its menu puts its name into the field.
 struct HistoryRow: View {
     let entry: HistoryEntry
     var fills = false
     @Environment(SearchStore.self) private var search
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button { search.pick(history: entry) } label: { label }
-                .buttonStyle(.row)
-                .accessibilityActions { actions }
-            if fills, !typeSize.isAccessibilitySize, let fill {
-                RowIconButton(symbol: "arrow.up.left", label: Text("Fill in the search box"), action: fill).accessibilityHidden(true)
-            }
-        }
-        .swipeActions { remove }
-        .contextMenu { actions }
+        Button { search.pick(history: entry) } label: { label }
+            .buttonStyle(.row)
+            .accessibilityActions { actions }
+            .swipeActions { remove }
+            .contextMenu { actions }
     }
 
     @ViewBuilder private var label: some View {
@@ -266,18 +260,15 @@ private struct TypedSearch: View {
 private struct SavedRow: View {
     let place: SavedPlace
     @Environment(SearchStore.self) private var search
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button { search.pick(saved: place) } label: { RowLabel(title: place.title, subtitle: place.detail, icon: place.searchIcon) }
-                .buttonStyle(.row)
-                .accessibilityActions { SavedPlaceActions(place: place) }
-            if !typeSize.isAccessibilitySize {
-                RowIconButton(symbol: "arrow.up.left", label: Text("Fill in the search box")) { search.fill(place.p.searchResult) }.accessibilityHidden(true)
-            }
+        Button { search.pick(saved: place) } label: { RowLabel(title: place.title, subtitle: place.detail, icon: place.searchIcon) }
+        .buttonStyle(.row)
+        .accessibilityActions { SavedPlaceActions(place: place) }
+        .contextMenu {
+            SavedPlaceActions(place: place)
+            Button("Fill in the search box", systemImage: "arrow.up.left") { search.fill(place.p.searchResult) }
         }
-        .contextMenu { SavedPlaceActions(place: place) }
         .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(place) } }
     }
 }

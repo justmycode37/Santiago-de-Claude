@@ -79,7 +79,7 @@ struct ListedPlaceRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: place.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                     if !about.isEmpty { Text(verbatim: about).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 6 : 1) }
-                    if let open = place.openText, !open.isEmpty { OpenText.text(open, isOpen: place.openNow).font(.subheadline).foregroundStyle(.secondary) }
+                    if let open = place.openText, !open.isEmpty { OpenText.text(open, isOpen: place.openNow, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary) }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -99,7 +99,7 @@ struct ListedPlaceRow: View {
     /// "Italian · 170 m · Bubenbergplatz 8, Bern"
     private var about: String {
         let kind = place.category.flatMap { $0.isEmpty ? nil : $0 } ?? place.subtitle.components(separatedBy: " · ")[0]
-        return SearchWords.join([SearchWords.line(kind), place.distance.map(Distance.place) ?? "", place.address ?? ""].filter { !$0.isEmpty })
+        return SearchWords.join([SearchWords.line(kind), place.distance.map(Distance.place) ?? "", place.address ?? ""].filter { !$0.isEmpty }, stacked: typeSize.isAccessibilitySize)
     }
 }
 

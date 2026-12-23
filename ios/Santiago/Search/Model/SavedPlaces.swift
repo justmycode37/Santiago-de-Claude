@@ -19,6 +19,8 @@ nonisolated enum SavedIcon {
         "flag.fill": "Flag",
     ]
     static let all = names.map(\.key)
+    /// How a stored symbol is drawn: thin, as every symbol of the app.
+    static func outline(_ symbol: String) -> String { symbol.replacingOccurrences(of: ".fill", with: "") }
     static func name(_ symbol: String) -> String { String(localized: names.first { $0.key == symbol }?.value ?? "Symbol") }
 }
 

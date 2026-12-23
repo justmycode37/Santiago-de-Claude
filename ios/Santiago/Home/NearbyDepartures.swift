@@ -189,7 +189,7 @@ private struct NearbyStopSection: View {
         VStack(alignment: .leading, spacing: 0) {
             Button(action: openBoard) {
                 HStack(spacing: 6) {
-                    Text(verbatim: entry.stop.name).font(.body.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(verbatim: entry.stop.name).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
                     Spacer(minLength: 8)
                     Text(Measurement(value: (entry.stop.distance / 10).rounded() * 10, unit: UnitLength.meters),
                          format: .measurement(width: .abbreviated, usage: .road))
@@ -287,7 +287,7 @@ struct NearbyDepartureRow: View {
 
     private var direction: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: departure.headsign).font(.body.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+            Text(verbatim: departure.headsign).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
             if let p = departure.platform {
                 Text("\(departure.noun) \(p)")
                     .font(.subheadline)

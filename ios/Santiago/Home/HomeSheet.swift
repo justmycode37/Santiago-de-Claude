@@ -55,7 +55,7 @@ struct HomeSheet: View {
                     case .history: SearchHistoryScreen()
                     }
                 }
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { search.page = nil } } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { search.page = nil } } }
             }
             .presentationDragIndicator(.visible)
         }

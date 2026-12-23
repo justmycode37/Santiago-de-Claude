@@ -9,6 +9,7 @@ struct PlaceSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(PlaceAddons.self) private var placeAddons: PlaceAddons?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var details: PlaceDetails
     @State private var isLoading = true
 
@@ -70,7 +71,7 @@ struct PlaceSheet: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: current.name).font(.title2.bold()).tracking(-0.3).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 if let kindLine { kindLine.font(.subheadline).foregroundStyle(.secondary) }
-                if let open = details.open { OpenText.text(open.text, isOpen: open.open).font(.subheadline).foregroundStyle(.secondary) }
+                if let open = details.open { OpenText.text(open.text, isOpen: open.open, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary) }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             PlaceShareButton(place: current)
@@ -88,8 +89,8 @@ struct PlaceSheet: View {
         let isNamedPin = current.kind == .pin && current.name != SearchStore.pinName
         let kind = c ?? (isNamedPin ? SearchStore.pinName : current.subtitle.map(HistoryRules.stableSubtitle))
         let metres = app.location.location.map { LatLon($0.coordinate).metres(to: LatLon(current.coordinate)) }
-        let parts = [kind.map(SearchWords.line), metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : Text(verbatim: SearchWords.join(parts))
+        let parts = [kind.map { SearchWords.line($0) }, metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : Text(verbatim: SearchWords.join(parts, stacked: typeSize.isAccessibilitySize))
     }
 
     @ViewBuilder private var attribution: some View {
@@ -137,7 +138,7 @@ private struct PlaceCardActions: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // (it floats: the word has to fit beside the round ones)
     }
 }
 
