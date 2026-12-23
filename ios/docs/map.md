@@ -84,7 +84,7 @@ final class CinemaLayer: MapLayer {
             guard let self, let surface else { return }
             surface.setMarkers(store.shown.map { c in
                 var m = MapMarker(id: c.id, coordinate: c.coordinate,
-                                  icon: .place(symbol: "popcorn.fill", fill: UIColor(Palette.rose), ink: .white, key: "rose"))
+                                  icon: .place(symbol: "popcorn"))
                 m.name = c.name
                 m.band = .places
                 m.rank = .place                              // without a rank it cannot be tapped
@@ -111,7 +111,7 @@ with all it drew.
 - `zooms` of a marker or shape (`ZoomSpan(from: 14, to: 17)`, as the web's `minzoom` and `maxzoom`): it fades in and out at
   those while the map is moved, without the layer choosing again.
 - What makes room for a layer that shows something to look at (a journey, a hike, a piste map):
-  `surface.setQuiet(true)` greys Apple's map, `surface.setStops(.edges)` leaves of the stops only the numbered platforms from
+  `surface.setStops(.edges)` leaves of the stops only the numbered platforms from
   near, `.none` nothing; `nil` takes it back. It ends by itself with the layer. `app.map.shownStops` says what is left.
 
 ### Icons and names
@@ -133,7 +133,7 @@ it has a `spoken`: give one to what tells the traveller something (the journey's
 
 ```swift
 MapShape(id: "slope", geometry: .line(points), stroke: .systemBlue, width: ZoomCurve([(10, 2), (17, 6)]), band: .lines)
-MapShape(id: "reach", geometry: .area(outline, holes: []), fill: UIColor(Palette.navy).withAlphaComponent(0.2), band: .areas)
+MapShape(id: "reach", geometry: .area(outline, holes: []), fill: UIColor(Palette.accent).withAlphaComponent(0.2), band: .areas)
 MapShape(id: "hiking", geometry: .tiles(tiles), alpha: 0.6, band: .base)
 ```
 
@@ -168,16 +168,18 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 
 | Zoom | What is drawn |
 |---|---|
-| 14 | A badge with the mode's glyph; further out nothing, but for a journey's own rides |
-| 15 | Every carriage at its true length, bending with the way (`VehicleMake`: the fleets' own measures), the badge above |
-| 16 | The line's name on the badge |
+| 14 | A dot in the line's colour, the followed one its badge; further out nothing, but for a journey's own rides |
+| 15 | Every carriage at its true length, bending with the way (`VehicleMake`: the fleets' own measures), above it the line's number on its colour |
 | 17 | Where it goes, for as many as have room (the open one always); the doors of the one followed, and the sectors of the platform it comes to |
 
-- No arrow on the badges, as on the web: the body shows the way it goes.
+- Neither arrow nor pictogram on the badges: the body shows what it is and the way it goes. One that is not in the timetable has a
+  dashed line inside its badge, and its card says so.
 - Faded: known from the timetable only, or no answer for a while. While one is followed the others step back.
-- In a tunnel a carriage is pale with a dashed outline: you see it through the ground. Trains and trams have their own
+- In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.
-- Tilted, the bodies have sides and windows.
+- Tilted, the bodies have sides and windows: pictures laid over each side, not paths.
+- While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a dot. Its
+  parts are laid out anew every fourth frame only; between, the whole body is moved, turned and scaled with the ground as one layer.
 
 It is all Core Animation layers on one `MapGround`, pictures drawn once and then only moved. A display link runs whenever a
 vehicle is known, the map is near enough and somebody sees it; it draws as seldom as nobody sees a difference
@@ -202,19 +204,27 @@ Every stop of the timetable with its platforms, bays and piers comes with the ap
 made by `scripts/build-platforms.sh` from the web app's data) and is read once, off the main actor.
 
 - `StopsMapLayer`: large stations from zoom 9, every station from 12, boats and cable cars from 13, trams and buses from
-  14; signs with names from 15.5, each edge with its number from 17 (`StopIndex`). Where signs would lie on each other the
-  more important one stays. While a journey is shown only the edges are
-  (`setStops(.edges)`): its own stops have the names.
+  14; names from 15.5, each edge with its number from 17 (`StopIndex`). Where signs would lie on each other the
+  more important one stays. Edges are drawn wherever the middle of their stop is, also out of view; the name then goes to
+  an edge in view. While a journey is shown only the edges are (`setStops(.edges)`): its own stops have the names.
 - A tap on a stop opens its departures, on an edge that edge's (`stop.place(edge:)` → `app.open(.departures(…))`).
 - `await app.stops?.nearestStops(to: here, count: 5)`: within a kilometre, by their nearest edge.
 - More (an edge's level, bearing, sectors, stops in a box): `await PlatformStore.shared.pack()`, see `PlatformPack.swift`.
 
 ## Look
 
-Apple's map with realistic elevation (`MKStandardMapConfiguration`), or its satellite pictures with names
-(`MKHybridMapConfiguration`); the choice is kept, as the web app's `mapView`. Of Apple's places only those are shown that
-say where you are: parks, castles, museums, stadiums, hospitals, airports … No stops (ours are better), shops or
-restaurants (the Places add-on's groups).
+The map is to look like Santiago's, not like Apple Maps: a pale ground with few names, and on it what matters to a traveller.
+
+- The ground is Apple's map in its muted look, light and dark, with none of its places (`.excludingAll`), or its satellite pictures
+  with names; the choice is kept, as the web app's `mapView`. Both have realistic elevation.
+- A station is a small square, a stop a dot, both in the accent with the name beside them in the same colour.
+- The way ends at a filled drop with a hole and starts at an outlined one (`MapIcon.end`, `.start`); a drop with a glyph is
+  something found.
+- A ride is one plain line; only a colour that would not stand out has an outline. Its stops are white rings, the platform is a
+  small dark plate. A walk is a row of dots, fainter below ground and where the way is only a guess. Under a roof a thin
+  line joins them, and from zoom 15.5 small chevrons between them say which way it goes.
+- Everything else (places, levels, platform numbers) is a glyph on a small white sheet (dark: charcoal) with a thin edge. `MapTheme`
+  has the tones (`sign`, `edge`, `ink`, `accent`, `onAccent`), `MapDraw.swift` the signs.
 
 What the web app draws by itself for 3D (`docs/map-terrain.md`), MapKit brings:
 
@@ -229,14 +239,14 @@ Not here:
 
 - **The journey through tunnels** (dashed line, portals of ride tunnels): the web reads the rails' tunnels from its vector
   tiles. MapKit does not give its map data away, and the engine's way does not say where it is below ground. A ride is
-  drawn in one style from end to end; its vehicle shows where it is in a tunnel (see Vehicles). A *walk* below ground is dashed with its portals, as on the web: the engine knows
-  its levels.
+  drawn in one style from end to end; its vehicle shows where it is in a tunnel (see Vehicles). A *walk* below ground is fainter, with its portals: the engine
+  knows its levels.
 - **Lines shifted by depth when tilted**: MapKit's overlays lie on the ground.
-- **The washed-out map behind a journey** is MapKit's muted map instead, at every zoom; on satellite pictures there is none.
+- **The washed-out map behind a journey** is not needed: the ground is always pale. On satellite pictures there is none.
 
 ## Your location
 
-MapKit's blue dot, with a cone for the way the phone points. The locate button goes through off, in the middle, and turned
+MapKit's dot in the accent, with a cone for the way the phone points. The locate button goes through off, in the middle, and turned
 the way you face, as on Apple Maps. The compass is there while the map is turned; a tap puts north up.
 
 ## Pictures and measuring
@@ -245,10 +255,14 @@ the way you face, as on Apple Maps. The compass is there while the map is turned
 `map-fleet` (made up, always the same), `map-tiles` (hiking routes), each with a place of your choice:
 `map-bern:47.378,8.540,16,60,30` (latitude, longitude, zoom, pitch, heading).
 
+`map-journey:Zürich, ETH>Bern@47.3765,8.5480,16` is a journey with the map alone, where you want to look at it.
+
 `map-drift` stands vehicles on discs of the ground while the camera pans, zooms, turns and tilts, and says how far they are
 off: one off its disc has slipped.
 
-`map-meter` moves the map over Zürich HB for 12 seconds with 200 vehicles on it and writes the frames' times on the map:
+`map-meter` moves the map over Zürich HB for 12 seconds with 200 vehicles on it and writes on the map how many
+frames were late, how long the main thread was busy and with what (`MapCost`). `map-meter:bare` is the map alone,
+`map-meter:vehicles` and `map-meter:markers` one of the two:
 
 ```sh
 scripts/dev.sh build SWIFT_OPTIMIZATION_LEVEL=-O     # else it measures the unoptimised code

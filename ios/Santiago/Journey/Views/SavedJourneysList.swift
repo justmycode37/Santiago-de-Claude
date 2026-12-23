@@ -4,6 +4,8 @@ import SwiftUI
 struct SavedJourneysList: View {
     @Environment(JourneyStore.self) private var store
     @State private var all = false
+    /// What the rows take: the list is a part of the sheet and does not scroll by itself.
+    @State private var height = 0.0
 
     var body: some View {
         let list = store.saved.list()
@@ -14,10 +16,20 @@ struct SavedJourneysList: View {
                         Button(all ? "Show less" : "Show all") { withAnimation(.snappy) { all.toggle() } }.foregroundStyle(Palette.accentInk)
                     }
                 }
-                ForEach(all ? list : Array(list.prefix(SavedJourneyLog.shown))) { saved in
+                let shown = all ? list : Array(list.prefix(SavedJourneyLog.shown))
+                List(shown) { saved in
                     row(saved)
-                    Divider().padding(.leading, 36)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                        .listRowBackground(Color.clear)
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 36 }
+                        .swipeActions { remove(saved) }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .scrollDisabled(true)
+                .onScrollGeometryChange(for: Double.self) { $0.contentSize.height } action: { _, h in height = h }
+                .frame(height: max(height, Double(shown.count) * 64))
+                .padding(.horizontal, -20)
             }
         }
     }
@@ -44,8 +56,10 @@ struct SavedJourneysList: View {
             .padding(.trailing, -14)
             .accessibilityLabel(Text("Remove \(saved.title) from saved journeys"))
         }
-        .contextMenu {
-            Button("Remove from saved journeys", systemImage: "bookmark.slash", role: .destructive) { store.saved.remove(saved.id) }
-        }
+        .contextMenu { remove(saved) }
+    }
+
+    private func remove(_ saved: SavedJourney) -> some View {
+        Button("Remove from saved journeys", systemImage: "bookmark.slash", role: .destructive) { withAnimation(.snappy) { store.saved.remove(saved.id) } }
     }
 }

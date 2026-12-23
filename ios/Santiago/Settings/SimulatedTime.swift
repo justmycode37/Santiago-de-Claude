@@ -13,8 +13,7 @@ struct SimulatedTime: View {
                         Label { Text(verbatim: text).monospacedDigit() } icon: { Image(systemName: "clock.badge.xmark") }
                             .font(.subheadline.weight(.semibold))
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(Palette.rose)
+                    .buttonStyle(.glass)
                     .accessibilityLabel("Simulated time: \(text). Tap to go back to the real time")
                 }
                 .padding(.top, 4)

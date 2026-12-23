@@ -22,6 +22,8 @@ enum SheetRoute: Hashable {
     case vehicle(String)
     /// The vehicles of the line searched for (`LiveVehiclesStore.line`).
     case line
+    /// The ski, bike and hiking add-ons' screens.
+    case outdoor(OutdoorRoute)
 }
 
 /// What opens from the trip's card.

@@ -60,7 +60,7 @@ final class TripAddons {
     func add(_ addon: any TripAddon) { if !list.contains(where: { $0 === addon }) { list.append(addon) } }
     func remove(_ addon: any TripAddon) { list.removeAll { $0 === addon } }
 
-    func offers(now: Date = Date()) -> [TripOffer] { list.flatMap { $0.offers(now: now) } }
+    func offers(now: Date = AppClock.now) -> [TripOffer] { list.flatMap { $0.offers(now: now) } }
     func part(_ side: TripSide, of journey: Journey) -> TripPart? { list.lazy.compactMap { $0.part(side, of: journey) }.first }
 
     /// The times an add-on's part gives the trip.

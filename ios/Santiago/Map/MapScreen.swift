@@ -10,6 +10,7 @@ struct MapScreen: View {
     @Environment(TrackingStore.self) private var tracking
     @Environment(PlacesStore.self) private var places
     @Environment(EventsStore.self) private var events
+    @Environment(Outdoors.self) private var outdoors
     @State private var screen = Screen()
 
     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
@@ -51,6 +52,7 @@ struct MapScreen: View {
             app.open(.line)
         }
         if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
+        outdoors.addLayers(app)
         app.map.add(JourneyMapLayer(app: app, tracking: tracking))
         app.map.add(PlacesMapLayer(app: app, places: places, events: events))
         app.map.add(VehicleLayer(source: live))

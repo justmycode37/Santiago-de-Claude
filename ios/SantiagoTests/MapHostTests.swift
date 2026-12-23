@@ -34,7 +34,8 @@ struct MapHostTests {
     }
 
     private func until(_ what: () -> Bool) async -> Bool {
-        for _ in 0..<250 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+        // (many times longer than it takes: the tests run side by side on one main thread)
+        for _ in 0..<1000 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
         return what()
     }
 
@@ -108,10 +109,11 @@ struct MapHostTests {
     @Test func markersFollowTheZoom() async throws {
         layer.surface.setMarkers([marker("near") { $0.zooms = ZoomSpan(from: 16) }, marker("icon") { $0.scale = ZoomCurve([(15, 0.5), (17, 1)]); $0.fade = ZoomCurve([(15, 0.4), (17, 1)]) }])
         let near = try #require(layer.surface.markers["near"]), icon = try #require(layer.surface.markers["icon"])
+        let full = MapIcon.start.size.width
         #expect(await until { layer.settled > 0 })
-        #expect(!near.isThere && abs(icon.alpha - 0.4) < 0.03 && abs(icon.iconRect(at: .zero).width - 9) < 0.5)
+        #expect(!near.isThere && abs(icon.alpha - 0.4) < 0.03 && abs(icon.iconRect(at: .zero).width - full / 2) < 0.5)
         model.setCamera(zoom: 17, duration: 0)
-        #expect(await until { near.isThere && icon.alpha > 0.98 && abs(icon.iconRect(at: .zero).width - 18) < 0.2 })
+        #expect(await until { near.isThere && icon.alpha > 0.98 && abs(icon.iconRect(at: .zero).width - full) < 0.2 })
     }
 
     @Test func tilesNobodySeesAreNotLoaded() async {

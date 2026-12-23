@@ -23,6 +23,18 @@ extension SearchStore {
         pins = list?.places ?? []
     }
 
+    /// The pins as the map shows them: none while a trip has it, so that they do not lie on its route; they are back with the list.
+    var mapPins: [SearchResult] {
+        for route in app?.path.reversed() ?? [] {
+            switch route {
+            case .place: return pins
+            case .journeys, .journeyDetail, .tracking, .station3DWalk: return []
+            default: continue
+            }
+        }
+        return pins
+    }
+
     // MARK: Lists
 
     /// A category: its best places in the part of the map in view, with their pins.
@@ -31,6 +43,7 @@ extension SearchStore {
         setQuery("")
         page = nil
         if c.opensEvents { app?.open(.languageCourses); return }
+        if c.opensHikes { app?.open(offersHikes ? .outdoor(.hikes) : .addons); return }
         load(c)
     }
 
@@ -165,7 +178,7 @@ extension SearchStore {
     static var onlySwitzerland: String { String(localized: "Pins can only be placed in Switzerland.") }
 
     /// What a pin is called until what stands there is known.
-    static let pinName = "Dropped pin"
+    static var pinName: String { String(localized: "Dropped pin") }
 
     static func pin(_ at: LatLon, title: String? = nil) -> SearchResult {
         var r = SearchResult(id: String(format: "pin:%.5f,%.5f", at.lat, at.lon), title: title ?? pinName, kind: .address, origin: .pin, position: at)
@@ -188,6 +201,7 @@ extension SearchStore {
         var named = r
         named.title = title
         renamed[r.id] = named.appPlace
+        saved.retitle(r.historyPlace, title) // (kept before its name came)
         // The card reads the new name through latest(_:); its route in the sheet's path is left as it is, since
         // replacing it would rebuild that screen and every one above it.
         pins = pins.map { $0.id == r.id ? named : $0 }

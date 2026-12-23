@@ -43,7 +43,7 @@ struct JourneyStepsView: View {
                 let above = n > 0 ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
                 Group {
                     switch item {
-                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? nil : above, below: p.kind == .to ? nil : below)
+                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : above, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : below)
                     case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
                     case .ladder(let l): LadderStep(item: l, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
@@ -96,7 +96,9 @@ private struct TripPartRows: View {
     let part: TripPart
     let side: TripSide
 
-    private var rail: Rail { .line(Palette.accent) }
+    /// The way of it, which runs into the journey's first place or out of its last.
+    static let rail: Rail = .line(Palette.accent)
+    private var rail: Rail { Self.rail }
 
     var body: some View {
         if side == .start { place(.from, above: nil, below: rail) }
@@ -290,11 +292,11 @@ private struct WalkExtras: View {
 
     private func stepper(_ n: Int) -> some View {
         HStack(spacing: 4) {
-            Button { focus?.direction = n - 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 40).contentShape(Rectangle()) }
+            Button { focus?.direction = n - 1 } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .disabled(n <= 0)
                 .accessibilityLabel("Previous direction")
             Text("\(n + 1) of \(directions.count)").monospacedDigit().contentTransition(.numericText())
-            Button { focus?.direction = n + 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 40).contentShape(Rectangle()) }
+            Button { focus?.direction = n + 1 } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .disabled(n + 1 >= directions.count)
                 .accessibilityLabel("Next direction")
         }
@@ -308,13 +310,18 @@ private struct WalkExtras: View {
 private struct DirectionLabel: View {
     let direction: WalkDirection
     let isOn: Bool
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
+        // (the levels under the words with very large text)
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: symbol).font(.subheadline).foregroundStyle(isOn ? Palette.accentInk : .secondary).frame(width: 22).accessibilityHidden(true)
-            Text(verbatim: WalkWords.local(direction.text)).font(.subheadline.weight(isOn ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            if let a = direction.from, let b = direction.to { Tag(text: "\(QuayText.level(Float(a))) → \(QuayText.level(Float(b)))").accessibilityLabel(Text("Level \(QuayText.level(Float(a))) to \(QuayText.level(Float(b)))")) }
+            Image(systemName: symbol).font(.subheadline).foregroundStyle(isOn ? Palette.accentInk : .secondary).frame(minWidth: 22).accessibilityHidden(true)
+            layout {
+                Text(verbatim: WalkWords.local(direction.text)).font(.subheadline.weight(isOn ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let a = direction.from, let b = direction.to { Tag(text: "\(QuayText.level(Float(a))) → \(QuayText.level(Float(b)))").fixedSize().accessibilityLabel(Text("Level \(QuayText.level(Float(a))) to \(QuayText.level(Float(b)))")) }
+            }
         }
         .padding(.vertical, 7)
         .padding(.horizontal, 8)
@@ -574,6 +581,7 @@ private struct RideStep: View {
                     .font(.subheadline)
                 }
                 .accessibilityElement(children: .combine)
+                .accessibilityValue(s.skipped ? Text("Not served") : Text(verbatim: ""))
             }
         }
     }

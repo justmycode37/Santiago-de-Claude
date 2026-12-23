@@ -56,7 +56,7 @@ struct PrivacyScreen: View {
 
     private func row(_ host: PrivacyHost) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: host.name).font(.headline)
+            Text(LocalizedStringKey(host.name)).font(.headline)
             if !host.domains.isEmpty { Text(verbatim: host.domains.joined(separator: "\n")).font(.caption.monospaced()).foregroundStyle(.secondary) }
             Text(host.gets)
         }

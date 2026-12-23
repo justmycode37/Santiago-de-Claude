@@ -54,7 +54,7 @@ struct SheetHeader<Actions: View>: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 title.font(.title2.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                if let subtitle { subtitle.font(.subheadline).foregroundStyle(.secondary) }
+                if let subtitle { subtitle.font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 4)

@@ -68,7 +68,7 @@ struct MapMarker: Identifiable, Equatable {
 struct MapNameStyle: Hashable {
     enum Side: Hashable { case below, right, left, above }
     var size: CGFloat = 11.5
-    var weight: UIFont.Weight = .semibold
+    var weight: UIFont.Weight = .medium
     /// Light and dark ink; nil: the map's own (near black, white).
     var ink: UInt32?
     var darkInk: UInt32?
@@ -83,25 +83,48 @@ struct MapNameStyle: Hashable {
     /// How far the halo reaches beyond the letters.
     static let halo: CGFloat = 2
 
-    func image(_ text: String, _ theme: MapTheme) -> UIImage {
-        let id = "\(text)|\(hashValue)|\(theme.night)|\(theme.textScale)" as NSString
-        if let hit = Self.cache.object(forKey: id) { return hit }
+    private struct SizeKey: Hashable { var text: String, style: MapNameStyle, scale: CGFloat }
+    private static var sizes: [SizeKey: CGSize] = [:]
+
+    /// How large the picture of a name is, without drawing it; nil: not known, and it was not to be measured.
+    func size(_ text: String, _ theme: MapTheme, orMeasure may: Bool = true) -> CGSize? {
+        let key = SizeKey(text: text, style: self, scale: theme.textScale)
+        if let s = Self.sizes[key] { return s }
+        guard may else { return nil }
+        let l = lay(text, theme)
+        if Self.sizes.count > 4000 { Self.sizes = [:] }
+        let size = CGSize(width: l.area.width + 2 * Self.halo, height: l.area.height + 2 * Self.halo)
+        Self.sizes[key] = size
+        return size
+    }
+
+    private static let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+
+    private func lay(_ text: String, _ theme: MapTheme) -> (base: [NSAttributedString.Key: Any], area: CGRect) {
         let p = NSMutableParagraphStyle()
         p.alignment = sides.first == .right ? .left : sides.first == .left ? .right : .center
         p.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
         let font = UIFont.systemFont(ofSize: size * theme.textScale, weight: weight)
-        let color = theme.night ? darkInk.map { UIColor(hex: $0) } ?? .white : ink.map { UIColor(hex: $0) } ?? UIColor(hex: 0x1C1C1E)
+        let color = theme.night ? darkInk.map { UIColor(hex: $0) } ?? .white : ink.map { UIColor(hex: $0) } ?? UIColor(hex: 0x151515)
         let base: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: p, .foregroundColor: color]
-        let edge: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: p, .strokeWidth: 2 * Self.halo / font.pointSize * 100,
-                                                    .strokeColor: theme.night ? UIColor(white: 0, alpha: 0.85) : UIColor(white: 1, alpha: 0.95)]
         let limit = CGSize(width: maxWidth * theme.textScale, height: lines == 1 ? font.lineHeight * 1.2 : font.lineHeight * CGFloat(lines) + 2)
-        let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
-        let box = (text as NSString).boundingRect(with: limit, options: options, attributes: base, context: nil)
-        let area = CGRect(x: Self.halo, y: Self.halo, width: ceil(min(box.width, limit.width)), height: ceil(min(box.height, limit.height)))
+        let box = (text as NSString).boundingRect(with: limit, options: Self.options, attributes: base, context: nil)
+        return (base, CGRect(x: Self.halo, y: Self.halo, width: ceil(min(box.width, limit.width)), height: ceil(min(box.height, limit.height))))
+    }
+
+    func image(_ text: String, _ theme: MapTheme) -> UIImage {
+        let id = "\(text)|\(hashValue)|\(theme.night)|\(theme.satellite)|\(theme.textScale)" as NSString
+        if let hit = Self.cache.object(forKey: id) { return hit }
+        let (base, area) = lay(text, theme)
+        let halo = theme.satellite ? UIColor(white: 0, alpha: 0.6) : theme.dark ? UIColor(hex: 0x151515).withAlphaComponent(0.85) : UIColor(white: 1, alpha: 0.9)
+        var edge = base
+        edge[.foregroundColor] = nil
+        edge[.strokeWidth] = 2 * Self.halo / (size * theme.textScale) * 100
+        edge[.strokeColor] = halo
         let image = UIGraphicsImageRenderer(size: CGSize(width: area.width + 2 * Self.halo, height: area.height + 2 * Self.halo)).image { r in
             r.cgContext.setLineJoin(.round)
-            (text as NSString).draw(with: area, options: options, attributes: edge, context: nil)
-            (text as NSString).draw(with: area, options: options, attributes: base, context: nil)
+            (text as NSString).draw(with: area, options: Self.options, attributes: edge, context: nil)
+            (text as NSString).draw(with: area, options: Self.options, attributes: base, context: nil)
         }
         Self.cache.setObject(image, forKey: id)
         return image

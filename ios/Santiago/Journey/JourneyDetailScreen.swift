@@ -41,7 +41,8 @@ struct JourneyDetailScreen: View {
             #if DEBUG
             if focus == nil { focus = JourneyScenes.step }
             #endif
-            if focus == nil, let j = store.journey(id: journeyID) { JourneyMapLayer.fit(j, app: app) }
+            // (back from a screen on top of this one: the step is still the one looked at)
+            if let j = store.journey(id: journeyID), let t = store.timelines[j.id] { show(focus, j, t) }
         }
         .onDisappear { store.focusedPart = nil }
     }
@@ -137,7 +138,7 @@ private struct JourneyHead: View {
                 }
             }
             if let stale { QuietLine(text: Text(verbatim: stale), symbol: offline ? "wifi.slash" : "clock.arrow.circlepath") }
-            if shared != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "info.circle") }
+            if shared != nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "info.circle") }
         }
     }
 
@@ -172,9 +173,7 @@ private struct JourneyButtons: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var size
 
-    @State private var shareSheet: ShareItems?
-    @State private var sharing = false
-    @State private var shareFailed = false
+    @State private var share: JourneySharing.Share?
     @State private var event: JourneyEvent?
 
     var body: some View {
@@ -184,24 +183,19 @@ private struct JourneyButtons: View {
                 if store.canJoin, store.shared == nil { Button { join() } label: { Label("Join this trip", systemImage: "person.2") }.buttonStyle(.chip()) }
                 if addons.isEnabled(.ar) {
                     Button {
-                        app.arContext = ARGuidanceContext(journey: journey.api, destinationName: app.to?.name)
+                        app.arContext = ARGuidanceContext(journey: journey.api, destinationName: app.to?.shownName)
                         app.showAR = true
                     } label: { Label("AR", systemImage: "camera.viewfinder") }
                         .buttonStyle(.chip())
                         .accessibilityLabel("AR camera for the whole trip: your stop, your vehicle and the way")
                 }
-                Button { event = timeline.event(from: store.plannedFrom?.name ?? JourneyEnd.yourLocation) } label: { Label("Add to calendar", systemImage: "calendar.badge.plus") }
+                Button { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) } label: { Label("Add to calendar", systemImage: "calendar.badge.plus") }
                     .buttonStyle(.chip())
                 if !journey.isWalkOnly { FareChip(journey: journey, quote: store.fares[journey.ridesKey]) }
             }
         }
-        .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
+        .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
-        .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("The engine could not keep the journey for a link. Try again in a moment.")
-        }
     }
 
     /// The large ones: a second row of them with very large text.
@@ -217,7 +211,7 @@ private struct JourneyButtons: View {
             if let ticket {
                 CardAction("Ticket", symbol: "ticket") { openURL(ticket) }.accessibilityLabel("Get a ticket for this journey on sbb.ch")
             }
-            CardAction("Share", symbol: "square.and.arrow.up") { Task { await share() } }.disabled(sharing).accessibilityLabel("Share journey")
+            CardAction("Share", symbol: "square.and.arrow.up") { share = .init { await store.share(journey) } }.disabled(share != nil).accessibilityLabel("Share journey")
             if store.draft != nil {
                 CardAction(store.isSaved ? "Saved" : "Save", symbol: store.isSaved ? "bookmark.fill" : "bookmark") { store.toggleSaved() }
                     .accessibilityLabel(store.isSaved ? "Remove from saved journeys" : "Save journey")
@@ -227,12 +221,6 @@ private struct JourneyButtons: View {
     }
 
     private func join() { store.joinTrip(); app.path.removeAll { if case .journeyDetail = $0 { return true } else { return false } } }
-
-    private func share() async {
-        sharing = true
-        defer { sharing = false }
-        if let link = await store.share(journey) { shareSheet = ShareItems(items: [link.text, link.url]) } else { shareFailed = true }
-    }
 }
 
 // MARK: - System sheets
@@ -261,17 +249,6 @@ private struct CalendarEntry: UIViewControllerRepresentable {
         init(onDone: @escaping () -> Void) { self.onDone = onDone }
         func eventEditViewController(_ page: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) { onDone() }
     }
-}
-
-struct ShareItems: Identifiable {
-    let id = UUID()
-    let items: [Any]
-}
-
-struct ActivityView: UIViewControllerRepresentable {
-    let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
-    func updateUIViewController(_ page: UIActivityViewController, context: Context) {}
 }
 
 /// A message in a tinted box.
