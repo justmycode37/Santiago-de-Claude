@@ -23,6 +23,7 @@ struct PrivacyScreen: View {
                 paragraph("The start and end of every journey and walk, exactly. When the start is your location, that is your GPS position.")
                 paragraph("With every journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.")
                 paragraph("While a journey is open: your exact position again when you leave the walking route.")
+                paragraph("While Explore is open: where you are, to about 100 m, or the middle of the map, and the places it suggests, to say how long it takes to get there.")
                 paragraph("To tell which vehicle you are on, your exact position, when you tap “Already on board?”.")
                 paragraph("The part of the map you are looking at, for the live vehicles.")
                 paragraph("The stops whose departures you see: those nearest the middle of the map, and the ones you open. Also the vehicles and trains you follow or look at.")
