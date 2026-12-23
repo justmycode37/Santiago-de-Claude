@@ -6,7 +6,7 @@ enum TripEnd: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// Picks one place of the trip: "Your location" for the start, the saved and recent places, and what the search finds (a
+/// Picks one place of the trip: "Your location" for the start, a spot on the map, the saved and recent places, and what the search finds (a
 /// session of its own of `SearchStore`).
 struct PlacePicker: View {
     let end: TripEnd
@@ -67,6 +67,8 @@ struct PlacePicker: View {
         if end == .from, app.location.location != nil {
             row(Text("Your location"), icon: SearchIcon(symbol: "location")) { onPick(nil) }
         }
+        // (a spot is no station)
+        if !stationsOnly { row(Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap")) { search.pickOnMap(.trip(end)) } }
         let saved = search.saved.list.filter { fits($0.p.searchResult) }
         ForEach(saved) { s in
             let r = s.p.searchResult

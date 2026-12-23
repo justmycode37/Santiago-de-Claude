@@ -32,10 +32,11 @@ final class SearchStore {
     var areaOffered = false
     /// While Home, Work or a new favourite is being set, the next place picked becomes it instead of an end of the trip.
     var assigning: SavedRole?
-    /// It is waiting for a tap on the map.
-    var pickingOnMap: SavedRole?
-    /// The page to go back to once it has one.
+    /// What the next tap on the map sets.
+    var pickingOnMap: MapPick?
+    /// The page to go back to once it has one, and what was open over the map.
     @ObservationIgnored var pageBefore: AppPage?
+    @ObservationIgnored var mapBefore: [SheetRoute] = []
     /// The hiking add-on is on: "Hikes" is a category.
     var offersHikes = false
     /// The spot was tapped, and what stands there is being looked up.

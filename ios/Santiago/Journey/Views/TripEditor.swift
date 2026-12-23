@@ -247,14 +247,7 @@ struct TripSheets: ViewModifier {
     }
 
     private func pick(_ end: TripEnd, _ place: AppPlace?) {
-        switch end {
-        case .from:
-            if let place { guard search.fill(start: true, with: place) else { return } } else { app.from = nil }
-            store.startPicked()
-        case .to: guard let place, search.fill(start: false, with: place) else { return }
-        case .via: store.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: store.via?.stayS ?? 0) }
-        }
-        app.planTripAgain()
+        if search.set(end, to: place) { app.planTripAgain() }
     }
 }
 
