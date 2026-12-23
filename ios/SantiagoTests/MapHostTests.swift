@@ -129,7 +129,9 @@ struct MapHostTests {
         let identifier: String
         init(_ name: String) { identifier = name }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
-        func height(at c: CLLocationCoordinate2D) -> Double { 0 }
+        var landVersion = 0, sea: Double?, looks = 0, blend = 1.0
+        func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return sea }
+        func up(_ sea: Double) -> Double { sea * blend }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
         var labels: [CGRect] = []
@@ -206,6 +208,25 @@ struct MapHostTests {
         world.labels = []
         host.labelsMoved()
         #expect(await until { stop.nameSide != nil })
+    }
+
+    /// A sign stands on the land; the land is looked at once, and again when finer land has come.
+    @Test func aSignStandsOnTheLand() async throws {
+        #expect(await until { layer.settled > 0 })
+        layer.surface.setMarkers([marker("stop")])
+        let stop = try #require(layer.surface.markers["stop"]), world = World("one")
+        host.world = world
+        model.setCamera(pitch: 50, duration: 0)
+        #expect(await until { stop.view != nil && host.frame.pitch > 49 })
+        let flat = try #require(stop.view).center.y
+        (world.sea, world.landVersion) = (100, 1)
+        host.heightsChanged()
+        #expect(await until { (stop.view?.center.y ?? flat) < flat - 5 })
+        let high = try #require(stop.view).center.y, looks = world.looks
+        world.blend = 0.5
+        host.heightsChanged()
+        #expect(await until { (stop.view?.center.y ?? high) > high + 2 })
+        #expect(world.looks == looks)
     }
 
     @Test func aShapeLooksAsItWasAskedTo() async throws {

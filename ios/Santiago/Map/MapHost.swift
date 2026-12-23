@@ -370,7 +370,7 @@ final class MapHost: NSObject {
     }
 
     /// Whether the flat map and the layers' shapes are drawn: the world hides them where it covers them.
-    var showsFlat = true { didSet { if showsFlat != oldValue { hideFlat() } } }
+    var showsFlat = true { didSet { if showsFlat != oldValue { hideFlat(); if showsFlat { namesSoon() } } } }
     private var hidden: [(layer: MLNStyleLayer, from: Float)] = []
 
     /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again)
@@ -529,7 +529,7 @@ final class MapHost: NSObject {
     }
 
     private func put(_ a: PlacedMarker, _ project: MapProjection, making until: CFTimeInterval) {
-        let p = a.alpha > 0 || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(at: a.seenAt)) : nil
+        let p = a.alpha > 0 || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(a)) : nil
         guard let p, view.bounds.insetBy(dx: -120, dy: -120).contains(p) else {
             // (kept while it is near: it may well come back)
             if let v = a.view, p == nil || !view.bounds.insetBy(dx: -500, dy: -500).contains(p!) { lay(v, aside: a) } else { a.view?.isHidden = true }
@@ -565,8 +565,14 @@ final class MapHost: NSObject {
         UIView.animate(withDuration: 0.15, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { v.alpha = 0 } completion: { _ in self.lay(v, aside: a) }
     }
 
-    /// How high the ground is at a place, above the map's plane.
-    private func height(at c: CLLocationCoordinate2D) -> Double { frame.pitch > 0 ? world?.height(at: c) ?? 0 : 0 }
+    /// How high the ground under a marker is, above the map's plane.
+    private func height(_ a: PlacedMarker) -> Double {
+        guard frame.pitch > 0, let world else { return 0 }
+        let c = a.seenAt, version = world.landVersion
+        // (looked up once for each state of the land: there are hundreds, in each frame)
+        if a.land == nil || a.land!.version != version || a.land!.at.latitude != c.latitude || a.land!.at.longitude != c.longitude { a.land = (world.land(at: c), c, version) }
+        return a.land!.sea.map(world.up) ?? 0
+    }
 
     // MARK: Behind the land
 
@@ -660,7 +666,7 @@ final class MapHost: NSObject {
         var items: [MapLabelLayout.Item] = [], owners: [PlacedMarker] = []
         for s in surfaces {
             for a in s.markers.values where a.isThere {
-                guard let p = project.point(a.seenAt, height: height(at: a.seenAt)), seen.contains(p) else { continue }
+                guard let p = project.point(a.seenAt, height: height(a)), seen.contains(p) else { continue }
                 let m = a.marker
                 let icon = a.iconRect(at: p)
                 var places: [CGRect] = []
@@ -692,7 +698,8 @@ final class MapHost: NSObject {
             a.nameSide = side
             a.view?.placeName(theme: theme, animated: true)
         }
-        room.take(owners.compactMap { $0.nameRoom(theme) }, in: style)
+        // (hidden, it is not laid out; when it comes back it has its own names in place of the world's)
+        if showsFlat { room.take(owners.compactMap { $0.marker.writing == nil ? $0.nameRoom(theme) : nil }, in: style) }
         if later { namesSoon() }
     }
 
@@ -785,7 +792,7 @@ final class MapHost: NSObject {
             placeMarkers()
             if let project { grounds.forEach { $0.follow(project) } }
         }
-        if world != nil { _ = MapCost.time("hide") { hideBehindLand(for: 0.00015) } }
+        if world != nil { _ = MapCost.time("hide") { hideBehindLand(for: 0.0001) } }
         MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
@@ -982,7 +989,7 @@ final class MapHost: NSObject {
         let ground = place(under: p), points = MapZoom.tile * pow(2, frame.zoom)
         for s in surfaces {
             for a in s.markers.values {
-                guard let rank = a.marker.rank, a.isThere, let at = project.point(a.seenAt, height: height(at: a.seenAt)), near.contains(at) else { continue }
+                guard let rank = a.marker.rank, a.isThere, let at = project.point(a.seenAt, height: height(a)), near.contains(at) else { continue }
                 let icon = a.iconRect(at: at)
                 var d = MapTapPicker.distance(p, to: icon)
                 if let side = a.nameSide, let size = a.marker.nameSize(theme), case let places = a.marker.nameRects(icon: icon, size: size), side < places.count {

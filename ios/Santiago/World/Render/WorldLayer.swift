@@ -112,10 +112,9 @@ final class WorldMap: MapWorld {
         return l
     }
 
-    func height(at c: CLLocationCoordinate2D) -> Double {
-        guard renderer.blend > 0, let f = renderer.frame, let h = renderer.context.height(at: c) else { return 0 }
-        return f.up(h)
-    }
+    func land(at c: CLLocationCoordinate2D) -> Double? { renderer.context.height(at: c) }
+    var landVersion: Int { renderer.context.ground?.version ?? 0 }
+    func up(_ sea: Double) -> Double { renderer.blend > 0 ? renderer.frame?.up(sea) ?? 0 : 0 }
 
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {
         guard renderer.blend > 0, let f = renderer.frame else { return false }

@@ -173,6 +173,8 @@ final class PlacedMarker {
     private var fade = 1.0
     /// How strongly it is drawn now.
     var alpha: Double { isOut || isBehind ? 0 : marker.alpha * fade }
+    /// The ground's height above the sea where it was last seen, and which land that was read from.
+    var land: (sea: Double?, at: CLLocationCoordinate2D, version: Int)?
     /// Land is between the eye and it.
     private(set) var isBehind = false
     /// (its view is needed until it has faded)

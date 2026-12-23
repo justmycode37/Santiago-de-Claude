@@ -13,6 +13,7 @@ final class GridPart: WorldPart, WorldGround {
     init(_ middle: CLLocationCoordinate2D, height: Double = 0) { (self.middle, level) = (LocalFrame(middle), height) }
 
     func height(at p: CLLocationCoordinate2D) -> Double? { level }
+    var version: Int { 0 }
     func bind(_ encoder: any MTLRenderCommandEncoder) {}
 
     func build(_ gpu: WorldGPU) async throws {

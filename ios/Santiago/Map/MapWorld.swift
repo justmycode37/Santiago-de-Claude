@@ -10,6 +10,11 @@ protocol MapWorld: AnyObject {
     func layer() -> MLNStyleLayer
     /// How high the ground is drawn at a place this moment; 0 on the flat map.
     func height(at c: CLLocationCoordinate2D) -> Double
+    /// The same in two steps, for what looks at hundreds of places in each frame: how high above the sea the ground is at a place (nil: not
+    /// known), which stays as long as `landVersion` does, and how high that is drawn this moment.
+    func land(at c: CLLocationCoordinate2D) -> Double?
+    var landVersion: Int { get }
+    func up(_ sea: Double) -> Double
     /// Whether land hides what stands so many metres above the ground at a place.
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool
     /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
@@ -27,4 +32,8 @@ protocol MapWorld: AnyObject {
     func themeChanged(_ t: MapTheme)
     /// The map's shapes have changed (`MapHost.shapes`): the world draws them itself.
     func shapesChanged()
+}
+
+extension MapWorld {
+    func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
 }
