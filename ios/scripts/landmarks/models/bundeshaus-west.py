@@ -26,7 +26,7 @@ P = dict(
     gate=wing.door, gate_w=2.0, sills=0, court_doors=(3, 4, 5), link_doors=(1,), front_doors=[(3.1 * k, 1.075) for k in range(-2, 3)], front_low=[],
     pitch=26.7, roof='tile', link_cut=3.42, link_end=46.5, base=None, attic='arch', skin=wing.W, arcade=True, north=north,
     parapet=(0.1, 0.55, 566.68), parapet_mat=wing.W, deck=(0, 0, ((-9.0, 7.4, -7.6, -4.0), (-7.8, 7.9, -24.6, -20.2))), levels=(565.95, 564.1), deck_mat='green-roof',
-    penthouse=[[(-11.0, -11.5), (-8.7, -11.5), (-8.7, -20.2), (8.4, -20.2), (8.4, -11.5), (10.7, -11.5), (10.7, -7.6), (-11.0, -7.6)]], house='copper', house_top=568.2, pole=(-0.8, -4.6, 578.0))
+    penthouse=[[(-11.0, -11.5), (-8.7, -11.5), (-8.7, -20.2), (8.4, -20.2), (8.4, -11.5), (10.7, -11.5), (10.7, -7.6), (-11.0, -7.6)]], house='copper', house_top=568.2, pole=(0.6, -4.6, 578.0))
 
 
 def build(b): wing.build(b, P)
