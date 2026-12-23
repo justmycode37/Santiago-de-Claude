@@ -149,12 +149,13 @@ final class MapMeter: NSObject {
         view.viewWithTag(shown)?.removeFromSuperview()
         let label = UILabel()
         label.numberOfLines = 0
-        label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+        label.font = .monospacedDigitSystemFont(ofSize: 9, weight: .medium)
         label.backgroundColor = UIColor(white: 0, alpha: 0.8)
         label.textColor = .white
         label.text = text
         label.tag = shown
-        label.frame = CGRect(origin: CGPoint(x: 8, y: 62), size: label.sizeThatFits(CGSize(width: view.bounds.width - 16, height: 700)))
+        // (between the buttons, on whichever side they are)
+        label.frame = CGRect(origin: CGPoint(x: 64, y: 62), size: label.sizeThatFits(CGSize(width: view.bounds.width - 128, height: 700)))
         view.addSubview(label)
     }
 }

@@ -90,19 +90,31 @@ enum VehicleArt {
         g.strokePath()
     }
 
-    /// The outer edge round some points, for the sides of a vehicle on a tilted map.
-    static func hull(_ pts: [CGPoint]) -> [CGPoint] {
-        guard pts.count > 3 else { return pts }
-        let s = pts.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
-        func half(_ list: [CGPoint]) -> [CGPoint] {
-            var out: [CGPoint] = []
-            for p in list {
-                while out.count >= 2, case let (a, b) = (out[out.count - 2], out[out.count - 1]), (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) <= 0 { out.removeLast() }
-                out.append(p)
-            }
-            return Array(out.dropLast())
+    // MARK: On a tilted map
+
+    private static let walls: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 300; return c }()
+
+    /// The side of a part with its row of windows, to be laid over it whatever its length.
+    static func side(_ fill: UInt32, dark: Bool) -> UIImage { wall(fill, dark, side: true) }
+    /// Its rear or front, with one window.
+    static func end(_ fill: UInt32, dark: Bool) -> UIImage { wall(fill, dark, side: false) }
+
+    private static func wall(_ fill: UInt32, _ dark: Bool, side: Bool) -> UIImage {
+        let key = "\(fill)|\(dark)|\(side)" as NSString
+        if let hit = walls.object(forKey: key) { return hit }
+        let size = CGSize(width: side ? 60 : 24, height: 20)
+        let image = UIGraphicsImageRenderer(size: size).image { r in
+            let g = r.cgContext, all = CGRect(origin: .zero, size: size)
+            g.setFillColor(UIColor(hex: VehicleLook.shade(fill, side ? 0.72 : 0.62)).cgColor)
+            g.fill(all)
+            g.setFillColor(UIColor(hex: VehicleLook.shade(fill, 0.55)).cgColor)
+            g.fill([CGRect(x: 0, y: 0, width: size.width, height: 1), CGRect(x: 0, y: size.height - 1.5, width: size.width, height: 1.5),
+                    CGRect(x: 0, y: 0, width: 1, height: size.height), CGRect(x: size.width - 1, y: 0, width: 1, height: size.height)])
+            g.setFillColor(UIColor(hex: dark ? 0x9FC3EA : 0x1C2A3D).cgColor)
+            g.fill(CGRect(x: size.width * (side ? 0.06 : 0.14), y: size.height * 0.18, width: size.width * (side ? 0.88 : 0.72), height: size.height * 0.37))
         }
-        return half(s) + half(s.reversed())
+        walls.setObject(image, forKey: key)
+        return image
     }
 }
 
