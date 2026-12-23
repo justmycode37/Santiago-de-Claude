@@ -80,9 +80,12 @@ nonisolated struct SharedJourney: Hashable, Sendable {
     var core: String?
     var via: JourneyVia?
 
+    /// The latest time taken: 2100, long before the engine's times end (a search goes on from it).
+    private static let latest = 4_102_444_800
+
     /// It as the app takes it, or nil when it is no journey; the distances of the sender's search are left out.
     func validated() -> SharedJourney? {
-        guard from.isValid, to.isValid, at >= 0, at <= Int(UInt32.max), via?.isValid != false else { return nil }
+        guard from.isValid, to.isValid, (0...Self.latest).contains(at), via?.isValid != false else { return nil }
         func clean(_ e: JourneyEnd) -> JourneyEnd { var e = e; e.subtitle = Self.withoutDistance(e.subtitle); return e }
         var s = self
         s.from = clean(from)

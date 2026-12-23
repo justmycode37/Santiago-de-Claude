@@ -21,6 +21,10 @@ final class JourneyStore {
         /// The engine is off or cannot be reached, or has no timetable for that day: the message says so.
         case failed(String)
     }
+    /// It failed for want of an answer: "Try again" may help, and it is tried again once the network is back.
+    private(set) var canRetry = false
+    /// The record of a shared journey's link is being fetched. Nothing else is planned meanwhile, unless the traveller chooses a trip.
+    private(set) var isReadingLink = false
 
     /// Something to say for a moment.
     struct Notice: Equatable, Identifiable { var id: Int; var text: String }
@@ -69,6 +73,8 @@ final class JourneyStore {
     private(set) var plannedTo: AppPlace?
     /// Whether the plan was "arrive by" (what a share records).
     private(set) var plannedArriveBy = false
+    /// The via of the journeys on show; nil where the engine took none.
+    private var plannedVia: JourneyVia?
 
     /// The journey of the link that was opened, while its trip is the one on show.
     private(set) var shared: SharedJourney?
@@ -105,14 +111,31 @@ final class JourneyStore {
         return journeys.first { $0.id == id } ?? (walkOnly?.id == id ? walkOnly : nil) ?? (onboardJourney?.id == id ? onboardJourney : nil)
     }
 
+    /// The best journey from on board `trip`, past its call `lastSeq`, to where the trip goes, by the via; nil where there is none.
+    func planOnboard(_ trip: Kante_V1_Trip, at: Date, lastSeq: Int, nextSeq: Int?) async throws -> OnboardOffer? {
+        guard let to = app.to, let from = UInt32(exactly: lastSeq) else { return nil }
+        var via = join == nil ? via : nil, by = JourneyTrip.ViaBy.place
+        if let v = via {
+            by = JourneyTrip.viaBy(v, await engine.ready())
+            if by == .none { via = nil }
+        }
+        let r = JourneyPlanning.onboardRequest(trip, nextSeq: nextSeq.flatMap(UInt32.init(exactly:)), to: JourneyEnd(to), options: app.settings.settings.planOptions,
+                                               via: via, viaByPlace: by == .place, now: now())
+        guard let res = try await JourneyPlanner(plan: engine.plan, shelter: shelter).ask(r),
+              var j = JourneyPlanning.onboard(res.answer, trip: trip, tripAt: at, fromSeq: from) else { return nil }
+        j.viaLeftOut = res.leftOut
+        return OnboardOffer(journey: j, via: via)
+    }
+    struct OnboardOffer { var journey: Journey; var via: JourneyVia? }
+
     /// Offers the journey from on board a vehicle and chooses it; nil forgets it.
-    func showOnboard(_ journey: Journey?) {
-        onboardJourney = journey
-        guard let journey else { return }
-        timelines[journey.id] = JourneyTimeline(journey, destination: app.to?.name ?? "", via: via, extraMin: app.settings.settings.extraChangeMin)
-        selectedID = journey.id
-        focusedPart = nil
-        startLive()
+    func showOnboard(_ offer: OnboardOffer?) {
+        onboardJourney = offer?.journey
+        guard let offer else { return }
+        let j = offer.journey
+        timelines[j.id] = JourneyTimeline(j, destination: app.to?.name ?? "", via: offer.via, extraMin: app.settings.settings.extraChangeMin)
+        if j.viaLeftOut, let via = offer.via { say(JourneyTrip.Message.viaLeftOut(via.place.title)) }
+        select(j)
     }
 
     /// The journey by the rides it makes (an id changes when live times move).
@@ -137,8 +160,17 @@ final class JourneyStore {
     @ObservationIgnored private var restoring: SharedJourney?
     /// The trip `shared` and `join` belong to.
     @ObservationIgnored private var linkKey: String?
+    /// Counts the pages of earlier and later journeys asked for, and the plans: a page for the list before is not for this one.
+    @ObservationIgnored private var page = 0
+    /// Whether the first trip since the launch is still the one asked for (`reopened` of journey-actions.ts), and which it is.
+    @ObservationIgnored private var isReopening = true
+    @ObservationIgnored private var reopenedKey: String?
     @ObservationIgnored private var liveTask: Task<Void, Never>?
     @ObservationIgnored private var liveID: String?
+    /// Counts the journeys followed: an answer for the round before is not for this one.
+    @ObservationIgnored private var liveRound = 0
+    /// The rides no certain fare was found for, in this plan.
+    @ObservationIgnored private var fareless: Set<String> = []
     @ObservationIgnored private var news: LiveNews?
     @ObservationIgnored private var walks: WalkWatch?
     @ObservationIgnored private var links: [SharedJourney: (url: URL, until: Date)] = [:]
@@ -146,10 +178,12 @@ final class JourneyStore {
     @ObservationIgnored private let engine: JourneyEngine
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let connection: ConnectionWatch?
+    @ObservationIgnored private let online: () -> Bool
     @ObservationIgnored private let fetch: @Sendable (URLRequest) async throws -> Data?
 
     init(app: AppModel, shelter: Shelter = .bundled, engine: JourneyEngine? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = { Date() },
-         fetch: @escaping @Sendable (URLRequest) async throws -> Data? = JourneyStore.fetch) {
+         online: (() -> Bool)? = nil, fetch: @escaping @Sendable (URLRequest) async throws -> Data? = JourneyStore.fetch) {
         self.app = app
         self.shelter = shelter
         self.engine = engine ?? JourneyEngine(app.kante)
@@ -157,7 +191,13 @@ final class JourneyStore {
         self.now = now
         self.fetch = fetch
         saved = SavedJourneyStore(defaults: defaults)
+        let watch = online == nil ? ConnectionWatch() : nil
+        connection = watch
+        self.online = online ?? { watch?.isOnline != false }
+        watch?.cameBack = { [weak self] in Task { await self?.cameOnline() } }
     }
+
+    var isOnline: Bool { online() }
 
     private func say(_ text: String) { notice = Notice(id: (notice?.id ?? 0) + 1, text: text) }
     func noticeShown() { notice = nil }
@@ -167,9 +207,19 @@ final class JourneyStore {
     func select(_ journey: Journey) {
         if selectedID != journey.id { focusedPart = nil }
         selectedID = journey.id
+        leaveLink(for: journey)
         startLive()
     }
-    func select(id: String) { if let j = journey(id: id) { selectedID = j.id; startLive() } }
+    func select(id: String) { if let j = journey(id: id) { select(j) } }
+
+    /// Another journey than the link's is chosen: from now on it is a trip like any other, and nobody's settings but the traveller's are.
+    private func leaveLink(for journey: Journey) {
+        guard join == nil, restoring == nil else { return }
+        let rides = journey.ridesKey
+        if let s = shared, !SharedJourney.makesRides(rides, s.rides), s.core.map({ SharedJourney.makesRides(rides, $0) }) != true { (shared, isSharedMissing) = (nil, false) }
+        if shared == nil, result?.shared?.ridesKey != rides { sharedBySender = nil }
+        if shared == nil, sharedBySender == nil { linkKey = nil }
+    }
 
     // MARK: Planning
 
@@ -191,7 +241,13 @@ final class JourneyStore {
     /// Plans from `app.origin` to `app.to` with the traveller's settings and `query`. The journeys of the last plan
     /// stay on screen until the new answer is in. `keepSelection`: the chosen journey stays chosen, and on screen
     /// where the new answer no longer has it (it has left, say): a plan to refresh the times, not a new trip.
-    func plan(keepSelection: Bool = false) {
+    func plan(keepSelection: Bool = false) { plan(keepSelection: keepSelection, back: nil) }
+
+    /// - Parameter back: what to go back to where no answer comes; nil: the failure is shown.
+    private func plan(keepSelection: Bool, back: Kept?) {
+        if isReadingLink, app.to == nil { return }
+        isReadingLink = false
+        dropPage()
         task?.cancel()
         generation += 1
         if !keepSelection { tripNumber += 1; onboardJourney = nil }
@@ -213,22 +269,59 @@ final class JourneyStore {
         planKey = wantedKey
         if app.from != nil, start.isSame(as: end) {
             show(nil)
-            phase = .failed(JourneyTrip.Message.sameEnds)
+            fail(JourneyTrip.Message.sameEnds)
             return
         }
         join?.needsStart = false
         let keep = keepSelection ? selected : nil
-        if result == nil || plannedTo?.name != to.name { copy = JourneyCopy(data: defaults.data(forKey: JourneyCopy.key), to: to.name, now: now()) }
+        if reopenedKey == nil { reopenedKey = tripKey } else if reopenedKey != tripKey { isReopening = false }
+        copy = isReopening ? JourneyCopy(data: defaults.data(forKey: JourneyCopy.key), to: to.name, now: now()) : nil
         let trip = JourneyTrip(from: start, to: end, query: query, via: join == nil ? via : nil, options: settings.planOptions, lessOutside: settings.lessOutside,
                                wanted: restoring ?? shared, friend: join?.friend)
         phase = .loading
-        task = Task { [weak self] in await self?.run(trip, from: from, to: to, keep: keep, extraMin: settings.extraChangeMin) }
+        task = Task { [weak self] in await self?.run(trip, from: from, to: to, keep: keep, back: back, extraMin: settings.extraChangeMin) }
     }
 
-    /// Plans again and waits for the answer (pull to refresh).
+    /// The journeys on show with their trip (`keepShown()`): what a plan without an answer goes back to.
+    private struct Kept {
+        var from: AppPlace?, query: TimeQuery, via: JourneyVia?, onboard: Journey?, planKey: String?, linkKey: String?
+        var shared: SharedJourney?, isSharedMissing: Bool, sharedBySender: Kante_V1_PlanOptions?, join: Join?
+    }
+    private var kept: Kept? {
+        phase != .loaded ? nil : Kept(from: app.from, query: query, via: via, onboard: onboardJourney, planKey: planKey, linkKey: linkKey,
+                                      shared: shared, isSharedMissing: isSharedMissing, sharedBySender: sharedBySender, join: join)
+    }
+    private func goBack(to k: Kept) {
+        if app.from != k.from { app.from = k.from }
+        (query, via, onboardJourney, planKey, linkKey) = (k.query, k.via, k.onboard, k.planKey, k.linkKey)
+        (shared, isSharedMissing, sharedBySender, join) = (k.shared, k.isSharedMissing, k.sharedBySender, k.join)
+        phase = .loaded
+        say(JourneyTrip.Message.stays)
+    }
+
+    private func fail(_ text: String, canRetry: Bool = false) { (phase, self.canRetry) = (.failed(text), canRetry) }
+
+    /// Plans again and waits for the answer (pull to refresh); without one the journeys stay.
     func refresh() async {
-        plan(keepSelection: true)
+        plan(keepSelection: true, back: kept)
         await task?.value
+    }
+
+    /// Plans on from where the traveller is on journey `id` ("Replan" while following it): leaving now, by the via unless it is behind them.
+    /// Without an answer the journey stays as it was.
+    /// - Parameters:
+    ///   - part: the part of the journey they are on, and how many km into it, as GPS has it
+    ///   - here: where that is; nil without GPS: the trip starts where it did
+    func replan(_ id: String, part: Int?, kmIn: Double, here: CLLocationCoordinate2D?) {
+        let back = kept
+        if via != nil, let t = journey(id: id).flatMap({ timelines[$0.id] }), t.via != nil {
+            via = t.viaAhead(place: part.flatMap { t.place(part: $0, kmIn: kmIn) }, here: here, now: now().timeIntervalSince1970)
+        }
+        // (another way for them, not the link's journey or onto their friend's trip again)
+        forgetLink()
+        query = TimeQuery()
+        if here != nil { app.from = nil }
+        plan(keepSelection: false, back: back)
     }
     /// Waits for the plan under way.
     func settled() async { await task?.value }
@@ -237,8 +330,19 @@ final class JourneyStore {
         (shared, sharedBySender, isSharedMissing, join, restoring, linkKey) = (nil, nil, false, nil, nil, nil)
     }
 
-    /// Forgets the journeys (the trip has no end).
+    private func dropPage() {
+        page += 1
+        loadingMore = false
+    }
+
+    /// Forgets the journeys (the trip has no end), and the copy kept of the one that was on show.
     func clear() {
+        if plannedTo != nil {
+            isReopening = false
+            defaults.removeObject(forKey: JourneyCopy.key)
+        }
+        isReadingLink = false
+        dropPage()
         task?.cancel()
         generation += 1
         tripNumber += 1
@@ -253,16 +357,19 @@ final class JourneyStore {
         phase = .idle
     }
 
-    private func run(_ trip: JourneyTrip, from: AppPlace, to: AppPlace, keep: Journey?, extraMin: Int) async {
-        let started = generation
+    private func run(_ trip: JourneyTrip, from: AppPlace, to: AppPlace, keep: Journey?, back: Kept?, extraMin: Int) async {
+        let started = generation, aboard = keep != nil && keep?.id == onboardJourney?.id
         do {
             let out = try await trip.plan(engine, shelter: shelter, now: now())
             try Task.checkCancellation()
             let known = out.result.map { $0.list + ($0.walk.map { [$0] } ?? []) } ?? []
-            let (list, kept) = out.result.map { JourneyPlanning.keeping(keep, in: $0) } ?? ([], nil)
-            let shown = list + known.filter { j in !list.contains { $0.id == j.id } }
-            let lines = await Self.timelines(shown, to: to.name, via: trip.friend == nil && !out.noVia ? trip.via : nil, extraMin: extraMin)
+            // (the one from on board has a place of its own beside the list)
+            let (list, kept) = out.result.map { aboard ? ($0.list, keep) : JourneyPlanning.keeping(keep, in: $0) } ?? ([], nil)
+            let shown = list + known.filter { j in !list.contains { $0.id == j.id } }, via = trip.friend == nil && !out.noVia ? trip.via : nil
+            var lines = await Self.timelines(shown, to: to.name, via: via, extraMin: extraMin)
             guard started == generation, !Task.isCancelled else { return }
+            // (what is known live of a journey the engine has no more is not to be had again)
+            if let k = kept, !known.contains(where: { $0.id == k.id }), let t = timelines[k.id] { lines[k.id] = t }
             (plannedFrom, plannedTo) = (from, to)
             guard var r = out.result else {
                 show(nil)
@@ -270,7 +377,7 @@ final class JourneyStore {
                 guard started == generation else { return }
                 let asked = query.date ?? now(), day = SwissTime.date(asked)
                 let outside = meta.map { (!$0.validTo.isEmpty && day > $0.validTo) || (!$0.validFrom.isEmpty && day < $0.validFrom) } ?? false
-                phase = outside ? .failed(JourneyListModel.notCovered(asked: asked, validFrom: meta!.validFrom, validTo: meta!.validTo, now: now())) : .noRoute
+                if outside { fail(JourneyListModel.notCovered(asked: asked, validFrom: meta!.validFrom, validTo: meta!.validTo, now: now())) } else { phase = .noRoute }
                 if restoring != nil { forgetLink() }
                 return
             }
@@ -284,7 +391,7 @@ final class JourneyStore {
             join?.meetings = out.meetings
             sharedBySender = out.bySender ? trip.wanted?.options : nil
             isSharedMissing = shared != nil && r.shared == nil
-            copy = nil
+            (copy, isReopening, plannedVia) = (nil, false, via)
             show(r, timelines: lines, selected: kept?.id ?? r.best.id)
             phase = .loaded
             opened(r, trip: trip, viaDropped: out.noVia, isRefresh: keep != nil)
@@ -292,8 +399,10 @@ final class JourneyStore {
             return
         } catch {
             if Task.isCancelled || started != generation { return }
+            let isOutside = (error as? KanteError)?.isOutsideTimetable == true
+            if let back, !isOutside { return goBack(to: back) }
             let text = await failure(error)
-            if started == generation { phase = .failed(text) }
+            if started == generation { fail(text, canRetry: !isOutside && (error as? KanteError)?.reason != .off) }
         }
     }
 
@@ -308,14 +417,18 @@ final class JourneyStore {
     }
 
     private func show(_ r: PlanResult?, timelines: [String: JourneyTimeline] = [:], selected: String? = nil) {
+        let onboard = onboardJourney.flatMap { o in self.timelines[o.id].map { (o.id, $0) } }
         result = r
+        fareless = []
         self.timelines = timelines
-        if let o = onboardJourney, r != nil { self.timelines[o.id] = JourneyTimeline(o, destination: plannedTo?.name ?? "", via: via, extraMin: app.settings.settings.extraChangeMin) }
+        if let onboard, r != nil { self.timelines[onboard.0] = onboard.1 }
         selectedID = selected
-        r == nil ? stopLive() : startLive()
+        // (the steps are new ones: a new round looks at them from the start)
+        stopLive()
+        if r != nil { startLive() }
     }
 
-    private nonisolated static func timelines(_ js: [Journey], to: String, via: JourneyVia?, extraMin: Int) async -> [String: JourneyTimeline] {
+    @concurrent private nonisolated static func timelines(_ js: [Journey], to: String, via: JourneyVia?, extraMin: Int) async -> [String: JourneyTimeline] {
         Dictionary(js.map { ($0.id, JourneyTimeline($0, destination: to, via: $0.viaLeftOut ? nil : via, extraMin: extraMin)) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -326,15 +439,24 @@ final class JourneyStore {
         return JourneyListModel.notCovered(asked: query.date ?? now(), validFrom: meta?.validFrom ?? "", validTo: meta?.validTo ?? "", now: now())
     }
 
-    /// "Leave now" planned again when the app comes back and every departure on the list has left meanwhile.
+    /// The app is back in front: the live times are asked for at once, and "Leave now" is planned again where every departure on the
+    /// list has left meanwhile.
     func returned() async {
-        guard isListGone else { return }
-        // (where the traveller was when it was locked is not where they leave from now: without a new position the list stays)
-        if app.from == nil {
-            for _ in 0..<20 where !isHereNow { try? await Task.sleep(for: .milliseconds(500)) }
-            guard isHereNow, isListGone else { return }
-        }
-        plan()
+        guard isOnline else { return }
+        let polled = isOpen ? Task { await poll() } : nil
+        if isListGone, await isStartKnown(), isListGone { plan(keepSelection: false, back: kept) }
+        await polled?.value
+    }
+    /// (where the traveller was when it was locked is not where they leave from now: without a new position the list stays)
+    private func isStartKnown() async -> Bool {
+        if app.from != nil { return true }
+        for _ in 0..<20 where !isHereNow { try? await Task.sleep(for: .milliseconds(500)) }
+        return isHereNow
+    }
+
+    /// The network is back.
+    func cameOnline() async {
+        if isFailed, canRetry { plan() } else { await returned() }
     }
     private var isHereNow: Bool { app.location.location.map { now().timeIntervalSince($0.timestamp) < 90 } ?? false }
     private var isListGone: Bool {
@@ -347,26 +469,28 @@ final class JourneyStore {
 
     /// Adds the earlier or later journeys for the same trip (`more()`).
     func loadMore(earlier: Bool) async {
-        guard !loadingMore, let old = result, earlier ? canEarlier : canLater else { return }
+        guard phase == .loaded, !loadingMore, let old = result, earlier ? canEarlier : canLater else { return }
+        page += 1
         loadingMore = true
-        defer { loadingMore = false }
-        let started = generation, settings = app.settings.settings
+        let mine = page, settings = app.settings.settings
+        defer { if mine == page { loadingMore = false } }
         do {
             let planner = JourneyPlanner(plan: engine.plan, shelter: shelter)
             guard let (r, moved) = try await planner.more(old, earlier: earlier, chosen: selected, lessOutside: settings.lessOutside) else { return }
-            let lines = await Self.timelines(r.list.filter { timelines[$0.id] == nil }, to: plannedTo?.name ?? "", via: via, extraMin: settings.extraChangeMin)
+            let lines = await Self.timelines(r.list.filter { timelines[$0.id] == nil }, to: plannedTo?.name ?? "", via: plannedVia, extraMin: settings.extraChangeMin)
             // a new plan (or none) has come since: this page belongs to the trip before
-            guard started == generation else { return }
+            guard mine == page else { return }
             result = r
             timelines.merge(lines) { a, _ in a }
             selectedID = selectedID.map { moved[$0] ?? $0 }
             for (old, new) in moved { aliases[old] = new }
             for (k, v) in aliases { if let new = moved[v] { aliases[k] = new } }
             if shared != nil, isSharedMissing, let found = r.shared { isSharedMissing = false; selectedID = found.id }
+            if r.viaLeftOut, !old.viaLeftOut, let via = plannedVia { say(JourneyTrip.Message.viaLeftOut(via.place.title)) }
             startLive()
         } catch {
             // the page stays asked for: tapping again tries again
-            if started == generation { say(JourneyTrip.Message.pageFailed(earlier: earlier)) }
+            if mine == page { say(JourneyTrip.Message.pageFailed(earlier: earlier)) }
         }
     }
 
@@ -399,11 +523,12 @@ final class JourneyStore {
     private func stopLive() {
         liveTask?.cancel()
         (liveTask, liveID, news, walks, asking) = (nil, nil, nil, nil, false)
+        liveRound += 1
     }
-    private var isOnShow: Bool {
-        UIApplication.shared.applicationState == .active && app.path.contains { route in
-            switch route { case .journeys, .journeyDetail, .tracking: return true; default: return false }
-        }
+    private var isOnShow: Bool { UIApplication.shared.applicationState == .active && isOpen }
+    /// The sheet shows journeys.
+    private var isOpen: Bool {
+        app.path.contains { route in switch route { case .journeys, .journeyDetail, .tracking: return true; default: return false } }
     }
 
     /// Asks once for the trips of the journey on show, puts them on it, and routes the walks again that they move.
@@ -412,7 +537,7 @@ final class JourneyStore {
         let asks = t.toAsk(now: now().timeIntervalSince1970)
         guard !asks.isEmpty else { return }
         asking = true
-        let engine = engine
+        let engine = engine, round = liveRound
         let answers = await withTaskGroup(of: (JourneyTimeline.LiveAsk, Kante_V1_Trip?).self) { group in
             for a in asks { group.addTask { (a, try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date })) } }
             var out: [(JourneyTimeline.LiveAsk, Kante_V1_Trip?)] = []
@@ -420,7 +545,7 @@ final class JourneyStore {
             return out
         }
         // (another journey is on show by now, and has its own round)
-        guard id == liveID, var t = timelines[id] else { return }
+        guard round == liveRound, var t = timelines[id] else { return }
         asking = false
         let at = now()
         for (a, trip) in answers {
@@ -431,20 +556,20 @@ final class JourneyStore {
         timelines[id] = t
         if let said = news?.changes(t.rides, now: at), !said.isEmpty { AccessibilityNotification.Announcement(said.joined(separator: " ")).post() }
         await reroute(id)
-        if let t = timelines[id], id == liveID { saved.extend(t.toKeep(shown(t), bySender: sharedBySender != nil), now: now()) }
+        if round == liveRound, let t = timelines[id] { saved.extend(t.toKeep(shown(t), bySender: sharedBySender != nil), now: now()) }
     }
 
     /// Routes the walks again whose platforms or time have changed.
     private func reroute(_ id: String) async {
         guard let t = timelines[id], let due = walks?.due(t), !due.isEmpty else { return }
-        let options = result?.request.options ?? app.settings.settings.planOptions, engine = engine
+        let options = result?.request.options ?? app.settings.settings.planOptions, engine = engine, round = liveRound
         let answers = await withTaskGroup(of: (Int, Kante_V1_Walk?).self) { group in
             for i in due { if let r = t.walkRequest(i, options: options) { group.addTask { (i, try? await engine.walk(r)) } } }
             var out: [(Int, Kante_V1_Walk?)] = []
             for await x in group { out.append(x) }
             return out
         }
-        guard id == liveID, var t = timelines[id] else { return }
+        guard round == liveRound, var t = timelines[id] else { return }
         for (i, w) in answers { walks?.answered(i, w, in: &t, speed: Double(options.walkSpeed)) }
         t.applyLiveTimes(now: now().timeIntervalSince1970)
         timelines[id] = t
@@ -452,8 +577,9 @@ final class JourneyStore {
 
     /// Keeps the journey on show for when there is no signal on coming back; called as the app goes away.
     func keepCopy() {
-        guard phase == .loaded, let t = timeline, let data = JourneyCopy(t, now: now())?.data else { return }
-        defaults.set(data, forKey: JourneyCopy.key)
+        guard phase == .loaded, let t = timeline else { return }
+        // (on foot there is nothing to keep, and the one before is not this trip's)
+        if let data = JourneyCopy(t, now: now())?.data { defaults.set(data, forKey: JourneyCopy.key) } else { defaults.removeObject(forKey: JourneyCopy.key) }
     }
 
     // MARK: Links and saved journeys
@@ -467,17 +593,25 @@ final class JourneyStore {
             return true
         }
         clear()
+        // (the link's trip is not known yet, and the one before is over)
+        (app.from, app.to, via, query) = (nil, nil, nil, TimeQuery())
         let started = generation
+        isReadingLink = true
         app.path = [.journeys]
         phase = .loading
         do {
             let record = try await engine.share(.with { $0.id = id })
             guard started == generation else { return true }
-            if let s = SharedJourney(record: record) { open(shared: s) } else { phase = .idle; say(SharedJourney.Message.unreadable) }
+            if let s = SharedJourney(record: record) { open(shared: s) } else { noLink(SharedJourney.Message.unreadable) }
         } catch {
-            if started == generation { phase = .idle; say(SharedJourney.Message.loading(error)) }
+            if started == generation { noLink(SharedJourney.Message.loading(error)) }
         }
         return true
+    }
+    private func noLink(_ text: String) {
+        (phase, isReadingLink) = (.idle, false)
+        if app.path == [.journeys] { app.path = [] }
+        say(text)
     }
 
     private func open(shared s: SharedJourney) {
@@ -572,10 +706,10 @@ final class JourneyStore {
         return (link.url, text)
     }
 
-    /// Asks for the standard fare of a journey, once: `fares` has it where it is certain.
+    /// Asks for the standard fare of a journey, once a plan: `fares` has it where it is certain.
     func loadFare(_ journey: Journey) async {
         let key = journey.ridesKey
-        guard !key.isEmpty, fares[key] == nil, let fare = await FareQuote.ask(journey, fetch: fetch) else { return }
+        guard !key.isEmpty, fares[key] == nil, fareless.insert(key).inserted, let fare = await FareQuote.ask(journey, fetch: fetch) else { return }
         fares[key] = fare
     }
 

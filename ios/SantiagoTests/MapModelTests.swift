@@ -28,6 +28,16 @@ struct MapZoomTests {
         #expect(ZoomCurve(3).value(at: 12) == 3)
     }
 
+    @Test func aSpanIsThereFromItsFirstZoomToItsLast() {
+        let near = ZoomSpan(from: 15, to: 17)
+        #expect(!near.contains(14.9) && near.contains(15) && near.contains(16.9) && !near.contains(17))
+        #expect(near.contains(14.995)) // (sent to 15, at rest a hair before it)
+        #expect(ZoomSpan(from: 17).contains(23) && ZoomSpan(to: 12).contains(0) && ZoomSpan.all.contains(20))
+        #expect(!ZoomSpan(to: 12).contains(12))
+    }
+
+    @Test func theFewestStopsCount() { #expect([MapStops.all, .none, .edges].min() == MapStops.none) }
+
     @Test func fitTakesTheTighterSide() {
         let box = GeoBox(west: 7.40, south: 46.94, east: 7.48, north: 46.96)
         let wide = MapFit.camera(for: box, width: 300, height: 600, maxZoom: 17)

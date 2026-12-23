@@ -4,7 +4,7 @@ import Foundation
 /// The chosen journey as things to draw (src/app/journey-map.ts, `stepFeatures` of journey-steps.ts): which lines, stops
 /// and signs, from which zoom. How they look is `JourneyMapLayer`'s.
 nonisolated struct JourneyMapParts: Sendable {
-    struct Line: Sendable, Equatable {
+    struct Line: Sendable, Equatable, Identifiable {
         enum Kind: String, Sendable {
             case ride
             /// A walk along streets and paths, over ground.
@@ -16,15 +16,17 @@ nonisolated struct JourneyMapParts: Sendable {
             /// Laid over a walk under a roof.
             case covered
         }
+        /// The same while the traveller goes along it.
+        var id: String
         var kind: Kind
         var step: Int
         var coordinates: [CLLocationCoordinate2D]
-        /// Behind the traveller already.
-        var done = false
+        /// How much of it lies behind the traveller (0…1, as `MapShape.trim` counts).
+        var passed = 0.0
         var color: LineColor?
 
         static func == (a: Line, b: Line) -> Bool {
-            a.kind == b.kind && a.step == b.step && a.done == b.done && a.color == b.color && a.coordinates.count == b.coordinates.count
+            a.id == b.id && a.kind == b.kind && a.step == b.step && a.passed == b.passed && a.color == b.color && a.coordinates.count == b.coordinates.count
         }
     }
 
@@ -95,19 +97,12 @@ nonisolated struct JourneyMapParts: Sendable {
         end = lines.last?.coordinates.last
     }
 
-    /// Adds a line, in two where the traveller is on it.
+    /// Adds a line that starts `from` kilometres into its step.
     private mutating func add(_ c: [CLLocationCoordinate2D], _ kind: Line.Kind, step: Int, from: Double, _ p: Progress?, _ color: LineColor? = nil) {
         guard c.count > 1 else { return }
-        var line = Line(kind: kind, step: step, coordinates: c, color: color)
-        guard let p, step <= p.step else { lines.append(line); return }
-        let length = LiveGeo.cumKm(c).last ?? 0, k = p.km - from
-        if step < p.step || k >= length { line.done = true; lines.append(line); return }
-        if k <= 0 { lines.append(line); return }
-        let (a, b) = Self.split(c, atKm: k)
-        line.coordinates = a
-        line.done = true
+        var line = Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: c, color: color)
+        if let p, step <= p.step { line.passed = step < p.step ? 1 : Self.share(of: c, atKm: p.km - from) }
         lines.append(line)
-        lines.append(Line(kind: kind, step: step, coordinates: b, color: color))
     }
 
     private mutating func ride(_ r: JourneyRide, step i: Int, path: [CLLocationCoordinate2D], color: LineColor, _ p: Progress?,
@@ -206,11 +201,18 @@ nonisolated struct JourneyMapParts: Sendable {
 
     // MARK: - Rules
 
-    static func split(_ c: [CLLocationCoordinate2D], atKm km: Double) -> ([CLLocationCoordinate2D], [CLLocationCoordinate2D]) {
+    /// Which share of a line (0…1) its first `km` are on the map, where a kilometre is longer the further north it is: over
+    /// a whole ride that makes a few hundred metres.
+    static func share(of c: [CLLocationCoordinate2D], atKm km: Double) -> Double {
         let cum = LiveGeo.cumKm(c)
-        guard let j = cum.firstIndex(where: { $0 >= km }), j > 0 else { return (c, []) }
-        let m = LiveGeo.pointAt(c, cum, km: km)
-        return (Array(c[..<j]) + [m], [m] + Array(c[j...]))
+        guard km > 0, let all = cum.last, all > 0 else { return 0 }
+        guard km < all, let j = cum.firstIndex(where: { $0 >= km }), j > 0 else { return 1 }
+        var lengths = [0.0]
+        for (a, b) in zip(c, c.dropFirst()) {
+            lengths.append(lengths[lengths.count - 1] + hypot((b.longitude - a.longitude) / 360, MapFit.mercatorY(b.latitude) - MapFit.mercatorY(a.latitude)))
+        }
+        let part = (km - cum[j - 1]) / max(cum[j] - cum[j - 1], 1e-12)
+        return (lengths[j - 1] + (lengths[j] - lengths[j - 1]) * part) / max(lengths[lengths.count - 1], 1e-15)
     }
 
     /// From which zoom a stop of a ride is drawn: once it is 24 points from its neighbours (its ends: 16 from each other).
@@ -240,16 +242,27 @@ nonisolated struct JourneyMapParts: Sendable {
         (done ? 0.27 : 1) * (focus == nil || focus == step ? on : dim)
     }
 
+    /// An arrow along a walk.
+    struct Arrow {
+        /// Its number along the line, whether or not those before it are in sight.
+        var n: Int
+        var coordinate: CLLocationCoordinate2D
+        var bearing: Double
+        /// How far along the line it is (0…1).
+        var share: Double
+    }
+
     /// The arrows along a walk: points `every` metres apart with the direction there.
-    static func arrows(_ c: [CLLocationCoordinate2D], every: Double, in box: GeoBox, limit: Int = 60) -> [(coordinate: CLLocationCoordinate2D, bearing: Double)] {
+    static func arrows(_ c: [CLLocationCoordinate2D], every: Double, in box: GeoBox, limit: Int = 60) -> [Arrow] {
         let cum = LiveGeo.cumKm(c)
         guard let km = cum.last, every > 0 else { return [] }
-        var out: [(CLLocationCoordinate2D, Double)] = [], j = 1, at = every / 2000
+        var out: [Arrow] = [], j = 1, n = 0, at = every / 2000
         while at < km, out.count < limit {
             while j < cum.count - 1, cum[j] < at { j += 1 }
             let p = LiveGeo.pointAt(c, cum, km: at)
-            if box.contains(p) { out.append((p, LiveGeo.bearing(c[j - 1], c[j]))) }
+            if box.contains(p) { out.append(Arrow(n: n, coordinate: p, bearing: LiveGeo.bearing(c[j - 1], c[j]), share: at / km)) }
             at += every / 1000
+            n += 1
         }
         return out
     }

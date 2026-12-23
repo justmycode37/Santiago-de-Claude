@@ -124,6 +124,19 @@ nonisolated extension JourneyTimeline {
         return (rodePast(on - 1, p) || past, at)
     }
 
+    /// Where the traveller is, from the part of the journey (`Journey.parts`) they are on.
+    func place(part: Int, kmIn: Double) -> StepPlace? {
+        guard journey.parts.indices.contains(part) else { return nil }
+        let n = journey.parts[..<part].count { if case .ride = $0 { true } else { false } }
+        guard case .walk(let w) = journey.parts[part] else { return steps.firstIndex { $0.kind == .ride && $0.ride == n }.map { StepPlace(i: $0, kmIn: kmIn) } }
+        // the walks between two rides: one step, or with a via between them one to it and one on from it
+        let after = steps.firstIndex { $0.kind == .ride && $0.ride == n - 1 }.map { $0 + 1 } ?? 0
+        let next = steps.firstIndex { $0.kind == .ride && $0.ride == n } ?? steps.count
+        let feet = steps.indices[after..<max(after, next)].filter { steps[$0].isFoot }
+        guard let i = feet.first(where: { w.kind == .fromVia && steps[$0].via == .from }) ?? feet.first else { return n > 0 ? StepPlace(i: after - 1, kmIn: .infinity) : nil }
+        return StepPlace(i: i, kmIn: kmIn)
+    }
+
     /// The via as a new plan from here should ask for it: nil once it is behind, with what is left of a stay begun.
     func viaAhead(place p: StepPlace?, here: CLLocationCoordinate2D? = nil, now: Double) -> JourneyVia? {
         guard var out = via else { return nil }

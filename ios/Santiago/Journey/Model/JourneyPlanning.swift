@@ -339,7 +339,7 @@ nonisolated struct JourneyPlanner: Sendable {
     }
 
     /// The page before or after; nil where there is none.
-    func more(_ r: PlanResult, earlier: Bool, chosen: Journey? = nil, lessOutside: Bool) async throws -> (result: PlanResult, moved: [String: String])? {
+    @concurrent func more(_ r: PlanResult, earlier: Bool, chosen: Journey? = nil, lessOutside: Bool) async throws -> (result: PlanResult, moved: [String: String])? {
         guard let cursor = earlier ? r.earlier : r.later else { return nil }
         var page = r.request
         page.page = cursor

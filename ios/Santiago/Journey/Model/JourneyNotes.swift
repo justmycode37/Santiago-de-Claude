@@ -101,11 +101,6 @@ nonisolated enum JourneyNotes {
         }
     }
 
-    /// The alerts about a ride (by the leg's place in the engine's legs): changed platform, delay, cancellation.
-    static func alerts(_ j: Journey, forLeg index: Int) -> [Kante_V1_JourneyAlert] {
-        j.alerts.filter { $0.hasLeg && Int($0.leg) == index }
-    }
-
     // MARK: Walks
 
     /// What a walk has in it, as the engine counts it: "30 steps up", "2 escalators", "lift".

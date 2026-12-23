@@ -20,7 +20,7 @@ nonisolated extension JourneyPlanner {
         var pace = own, any = false
         if s.hasWalkSpeed, s.walkSpeed.isFinite, (0.3...3).contains(s.walkSpeed) { pace.walkSpeed = s.walkSpeed; any = true }
         if s.hasMaxWalkMin, (1...180).contains(s.maxWalkMin) { pace.maxWalkMin = s.maxWalkMin; any = true }
-        if s.hasTransferMarginS, s.transferMarginS <= 1800 { pace.transferMarginS = s.transferMarginS; any = true }
+        if s.hasTransferMarginS, (0...1800).contains(s.transferMarginS) { pace.transferMarginS = s.transferMarginS; any = true }
         if s.modes.isEmpty { pace.modes = [] } else if s.modes.allSatisfy({ $0.rawValue > 0 }) { pace.modes = s.modes; any = true }
         return any ? pace : nil
     }

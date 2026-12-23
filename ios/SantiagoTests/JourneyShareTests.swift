@@ -152,8 +152,21 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertNil(JourneyPlanner.pace(of: nil, over: own))
         XCTAssertNil(pace { $0.walkSpeed = 9 })
         XCTAssertNil(pace { $0.maxWalkMin = 500 })
+        XCTAssertNil(pace { $0.transferMarginS = -3600 })
         let p = pace { $0.transferMarginS = 120; $0.modes = [.rail] }
         XCTAssertEqual([Int(p?.transferMarginS ?? 0), Int(p?.maxWalkMin ?? 0), p?.modes.count ?? 0], [120, 20, 1])
+    }
+
+    func testATimeFarAwayIsNoJourney() throws {
+        XCTAssertNil(SharedJourney(fragment: "r=a1z141z3~~A~~B~~~7~47~8~47.5"))
+        let s = SharedJourney(from: me, to: home, arriveBy: true, at: Int(Fx.at(0)), rides: "")
+        XCTAssertNotNil(SharedJourney(record: s.record))
+        var far = s.record
+        far.at = .max
+        XCTAssertNil(SharedJourney(record: far))
+        XCTAssertEqual(Date(timeIntervalSince1970: 1e12).kanteSeconds, .max)
+        XCTAssertEqual(Date(timeIntervalSince1970: -5).kanteSeconds, 0)
+        XCTAssertEqual(Date(timeIntervalSince1970: .nan).kanteSeconds, 0)
     }
 
     // MARK: The copy kept
