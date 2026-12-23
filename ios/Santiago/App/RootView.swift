@@ -12,8 +12,7 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var app = app
-        MapScreen()
-            .ignoresSafeArea()
+        MapScreen() // (it goes under the bars by itself, and its buttons keep clear of them)
             .sheet(isPresented: $sheetShown, onDismiss: {
                 guard app.wantsOnboarding else { return }
                 app.wantsOnboarding = false

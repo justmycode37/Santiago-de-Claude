@@ -1,92 +1,49 @@
-import MapKit
+import CoreLocation
 import SwiftUI
 
-/// The live vehicles on the map (src/app/live-vehicles.ts): a dot in the line's colour that glides along its way, with an
-/// arrow for the way it drives in; from about zoom 16 the line's label too. A tap opens its card in the sheet.
-struct LiveVehiclesLayer: MapContent {
-    // (given, not read from the environment: map content does not reliably get it)
-    let app: AppModel
-    let store: LiveVehiclesStore
+/// The live vehicles on the map (src/app/live-vehicles.ts): a badge in the line's colour that glides along its way, with an
+/// arrow for the way it drives in; from zoom 16 the line's label. A tap opens its card in the sheet.
+final class LiveVehiclesLayer: MapLayer {
+    private let app: AppModel, store: LiveVehiclesStore
 
-    var body: some MapContent {
-        ForEach(store.markers) { m in
-            Annotation("", coordinate: m.coordinate, anchor: .center) {
-                VehicleDot(marker: m, labelled: store.showsLabels, mapHeading: store.mapHeading)
-                    .onTapGesture {
-                        store.selectedKey = m.id
-                        if case .vehicle? = app.path.last { app.path.removeLast() }
-                        app.open(.vehicle(m.id))
-                    }
-            }
-            .annotationTitles(.hidden)
-            .annotationSubtitles(.hidden)
+    init(app: AppModel, store: LiveVehiclesStore) {
+        self.app = app
+        self.store = store
+    }
+
+    func attach(to surface: MapSurface) {
+        surface.observe { [weak self, weak surface] in
+            guard let self, let surface else { return }
+            let labelled = app.map.zoom >= 16, open = store.selectedKey
+            surface.setMarkers(store.markers.map { v in
+                var m = MapMarker(id: v.id, coordinate: v.coordinate, icon: .vehicle(v.line, labelled: labelled, ringed: v.followed || v.id == open))
+                m.band = .vehicles
+                m.order = v.followed || v.id == open ? 1 : 0.5
+                m.alpha = v.dim ? 0.5 : 1
+                m.rank = .vehicle
+                m.spoken = "\(v.line.label) to \(v.headsign)"
+                return m
+            }, moving: LiveVehiclesStore.tickSeconds)
         }
+    }
+
+    func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
+        store.selectedKey = id
+        if case .vehicle? = app.path.last { app.path.removeLast() }
+        app.open(.vehicle(id))
     }
 }
 
-/// A walk of the followed trip that was asked again from where the traveller was (src/app/walk-reroute.ts): the new way, solid in
-/// sun over the planned one.
-struct TrackingMapLayer: MapContent {
-    let tracking: TrackingStore
-
-    var body: some MapContent {
-        ForEach(tracking.rerouted.keys.sorted(), id: \.self) { i in
-            if let path = tracking.rerouted[i] {
-                MapPolyline(coordinates: path)
-                    .stroke(Color(hex: 0x14161A).opacity(0.55), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                MapPolyline(coordinates: path)
-                    .stroke(Palette.walk, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
-            }
+extension MapIcon {
+    static func vehicle(_ line: ShownLine, labelled: Bool, ringed: Bool) -> MapIcon {
+        let color = LineColors.color(for: line), f = MapDraw.font(11.5, .heavy)
+        let w = labelled ? max(24, MapDraw.width(line.label, f) + 12) : 20, h: CGFloat = 20
+        return MapIcon(key: "vehicle|\(color.bg)|\(color.fg)|\(labelled ? line.label : line.mode.rawValue)|\(ringed)", size: CGSize(width: w, height: h), bleed: 6) { g, r, theme in
+            if ringed { MapDraw.pill(g, r.insetBy(dx: -4.5, dy: -4.5), UIColor(Palette.tang)) }
+            MapDraw.shadow(g) { MapDraw.pill(g, r.insetBy(dx: -1.5, dy: -1.5), theme.casing) }
+            MapDraw.pill(g, r, UIColor(hex: color.bg))
+            let c = CGPoint(x: r.midX, y: r.midY), ink = UIColor(hex: color.fg)
+            if labelled { MapDraw.text(line.label, at: c, f, ink, centred: true) } else { MapDraw.symbol(line.mode.symbol, at: c, size: 9, weight: .bold, ink) }
         }
-    }
-}
-
-/// One vehicle: its line's colour, a small arrow in the direction it drives (turned with the map), the label from zoom 16.
-struct VehicleDot: View {
-    let marker: LiveVehiclesStore.Marker
-    var labelled: Bool
-    var mapHeading: Double
-
-    var body: some View {
-        let color = LineColors.color(for: marker.line)
-        ZStack {
-            if let h = marker.heading {
-                Image(systemName: "arrowtriangle.up.fill")
-                    .font(.system(size: 8))
-                    .foregroundStyle(color.stroke)
-                    .offset(y: labelled ? -17 : -13)
-                    .rotationEffect(.degrees(h - mapHeading))
-                    .frame(width: 36, height: 36)
-            }
-            if labelled {
-                Text(marker.line.label)
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .foregroundStyle(color.badgeForeground)
-                    .lineLimit(1)
-                    .padding(.horizontal, 5)
-                    .frame(minWidth: 22, minHeight: 18)
-                    .background(color.badgeBackground, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color(light: 0xFFFFFF, dark: 0x0B0D10), lineWidth: 1.5))
-            } else {
-                Circle()
-                    .fill(color.badgeBackground)
-                    .overlay(Circle().strokeBorder(Color(light: 0xFFFFFF, dark: 0x0B0D10), lineWidth: 1.5))
-                    .overlay {
-                        Image(systemName: marker.line.mode.symbol)
-                            .font(.system(size: 7, weight: .bold))
-                            .foregroundStyle(color.badgeForeground)
-                    }
-                    .frame(width: 18, height: 18)
-            }
-            if marker.followed {
-                Circle().strokeBorder(Palette.tang, lineWidth: 2.5).frame(width: labelled ? 34 : 28, height: labelled ? 34 : 28)
-            }
-        }
-        .frame(width: 36, height: 36)
-        .opacity(marker.dim ? 0.5 : 1)
-        .contentShape(Circle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(marker.line.label) to \(marker.headsign)")
-        .accessibilityAddTraits(.isButton)
     }
 }
