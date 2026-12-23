@@ -40,7 +40,10 @@ final class PlaceSearchTests: XCTestCase {
         return out
     }
 
+    private let clock = StoppedClock()
+
     override func setUp() {
+        clock.stop(for: self)
         engine.answers { r in r.tags.isEmpty ? Self.byName(r.q) { $0.image = "https://commons.wikimedia.org/b.jpg" } : Self.byTag }
     }
 

@@ -154,6 +154,7 @@ final class SearchReplayTests: XCTestCase {
     private static let folder = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
 
     func testTheRowsOfTheWeb() async throws {
+        StoppedClock().stop(for: self) // (every source has its say, however long it takes)
         let other = ProcessInfo.processInfo.environment["SEARCH_REPLAY"].map { URL(fileURLWithPath: $0) }
         let r = try JSONDecoder().decode(Recording.self, from: try Data(contentsOf: other ?? Self.folder.appendingPathComponent("Fixtures/search-replay.json")))
         let engine = try Engine(r), answers = try r.web.mapValues { try JSONEncoder().encode($0) }

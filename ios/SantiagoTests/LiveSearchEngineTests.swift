@@ -37,7 +37,12 @@ final class LiveSearchEngineTests: XCTestCase {
         return LiveSearchEngine(KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: c)))
     }
 
-    override func setUp() { (Wire.isOff, Wire.asked) = (true, []) }
+    private let clock = StoppedClock()
+
+    override func setUp() {
+        clock.stop(for: self)
+        (Wire.isOff, Wire.asked) = (true, [])
+    }
 
     func testBackOnlineItIsAskedAgainAtOnce() async {
         let engine = newEngine()
@@ -60,8 +65,7 @@ final class LiveSearchEngineTests: XCTestCase {
         _ = await engine.ready()
         Wire.isOff = false
         _ = try? await engine.search(.init(), quiet: true)
-        for _ in 0..<400 where !engine.knowsNames { try? await Task.sleep(for: .milliseconds(5)) }
-        XCTAssertTrue(engine.knowsNames)
+        await eventually { engine.knowsNames }
         _ = try? await engine.search(.init(), quiet: true)
         XCTAssertEqual(Wire.asked.count { $0 == "GetMeta" }, 2, "asked once more, then known")
     }

@@ -141,7 +141,7 @@ final class SearchSession {
         if results.isEmpty { message = .searching }
         let pause = isKept(q) ? Self.keptPauseMs : Self.pauseMs
         typing = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(pause))
+            try? await Within.sleep(pause / 1000)
             if !Task.isCancelled { self?.start(q) }
         }
         typeAhead(q)
@@ -364,9 +364,10 @@ final class SearchSession {
         if final, offline, results.isEmpty || isPartial { waitsForNetwork = true }
         listed = (q, true)
         answeredText = q
-        // the engine's rows lead the list for a name; a stop, a town or an address on top is what Enter takes
+        // the engine's rows lead the list for a name; a stop, a town or an address on top is what Enter takes, unless it is so far
+        // from you that a nearer row still to come could pass it (`SearchRank.nudgeNearYou`)
         let kindsKnown = a.tilesDone || env.tiles?.kinds.isEmpty == false
-        if a.sources.kante?.isEmpty == false, results.first?.isPlace == false, kindsKnown, a.sources.local.kinds.isEmpty, placeCategory == nil,
+        if a.sources.kante?.isEmpty == false, let top = results.first, !top.isPlace, gps.map({ $0.km(to: top.position) <= SearchRank.sameNameKm }) ?? true, kindsKnown, a.sources.local.kinds.isEmpty, placeCategory == nil,
            PlaceCategory.match(PlaceSearch.splitOpenNow(remoteText(q)).text) == nil { certain?() }
     }
 
@@ -428,7 +429,7 @@ final class SearchSession {
 
     private func askAhead(after ms: Double) {
         ahead.timer = Task { [weak self] in
-            if ms > 0 { try? await Task.sleep(for: .milliseconds(ms)) }
+            if ms > 0 { try? await Within.sleep(ms / 1000) }
             if !Task.isCancelled { await self?.askAhead() }
         }
     }
