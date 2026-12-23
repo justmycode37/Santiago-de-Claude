@@ -29,6 +29,28 @@
         }
       }
     },
+    "%@ down to level %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hinunter zu Ebene %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ descendant au niveau %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in discesa al livello %@"
+          }
+        }
+      }
+    },
     "%@ journeys": {},
     "%@ on foot": {
       "localizations": {
@@ -92,6 +114,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ salvato. Non è più impostato come %2$@."
+          }
+        }
+      }
+    },
+    "%@ to %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nach %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ vers %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ per %@"
+          }
+        }
+      }
+    },
+    "%@ up to level %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hinauf zu Ebene %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ montant au niveau %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in salita al livello %@"
           }
         }
       }
@@ -2356,7 +2422,6 @@
       }
     },
     "Bay": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -7221,6 +7286,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Masso erratico"
+          }
+        }
+      }
+    },
+    "Escalator": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rolltreppe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escalator"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scala mobile"
           }
         }
       }
@@ -12235,7 +12322,6 @@
       }
     },
     "Lift": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -16527,7 +16613,6 @@
       }
     },
     "Pier": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -16933,7 +17018,6 @@
       }
     },
     "Platform": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -17769,6 +17853,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ramen"
+          }
+        }
+      }
+    },
+    "Ramp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rampe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rampe"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rampa"
           }
         }
       }
@@ -21097,6 +21203,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stadio"
+          }
+        }
+      }
+    },
+    "Stairs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Treppe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escalier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scale"
           }
         }
       }

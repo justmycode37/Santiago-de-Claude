@@ -78,6 +78,17 @@ final class MapSurface {
 
     func setShapes(_ list: [MapShape]) { host.setShapes(list, of: self) }
 
+    /// The whole map on the screen.
+    var bounds: CGRect { host.view.bounds }
+    /// nil: the map has no size yet.
+    func projection() -> MapProjection? { host.projection() }
+    /// The camera is on its way.
+    var isMoving: Bool { host.isMoving }
+    /// Nobody sees the map (`MapModel.isCovered`). Observed.
+    var isCovered: Bool { host.model.isCovered }
+    /// A sheet of the map to draw on frame by frame; taken away with `close()`.
+    func ground(band: MapBand) -> MapGround { MapGround(host: host, band: band) }
+
     // MARK: What makes room for the layer
 
     /// Apple's map is greyer while this layer shows something that matters more, as the journey does.

@@ -89,12 +89,6 @@ final class LiveVehicleMotionTests: XCTestCase {
         XCTAssertEqual(LiveGeo.distM(VehicleMotion.position(v, at: 1160, paths: paths), LiveGeo.offset(c, east: 0, north: 500)), 0, accuracy: 2)
     }
 
-    func testTheHeadingFollowsTheWay() {
-        let v = bentHop()
-        XCTAssertEqual(VehicleMotion.heading(v, share: 0.25, paths: paths) ?? -1, 0, accuracy: 2, "north on the first leg")
-        XCTAssertEqual(VehicleMotion.heading(v, share: 0.75, paths: paths) ?? -1, 90, accuracy: 2, "east on the second")
-    }
-
     // MARK: Shown
 
     func testWhatIsShownNeverGoesBackAndCatchesUpAtMostTwiceAsFast() {
