@@ -26,4 +26,4 @@ const index = readFileSync(join(root, 'stations3d', 'index.js'), 'utf8');
 const models = JSON.parse(index.slice(index.indexOf('{', index.indexOf('STATION3D_INDEX')), index.lastIndexOf('}') + 1));
 writeFileSync(join(out, 'journey-station3d.json'), JSON.stringify(models));
 
-console.log(`${Object.keys(models).length} stops with a 3D station, ${Object.keys(table).length} operators, ${Object.keys(data.q).length} boarding points (${data.date})`);
+console.log(`${Object.keys(models).length} stops with a 3D station, ${Object.keys(table).length} operators, ${data.s.split(',').length + data.s.split(';').length - 1} boarding points (${data.date})`);
