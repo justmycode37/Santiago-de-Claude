@@ -29,6 +29,7 @@ final class NowStore {
     @ObservationIgnored private let engine: JourneyEngine
     @ObservationIgnored private let shelter: Shelter
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let savedJourneys: SavedJourneyStore?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let online: () -> Bool
     /// The last answers, also of the last time the app was open: what is shown without a connection.
@@ -46,9 +47,10 @@ final class NowStore {
 
     private struct Kept: Codable { var options: [NowOption]; var asked: Double; var lat: Double; var lon: Double }
 
-    init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: Shelter = .bundled, defaults: UserDefaults = .standard,
+    init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: Shelter = .bundled, defaults: UserDefaults = .standard, savedJourneys: SavedJourneyStore? = nil,
          now: @escaping () -> Date = { AppClock.now }, online: (() -> Bool)? = nil) {
         (self.app, self.search, self.shelter, self.defaults, self.now) = (app, search, shelter, defaults, now)
+        self.savedJourneys = savedJourneys
         self.engine = engine ?? JourneyEngine(app.kante)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
         kept = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: Kept].self, from: $0) } ?? [:]
@@ -75,7 +77,7 @@ final class NowStore {
     /// Which cards there are.
     func update() {
         let t = now(), ms = t.timeIntervalSince1970 * 1000
-        let journeys = app.journeys.saved.list(now: t).compactMap { s -> NowTargets.Route? in
+        let journeys = (savedJourneys ?? app.journeys.saved).list(now: t).compactMap { s -> NowTargets.Route? in
             guard let from = s.j.from.place.historyPlace, let to = s.j.to.place.historyPlace else { return nil }
             return .init(id: s.id, from: from, to: to)
         }

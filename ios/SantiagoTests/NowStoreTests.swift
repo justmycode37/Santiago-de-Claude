@@ -40,7 +40,8 @@ final class NowStoreTests: XCTestCase {
     }
     private func newStore() -> NowStore {
         let answers = answers
-        return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults, now: { answers.now }, online: { answers.isOnline })
+        return NowStore(app: app, search: search, engine: answers.engine, shelter: .empty, defaults: defaults,
+                        savedJourneys: SavedJourneyStore(defaults: defaults), now: { answers.now }, online: { answers.isOnline })
     }
     private func pass(_ minutes: Double) { answers.now += minutes * 60 }
     private func next(_ s: NowStore, _ i: Int = 0) -> NowOption? { NowOption.next(s.cards[i].options, now: answers.now.timeIntervalSince1970) }
