@@ -26,7 +26,7 @@ enum JourneyScenes {
     static var step: StepFocus?
     /// An add-on that offers a way and covers the start, for the scenes "journeys-offer" and "journey-offer".
     static var addons: [any TripAddon] { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"]?.contains("-offer") == true ? [SceneAddon()] : [] }
-    enum Sheet: Equatable { case time, pick(TripEnd, String) }
+    enum Sheet: Equatable { case time, options, pick(TripEnd, String) }
 
     static let all: [String: DebugScene.Run] = [
         // the list
@@ -51,6 +51,7 @@ enum JourneyScenes {
         "journeys-none": { app, trip in await pretend(app, trip, .noRoute) },
         "journeys-busy": { app, trip in await pretend(app, trip, .failed("The journey engine can't be reached right now.")) },
         "journeys-time": { app, trip in sheet = .time; await list(app, trip) },
+        "journeys-options": { app, trip in sheet = .options; await all["journeys-via"]!(app, trip) },
         "journeys-pick": { app, text in sheet = .pick(.to, text); await list(app, "") },
         "journeys-pick-from": { app, text in sheet = .pick(.from, text); await list(app, "") },
         "journeys-saved": { app, trip in
@@ -59,6 +60,13 @@ enum JourneyScenes {
             try? await Task.sleep(for: .seconds(1))
             app.journeys.end()
             (app.from, app.to) = (nil, nil)
+            app.detent = .large
+        },
+        "journeys-back": { app, stop in // the list, asked for on a stop's board
+            await all["board"]!(app, stop)
+            app.from = await DebugScene.place("Bern", app)
+            app.to = await DebugScene.place("Luzern", app)
+            app.open(.journeys)
             app.detent = .large
         },
         "journeys-notice": { app, trip in
@@ -89,6 +97,17 @@ enum JourneyScenes {
             await shared(app, trip)
             await ready(app)
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
+        },
+        "journey-track": { app, trip in
+            await list(app, trip)
+            // (one that arrives late, if there is one: the bar says so)
+            let late = app.journeys.journeys.first { app.journeys.timelines[$0.id]?.rides.last.map { ($0.to.live(arrival: true) ?? 0) - ($0.to.timetabledArr.map(Double.init) ?? .infinity) >= 60 } == true }
+            if let j = late ?? app.journeys.selected {
+                app.journeys.select(j)
+                app.open(.journeyDetail(j.id))
+                app.open(.tracking(j.id))
+                app.detent = .half
+            }
         },
         "journey-gone": { app, _ in app.open(.journeyDetail("nothing")) },
         // departures: a stop's number, and a platform after a slash

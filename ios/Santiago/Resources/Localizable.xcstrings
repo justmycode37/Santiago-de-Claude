@@ -3626,7 +3626,9 @@
         }
       }
     },
-    "AR": {},
+    "AR": {
+      "extractionState": "manual"
+    },
     "AR camera": {
       "localizations": {
         "de": {
@@ -11332,6 +11334,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Grande magazzino"
+          }
+        }
+      }
+    },
+    "Departure %@, arrival %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt %@, Ankunft %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ %@, arrivée %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza %@, arrivo %@"
           }
         }
       }
@@ -39720,28 +39744,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ticino"
-          }
-        }
-      }
-    },
-    "Ticket": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Billett"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Billet"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Biglietto"
           }
         }
       }
