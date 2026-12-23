@@ -216,7 +216,7 @@ def roofs(b):
         b.flat(f, 424.63, 'gravel')
         q = [(7.1, 21.0, 425.08), (7.1, 27.7, 425.38), (5.8, 27.7, 425.38), (5.8, 31.8, 425.62), (-5.8, 31.8, 425.62), (-5.8, 27.7, 425.38), (-7.1, 27.7, 425.38), (-7.1, 21.0, 425.08)]
         b.face([q[0], q[1], q[6], q[7]], 'gravel'); b.face([q[2], q[3], q[4], q[5]], 'gravel')
-        b.wall((5.8, 31.8), (-5.8, 31.8), 424.55, 425.62, S)
+        b.wall((5.8, 31.8), (-5.8, 31.8), 424.55, 425.62, S); b.wall((-7.1, 21.0), (7.1, 21.0), 424.55, 425.08, 'gravel')
         if b.lod < 2:
             for a, c in ((q[0], q[1]), (q[6], q[7])): b.face([(*a[:2], 424.6), (*c[:2], 424.6), c, a], 'gravel')
             for s in (-1, 1) if b.lod == 0 else (): x0, x1 = sorted((s * 9.25, s * 11.85)); b.box(x0, 20.6, 424.6, x1, 23.0, 425.65, Z)
@@ -237,7 +237,7 @@ def auditorium(b):
         b.lathe(cx, cy, [(1.55, 429.7), (1.55, 430.3), (1.35, 430.4), (1.35, 432.2), (1.72, 432.35), (1.72, 432.55), (1.42, 432.65), (1.25, 433.1), (0.9, 433.5), (0.42, 433.8), (0.2, 433.95), (0.12, 434.3), (0.28, 434.5), (0.1, 434.75), (0.03, 435.2), (0, 435.2)] if b.lod == 0 else [(1.45, 429.7), (1.45, 432.2), (1.72, 432.4), (1.25, 433.1), (0.4, 433.8), (0, 435.1)] if b.lod == 1 else [(1.6, 429.7), (1.6, 432.5), (0, 434.6)], Z, k, 30, ph)
         if b.lod == 0:
             for i in range(8):
-                t = math.radians(45 * i); u, v = math.cos(t), math.sin(t); m = 1.35 * math.cos(math.pi / 8) + 0.03; p = [(cx + m * u - s * 0.36 * v, cy + m * v + s * 0.36 * u) for s in (-1, 1)]
+                t = math.radians(45 * i); u, v = math.cos(t), math.sin(t); m = 1.35 * math.cos(math.pi / 8) + 0.012; p = [(cx + m * u - s * 0.36 * v, cy + m * v + s * 0.36 * u) for s in (-1, 1)]
                 b.face([(*p[0], 430.6), (*p[1], 430.6), (*p[1], 432.05), (*p[0], 432.05)], 'glass'); t += math.pi / 8; x, y = cx + 1.6 * math.cos(t), cy + 1.6 * math.sin(t); b.lathe(x, y, [(0.12, 432.5), (0, 433.15)], Z, 4, 40)
 
 
@@ -285,6 +285,12 @@ def oculus(b, x, y, z, face):
         if b.lod == 0: b.hull([(e * 0.8, y, 0.72) for e in (-1, 1) for y in (-0.45, 0.4)] + [(0, -0.45, 1.3), (0, 0.6, 1.3), (-0.8, -0.45, 0.6), (0.8, -0.45, 0.6)], Z)
 
 
+def sitting(b, x, y, z, h, face):
+    """A seated figure whose knees stand out over the edge of its block: closed from below."""
+    b.statue(x, y, z, h, S, face, seated=True); n = b.pick(8, 4)
+    with b.at(x, y, z, turn=180 - face): b.flat([(0.21 * h * math.cos(math.tau * (i + 0.5) / n), -0.14 * h + 0.24 * h * math.sin(math.tau * (i + 0.5) / n)) for i in range(n)], 0, S, up=False)
+
+
 def statues(b):
     if b.lod == 2:
         with b.part('statues'):
@@ -297,6 +303,6 @@ def statues(b):
             for k in (-1, 1):  # wings, and the two children at the figure's feet
                 b.hull([(x + k * 0.15, y - 0.25, z + 2.6), (x + k * 0.15, y - 0.45, z + 3.1), (x + k * 1.05, y - 1.05, z + 4.0), (x + k * 1.15, y - 0.95, z + 3.6), (x + k * 0.6, y - 0.5, z + 2.0), (x + k * 0.4, y - 0.7, z + 3.4)], S)
                 if b.lod == 0: b.statue(x + k * 0.85, y + 0.3, z + 0.55, 1.7, S, 0, seated=True)
-            x = s * 16.35; b.statue(x, 28.0, 425.8, 2.1, S, 0, seated=True)
+            x = s * 16.35; sitting(b, x, 28.0, 425.8, 2.1, 0)
             for k in (-1, 1): b.hull([(x + k * 0.12, 27.75, 426.9), (x + k * 0.12, 27.6, 427.2), (x + k * 0.8, 27.35, 427.4), (x + k * 0.85, 27.45, 427.0), (x + k * 0.5, 27.6, 426.5)], S)
-            b.statue(s * 16.75, 22.9, 425.8, 2.0, S, 90 * s, seated=True)
+            sitting(b, s * 16.75, 22.9, 425.8, 2.0, 90 * s)
