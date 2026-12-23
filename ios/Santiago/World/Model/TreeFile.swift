@@ -37,84 +37,330 @@ nonisolated struct TreeFile: Sendable {
     var trees: [Tree] = []
 
     init(_ data: Data, _ key: TileKey) throws {
-        var found: [(x: Double, y: Double, ground: Double, tall: Double)] = []
+        var foundX: [Double] = [], foundY: [Double] = [], foundG: [Double] = [], foundT: [Double] = []
+        var least = Double.infinity, most = -Double.infinity
         let rect = TreeGrid.rect(key)
-        try Self.parts(data[...], depth: 0) { p in
-            func word(_ i: Int) throws -> Int { try Self.word(p, i * 4) }
-            let ftJSON = try word(3), ftBin = try word(4), btJSON = try word(5), body = 32 + ftJSON
-            guard ftJSON > 0, body + ftBin + btJSON <= p.count, let table = try JSONSerialization.jsonObject(with: p.sub(32, ftJSON)) as? [String: Any],
-                  let n = (table["INSTANCES_LENGTH"] as? NSNumber)?.intValue, n >= 0, n < 200_000 else { throw Failure.damaged }
-            func offset(_ k: String) -> Int? { ((table[k] as? [String: Any])?["byteOffset"] as? NSNumber)?.intValue }
-            guard n > 0 else { return }
-            guard let position = offset("POSITION"), position >= 0, position <= ftBin - n * 12 else { throw Failure.damaged }
-            let scale = offset("SCALE")
-            if let scale, scale < 0 || scale > ftBin - n * 4 { throw Failure.damaged }
-            let middle = (table["RTC_CENTER"] as? [NSNumber])?.map(\.doubleValue) ?? [0, 0, 0]
-            guard middle.count == 3 else { throw Failure.damaged }
-            let names = btJSON > 0 ? try JSONSerialization.jsonObject(with: p.sub(body + ftBin, btJSON)) as? [String: Any] : nil
-            let heights = (names?["Height"] as? [NSNumber])?.map(\.doubleValue)
-            func float(_ at: Int) throws -> Double { Double(Float(bitPattern: UInt32(truncatingIfNeeded: try Self.word(p, body + at)))) }
-            for i in 0..<n {
-                let e = SIMD3(try float(position + i * 12) + middle[0], try float(position + i * 12 + 4) + middle[1], try float(position + i * 12 + 8) + middle[2])
-                let g = Self.place(e), tall = try scale.map { try float($0 + i * 4) } ?? 12
-                // (above the sea; the file's own measure is above the ellipsoid, some 50 m more here)
-                let ground = heights.flatMap { i < $0.count ? $0[i] : nil } ?? g.height - 50
-                guard g.height.isFinite, tall.isFinite, tall > 1, ground > 100, ground < 4800 else { continue }
-                let x = (LocalFrame.x(g.longitude) - rect.west) / rect.width, y = (LocalFrame.y(g.latitude) - rect.north) / rect.height
-                guard x > -0.2, x < 1.2, y > -0.2, y < 1.2 else { continue }
-                found.append((min(1, max(0, x)), min(1, max(0, y)), ground, min(60, tall)))
+        let invW = 1.0 / rect.width, invH = 1.0 / rect.height
+
+        try data.withUnsafeBytes { all in
+            guard let base = all.baseAddress else { throw Failure.damaged }
+            try Self.parts(base, count: all.count, depth: 0) { p, count in
+                guard count >= 32 else { throw Failure.damaged }
+                @inline(__always) func word(_ i: Int) -> Int {
+                    Int(UInt32(littleEndian: p.loadUnaligned(fromByteOffset: i * 4, as: UInt32.self)))
+                }
+                let ftJSON = word(3), ftBin = word(4), btJSON = word(5), body = 32 + ftJSON
+                guard ftJSON > 0, ftBin >= 0, btJSON >= 0, body <= count, ftBin <= count - body, btJSON <= count - body - ftBin else {
+                    throw Failure.damaged
+                }
+                let ft = try Self.parseFeatureTable(p.assumingMemoryBound(to: UInt8.self) + 32, count: ftJSON)
+                let n = ft.count
+                guard n >= 0, n < 200_000 else { throw Failure.damaged }
+                guard n > 0 else { return }
+                guard let position = ft.position, position >= 0, position <= ftBin - n * 12 else { throw Failure.damaged }
+                if let scale = ft.scale, scale < 0 || scale > ftBin - n * 4 { throw Failure.damaged }
+                let heights: [Double]?
+                if btJSON > 0 {
+                    heights = try Self.parseHeights(p.assumingMemoryBound(to: UInt8.self) + body + ftBin, count: btJSON)
+                } else {
+                    heights = nil
+                }
+
+                let posBase = p + body + position
+                let scaleBase = ft.scale.map { p + body + $0 }
+                let m0 = ft.middle.x, m1 = ft.middle.y, m2 = ft.middle.z
+                foundX.reserveCapacity(foundX.count + n)
+                foundY.reserveCapacity(foundY.count + n)
+                foundG.reserveCapacity(foundG.count + n)
+                foundT.reserveCapacity(foundT.count + n)
+
+                for i in 0..<n {
+                    let o = i &* 12
+                    let px = Double(Float(bitPattern: UInt32(littleEndian: posBase.loadUnaligned(fromByteOffset: o, as: UInt32.self)))) + m0
+                    let py = Double(Float(bitPattern: UInt32(littleEndian: posBase.loadUnaligned(fromByteOffset: o + 4, as: UInt32.self)))) + m1
+                    let pz = Double(Float(bitPattern: UInt32(littleEndian: posBase.loadUnaligned(fromByteOffset: o + 8, as: UInt32.self)))) + m2
+                    let g = Self.place(SIMD3(px, py, pz))
+                    let tall: Double
+                    if let sb = scaleBase {
+                        tall = Double(Float(bitPattern: UInt32(littleEndian: sb.loadUnaligned(fromByteOffset: i &* 4, as: UInt32.self))))
+                    } else {
+                        tall = 12
+                    }
+                    let ground: Double
+                    if let h = heights, i < h.count { ground = h[i] } else { ground = g.height - 50 }
+                    guard g.height.isFinite, tall.isFinite, tall > 1, ground > 100, ground < 4800 else { continue }
+                    let x = (LocalFrame.x(g.longitude) - rect.west) * invW
+                    let y = (LocalFrame.y(g.latitude) - rect.north) * invH
+                    guard x > -0.2 && x < 1.2 && y > -0.2 && y < 1.2 else { continue }
+                    foundX.append(x < 0 ? 0 : (x > 1 ? 1 : x))
+                    foundY.append(y < 0 ? 0 : (y > 1 ? 1 : y))
+                    foundG.append(ground)
+                    foundT.append(tall < 60 ? tall : 60)
+                    if ground < least { least = ground }
+                    if ground > most { most = ground }
+                }
             }
         }
-        guard let least = found.map(\.ground).min(), let most = found.map(\.ground).max() else { return }
+
+        let nFound = foundG.count
+        guard nFound > 0 else { return }
         (low, range) = (Float(least), Float(max(0.01, most - least)))
+        let invRange = 65535.0 / Double(range)
         var chance: UInt32 = 2_166_136_261 ^ UInt32(truncatingIfNeeded: Int(key.x) &* 73_856_093 ^ Int(key.y) &* 19_349_663)
-        trees = found.map { t in
-            chance = chance &* 1_664_525 &+ 1_013_904_223
-            return Tree(x: UInt16(t.x * 65535), y: UInt16(t.y * 65535), ground: UInt16((t.ground - least) / Double(range) * 65535 > 65535 ? 65535 : (t.ground - least) / Double(range) * 65535),
-                        tall: UInt8(min(255, t.tall * 4)), seed: UInt8(chance >> 24))
+
+        // Build unsorted trees and count seed histogram in one pass for O(N) stable descending counting sort!
+        var counts = [Int](repeating: 0, count: 256)
+        let unsorted = [Tree](unsafeUninitializedCapacity: nFound) { dst, used in
+            let dP = dst.baseAddress!
+            for i in 0..<nFound {
+                chance = chance &* 1_664_525 &+ 1_013_904_223
+                let seed = UInt8(chance >> 24)
+                counts[Int(seed)] &+= 1
+                let gScaled = (foundG[i] - least) * invRange
+                let gVal = UInt16(gScaled > 65535 ? 65535 : (gScaled < 0 ? 0 : gScaled))
+                let tVal = UInt8(min(255.0, foundT[i] * 4))
+                dP[i] = Tree(x: UInt16(foundX[i] * 65535), y: UInt16(foundY[i] * 65535), ground: gVal, tall: tVal, seed: seed)
+            }
+            used = nFound
         }
-        // (those seen from furthest away first: then from afar only a part of them is drawn at all)
-        trees.sort { $0.seed > $1.seed }
+        // Prefix sum from seed 255 down to 0 so higher seeds come first, preserving relative order (stable!)
+        var offsets = [Int](repeating: 0, count: 256)
+        var running = 0
+        for s in stride(from: 255, through: 0, by: -1) {
+            offsets[s] = running
+            running += counts[s]
+        }
+        trees = [Tree](unsafeUninitializedCapacity: nFound) { dst, used in
+            let dP = dst.baseAddress!
+            unsorted.withUnsafeBufferPointer { src in
+                let sP = src.baseAddress!
+                for i in 0..<nFound {
+                    let tr = sP[i]
+                    let bucket = Int(tr.seed)
+                    let pos = offsets[bucket]
+                    offsets[bucket] = pos &+ 1
+                    dP[pos] = tr
+                }
+            }
+            used = nFound
+        }
     }
 
-    private static func word(_ p: Data.SubSequence, _ at: Int) throws -> Int {
-        guard at >= 0, at + 4 <= p.count else { throw Failure.damaged }
-        return p.withUnsafeBytes { Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: at, as: UInt32.self))) }
-    }
-
-    /// Each "i3dm" in a file.
-    private static func parts(_ p: Data.SubSequence, depth: Int, _ body: (Data.SubSequence) throws -> Void) throws {
-        let kind = p.prefix(4)
-        if kind == Data("i3dm".utf8) { return try body(p) }
-        guard kind == Data("cmpt".utf8), depth < 3 else { throw Failure.damaged }
+    private static func parts(_ p: UnsafeRawPointer, count: Int, depth: Int, _ body: (UnsafeRawPointer, Int) throws -> Void) throws {
+        guard count >= 16 else { throw Failure.damaged }
+        let magic = UInt32(littleEndian: p.loadUnaligned(fromByteOffset: 0, as: UInt32.self))
+        if magic == 0x6d64_3369 { return try body(p, count) } // "i3dm"
+        guard magic == 0x7470_6d63, depth < 3 else { throw Failure.damaged } // "cmpt"
+        let tileCount = min(1000, Int(UInt32(littleEndian: p.loadUnaligned(fromByteOffset: 12, as: UInt32.self))))
         var at = 16
-        for _ in 0..<min(1000, try word(p, 12)) {
-            let n = try word(p, at + 8)
-            guard n >= 16, at + n <= p.count else { throw Failure.damaged }
-            try parts(p.sub(at, n), depth: depth + 1, body)
+        for _ in 0..<tileCount {
+            guard at + 12 <= count else { throw Failure.damaged }
+            let n = Int(UInt32(littleEndian: p.loadUnaligned(fromByteOffset: at + 8, as: UInt32.self)))
+            guard n >= 16, n <= count - at else { throw Failure.damaged }
+            try parts(p + at, count: n, depth: depth + 1, body)
             at += n
         }
     }
 
     /// From the earth's own axes to a place (Bowring's way, exact to millimetres here).
-    static func place(_ e: SIMD3<Double>) -> (latitude: Double, longitude: Double, height: Double) {
+    @inline(__always) static func place(_ e: SIMD3<Double>) -> (latitude: Double, longitude: Double, height: Double) {
         let a = 6_378_137.0, f = 1 / 298.257223563, b = a * (1 - f), e2 = f * (2 - f), d2 = (a * a - b * b) / (b * b)
         let p = (e.x * e.x + e.y * e.y).squareRoot(), t = atan2(e.z * a, p * b)
-        let lat = atan2(e.z + d2 * b * pow(sin(t), 3), p - e2 * a * pow(cos(t), 3)), n = a / (1 - e2 * sin(lat) * sin(lat)).squareRoot()
-        return (lat * 180 / .pi, atan2(e.y, e.x) * 180 / .pi, p / cos(lat) - n)
+        let st = sin(t), ct = cos(t)
+        let lat = atan2(e.z + d2 * b * (st * st * st), p - e2 * a * (ct * ct * ct))
+        let slat = sin(lat), n = a / (1 - e2 * slat * slat).squareRoot()
+        return (lat * (180 / .pi), atan2(e.y, e.x) * (180 / .pi), p / cos(lat) - n)
     }
 
     /// nil: no tree in it.
     func blob() throws -> TileBlob? {
         guard !trees.isEmpty else { return nil }
+        var maxTall: UInt8 = 0
+        trees.withUnsafeBufferPointer { tp in
+            for i in 0..<tp.count { if tp[i].tall > maxTall { maxTall = tp[i].tall } }
+        }
         var w = TileBlob.Writer()
-        w.add([low, range, trees.reduce(Float(0)) { max($0, Float($1.tall) / 4) }, Float(trees.count)])
+        w.add([low, range, Float(maxTall) * 0.25, Float(trees.count)])
         w.add(trees)
         return try w.blob()
     }
-}
 
-private nonisolated extension Data {
-    /// A part of it, counted from its own start.
-    func sub(_ at: Int, _ n: Int) -> Data { self[index(startIndex, offsetBy: at)..<index(startIndex, offsetBy: at + n)] }
+    // MARK: Fast UTF-8 JSON parsers for i3dm feature & batch tables (zero NSNumber/NSArray boxing)
+
+    private struct FeatureTable {
+        var count = -1
+        var position: Int?
+        var scale: Int?
+        var middle = SIMD3<Double>.zero
+    }
+
+    private struct Scanner {
+        let p: UnsafePointer<UInt8>
+        let end: Int
+        var at: Int = 0
+
+        @inline(__always) mutating func skipWS() {
+            while at < end {
+                let c = p[at]
+                if c == 0x20 || c == 0x09 || c == 0x0a || c == 0x0d || c == 0 { at += 1 } else { break }
+            }
+        }
+        @inline(__always) mutating func expect(_ b: UInt8) throws {
+            skipWS(); guard at < end, p[at] == b else { throw Failure.damaged }; at += 1
+        }
+        @inline(__always) mutating func scanString() throws -> (Int, Int) {
+            skipWS(); guard at < end, p[at] == 0x22 else { throw Failure.damaged }; at += 1
+            let start = at
+            while at < end {
+                let c = p[at]
+                if c == 0x22 { let len = at - start; at += 1; return (start, len) }
+                if c == 0x5c { at += 2; guard at <= end else { throw Failure.damaged }; continue }
+                at += 1
+            }
+            throw Failure.damaged
+        }
+        @inline(__always) func eq(_ tok: (Int, Int), _ s: StaticString) -> Bool {
+            guard tok.1 == s.utf8CodeUnitCount else { return false }
+            let t = s.utf8Start, src = p + tok.0
+            for i in 0..<tok.1 where src[i] != t[i] { return false }
+            return true
+        }
+        @inline(__always) mutating func readDouble() throws -> Double {
+            skipWS()
+            let start = at
+            guard at < end else { throw Failure.damaged }
+            var neg = false
+            if p[at] == 0x2d { neg = true; at += 1 }
+            guard at < end, p[at] >= 0x30 && p[at] <= 0x39 else { throw Failure.damaged }
+            var intP: UInt64 = 0, digs = 0, fracP: UInt64 = 0, fracS: Double = 1, fracD = 0, simple = true
+            while at < end && p[at] >= 0x30 && p[at] <= 0x39 {
+                if digs < 18 { intP = intP &* 10 &+ UInt64(p[at] - 0x30); digs += 1 } else { simple = false }
+                at += 1
+            }
+            if at < end && p[at] == 0x2e {
+                at += 1
+                guard at < end, p[at] >= 0x30 && p[at] <= 0x39 else { throw Failure.damaged }
+                while at < end && p[at] >= 0x30 && p[at] <= 0x39 {
+                    if fracD < 9 { fracP = fracP &* 10 &+ UInt64(p[at] - 0x30); fracS *= 10; fracD += 1 } else { simple = false }
+                    at += 1
+                }
+            }
+            if at < end && (p[at] == 0x65 || p[at] == 0x45) {
+                simple = false
+                at += 1
+                if at < end && (p[at] == 0x2b || p[at] == 0x2d) { at += 1 }
+                guard at < end, p[at] >= 0x30 && p[at] <= 0x39 else { throw Failure.damaged }
+                while at < end && p[at] >= 0x30 && p[at] <= 0x39 { at += 1 }
+            }
+            if simple {
+                let v = Double(intP) + (fracD > 0 ? Double(fracP) / fracS : 0)
+                return neg ? -v : v
+            }
+            guard let v = Double(String(decoding: UnsafeBufferPointer(start: p + start, count: at - start), as: UTF8.self)) else { throw Failure.damaged }
+            return v
+        }
+        @inline(__always) mutating func readInt() throws -> Int {
+            let d = try readDouble()
+            guard d.isFinite, let v = Int(exactly: d.rounded(.towardZero)) else { throw Failure.damaged }
+            return v
+        }
+        mutating func skipValue(depth: Int = 0) throws {
+            guard depth < 32 else { throw Failure.damaged }
+            skipWS(); guard at < end else { throw Failure.damaged }
+            switch p[at] {
+            case 0x22: _ = try scanString()
+            case 0x7b:
+                at += 1; skipWS()
+                if at < end && p[at] == 0x7d { at += 1; return }
+                while true {
+                    _ = try scanString(); try expect(0x3a); try skipValue(depth: depth + 1); skipWS()
+                    guard at < end else { throw Failure.damaged }
+                    if p[at] == 0x2c { at += 1 } else if p[at] == 0x7d { at += 1; return } else { throw Failure.damaged }
+                }
+            case 0x5b:
+                at += 1; skipWS()
+                if at < end && p[at] == 0x5d { at += 1; return }
+                while true {
+                    try skipValue(depth: depth + 1); skipWS()
+                    guard at < end else { throw Failure.damaged }
+                    if p[at] == 0x2c { at += 1 } else if p[at] == 0x5d { at += 1; return } else { throw Failure.damaged }
+                }
+            case 0x74, 0x6e: guard at + 4 <= end else { throw Failure.damaged }; at += 4
+            case 0x66: guard at + 5 <= end else { throw Failure.damaged }; at += 5
+            case 0x2d, 0x30...0x39: _ = try readDouble()
+            default: throw Failure.damaged
+            }
+        }
+        mutating func readByteOffset() throws -> Int? {
+            skipWS()
+            guard at < end, p[at] == 0x7b else { try skipValue(); return nil }
+            at += 1; skipWS()
+            var offset: Int?
+            if at < end && p[at] == 0x7d { at += 1; return nil }
+            while true {
+                let k = try scanString(); try expect(0x3a)
+                if eq(k, "byteOffset") { offset = try readInt() } else { try skipValue() }
+                skipWS(); guard at < end else { throw Failure.damaged }
+                if p[at] == 0x2c { at += 1 } else if p[at] == 0x7d { at += 1; break } else { throw Failure.damaged }
+            }
+            return offset
+        }
+    }
+
+    private static func parseFeatureTable(_ p: UnsafePointer<UInt8>, count: Int) throws -> FeatureTable {
+        var s = Scanner(p: p, end: count)
+        var ft = FeatureTable()
+        try s.expect(0x7b)
+        s.skipWS()
+        if s.at < s.end && s.p[s.at] == 0x7d { return ft }
+        while true {
+            let k = try s.scanString(); try s.expect(0x3a)
+            if s.eq(k, "INSTANCES_LENGTH") {
+                ft.count = try s.readInt()
+            } else if s.eq(k, "POSITION") {
+                ft.position = try s.readByteOffset()
+            } else if s.eq(k, "SCALE") {
+                ft.scale = try s.readByteOffset()
+            } else if s.eq(k, "RTC_CENTER") {
+                try s.expect(0x5b)
+                let x = try s.readDouble(); try s.expect(0x2c)
+                let y = try s.readDouble(); try s.expect(0x2c)
+                let z = try s.readDouble(); try s.expect(0x5d)
+                ft.middle = SIMD3(x, y, z)
+            } else {
+                try s.skipValue()
+            }
+            s.skipWS(); guard s.at < s.end else { throw Failure.damaged }
+            if s.p[s.at] == 0x2c { s.at += 1 } else if s.p[s.at] == 0x7d { break } else { throw Failure.damaged }
+        }
+        return ft
+    }
+
+    private static func parseHeights(_ p: UnsafePointer<UInt8>, count: Int) throws -> [Double]? {
+        var s = Scanner(p: p, end: count)
+        s.skipWS()
+        guard s.at < s.end, s.p[s.at] == 0x7b else { return nil }
+        s.at += 1; s.skipWS()
+        if s.at < s.end && s.p[s.at] == 0x7d { return nil }
+        while true {
+            let k = try s.scanString(); try s.expect(0x3a)
+            if s.eq(k, "Height") {
+                s.skipWS()
+                guard s.at < s.end, s.p[s.at] == 0x5b else { try s.skipValue(); return nil }
+                s.at += 1; s.skipWS()
+                var out: [Double] = []
+                out.reserveCapacity(count / 8)
+                if s.at < s.end && s.p[s.at] == 0x5d { return out }
+                while true {
+                    out.append(try s.readDouble())
+                    s.skipWS(); guard s.at < s.end else { throw Failure.damaged }
+                    if s.p[s.at] == 0x2c { s.at += 1 } else if s.p[s.at] == 0x5d { return out } else { throw Failure.damaged }
+                }
+            } else {
+                try s.skipValue()
+            }
+            s.skipWS(); guard s.at < s.end else { throw Failure.damaged }
+            if s.p[s.at] == 0x2c { s.at += 1 } else if s.p[s.at] == 0x7d { return nil } else { throw Failure.damaged }
+        }
+    }
 }
