@@ -22,6 +22,20 @@ struct LocationPlanTests {
         #expect(plan(.ride, front: false) == LocationPlan(accuracy: .tenMetres, filterM: 15) && plan(.coarse, front: false) == LocationPlan(accuracy: .kilometre, filterM: 500))
     }
 
+    /// A day on skis or a bike is a reason of its own, beside the journey's.
+    @Test func aDayThatIsMeasuredGoesOnUnseen() {
+        #expect(plan(.off, [.record], front: false) == LocationPlan(), "each fix, as good as it can be")
+        #expect(plan(.off, [.recordAtRest], front: false) == LocationPlan(accuracy: .hundredMetres, filterM: 50))
+        for mode in [GpsMode.coarse, .ride, .precise] { #expect(plan(mode, [.record], front: false) == LocationPlan(), "whatever the journey needs") }
+        #expect(plan(.coarse, [.recordAtRest], front: false) == LocationPlan(accuracy: .hundredMetres, filterM: 50), "close enough to notice that you go on")
+        #expect(plan(.ride, [.recordAtRest], front: false) == plan(.ride, front: false))
+        #expect(!plan(.off, [.record, .compass], front: false).compass)
+
+        #expect(LocationPlan.goesOnUnseen(tracking: .off, needs: [.record]) && LocationPlan.goesOnUnseen(tracking: .off, needs: [.recordAtRest]))
+        #expect(LocationPlan.goesOnUnseen(tracking: .coarse, needs: []) && LocationPlan.goesOnUnseen(tracking: .ride, needs: [.record]))
+        #expect(!LocationPlan.goesOnUnseen(tracking: .off, needs: [.map, .way, .camera, .measure, .compass]))
+    }
+
     @Test func theCompassRunsWhereItIsSeen() {
         #expect(plan(.precise, [.compass]).compass && plan(.off, [.camera]).compass)
         #expect(!plan(.precise, [.compass, .camera], front: false).compass && !plan(.precise, [.map, .way]).compass)

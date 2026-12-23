@@ -10,6 +10,10 @@ nonisolated enum LocationNeed: Sendable, Hashable {
     case camera
     /// Something is measured from the fixes: the walking pace, a day on skis or a bike.
     case measure
+    /// A day on skis or a bike is measured, also with the phone locked.
+    case record
+    /// The same while you stay where you are, in a hut perhaps: enough to notice that you go on.
+    case recordAtRest
     /// The way the phone points is shown: the cone of the map's dot.
     case compass
 }
@@ -28,16 +32,21 @@ nonisolated struct LocationPlan: Equatable, Sendable {
     ///   - isSettled: a good fix has come since the app is in sight. Until then the best one is asked for, whatever is on show.
     static func of(tracking: GpsMode, needs: Set<LocationNeed>, isInFront: Bool, isSettled: Bool) -> LocationPlan {
         let compass = isInFront && !needs.isDisjoint(with: [.compass, .camera])
+        if needs.contains(.record) { return LocationPlan(compass: compass) }
+        let rests = needs.contains(.recordAtRest)
         switch tracking {
         case .precise: return LocationPlan(compass: compass)
         case .ride: return LocationPlan(accuracy: .tenMetres, filterM: 15, compass: compass)
-        case .coarse: return LocationPlan(accuracy: .kilometre, filterM: 500, compass: compass)
-        case .off: break
+        case .coarse where !rests: return LocationPlan(accuracy: .kilometre, filterM: 500, compass: compass)
+        case .off, .coarse: break
         }
-        guard isInFront else { return LocationPlan(runs: false) }
+        guard isInFront else { return rests ? LocationPlan(accuracy: .hundredMetres, filterM: 50) : LocationPlan(runs: false) }
         if !isSettled || !needs.isDisjoint(with: [.map, .way, .camera, .measure]) { return LocationPlan(compass: compass) }
         return LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: compass)
     }
+
+    /// What goes on in the background, each for a reason of its own: a journey that is followed, a day on skis or a bike that is measured.
+    static func goesOnUnseen(tracking: GpsMode, needs: Set<LocationNeed>) -> Bool { tracking != .off || !needs.isDisjoint(with: [.record, .recordAtRest]) }
 
     /// A fix good enough to go on with less, or no better one to be had.
     static func isSettled(accuracy: Double, waited: TimeInterval) -> Bool { (accuracy >= 0 && accuracy <= settledM) || waited > settleS }
