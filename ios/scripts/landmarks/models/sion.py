@@ -13,7 +13,7 @@ CAN = 495.07                                                                    
 HALL = (-9.6, 10.4, -7.8, 7.85)
 EAST = [(-9.5, 7.45), (-40.75, 7.25), (-40.7, -6.3), (-9.5, -6.05)][::-1]       # the walls of the wings, counter-clockwise from the front at the hall … seen from above
 WEST = [(10.3, -5.85), (62.95, -3.7), (62.5, 7.75), (10.3, 5.55)]
-IGNORE = [([(-90, -90), (90, -90), (90, -11), (-90, -11)], 480, 530, 'the square and its neighbours'), ([(-90, 12.1), (90, 12.1), (90, 90), (-90, 90)], 480, 530, 'the tracks'), (-12, 6.3, -9.2, 8, 'the aerial mast'), (-0.6, -0.4, 0.8, 0.8, 'a rod on the ridge'),
+IGNORE = [([(-90, -90), (90, -90), (90, -11), (-90, -11)], 480, 530, 'the square and its neighbours'), ([(-90, 12.1), (90, 12.1), (90, 90), (-90, 90)], 480, 530, 'the tracks'), (-12, 6.3, -9.2, 8, 'the aerial mast'), (-0.6, -0.4, 0.8, 0.8, 'a rod on the ridge'), ([(53.9, 0.6), (54.9, 0.6), (54.9, 1.6), (53.9, 1.6)], 502.3, 530, 'a rod on the ridge'),
           ([(-90, -90), (90, -90), (90, 90), (-90, 90)], 480, 494.4, 'people, cars and kiosks under the canopy'), ([(66.5, -90), (90, -90), (90, 90), (66.5, 90)], 480, 530, 'the terrace in the west'), ([(52, -30), (90, -30), (90, -7), (52, -7)], 480, 530, 'the roof of the bus station')]
 
 
@@ -38,7 +38,7 @@ def hall(b):
             for u, w in bays: b.box(x0 + u - w / 2, y0 + 0.2, 498.05, x0 + u + w / 2, y0 + 0.47, 498.45, 'white-metal')
         if b.lod == 0:
             for i in range(10): u = us[0] - 1.055 + 2.11 * i; b.block(q, r, u - 0.07, u + 0.07, 495.1, 501.9, 0.1, C)
-        dial(b, a, c, 10.0, 499.55, 0.98, 0.12, 0.35, (4, 24))
+        dial(b, a, c, 10.0, 499.55, 0.98, b.pick(0.12, 0.3), 0.35, (4, 24))
 
 
 def side(b, a, c, n, z=495.75, h=1.7, w=0.98, bay=2.9, open_to=None, low=True, margin=1.0):
