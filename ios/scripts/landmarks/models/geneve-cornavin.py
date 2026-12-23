@@ -120,11 +120,11 @@ def hall(b):
                 for i in range(6 if s > 0 else 4): y = 0.5 + 1.4 * i; b.box(min(s * (X + 0.25), s * (X + 0.95)), y - 0.34, 401.5, max(s * (X + 0.25), s * (X + 0.95)), y + 0.34, 401.94, S, top=False, bottom=True)
     with b.part('hall-top'):
         ring = rect(-B, -0.25, B, 25.4); b.rings([[(*q, z) for q in offset(ring, d)] for d, z in ((0, 402.2), (0, 404.75), (0.12, 404.8), (0.12, 405.02), (0, 405.08))], S)
-        for s in (-1, 1): q = [(s * B, 0.9, 396.6), (s * B, 25.4, 396.6), (s * B, 25.4, 402.25), (s * B, 0.9, 402.25)]; b.face(q if s > 0 else q[::-1], S)
+        for s in (-1, 1): q = [(s * B, 0.9, 385.5), (s * B, 25.4, 385.5), (s * B, 25.4, 402.25), (s * B, 0.9, 402.25)]; b.face(q if s > 0 else q[::-1], S)
         for s in (-1, 1): v = [(s * B, -0.25, 405.08), (s * B, 25.4, 405.08), (0, 25.4, 405.36), (0, -0.25, 405.36)]; b.face(v if s > 0 else v[::-1], 'zinc')
         b.face([(-B, -0.25, 405.08), (B, -0.25, 405.08), (0, -0.25, 405.36)], S); b.face([(B, 25.4, 405.08), (-B, 25.4, 405.08), (0, 25.4, 405.36)], S)
         if b.lod < 2: b.lathe(-0.2, 1.6, [(0.09, 405.2), (0.05, 411.5)], 'white-metal', 6, 60)
-        b.wall((B, 25.4), (-B, 25.4), G, 402.25, S)
+        b.wall((B, 25.4), (-B - 0.04, 25.4), G, 402.25, S)
     with b.part('link'):                                 # the skylight between the hall and the first platform roof
         b.rings([[(x, y, z) for y, z in ((25.35, 396.4), (29.2, 396.4), (29.2, 397.75), (25.35, 399.5))] for x in (-4.7, 4.7)], 'zinc', cap0='zinc', cap1='zinc')
     with b.part('clock'):
@@ -158,8 +158,8 @@ def canopy(b):
             b.box(x0, y0, z - 0.42, x1, y0 + 0.14, z + 0.03, 'steel', bottom=True)
             for x, s in ((x0, 1), (x1, -1)) if b.lod < 2 else (): b.box(min(x, x + s * 0.14), y0 + 0.14, z - 0.42, max(x, x + s * 0.14), y1 - 0.02, z + 0.02, 'steel', bottom=True)
             if b.lod == 0:
-                n = round((x1 - x0) / 4.7)
-                for i in range(1, n): x = x0 + (x1 - x0) * i / n; b.hull([(x + d, y, q) for d in (-0.13, 0.13) for y, q in ((y1 - 0.01, z - 1.15), (y1 - 0.01, z - 0.3), (y1 - 0.9, z - 1.05), (y0 + 0.1, z - 0.38), (y0 + 0.1, z - 0.14))], 'steel')
+                n = round((x1 - x0) / 4.9)
+                for i in range(1, n): x = x0 + (x1 - x0) * i / n; b.hull([(x + d, y, q) for d in (-0.13, 0.13) for y, q in ((y1 - 0.01, z - 1.15), (y1 - 0.01, z - 0.35), (y1 - 0.9, z - 1.05), (y0 + 0.1, z - 0.38), (y0 + 0.1, z - 0.2))], 'steel')
     with b.part('signs'):
         sbb(b, (-6.2, -5.7), (14, -5.7), 0.0, 390.45, 1.0, 0.12); sbb(b, (61.5, -3.8), (80, -3.8), 0.0, 390.25, 1.0, 0.12)
         if b.lod == 0:
