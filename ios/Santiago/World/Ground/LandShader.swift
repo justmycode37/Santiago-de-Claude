@@ -68,8 +68,16 @@ nonisolated enum LandShader {
     inline float3 landShaded(constant World& w, float3 ground, float3 up, float away) {
         // (from afar slopes look flat, as the light falls on them: it is as if they were steeper, the way maps of small scale are shaded)
         up = normalize(float3(up.xy * (1 + (w.satellite > 0 ? 0.3 : 1.6) * smoothstep(12000.0, 90000.0, away)), up.z));
-        float light = dot(up, w.sun.xyz) - w.sun.z, steep = 1 - up.z;
-        float strength = (w.satellite > 0 ? 0.35 : 1) * w.rise;
+        float steep = 1 - up.z, strength = (w.satellite > 0 ? 0.35 : 1) * w.rise;
+        if (w.dark > 0 && w.satellite == 0) {
+            // On black there is no shade to draw with, so here the light draws: slopes that look to the sun rise to the grey of the roofs, the steeper the lighter, ice a step more;
+            // those that look away stay near the black of the plain, and cliffs stand out on any side.
+            float side = dot(up.xy, normalize(w.sun.xy)), ice = saturate((ground.b - ground.r) * 14 - 0.2);
+            float lift = (1 - exp(-(2.9 * max(0.0, side + 0.12 * length(up.xy)) + 1.1 * steep))) * mix(0.18, 0.26, ice) * strength;
+            float3 tint = mix(float3(1), ground / max(0.02, dot(ground, float3(0.3, 0.59, 0.11))), 0.28);
+            return ground * (1 - 0.4 * saturate(-side * 1.6) * strength) + lift * tint;
+        }
+        float light = dot(up, w.sun.xyz) - w.sun.z;
         // (the side in the light gets darker with its steepness too, or all of it would be one white)
         float shade = saturate(max(0.0, -light) * 0.95 + steep * 0.42) * strength, glow = saturate(light * 1.6 - steep * 0.5) * strength;
         // (room above the plain for slopes in the light: on a glacier that is all the form there is. What is flat stays all but as on the flat map)
