@@ -6,11 +6,16 @@ SWISSIMAGE (all outlines). Timber beams, pillars, glass balustrades and stairs a
 Own frame: x along the tracks towards the station hall, y to the north; x 97 is the crest of the wave. Heights: tracks 539.9, platforms 540.7, bridge 547.7,
 flat roofs 545.25, crests 553.5 (south) to 556.95 (north). The platforms themselves are not in here.
 Not known: the walls and supports of the covered way (built after 2018, no photo), the stairs on the western side."""
+import math
 from kit.build import rect
+import math
 from kit.station import sbb
 
 R, T, S, C = 'zinc', 'wood', 'steel', 'concrete'; FOOT, DECK = 540.6, 547.7
-IGNORE = [([(-126, -52), (112, -52), (112, 52), (-126, 52)], 541.0, 544.7, 'wires and trains under the roofs')]
+IGNORE = [([(-126, -52), (112, -52), (112, 52), (-126, 52)], 541.0, 544.7, 'wires and trains under the roofs')] + [([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z, 600, why) for x0, y0, x1, y1, z, why in (
+    (-47, -50, -39, 50, 547, 'masts of the overhead line'), (-6, -50, 1, 50, 547, 'masts of the overhead line'), (35, -50, 41, 50, 547.2, 'masts of the overhead line'), (60, 32, 63, 36, 546.2, 'a lamp'),
+    (74.5, 35.5, 77.5, 39, 547.3, 'masts of the overhead line'), (76.5, -34, 79.5, -15, 547.3, 'masts of the overhead line'), (113, -38, 117, -32, 549.4, 'a lamp at the street'), (90, 46, 93, 49.5, 552.3, 'a lamp at the street'),
+    (92, -58, 110, -49.8, 548.5, 'a tall building in the south'))]
 # each roof from south to north: its upper side (x, z); its edges (x, y south, y north)
 RIBS = {
     'F': ([(3.6, 545.27), (70, 545.22), (72, 545.29), (74, 545.52), (76, 545.86), (79, 546.67), (82, 547.95), (85, 549.68), (88, 551.22), (91, 552.39), (94, 553.15), (96, 553.41), (98, 553.51), (100, 553.42), (102, 553.11), (105, 552.14), (108, 550.53), (110, 549.07), (111.8, 547.85)],
@@ -70,7 +75,7 @@ def roof(b, n):
             if b.lod == 0:
                 b.rings([[(x, y1, z), (x, y0, z), (x, y0, z - 0.14), (x, y0 + 0.4, z - 0.24), (x, y1 - 0.4, z - 0.24), (x, y1, z - 0.14)] for x, z in pts for y0, y1 in [Y(x)]], R, 30, cap0=R, cap1=R)
                 for t in (0, 1 / 3, 2 / 3, 1):              # the glued beams that carry it
-                    b.rings([[(x, y + 0.13, z - 0.2), (x, y - 0.13, z - 0.2), (x, y - 0.13, z - 0.12 - depth(x)), (x, y + 0.13, z - 0.12 - depth(x))] for x, z in pts for y0, y1 in [Y(x)] for y in [y0 + 0.5 + (y1 - y0 - 1.0) * t]], T, 30, cap0=T, cap1=T)
+                    b.rings([[(x, y + 0.13, z - 0.2), (x, y - 0.13, z - 0.2), (x, y - 0.13, z - 0.12 - depth(x)), (x, y + 0.13, z - 0.12 - depth(x))] for x, z in [(pts[0][0] + 0.1, pts[0][1])] + pts[1:-1] + [(pts[-1][0] - 0.1, pts[-1][1])] for y0, y1 in [Y(x)] for y in [y0 + 0.5 + (y1 - y0 - 1.0) * t]], T, 30, cap0=T, cap1=T)
             else:
                 b.rings([[(x, y1, z), (x, y0, z), (x, y0 + 0.4, z - 0.12 - depth(x)), (x, y1 - 0.4, z - 0.12 - depth(x))] for x, z in pts for y0, y1 in [Y(x)]], R, 30, cap0=R, cap1=R)
         if b.lod < 2:                                       # its posts, in pairs
@@ -106,7 +111,7 @@ def mid(n, x=97.4): return (line(RIBS[n][1], x, 1) + line(RIBS[n][1], x, 2)) / 2
 def balustrade(b, p, q, z0, z1=None):
     """Panes of glass a metre high with a steel handrail; z0 → z1 where they go down a flight of stairs."""
     z1 = z0 if z1 is None else z1
-    b.beam((*p, z0 + 0.5), (*q, z1 + 0.5), 0.04, 1.06, 'glass'); b.lod or b.beam((*p, z0 + 1.08), (*q, z1 + 1.08), 0.07, 0.07, S)
+    b.beam((*p, z0 + 0.5), (*q, z1 + 0.5), 0.04, 1.06, 'glass'); b.lod or b.beam((*p, z0 + 1.05), (*q, z1 + 1.05), 0.11, 0.1, S)
 
 
 def stairs(b, y, w, x0, x1, z0=DECK, z1=FOOT):
@@ -142,7 +147,7 @@ def bridge(b):
             if n != 'F': stairs(b, y, 2.6, X1 - 0.05, 113.8)
             stairs(b, y, 2.6, X0 + 0.05, 78.6)
             if b.lod == 0:
-                for s in (-1.33, 1.33): balustrade(b, (X0, y + s), (78.8, y + s), DECK, FOOT + 0.1); n != 'F' and balustrade(b, (X1, y + s), (113.6, y + s), DECK, FOOT + 0.1)
+                for s in (-1.37, 1.37): balustrade(b, (X0, y + s), (78.8, y + s), DECK, FOOT + 0.1); n != 'F' and balustrade(b, (X1, y + s), (113.6, y + s), DECK, FOOT + 0.1)
                 for x in (91.0, 101.3): b.box(x - 0.15, YS + 1 if n == 'F' else y - 3.1, FOOT, x + 0.15, (YS + 1.3) if n == 'F' else y - 2.8, DECK - 0.7, C, top=False)
         for x, both in ((X0 + 0.06, True), (X1 - 0.06, False)):  # glass along the bridge, open at the stairs
             y = -35.4 if not both else YS + 0.1; at = [mid(n) for n in 'FEDCBA' if both or n != 'F']
@@ -161,8 +166,11 @@ def way(b):
         k = 0.03; at = lambda w, t, z: (*side(w[0], w[1], t), z)
         if b.lod == 2: b.rings([[at(w, 1, w[2] - 0.22), at(w, 0.5, w[2]), at(w, 0, w[2] - 0.22), at(w, 0, w[3]), at(w, 1, w[3])] for w in W], R, 30, cap0=R, cap1=R); return
         b.rings([[at(w, 1, w[2] - 0.22), at(w, 0.5, w[2]), at(w, 0, w[2] - 0.22), at(w, 0, w[2] - 0.4), at(w, 1, w[2] - 0.4)] for w in W], R, 10, cap0=R, cap1=R)
-        b.rings([[at(w, 1 - k, w[2] - 0.35), at(w, k, w[2] - 0.35), at(w, k, w[3]), at(w, 1 - k, w[3])] for w in W], 'white-metal', 30, cap0='white-metal', cap1='white-metal')
-        for t0, t1 in ((k - 0.006, k + 0.02), (1 - k - 0.02, 1 - k + 0.006)): b.rings([[at(w, t1, w[2] - 0.75), at(w, t0, w[2] - 0.75), at(w, t0, w[2] - 1.85), at(w, t1, w[2] - 1.85)] for w in W], 'glass', 30, cap0='glass', cap1='glass')
+        def short(d):                                       # the same line, d shorter at both ends (no two ends in one plane)
+            e = lambda p, q: tuple(tuple(p[j][c] + (q[j][c] - p[j][c]) * d / math.dist(p[0], q[0]) for c in (0, 1)) for j in (0, 1)) + tuple(p[2:])
+            return [e(W[0], W[1])] + W[1:-1] + [e(W[-1], W[-2])]
+        b.rings([[at(w, 1 - k, w[2] - 0.35), at(w, k, w[2] - 0.35), at(w, k, w[3]), at(w, 1 - k, w[3])] for w in short(0.06)], 'white-metal', 30, cap0='white-metal', cap1='white-metal')
+        for t0, t1 in ((k - 0.006, k + 0.02), (1 - k - 0.02, 1 - k + 0.006)): b.rings([[at(w, t1, w[2] - 0.75), at(w, t0, w[2] - 0.75), at(w, t0, w[2] - 1.85), at(w, t1, w[2] - 1.85)] for w in short(0.15)], 'glass', 30, cap0='glass', cap1='glass')
         for p, q in zip(WAY, WAY[1:]):
             n = max(1, round((q[0][0] - p[0][0]) / b.pick(12, 24)))
             for i in range(n):
