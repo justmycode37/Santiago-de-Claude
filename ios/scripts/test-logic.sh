@@ -52,8 +52,14 @@ cd "$work"
 log="$work/test.log"; ok=0
 # Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
-slot="$locks/logic-1"; lockf -skt 0 "$slot" true 2>/dev/null || slot="$locks/logic-2"
-SANTIAGO_RESOURCES="$S/Resources/Data" lockf -k "$slot" nice -n 12 swift test "$@" > "$log" 2>&1 || ok=$?
+# (whichever place is free first; 75 is lockf's word for a taken one)
+while :; do
+  for n in 1 2; do
+    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 swift test "$@" > "$log" 2>&1 || ok=$?
+    [ $ok = 75 ] || break 2
+  done
+  sleep 3
+done
 grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
 grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
 grep -E "Test run with" "$log" | tail -1 || true
