@@ -49,23 +49,27 @@ struct RowLabel: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            SearchIconView(icon: icon)
+            // (with a link the row's button lies behind this: a tap on anything but the link goes through to it)
+            SearchIconView(icon: icon).allowsHitTesting(link == nil)
             VStack(alignment: .leading, spacing: 2) {
-                title.font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                title.font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).allowsHitTesting(link == nil)
                 if let link {
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 0) { grey; if !subtitle.isEmpty { Text(verbatim: " · ").foregroundStyle(.secondary) }; button(link) }
-                        VStack(alignment: .leading, spacing: 2) { grey; button(link) }
+                        HStack(spacing: 0) {
+                            Group { grey; if !subtitle.isEmpty { Text(verbatim: " · ").foregroundStyle(.secondary) } }.allowsHitTesting(false)
+                            button(link)
+                        }
+                        VStack(alignment: .leading, spacing: 2) { grey.allowsHitTesting(false); button(link) }
                     }
                     .font(.subheadline)
                 } else if !subtitle.isEmpty {
                     grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 6 : photo == nil ? 1 : 2) // (a photo leaves little room)
                 }
-                if let open { OpenText.text(open.text, isOpen: open.isOpen, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary) }
+                if let open { OpenText.text(open.text, isOpen: open.isOpen, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary).allowsHitTesting(link == nil) }
             }
             .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            if let photo, !typeSize.isAccessibilitySize { PlaceThumbnail(url: photo, isLogo: photoIsLogo, size: 44) }
+            if let photo, !typeSize.isAccessibilitySize { PlaceThumbnail(url: photo, isLogo: photoIsLogo, size: 44).allowsHitTesting(link == nil) }
         }
         .padding(.vertical, 9)
         .frame(minHeight: 58)

@@ -5,6 +5,7 @@ import SwiftUI
 struct HomeSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(LiveVehiclesStore.self) private var vehicles
     @FocusState private var focused: Bool
     @State private var nearby = NearbyDepartures()
 
@@ -32,7 +33,8 @@ struct HomeSheet: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .task { search.attach(app) }
-        .onChange(of: app.path) { _, path in
+        .onChange(of: app.path) { old, path in
+            search.mapReturn?.moved(from: old, to: path, willReturn: vehicles.stopFollowing)
             guard !path.isEmpty else { return }
             focused = false // a card or the journeys opened: the keyboard goes, and what was open over the search
             search.page = nil

@@ -8,6 +8,7 @@ struct WhereField: View {
     let leave: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .title2) private var scale = 1.0
     private var pin: CGFloat { 24 * min(scale, 1.4) }
 
@@ -15,7 +16,7 @@ struct WhereField: View {
         HStack(spacing: 12) {
             box
             if isSearching {
-                RoundButton("xmark", label: "Close the search", action: leave).transition(.opacity.combined(with: .move(edge: .trailing)))
+                RoundButton("xmark", label: "Close the search", action: leave).transition(still ? .opacity : .opacity.combined(with: .move(edge: .trailing)))
             }
         }
         .animation(.smooth(duration: 0.3), value: isSearching)
@@ -32,15 +33,15 @@ struct WhereField: View {
             } else {
                 SantiagoPin().frame(width: pin * 0.8, height: pin).accessibilityHidden(true)
             }
-            TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(verbatim: "")) {
-                Text("Destination: search places, food, shops and addresses")
-            }
-            // (a prompt of the field itself is always pale)
-            .overlay(alignment: .leading) {
+            ZStack(alignment: .leading) {
+                // (a prompt of the field itself is always pale)
                 if search.query.isEmpty {
                     Text(search.assigning?.searchPrompt ?? "Where to?").foregroundStyle(Color(uiColor: isSearching ? .secondaryLabel : .label))
                         .lineLimit(1).minimumScaleFactor(0.7).allowsHitTesting(false).accessibilityHidden(true)
                 }
+                TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(verbatim: "")) { EmptyView() }
+                    // (said here: a field with an empty prompt does not pass its label on)
+                    .accessibilityLabel(search.assigning.map { Text($0.searchPrompt) } ?? Text("Destination: search places, food, shops and addresses"))
             }
             .font(isSearching ? .title3 : .title2.bold())
             .tint(Palette.accent)
