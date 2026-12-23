@@ -7,9 +7,9 @@ way of doing it wins; where the web app draws something iOS has a control for, t
 The feel is that of the ChatGPT app: little on the screen at once, floating round buttons in place of bars, edges that blur out, thin
 outline symbols, one filled button at most.
 
-- **Edges blur, they do not end.** What scrolls under a header, a field or a button at the bottom fades out in a blur: `softEdges()` on
-  every scroll view, what stays in a `safeAreaBar(edge:)`, never a bar with a background, a divider or a hard edge. The map does the same under
-  the clock (`EdgeBlur`).
+- **Edges blur, they do not end.** What scrolls under a header, a field or a button at the bottom goes into a strong blur that keeps its colours and has none of
+  its own: `softEdges()` on every scroll view or list, and after it what stays, in a `safeAreaBar(edge:)`; never a bar with a background, a divider, a hard edge or a fade
+  into the page's colour. The map has the same at the top and the foot (`EdgeBlur`, one recipe for both edges, light and dark).
 - **Space in place of lines.** Rows are held apart by room (at least 52 pt high, 20 pt at the sides); separators only in long lists of the same kind
   (departures, stops), thin and in `line`.
 - **Type does the work**: large bold headings, 17 pt text, grey for the second line; no small print under everything, no boxes in boxes.
@@ -20,7 +20,7 @@ outline symbols, one filled button at most.
 
 Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 
-- **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. The foot blurs out into the page's colour (`FootFade`).
+- **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are blurred.
 - **Round glass buttons** at the top, two at most on a side: the side menu at the start, where I am at the end; on the map the layers under it
   (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, Events and places, the piste map), and the compass while the map is turned.
 - **The map** is pale (`.muted`), without Apple's own places where they are not needed. Santiago draws stations as small squares and stops as
@@ -42,7 +42,7 @@ All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.sec
 | `onAccent` | White | Midnight `#151515` | text and symbols on the accent |
 | `page` | Milk `#F6F6F6` | Midnight `#151515` | behind the cards of a grouped list |
 | `card` | White | Charcoal `#212121` | a card, a place's disc on the map |
-| `sheet` | White | Midnight `#151515` | the pages Now and Explore, the foot of the screen, the sheet at its full height (lower it is glass) |
+| `sheet` | White | Midnight `#151515` | the pages Now and Explore, the sheet at its full height (lower it is glass) |
 | `chosen` | `#EBEBEB` | `#383838` | the pill of the chosen tab |
 | `line` | Cloud `#E5E5E5` | Iron `#444444` | between rows |
 | `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | walks; a place's glyph on the map |

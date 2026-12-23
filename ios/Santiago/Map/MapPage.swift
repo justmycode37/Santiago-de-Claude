@@ -1,8 +1,8 @@
 import CoreLocation
 import SwiftUI
 
-/// The Map page: the map to all four edges, 3D included; what stands over it is the shell's (App/Shell) and `MapTopBar`. Each feature draws its own layer (Map/Layers/): the journey, the live vehicles, places and
-/// events, search pins (docs/map.md).
+/// The Map page: the map to all four edges, 3D included; what stands over it is the shell's (App/Shell) and `MapTopBar`. Each feature
+/// draws its own layer (Map/Layers/): the journey, the live vehicles, places and events, search pins (docs/map.md).
 struct MapPage: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
@@ -18,7 +18,11 @@ struct MapPage: View {
     var body: some View {
         MapCanvas(map: app.map)
             .ignoresSafeArea()
-            .overlay(alignment: .top) { EdgeBlur().frame(height: 112).ignoresSafeArea(edges: .top) }
+            .overlay(alignment: .top) { EdgeBlur(edge: .top).frame(height: screen.top + 6 + RoundGlassButton.size + EdgeBlur.reach).ignoresSafeArea(edges: .top) }
+            .overlay(alignment: .bottom) {
+                EdgeBlur(edge: .bottom).frame(height: ShellSize.tabs + ShellSize.gap + app.stripHeight + 6 + EdgeBlur.reach).ignoresSafeArea(edges: .bottom)
+                    .opacity(app.sheetIsUp(search) ? 0 : 1) // (the sheet has the foot of the screen)
+            }
             .onGeometryChange(for: Screen.self) {
                 Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
@@ -38,7 +42,7 @@ struct MapPage: View {
     /// sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight + 34 // (the credit stands clear of the fade)
+        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight + 44 // (the credit stands clear of the blur)
         return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: foot + 16, right: screen.trailing)
     }
 

@@ -11,8 +11,15 @@ struct Strip: View {
             if !app.searching, case .trip(let trip) = tracking.strip { TripStrip(trip: trip).transition(.opacity) } else { SearchStrip().transition(.opacity) }
         }
         .frame(maxWidth: .infinity, minHeight: 54)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 27))
+        .glassEffect(.regular.tint(Palette.sheet.opacity(Self.ground)).interactive(), in: .rect(cornerRadius: 27)) // (its words stay readable over a badge)
     }
+
+    /// How much of the page's colour is in its glass.
+    #if DEBUG
+    private static let ground = UserDefaults.standard.object(forKey: "santiago.strip-ground") == nil ? 0.4 : UserDefaults.standard.double(forKey: "santiago.strip-ground")
+    #else
+    private static let ground = 0.4
+    #endif
 }
 
 /// "Where to?" with Santiago's pin, and the turn arrow, which opens the trip with both ends. Open, a field to type in.
@@ -111,7 +118,6 @@ struct SearchPageView: View {
 
     var body: some View {
         SearchContent()
-            .softEdges()
             .safeAreaBar(edge: .top, spacing: 0) {
                 HStack {
                     Text(search.assigning?.setTitle ?? "Where to?").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)

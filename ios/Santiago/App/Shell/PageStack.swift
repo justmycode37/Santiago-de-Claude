@@ -25,7 +25,6 @@ struct PageStack<Root: View>: View {
                 }
         }
         .background(Palette.sheet.ignoresSafeArea())
-        .softEdges()
         .environment(\.page, page)
     }
 }
@@ -48,6 +47,8 @@ struct PageFrame<Content: View>: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
         }
+        .sceneScroll()
+        .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) { Color.clear.frame(height: RoundGlassButton.size + 6) } // (the round buttons)
         .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: ShellSize.tabs + ShellSize.gap + app.stripHeight - 24) } // (the strip and the tabs)
     }

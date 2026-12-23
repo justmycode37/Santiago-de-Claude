@@ -48,6 +48,7 @@ struct TrackingScreen: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
+        .softEdges()
     }
 
     private func controls(_ plan: TripPlan) -> some View {
