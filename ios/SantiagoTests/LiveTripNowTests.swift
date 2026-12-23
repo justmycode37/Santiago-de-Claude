@@ -133,7 +133,11 @@ final class LiveTripNowTests: XCTestCase {
         let phone = now.addingTimeInterval(-60), p = s.onPhone(ahead: 60), left = try XCTUnwrap(p.countdown(now: phone))
         XCTAssertEqual(left.upperBound.timeIntervalSince(left.lowerBound), 120)
         XCTAssertEqual([p.start, p.end], [phone.addingTimeInterval(-600), phone.addingTimeInterval(900)])
-        XCTAssertEqual([p.untilText, p.arrival], ["15:02", "15:15"], "what is written is the timetable's")
+        // what is written is the timetable's: nothing but the three dates has moved
+        XCTAssertEqual([p.untilText, p.arrival], ["15:02", "15:15"])
+        var back = p
+        (back.until, back.start, back.end) = (s.until, s.start, s.end)
+        XCTAssertEqual(back, s)
     }
 
     func testDistancesChangeInStepsWorthAnUpdate() {

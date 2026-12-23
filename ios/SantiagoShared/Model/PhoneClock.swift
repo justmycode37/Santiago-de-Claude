@@ -36,3 +36,15 @@ nonisolated extension OutsideStore {
         return true
     }
 }
+
+nonisolated extension KeptBoard {
+    /// One picture of the widget: iOS shows it from `at` on, by the phone's clock; what stands in it is of `now`, the timetable's time.
+    struct Picture: Equatable, Sendable { var at: Date; var now: Date }
+
+    /// The pictures made ahead with their board, and when to ask again, by the phone's clock that is `error` seconds behind. Only when a
+    /// picture comes is given in the phone's time: the times printed in it stay the timetable's.
+    func pictures(phone: Date, error: Double) -> (board: KeptBoard, pictures: [Picture], ask: Date) {
+        let now = phone.addingTimeInterval(error), ahead = ahead(from: now)
+        return (ahead.board, ahead.dates.map { Picture(at: $0.addingTimeInterval(-error), now: $0) }, nextAsk(now).addingTimeInterval(-error))
+    }
+}
