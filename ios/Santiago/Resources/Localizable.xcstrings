@@ -26108,6 +26108,28 @@
         }
       }
     },
+    "No connection · as of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Verbindung · Stand %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de connexion · état à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna connessione · aggiornato alle %@"
+          }
+        }
+      }
+    },
     "No connection · departures as of %@": {
       "localizations": {
         "de": {

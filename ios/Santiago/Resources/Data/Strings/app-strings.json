@@ -1127,6 +1127,7 @@
 {"key":"No coach to suggest"},
 {"key":"No connection"},
 {"key":"No connection found right now"},
+{"key":"No connection · as of %@"},
 {"key":"No connection · departures as of %@"},
 {"key":"No connection. Departures load once you're back online."},
 {"key":"No connection. Departures load once you’re back online."},
