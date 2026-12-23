@@ -7,6 +7,7 @@ struct HikeScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(Outdoors.self) private var outdoors
     @Environment(SearchStore.self) private var search
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var deleting: Hike?
 
     private var store: HikeStore { outdoors.hikes }
@@ -58,7 +59,7 @@ struct HikeScreen: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.fill.quaternary).frame(height: 150).accessibilityHidden(true)
         }
         WrapLayout(spacing: 8, lineSpacing: 8) {
-            Button("Reverse") { withAnimation { store.reverse() } }.buttonStyle(.chip())
+            Button("Reverse") { withAnimation(still ? nil : .default) { store.reverse() } }.buttonStyle(.chip())
             if hike.isYours { Button("Delete") { deleting = hike }.buttonStyle(.chip()) }
         }
         OutdoorAttribution(text: hike.isYours ? Wanderland.ownNote : Wanderland.attribution)

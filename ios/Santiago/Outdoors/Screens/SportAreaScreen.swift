@@ -28,6 +28,7 @@ private struct SportAreaContent: View {
     @Environment(AppModel.self) private var app
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var showsAllLifts = false
     @State private var showsAllPlaces = false
 
@@ -107,7 +108,7 @@ private struct SportAreaContent: View {
             }
             if !showsAllLifts, rows.count > Self.few { ShowAllButton(count: rows.count, isOn: $showsAllLifts) }
         }
-        .animation(.default, value: store.lifts?.known[area.id])
+        .animation(still ? nil : .default, value: store.lifts?.known[area.id])
         .task(id: store.lifts?.isOn) { await store.lifts?.status(of: area) }
     }
 
