@@ -1,4 +1,5 @@
 import CoreLocation
+import QuartzCore
 import SwiftUI
 
 /// The map under everything. Each feature draws its own layer (Map/Layers/): the journey, the live vehicles, places and
@@ -14,6 +15,7 @@ struct MapScreen: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var screen = Screen()
     @State private var mapMounted = PerfFlags.useOld
+    @State private var frameTrigger: PostFrameTrigger?
 
     nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
 
@@ -32,22 +34,34 @@ struct MapScreen: View {
         } action: { screen = $0 }
         .background { MapBindings(screen: screen) }
         .onAppear {
-            addLayers()
-            if !mapMounted {
+            attachSearch()
+            if mapMounted {
+                addMapLayers()
+            } else {
                 MapStyle.warm(MapStyle(dark: colorScheme == .dark, satellite: app.map.style == .satellite))
-                DispatchQueue.main.async { mapMounted = true }
+                // Wait for the first rendered display frame before instantiating MLNMapView and map layers.
+                let trigger = PostFrameTrigger {
+                    addMapLayers()
+                    mapMounted = true
+                    frameTrigger = nil
+                }
+                frameTrigger = trigger
+                trigger.start()
             }
         }
     }
 
-    private func addLayers() {
-        guard app.map.layers.isEmpty else { return }
+    private func attachSearch() {
         search.attach(app)
         search.use(places)
         search.openLine = { [live, app] line in
             live.show(line: line)
             app.open(.line)
         }
+    }
+
+    private func addMapLayers() {
+        guard app.map.layers.isEmpty else { return }
         if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
         outdoors.addLayers(app)
         app.map.add(JourneyMapLayer(app: app, tracking: tracking))
@@ -61,6 +75,26 @@ struct MapScreen: View {
                 await live.know(index, tunnels)
             }
         }
+    }
+}
+
+/// Fires once on the second CADisplayLink tick (strictly after the first UI frame has committed).
+private final class PostFrameTrigger: NSObject {
+    private var link: CADisplayLink?
+    private var ticks = 0
+    private let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+    func start() {
+        let l = CADisplayLink(target: self, selector: #selector(tick))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+    @objc private func tick() {
+        ticks += 1
+        guard ticks >= 2 else { return }
+        link?.invalidate()
+        link = nil
+        run()
     }
 }
 

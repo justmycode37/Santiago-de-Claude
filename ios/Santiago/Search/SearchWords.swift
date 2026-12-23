@@ -18,7 +18,12 @@ nonisolated enum SearchWords {
 
     /// The parts of such a line in the app's language. The one text with a " · " of its own stays whole.
     static func parts(_ s: String) -> [String] {
-        let holiday = "Public holiday · hours may differ", held = "\u{1}"
+        let holiday = "Public holiday · hours may differ"
+        if !PerfFlags.useOld, !s.contains(holiday) {
+            if !s.contains(" · ") { return [part(s)] }
+            return s.components(separatedBy: " · ").map(part)
+        }
+        let held = "\u{1}"
         return s.replacingOccurrences(of: holiday, with: held).components(separatedBy: " · ").map { $0 == held ? string(holiday) : part($0) }
     }
 

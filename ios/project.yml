@@ -34,6 +34,12 @@ targets:
     sources:
       - path: Santiago
         type: syncedFolder
+        excludes:
+          - Resources/Data/Events/community-events.json
+          - Resources/Data/Journey/journey-line-colors.json
+          - Resources/Data/Journey/journey-shelter.json
+          - Resources/Data/Map/rail-tunnels.txt
+          - Resources/Data/Strings/app-strings.json
       - path: SantiagoShared
         type: syncedFolder
     dependencies:

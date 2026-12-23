@@ -83,6 +83,12 @@ nonisolated struct PlaceSearch: Sendable {
     /// The text without "open now", and whether it was there ("pharmacy open now" → ("pharmacy", true)).
     static func splitOpenNow(_ text: String) -> (text: String, openNow: Bool) {
         let f = Folding.fold(text)
+        if !PerfFlags.useOld {
+            guard f.utf8.count >= 5,
+                  f.contains("open") || f.contains("offen") || f.contains("ouvert") || f.contains("aperto") else {
+                return (text, false)
+            }
+        }
         guard let m = openNowRe.exec(f) else { return (text, false) }
         let rest = (f[..<m.range.lowerBound] + " " + f[m.range.upperBound...]).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return rest.isEmpty ? (text, false) : (rest, true) // "Offen" alone may be a name

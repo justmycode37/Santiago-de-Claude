@@ -9,6 +9,7 @@ final class JourneyMapLayer: MapLayer {
     private let app: AppModel, tracking: TrackingStore
     private var surface: MapSurface?
     private var parts: JourneyMapParts?
+    private var partsCacheKey: String?
     private var focus: Int?
     private var endName = ""
     /// The stop on the way that was asked for, and the trip of the friend who is joined.
@@ -59,18 +60,24 @@ final class JourneyMapLayer: MapLayer {
         via = journey == nil ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
         friend = journey == nil ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
-            var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
-            if isFollowed { (progress, rerouted) = (tracking.drawing.progress, tracking.drawing.ways) }
-            let parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
-            self.parts = parts
-            if isFollowed {
-                app.map.keeper.journey(journey.id) {
-                    MapKept.journey(rides: parts.lines.filter { $0.kind == .ride }.map(\.coordinates), walks: parts.lines.filter { $0.kind != .ride }.map(\.coordinates),
-                                    stops: parts.stops.filter(\.end).map(\.coordinate))
+            if !PerfFlags.useOld, !isFollowed, partsCacheKey == journey.id, parts != nil {
+                // Step focus changed on the same journey: reuse decoded JourneyMapParts.
+            } else {
+                var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
+                if isFollowed { (progress, rerouted) = (tracking.drawing.progress, tracking.drawing.ways) }
+                let built = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
+                self.parts = built
+                self.partsCacheKey = isFollowed ? nil : journey.id
+                if isFollowed {
+                    app.map.keeper.journey(journey.id) {
+                        MapKept.journey(rides: built.lines.filter { $0.kind == .ride }.map(\.coordinates), walks: built.lines.filter { $0.kind != .ride }.map(\.coordinates),
+                                        stops: built.stops.filter(\.end).map(\.coordinate))
+                    }
                 }
             }
         } else {
             parts = nil
+            partsCacheKey = nil
         }
         surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
         drawLines()

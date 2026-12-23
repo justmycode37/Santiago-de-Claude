@@ -244,12 +244,13 @@ nonisolated extension JourneyPlanning {
         let res = lessOutside ? combine(answer, extra: extra) : answer
         let arriveBy = request.arriveBy, own = Set(answer.journeys.map(Journey.ridesKey))
         var offers = offers(res, arriveBy: arriveBy, time: request.hasTime ? request.time : nil, via: !request.via.isEmpty && !leftOut.answer)
+        let computeOutside = lessOutside || PerfFlags.useOld
         for i in offers.list.indices {
-            offers.list[i].outside = OutsideModel.outside(of: offers.list[i], shelter: shelter)
+            if computeOutside { offers.list[i].outside = OutsideModel.outside(of: offers.list[i], shelter: shelter) }
             offers.list[i].viaLeftOut = own.contains(offers.list[i].ridesKey) ? leftOut.answer : leftOut.extra
         }
         if offers.walk != nil {
-            offers.walk!.outside = OutsideModel.outside(of: offers.walk!, shelter: shelter)
+            if computeOutside { offers.walk!.outside = OutsideModel.outside(of: offers.walk!, shelter: shelter) }
             offers.walk!.viaLeftOut = leftOut.answer
         }
         let maxWalk = Double(request.options.hasMaxWalkMin ? request.options.maxWalkMin : 20)
@@ -283,8 +284,9 @@ nonisolated extension JourneyPlanning {
         var r = old
         let arriveBy = old.request.arriveBy, seen = Set(old.list.map(\.id))
         var fresh = page.map { offers($0, arriveBy: arriveBy, time: old.request.hasTime ? old.request.time : nil).list.filter { !seen.contains($0.id) } } ?? []
+        let computeOutside = lessOutside || PerfFlags.useOld
         for i in fresh.indices {
-            fresh[i].outside = OutsideModel.outside(of: fresh[i], shelter: shelter)
+            if computeOutside { fresh[i].outside = OutsideModel.outside(of: fresh[i], shelter: shelter) }
             fresh[i].viaLeftOut = leftOut
         }
         // a journey the page makes again under a new id (its times moved): the new one takes its place

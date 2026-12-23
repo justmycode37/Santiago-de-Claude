@@ -63,22 +63,26 @@ nonisolated struct JourneyTrip: Sendable {
 
     /// (beside the main thread: the answers are weighed and compared, with the shelter on the way)
     @concurrent func plan(_ engine: JourneyEngine, shelter: Shelter? = nil, now: Date = AppClock.now) async throws -> Outcome {
-        let shelter = shelter ?? Shelter.bundled
-        guard let via, friend == nil else { return try await plan(engine, shelter: shelter, via: nil, byPlace: true, now: now) }
+        let resolvedShelter: Shelter? = if let shelter { shelter } else if !PerfFlags.useOld && !lessOutside { .empty } else { nil }
+        guard let via, friend == nil else { return try await plan(engine, shelter: resolvedShelter, via: nil, byPlace: true, now: now) }
         var by = Self.viaBy(via, engine.known())
         if engine.known() == nil {
             // (beside the question what it can do, not after it; kept unless it turns out not to take a place)
-            async let early = plan(engine, shelter: shelter, via: via, byPlace: true, now: now)
+            async let early = plan(engine, shelter: resolvedShelter, via: via, byPlace: true, now: now)
             by = Self.viaBy(via, await engine.ready())
             if by == .place { return try await early }
         }
-        var out = try await plan(engine, shelter: shelter, via: by == .none ? nil : via, byPlace: by == .place, now: now)
+        var out = try await plan(engine, shelter: resolvedShelter, via: by == .none ? nil : via, byPlace: by == .place, now: now)
         out.noVia = by == .none
         return out
     }
 
-    private func plan(_ engine: JourneyEngine, shelter: Shelter, via: JourneyVia?, byPlace: Bool, now: Date) async throws -> Outcome {
-        let planner = JourneyPlanner(plan: engine.plan, shelter: shelter)
+    private func plan(_ engine: JourneyEngine, shelter: Shelter?, via: JourneyVia?, byPlace: Bool, now: Date) async throws -> Outcome {
+        let shelterTask: Task<Shelter, Never>? = shelter == nil ? Task.detached(priority: .userInitiated) { Shelter.bundled } : nil
+        func getShelter() async -> Shelter {
+            if let shelter { return shelter }
+            return await shelterTask!.value
+        }
         func request(_ q: JourneyTimeQuery) -> Kante_V1_PlanRequest {
             JourneyPlanning.request(from: from.coordinate, to: to.coordinate, toKanteID: to.kanteID, at: q.date, arriveBy: q.arriveBy, options: options, via: via, viaByPlace: byPlace)
         }
@@ -89,13 +93,29 @@ nonisolated struct JourneyTrip: Sendable {
                 return Outcome(result: PlanResult(list: a.list, best: first, request: ask), query: Self.joinQuery(friend), meetings: a.meetings)
             }
             let leaveNow = JourneyTimeQuery()
+            let planner = JourneyPlanner(plan: engine.plan, shelter: await getShelter())
             return Outcome(result: try await planner.journeys(request(leaveNow), lessOutside: lessOutside), query: leaveNow)
         }
         if var wanted {
             wanted.via = via
+            let planner = JourneyPlanner(plan: engine.plan, shelter: await getShelter())
             let f = try await planner.find(wanted, from: from.coordinate, options: options, viaByPlace: byPlace, lessOutside: lessOutside)
             return Outcome(result: f.result, query: f.query, bySender: f.bySender)
         }
+        if !PerfFlags.useOld, let shelterTask {
+            // Load Shelter.bundled in parallel with the Kante Plan RPC instead of sequentially before sending it!
+            let req = request(query)
+            let p = JourneyPlanner(plan: engine.plan, shelter: .empty)
+            async let first = p.ask(req)
+            async let second = lessOutside ? (try? p.ask(JourneyPlanning.closerRequest(req))) ?? nil : nil
+            let (a, e) = try await (first, second)
+            try Task.checkCancellation()
+            guard let a else { return Outcome(result: nil) }
+            let loadedShelter = await shelterTask.value
+            return Outcome(result: JourneyPlanning.result(answer: a.answer, extra: e?.answer, request: req, lessOutside: lessOutside, shelter: loadedShelter,
+                                                          leftOut: (a.leftOut, e?.leftOut ?? false)))
+        }
+        let planner = JourneyPlanner(plan: engine.plan, shelter: await getShelter())
         return Outcome(result: try await planner.journeys(request(query), lessOutside: lessOutside))
     }
 

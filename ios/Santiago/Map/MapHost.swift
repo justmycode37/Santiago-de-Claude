@@ -958,7 +958,13 @@ extension MapHost: MLNMapViewDelegate {
         PerfMeter.mapReady()
         #endif
         view.lift()
-        if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
+        if !warmed {
+            warmed = true
+            Task {
+                if !PerfFlags.useOld { try? await Task.sleep(for: .seconds(3)) }
+                await warmUp.run(ground, round: frame.center)
+            }
+        }
     }
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }
     /// (some of it did not come: better what there is than nothing)
