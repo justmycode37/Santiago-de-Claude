@@ -202,7 +202,6 @@ private struct JourneyActions: View {
             if focus != nil { wholeJourney }
             FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
         }
-        .padding(.bottom, 4)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }

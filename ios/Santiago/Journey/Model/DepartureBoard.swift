@@ -31,11 +31,32 @@ nonisolated struct BoardDeparture: Identifiable, Sendable {
     var headwayMin: Int? { api.hasHeadwayS && api.headwayS > 0 ? Int((Double(api.headwayS) / 60).rounded()) : nil }
 }
 
+/// Who runs the lines of one stop. A ride added on the day comes without its operator, and a tram's may come as a bus,
+/// so it takes the operator of the stop's other rides of that line: of the same mode, else of the other one on the road.
+/// Where those have several operators it stays without.
+nonisolated struct LineOperators {
+    private var known: [String: Set<String>] = [:]
+
+    init(_ lines: [Kante_V1_Line]) {
+        for l in lines where !l.operator.isEmpty && !l.name.isEmpty { known[Self.key(l.name, l.mode), default: []].insert(l.operator) }
+    }
+
+    func of(_ line: Kante_V1_Line) -> String {
+        guard line.operator.isEmpty else { return line.operator }
+        let modes: [Kante_V1_Mode] = line.mode == .bus ? [.bus, .tram] : line.mode == .tram ? [.tram, .bus] : [line.mode]
+        let operators = modes.lazy.compactMap { known[Self.key(line.name, $0)] }.first ?? []
+        return operators.count == 1 ? operators.first! : ""
+    }
+
+    private static func key(_ name: String, _ mode: Kante_V1_Mode) -> String { "\(mode.rawValue)|\(LineColors.refOf(name))" }
+}
+
 nonisolated enum DepartureBoard {
     /// The engine's answer as a board, soonest first.
     static func board(_ res: Kante_V1_DeparturesResponse, stop: BoardStop? = nil) -> [BoardDeparture] {
         let edges = stop.map { self.edges(of: res.quays, at: $0) } ?? [:]
         let quays = Dictionary(res.quays.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let operators = LineOperators(res.departures.map(\.line))
         return res.departures
             .sorted { $0.dep < $1.dep }
             .map { d in
@@ -47,7 +68,7 @@ nonisolated enum DepartureBoard {
                 let rest = !road && !cat.isEmpty && cat == own.uppercased() && name.uppercased().hasPrefix(cat.uppercased())
                     ? String(name.dropFirst(cat.count)).trimmingCharacters(in: .whitespaces) : name
                 let number = !rest.isEmpty ? rest : (road ? "" : (d.hasNumber ? d.number : ""))
-                let line = ShownLine(category: cat, number: number, operator: d.line.operator, to: d.headsign)
+                let line = ShownLine(category: cat, number: number, operator: operators.of(d.line), to: d.headsign)
                 let quay = quays[d.quayID]
                 var platform: String?
                 if let q = quay, !q.label.isEmpty, q.precision != .station { platform = q.label + (q.hasSectors ? q.sectors : "") }
