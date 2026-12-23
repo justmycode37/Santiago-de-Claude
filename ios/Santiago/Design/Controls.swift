@@ -1,18 +1,8 @@
 import SwiftUI
 
-/// The buttons over the map stand together on one piece of glass, as in Apple Maps.
-struct MapButtonStack<Content: View>: View {
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        VStack(spacing: 0, content: content)
-            .frame(width: 48)
-            .glassEffect(.regular.interactive(), in: Capsule())
-    }
-}
-
-/// One button of a `MapButtonStack`, or alone on glass of its own.
-struct MapButton: View {
+/// A round button on a piece of glass of its own, over the map.
+struct RoundGlassButton: View {
+    static let size: CGFloat = 48
     let symbol: String
     let label: LocalizedStringKey
     var isOn = false
@@ -31,10 +21,11 @@ struct MapButton: View {
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 48, height: 48)
-                .contentShape(Rectangle())
+                .frame(width: Self.size, height: Self.size)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel(label)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }

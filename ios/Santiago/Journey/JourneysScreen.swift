@@ -23,7 +23,6 @@ struct JourneysScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                TripEditor().padding(.top, 8).padding(.bottom, 10)
                 if store.join != nil { joining }
                 if !isOnboardIdle { OnboardCard().padding(.vertical, 10) }
                 content

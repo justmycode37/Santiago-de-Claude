@@ -7,35 +7,27 @@ struct TripEditor: View {
     @Environment(JourneyStore.self) private var store
     @Environment(SettingsStore.self) private var settings
 
-    @State private var editing: TripEnd?
-    @State private var askTime = false
     /// What the engine can do, once it has said so: a via, and any place as one.
     @State private var features: Set<String> = []
     /// The settings when Settings was opened from here.
     @State private var before: Kante_V1_PlanOptions?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
             ends
             chips
         }
         #if DEBUG
         .onAppear {
             switch JourneyScenes.sheet {
-            case .time: askTime = true
-            case .pick(let end, _): editing = end
+            case .time: app.tripSheet = .time
+            case .pick(let end, _): app.tripSheet = .end(end)
             case nil: break
             }
         }
         #endif
         .task { features = Set(await app.kante.ready()?.features ?? []) }
-        .task(id: store.join?.needsStart) { if store.join?.needsStart == true { editing = .from } }
-        .sheet(item: $editing) { end in
-            PlacePicker(end: end, stationsOnly: end == .via && !features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
-        }
-        .sheet(isPresented: $askTime) {
-            JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { store.query = $0; store.plan() }
-        }
+        .task(id: store.join?.needsStart) { if store.join?.needsStart == true { app.tripSheet = .end(.from) } }
         .onChange(of: app.showSettings) { _, shown in
             // (what is changed in Settings counts for the journeys on show)
             if shown { before = settings.settings.planOptions } else if let was = before {
@@ -44,15 +36,6 @@ struct TripEditor: View {
             }
         }
         .sensoryFeedback(.selection, trigger: store.query)
-    }
-
-    private func pick(_ end: TripEnd, _ place: AppPlace?) {
-        switch end {
-        case .from: app.from = place
-        case .to: app.to = place
-        case .via: store.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: store.via?.stayS ?? 0) }
-        }
-        store.plan()
     }
 
     // MARK: The ends
@@ -86,16 +69,15 @@ struct TripEditor: View {
             .disabled(app.to == nil || app.origin == nil)
             .accessibilityLabel("Swap start and destination")
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 4)
-        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
         .animation(.snappy(duration: 0.25), value: store.via == nil)
     }
 
     private var line: some View { Divider().padding(.leading, 34) }
 
     private func row(_ end: TripEnd, name: String, isPlaceholder: Bool, @ViewBuilder icon: () -> some View) -> some View {
-        Button { editing = end } label: {
+        Button { app.tripSheet = .end(end) } label: {
             HStack(spacing: 10) {
                 icon().font(.body).frame(width: 24)
                 Text(verbatim: name).foregroundStyle(isPlaceholder ? .secondary : .primary).lineLimit(1)
@@ -124,11 +106,11 @@ struct TripEditor: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Button { askTime = true } label: { choice(Text(verbatim: store.query.title), symbol: "clock") }
+                Button { app.tripSheet = .time } label: { choice(Text(verbatim: store.query.title), symbol: "clock") }
                     .buttonStyle(.chip(on: !store.query.isNow))
                     .accessibilityLabel(Text("Change the time: \(store.query.title)"))
                 if store.via != nil { stay } else if app.to != nil, features.contains("via"), store.join == nil {
-                    Button { editing = .via } label: { Label("Via", systemImage: "plus") }
+                    Button { app.tripSheet = .end(.via) } label: { Label("Via", systemImage: "plus") }
                         .buttonStyle(.chip())
                         .accessibilityLabel("Add a via stop")
                 }
@@ -142,9 +124,9 @@ struct TripEditor: View {
                     .buttonStyle(.chip())
                     .accessibilityHint("Walking and accessibility")
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 12)
         }
-        .padding(.horizontal, -20)
+        .padding(.bottom, 8)
     }
 
     private var stay: some View {
@@ -165,5 +147,34 @@ struct TripEditor: View {
     /// A chip that opens a choice.
     private func choice(_ text: Text, symbol: String) -> some View {
         Label { HStack(spacing: 4) { text; Image(systemName: "chevron.down").imageScale(.small).opacity(0.7) } } icon: { Image(systemName: symbol) }
+    }
+}
+
+/// What the trip's card opens, over the sheet that is already there (the screen can present only one).
+struct TripSheets: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(JourneyStore.self) private var store
+    @State private var features: Set<String> = []
+
+    func body(content: Content) -> some View {
+        content
+            .task { features = Set(await app.kante.ready()?.features ?? []) }
+            .sheet(item: Bindable(app).tripSheet) { sheet in
+                switch sheet {
+                case .end(let end):
+                    PlacePicker(end: end, stationsOnly: end == .via && !features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
+                case .time:
+                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { store.query = $0; store.plan() }
+                }
+            }
+    }
+
+    private func pick(_ end: TripEnd, _ place: AppPlace?) {
+        switch end {
+        case .from: app.from = place
+        case .to: app.to = place
+        case .via: store.via = place.map { JourneyVia(place: JourneyEnd($0), stayS: store.via?.stayS ?? 0) }
+        }
+        store.plan()
     }
 }

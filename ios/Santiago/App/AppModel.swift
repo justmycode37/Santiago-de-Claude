@@ -22,6 +22,12 @@ enum SheetRoute: Hashable {
     case vehicle(String)
 }
 
+/// What opens from the trip's card.
+enum TripSheet: Identifiable, Hashable {
+    case end(TripEnd), time
+    var id: Self { self }
+}
+
 /// The app's shared state: the sheet's navigation, the map, the trip's two ends and the services every
 /// feature uses. Feature state (search results, journeys, live vehicles …) lives in each feature's own store,
 /// which is put into the environment in SantiagoApp.
@@ -43,6 +49,16 @@ final class AppModel {
     var detent: PresentationDetent = .half
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
+    /// The lower edge of the trip's card at the top of the screen (App/TopBar.swift); 0 without one.
+    var topCard: CGFloat = 0
+    /// What the trip's card opens, over the sheet: a place for one of its ends, or the time.
+    var tripSheet: TripSheet?
+    /// The ••• button is fanned out.
+    var menuOpen = false
+    /// Events and places on the map, switched in the ••• menu; off at first, as on the web: a quiet map.
+    var overlaysOn = UserDefaults.standard.bool(forKey: "santiago.overlaysOn") {
+        didSet { UserDefaults.standard.set(overlaysOn, forKey: "santiago.overlaysOn") }
+    }
     /// Search has the sheet: the field is being typed in, or its list is open.
     var searching = false
     /// The stops of the timetable by place (Map/StopStore.swift).
@@ -85,6 +101,14 @@ final class AppModel {
         path.append(route)
         if detent == .peek { detent = .half }
         searching = false
+    }
+
+    /// Journeys, or one of them, are open: the trip's card is over the map.
+    var showsTrip: Bool {
+        switch path.last {
+        case .journeys, .journeyDetail: return true
+        default: return false
+        }
     }
 
     func popToRoot() { path.removeAll() }

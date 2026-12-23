@@ -18,6 +18,7 @@ enum DebugScene {
         "home": { _, _ in },
         "home-peek": { app, _ in app.detent = .peek },
         "home-full": { app, _ in app.detent = .large },
+        "menu": { app, _ in app.menuOpen = true },
         "search-empty": { app, _ in app.searching = true; app.detent = .large },
         "first-start": { app, _ in app.askingLocation = true },
         "departures": { app, uic in

@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The heights the sheet rests at, as Apple Maps': only the search field, about half the screen, all of it.
+/// The heights the sheet rests at: only the search field, about half the screen, up to the trip's card, all of it.
 extension PresentationDetent {
     static let peek = PresentationDetent.height(76)
-    static let half = PresentationDetent.fraction(0.46)
+    static let half = PresentationDetent.fraction(0.52)
+    static let belowCard = PresentationDetent.fraction(0.71)
 }
 
 /// A section's heading in the sheet: "Nearby departures", "Recent", with something to do at its end.
