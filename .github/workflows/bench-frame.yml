@@ -14,7 +14,7 @@ concurrency:
 
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-  OLD_SHA: 555ca3e98571b5b499c309d54e183850654ae8ae
+  OLD_SHA: ff37bbea28b3c63f55ad8d4cfea122dd15c6db65
   ROUNDS: "5"
 
 jobs:
@@ -49,20 +49,20 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/Library/Caches/santiago-frame-bench
-          key: frame-bench-tiles-v1
+          key: frame-bench-tiles-v2
 
       - name: Cache compiled OLD release test bundle
         id: oldbin
         uses: actions/cache@v6
         with:
           path: /tmp/bench-old-bin
-          key: frame-bench-old-v1-${{ env.OLD_SHA }}
+          key: frame-bench-old-v2-${{ env.OLD_SHA }}
 
       - name: Build OLD and NEW once in release
         run: |
           set -euo pipefail
           build_bundle() {
-            local repo="$1" work="$2" out="$3"
+            local repo="$1" work="$2" out="$3" tests_repo="$4" extra_flag="$5"
             rm -rf "$work" "$out"
             mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests" "$out"
             ln -s "$repo/ios/Santiago/World/Model" "$work/Sources/Santiago/Model"
@@ -73,7 +73,7 @@ jobs:
               esac
             done
             for f in WorldPicture WorldRenderTests WorldGridPart RepoFiles; do
-              ln -s "$repo/ios/SantiagoTests/$f.swift" "$work/Tests/SantiagoTests/$f.swift"
+              ln -s "$tests_repo/ios/SantiagoTests/$f.swift" "$work/Tests/SantiagoTests/$f.swift"
             done
             cat > "$work/Package.swift" <<'PKG'
           // swift-tools-version:6.2
@@ -93,18 +93,18 @@ jobs:
             ]
           )
           PKG
-            (cd "$work" && swift build --build-tests -c release -Xswiftc -enable-testing)
+            (cd "$work" && swift build --build-tests -c release -Xswiftc -enable-testing ${extra_flag:+-Xswiftc -D -Xswiftc "$extra_flag"})
             cp -R "$work/.build/release/SantiagoWorldBenchPackageTests.xctest" "$out/"
           }
 
           if [ ! -d "/tmp/bench-old-bin/SantiagoWorldBenchPackageTests.xctest" ]; then
             git worktree add --detach /tmp/repo-old "$OLD_SHA"
-            build_bundle /tmp/repo-old /tmp/pkg-old /tmp/bench-old-bin
+            build_bundle /tmp/repo-old /tmp/pkg-old /tmp/bench-old-bin "$GITHUB_WORKSPACE" "WORLD_OLD"
             git worktree remove --force /tmp/repo-old
           else
             echo "Reusing cached OLD release bundle for $OLD_SHA"
           fi
-          build_bundle "$GITHUB_WORKSPACE" /tmp/pkg-new /tmp/bench-new-bin
+          build_bundle "$GITHUB_WORKSPACE" /tmp/pkg-new /tmp/bench-new-bin "$GITHUB_WORKSPACE" ""
 
       - name: Run alternating OLD and NEW rounds
         env:
@@ -113,6 +113,9 @@ jobs:
         run: |
           set -euo pipefail
           helper="$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm/swiftpm-testing-helper"
+          export DYLD_FRAMEWORK_PATH="$DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/Library/Frameworks:$DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks:$DEVELOPER_DIR/Library/Frameworks"
+          export DYLD_LIBRARY_PATH="$DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/usr/lib"
+          export SWIFT_BACKTRACE=enable=no
           old_bin="/tmp/bench-old-bin/SantiagoWorldBenchPackageTests.xctest/Contents/MacOS/SantiagoWorldBenchPackageTests"
           new_bin="/tmp/bench-new-bin/SantiagoWorldBenchPackageTests.xctest/Contents/MacOS/SantiagoWorldBenchPackageTests"
           export SANTIAGO_RESOURCES="$GITHUB_WORKSPACE/ios/Santiago/Resources/Data"
@@ -123,7 +126,7 @@ jobs:
           # Determine whether full Metal renderer test works on this runner; otherwise run headless pure-CPU prepare benchmark.
           mode="cpu"
           if [ "$MTL_NAME" != "nil" ] && [ -n "$MTL_NAME" ]; then
-            if "$helper" --test-bundle-path "$new_bin" --filter thePostStandsWhereItShould "$new_bin" --testing-library swift-testing > /tmp/probe.log 2>&1; then
+            if "$helper" --test-bundle-path "$new_bin" --testing-library swift-testing --filter thePostStandsWhereItShould > /tmp/probe.log 2>&1; then
               mode="metal"
             else
               echo "Metal probe failed on $MTL_NAME; falling back to pure-CPU prepare benchmark:"
@@ -136,9 +139,9 @@ jobs:
           if [ -z "$(ls -A "$WORLD_CACHE" 2>/dev/null || true)" ]; then
             echo "Populating tile cache (first run)..."
             if [ "$mode" = "metal" ]; then
-              WORLD_FETCH=1 WORLD_BENCH=all "$helper" --test-bundle-path "$new_bin" --filter flightsAndViews "$new_bin" --testing-library swift-testing 2>&1 | grep -E "MTL_DEVICE|FETCH|BENCH|recorded an issue" || true
+              WORLD_FETCH=1 WORLD_BENCH=all "$helper" --test-bundle-path "$new_bin" --testing-library swift-testing --filter flightsAndViews 2>&1 | grep -E "MTL_DEVICE|FETCH|BENCH|recorded an issue" || true
             else
-              WORLD_FETCH=1 WORLD_CPU_BENCH=all "$helper" --test-bundle-path "$new_bin" --filter cpuPrepareFlights "$new_bin" --testing-library swift-testing 2>&1 | grep -E "MTL_DEVICE|CPU_FETCH|CPU_BENCH|recorded an issue" || true
+              WORLD_FETCH=1 WORLD_CPU_BENCH=all "$helper" --test-bundle-path "$new_bin" --testing-library swift-testing --filter cpuPrepareFlights 2>&1 | grep -E "MTL_DEVICE|CPU_FETCH|CPU_BENCH|recorded an issue" || true
             fi
           fi
 
@@ -147,9 +150,9 @@ jobs:
             local tag="$1" bin="$2" round="$3"
             echo "=== ROUND $round $tag ===" | tee -a /tmp/ab.log
             if [ "$mode" = "metal" ]; then
-              WORLD_BENCH=all "$helper" --test-bundle-path "$bin" --filter flightsAndViews "$bin" --testing-library swift-testing 2>&1 | grep -E "^(MTL_DEVICE|BENCH )|recorded an issue" | tee -a /tmp/ab.log
+              WORLD_BENCH=all "$helper" --test-bundle-path "$bin" --testing-library swift-testing --filter flightsAndViews 2>&1 | grep -E "^(MTL_DEVICE|BENCH )|recorded an issue" | tee -a /tmp/ab.log
             else
-              WORLD_CPU_BENCH=all "$helper" --test-bundle-path "$bin" --filter cpuPrepareFlights "$bin" --testing-library swift-testing 2>&1 | grep -E "^(MTL_DEVICE|CPU_BENCH )|recorded an issue" | tee -a /tmp/ab.log
+              WORLD_CPU_BENCH=all "$helper" --test-bundle-path "$bin" --testing-library swift-testing --filter cpuPrepareFlights 2>&1 | grep -E "^(MTL_DEVICE|CPU_BENCH )|recorded an issue" | tee -a /tmp/ab.log
             fi
           }
 
@@ -166,12 +169,12 @@ jobs:
           text = open("/tmp/ab.log").read()
 
           # Parse lines:
-          # BENCH bern run=0: prep=a/b/c/d ms enc=a/b/c/d ms gpu=a/b/c/d ms Minstr=a/b/c/d draws=m/p95/max tris=m/p95/max
-          # CPU_BENCH bern run=0: prep=a/b/c/d ms Minstr=a/b/c/d draws=m/p95/max tris=m/p95/max
+          # BENCH zurich-z14 icb=1 run=0: cpu=a/b/c/d ms prep=a/b/c/d ms enc=a/b/c/d ms gpu=a/b/c/d ms Minstr=a/b/c/d draws=m/p95/max tris=m/p95/max
+          # CPU_BENCH zurich-z14 run=0: prep=a/b/c/d ms Minstr=a/b/c/d draws=m/p95/max tris=m/p95/max
           cur = None
           data = defaultdict(lambda: defaultdict(list))
-          pat_metal = re.compile(r"BENCH (\w+) run=\d+: prep=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms enc=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms gpu=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms Minstr=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+) draws=(\d+)/(\d+)/(\d+) tris=(\d+)/(\d+)/(\d+)")
-          pat_cpu = re.compile(r"CPU_BENCH (\w+) run=\d+: prep=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms Minstr=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+) draws=(\d+)/(\d+)/(\d+) tris=(\d+)/(\d+)/(\d+)")
+          pat_metal = re.compile(r"BENCH ([\w-]+) icb=\d+ run=\d+: cpu=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms prep=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms enc=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms gpu=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms Minstr=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+) draws=(\d+)/(\d+)/(\d+) tris=(\d+)/(\d+)/(\d+)")
+          pat_cpu = re.compile(r"CPU_BENCH ([\w-]+) run=\d+: prep=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+)ms Minstr=([\d.]+)/([\d.]+)/([\d.]+)/([\d.]+) draws=(\d+)/(\d+)/(\d+) tris=(\d+)/(\d+)/(\d+)")
 
           for line in text.splitlines():
               m_hdr = re.match(r"=== ROUND \d+ (OLD|NEW) ===", line)
@@ -184,12 +187,13 @@ jobs:
               if m:
                   f = m.group(1)
                   data[f][cur].append({
-                      "prep50": float(m.group(2)), "prep95": float(m.group(3)), "prep99": float(m.group(4)), "prepMax": float(m.group(5)),
-                      "enc50": float(m.group(6)), "enc95": float(m.group(7)),
-                      "gpu50": float(m.group(10)), "gpu95": float(m.group(11)),
-                      "ins50": float(m.group(14)), "ins95": float(m.group(15)),
-                      "draws50": int(m.group(18)), "drawsMax": int(m.group(20)),
-                      "tris50": int(m.group(21)), "trisMax": int(m.group(23)),
+                      "cpu50": float(m.group(2)), "cpu95": float(m.group(3)), "cpu99": float(m.group(4)), "cpuMax": float(m.group(5)),
+                      "prep50": float(m.group(6)), "prep95": float(m.group(7)),
+                      "enc50": float(m.group(10)), "enc95": float(m.group(11)),
+                      "gpu50": float(m.group(14)), "gpu95": float(m.group(15)),
+                      "ins50": float(m.group(18)), "ins95": float(m.group(19)),
+                      "draws50": int(m.group(22)), "drawsMax": int(m.group(24)),
+                      "tris50": int(m.group(25)), "trisMax": int(m.group(27)),
                   })
                   continue
               m = pat_cpu.match(line)
@@ -219,9 +223,9 @@ jobs:
           print(f"- **OLD**: `{old_sha}` | **NEW**: `{new_sha}`")
           print(f"- **MTLDevice**: `{mtl}` (GPU numbers shown: `{'yes' if (mode == 'metal' and real_gpu) else 'no'}`)\n")
 
-          flights = ["bern", "zurich", "jungfrau", "lauterbrunnen"]
+          flights = ["zurich-z14", "bern-street", "cold-pan", "bern", "zurich", "jungfrau", "lauterbrunnen"]
           if mode == "metal":
-              hdr = "| Flight | Side | prep p50 (spread) | prep p95 (spread) | enc p50 (spread) | Minstr p50 (spread) | draws (p50/max) | tris (p50/max) |"
+              hdr = "| Flight | Side | cpu p50 (spread) | cpu p95 (spread) | cpu p99 / max | Minstr p50 (spread) | draws (p50/max) | tris (p50/max) |"
               sep = "|---|---|---:|---:|---:|---:|---:|---:|"
               if real_gpu:
                   hdr += " gpu p50 (spread) | gpu p95 (spread) |"
@@ -236,13 +240,15 @@ jobs:
                       dmx = int(statistics.median([r["drawsMax"] for r in rows]))
                       t50 = int(statistics.median([r["tris50"] for r in rows]))
                       tmx = int(statistics.median([r["trisMax"] for r in rows]))
-                      line = f"| **{f}** | {side} | {med_spread([r['prep50'] for r in rows], 'ms')} | {med_spread([r['prep95'] for r in rows], 'ms')} | {med_spread([r['enc50'] for r in rows], 'ms')} | {med_spread([r['ins50'] for r in rows], 'M')} | {d50}/{dmx} | {t50:,}/{tmx:,} |"
+                      c99 = statistics.median([r["cpu99"] for r in rows])
+                      cmx = statistics.median([r["cpuMax"] for r in rows])
+                      line = f"| **{f}** | {side} | {med_spread([r['cpu50'] for r in rows], 'ms')} | {med_spread([r['cpu95'] for r in rows], 'ms')} | {c99:.3f} / {cmx:.3f}ms | {med_spread([r['ins50'] for r in rows], 'M')} | {d50}/{dmx} | {t50:,}/{tmx:,} |"
                       if real_gpu:
                           line += f" {med_spread([r['gpu50'] for r in rows], 'ms')} | {med_spread([r['gpu95'] for r in rows], 'ms')} |"
                       print(line)
                   o, n = data[f]["OLD"], data[f]["NEW"]
                   if o and n:
-                      line = f"| **{f}** | **ratio** | **{ratio([r['prep50'] for r in o], [r['prep50'] for r in n])}** | **{ratio([r['prep95'] for r in o], [r['prep95'] for r in n])}** | **{ratio([r['enc50'] for r in o], [r['enc50'] for r in n])}** | **{ratio([r['ins50'] for r in o], [r['ins50'] for r in n])}** | — | — |"
+                      line = f"| **{f}** | **ratio** | **{ratio([r['cpu50'] for r in o], [r['cpu50'] for r in n])}** | **{ratio([r['cpu95'] for r in o], [r['cpu95'] for r in n])}** | **{ratio([r['cpuMax'] for r in o], [r['cpuMax'] for r in n])}** | **{ratio([r['ins50'] for r in o], [r['ins50'] for r in n])}** | — | — |"
                       if real_gpu:
                           line += f" **{ratio([r['gpu50'] for r in o], [r['gpu50'] for r in n])}** | **{ratio([r['gpu95'] for r in o], [r['gpu95'] for r in n])}** |"
                       print(line)

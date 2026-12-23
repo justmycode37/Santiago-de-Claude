@@ -16,13 +16,14 @@ final class GroundPicture {
     private var views: [any MTLTexture] = []
     /// Four rotating page-lookup tables (32×32×14 r32Uint): only uploaded when `pages.table` changes, never overwriting one the GPU still reads.
     private var tables: [any MTLTexture] = [], tableTurn = 0
-    private var uploadedCorners: [SIMD2<Int32>] = [], uploadedFinest = -1, uploadedStamp = -1, pageStamp = 0
-    private var lastChoose: (eye: SIMD3<Double>, look: SIMD3<Double>, time: Double, frame: Int, kind: GroundMaker.Kind?, version: Int)?
-    private var lastLate = false
+    private var uploadedCorners: [SIMD2<Int32>] = [], uploadedFinest = -1, uploadedStamp = 0, pageStamp = 1
+    private var isMixed = false
     private let maker = GroundMaker()
     private var offset = 0
     /// What the pages show; nil: nothing yet.
     private var kind: GroundMaker.Kind?
+    /// The page this frame copies, and its layer.
+    private var coming: (key: TileKey, layer: Int)?
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
     private var heights: [TileKey: (low: Double, high: Double, version: Int)] = [:]
     static let looks = 6
@@ -53,70 +54,56 @@ final class GroundPicture {
         texture = t
     }
 
-    /// Whether the camera has crossed any active level's table corner since the last `choose`.
-    private func cornersMoved(_ frame: WorldFrame) -> Bool {
-        guard !uploadedCorners.isEmpty else { return true }
-        let x = frame.anchor.x + frame.eye.x * frame.anchor.metre, y = frame.anchor.y - frame.eye.y * frame.anchor.metre
-        let reach = Int32(GroundPages.reach)
-        for i in 0...min(pages.finest, GroundPages.levels - 1) {
-            let n = Double(1 << (GroundPages.first + i))
-            let c = SIMD2(Int32((x * n).rounded(.down)) - reach, Int32((y * n).rounded(.down)) - reach)
-            if c != uploadedCorners[i] { return true }
-        }
-        return false
-    }
-
     /// - Parameters:
     ///   - store: whose heights say where a page is
     ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
     /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
         let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark)
-        var mustChoose = false
         if self.kind != kind {
             self.kind = kind
-            pages.clear()
-            maker.clear()
+            // (what is there stays until the new picture has come, page by page)
+            pages.show(kind.look)
+            maker.clear(keeping: true)
+            isMixed = true
             pageStamp &+= 1
-            mustChoose = true
         }
+        let ring = world.gpu.ring
+        let lost = ring.lost()
+        if !lost.isEmpty {
+            for n in lost { pages.lost(n) }
+            pageStamp &+= 1
+        }
+        // (the last frame was not drawn after all)
+        if let c = coming { pages.leave(c.key); coming = nil; pageStamp &+= 1 }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
+        var left = isBusy ? 1 : Self.looks, late = false
         let version = store.version, metre = frame.anchor.metre
-        if !mustChoose {
-            if pages.moving || uploadedStamp != pageStamp || cornersMoved(frame) {
-                mustChoose = true
-            } else if let prev = lastChoose {
-                let cadence = lastLate ? 0.04 : 0.08
-                mustChoose = prev.kind != kind || prev.version != version || frame.time - prev.time >= cadence
-                    || simd_distance_squared(prev.eye, frame.eye) > 400 || simd_dot(prev.look, frame.look) < 0.999
-            } else {
-                mustChoose = true
+        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last) { [self] k in
+            let old = heights[k]
+            if let old, old.version == version { return (old.low, old.high) }
+            let r = GroundPages.rect(k), half = r.width / metre / 2
+            guard half < 5000 else { return (150, 4700) }
+            if left == 0 {
+                late = true
+                // (one that was never looked up lies within what is above it)
+                return old.map { ($0.low, $0.high) } ?? heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? (150, 4700)
             }
+            left -= 1
+            let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
+            let out = store.height(at: middle).map { (max(150, $0 - half), min(4700, $0 + half)) } ?? (150, 4700)
+            heights[k] = (out.0, out.1, version)
+            return out
         }
-        var late = lastLate
-        if mustChoose {
-            var left = isBusy ? 1 : Self.looks
-            late = false
-            pages.choose(frame, sharp: sharp, count: world.gpu.ring.frame, bounds: kind.bounds, most: kind.last) { [self] k in
-                let old = heights[k]
-                if let old, old.version == version { return (old.low, old.high) }
-                let r = GroundPages.rect(k), half = r.width / metre / 2
-                guard half < 5000 else { return (150, 4700) }
-                if left == 0 {
-                    late = true
-                    return old.map { ($0.low, $0.high) } ?? heights[GroundPages.parent(k)].map { ($0.low, $0.high) } ?? (150, 4700)
-                }
-                left -= 1
-                let middle = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (r.north + r.south)))) * 180 / .pi, longitude: (r.west + r.east) * 180 - 180)
-                let out = store.height(at: middle).map { (max(150, $0 - half), min(4700, $0 + half)) } ?? (150, 4700)
-                heights[k] = (out.0, out.1, version)
-                return out
-            }
-            lastLate = late
-            lastChoose = (frame.eye, frame.look, frame.time, world.gpu.ring.frame, kind, version)
-            uploadTableIfNeeded()
+        if isMixed, pages.wishes.isEmpty { isMixed = false; pageStamp &+= 1 }
+        var again = maker.prepare(kind, pages.wishes, frame, world, isBusy: isBusy) || pages.moving || late
+        // (its layer is taken before the table is written, so that this frame does not look for another page in it)
+        if let next = maker.next(pages.wishes), let layer = pages.take(next.key, count: ring.frame) {
+            (coming, again) = ((next.key, layer), true)
+            pageStamp &+= 1
         }
-        let again = maker.prepare(kind, pages.wishes, frame, world, isBusy: isBusy) || pages.moving || late
+        pages.fill(frame)
+        uploadTableIfNeeded()
         write(frame, world)
         return again
     }
@@ -139,25 +126,22 @@ final class GroundPicture {
         }
         uploadedCorners = pages.corners
         uploadedFinest = f
-        uploadedStamp = pages.moving ? -1 : pageStamp
+        uploadedStamp = pages.moving ? 0 : pageStamp
     }
 
     /// Copies what is ready into its layers.
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
-        guard let texture else { return }
-        let useFrame = lastChoose?.frame ?? world.gpu.ring.frame
         // (one page of 1.1 MB is all a frame uploads)
-        maker.hand(pages.wishes, world.gpu.ring) { key, buffer in
-            guard let layer = pages.take(key, count: useFrame), let e = commands.makeBlitCommandEncoder() else { return false }
-            let n = GroundPages.full
-            e.copy(from: buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
-                   to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-            e.generateMipmaps(for: views[layer])
-            e.endEncoding()
-            pages.made(key, at: frame.time)
-            pageStamp &+= 1
-            return true
-        }
+        guard let texture, let (key, layer) = coming, let next = maker.next(pages.wishes), next.key == key, let e = commands.makeBlitCommandEncoder() else { return }
+        let n = GroundPages.full
+        e.copy(from: next.buffer, sourceOffset: 0, sourceBytesPerRow: n * 4, sourceBytesPerImage: n * n * 4, sourceSize: MTLSize(width: n, height: n, depth: 1),
+               to: texture, destinationSlice: layer, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        e.generateMipmaps(for: views[layer])
+        e.endEncoding()
+        coming = nil
+        maker.sent(world.gpu.ring.frame)
+        pages.made(key, at: frame.time, count: world.gpu.ring.frame)
+        pageStamp &+= 1
     }
 
     private func write(_ frame: WorldFrame, _ world: WorldContext) {

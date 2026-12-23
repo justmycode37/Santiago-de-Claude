@@ -166,7 +166,7 @@ final class WorldRenderer {
 
         // Nothing moved and nothing changed since the last settled picture: reuse `targets.picture` with zero draw work.
         let wantStored = began - overflowedAt < Self.storesFor
-        if isStill, !again, blend == 1, wanted, wait == 0,
+        if isStill, !again, !context.feed.isBusy, !gpu.arena.hasLeaving, blend == 1, wanted, wait == 0,
            let last = rendered, !last.moving, last.camera == camera, last.look == context.look, last.quality == context.quality,
            last.pixels == pixels, last.isStored == wantStored, last.generation == context.generation,
            let t = targets, t.picture.width == pixels.x, t.picture.height == pixels.y, t.isStored == wantStored {
@@ -300,7 +300,7 @@ final class WorldRenderer {
         drawn = true
         rendered = Rendered(camera: camera, look: context.look, quality: context.quality, pixels: pixels,
                             isStored: targets.isStored, generation: context.generation, triangles: context.triangles, calls: context.calls,
-                            moving: again || !settled || blend != 1 || goal != 1 || wait > 0)
+                            moving: again || !settled || blend != 1 || goal != 1 || wait > 0 || context.pause != nil)
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
         cpu = wallEnded - wallBegan

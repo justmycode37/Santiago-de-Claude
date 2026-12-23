@@ -28,7 +28,7 @@ nonisolated enum TreeShader {
     struct TreePoint { float4 at, up; };
     struct Grove { float4 place, heights; float shown, settled, slack, shade; uint points, each; uint2 pad; };
     static_assert(sizeof(Tree) == \(MemoryLayout<TreeStand>.stride) && sizeof(Grove) == \(MemoryLayout<Grove>.stride) && sizeof(TreePoint) == \(MemoryLayout<TreeShape.Point>.stride), "as in Swift");
-    struct TreeOut { float4 at [[position]]; half3 colour; };
+    struct TreeOut { float4 at [[position]]; half3 colour; half3 up; half haze; };
 
     // Where a tree stands and how large it is just now.
     struct Standing { float3 foot; float height, broad, away, grown; bool isFir, isBush; };
@@ -43,20 +43,21 @@ nonisolated enum TreeShader {
         o.grown = g * g * (3.0f - 2.0f * g) * t.shown;
         o.isFir = tree.form >= \(TreeShape.firs.lowerBound) && tree.form < \(TreeShape.firs.upperBound);
         o.isBush = tree.form >= \(TreeShape.bushes.lowerBound);
-        o.height = float(tree.tall) * 0.25f * o.grown;
+        // (no two are alike: the heights are measured, so they differ less than the crowns, and those only get smaller, or one would grow into a house)
+        float2 own = fract(float2(tree.seed, tree.turn) * float2(0.137f, 0.219f));
+        o.height = float(tree.tall) * 0.25f * o.grown * (0.96f + 0.08f * own.x);
         // (where only some of them are left the crowns are wider: a wood stays closed)
-        o.broad = float(tree.broad) * 0.0625f * o.grown * (tree.hemmed > 0 ? 1.0f : min(1.5f, rsqrt(max(0.3f, 1.0f - max(0.0f, far - 0.3f) * (1.0f / 0.7f)))));
+        o.broad = float(tree.broad) * 0.0625f * o.grown * (0.84f + 0.16f * own.y) * (tree.hemmed > 0 ? 1.0f : min(1.5f, rsqrt(max(0.3f, 1.0f - max(0.0f, far - 0.3f) * (1.0f / 0.7f)))));
         // (from afar the land is drawn coarser: the foot goes that much deeper, so that nothing hovers)
         o.foot.z -= min(3.0f, o.away * t.slack) * t.heights.z;
         return o;
     }
 
-    // One soft, matte tone: light from above, a little from the sun's side, a gentle darker underside.
-    inline half3 treeTone(constant World& w, constant Ground& g\(texParams), const device Tree& tree, float3 foot, float away, float3 up, float z) {
+    // One soft, matte tone. Its light comes for each pixel, or the triangles would be seen.
+    inline half3 treeTone(constant World& w, constant Ground& g\(texParams), const device Tree& tree, float3 foot, float away, float z) {
         half third = half(fract(float(tree.turn) * 0.37f));
         half3 tone = w.satellite > 0 ? groundAt(g\(texArgs), foot, away, 1.5f) * (0.96h + 0.12h * third) + 0.03h : (w.dark > 0 ? half3(0.215h, 0.235h, 0.215h) : half3(0.862h, 0.888h, 0.848h)) * (0.98h + 0.04h * third);
-        half light = (w.dark > 0 ? 0.72h : 0.79h) + (w.dark > 0 ? 0.24h : 0.17h) * (half(up.z) * 0.5h + 0.5h) + 0.08h * max(0.0h, half(dot(up, w.sun.xyz)));
-        return tone * light * mix(0.94h, 1.0h, saturate(half(z * 1.6f)));
+        return tone * mix(0.94h, 1.0h, smoothstep(0.0h, 0.6h, half(z)));
     }
 
     vertex TreeOut treeVertex(uint id [[vertex_id]], uint n [[instance_id]], constant World& w [[buffer(0)]], constant Ground& g [[buffer(1)]], const device TreePoint* shape [[buffer(2)]],
@@ -64,14 +65,14 @@ nonisolated enum TreeShader {
         const device Tree& tree = trees[n];
         Standing s = treeStanding(t, tree);
         TreeOut o;
-        if (s.grown <= 0) { o.at = float4(NAN); o.colour = 0; return o; }
+        if (s.grown <= 0) { o.at = float4(NAN); o.colour = 0; o.up = 0; o.haze = 0; return o; }
         const device TreePoint& v = shape[t.points + tree.form * t.each + id];
         float a = float(tree.turn) * (6.28318f / 256.0f), c = cos(a), d = sin(a);
         float2 turned = float2(v.at.x * c - v.at.y * d, v.at.x * d + v.at.y * c), side = float2(v.up.x * c - v.up.y * d, v.up.x * d + v.up.y * c);
         float3 p = s.foot + float3(turned * s.broad, v.at.z * s.height * t.heights.z);
-        float3 up = normalize(float3(side / s.broad, v.up.z / max(0.01f, s.height * t.heights.z)));
-        half3 col = treeTone(w, g\(texArgs), tree, s.foot, s.away, up, v.at.z) * (v.at.w > 0 ? 0.93h : 1.0h);
-        o.colour = hazedHalf(w, col, s.away);
+        o.up = half3(normalize(float3(side / s.broad, v.up.z / max(0.01f, s.height * t.heights.z))));
+        o.colour = treeTone(w, g\(texArgs), tree, s.foot, s.away, v.at.z) * (v.at.w > 0 ? 0.93h : 1.0h);
+        o.haze = hazeFactor(w, length(p));
         o.at = clipOf(w, p);
         return o;
     }
@@ -82,7 +83,7 @@ nonisolated enum TreeShader {
         const device Tree& tree = trees[n];
         Standing s = treeStanding(t, tree);
         TreeOut o;
-        if (s.grown <= 0) { o.at = float4(NAN); o.colour = 0; return o; }
+        if (s.grown <= 0) { o.at = float4(NAN); o.colour = 0; o.up = 0; o.haze = 0; return o; }
         float half_ = s.height * t.heights.z * (s.isBush ? 1.0f : 0.5f), from = s.isBush || s.isFir ? 0.0f : 0.08f;
         float3 size = float3(s.broad, s.broad, max(0.01f, half_ * (1.0f - from))), middle = s.foot + float3(0, 0, s.isBush ? 0.0f : half_ * (1.0f + from));
         // (`TreeShape`'s rounded cone: where its two balls are round, its outline is found; the upper one is a little larger, or so few points would make a spike of it)
@@ -93,18 +94,25 @@ nonisolated enum TreeShader {
         float z = q.z * 0.5f + 0.5f;
         if (s.isFir) {
             bool tip = q.z > \(TreeShape.cone[0].turn)f;
-            float ball = tip ? 0.32f : \(TreeShape.cone[0].foot)f;
+            float ball = tip ? 0.35f : \(TreeShape.cone[0].foot)f;
             z = tip ? 1.0f - (1.0f - q.z) * ball / \(TreeShape.high)f : (\(TreeShape.low)f + q.z * ball * (q.z < 0 ? 0.5f : 1.0f)) / \(TreeShape.high)f;
             q = float3(q.xy * ball, (z * 2.0f - 1.0f) * \(TreeShape.high / 2)f);
         }
         float3 p = middle + q * size;
-        half3 col = treeTone(w, g\(texArgs), tree, s.foot, s.away, up, z);
-        o.colour = hazedHalf(w, col, s.away);
+        o.up = half3(up);
+        o.colour = treeTone(w, g\(texArgs), tree, s.foot, s.away, z);
+        o.haze = hazeFactor(w, length(p));
         o.at = clipOf(w, p);
         return o;
     }
 
-    fragment half4 treeFragment(TreeOut in [[stage_in]]) { return half4(in.colour, 1.0h); }
+    // Light from above, a little from the sun's side, a gentle darker underside.
+    fragment half4 treeFragment(TreeOut in [[stage_in]], constant World& w [[buffer(0)]]) {
+        half3 up = normalize(in.up);
+        half sun = dot(up, half3(w.sun.xyz)) * 0.5h + 0.5h;
+        half light = (w.dark > 0 ? 0.72h : 0.79h) + (w.dark > 0 ? 0.24h : 0.17h) * (up.z * 0.5h + 0.5h) + 0.08h * sun * sun;
+        return half4(mix(in.colour * light, half3(w.haze.rgb), in.haze), 1.0h);
+    }
 
     // The soft shade on the ground under a tree: it is what makes it stand.
     struct ShadeOut { float4 at [[position]]; half2 q; half much; };

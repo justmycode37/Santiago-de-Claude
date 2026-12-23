@@ -116,7 +116,7 @@ nonisolated enum LandShader {
     fragment half4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], constant Ground& g [[buffer(1)]]\(fragTex)) {
         half3 up = half3(in.lean, sqrt(max(0.0h, 1.0h - dot(in.lean, in.lean))));
         float away = length(in.p);
-        half wall = (1.0h - smoothstep(0.36h, 0.66h, up.z)) * half(w.rise);
+        half wall = (1.0h - smoothstep(0.34h, 0.72h, up.z)) * half(w.rise);
         float2 dx = dfdx(in.p.xy), dy = dfdy(in.p.xy);
         half4 ground;
         // (sheer rock walls replace the ground picture completely and are never water: skip texture fetch when the whole SIMDgroup is sheer wall)

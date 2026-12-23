@@ -69,11 +69,12 @@ enum StationShader {
             float period = 0.6, x = fract(at.x / period) * period, dx = max(d.x, 0.004);
             // (as wide as the pattern itself: its mean)
             float s = dx > period ? 0.26 / period : stripe(x, 0.17, 0.43, dx) + stripe(x + period, 0.17, 0.43, dx) + stripe(x - period, 0.17, 0.43, dx);
-            s *= stripe(across, -1, 1.68, max(d.y, 0.004));
+            // (seen one by one or not at all: from afar they would be a grey haze)
+            s *= stripe(across, -1, 1.68, max(d.y, 0.004)) * (1 - smoothstep(0.12, 0.5, dx));
             c = mix(c, sleeper, s);
         }
         float dy = max(d.y, 0.004);
-        return mix(c, rail, stripe(across, 0.952, 1.048, dy));
+        return mix(c, rail, stripe(across, 0.952, 1.048, dy) * mix(1.0, 0.5, smoothstep(0.15, 1.2, dy)));
     }
 
     inline half3 stationColour(Out in, constant World& w) {

@@ -35,9 +35,19 @@ import UniformTypeIdentifiers
         (renderer, self.size, self.scale, self.queue, picture, depth) = (r, size, scale, queue, p, z)
         r.fades = false
         r.keepsUp = false
+        #if !WORLD_OLD
         r.measureThreadCPU = true
+        #endif
         parts(r)
         for _ in 0..<2000 where !r.isBuilt { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    @inline(__always) static func threadSeconds() -> Double {
+        #if os(macOS)
+        return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) * 1e-9
+        #else
+        return 0
+        #endif
     }
 
     static func processInstructions() -> UInt64 {
@@ -76,14 +86,26 @@ import UniformTypeIdentifiers
         (d.depthAttachment.texture, d.stencilAttachment.texture) = (depth, depth)
 
         let instr0 = Self.processInstructions()
+        let c0 = Self.threadSeconds()
         renderer.prepare(camera, c, pixels: SIMD2(picture.width, picture.height), due: due)
+        let cMid = Self.threadSeconds()
         if let e = c.makeRenderCommandEncoder(descriptor: d) { renderer.compose(e); e.endEncoding() }
+        let c1 = Self.threadSeconds()
         let instr1 = Self.processInstructions()
+        #if WORLD_OLD
+        let prep = cMid - c0
+        let enc = c1 - cMid
+        let draws = renderer.context.calls + (renderer.blend > 0 ? 1 : 0)
+        let tris = renderer.context.triangles
+        let pp: [Double] = [], pe: [Double] = []
+        #else
         let prep = renderer.measureThreadCPU ? renderer.threadPrepare : renderer.cpuPrepare
         let enc = renderer.measureThreadCPU ? (renderer.threadEncode + renderer.threadCompose) : (renderer.cpuEncode + renderer.cpuCompose)
         let draws = renderer.context.draws, tris = renderer.context.triangles
         let pp = renderer.profileParts ? renderer.partPrepare : []
         let pe = renderer.profileParts ? renderer.partEncode : []
+        #endif
+        _ = (c0, cMid, c1)
 
         await withCheckedContinuation { done in
             c.addCompletedHandler { _ in done.resume() }

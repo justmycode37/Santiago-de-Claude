@@ -75,7 +75,7 @@ final class WorldGPU {
 /// GPU-driven indirect draw encoder: parts append compact draw descriptors during `before`, one tiny compute dispatch
 /// fills the turn's private `MTLIndirectCommandBuffer`, and each pass executes whole groups in a single CPU call.
 final class WorldICB {
-    static let turns = 4, capacity = 2048
+    static let turns = 4, capacity = 4096
 
     struct Command: BitwiseCopyable {
         var vb0: UInt64 = 0, vb1: UInt64 = 0, vb2: UInt64 = 0, vb3: UInt64 = 0, vb4: UInt64 = 0
@@ -196,6 +196,8 @@ final class WorldRing {
         let gpu = Atomic<UInt64>(0)
         /// The chip's own memory was not enough for a frame, or a frame was lost for another reason.
         let overflowed = Atomic<Bool>(false), failures = Atomic<Int>(0)
+        /// The numbers of the frames that were lost since somebody asked.
+        let lost = Mutex<[Int]>([])
     }
 
     init?(_ device: any MTLDevice) {
@@ -209,6 +211,12 @@ final class WorldRing {
     /// It is seen to: said again only when it happens again.
     func forgetOverflow() { done.overflowed.store(false, ordering: .relaxed) }
     var failures: Int { done.failures.load(ordering: .relaxed) }
+    private var told = 0
+    /// Frames that were lost since the last time: what they were to copy is not there.
+    func lost() -> [Int] {
+        guard failures != told else { return [] }
+        return done.lost.withLock { l in told += l.count; defer { l = [] }; return l }
+    }
     var buffer: any MTLBuffer { buffers[turn] }
 
     func begin(_ commands: any MTLCommandBuffer) {
@@ -216,11 +224,12 @@ final class WorldRing {
         turn = frame % Self.turns
         used = 0
         commands.addCompletedHandler { [done, frame] c in
-            done.frame.store(frame, ordering: .releasing)
-            if let e = c.error as? MTLCommandBufferError {
+            if c.status == .error {
                 done.failures.add(1, ordering: .relaxed)
-                if e.code == .memoryless { done.overflowed.store(true, ordering: .relaxed) }
+                done.lost.withLock { $0.append(frame) }
+                if (c.error as? MTLCommandBufferError)?.code == .memoryless { done.overflowed.store(true, ordering: .relaxed) }
             }
+            done.frame.store(frame, ordering: .releasing)
             done.gpu.store((c.gpuEndTime - c.gpuStartTime).bitPattern, ordering: .relaxed)
         }
     }
@@ -263,6 +272,7 @@ final class WorldArena {
 
     var used: Int { blocks.reduce(0) { $0 + $1.parts.used } }
     var held: Int { blocks.reduce(0) { $0 + ($1.buffer?.length ?? 0) } }
+    var hasLeaving: Bool { !leaving.isEmpty }
     var buffers: [any MTLBuffer] { blocks.compactMap(\.buffer) }
 
     /// nil: the limit is reached. The caller gives something back and asks again in a later frame.

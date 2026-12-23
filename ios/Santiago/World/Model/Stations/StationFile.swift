@@ -51,8 +51,8 @@ nonisolated struct StationFile: Sendable {
     }
 
     /// The app's own.
-    static func bundled() -> StationFile? {
-        (Bundle.main.url(forResource: "stations", withExtension: "bin") ?? Bundle.main.url(forResource: "stations", withExtension: "bin", subdirectory: "Stations"))
+    static func bundled(_ name: String = "stations") -> StationFile? {
+        (Bundle.main.url(forResource: name, withExtension: "bin") ?? Bundle.main.url(forResource: name, withExtension: "bin", subdirectory: "Stations"))
             .flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap { try? StationFile($0) }
     }
 
@@ -161,7 +161,7 @@ nonisolated struct WorldStationPlan: Sendable {
     /// `reach`: how far its arm goes over the tracks, 0: none (the far foot of a portal).
     struct Mast: Sendable { var at: SIMD3<Float>, turn: Float, reach: Float, height: Float }
     struct Thing: Sendable {
-        enum Kind: Int, Sendable { case number, sector, name, clock, machine, bench, shelter, buffer }
+        enum Kind: Int, Sendable { case number, sector, name, clock, machine, bench, shelter, buffer, stop }
         var kind: Kind, at: SIMD3<Float>, turn: Float, text: String, size: Float
     }
 

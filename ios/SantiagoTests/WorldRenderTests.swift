@@ -23,6 +23,23 @@ import Testing
         #expect(p.renderer.isBuilt && p.renderer.troubles == [])
     }
 
+    /// Rails before decks, decks before the land; and a train does not climb onto a road's bridge.
+    @MainActor @Test func aWayStandsOnRailsOnDecksOrOnTheLand() async throws {
+        final class Over: WorldRails, WorldDecks {
+            func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? { p.longitude < 7 ? (600, 2) : nil }
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { way == .road ? (580, 1) : nil }
+        }
+        let feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world")), over = Over()
+        let station = CLLocationCoordinate2D(latitude: 46.9, longitude: 6.9), valley = CLLocationCoordinate2D(latitude: 46.9, longitude: 7.1), ground = GridPart(valley, height: 540)
+        let p = try #require(await WorldPicture(feed: feed) { $0.add(ground) }), world = p.renderer.context
+        world.ground = ground
+        func height(_ at: CLLocationCoordinate2D, _ way: WorldWay) -> Double? { world.way(at: at, toward: .zero, on: way)?.height }
+        #expect(height(station, .rail) == 540 && height(valley, .road) == 540)
+        (world.rails, world.decks) = (over, over)
+        #expect(height(station, .rail) == 600 && height(station, .road) == 580 && height(station, .path) == 540)
+        #expect(height(valley, .rail) == 540 && height(valley, .road) == 580)
+    }
+
     /// The numbers in the shaders' own structures lie where Swift puts them.
     @Test func bothSidesAgreeOnTheLayout() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
@@ -188,7 +205,9 @@ import Testing
     @MainActor private static func settle(_ p: WorldPicture, _ cameras: [MapCamera], fetch: Bool, waitPages: Bool = false, from startTime: Double) async -> Double {
         let feed = p.renderer.context.feed, maxWait = fetch ? 25.0 : 20.0, began = Date()
         var t = startTime
+        #if !WORLD_OLD
         p.renderer.clock = { t }
+        #endif
         var quiet = 0, last = -1, step = 0
         while quiet < (fetch ? 14 : 8), Date().timeIntervalSince(began) < maxWait {
             let c = cameras[step % cameras.count]
@@ -241,7 +260,9 @@ import Testing
                 let flightCache = isCold ? FileManager.default.temporaryDirectory.appending(path: "santiago-cold-\(UUID().uuidString)") : cache
                 defer { if isCold { try? FileManager.default.removeItem(at: flightCache) } }
                 let (p, partNames) = try await Self.makeWorld(cache: flightCache, fetch: fetch && !isCold, only: only)
+                #if !WORLD_OLD
                 p.renderer.profileParts = profile
+                #endif
                 let warmCams = stride(from: 0, through: 10, by: 1).map { i -> MapCamera in
                     let w = Self.point(along: flight, t: Double(i) / 10.0)
                     return p.camera(w.lat, w.lon, w.zoom, w.pitch, w.bearing)
@@ -257,14 +278,16 @@ import Testing
                 for run in 0..<runs {
                     simTime += 5.0
                     var now = simTime
+                    #if !WORLD_OLD
                     p.renderer.clock = { now }
+                    #endif
                     let first = Self.point(along: flight, t: 0)
                     let startCam = p.camera(first.lat, first.lon, first.zoom, first.pitch, first.bearing)
                     for _ in 0..<8 {
                         now += 1.0 / 120.0
                         _ = await p.drawMeasured(startCam, due: 1.0 / 120.0)
                     }
-                    var prep: [Double] = [], enc: [Double] = [], gpu: [Double] = [], instr: [Double] = [], draws: [Double] = [], tris: [Double] = []
+                    var cpuTot: [Double] = [], prep: [Double] = [], enc: [Double] = [], gpu: [Double] = [], instr: [Double] = [], draws: [Double] = [], tris: [Double] = []
                     var partPrepSum = [Double](repeating: 0, count: partNames.count), partEncSum = [Double](repeating: 0, count: partNames.count)
                     var partPrepMax = [Double](repeating: 0, count: partNames.count), partEncMax = [Double](repeating: 0, count: partNames.count)
                     for i in 0..<flight.frames {
@@ -272,6 +295,7 @@ import Testing
                         let w = Self.point(along: flight, t: Double(i) / Double(max(1, flight.frames - 1)))
                         let s = await p.drawMeasured(p.camera(w.lat, w.lon, w.zoom, w.pitch, w.bearing), due: 1.0 / 120.0)
                         #expect(s.error == nil)
+                        cpuTot.append((s.prepare + s.encode) * 1000)
                         prep.append(s.prepare * 1000); enc.append(s.encode * 1000); gpu.append(s.gpu * 1000)
                         instr.append(Double(s.instructions) / 1e6)
                         draws.append(Double(s.draws)); tris.append(Double(s.triangles))
@@ -284,11 +308,16 @@ import Testing
                         }
                     }
                     simTime = now
-                    prep.sort(); enc.sort(); gpu.sort(); instr.sort(); draws.sort(); tris.sort()
+                    cpuTot.sort(); prep.sort(); enc.sort(); gpu.sort(); instr.sort(); draws.sort(); tris.sort()
                     func fmt(_ v: [Double]) -> String {
                         String(format: "%.3f/%.3f/%.3f/%.3f", Self.pct(v, 0.5), Self.pct(v, 0.95), Self.pct(v, 0.99), v.last ?? 0)
                     }
-                    let line = "BENCH \(flight.name) icb=\(p.renderer.gpu.icb != nil ? 1 : 0) run=\(run): prep=\(fmt(prep))ms enc=\(fmt(enc))ms gpu=\(fmt(gpu))ms Minstr=\(fmt(instr)) draws=\(Int(Self.pct(draws, 0.5)))/\(Int(Self.pct(draws, 0.95)))/\(Int(draws.last ?? 0)) tris=\(Int(Self.pct(tris, 0.5)))/\(Int(Self.pct(tris, 0.95)))/\(Int(tris.last ?? 0))"
+                    #if WORLD_OLD
+                    let icbFlag = 0
+                    #else
+                    let icbFlag = p.renderer.gpu.icb != nil ? 1 : 0
+                    #endif
+                    let line = "BENCH \(flight.name) icb=\(icbFlag) run=\(run): cpu=\(fmt(cpuTot))ms prep=\(fmt(prep))ms enc=\(fmt(enc))ms gpu=\(fmt(gpu))ms Minstr=\(fmt(instr)) draws=\(Int(Self.pct(draws, 0.5)))/\(Int(Self.pct(draws, 0.95)))/\(Int(draws.last ?? 0)) tris=\(Int(Self.pct(tris, 0.5)))/\(Int(Self.pct(tris, 0.95)))/\(Int(tris.last ?? 0))"
                     print(line)
                     if Self.pct(gpu, 0.5) < bestGpu50 {
                         bestGpu50 = Self.pct(gpu, 0.5)
@@ -315,7 +344,10 @@ import Testing
                 var simTime = await Self.settle(p, [cam], fetch: fetch, waitPages: true, from: ProcessInfo.processInfo.systemUptime + 10.0)
                 simTime += 5.0
                 var now = simTime
+                #if !WORLD_OLD
                 p.renderer.clock = { now }
+                p.renderer.context.generation &+= 1
+                #endif
                 var lastStats = await p.drawMeasured(cam)
                 let activeStats = lastStats
                 for _ in 0..<5 { now += 1.0 / 60.0; lastStats = await p.drawMeasured(cam) }
@@ -501,7 +533,7 @@ struct WorldFrameBenchTests {
                     let w = Self.point(along: flight, t: Double(i) / Double(max(1, flight.frames - 1)))
                     let cam = MapCamera(middle: CLLocationCoordinate2D(latitude: w.lat, longitude: w.lon), zoom: w.zoom, pitch: w.pitch, bearing: w.bearing, size: size)
                     let i0 = WorldPicture.processInstructions()
-                    let t0 = ProcessInfo.processInfo.systemUptime
+                    let t0 = WorldPicture.threadSeconds()
 
                     let (f, _) = anchor.frame(for: cam, scale: 3, time: now, step: 1.0 / 120.0) { height(at: $0) }
                     tree.choose(f, error: 1.0, slots: slots, empty: emptyLand)
@@ -563,7 +595,7 @@ struct WorldFrameBenchTests {
                             if simd_length(d) - r.reach < StationDetail.reach.none { visB += 1 }
                         }
                     }
-                    let t1 = ProcessInfo.processInfo.systemUptime
+                    let t1 = WorldPicture.threadSeconds()
                     let i1 = WorldPicture.processInstructions()
                     prepMs.append((t1 - t0) * 1000)
                     instrM.append(Double(i1 >= i0 ? i1 - i0 : 0) / 1e6)
