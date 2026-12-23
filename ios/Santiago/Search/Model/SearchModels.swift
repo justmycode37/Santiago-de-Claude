@@ -112,6 +112,8 @@ nonisolated enum PlaceInfo {
     static let image = "image", wikidata = "wikidata", brandWikidata = "brandWikidata", stars = "stars"
     static let logo = "logo"
     static let wheelchair = "wheelchair", address = "address", categoryWords = "category"
+    /// What only the places on the map have (Addons/Places): short facts, one a line ("Eurokey"); the fee, floor, a word about it, who runs it, whose data it is.
+    static let facts = "facts", fee = "fee", floor = "floor", about = "about", runBy = "runBy", source = "source"
     /// "1": the place is kept by its name and point only (the history, the saved places).
     static let kept = "kept"
     /// The result's kind and origin, kept so a saved or recent place gets its icon back.

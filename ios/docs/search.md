@@ -62,6 +62,8 @@ no source still missing can change it: a stop, town or address of the engine at 
 - **Language courses** open the events add-on and are offered while it is on. "Hikes" is offered while the Hiking add-on is on (`offersHikes`).
 - **A new build of the places data**: the index is read again by itself; the web asks to reload the page.
 - **Saved journeys** are kept by `JourneyStore.saved`; the search and the saved places list them (`SearchStore.savedTrips`).
+- **A place on the map** (the add-on's toilets, fountains, benches …) says on its card all the add-on knows: short facts in one line ("Fee CHF 1.00 · Eurokey"),
+  rows for fee, floor, about and who runs it, and the source. `MapPlace.appPlace` writes them under the keys of `PlaceInfo`, `PlaceDetails` reads them.
 - **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
 - **Starred places** have an order and a symbol of their own, and what is removed can be brought back for six seconds.
 - **Add-ons on a place's card** ("Ski route"): `PlaceAddons` in the environment, the web's slot `place.actions`. An add-on is a `PlaceAddon`
@@ -73,7 +75,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 
 For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search-start`, `search-first`, `search-newcomer`,
 `search:<text>`, `search-place`, `search-category`, `search-none`, `search-set-home`, `search-pick-on-map`, `list:<category>`,
-`list-open-now`, `list-search-area`, `place:<name>`, `place-full`, `place-stop`, `place-pin`, `saved-bar`, `saved-undo`,
+`list-open-now`, `list-search-area`, `place:<name>`, `place-full`, `place-stop`, `place-pin`, `place-map`, `saved-bar`, `saved-undo`,
 `saved-places`, `search-history`.
 
 ## Words

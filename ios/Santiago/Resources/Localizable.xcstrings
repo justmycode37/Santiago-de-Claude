@@ -1,9 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "9": {
-      "extractionState": "manual"
-    },
     " · arrive %@": {
       "localizations": {
         "de": {
@@ -310,6 +307,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ ogni due settimane, %2$@"
+          }
+        }
+      }
+    },
+    "%@ for some of the toilets": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ für einen Teil der WCs"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ pour une partie des toilettes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ per alcuni dei WC"
           }
         }
       }
@@ -3436,6 +3455,9 @@
           }
         }
       }
+    },
+    "9": {
+      "extractionState": "manual"
     },
     "A careful pace, or with small children": {
       "localizations": {
@@ -13983,6 +14005,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "A pagamento"
+          }
+        }
+      }
+    },
+    "Fee %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gebühr %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarif %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tariffa %@"
           }
         }
       }
