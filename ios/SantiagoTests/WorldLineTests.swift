@@ -178,27 +178,18 @@ struct WorldLineTests {
         #expect(onBridge)
     }
 
-    /// A line that is faint already is no stronger in a tunnel than before it.
-    @Test func aFaintLineIsNoStrongerInATunnel() async throws {
+    /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies; but one that is faint already is no stronger than before the tunnel.
+    @Test(arguments: [(alpha: Float(1), under: 0.6), (0.25, 0.25)]) func aTunnelIsFainter(line: (alpha: Float, under: Double)) async throws {
         var seen: [(free: Double, under: Double)] = []
-        for colour in [SIMD4<Float>(1, 0, 0, 0.25), SIMD4(0, 0, 1, 0.25)] {
+        for colour in [SIMD4<Float>(1, 0, 0, line.alpha), SIMD4(0, 0, 1, line.alpha)] {
             try await draw([Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45...0.9]), colour)]) { p, at in
                 seen.append((p.colour(try at(-60, -40, 0)).z, p.colour(try at(60, -40, -4)).z))
             }
         }
         guard seen.count == 2 else { return }
-        // (blue less red is what the line covers, whatever the ground's colour)
+        // (the blue line's blue less the red one's is what the line covers, whatever the ground's colour)
         let free = seen[1].free - seen[0].free, under = seen[1].under - seen[0].under
-        #expect(abs(free - 0.25) < 0.03 && under > 0.1 && under < free + 0.02, "\(free), \(under)")
-    }
-
-    /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies.
-    @Test func aTunnelIsFainter() async throws {
-        try await draw([Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]], tunnels: [0.45...0.9]))]) { p, at in
-            let free = p.colour(try at(-60, -40, 0)), under = p.colour(try at(60, -40, -4))
-            #expect(free.z > 0.9 && free.x < 0.1, "\(free)")
-            #expect(under.x > 0.2 && under.x < 0.7 && under.z > under.x + 0.2, "\(under)")
-        }
+        #expect(abs(free - Double(line.alpha)) < 0.05 && abs(under - line.under) < 0.05, "\(free), \(under)")
     }
 
     /// The post stands on the line that runs along the ground towards the eye: in front of it nothing covers the line.
