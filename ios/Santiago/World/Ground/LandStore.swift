@@ -54,7 +54,9 @@ final class LandStore {
     }
 
     private nonisolated struct Memory: @unchecked Sendable { let vertices: UnsafeMutablePointer<LandVertex>, triangles: UnsafeMutableRawPointer }
-    @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> LandSheet? { LandSheet(key, blob) }
+    /// Where the landmarks in the app want the land lower or higher. (Read once, by the first tile, away from the main thread.)
+    private nonisolated static let cuts = LandmarkPart.bundled("landmarks.json").flatMap { try? LandmarkIndex($0) }?.cuts ?? []
+    @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> LandSheet? { LandSheet(key, LandCut.apply(cuts, to: blob, key)) }
     @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ above: LandSheet?, _ to: Memory) async -> LandSheet.Steps {
         sheet.blob.read(3, as: UInt8.self) { to.triangles.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         return sheet.write(to: to.vertices, above: above)

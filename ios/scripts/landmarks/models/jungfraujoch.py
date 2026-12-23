@@ -34,19 +34,19 @@ def pane(b, a, c, z0, z1, rows, n, skip=0):
 def foot(b):
     """Concrete down to the rock: closed to the west like a ship's bow, piers on the south, solar panels on the south-west face."""
     with b.part('foot'):
-        p = [(-13.0, -4.8), (3.0, -4.8), (3.0, 5.2), (-13.0, 5.2), (-16.1, 0)]; b.prism(p, 52, 67.4, CONC, top=False)
+        p = [(-13.0, -4.8), (2.1, -4.8), (2.9, -2.9), (2.9, 5.2), (-13.0, 5.2), (-16.1, 0)]; b.prism(p, 52, 67.4, CONC, top=False)
         b.box(-2.9, -5.7, 52, 1.8, -4.8, 67.4, CONC, top=False); b.box(-2.1, 5.2, 52, 3.3, 5.7, 67.4, CONC, top=False)
         for x0, x1 in ((-13.0, -9.8), (-5.8, -4.1), (-2.6, -0.9)): b.lod == 2 or b.box(x0, -5.4, 52, x1, -4.7, 67.4, CONC, top=False)
         if b.lod < 2:
-            a, c = p[4], p[0]; P, l = b.on_wall(a, c); b._block(P, 0, 0.5, 52, 67.4, 0.25, CONC); b._block(P, l - 0.7, l, 52, 67.4, 0.25, CONC)
+            a, c = p[-1], p[0]; P, l = b.on_wall(a, c); b._block(P, 0, 0.5, 52, 67.4, 0.25, CONC); b._block(P, l - 0.7, l, 52, 67.4, 0.25, CONC)
             b._block(P, 0.62, l - 0.8, 57.5, 66.3, 0.12, 'black')
-        else: P, l = b.on_wall(p[4], p[0]); b.face([P(0.6, 57.5, 0.1), P(l - 0.8, 57.5, 0.1), P(l - 0.8, 66.3, 0.1), P(0.6, 66.3, 0.1)], 'black')
+        else: P, l = b.on_wall(p[-1], p[0]); b.face([P(0.6, 57.5, 0.1), P(l - 0.8, 57.5, 0.1), P(l - 0.8, 66.3, 0.1), P(0.6, 66.3, 0.1)], 'black')
 
 
 def pavilion(b):
     with b.part('pavilion'):
         z0, z1 = 67.6, 74.2; rows = (69.2, 70.85, 72.5); low = 70.75
-        sw, se, ge, ne, nw, tip = PAV
+        sw, se, ge, ne, nw, tip = PAV; b.flat(PAV, 67.4, CONC, up=False)
         # the long sides: glass down to the deck in the west, concrete under the glass towards the tower
         for a, c, x, n0, n1 in ((sw, se, -2.9, 11, 5), (ne, nw, -2.1, 6, 12)):
             m = (x, a[1]); west, east = ((a, m), (m, c)) if a[1] < 0 else ((m, c), (a, m))
@@ -82,6 +82,7 @@ def block(b):
     with b.part('block'):
         p = [(3.4, 2.55), (-11.65, 2.55), (-13.05, 0.03), (-11.65, -2.5), (3.4, -2.5)]; win = [O(u, 76.5, w, 0.62, depth=0.12, glass=GLASS) for u, w in ((0.42, 0.66), (1.36, 0.58), (2.3, 0.66))]
         for i, (a, c) in enumerate(zip(p, p[1:])): b.wall(a, c, 75.9, 77.72, ALU, win if i in (1, 2) and b.lod < 2 else [])
+        b.wall((3.4, -2.5), (3.4, -2.2), 75.9, 77.72, ALU)
         o = [(3.4, 2.95), (-11.95, 2.95), (-13.35, 0.1), (-11.95, -2.75), (3.4, -2.75)]; b.prism(o, 77.7, 78.03, ALU, top='gravel', bottom=True if b.lod < 2 else None)
         b.rail(o, 78.03, 1.0, STEEL, step=1.55, r=0.035)
         b.lathe(-10.2, -0.5, [(1.42, 78.0), (1.42, 79.75), (1.55, 79.78), (1.52, 80.3), (1.36, 80.75), (1.05, 81.12), (0.6, 81.35), (0, 81.43)], 'white-metal', 24)

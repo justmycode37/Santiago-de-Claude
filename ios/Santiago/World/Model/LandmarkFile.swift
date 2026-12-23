@@ -129,8 +129,13 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
         let foot: Float, top: Float, reach: Float
         let bytes: Int
         let replaces: [String]
+        /// Where the drawn land is lowered or raised for it.
+        let ground: [Ground]?
         var origin: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
     }
+
+    /// Inside the polygon (longitude, latitude) the land is never higher than `max` and never lower than `min`, metres above the sea.
+    struct Ground: Decodable, Sendable { let max: Double?, min: Double?, polygon: [[Double]] }
 
     /// A material's tones as `#RRGGBB`, how much of the sky it mirrors, and every how many metres of height a joint runs through it (0: none).
     struct Material: Decodable, Sendable {
@@ -149,4 +154,6 @@ nonisolated struct LandmarkIndex: Decodable, Sendable {
     let landmarks: [Entry]
 
     init(_ data: Data) throws { self = try JSONDecoder().decode(Self.self, from: data) }
+
+    var cuts: [LandCut] { landmarks.flatMap { $0.ground ?? [] }.compactMap { LandCut(most: $0.max, least: $0.min, polygon: $0.polygon) } }
 }
