@@ -198,6 +198,7 @@ private struct JourneyActions: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .background { EdgeBlur(edge: .bottom).padding(.top, -28).ignoresSafeArea(edges: .bottom) }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }

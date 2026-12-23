@@ -603,7 +603,7 @@ private extension View {
     func rideCard() -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
