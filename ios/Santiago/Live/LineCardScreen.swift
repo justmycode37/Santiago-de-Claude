@@ -30,7 +30,7 @@ struct LineCardScreen: View {
         let (at, _) = here, all = live.lineVehicles
         return VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: line.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text(verbatim: line.title).font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2).accessibilityAddTraits(.isHeader)
                 Text(all.isEmpty ? "None on the way nearby right now" : "\(all.count) on the way nearby · tap one on the map, or here")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

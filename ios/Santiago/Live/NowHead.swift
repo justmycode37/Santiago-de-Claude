@@ -10,7 +10,7 @@ struct NowHead: View {
         let g = guidance
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: g.title)
-                .font(.largeTitle.bold())
+                .font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .foregroundStyle(g.isAlarm ? Palette.alert : .primary)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentTransition(.opacity)

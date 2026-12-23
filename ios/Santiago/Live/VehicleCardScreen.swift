@@ -38,7 +38,7 @@ struct VehicleCardScreen: View {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 8) {
                     if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)).font(.title3) }
-                    if !headsign.isEmpty { Text(verbatim: headsign).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true) }
+                    if !headsign.isEmpty { Text(verbatim: headsign).font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2).fixedSize(horizontal: false, vertical: true) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
