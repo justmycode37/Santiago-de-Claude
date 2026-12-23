@@ -128,7 +128,7 @@ private struct TripArrival: View {
 // MARK: - The buttons
 
 /// They float at the foot of the sheet, what scrolls blurs out under them: the end, the way back to where you are (or, when the journey no
-/// longer works, another one, filled), and ••• with the rest.
+/// longer works, first of all another one, filled), and ••• with the rest.
 private struct TripButtons: View {
     let trip: JourneyTimeline
     let onEnd: () -> Void
@@ -140,14 +140,17 @@ private struct TripButtons: View {
     @State private var shareFailed = false
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { main; Spacer(minLength: 0); more }
-                HStack(alignment: .bottom, spacing: 8) { VStack(alignment: .leading, spacing: 8) { main }; Spacer(minLength: 0); more }
+        FootBar(title: title, isBusy: tracking.isReplanning, action: main) {
+            if !tracking.isArrived {
+                glass(Text("End"), action: onEnd).accessibilityLabel("End following")
+                if title == nil, tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff {
+                    glass(Text("Recenter")) { tracking.camera.start() }.accessibilityLabel("Back to where you are")
+                }
             }
+            if title == nil { Spacer(minLength: 0) }
+            more
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .animation(.snappy(duration: 0.3), value: tracking.camera.state)
         .animation(.snappy(duration: 0.3), value: tracking.guidance?.replan)
         .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
@@ -156,23 +159,16 @@ private struct TripButtons: View {
         } message: { Text("The engine could not keep the journey for a link. Try again in a moment.") }
     }
 
-    @ViewBuilder private var main: some View {
-        if tracking.isArrived {
-            Button(action: onEnd) { Text("Done").fontWeight(.semibold).padding(.horizontal, 12) }.mainButton()
-        } else {
-            glass(Text("End"), action: onEnd).accessibilityLabel("End following")
-            if tracking.guidance?.replan == true || tracking.isReplanning {
-                Button { tracking.replan() } label: { Text(tracking.isReplanning ? "Looking for another way…" : "Find another way").fontWeight(.semibold).lineLimit(1) }
-                    .mainButton()
-                    .disabled(tracking.isReplanning)
-            } else if tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff {
-                glass(Text("Recenter")) { tracking.camera.start() }.accessibilityLabel("Back to where you are")
-            }
-        }
+    /// The one filled button, where there is one thing to do.
+    private var title: LocalizedStringKey? {
+        if tracking.isArrived { return "Done" }
+        if tracking.isReplanning { return "Looking for another way…" }
+        return tracking.guidance?.replan == true ? "Find another way" : nil
     }
+    private func main() { if tracking.isArrived { onEnd() } else { tracking.replan() } }
 
     private func glass(_ title: Text, action: @escaping () -> Void) -> some View {
-        Button(action: action) { title.fontWeight(.medium).lineLimit(1).padding(.horizontal, 6) }
+        Button(action: action) { title.fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6) }
             .floating()
     }
 
@@ -182,9 +178,9 @@ private struct TripButtons: View {
             Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
             if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
         } label: {
-            Image(systemName: "ellipsis").font(.system(size: 18, weight: .medium)).frame(width: 26, height: 26)
+            RoundGlassLabel("ellipsis")
         }
-        .menuStyle(.button).buttonStyle(.glass).buttonBorderShape(.circle).controlSize(.large)
+        .buttonStyle(.plain)
         .accessibilityLabel("More")
     }
 

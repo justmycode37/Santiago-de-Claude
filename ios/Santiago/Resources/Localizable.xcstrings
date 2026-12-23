@@ -4951,8 +4951,7 @@
             "value": "Bar"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Barbecue": {
       "extractionState": "manual",
@@ -5446,8 +5445,7 @@
             "value": "Noleggio bici"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Bike route": {
       "localizations": {
@@ -5514,8 +5512,7 @@
             "value": "Negozio di biciclette"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Bike trails, the lifts that carry bikes and the quickest way by bike to a hut, a shop or a lift.": {
       "localizations": {
@@ -7055,8 +7052,7 @@
             "value": "Seggiovia"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Chalet": {
       "extractionState": "manual",
@@ -8260,8 +8256,7 @@
             "value": "Chiuso"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Closed · Opens 11:00": {
       "extractionState": "manual",
@@ -11345,8 +11340,7 @@
             "value": "Termina"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "End following": {
       "localizations": {
@@ -13117,28 +13111,6 @@
         }
       }
     },
-    "Following": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wird mitverfolgt"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Suivi"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seguendo"
-          }
-        }
-      }
-    },
     "Follows it on the map": {
       "localizations": {
         "de": {
@@ -13618,28 +13590,6 @@
         }
       }
     },
-    "From the timetable, without your position": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nach Fahrplan, ohne Ihre Position"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Selon l’horaire, sans votre position"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Secondo l’orario, senza la posizione"
-          }
-        }
-      }
-    },
     "From your GPX file. Heights © swisstopo where the file has none.": {
       "localizations": {
         "de": {
@@ -13869,8 +13819,7 @@
             "value": "Funicolare"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Furniture shop": {
       "extractionState": "manual",
@@ -18502,8 +18451,7 @@
             "value": "A quest’ora gli impianti di risalita sono di solito chiusi."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Lifts are usually closed now. They run from 08:30 to 16:30.": {
       "localizations": {
@@ -18613,28 +18561,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Come sul dispositivo"
-          }
-        }
-      }
-    },
-    "Line": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Linie"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ligne"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Linea"
           }
         }
       }
@@ -20670,8 +20596,7 @@
             "value": "Rifugio"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Mountain pass": {
       "extractionState": "manual",
@@ -24216,8 +24141,7 @@
             "value": "Aperto"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Open 24 hours": {
       "extractionState": "manual",
@@ -25631,8 +25555,7 @@
             "value": "Luogo"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Place of worship": {
       "extractionState": "manual",
@@ -27138,6 +27061,7 @@
         }
       }
     },
+    "Recenter": {},
     "Recognised": {
       "localizations": {
         "de": {
@@ -27337,8 +27261,7 @@
             "value": "Rilassato"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Remember searches": {
       "localizations": {
@@ -27824,8 +27747,7 @@
             "value": "Ristorante"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Restaurants": {
       "extractionState": "manual",
@@ -31064,8 +30986,7 @@
             "value": "Comprensorio sciistico"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Ski areas": {
       "extractionState": "manual",
@@ -36095,28 +36016,6 @@
         }
       }
     },
-    "To tell which vehicle you are on, your exact position, when you tap “Already on board?”.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Um Ihr Fahrzeug zu erkennen, Ihre genaue Position, wenn Sie auf «Schon an Bord?» tippen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pour savoir dans quel véhicule vous êtes, votre position exacte quand vous touchez « Déjà à bord ? »."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Per capire su quale veicolo ti trovi, la tua posizione esatta quando tocchi «Già a bordo?»."
-          }
-        }
-      }
-    },
     "To tell which vehicle you are on, your exact position: when you tap “Already on board?”, and while you follow a journey and seem to be on another vehicle than the planned one.": {
       "localizations": {
         "de": {
@@ -38009,28 +37908,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Piatti vegetariani"
-          }
-        }
-      }
-    },
-    "Vehicle": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fahrzeug"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Véhicule"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Veicolo"
           }
         }
       }

@@ -99,23 +99,15 @@ struct VehicleCardScreen: View {
     /// They float at the foot of the sheet: following it, and the journey from on board it to the destination chosen.
     private var actions: some View {
         let isFollowed = vehicles.followedKey == key, isMine = onboard.available && !tracking.isTracking
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { buttons(isFollowed, isMine); Spacer(minLength: 0) }
-            VStack(alignment: .leading, spacing: 8) { buttons(isFollowed, isMine) }.frame(maxWidth: .infinity, alignment: .leading)
+        return FootBar(title: isFollowed ? nil : "Follow") { vehicles.follow(key) } others: {
+            if isFollowed { word(Text("Stop following")) { vehicles.stopFollowing() } }
+            if isMine { word(Text("I’m on this")) { Task { await onboard.choose(vehicle: key) } } }
+            if isFollowed { Spacer(minLength: 0) }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
     }
 
-    @ViewBuilder private func buttons(_ isFollowed: Bool, _ isMine: Bool) -> some View {
-        if isFollowed {
-            Button { vehicles.stopFollowing() } label: { Text("Stop following").fontWeight(.medium).lineLimit(1).padding(.horizontal, 6) }.floating()
-        } else {
-            Button { vehicles.follow(key) } label: { Text("Follow").fontWeight(.semibold).lineLimit(1).padding(.horizontal, 12) }.mainButton()
-        }
-        if isMine {
-            Button { Task { await onboard.choose(vehicle: key) } } label: { Text("I’m on this").fontWeight(.medium).lineLimit(1).padding(.horizontal, 6) }.floating()
-        }
+    private func word(_ title: Text, action: @escaping () -> Void) -> some View {
+        Button(action: action) { title.fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6) }.floating()
     }
 
     // MARK: Stops

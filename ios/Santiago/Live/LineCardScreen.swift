@@ -48,13 +48,7 @@ struct LineCardScreen: View {
     @ViewBuilder private var nearest: some View {
         let (at, isKnown) = here
         if let pick = at.flatMap({ NearVehicles.nearest(live.lineVehicles, to: $0, known: isKnown) }) {
-            Button { app.open(.vehicle(pick.vehicle.tripKey)) } label: {
-                Text(pick.coming ? "Follow the nearest coming your way" : isKnown ? "Follow the nearest" : "Follow the nearest to the map centre").fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
-            }
-            .mainButton()
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
+            FootBar(title: pick.coming ? "Follow the nearest coming your way" : isKnown ? "Follow the nearest" : "Follow the nearest to the map centre") { app.open(.vehicle(pick.vehicle.tripKey)) } others: {}
         }
     }
 
