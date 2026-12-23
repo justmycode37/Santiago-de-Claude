@@ -197,7 +197,7 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 | `heiliggeistkirche` | Heiliggeistkirche, Bern | baroque church by the station |
 | `kirchenfeldbruecke` | Kirchenfeldbrücke, Bern | two iron arches of 81 m |
 | `schloss-thun` | Schloss Thun, Thun | keep with four corner turrets |
-| `jungfraujoch` | Jungfraujoch, Sphinx und Berghaus, Fieschertal | the Sphinx on its rock and the building below |
+| `jungfraujoch` | Jungfraujoch, Sphinx, Fieschertal | the Sphinx on its rock; the research station below stays swisstopo's |
 | `schilthorn` | Schilthorn, Piz Gloria, Mürren | the revolving restaurant |
 | `oberhofen` | Schloss Oberhofen, Oberhofen | castle in the lake |
 
