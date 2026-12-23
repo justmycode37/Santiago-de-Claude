@@ -7,18 +7,18 @@ final class OutdoorsGpxTests: XCTestCase {
     private let two = #"<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>"#
     private func gpx(_ body: String) -> Gpx? { Gpx(text: "<gpx>\(body)</gpx>") }
 
-    /// The processor's time, not the clock's: a busy Mac does not make the reading slower.
-    private func seconds(since start: clock_t) -> Double { Double(clock() - start) / Double(CLOCKS_PER_SEC) }
+    /// The time this thread had of the processor, not the clock's: a busy Mac does not make the reading slower.
+    private func now() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
 
     func testANameThatNeverEndsIsQuick() {
         let two = #"<trkpt lat="47" lon="8"/><trkpt lat="47.1" lon="8.1"/>"#
-        let started = clock()
+        let started = now()
         for piece in ["<name>", "<link ", "<link>", "<author><name>", "</link ", "<name ", "&#", "(", " - ", " "] {
             let many = String(repeating: piece, count: 20_000 / piece.count)
             _ = Gpx(text: "<gpx><trk>\(many)<trkseg>\(two)</trkseg></trk></gpx>")
             _ = HikeRow.split("A (b - c\(many)d)")
         }
-        XCTAssertLessThan(seconds(since: started), 3)
+        XCTAssertLessThan(now() - started, 3)
         XCTAssertEqual(Gpx(text: "<gpx><trk><link href=\"x\"><text>no</text></link ><author/><extensions><name>no</name></extensions><name>Yes</name ><trkseg>\(two)</trkseg></trk></gpx>")?.name, "Yes")
         XCTAssertEqual(HikeRow.split("N (A  -  B - C-D - )").stretch, "A – B – C-D – ")
     }
@@ -82,13 +82,13 @@ final class OutdoorsGpxTests: XCTestCase {
     }
 
     func testBrokenAndLongFilesAreReadInOnePass() {
-        let start = clock()
+        let start = now()
         XCTAssertNil(gpx("<trk><trkseg>" + String(repeating: "<trkpt ", count: 100_000) + "</trkseg></trk>"))
         XCTAssertNotNil(gpx(#"<trk><trkseg><trkpt lat="47" lon="8.1">"# + String(repeating: "<ele ", count: 100_000) + "</trkpt>\(two)</trkseg></trk>"))
         XCTAssertNil(gpx(String(repeating: #"<trkpt lat="47" lon="8">"#, count: 40_000)))
         let points = (0..<4000).map { "<!-- c \($0) --><trkpt lat=\"47.\($0)\" lon=\"8\"><desc><![CDATA[d]]></desc></trkpt>" }.joined()
         XCTAssertEqual(gpx("<trk><trkseg>\(points)\(String(repeating: "<!-- x -->", count: 60_000))</trkseg></trk>")?.points.count, 4000)
-        XCTAssertLessThan(seconds(since: start), 10)
+        XCTAssertLessThan(now() - start, 10)
     }
 
     func testEncodings() {
