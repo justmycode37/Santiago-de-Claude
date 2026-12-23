@@ -65,15 +65,30 @@ struct WorldLineTests {
     @Test func aTunnelIsStraight() throws {
         let l = Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(4000, 0)]], tunnels: [0.25...0.75]))
         func land(_ s: Double) -> Double { s <= 1000 ? 500 : s >= 3000 ? 560 : 500 + 900 * sin((s - 1000) / 2000 * .pi) + (s - 1000) * 0.03 }
-        let z = l.heights(l.corners.map { land($0.along) })
+        /// The same by the place: the line goes east from the middle.
+        func at(_ c: CLLocationCoordinate2D) -> Double { land(LocalFrame(Self.bern).metres(c).x) }
+        let z = l.heights(l.corners.map { land($0.along) }) { at($0) }
         for (c, h) in zip(l.corners, z) {
             let h = try #require(h)
             if c.tunnel == nil { #expect(h == land(c.along)) } else { #expect(abs(h - (500 + (c.along - 1000) * 0.03)) <= WorldLines.cover + 0.1 && h <= land(c.along)) }
         }
         #expect(l.corners.contains { abs($0.along - 1000) < 0.1 } && l.corners.contains { abs($0.along - 3000) < 0.1 })
         // one portal beyond the land that is known: level from the other
-        let half = l.heights(l.corners.map { $0.along > 2000 ? nil : land($0.along) })
+        let half = l.heights(l.corners.map { $0.along > 2000 ? nil : land($0.along) }) { LocalFrame(Self.bern).metres($0).x > 2000 ? nil : at($0) }
         #expect(zip(l.corners, half).allSatisfy { $0.along > 3000 ? $1 == nil : $1 != nil })
+        let none = l.heights(l.corners.map { land($0.along) }) { _ in nil }
+        #expect(zip(l.corners, none).allSatisfy { ($0.tunnel == nil) == ($1 != nil) }, "a gap, not a line over the hill")
+    }
+
+    /// A train is in the tunnel: the line behind it and the line ahead meet at it, deep under the mountain, as high as without it.
+    @Test(arguments: [0.3, 0.5, 0.74]) func aTrainInATunnelDoesNotLiftItsLine(share: Double) throws {
+        let way = [Self.at(0, 0), Self.at(4000, 0)]
+        func land(_ c: CLLocationCoordinate2D) -> Double { let s = LocalFrame(Self.bern).metres(c).x; return s <= 1001 ? 500 : s >= 2999 ? 560 : 2500 }
+        for trim in [0...share, share...1] {
+            let l = Self.corners(WorldLine(ways: [way], trim: trim, tunnels: [0.25...0.75])), z = l.heights(l.corners.map { land(WorldLines.place($0.at)) }) { land($0) }
+            #expect(l.corners.contains { abs($0.along - share * 4000) < 0.1 && $0.tunnel != nil })
+            for (c, h) in zip(l.corners, z) where c.tunnel != nil { #expect(abs(try #require(h) - (500 + (c.along - 1000) * 0.03)) <= WorldLines.cover + 0.2, "\(c.along)") }
+        }
     }
 
     // MARK: Drawn

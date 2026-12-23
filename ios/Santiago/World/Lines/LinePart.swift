@@ -95,7 +95,7 @@ final class LinePart: WorldPart {
         let all = c.lines.corners, until = CACurrentMediaTime() + Self.budget
         while c.found.count < all.count {
             for i in c.found.count..<min(all.count, c.found.count + 16) {
-                let k = all[i], p = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * k.at.y))) * 180 / .pi, longitude: k.at.x * 360 - 180)
+                let k = all[i], p = WorldLines.place(k.at)
                 // (a bridge over a tunnel is not the tunnel's)
                 c.found.append(k.tunnel == nil ? world.way(at: p, toward: c.lines.toward(i), on: c.on[k.line]) : world.height(at: p).map { ($0, world.before(at: p)) })
             }
@@ -105,7 +105,7 @@ final class LinePart: WorldPart {
         let gpu = world.gpu, before = drawn
         drawn = nil
         if !all.isEmpty, let slice = gpu.arena.take(all.count * MemoryLayout<LineShader.Corner>.stride) {
-            let to = slice.contents.bindMemory(to: LineShader.Corner.self, capacity: all.count), z = c.lines.heights(c.found.map { $0?.height }), m = c.middle
+            let to = slice.contents.bindMemory(to: LineShader.Corner.self, capacity: all.count), z = c.lines.heights(c.found.map { $0?.height }) { world.height(at: $0) }, m = c.middle
             var isGap = true
             for (i, k) in all.enumerated() {
                 // (where the land is not known the line has a gap)
