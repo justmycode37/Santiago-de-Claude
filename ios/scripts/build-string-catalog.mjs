@@ -7,6 +7,19 @@ import { fileURLToPath } from "node:url";
 
 // key: [de, fr, it]
 const T = {
+  // the map, mostly what VoiceOver says of it
+  "Platform": ["Gleis", "Voie", "Binario"],
+  "Pier": ["Steg", "Débarcadère", "Pontile"],
+  "Bay": ["Kante", "Quai", "Banchina"],
+  "%@ to %@": ["%@ nach %@", "%@ vers %@", "%@ per %@"],
+  "Start": ["Start", "Départ", "Partenza"],
+  "Destination": ["Ziel", "Destination", "Destinazione"],
+  "Stairs": ["Treppe", "Escalier", "Scale"],
+  "Escalator": ["Rolltreppe", "Escalator", "Scala mobile"],
+  "Lift": ["Lift", "Ascenseur", "Ascensore"],
+  "Ramp": ["Rampe", "Rampe", "Rampa"],
+  "%@ up to level %@": ["%@ hinauf zu Ebene %@", "%@ montant au niveau %@", "%@ in salita al livello %@"],
+  "%@ down to level %@": ["%@ hinunter zu Ebene %@", "%@ descendant au niveau %@", "%@ in discesa al livello %@"],
   // add-ons
   "3D stations": ["3D-Bahnhöfe", "Gares en 3D", "Stazioni in 3D"],
   "AR camera": ["AR-Kamera", "Caméra RA", "Fotocamera AR"],

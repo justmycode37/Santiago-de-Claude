@@ -242,8 +242,11 @@ final class VehicleLayer: MapLayer {
         guard let surface, let origin = ground?.origin else { return [] }
         return source.vehicles.compactMap { v in
             guard let g = glyphs[v.id] else { return nil }
-            let e = SpokenVehicle(accessibilityContainer: surface.host.view) { [weak self] in self?.source.vehicleTapped(v.id) }
-            e.accessibilityLabel = "\(v.line.label) to \(v.headsign)"
+            let e = SpokenVehicle(accessibilityContainer: surface.host.view) { [weak self, weak surface] in
+                guard let self, let surface, let c = source.layout.shown[v.id]?.coordinate else { return }
+                surface.host.activated(v.id, of: surface, at: c)
+            }
+            e.accessibilityLabel = v.headsign.isEmpty ? v.line.label : String(localized: "\(v.line.label) to \(v.headsign)")
             e.accessibilityTraits = .button
             e.accessibilityFrameInContainerSpace = g.box.offsetBy(dx: origin.x, dy: origin.y)
             return e

@@ -41,10 +41,10 @@ final class MapGround {
         host.view.addAnnotation(annotation)
     }
 
-    /// The point of the screen the content's zero lies on now; nil while MapKit does not show it.
+    /// The point of the screen the content's zero lies on; nil while MapKit does not show it. It is where MapKit puts the
+    /// annotation for this frame, not where its view lies this moment: that may still be the last frame's place.
     var origin: CGPoint? {
-        guard let v = host.view.view(for: annotation), let parent = v.superview else { return nil }
-        return parent.convert(v.center, to: host.view)
+        host.view.view(for: annotation) == nil ? nil : host.view.convert(annotation.coordinate, toPointTo: host.view)
     }
 
     /// Brings it back to the middle when the map has moved on, before it leaves the screen.
