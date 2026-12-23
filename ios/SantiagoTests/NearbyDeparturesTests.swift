@@ -37,7 +37,7 @@ import XCTest
     /// "live", or "old": what the first stop's rows are shown as.
     private func shown(_ m: NearbyDepartures) -> String? {
         guard let s = m.stops.first else { return nil }
-        switch NearbyBoard.shown(s.board, failed: s.failed, now: time) {
+        switch NearbyBoard.shown(m.board(s), failed: s.failed, now: time) {
         case .loading: return "loading"
         case .unavailable: return "unavailable"
         case .none: return "none"
@@ -97,5 +97,31 @@ import XCTest
         await m.refresh(near: bern, directory: stops)
         await m.refresh(near: nil, directory: stops, force: true)
         XCTAssertEqual(shown(m), "live", "without one later: the stops of before")
+    }
+
+    /// Whether the page is drawn again while `body` runs.
+    private func isDrawnAgain(_ m: NearbyDepartures, _ body: () async -> Void) async -> Bool {
+        nonisolated final class Flag: @unchecked Sendable { var on = false }
+        let flag = Flag()
+        withObservationTracking { _ = (m.phase, m.stops.map { (m.board($0)?.departures.count, $0.failed) }) } onChange: { flag.on = true }
+        await body()
+        return flag.on
+    }
+
+    func testAnAnswerThatSaysTheSameDrawsNothing() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await m.refresh(near: bern, directory: stops)
+        time += 30
+        let same = await isDrawnAgain(m) { await m.refresh(near: bern, directory: stops, force: true) }
+        XCTAssertFalse(same)
+        time += 50
+        XCTAssertEqual(shown(m), "live", "it is as young as the last answer all the same")
+        let failed = await isDrawnAgain(m) { await boards.fail(true); await m.refresh(near: bern, directory: stops, force: true) }
+        XCTAssertTrue(failed)
+        let back = await isDrawnAgain(m) { await boards.fail(false); await m.refresh(near: bern, directory: stops, force: true) }
+        XCTAssertTrue(back)
+        time += 300
+        let old = await isDrawnAgain(m) { await m.refresh(near: bern, directory: stops, force: true) }
+        XCTAssertTrue(old, "it was shown with its age")
     }
 }

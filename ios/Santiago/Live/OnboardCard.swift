@@ -31,7 +31,7 @@ struct OnboardCard: View {
             Button { Task { await store.find() } } label: {
                 HStack(spacing: 12) {
                     Text("Already on board?").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }

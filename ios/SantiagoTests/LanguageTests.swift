@@ -76,7 +76,8 @@ struct LanguageTests {
     @Test(arguments: [
         ("Board %@", "Ride departs at {1}"), ("Bay %@", "Bus platform {1}"), ("Platform %@", "Train platform {1}"), ("From other platforms:", "From other train platforms:"),
         ("Walk to tram platform B", "Walk to tram platform B"), ("Platform changed: %@ instead of %@", "Train platform changed: {1} instead of {2}"),
-        ("Change at the same bay", "Change at the same bus platform"), ("Coaches of the train", "Carriages of the train"), ("Leave now", "Leave now"),
+        ("Change at the same bay", "Change at the same bus platform"), ("Coaches of the train", "Carriages of the train"), ("Leave now", "Depart now"),
+        ("Leave in %@", "Departure within {1}"), ("Leaves %@", "Departure at {1}"), ("Leaves towards the north", "Leaves towards the north"),
         ("Coach order is published about 3 hours before the train starts", "The positions of the train carriages are published about {1} hours before the train starts"),
     ])
     func asksInClearerWords(_ text: String, _ asked: String) { #expect(TranslationText.mask(text).text == asked) }
@@ -135,7 +136,7 @@ struct LanguageTests {
             AppString(key: "%lld stops", one: "%lld stop", other: "%lld stops"),
             AppString(key: "%@, %lld changes", one: "%@, %lld change", other: "%@, %lld changes"),
         ], texts: [
-            "Leave now": "غادر الآن", "Walk to {1}": "امش إلى {1}", "{1} in {2} min": "{1} خلال {2} دقائق",
+            "Depart now": "غادر الآن", "Walk to {1}": "امش إلى {1}", "{1} in {2} min": "{1} خلال {2} دقائق",
             "{1} stop": "محطة {1}", "{1} stops": "{1} محطات", "{1}, {2} change": "{1}، تغيير {2}", "{1}, {2} changes": "{1}، {2} تغييرات",
         ], to: dir)
         let b = try #require(Bundle(url: dir)), ar = Locale(identifier: "ar"), name = "Bern", five = 5, one = 1

@@ -5086,6 +5086,29 @@
         }
       }
     },
+    "Allotment gardens": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Familiengärten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jardins familiaux"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orti urbani"
+          }
+        }
+      }
+    },
     "Allow camera access if you are asked.": {
       "localizations": {
         "de": {
@@ -6798,6 +6821,29 @@
         }
       }
     },
+    "Bench": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sitzbank"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banc"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panchina"
+          }
+        }
+      }
+    },
     "Benches & shelter": {
       "extractionState": "manual",
       "localizations": {
@@ -7000,6 +7046,29 @@
         }
       }
     },
+    "Bike repair station": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velo-Reparaturstation"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Station de réparation de vélos"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stazione di riparazione bici"
+          }
+        }
+      }
+    },
     "Bike route": {
       "localizations": {
         "de": {
@@ -7018,6 +7087,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Percorso bici"
+          }
+        }
+      }
+    },
+    "Bike share (Velospot)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velo-Sharing (Velospot)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vélos en libre-service (Velospot)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bike sharing (Velospot)"
           }
         }
       }
@@ -7067,6 +7159,29 @@
         }
       }
     },
+    "Bike station": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velostation"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Station de vélos"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stazione bici"
+          }
+        }
+      }
+    },
     "Bike trails, the lifts that carry bikes and the quickest way by bike to a hut, a shop or a lift.": {
       "localizations": {
         "de": {
@@ -7085,6 +7200,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sentieri per bici, impianti che trasportano le bici e la via più rapida in bici verso un rifugio, un negozio o un impianto."
+          }
+        }
+      }
+    },
+    "Bike tube vending machine": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veloschlauch-Automat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distributeur de chambres à air"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distributore di camere d’aria"
           }
         }
       }
@@ -7240,6 +7378,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ciechi o ipovedenti"
+          }
+        }
+      }
+    },
+    "Blood donation": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blutspende"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don du sang"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Donazione di sangue"
           }
         }
       }
@@ -7755,6 +7916,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Autobus %@"
+          }
+        }
+      }
+    },
+    "Bus or tram stop": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bus- oder Tramhaltestelle"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêt de bus ou de tram"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermata del bus o del tram"
           }
         }
       }
@@ -8391,6 +8575,29 @@
         }
       }
     },
+    "Cantonal office": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kantonale Amtsstelle"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service cantonal"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ufficio cantonale"
+          }
+        }
+      }
+    },
     "Car dealer": {
       "extractionState": "manual",
       "localizations": {
@@ -8587,6 +8794,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Distributeur de billets"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bancomat"
+          }
+        }
+      }
+    },
+    "Cash machine (ATM)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bancomat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distributeur de billets (Bancomat)"
           }
         },
         "it": {
@@ -9156,6 +9386,29 @@
         }
       }
     },
+    "Charity": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wohltätigkeitsorganisation"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Œuvre caritative"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beneficenza"
+          }
+        }
+      }
+    },
     "Check fees with the organizer": {
       "localizations": {
         "de": {
@@ -9423,6 +9676,29 @@
         }
       }
     },
+    "Child and family protection": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kinder- und Familienschutz"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protection de l’enfance et de la famille"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protezione dei minori e delle famiglie"
+          }
+        }
+      }
+    },
     "Childcare": {
       "extractionState": "manual",
       "localizations": {
@@ -9442,6 +9718,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Custodia bambini"
+          }
+        }
+      }
+    },
+    "Children’s services": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kinderdienste"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services pour enfants"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servizi per l’infanzia"
           }
         }
       }
@@ -9670,6 +9969,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Porta della città"
+          }
+        }
+      }
+    },
+    "City office": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stadtverwaltung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service de la ville"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ufficio cittadino"
           }
         }
       }
@@ -11207,6 +11529,29 @@
         }
       }
     },
+    "Coworking space": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coworking-Space"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace de coworking"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spazio di coworking"
+          }
+        }
+      }
+    },
     "Creative workshop": {
       "extractionState": "manual",
       "localizations": {
@@ -11834,6 +12179,29 @@
         }
       }
     },
+    "Daycare": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kita"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crèche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asilo nido"
+          }
+        }
+      }
+    },
     "Deaf and hard-of-hearing participants; access arrangements vary by event": {
       "localizations": {
         "de": {
@@ -11920,6 +12288,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Defibrillatore"
+          }
+        }
+      }
+    },
+    "Defibrillator (AED)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Defibrillator (AED)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Défibrillateur (DAE)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Defibrillatore (DAE)"
           }
         }
       }
@@ -12588,6 +12979,29 @@
         }
       }
     },
+    "Disability services": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behindertenangebote"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services pour personnes handicapées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servizi per persone con disabilità"
+          }
+        }
+      }
+    },
     "Disabled parking": {
       "extractionState": "manual",
       "localizations": {
@@ -13216,6 +13630,29 @@
         }
       }
     },
+    "EV charging": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E-Ladestation"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recharge de véhicules électriques"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricarica veicoli elettrici"
+          }
+        }
+      }
+    },
     "EV parking": {
       "extractionState": "manual",
       "localizations": {
@@ -13548,6 +13985,29 @@
         }
       }
     },
+    "Elderly care": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altersbetreuung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soins aux personnes âgées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assistenza agli anziani"
+          }
+        }
+      }
+    },
     "Electronics shop": {
       "extractionState": "manual",
       "localizations": {
@@ -13612,6 +14072,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ambasciata"
+          }
+        }
+      }
+    },
+    "Emergency phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notruftelefon"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléphone d’urgence"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefono di emergenza"
           }
         }
       }
@@ -14915,6 +15398,29 @@
         }
       }
     },
+    "Federal office": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bundesamt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Office fédéral"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ufficio federale"
+          }
+        }
+      }
+    },
     "Fee": {
       "localizations": {
         "de": {
@@ -15915,6 +16421,29 @@
         }
       }
     },
+    "Food sharing": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Food-Sharing"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partage de nourriture"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Condivisione di cibo"
+          }
+        }
+      }
+    },
     "Footbridge": {
       "localizations": {
         "de": {
@@ -16118,6 +16647,29 @@
         }
       },
       "extractionState": "manual"
+    },
+    "Free Wi-Fi": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratis-WLAN"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi gratuit"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi gratuito"
+          }
+        }
+      }
     },
     "Free food": {
       "localizations": {
@@ -17264,6 +17816,29 @@
         }
       }
     },
+    "Give box": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tauschbox"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boîte à dons"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scatola dei doni"
+          }
+        }
+      }
+    },
     "Glacier": {
       "extractionState": "manual",
       "localizations": {
@@ -17795,6 +18370,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Spesa"
+          }
+        }
+      }
+    },
+    "Grocery": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lebensmittelgeschäft"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épicerie"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alimentari"
           }
         }
       }
@@ -19412,6 +20010,29 @@
       },
       "extractionState": "manual"
     },
+    "IT services": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IT-Dienstleistungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services informatiques"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servizi informatici"
+          }
+        }
+      }
+    },
     "Ice cream": {
       "extractionState": "manual",
       "localizations": {
@@ -20014,6 +20635,29 @@
         }
       }
     },
+    "Internet café": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Internetcafé"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cybercafé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Internet café"
+          }
+        }
+      }
+    },
     "Is there anything the app should plan around?": {
       "localizations": {
         "de": {
@@ -20322,6 +20966,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gioielleria"
+          }
+        }
+      }
+    },
+    "Job centre": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RAV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Office régional de placement (ORP)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ufficio di collocamento"
           }
         }
       }
@@ -21280,7 +21947,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partire tra %@"
+            "value": "Parti tra %@"
           }
         }
       }
@@ -24326,6 +24993,29 @@
         }
       }
     },
+    "Milestone": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meilenstein"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borne kilométrique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pietra miliare"
+          }
+        }
+      }
+    },
     "Mine": {
       "localizations": {
         "de": {
@@ -24614,6 +25304,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Denaro"
+          }
+        }
+      }
+    },
+    "Money transfer": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geldtransfer"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfert d’argent"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trasferimento di denaro"
           }
         }
       }
@@ -25129,6 +25842,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "La mia posizione"
+          }
+        }
+      }
+    },
+    "NGO": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NGO"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ONG"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ONG"
           }
         }
       }
@@ -30782,6 +31518,29 @@
         }
       }
     },
+    "Phone charging": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handy-Ladestation"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recharge de téléphone"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ricarica telefono"
+          }
+        }
+      }
+    },
     "Phone shop": {
       "extractionState": "manual",
       "localizations": {
@@ -31892,6 +32651,29 @@
         }
       }
     },
+    "Platform sector sign": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sektorentafel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panneau de secteur de voie"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cartello dei settori del binario"
+          }
+        }
+      }
+    },
     "Platform sector · Coach class": {
       "localizations": {
         "de": {
@@ -32161,6 +32943,29 @@
         }
       }
     },
+    "Polling station": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wahllokal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bureau de vote"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seggio elettorale"
+          }
+        }
+      }
+    },
     "Pond": {
       "extractionState": "manual",
       "localizations": {
@@ -32225,6 +33030,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Possibile corrispondenza"
+          }
+        }
+      }
+    },
+    "Post box": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Briefkasten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boîte aux lettres"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cassetta delle lettere"
           }
         }
       }
@@ -32677,6 +33505,29 @@
         }
       }
     },
+    "Public art": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunst im öffentlichen Raum"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Art dans l’espace public"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arte pubblica"
+          }
+        }
+      }
+    },
     "Public bath": {
       "extractionState": "manual",
       "localizations": {
@@ -32696,6 +33547,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bagno pubblico"
+          }
+        }
+      }
+    },
+    "Public bookcase": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffentlicher Bücherschrank"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boîte à livres"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scaffale pubblico di libri"
           }
         }
       }
@@ -32815,6 +33689,29 @@
         }
       }
     },
+    "Public phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffentliches Telefon"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Téléphone public"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefono pubblico"
+          }
+        }
+      }
+    },
     "Public toilet": {
       "extractionState": "manual",
       "localizations": {
@@ -32834,6 +33731,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "WC pubblico"
+          }
+        }
+      }
+    },
+    "Public toilet (Nette Toilette)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffentliches WC (Nette Toilette)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toilettes publiques (Nette Toilette)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WC pubblico (Nette Toilette)"
           }
         }
       }
@@ -32990,6 +33910,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ferrovia a cremagliera"
+          }
+        }
+      }
+    },
+    "Railway station": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bahnhof"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gare"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stazione ferroviaria"
           }
         }
       }
@@ -33345,6 +34288,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Riciclaggio"
+          }
+        }
+      }
+    },
+    "Recycling centre": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recyclinghof"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Centre de recyclage"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Centro di riciclaggio"
           }
         }
       }
@@ -36142,6 +37108,29 @@
         }
       }
     },
+    "Secondary school": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sekundarschule"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "École secondaire"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scuola secondaria"
+          }
+        }
+      }
+    },
     "Sector %@": {
       "localizations": {
         "de": {
@@ -37644,6 +38633,29 @@
         }
       }
     },
+    "Shower": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dusche"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Douche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Doccia"
+          }
+        }
+      }
+    },
     "Shown here; the one you take uses the same stop.": {
       "localizations": {
         "de": {
@@ -37882,6 +38894,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostra l’intero viaggio"
+          }
+        }
+      }
+    },
+    "Sight": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sehenswürdigkeit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Curiosité"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attrazione"
           }
         }
       }
@@ -38551,6 +39586,29 @@
         }
       }
     },
+    "Social centre": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sozialzentrum"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Centre social"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Centro sociale"
+          }
+        }
+      }
+    },
     "Social facility": {
       "extractionState": "manual",
       "localizations": {
@@ -38570,6 +39628,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Struttura sociale"
+          }
+        }
+      }
+    },
+    "Social services": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sozialdienst"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services sociaux"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servizi sociali"
           }
         }
       }
@@ -38884,6 +39965,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Centro sportivo"
+          }
+        }
+      }
+    },
+    "Sports facility": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sportanlage"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation sportive"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impianto sportivo"
           }
         }
       }
@@ -39572,6 +40676,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stazione"
+          }
+        }
+      }
+    },
+    "Station facilities": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bahnhofeinrichtungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services en gare"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servizi della stazione"
           }
         }
       }
@@ -41042,6 +42169,29 @@
         }
       }
     },
+    "Tactile safety line": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taktile Sicherheitslinie"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligne de sécurité tactile"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linea di sicurezza tattile"
+          }
+        }
+      }
+    },
     "Take a tour": {
       "localizations": {
         "de": {
@@ -41434,6 +42584,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usa un ascensore o una rampa quando la deviazione è piccola."
+          }
+        }
+      }
+    },
+    "Talking information point": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprechende Informationssäule"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borne d’information vocale"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Punto informativo parlante"
           }
         }
       }
@@ -43470,24 +44643,24 @@
         }
       }
     },
-    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open and more often while you are moving, and the ones you open. Also the vehicles and trains you follow or look at.": {
+    "The stops whose departures you see: those nearest to you, every 30 seconds while the Now page is open, and the ones you open. Also the vehicles and trains you follow or look at.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und öfter, wenn Sie unterwegs sind, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen."
+            "value": "Die Haltestellen, deren Abfahrten Sie sehen: jene in Ihrer Nähe, alle 30 Sekunden, solange die Seite «Jetzt» offen ist, und jene, die Sie öffnen. Auch die Fahrzeuge und Züge, denen Sie folgen oder die Sie ansehen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte et plus souvent quand vous vous déplacez, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez."
+            "value": "Les arrêts dont vous voyez les départs : les plus proches de vous, toutes les 30 secondes tant que la page « Maintenant » est ouverte, et ceux que vous ouvrez. Aussi les véhicules et les trains que vous suivez ou consultez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta e più spesso mentre ti sposti, e quelle che apri. Anche i veicoli e i treni che segui o guardi."
+            "value": "Le fermate di cui vedi le partenze: le più vicine a te, ogni 30 secondi finché la pagina «Adesso» è aperta, e quelle che apri. Anche i veicoli e i treni che segui o guardi."
           }
         }
       }
@@ -44798,6 +45971,29 @@
         }
       }
     },
+    "Ticket machine": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Billettautomat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automate à billets"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distributore di biglietti"
+          }
+        }
+      }
+    },
     "Ticket office": {
       "extractionState": "manual",
       "localizations": {
@@ -44839,6 +46035,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "I prezzi dei biglietti e i dettagli dei treni che il nostro server non ha."
+          }
+        }
+      }
+    },
+    "Ticket validator": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Billettentwerter"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oblitérateur"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obliteratrice"
           }
         }
       }
@@ -47884,6 +49103,29 @@
         }
       }
     },
+    "Vocational school": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berufsschule"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "École professionnelle"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scuola professionale"
+          }
+        }
+      }
+    },
     "Wait indoors, %lld min away": {
       "localizations": {
         "de": {
@@ -47968,6 +49210,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "In attesa della posizione"
+          }
+        }
+      }
+    },
+    "Waiting room": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartesaal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salle d’attente"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sala d’attesa"
           }
         }
       }
@@ -48993,6 +50258,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parco acquatico"
+          }
+        }
+      }
+    },
+    "Water point": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wasserstelle"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Point d’eau"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Punto acqua"
           }
         }
       }
@@ -52169,6 +53457,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il tuo percorso in %@"
+          }
+        }
+      }
+    },
+    "Youth services": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jugendarbeit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Services pour la jeunesse"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servizi per i giovani"
           }
         }
       }

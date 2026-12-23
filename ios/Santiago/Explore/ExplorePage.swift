@@ -24,7 +24,7 @@ struct ExplorePage: View {
             .padding(.bottom, 24)
         }
         .task(id: watch) { await keepUpToDate() }
-        .task(id: isShown) { if isShown { await app.location.keepFixGood(for: "explore") } }
+        .task(id: [isShown, app.location.isAuthorized]) { if isShown { await app.location.keepFixGood(for: "explore") } }
     }
 
     // MARK: Good for today

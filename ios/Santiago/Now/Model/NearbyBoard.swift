@@ -8,8 +8,10 @@ nonisolated struct NearbyBoard: Sendable {
 
     /// A departure stays this long after it has left: for who is running, and no longer.
     static let graceS = 30.0
-    /// Older than this it is no live board any more. (It is asked for every 30 seconds.)
-    static let freshS = 60.0
+    /// It is asked for this often, and in Low Power Mode.
+    static let everyS = 30.0, savingS = 60.0
+    /// So long over that it is no live board any more.
+    static let lateS = 30.0
 
     enum Shown {
         case loading, unavailable, none
@@ -17,11 +19,24 @@ nonisolated struct NearbyBoard: Sendable {
         case departures([BoardDeparture], asOf: Date?)
     }
 
-    /// `failed`: the last try to read it had no answer.
-    static func shown(_ board: NearbyBoard?, failed: Bool, now: Date) -> Shown {
+    func isOld(_ now: Date, every: Double) -> Bool { abs(now.timeIntervalSince(at)) > every + Self.lateS } // (the clock can be set back)
+
+    /// When something that is shown of it at `now` goes. (What moves up then goes with the minute, or with the next answer.)
+    func goes(after now: Date) -> [Date] { next(now).map { $0.date.addingTimeInterval(Self.graceS) } }
+    private func next(_ now: Date) -> [BoardDeparture] { DepartureBoard.services(departures, now: now.addingTimeInterval(-Self.graceS)) }
+
+    /// Whether as much is shown of it at `now` as of another, whenever they were read.
+    func looksLike(_ b: NearbyBoard, now: Date) -> Bool {
+        next(now).elementsEqual(b.next(now)) { $0.id == $1.id && $0.api == $1.api && $0.platform == $1.platform && $0.plannedPlatform == $1.plannedPlatform }
+    }
+
+    /// - Parameters:
+    ///   - failed: the last try to read it had no answer
+    ///   - every: how often it is asked for, in seconds
+    static func shown(_ board: NearbyBoard?, failed: Bool, every: Double = everyS, now: Date) -> Shown {
         guard let board else { return failed ? .unavailable : .loading }
-        let isOld = failed || abs(now.timeIntervalSince(board.at)) > freshS // (the clock can be set back)
-        let next = DepartureBoard.services(board.departures, now: now.addingTimeInterval(-graceS))
+        let isOld = failed || board.isOld(now, every: every)
+        let next = board.next(now)
         if !next.isEmpty { return .departures(next, asOf: isOld ? board.at : nil) }
         // (an old board that has run out says nothing about what leaves now)
         return !isOld ? .none : failed ? .unavailable : .loading
