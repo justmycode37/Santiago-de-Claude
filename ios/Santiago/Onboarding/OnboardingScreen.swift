@@ -163,7 +163,7 @@ struct OnboardingScreen: View {
     private func question<Content: View, Actions: View>(
         _ number: Int, _ title: LocalizedStringKey, _ note: LocalizedStringKey,
         @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions, back: @escaping () -> Void) -> some View {
-        GroupedList {
+        GroupedList(top: 68) {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Question \(number) of 2").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -176,7 +176,6 @@ struct OnboardingScreen: View {
             }
             content()
         }
-        .contentMargins(.top, 68, for: .scrollContent)
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
         .background(Palette.page.ignoresSafeArea())
