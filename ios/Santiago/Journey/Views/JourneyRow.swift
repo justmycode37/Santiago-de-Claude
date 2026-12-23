@@ -68,7 +68,7 @@ struct JourneyRow: View {
     /// The chosen one: a quiet grey, with the accent at its leading edge.
     @ViewBuilder private var mark: some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let drawn = shape.fill(.fill.tertiary).overlay {
+        let drawn = shape.fill(.fill.quaternary).overlay {
             shape.strokeBorder(Palette.accent, lineWidth: 3).mask(alignment: .leading) {
                 LinearGradient(colors: [.black, .black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14)
             }

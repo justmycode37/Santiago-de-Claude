@@ -68,7 +68,7 @@ struct TripEditor: View {
         return Button(action: swap) {
             Image(systemName: "arrow.up.arrow.down").font(.system(size: 16, weight: .medium)).foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
-                .background(.fill.tertiary, in: Circle())
+                .background(.fill.quaternary, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(PressFade())
@@ -137,7 +137,7 @@ struct TripEditor: View {
 
     /// "Leave now ⌄ · + Via · Options": plain words.
     private var choices: some View {
-        WrapLayout(spacing: 4, lineSpacing: 0) {
+        WrapLayout(spacing: 0, lineSpacing: 0) {
             word(Text(verbatim: store.query.title), isOpening: true) { app.tripSheet = .time }
                 .accessibilityLabel(Text("Change the time: \(store.query.title)"))
             if let via = store.via {
@@ -163,7 +163,7 @@ struct TripEditor: View {
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Palette.accentInk)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 7)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -174,14 +174,16 @@ struct TripEditor: View {
 /// Santiago's pin (index.html `.pin-shape`): a drop with a round eye.
 struct SantiagoPin: View {
     var isFilled = true
+    /// (a colour of its own: glass would show a shape in the primary one as a pale fill)
+    private static let ink = Color(light: 0x151515, dark: 0xF6F6F6)
 
     var body: some View {
         ZStack {
             if isFilled {
-                Drop().fill(Color.primary, style: FillStyle(eoFill: true))
+                Drop().fill(Self.ink, style: FillStyle(eoFill: true))
             } else {
-                Drop(hasEye: false).stroke(Color.primary, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-                GeometryReader { g in Circle().fill(Color.primary).frame(width: g.size.width * 0.3).position(x: g.size.width / 2, y: g.size.width / 2) }
+                Drop(hasEye: false).stroke(Self.ink, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+                GeometryReader { g in Circle().fill(Self.ink).frame(width: g.size.width * 0.3).position(x: g.size.width / 2, y: g.size.width / 2) }
             }
         }
         .accessibilityHidden(true)

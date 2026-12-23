@@ -44,7 +44,8 @@ struct RailRow<Time: View, Mark: View, Content: View>: View {
         }
         .padding(.vertical, padding)
         .background(alignment: .leading) {
-            RailLines(above: above, below: below, at: padding + line / 2).frame(width: Rail.width).padding(.leading, big ? 0 : timeWidth)
+            // (half a point over the row's edges: no seam where the next one goes on)
+            RailLines(above: above, below: below, at: padding + line / 2 + 0.5).padding(.vertical, -0.5).frame(width: Rail.width).padding(.leading, big ? 0 : timeWidth)
         }
     }
 }

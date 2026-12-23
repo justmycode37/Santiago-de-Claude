@@ -38,7 +38,7 @@ final class JourneyScreensTests: XCTestCase {
         }
         XCTAssertNil(timeline().row(context(0)).crowd)
         XCTAssertNil(crowd(.low, .low))
-        XCTAssertEqual(crowd(.low, .medium), 2)
+        XCTAssertNil(crowd(.low, .medium))
         XCTAssertEqual(crowd(.high, .medium), 3)
         XCTAssertEqual(Crowding.word(3), "high")
         XCTAssertTrue(timeline { $0.legs[1].ride.from.occupancy.second = .high }.row(context(0)).spoken.contains("Crowding high"))

@@ -91,6 +91,10 @@ enum JourneyScenes {
             await ready(app)
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
         },
+        "journey-track": { app, trip in
+            await one(app, trip)
+            if let j = app.journeys.selected { app.open(.tracking(j.id)); app.detent = .half }
+        },
         "journey-gone": { app, _ in app.open(.journeyDetail("nothing")) },
         // departures: a stop's number, and a platform after a slash
         "board": { app, stop in
