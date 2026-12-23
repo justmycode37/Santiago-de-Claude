@@ -19,7 +19,10 @@ def bake(s):
     ts = shape.tracks(c, core); rail = shape.Rail(ts); pieces = [(q, under) for whole, under in s['platforms'] for q in shape.split(whole, ts)]; plats = [p for q, under in pieces if (p := shape.platform(c, q, rail)) is not None and not (under and p['seen'] < .5)]
     beside = []
     if not pieces and ts:
-        more, beside = spare.polygons(s, core, rail); plats = [p for whole in more for q in shape.split(whole, ts) if (p := shape.platform(c, q, rail)) is not None]
+        more, beside = spare.polygons(s, core, rail)
+        # (its platforms are where the tracks are drawn round, not the point alone)
+        if more and not core.buffer(30).contains(shapely.union_all(more)): ts = shape.tracks(c, shapely.union_all([core, *more])); rail = shape.Rail(ts)
+        plats = [p for whole in more for q in shape.split(whole, ts) if (p := shape.platform(c, q, rail)) is not None]
     stairs = [shape.evened(p, rail) for p in plats]; plats = [p for p, f in zip(plats, stairs) if f is None]; beside += [f for f in stairs if f is not None]
     flights, lifts = ways.flights(s, c, plats, ts, rail, core); flights += beside; decks = ways.decks(c, core, ts, rail)
     wells = [q['line'].buffer(q['width'] / 2 + .2, cap_style='flat') for q in flights] + [shapely.Point(l['xy']).buffer(1.7) for l in lifts]; taken = shapely.union_all(wells) if wells else shapely.Polygon()
@@ -33,7 +36,7 @@ def bake(s):
     lifts = [l for l in lifts if not houses.contains(shapely.Point(l['xy']))]; flights = [q for q in flights if not (houses.area and houses.contains(q['line']))]
     covers = [b['outline'] for b in bs if b['kind'] != 'house']
     things = ways.things(s, c, plats, rail, core, taken, covers); masts = ways.masts(s, c, core, ts, rail, plats, covers + ([houses] if houses.area else []))
-    return dict(key=s['key'], name=s['name'], kind=s['kind'], tracks=ts, platforms=plats, bodies=bs, flights=flights, lifts=lifts, decks=decks, things=things, masts=masts)
+    return dict(key=s['key'], name=s['name'], kind=s['kind'], tracks=ts, platforms=plats, bodies=bs, flights=flights, lifts=lifts, decks=decks, things=things, masts=masts, beds=shape.beds(ts, plats, houses))
 
 
 def every_point(b):

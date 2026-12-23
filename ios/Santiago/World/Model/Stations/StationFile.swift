@@ -31,7 +31,7 @@ nonisolated struct StationFile: Sendable {
     init(_ data: Data) throws {
         guard data.count >= Self.head else { throw Failure.notStations }
         func at<T: BitwiseCopyable>(_ i: Int, _: T.Type = T.self) -> T { data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: T.self) } }
-        guard at(0, UInt32.self) == 0x3154_5353, at(4, UInt32.self) == 1 else { throw Failure.notStations }
+        guard at(0, UInt32.self) == 0x3154_5353, at(4, UInt32.self) == 2 else { throw Failure.notStations }
         let count = Int(at(8, UInt32.self)), ids = Int(at(12, UInt32.self))
         step = at(20)
         guard count < 100_000, ids < 1_000_000, data.count >= Self.head + count * Self.row + ids * Self.id, step > 0 else { throw Failure.damaged }
@@ -140,7 +140,7 @@ nonisolated struct StationPlan: Sendable {
         var over: Float
     }
     struct Body: Sendable {
-        enum Kind: Int, Sendable { case roof, hall, house, glass }
+        enum Kind: Int, Sendable { case roof, hall, house, glass, skylight }
         var kind: Kind, key: UInt64
         var points: [SIMD3<Float>], corners: [Int32]
         /// Where each stands, and how long it is.
@@ -163,7 +163,10 @@ nonisolated struct StationPlan: Sendable {
         var kind: Kind, at: SIMD3<Float>, turn: Float, text: String, size: Float
     }
 
-    var name = "", tracks: [Track] = [], platforms: [Platform] = [], bodies: [Body] = [], flights: [Flight] = [], lifts: [Lift] = [], decks: [Deck] = [], masts: [Mast] = [], things: [Thing] = []
+    /// Ballast between the tracks of one group and up to the platforms.
+    struct Bed: Sendable { var points: [SIMD3<Float>], corners: [Int32] }
+
+    var name = "", tracks: [Track] = [], platforms: [Platform] = [], bodies: [Body] = [], flights: [Flight] = [], lifts: [Lift] = [], decks: [Deck] = [], masts: [Mast] = [], things: [Thing] = [], beds: [Bed] = []
 
     init() {}
 
@@ -212,6 +215,10 @@ nonisolated struct StationPlan: Sendable {
                 guard words.indices.contains(word) else { throw StationFile.Failure.damaged }
                 return Thing(kind: kind, at: $0, turn: turn, text: words[word], size: try r.metres())
             }
+        }
+        beds = try (0..<r.count()).map { _ in
+            let points = try r.points()
+            return Bed(points: points, corners: try r.corners(points.count))
         }
         guard r.isDone else { throw StationFile.Failure.damaged }
     }

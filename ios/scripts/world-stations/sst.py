@@ -4,7 +4,7 @@ import numpy as np
 import mapbox_earcut
 from catalogue import to_lonlat
 
-EQUATOR, STEP, VERSION = 40_075_016.685578488, .02, 1
+EQUATOR, STEP, VERSION = 40_075_016.685578488, .02, 2
 
 
 class Frame:
@@ -39,7 +39,7 @@ class Out:
         for v in np.diff(t, prepend=0): self.z(v)
 
 
-BODIES = {'roof': 0, 'hall': 1, 'house': 2, 'glass': 3}
+BODIES = {'roof': 0, 'hall': 1, 'house': 2, 'glass': 3, 'skylight': 4}
 FLIGHTS = {'stairs': 0, 'escalator': 1, 'ramp': 2}
 KINDS = {'Bruecke': 1, 'Gedeckte Bruecke': 1, 'in/auf Gebaeude': 2, 'Galerie': 2, 'Unterfuehrung': 2}
 
@@ -83,6 +83,8 @@ def pack(s, f, level):
     if s['things']:
         o.points(at([t[1:4] for t in s['things']]), level)
         for t in s['things']: o.n(t[0]); o.n(turn(t[4])); o.n(words.index(t[5])); o.n(cm(t[6]))
+    o.n(len(s['beds']))
+    for v, t in s['beds']: o.points(at(v), level); o.corners(t)
     return bytes(o.b)
 
 

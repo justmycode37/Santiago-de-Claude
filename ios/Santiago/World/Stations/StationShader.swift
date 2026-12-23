@@ -31,7 +31,7 @@ enum StationShader {
 
     /// As if it stood this much higher, metres, but only for what hides what: the land is drawn simpler than it is, flattens the steps between
     /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
-    /// vehicles that do the same, keep their order. (`Place.c`: 0.7 m, more where the land is still coarse)
+    /// vehicles that do the same, keep their order. (`Place.c`: `StationPart.before`, more where the land is still coarse)
     inline float4 forward(float4 at, float3 p, float by) {
         float d = length(p), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
         at.z *= d / max(d - nearer, d * 0.5);

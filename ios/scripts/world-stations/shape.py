@@ -257,6 +257,28 @@ def refine(c, rings, p, g, h, rail):
             if len(near) >= 6: r[i, 2] += float(np.median(v[near])) * min(1, len(near) / 20)
 
 
+BED = 1.0  # how far the ballast's flat top reaches beyond the rail
+
+def beds(ts, plats, houses, reach=2.6):
+    """The ballast between the tracks of one group and up to the platforms: [(points (n, 3), triangles)]. The ground is seen only where tracks are further from each other than some 8 m."""
+    own = [t for t in ts if not t['street'] and not t['funicular'] and t['kind'] not in ('Bruecke', 'Gedeckte Bruecke')]
+    if not own: return []
+    rail = Rail(own); tops = [shapely.LineString(t['xyz'][:, :2]).buffer(t['gauge'] / 2 + (BED if t['gauge'] > 1.2 else .73), cap_style='flat') for t in own]
+    # (no nearer to where a track fades than 25 m)
+    ends = shapely.union_all([shapely.Point(t['xyz'][i, :2]) for t in own for i in (0, -1) if t['fades'][i]]).buffer(25); top = shapely.union_all(tops); solid = shapely.union_all([p['poly'] for p in plats])
+    fill = shapely.union_all([top, solid]).buffer(reach, join_style='mitre', mitre_limit=2).buffer(-reach - .02, join_style='mitre', mitre_limit=2).difference(shapely.union_all([top.buffer(-.04), solid.buffer(-.02), ends, houses])); out = []
+    for q in shapely.get_parts(shapely.simplify(fill, .05)):
+        if q.geom_type != 'Polygon' or q.area < .8 or q.buffer(-.06).is_empty: continue
+        q = shapely.segmentize(q, 8.); rings = [shapely.get_coordinates(r)[:-1] for r in (q.exterior, *q.interiors)]; p = np.concatenate(rings); away, z, _, _ = rail.at(p)
+        if not np.isfinite(z).all() or np.median(away) > 6: continue
+        # (tracks at two heights: that is a slope of the land's own)
+        if np.ptp(z) > max(1.2, .05 * max(q.bounds[2] - q.bounds[0], q.bounds[3] - q.bounds[1])): continue
+        import mapbox_earcut
+        t = mapbox_earcut.triangulate_float64(p, np.cumsum([len(r) for r in rings]).astype(np.uint32)).reshape(-1, 3)
+        if len(t): out.append((np.column_stack([p, z - .165]), t))
+    return out
+
+
 # --- roofs and buildings
 
 def weld(tris, step=.02):
@@ -300,6 +322,10 @@ def bodies(c, key, plats, ts, rail, glass=()):
         out.append(dict(id=b['id'], kind='house', tris=t, outline=o))
     for b in out:
         if b['kind'] != 'house' and (b['id'].removeprefix('ID_')[:8] in GLASS or sum(b['outline'].intersection(g).area for g in glass) > .55 * b['outline'].area): b['kind'] = 'glass'
+    # (what sits on a hall's roof, its skylights, throws no shadow on the platforms)
+    halls = shapely.union_all([b['outline'] for b in out if b['kind'] == 'hall'])
+    for b in out:
+        if b['kind'] in ('roof', 'glass') and b['outline'].intersection(halls).area > .7 * b['outline'].area: b['kind'] = 'skylight'
     return out
 
 
