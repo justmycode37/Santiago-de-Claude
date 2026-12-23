@@ -1,4 +1,5 @@
 import CoreLocation
+import Darwin
 import Metal
 import os
 import QuartzCore
@@ -55,8 +56,11 @@ final class WorldRenderer {
     private let signposts = OSSignposter(subsystem: "app.omniroute.santiago", category: "World")
     /// The world wants another frame although the map stands still.
     var wantsFrame: () -> Void = {}
-    /// Seconds the last frame took of the main thread (total, prepare, encode, compose).
+    /// Seconds the last frame took of the main thread (total, prepare, encode, compose), plus optional thread processor time (`CLOCK_THREAD_CPUTIME_ID`).
     private(set) var cpu = 0.0, cpuPrepare = 0.0, cpuEncode = 0.0, cpuCompose = 0.0
+    var measureThreadCPU = false
+    private(set) var threadPrepare = 0.0, threadEncode = 0.0, threadCompose = 0.0
+    @inline(__always) private static func threadSeconds() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) * 1e-9 }
     /// Optional clock for deterministic flight measurements; nil uses `CACurrentMediaTime()`.
     var clock: (() -> Double)?
     /// Per-part timings in seconds when profiling.
@@ -143,6 +147,7 @@ final class WorldRenderer {
         let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { last = 0; return }
         let wallBegan = CACurrentMediaTime(), began = clock?() ?? wallBegan, mark = signposts.beginInterval("prepare")
+        let threadBegan = measureThreadCPU ? Self.threadSeconds() : 0
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
@@ -170,6 +175,7 @@ final class WorldRenderer {
             context.calls = last.calls
             let wallEnded = CACurrentMediaTime()
             cpuPrepare = wallEnded - wallBegan; cpuEncode = 0; cpu = cpuPrepare
+            if measureThreadCPU { threadPrepare = Self.threadSeconds() - threadBegan; threadEncode = 0 }
             if profileParts {
                 if partPrepare.count != parts.count { partPrepare = [Double](repeating: 0, count: parts.count) }
                 if partEncode.count != parts.count { partEncode = [Double](repeating: 0, count: parts.count) }
@@ -220,11 +226,14 @@ final class WorldRenderer {
         if blend == 1, goal == 1, hides, !covers { cover(true) }
         guard blend > 0, let targets = targets(pixels) else {
             cpuPrepare = CACurrentMediaTime() - wallBegan; cpuEncode = 0; cpu = cpuPrepare
+            if measureThreadCPU { threadPrepare = Self.threadSeconds() - threadBegan; threadEncode = 0 }
             follow(again || !settled); return
         }
 
         let encodeBegan = CACurrentMediaTime()
+        let threadEncBegan = measureThreadCPU ? Self.threadSeconds() : 0
         cpuPrepare = encodeBegan - wallBegan
+        if measureThreadCPU { threadPrepare = threadEncBegan - threadBegan }
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
         guard let uniforms = gpu.ring.write(uniforms(frame, used)) else { follow(true); return }
@@ -287,6 +296,7 @@ final class WorldRenderer {
         e.endEncoding()
         let wallEnded = CACurrentMediaTime()
         cpuEncode = wallEnded - encodeBegan
+        if measureThreadCPU { threadEncode = Self.threadSeconds() - threadEncBegan }
         drawn = true
         rendered = Rendered(camera: camera, look: context.look, quality: context.quality, pixels: pixels,
                             isStored: targets.isStored, generation: context.generation, triangles: context.triangles, calls: context.calls,
@@ -304,8 +314,8 @@ final class WorldRenderer {
 
     /// Into the map's own pass.
     func compose(_ e: any MTLRenderCommandEncoder) {
-        guard drawn, let compose, let targets else { cpuCompose = 0; return }
-        let t0 = CACurrentMediaTime()
+        guard drawn, let compose, let targets else { cpuCompose = 0; threadCompose = 0; return }
+        let t0 = CACurrentMediaTime(), c0 = measureThreadCPU ? Self.threadSeconds() : 0
         var blend = Float(blend), part = part
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)
@@ -317,6 +327,7 @@ final class WorldRenderer {
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         context.draws += 1
         cpuCompose = CACurrentMediaTime() - t0
+        if measureThreadCPU { threadCompose = Self.threadSeconds() - c0 }
     }
 
     /// The next frame: at once, or when the slowest of what moves is worth it.

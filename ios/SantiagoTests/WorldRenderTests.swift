@@ -112,6 +112,11 @@ import Testing
             Waypoint(lat: 47.3772, lon: 8.5418, zoom: 16.2, pitch: 59, bearing: 115),
             Waypoint(lat: 47.3755, lon: 8.5445, zoom: 16.4, pitch: 58, bearing: 185),
         ]),
+        Flight(name: "zurich-z14", points: [
+            Waypoint(lat: 47.3779, lon: 8.5360, zoom: 14.0, pitch: 60, bearing: 115),
+            Waypoint(lat: 47.3765, lon: 8.5402, zoom: 14.0, pitch: 60, bearing: 140),
+            Waypoint(lat: 47.3745, lon: 8.5440, zoom: 14.0, pitch: 60, bearing: 165),
+        ]),
         Flight(name: "jungfrau", points: [
             Waypoint(lat: 46.9000, lon: 7.4800, zoom: 12.6, pitch: 60, bearing: 142),
             Waypoint(lat: 46.7200, lon: 7.7200, zoom: 13.2, pitch: 62, bearing: 145),
@@ -128,6 +133,7 @@ import Testing
         ("bern-station", Waypoint(lat: 46.9489, lon: 7.4391, zoom: 16.2, pitch: 60, bearing: 85)),
         ("bern-oldtown", Waypoint(lat: 46.9478, lon: 7.4468, zoom: 16.5, pitch: 58, bearing: 105)),
         ("zurich-hb", Waypoint(lat: 47.3779, lon: 8.5402, zoom: 16.0, pitch: 60, bearing: 135)),
+        ("zurich-z14", Waypoint(lat: 47.3779, lon: 8.5402, zoom: 14.0, pitch: 60, bearing: 135)),
         ("bern-jungfrau", Waypoint(lat: 46.7600, lon: 7.6800, zoom: 13.0, pitch: 60, bearing: 144)),
         ("lauterbrunnen", Waypoint(lat: 46.5935, lon: 7.9091, zoom: 14.6, pitch: 60, bearing: 182)),
     ].flatMap { [ViewSpec(name: "\($0.0)-light", dark: false, at: $0.1), ViewSpec(name: "\($0.0)-dark", dark: true, at: $0.1)] }
@@ -330,6 +336,11 @@ struct WorldFrameBenchTests {
             Waypoint(lat: 47.3779, lon: 8.5385, zoom: 15.8, pitch: 60, bearing: 45),
             Waypoint(lat: 47.3772, lon: 8.5418, zoom: 16.2, pitch: 59, bearing: 115),
             Waypoint(lat: 47.3755, lon: 8.5445, zoom: 16.4, pitch: 58, bearing: 185),
+        ]),
+        Flight(name: "zurich-z14", points: [
+            Waypoint(lat: 47.3779, lon: 8.5360, zoom: 14.0, pitch: 60, bearing: 115),
+            Waypoint(lat: 47.3765, lon: 8.5402, zoom: 14.0, pitch: 60, bearing: 140),
+            Waypoint(lat: 47.3745, lon: 8.5440, zoom: 14.0, pitch: 60, bearing: 165),
         ]),
         Flight(name: "jungfrau", points: [
             Waypoint(lat: 46.9000, lon: 7.4800, zoom: 12.6, pitch: 60, bearing: 142),

@@ -35,6 +35,7 @@ import UniformTypeIdentifiers
         (renderer, self.size, self.scale, self.queue, picture, depth) = (r, size, scale, queue, p, z)
         r.fades = false
         r.keepsUp = false
+        r.measureThreadCPU = true
         parts(r)
         for _ in 0..<2000 where !r.isBuilt { try? await Task.sleep(for: .milliseconds(5)) }
     }
@@ -78,7 +79,8 @@ import UniformTypeIdentifiers
         renderer.prepare(camera, c, pixels: SIMD2(picture.width, picture.height), due: due)
         if let e = c.makeRenderCommandEncoder(descriptor: d) { renderer.compose(e); e.endEncoding() }
         let instr1 = Self.processInstructions()
-        let prep = renderer.cpuPrepare, enc = renderer.cpuEncode + renderer.cpuCompose
+        let prep = renderer.measureThreadCPU ? renderer.threadPrepare : renderer.cpuPrepare
+        let enc = renderer.measureThreadCPU ? (renderer.threadEncode + renderer.threadCompose) : (renderer.cpuEncode + renderer.cpuCompose)
         let draws = renderer.context.draws, tris = renderer.context.triangles
         let pp = renderer.profileParts ? renderer.partPrepare : []
         let pe = renderer.profileParts ? renderer.partEncode : []
