@@ -71,6 +71,8 @@ final class WorldRing {
         let gpu = Atomic<UInt64>(0)
         /// The chip's own memory was not enough for a frame, or a frame was lost for another reason.
         let overflowed = Atomic<Bool>(false), failures = Atomic<Int>(0)
+        /// The numbers of the frames that were lost since somebody asked.
+        let lost = Mutex<[Int]>([])
     }
 
     init?(_ device: any MTLDevice) {
@@ -82,6 +84,12 @@ final class WorldRing {
     var gpuTime: Double { Double(bitPattern: done.gpu.load(ordering: .relaxed)) }
     var overflowed: Bool { done.overflowed.load(ordering: .relaxed) }
     var failures: Int { done.failures.load(ordering: .relaxed) }
+    private var told = 0
+    /// Frames that were lost since the last time: what they were to copy is not there.
+    func lost() -> [Int] {
+        guard failures != told else { return [] }
+        return done.lost.withLock { l in told += l.count; defer { l = [] }; return l }
+    }
     var buffer: any MTLBuffer { buffers[turn] }
 
     func begin(_ commands: any MTLCommandBuffer) {
@@ -89,11 +97,12 @@ final class WorldRing {
         turn = frame % Self.turns
         used = 0
         commands.addCompletedHandler { [done, frame] c in
-            done.frame.store(frame, ordering: .releasing)
-            if let e = c.error as? MTLCommandBufferError {
+            if c.status == .error {
                 done.failures.add(1, ordering: .relaxed)
-                if e.code == .memoryless { done.overflowed.store(true, ordering: .relaxed) }
+                done.lost.withLock { $0.append(frame) }
+                if (c.error as? MTLCommandBufferError)?.code == .memoryless { done.overflowed.store(true, ordering: .relaxed) }
             }
+            done.frame.store(frame, ordering: .releasing)
             done.gpu.store((c.gpuEndTime - c.gpuStartTime).bitPattern, ordering: .relaxed)
         }
     }
