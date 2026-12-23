@@ -104,7 +104,7 @@ struct CardActionLabel: View {
 
     var body: some View {
         VStack(spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).frame(height: 22)
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium)).frame(height: 22)
                 .contentTransition(.symbolEffect(.replace))
             Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }

@@ -111,8 +111,8 @@ private struct JoinArt: View {
             mine.addLine(to: CGPoint(x: end, y: 11))
             context.stroke(mine, with: .color(Palette.accentInk), style: StrokeStyle(lineWidth: 3, lineCap: .round))
             let node = Path(ellipseIn: CGRect(x: meet - 5, y: 4, width: 10, height: 10))
-            context.fill(node, with: .color(Palette.sun))
-            context.stroke(node, with: .color(Palette.navy), lineWidth: 2)
+            context.fill(node, with: .style(.background))
+            context.stroke(node, with: .color(Palette.accent), lineWidth: 2.5)
         }
         .accessibilityHidden(true)
     }

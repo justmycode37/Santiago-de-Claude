@@ -61,7 +61,7 @@ struct TripEditor: View {
         HStack(spacing: 4) {
             VStack(spacing: 0) {
                 row(.from, name: app.from?.name ?? String(localized: "Your location"), isPlaceholder: app.origin == nil) {
-                    Image(systemName: app.from == nil ? "location.circle.fill" : "circle").foregroundStyle(Palette.accentInk)
+                    Image(systemName: app.from == nil ? "location" : "circle").foregroundStyle(.secondary)
                 }
                 line
                 if let via = store.via {
@@ -76,7 +76,7 @@ struct TripEditor: View {
                     line
                 }
                 row(.to, name: app.to?.name ?? String(localized: "Where to?"), isPlaceholder: app.to == nil) {
-                    Image(systemName: "mappin.circle.fill").foregroundStyle(Palette.pin)
+                    Image(systemName: "mappin").foregroundStyle(.secondary)
                 }
             }
             Button(action: swap) {
