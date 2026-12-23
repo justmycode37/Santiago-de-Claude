@@ -1,0 +1,6 @@
+{ "landmarks": [
+{"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "radius": 85, "group": 0, "axis": [1.95, 2.77, 6.93], "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896"]},
+{"id": "bundeshaus-west", "name": "Bundeshaus West", "place": "Bern", "lat": 46.9466, "lon": 7.4429, "radius": 75, "group": 0, "replaces": ["ID_D271F858-2DED-4C76-BF60-350E3489B6E3"]},
+{"id": "bundeshaus-ost", "name": "Bundeshaus Ost", "place": "Bern", "lat": 46.9465, "lon": 7.4456, "radius": 75, "group": 0, "replaces": ["ID_51EFD8B0-EEB6-40A7-A362-FCB38EBB325E"]},
+{"id": "eth", "name": "ETH Hauptgebäude", "place": "Zürich", "lat": 47.3764, "lon": 8.548, "radius": 135, "group": 0, "replaces": ["ID_3D4CB4D4-73E1-4122-A9D2-A0166479C78A"]}
+] }

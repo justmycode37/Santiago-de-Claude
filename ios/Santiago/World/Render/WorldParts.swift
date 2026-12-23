@@ -2,6 +2,8 @@
 enum WorldParts {
     static func add(to r: WorldRenderer) {
         r.add(LandPart())
+        // (before the buildings: what a landmark takes the place of is left out in the same frame)
+        r.add(LandmarkPart())
         r.add(BuildingPart(stations: BuildingPart.stations()))
     }
 }

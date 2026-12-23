@@ -1,0 +1,99 @@
+"""From triangles to a landmark's file: hidden faces out, shade baked, welded, quantised, packed. The format is in ios/docs/landmarks.md."""
+import json, math, struct, uuid, zlib
+import math
+import numpy as np
+from .ray import Scene, sphere, grid_mesh
+
+MAGIC, VERSION = b'SLM1', 1
+HEAD = struct.Struct('<4sHHdd ff f 3f f 3f 3f HH')  # magic, version, levels, lon, lat, foot, top, reach, middle, step, box, how many ids, 0
+LEVEL = struct.Struct('<IIfIIII')  # vertices, indices, error, offset, packed, raw, bytes of an index
+ERRORS = (0.03, 0.35, 1.5)
+
+
+def visible(T, tick=None):
+    """Which triangles can be seen from anywhere above or level with them."""
+    s = Scene(T); n = len(T); nr = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); area = np.linalg.norm(nr, axis=1); nr /= area[:, None]; out = np.zeros(n, bool); rng = np.random.default_rng(3)
+    D = sphere(200); D = D[D[:, 2] > -0.8]
+    for k, dirs in ((3, 14), (6, 30), (16, 90)):
+        left = np.nonzero(~out)[0]
+        if not len(left): break
+        r1, r2 = np.sqrt(rng.random((len(left), k))) * 0.96 + 0.02, rng.random((len(left), k)) * 0.96 + 0.02; A = T[left]
+        P = A[:, None, 0] * (1 - r1)[..., None] + A[:, None, 1] * (r1 * (1 - r2))[..., None] + A[:, None, 2] * (r1 * r2)[..., None] + nr[left][:, None] * 0.004
+        d = D[rng.integers(0, len(D), (len(left), k, dirs))]; dot = np.einsum('ikjc,ic->ikj', d, nr[left]); ok = dot > 0.05
+        o = np.broadcast_to(P[:, :, None], d.shape)[ok]; free = ~s.blocked(o, d[ok]); own = np.broadcast_to(np.arange(len(left))[:, None, None], ok.shape)[ok]
+        out[left[np.unique(own[free])]] = True
+    return out | seen(T, s)
+
+
+def seen(T, s, directions=60, step=0.16):
+    """Which triangles the first ray meets, looking at the whole from all round: the big ones of which only a corner shows."""
+    out = np.zeros(len(T), bool); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(directions); D = D[D[:, 2] > -0.35]; n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    for d in D:
+        x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, math.sqrt((np.ptp(u) * np.ptp(v)) / 1e6)); U, W = np.meshgrid(np.arange(u.min(), u.max(), k), np.arange(v.min(), v.max(), k))
+        o = c + U.ravel()[:, None] * x + W.ravel()[:, None] * y + d * (w.max() + 1); p = s.hit(o, np.broadcast_to(-d, o.shape))[0]; p = np.unique(p[p >= 0]); out[p[n[p] @ d > 0]] = True
+    return out
+
+
+def shade(T, N, ground=None, rays=64):
+    """How open to the sky each corner is (0 … 1); what lies near counts more, the ground throws light back. One value for each point and
+    direction, so faces side by side meet without a step; over a large flat face it is a soft gradient (its corners alone would leave streaks)."""
+    P0 = T.reshape(-1, 3); Q = N.reshape(-1, 3); mid = np.repeat(T.mean(1), 3, 0); d = mid - P0; l = np.linalg.norm(d, axis=1); P = P0 + d * np.minimum(0.25, 0.5 / np.maximum(l, 1e-6))[:, None]
+    cr = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); area = np.linalg.norm(cr, axis=1) / 2; ft = cr / np.maximum(1e-9, 2 * area)[:, None]; fn = np.repeat(ft, 3, 0)
+    key = np.round(np.concatenate([P * 10, Q * 10], 1)).astype(np.int32); _, first, back = np.unique(key.view('V24').ravel(), return_index=True, return_inverse=True); back = back.ravel()
+    p1, q1, f1 = P[first], Q[first], fn[first]; g = 0 if ground is None else len(ground); s = Scene(T if ground is None else np.concatenate([ground, T])); S = sphere(rays * 2); open_ = np.zeros(len(p1))
+    for i in range(0, len(p1), 20000):
+        p, q, f = p1[i:i + 20000], q1[i:i + 20000], f1[i:i + 20000]; w = q @ S.T; ok = (w > 0.03) & (f @ S.T > 0.0); a, b = np.nonzero(ok)
+        prim, t, _, _ = s.hit(p[a] + f[a] * 0.01, S[b]); light = np.ones(len(a)); h = prim >= 0; land = h & (prim < g)
+        light[h] = np.clip(t[h] / 28, 0, 1) ** 0.6; light[land] = 0.35 + 0.5 * np.clip(t[land] / 9, 0, 1) ** 0.7
+        light *= np.where(S[b][:, 2] < 0, 0.85, 1.0); ww = w[a, b]; num = np.bincount(a, ww * light, len(p)); den = np.bincount(a, ww, len(p)); open_[i:i + 20000] = num / np.maximum(1e-9, den)
+    v = open_[back]; w = np.repeat(np.maximum(area, 1e-3), 3)
+    k = np.round(np.concatenate([P0 * 50, Q * 10], 1)).astype(np.int32); _, corner = np.unique(k.view('V24').ravel(), return_inverse=True); corner = corner.ravel(); v = (np.bincount(corner, v * w) / np.bincount(corner, w))[corner]
+    # large flat faces: a gradient of second order over all their corners
+    dist = (T.mean(1) * ft).sum(1); plane = np.round(np.concatenate([ft * 60, dist[:, None] * 20], 1)).astype(np.int32); _, pl = np.unique(np.ascontiguousarray(plane).view('V16').ravel(), return_inverse=True); pl = pl.ravel()
+    from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
+    c3 = corner.reshape(-1, 3); node = np.unique(np.stack([np.repeat(pl, 3), corner], 1), axis=0, return_inverse=True)[1].ravel().reshape(-1, 3); m = node.max() + 1
+    comp = connected_components(coo_matrix((np.ones(2 * len(node)), (np.r_[node[:, 0], node[:, 1]], np.r_[node[:, 1], node[:, 2]])), shape=(m, m)), directed=False)[1][node[:, 0]]
+    size = np.bincount(comp, area); count = np.bincount(comp); v = v.reshape(-1, 3); order = np.argsort(comp, kind='stable'); edges = np.r_[0, np.cumsum(count)]
+    for c in np.nonzero((size > 5) & (count > 2))[0]:
+        i = order[edges[c]:edges[c + 1]]; n = ft[i[0]]; x = np.cross([0, 0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0, 0], n); x /= np.linalg.norm(x); y = np.cross(n, x); X = T[i].reshape(-1, 3); a, b = X @ x, X @ y; a = (a - a.mean()) / max(1, np.ptp(a)); b = (b - b.mean()) / max(1, np.ptp(b))
+        A = np.stack([np.ones_like(a), a, b, a * a, b * b, a * b], 1); ww = np.sqrt(np.repeat(area[i], 3)); y0 = v[i].ravel(); lo, hi = np.percentile(y0, [10, 90]); q = np.linalg.lstsq(np.r_[A * ww[:, None], np.eye(6) * 0.3 * np.array([0, 1, 1, 1, 1, 1])], np.r_[y0 * ww, np.zeros(6)], rcond=None)[0]; v[i] = np.clip(A @ q, lo, hi).reshape(-1, 3)
+    return np.clip(v * 1.06, 0, 1)
+
+
+def level(b, ground=None, cull=True):
+    """What a Builder made, ready to pack: corners, normals, materials, shade, tones, parts."""
+    T, N, M, S, Q = b.triangles()
+    if cull: k = visible(T); T, N, M, S, Q = T[k], N[k], M[k], S[k], Q[k]
+    return dict(tris=T, normals=N, mat=M, tone=S, part=Q, shade=shade(T, N, ground))
+
+
+def pack_level(L, middle, step):
+    n = len(L['tris']); q = np.clip(np.round((L['tris'].reshape(-1, 3) - middle) / step), -32767, 32767).astype(np.int16); nr = np.clip(np.round(L['normals'].reshape(-1, 3) * 127), -127, 127).astype(np.int8)
+    v = np.zeros((n * 3, 12), np.uint8); v[:, 0:6] = q.view(np.uint8).reshape(-1, 6); v[:, 6] = np.repeat(L['mat'], 3); v[:, 7] = np.round(L['shade'].ravel() * 63) * 255 / 63; v[:, 8:11] = nr.view(np.uint8); v[:, 11] = (np.repeat(np.clip(L['tone'], -100, 100), 3).astype(int) + 128).astype(np.uint8)
+    _, first, back = np.unique(v.view('V12').ravel(), return_index=True, return_inverse=True); back = back.ravel()
+    order = np.argsort(first, kind='stable'); rank = np.empty(len(first), int); rank[order] = np.arange(len(first)); V = v[first[order]]; I = rank[back].reshape(-1, 3); I = I[(I[:, 0] != I[:, 1]) & (I[:, 1] != I[:, 2]) & (I[:, 0] != I[:, 2])]
+    size = 2 if len(V) < 65536 else 4; xyz = V[:, :6].copy().view('<i2').reshape(-1, 3).astype(np.int32); dx = np.diff(xyz, axis=0, prepend=0).astype(np.int16).view(np.uint8).reshape(-1, 6)
+    planes = [dx[:, i] for i in range(6)] + [np.diff(V[:, i], prepend=np.uint8(0)).astype(np.uint8) for i in range(6, 12)]
+    di = np.diff(I.ravel().astype(np.int64), prepend=0); zz = np.where(di >= 0, di * 2, -di * 2 - 1).astype('<u4').view(np.uint8).reshape(-1, 4); planes += [zz[:, i] for i in range(4)]
+    raw = b''.join(p.tobytes() for p in planes); c = zlib.compressobj(9, zlib.DEFLATED, -15); return len(V), I.size, size, raw, c.compress(raw) + c.flush()
+
+
+def write(path, l, levels, foot):
+    allp = np.concatenate([L['tris'].reshape(-1, 3) for L in levels]); lo, hi = allp.min(0), allp.max(0); middle = (lo + hi) / 2; step = float((hi - lo).max() / 2 / 32700)
+    ids = [uuid.UUID(i[3:]).bytes for i in l.get('replaces', [])]; head = HEAD.size + LEVEL.size * len(levels) + 16 * len(ids); off = head; rows, blobs, counts = [], [], []
+    for L, e in zip(levels, ERRORS):
+        nv, ni, size, raw, z = pack_level(L, middle, step); rows.append(LEVEL.pack(nv, ni, e, off, len(z), len(raw), size)); blobs.append(z); off += len(z); counts.append((ni // 3, nv, len(z)))
+    data = HEAD.pack(MAGIC, VERSION, len(levels), l['lon'], l['lat'], foot, float(hi[2]), float(np.hypot(allp[:, 0], allp[:, 1]).max()), *middle, step, *lo, *hi, len(ids), 0) + b''.join(rows) + b''.join(ids) + b''.join(blobs)
+    path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(data); return counts, len(data)
+
+
+def read(path):
+    """The file back as arrays (the same steps as the Swift reader)."""
+    d = path.read_bytes(); h = HEAD.unpack_from(d, 0); assert h[0] == MAGIC and h[1] == VERSION; middle, step = np.array(h[8:11]), h[11]; out = []; at = HEAD.size
+    for k in range(h[2]):
+        nv, ni, err, off, pk, raw, size = LEVEL.unpack_from(d, at + k * LEVEL.size); a = np.frombuffer(zlib.decompress(d[off:off + pk], -15), np.uint8); assert len(a) == raw
+        p = a[:nv * 12].reshape(12, nv); xyz = np.cumsum(p[:6].T.copy().view('<i2').reshape(-1, 3).astype(np.int64), 0).astype(np.int16); o = np.cumsum(p[6:].astype(np.int64), 1).astype(np.uint8)
+        z = a[nv * 12:].reshape(4, ni).T.copy().view('<u4').ravel().astype(np.int64); I = np.cumsum(np.where(z & 1, -(z + 1) // 2, z // 2)).reshape(-1, 3)
+        out.append(dict(tris=(xyz * step + middle)[I], normals=(o[2:5].T.astype(np.uint8).view(np.int8) / 127.0)[I], mat=o[0][I[:, 0]].astype(int), shade=(o[1] / 255.0)[I], tone=o[5][I[:, 0]].astype(int) - 128, error=err))
+    ids = ['ID_' + str(uuid.UUID(bytes=d[at + h[2] * LEVEL.size + 16 * i:][:16])).upper() for i in range(h[18])]
+    return dict(lon=h[3], lat=h[4], foot=h[5], top=h[6], reach=h[7], lo=np.array(h[12:15]), hi=np.array(h[15:18]), replaces=ids, levels=out)
