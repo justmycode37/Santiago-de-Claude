@@ -20,8 +20,8 @@
 {"name": "zinc", "light": "#FBFAF8", "dark": "#48494A", "satellite": "#9BA1A6", "gloss": 0.12, "course": 0},
 {"name": "gravel", "light": "#FAF9F7", "dark": "#444546", "satellite": "#B3AFA6", "gloss": 0.0, "course": 0},
 {"name": "green-roof", "light": "#F8F7F5", "dark": "#474849", "satellite": "#8B9671", "gloss": 0.0, "course": 0},
-{"name": "glass", "light": "#BBBBBE", "dark": "#3A3B3D", "satellite": "#5E707D", "gloss": 0.55, "course": 0},
-{"name": "glass-green", "light": "#BBBBBE", "dark": "#3A3B3D", "satellite": "#58807A", "gloss": 0.55, "course": 0},
+{"name": "glass", "light": "#BBBBBE", "dark": "#323335", "satellite": "#5E707D", "gloss": 0.55, "course": 0},
+{"name": "glass-green", "light": "#BBBBBE", "dark": "#323335", "satellite": "#58807A", "gloss": 0.55, "course": 0},
 {"name": "glass-roof", "light": "#DADADD", "dark": "#404143", "satellite": "#8FA5B0", "gloss": 0.45, "course": 0},
 {"name": "steel", "light": "#D6D5D2", "dark": "#38393A", "satellite": "#7D8388", "gloss": 0.2, "course": 0},
 {"name": "white-metal", "light": "#F6F5F2", "dark": "#454647", "satellite": "#E2E3E3", "gloss": 0.1, "course": 0},
@@ -37,10 +37,13 @@
 {"name": "paving", "light": "#F2F1EE", "dark": "#3E3F40", "satellite": "#C4C0B7", "gloss": 0.0, "course": 0},
 {"name": "snow", "light": "#FCFBF8", "dark": "#505152", "satellite": "#FBFCFD", "gloss": 0.0, "course": 0},
 {"name": "blue-roof", "light": "#F9F8F6", "dark": "#444546", "satellite": "#647F9B", "gloss": 0.1, "course": 0},
-{"name": "black", "light": "#A4A4A7", "dark": "#292A2C", "satellite": "#2E3033", "gloss": 0.1, "course": 0}
+{"name": "black", "light": "#A4A4A7", "dark": "#292A2C", "satellite": "#2E3033", "gloss": 0.1, "course": 0},
+{"name": "door", "light": "#C4C4C6", "dark": "#323335", "satellite": "#6B4F3A", "gloss": 0.05, "course": 0}
 ],
 "landmarks": [
-{"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "foot": 542.86, "top": 606.2, "reach": 49.7, "bytes": 290072, "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896", "ID_4FFA8AFA-D46A-42F4-B002-DD7611AAD104", "ID_D7889997-8257-4CC6-BB87-517CCFFEE66B"]},
+{"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "foot": 542.86, "top": 606.2, "reach": 49.7, "bytes": 252090, "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896", "ID_4FFA8AFA-D46A-42F4-B002-DD7611AAD104", "ID_D7889997-8257-4CC6-BB87-517CCFFEE66B"]},
 {"id": "zuerich-hb", "name": "Zürich Hauptbahnhof", "place": "Zürich", "lat": 47.37835, "lon": 8.53851, "foot": 408.43, "top": 440.3, "reach": 227.7, "bytes": 163908, "replaces": ["ID_A0FE4398-0C2C-4A77-976B-4F83D14169A0", "ID_48B8CF62-A671-42BF-8FE5-C6B077553D8A", "ID_1EB38693-7307-44A7-96A7-5899429E5376", "ID_B1201835-6248-4545-B465-50C8588F314D", "ID_2E36FE27-4878-41AD-BED8-9305E6C4C0AF", "ID_7F16BD64-D5B2-4DE3-BD86-167EBA086CC9", "ID_7A7586BA-77A2-4FF1-B4BF-C8547E023DB8", "ID_7745394C-AE97-4387-BFC7-5F058A8DAEB9", "ID_2FE563C0-6EEA-49E4-8D8C-54B1773FEBEC", "ID_3EC45F4B-9A83-44F1-ACBF-5E4E6DC7E24A", "ID_AC795627-CA37-4B30-8E34-2404E69AEF3E", "ID_DFE5A135-4887-4927-9390-DB4565BFBE8D", "ID_D369C96B-BC4F-4183-8ACD-5C11EFCF03F1", "ID_5E3C3F12-405D-406D-9B62-6C74259B8E97", "ID_90231977-9A15-4A31-8E19-760A8AB59BEF", "ID_FFA48904-30E4-4C33-AF20-99D3AEA0054A", "ID_E3F15F76-8A32-4138-982C-64F7A9DD5E39", "ID_FCA9D994-2212-473B-B690-C38099BA8646", "ID_961F99A7-8F40-40EF-AF51-373BE1FAAF8B", "ID_BAC8C881-2A42-41C3-B319-7306CDF57BB3", "ID_FCE29AAB-82F1-4A44-B9A2-1871D9392B9E", "ID_18C3F0DA-F022-43E9-B0F4-80568A483C9B", "ID_4FEB1EA5-7A98-4135-8AA7-C15391E6DA4F", "ID_C10874FF-84EA-4DFA-A3EC-8571FCFDF42F", "ID_60C71C4B-4037-4C59-85BF-CFA75C0FD661", "ID_A2A33051-676E-4BF7-8EC8-C0D693088B71"]},
-{"id": "andreasturm", "name": "Andreasturm", "place": "Zürich", "lat": 47.41308, "lon": 8.5472, "foot": 438.66, "top": 518.79, "reach": 32.7, "bytes": 21899, "replaces": ["ID_098EBA2D-8CA6-40AA-86F7-3B936FB961C4"]}
+{"id": "andreasturm", "name": "Andreasturm", "place": "Zürich", "lat": 47.41308, "lon": 8.5472, "foot": 438.66, "top": 518.79, "reach": 32.7, "bytes": 21899, "replaces": ["ID_098EBA2D-8CA6-40AA-86F7-3B936FB961C4"]},
+{"id": "zytglogge", "name": "Zytglogge", "place": "Bern", "lat": 46.94795, "lon": 7.4478, "foot": 540.54, "top": 591.62, "reach": 10.7, "bytes": 36790, "replaces": ["ID_E51680BB-59CC-42CE-8FDE-15527D99BCC8"]},
+{"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "foot": 433.44, "top": 467.93, "reach": 106.1, "bytes": 65627, "replaces": ["ID_4CDF289D-5C73-4781-A97A-B169126FF729", "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5"]}
 ]}

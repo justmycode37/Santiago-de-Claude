@@ -1,5 +1,5 @@
 """python -m unittest kit.test_kit (from ios/scripts/landmarks): roofs close, solids look outwards, a file reads back as it was written."""
-import json, tempfile, unittest
+import io, json, sys, tempfile, unittest, urllib.error
 from unittest import mock
 from pathlib import Path
 import numpy as np
@@ -64,12 +64,43 @@ class Kit(unittest.TestCase):
             key = lambda T: np.sort(np.round(np.asarray(T, float).mean(1), 1).view('f8,f8,f8').ravel()); self.assertEqual(len(a['tris']), len(c['tris'])); self.assertLess(np.abs(np.asarray(a['tris']).reshape(-1, 3).min(0) - np.asarray(c['tris']).reshape(-1, 3).min(0)).max(), 0.01)
 
 
+    def test_a_closed_body_shows_no_backs(self):
+        import make
+        b = build.Builder(0)
+        with b.at(3, 5, turn=10.24): b.box(-7, 40, 0, 7, 42, 14, 'concrete', bottom=True); b.box(-7, -42, 0, 7, -40, 14, 'concrete', bottom=True)
+        T, N, M, St, Q = b.triangles(); L = dict(tris=T, mat=M, part=Q); self.assertLess(make.inside_out(L, -5.0)[0], 0.02)
+        k = np.ones(len(T), bool); k[:2] = False; self.assertGreater(make.inside_out({a: v[k] for a, v in L.items()}, -5.0)[0], 1.0)  # (one side missing)
+
+    def test_a_flat_course_still_closes_the_wall_from_far(self):
+        import make
+        for lod in (0, 1, 2):
+            b = build.Builder(lod); q = build.rect(-5, -4, 5, 4); b.prism(q, 0, 5, 'bern', top=False); b.band(q, 5, 5.6, 0.1, 'bern'); b.prism(q, 5.6, 10, 'bern', bottom=False)
+            T, N, M, S, Q = b.triangles(); m2 = make.inside_out(dict(tris=T, mat=M, part=Q), 0.0)[0]; self.assertLess(m2, 0.1)
+            z = T[..., 2]; side = np.ptp(z, axis=1) > 0.1; self.assertTrue(((z[side].min(1) < 5.3) & (z[side].max(1) > 5.3)).any())  # (something stands between the storeys)
+
+    def test_outline_against_the_scan(self):
+        import check
+        ok = dict(against='scan', why='the survey lies beside the scan', survey_offset_m=[0.3, -0.35]); self.assertEqual(check.against_scan({}), (False, [])); self.assertEqual(check.against_scan(dict(outline=ok)), (True, []))
+        for wrong in (dict(why=''), dict(why=None), dict(survey_offset_m=None), dict(survey_offset_m=[0.3]), dict(survey_offset_m=['a', 1]), dict(survey_offset_m=[0, 0]), dict(against='photo')):
+            use, bad = check.against_scan(dict(outline={**ok, **wrong})); self.assertFalse(use); self.assertEqual(len(bad), 1)
+        rng = np.random.default_rng(1); x, y = rng.uniform(5, 15, 3000), rng.uniform(4, 16, 3000); step = 0.1; scan = check.footprint(x, y, 0, 0, (200, 200), step); gx, gy = np.meshgrid(np.arange(200) * step, np.arange(200) * step)
+        true = (gx > 5) & (gx < 15) & (gy > 4) & (gy < 16); far = lambda m: float(np.median(check.outline(m, scan, step))); self.assertLess(far(true), 0.15)
+        survey = check.moved(true, 0.5, -0.5, step); self.assertGreater(far(survey), 0.3); self.assertLess(far(check.moved(survey, -0.5, 0.5, step)), 0.15); self.assertGreater(far((gx > 5.6) & (gx < 14.4) & (gy > 4.6) & (gy < 15.4)), 0.3)
+
     def test_a_moved_landmark_is_noticed(self):
         l = dict(id='a', lat=47.1234567, lon=8.1, radius=50)
         with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'SHARED', Path(d)):
             f = Path(d) / 'a'; f.mkdir(); np.savez(f / 'points.npz', xyz=np.zeros((1, 3)), origin=frame.origin(l)); np.savez(f / 'ground.npz', z=np.zeros(1)); (f / 'above.json').write_text(json.dumps({'origin': frame.origin(l)}))
             self.assertEqual(frame.stale(l), ['ground']); self.assertEqual(frame.stale(l, missing=True), ['surface', 'ground', 'buildings'])
             for change in (dict(lat=47.12346), dict(radius=60)): self.assertEqual(frame.stale({**l, **change}), ['points', 'ground', 'above'])
+
+    def test_photos_wait_when_turned_away(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent)); import photos
+        self.assertEqual([photos.ready(w) for w in (100, 1280, 1600, 9000)], [250, 1280, 1920, 3840])
+        no = urllib.error.HTTPError('u', 429, 'too many', {'Retry-After': '7'}, None); waits = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'SHARED', Path(d)), mock.patch.object(photos.time, 'sleep', waits.append), mock.patch.object(photos.urllib.request, 'urlopen', side_effect=[no, io.BytesIO(b'picture')]):
+            self.assertEqual(photos.ask('https://example.org/a', 1), b'picture')
+        self.assertEqual(waits, [7, 1, 1])
 
 
 if __name__ == '__main__': unittest.main()

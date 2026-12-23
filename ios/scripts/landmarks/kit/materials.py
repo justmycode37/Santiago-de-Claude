@@ -29,8 +29,8 @@ MATERIALS = [
     _('zinc',       '#FBFAF8', '#48494A', '#9BA1A6', 0.12, 0,    'zinc, lead and tin roofs'),
     _('gravel',     '#FAF9F7', '#444546', '#B3AFA6', 0.00, 0,    'flat roofs with gravel'),
     _('green-roof', '#F8F7F5', '#474849', '#8B9671', 0.00, 0,    'planted roofs'),
-    _('glass',      '#BBBBBE', '#3A3B3D', '#5E707D', 0.55, 0,    'windows'),
-    _('glass-green', '#BBBBBE', '#3A3B3D', '#58807A', 0.55, 0,   'greenish glass of towers (Prime Tower)'),
+    _('glass',      '#BBBBBE', '#323335', '#5E707D', 0.55, 0,    'windows'),
+    _('glass-green', '#BBBBBE', '#323335', '#58807A', 0.55, 0,   'greenish glass of towers (Prime Tower)'),
     _('glass-roof', '#DADADD', '#404143', '#8FA5B0', 0.45, 0,    'glazed roofs and halls'),
     _('steel',      '#D6D5D2', '#38393A', '#7D8388', 0.20, 0,    'steel'),
     _('white-metal', '#F6F5F2', '#454647', '#E2E3E3', 0.10, 0,   'white panels (Roche towers)'),
@@ -47,6 +47,7 @@ MATERIALS = [
     _('snow',       '#FCFBF8', '#505152', '#FBFCFD', 0.00, 0,    'snow and ice by mountain-top buildings'),
     _('blue-roof',  '#F9F8F6', '#444546', '#647F9B', 0.10, 0,    'painted blue'),
     _('black',      '#A4A4A7', '#292A2C', '#2E3033', 0.10, 0,    'black panels and dials'),
+    _('door',       '#C4C4C6', '#323335', '#6B4F3A', 0.05, 0,    'doors and gates of dark wood'),
 ]
 INDEX = {m.name: i for i, m in enumerate(MATERIALS)}
 
