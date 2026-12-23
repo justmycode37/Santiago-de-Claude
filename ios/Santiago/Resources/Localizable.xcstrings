@@ -48511,7 +48511,28 @@
         }
       }
     },
-    "leave": {},
+    "leave": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "partenza"
+          }
+        }
+      }
+    },
     "leaves from %@ today": {
       "localizations": {
         "de": {
@@ -51031,7 +51052,28 @@
         }
       }
     },
-    "until %@": {},
+    "until %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bis %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "jusqu’à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fino alle %@"
+          }
+        }
+      }
+    },
     "up to level %@": {
       "localizations": {
         "de": {

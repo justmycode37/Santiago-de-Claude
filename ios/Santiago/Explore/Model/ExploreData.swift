@@ -39,9 +39,22 @@ nonisolated struct ExploreData: Sendable {
 
         var isRound: Bool { from == to }
         /// Where it goes says more than the name of the long route it is a part of: "Magglingen – Biel/Bienne", and a round's name.
-        var title: String { isRound ? name : "\(from) – \(to)" }
+        var title: String { isRound ? name : Self.title(from, to) }
         /// The hike's page (`OutdoorRoute.hike`).
         var pageID: String { "s:" + id }
+
+        /// The town once where both ends are in it, and without its canton: "Zermatt, Blauherd – Sunnegga", "Furi – Zermatt".
+        static func title(_ from: String, _ to: String) -> String {
+            let ends = [from, to].map { $0.replacing(#/ \([A-Z]{1,2}\)$/#, with: "") }
+            let parts = ends.map { e in
+                e.wholeMatch(of: #/(.+?)(?:, (.+)| \((.+)\))/#).map { (town: String($0.1), spot: ($0.2 ?? $0.3).map(String.init)) } ?? (town: e, spot: nil)
+            }
+            guard parts[0].town == parts[1].town else { return ends.joined(separator: " – ") }
+            return switch (parts[0].spot, parts[1].spot) {
+            case (let a?, let b?): "\(parts[0].town), \(a) – \(b)"
+            case (let a, let b): "\(a ?? ends[0]) – \(b ?? ends[1])"
+            }
+        }
     }
 
     /// A museum, a castle, a zoo … with its opening hours.

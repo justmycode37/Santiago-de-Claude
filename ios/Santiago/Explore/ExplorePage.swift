@@ -142,7 +142,7 @@ struct ExplorePage: View {
     }
 }
 
-/// A suggestion on two lines: a symbol, the name over what it is and how long the way is, and at the end when to leave.
+/// A suggestion: a symbol, the name (a long one on two lines) over what it is and how long the way is, and at the end when to leave.
 private struct SuggestionRow: View {
     let suggestion: Suggestion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -156,23 +156,28 @@ private struct SuggestionRow: View {
             if isLarge {
                 VStack(alignment: .leading, spacing: 2) {
                     name
-                    Text(verbatim: [facts, way].compactMap(\.self).joined(separator: " · ")).modifier(Grey())
+                    Text(verbatim: [facts, way ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).modifier(Grey())
                     if let leave { Text(verbatim: [leave.below, leave.time].compactMap(\.self).joined(separator: " ")).modifier(Grey()) }
                 }
                 .multilineTextAlignment(.leading)
             } else {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        name.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                        if let time = leave?.time { Text(verbatim: time).fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary).fixedSize() }
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        name.lineLimit(2).multilineTextAlignment(.leading)
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Text(verbatim: facts).lineLimit(1) // (a long venue is cut, not the time it takes)
+                            if let way { Text(verbatim: facts.isEmpty ? way : " · \(way)").lineLimit(1).fixedSize().contentTransition(.opacity) }
+                        }
+                        .modifier(Grey())
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text(verbatim: facts).lineLimit(1) // (a long venue is cut, not the time it takes)
-                        if let way { Text(verbatim: " · \(way)").lineLimit(1).fixedSize().contentTransition(.opacity) }
-                        Spacer(minLength: 12)
-                        if let leave { Text(verbatim: leave.below).fixedSize() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let leave {
+                        VStack(alignment: .trailing, spacing: 3) {
+                            if let time = leave.time { Text(verbatim: time).fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary) }
+                            Text(verbatim: leave.below).modifier(Grey())
+                        }
+                        .fixedSize()
                     }
-                    .modifier(Grey())
                 }
             }
         }
@@ -184,10 +189,10 @@ private struct SuggestionRow: View {
 
     /// The words need the whole width.
     private var isLarge: Bool { typeSize >= .xxLarge }
-    private var name: some View { Text(verbatim: suggestion.name).foregroundStyle(.primary) }
+    private var name: some View { Text(verbatim: ExploreText.name(suggestion)).foregroundStyle(.primary) }
     private var facts: String { ExploreText.facts(suggestion, now: AppClock.now) }
     private var way: String? { ExploreText.way(suggestion) }
-    private var leave: (time: String?, below: String)? { ExploreText.leave(suggestion) }
+    private var leave: (time: String?, below: String)? { ExploreText.leave(suggestion, now: AppClock.now) }
 
     private struct Grey: ViewModifier {
         func body(content: Content) -> some View { content.font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
@@ -296,7 +301,7 @@ extension ExploreStore {
             guard let best = try await trip.plan(engine, shelter: .bundled).result?.best else { return .none }
             // (to be there in time one had to have left already)
             if !best.isWalkOnly, best.departure < AppClock.now - 60 { return .none }
-            return ExploreTravel(best)
+            return ExploreTravel(best, for: at)
         }
     }
 }

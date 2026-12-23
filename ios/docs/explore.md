@@ -42,6 +42,7 @@ before those of Saturday. Whether lifts are open is not known days ahead. On a S
 The engine is asked only for what is shown (`ExploreStore`): at most fourteen questions at a time, kept for an hour, cancelled when one leaves the page, not again on every step or in a train (300 m and
 five minutes). The position is rounded to about 100 m. What turns out to take too long, or cannot be reached, gives way to the next one. Until an answer is there, and offline, the line says how far away it is.
 To an event and to a place that opens later it asks for the journey that arrives in time, else for the next one. Once the time to leave has gone by it asks again.
+On foot one leaves in time for it, or now. An event whose way nobody has said yet has the time it starts at the end of its row.
 Settings › Privacy says all of this.
 
 ## Left out

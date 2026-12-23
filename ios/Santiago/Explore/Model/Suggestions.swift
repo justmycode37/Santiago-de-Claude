@@ -2,16 +2,20 @@ import Foundation
 
 /// How long it takes to get somewhere from here, as the engine planned it.
 nonisolated enum ExploreTravel: Hashable, Sendable {
-    /// `by`: what one rides the longest; nil: on foot all the way. `leave`: when to go for it; nil: any time, or not known.
+    /// `by`: what one rides the longest; nil: on foot all the way. `leave`: when to go for it; nil: now, on foot, else not known.
     case takes(minutes: Int, arrival: Date, by: LineMode?, leave: Date? = nil)
     /// No way there by public transport today.
     case none
 
-    init(_ j: Journey) {
+    /// - Parameter query: what was asked; a walk is told to begin in time for it.
+    init(_ j: Journey, for query: JourneyTimeQuery) {
         func seconds(_ r: JourneyRide) -> Double { (r.to.planned(arrival: true) ?? 0) - (r.from.planned(arrival: false) ?? 0) }
         self = .takes(minutes: Int((Double(j.durationS) / 60).rounded()), arrival: j.arrival, by: j.rides.max { seconds($0) < seconds($1) }.map { LineMode($0.mode) },
-                      leave: j.isWalkOnly ? nil : j.departure)
+                      leave: j.isWalkOnly ? Self.walk(Double(j.durationS), query) : j.departure)
     }
+
+    /// When to set out on foot; nil: now.
+    static func walk(_ seconds: Double, _ query: JourneyTimeQuery) -> Date? { query.date.map { query.arriveBy ? $0 - seconds : $0 } }
 
     /// When to leave for it has gone by: how long it takes still holds, the time does not.
     func isGone(_ now: Date) -> Bool { if case .takes(_, _, _, let leave?) = self { leave < now } else { false } }

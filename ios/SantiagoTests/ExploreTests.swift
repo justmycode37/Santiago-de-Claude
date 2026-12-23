@@ -281,9 +281,9 @@ final class ExploreTests: XCTestCase {
         XCTAssertLessThanOrEqual(asked.count, ExploreStore.mostAsks)
         XCTAssertTrue(asked.contains { $0.arriveBy && $0.date == at("2027-01-14T10:00") }, "at the museum as it opens")
         let ski = try XCTUnwrap(store.later.first { $0.kind == .ski })
-        XCTAssertEqual(ExploreText.way(ski), "40 min")
-        XCTAssertEqual(ExploreText.leave(ski)?.time, "08:00")
-        XCTAssertEqual(ExploreText.leave(ski)?.below.first, "S", "which day")
+        XCTAssertEqual(ExploreText.way(ski), "40 min away")
+        XCTAssertEqual(ExploreText.leave(ski, now: winter)?.time, "08:00")
+        XCTAssertEqual(ExploreText.leave(ski, now: winter)?.below.first, "S", "which day")
         XCTAssertTrue(ExploreText.spoken(ski, now: winter).hasSuffix(" 08:00"), ExploreText.spoken(ski, now: winter))
     }
 
@@ -369,20 +369,54 @@ final class ExploreTests: XCTestCase {
 
     func testTheWords() {
         func facts(_ why: Suggestion.Why) -> String { ExploreText.facts(Suggestion(id: "ski:a", kind: .ski, name: "", why: why, at: bern, km: 1), now: winter) }
-        XCTAssertEqual(facts(.lifts(open: 42, all: 60)), "Skiing · 42 lifts open")
+        XCTAssertEqual(facts(.lifts(open: 42, all: 60)), "42 lifts open")
         XCTAssertEqual(facts(.lifts(open: nil, all: 24)), "Skiing · 24 lifts")
-        XCTAssertEqual(facts(.event(start: at("2027-01-14T14:00"), end: nil, venue: "Hall")), "14:00 · Hall")
+        XCTAssertEqual(facts(.event(start: at("2027-01-14T14:00"), end: nil, venue: "Hall")), "Hall", "its start is at the end of the row")
         XCTAssertEqual(facts(.event(start: at("2027-01-14T08:00"), end: at("2027-01-14T12:00"), venue: "Hall")), "until 12:00 · Hall")
         XCTAssertEqual(facts(.hike(minutes: 195, light: at("2027-01-14T17:06"))), "Hike of 3 h 15 min")
         XCTAssertEqual(facts(.visit(kind: "zoo", from: nil, until: "17:00")), "Zoo · until 17:00")
-        XCTAssertEqual(facts(.visit(kind: "zoo", from: "10:00", until: "17:00")), "Zoo · from 10:00")
+        XCTAssertEqual(facts(.visit(kind: "zoo", from: "10:00", until: "17:00")), "Zoo · opens 10:00")
         XCTAssertEqual(facts(.visit(kind: "viewpoint", from: nil, until: nil)), "Viewpoint")
         func way(_ kind: Suggestion.Kind, _ t: ExploreTravel?) -> String? {
             ExploreText.way(Suggestion(id: "\(kind.rawValue):a", kind: kind, name: "", why: .lifts(open: nil, all: 2), at: bern, km: 12.4, travel: t))
         }
-        XCTAssertEqual(way(.ski, .takes(minutes: 84, arrival: winter, by: .train)), "1 h 24 min")
+        XCTAssertEqual(way(.ski, .takes(minutes: 84, arrival: winter, by: .train)), "1 h 24 min away")
         XCTAssertEqual(way(.hike, .takes(minutes: 29, arrival: winter, by: .train)), "29 min away")
-        XCTAssertEqual(way(.event, .takes(minutes: 8, arrival: winter, by: nil)), "8 min on foot")
+        XCTAssertEqual(way(.event, .takes(minutes: 8, arrival: winter, by: nil)), "8 min walk")
         XCTAssertEqual(way(.trip, nil), "12 km away")
+    }
+
+    func testTheNames() {
+        func title(_ from: String, _ to: String) -> String { ExploreData.Hike.title(from, to) }
+        XCTAssertEqual(title("Schwarzwasserbrücke", "Schwarzenburg"), "Schwarzwasserbrücke – Schwarzenburg")
+        XCTAssertEqual(title("Frauenkappelen", "Bern, Bärenpark"), "Frauenkappelen – Bern, Bärenpark")
+        XCTAssertEqual(title("Zermatt, Blauherd", "Zermatt, Sunnegga"), "Zermatt, Blauherd – Sunnegga")
+        XCTAssertEqual(title("Grindelwald (Eigergletscher)", "Grindelwald (Alpiglen)"), "Grindelwald, Eigergletscher – Alpiglen")
+        XCTAssertEqual(title("Zermatt, Furi", "Zermatt"), "Furi – Zermatt")
+        XCTAssertEqual(title("Luzern", "Luzern, Seeburg"), "Luzern – Seeburg")
+        XCTAssertEqual(title("Bremgarten (AG)", "Muri (AG)"), "Bremgarten – Muri")
+        func bike(_ name: String, _ lifts: Int) -> [String] {
+            let s = Suggestion(id: "bike:a", kind: .bike, name: name, why: .trails(km: 133, lifts: lifts), at: bern, km: 1)
+            return [ExploreText.name(s), ExploreText.facts(s, now: winter)]
+        }
+        XCTAssertEqual(bike("Bern", 1), ["Mountain biking around Bern", "133 km of trails"])
+        XCTAssertEqual(bike("Aletsch Arena", 5), ["Aletsch Arena", "Mountain biking · 133 km"])
+        XCTAssertEqual(bike("Airolo – Pesciüm", 2), ["Airolo – Pesciüm", "Mountain biking · 133 km"])
+    }
+
+    /// Every row says at its end when to go.
+    func testWhenToLeave() {
+        let begins = at("2027-01-14T15:00"), tour = at("2027-01-14T08:00")
+        func row(_ start: Date, _ t: ExploreTravel?, day: Date? = nil) -> [String?] {
+            let s = Suggestion(id: "event:a", kind: .event, name: "Market", why: .event(start: start, end: at("2027-01-14T18:00"), venue: "Hall"), at: bern, km: 1, travel: t, day: day)
+            let end = ExploreText.leave(s, now: winter)
+            return [ExploreText.facts(s, now: winter), end?.time, end?.below]
+        }
+        let walk = ExploreTravel.walk(13 * 60, JourneyTimeQuery(arriveBy: true, date: begins))
+        XCTAssertEqual(row(begins, .takes(minutes: 13, arrival: begins, by: nil, leave: walk)), ["15:00 · Hall", "14:47", "leave"])
+        XCTAssertEqual(row(tour, .takes(minutes: 13, arrival: winter, by: nil, leave: ExploreTravel.walk(13 * 60, JourneyTimeQuery()))), ["until 18:00 · Hall", "now", "leave"])
+        XCTAssertEqual(row(begins, nil), ["Hall", "15:00", "starts"], "nobody has said the way yet")
+        XCTAssertEqual(row(begins, nil, day: begins), ["15:00 · Hall", nil, "Thu"])
+        XCTAssertEqual(ExploreTravel.walk(600, JourneyTimeQuery(date: tour)), tour, "not before the day begins")
     }
 }
