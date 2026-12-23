@@ -19,10 +19,11 @@ final class ExploreTests: XCTestCase {
     private func trip(_ id: String, _ hours: String = "Tu-Su 10:00-17:00", km: Double, chair: String = "") -> ExploreData.Trip {
         .init(id: id, kind: "museum", name: id, town: "", hours: hours, website: "", wheelchair: chair, at: north(km))
     }
-    private func event(_ id: String, _ when: String, km: Double, title: String? = nil, tags: [String] = []) throws -> CommunityEvent {
+    private func event(_ id: String, _ when: String, km: Double, title: String? = nil, tags: [String] = [], through: String? = nil) throws -> CommunityEvent {
         let p = north(km)
-        let json: [String: Any] = ["id": id, "cat": "community", "title": title ?? id, "lat": p.lat, "lon": p.lon, "city": "Bern", "venue": "Hall, Street 1", "when": when,
+        var json: [String: Any] = ["id": id, "cat": "community", "title": title ?? id, "lat": p.lat, "lon": p.lon, "city": "Bern", "venue": "Hall, Street 1", "when": when,
                                    "url": "", "cost": "", "attendance": "", "about": "", "audience": "", "tags": tags]
+        json["through"] = through
         return try JSONDecoder().decode(CommunityEvent.self, from: JSONSerialization.data(withJSONObject: json))
     }
     private func question(_ now: Date, _ fill: (inout ExploreQuestion) throws -> Void) rethrows -> ExploreQuestion {
@@ -89,6 +90,10 @@ final class ExploreTests: XCTestCase {
         XCTAssertEqual(ids(question(winter) { $0.events = list }), ["event:on", "event:later"], "the one that is on first")
         XCTAssertEqual(ids(question(at("2027-01-14T11:30")) { $0.events = list }), ["event:later"], "half an hour is too little")
         XCTAssertEqual(ids(question(at("2027-01-14T15:30")) { $0.events = list }), [])
+        // listed until the day ends, but over at 11:00 by its own text
+        let morning = try event("morning", "14 Jan 2027 · 10:30–11:00", km: 1, through: "2027-01-14T23:59:59+01:00")
+        XCTAssertEqual(ids(question(winter) { $0.events = [morning] }), ["event:morning"])
+        XCTAssertEqual(ids(question(at("2027-01-14T19:41")) { $0.events = [morning] }), [])
         // what many go to before what is for a few
         let mixed = try [event("wool", "14 Jan 2027 · 14:00–16:00", km: 1), event("group", "14 Jan 2027 · 14:00–16:00", km: 0.5, tags: ["women"]),
                          event("market", "14 Jan 2027 · 10:00–18:00", km: 15, title: "Berner Wochenmarkt")]

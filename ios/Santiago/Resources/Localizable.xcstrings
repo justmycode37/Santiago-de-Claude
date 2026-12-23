@@ -1439,28 +1439,6 @@
         }
       }
     },
-    "%@, usually until 16:30": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@, meist bis 16:30"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@, d’habitude jusqu’à 16:30"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@, di solito fino alle 16:30"
-          }
-        }
-      }
-    },
     "%@: bike trails and lifts are on the map.": {
       "localizations": {
         "de": {
@@ -4985,28 +4963,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anche nelle vicinanze"
-          }
-        }
-      }
-    },
-    "Always open": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Immer offen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toujours ouvert"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sempre aperto"
           }
         }
       }
@@ -17478,24 +17434,24 @@
         }
       }
     },
-    "Hike of %@ · light until %@": {
+    "Hike of %@": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wanderung, %1$@ · hell bis %2$@"
+            "value": "Wanderung, %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Randonnée de %1$@ · jour jusqu’à %2$@"
+            "value": "Randonnée de %@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escursione di %1$@ · luce fino alle %2$@"
+            "value": "Escursione di %@"
           }
         }
       }
@@ -26003,24 +25959,24 @@
         }
       }
     },
-    "Nothing near you to suggest right now. The lists below have more.": {
+    "Nothing more near you today. The lists below have more.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Im Moment gibt es in der Nähe nichts vorzuschlagen. In den Listen unten steht mehr."
+            "value": "Heute ist in Ihrer Nähe nichts mehr los. Mehr finden Sie in den Listen unten."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rien à proposer près de vous pour le moment. Les listes ci-dessous en contiennent davantage."
+            "value": "Plus rien près de vous aujourd’hui. Vous trouverez plus dans les listes ci-dessous."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al momento non c’è nulla da proporre nelle vicinanze. Negli elenchi qui sotto trovi altro."
+            "value": "Per oggi non c’è altro vicino a te. Trovi di più negli elenchi qui sotto."
           }
         }
       }
@@ -42966,28 +42922,6 @@
         }
       }
     },
-    "Until %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bis %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jusqu’à %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fino alle %@"
-          }
-        }
-      }
-    },
     "Up": {
       "localizations": {
         "de": {
@@ -48577,28 +48511,7 @@
         }
       }
     },
-    "leave %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abfahrt %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "départ %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "partenza %@"
-          }
-        }
-      }
-    },
+    "leave": {},
     "leaves from %@ today": {
       "localizations": {
         "de": {
@@ -49151,50 +49064,6 @@
         }
       }
     },
-    "open %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "offen %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ouvert %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "aperto %@"
-          }
-        }
-      }
-    },
-    "open from %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "offen ab %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ouvert dès %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "aperto dalle %@"
-          }
-        }
-      }
-    },
     "open to all": {
       "localizations": {
         "de": {
@@ -49235,28 +49104,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "oggi aperta a tutte le classi"
-          }
-        }
-      }
-    },
-    "open until %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "offen bis %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ouvert jusqu’à %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "aperto fino alle %@"
           }
         }
       }
@@ -51184,6 +51031,7 @@
         }
       }
     },
+    "until %@": {},
     "up to level %@": {
       "localizations": {
         "de": {

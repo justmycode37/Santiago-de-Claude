@@ -205,9 +205,11 @@ nonisolated struct ExploreQuestion: Sendable {
         let list = events.compactMap { e -> Found? in
             // (one on certain weekdays only says so in words, holidays and all: it is in the list, not here)
             guard let start = e.start, e.areaOnly != true, calendar.isDate(start, inSameDayAs: now) else { return nil }
+            // (as its text says: `end` is often only the end of the day)
+            let end = EventDates.finish(e.when)
             var f = found(.event, e.id, e.title, SportPoint(e.lon, e.lat), limit: 45) { arrival in
-                guard arrival <= start || (e.end.map { arrival + 45 * 60 <= $0 } ?? false) else { return nil }
-                return .event(start: start, end: e.end, venue: e.venue.components(separatedBy: ", ").first ?? e.venue)
+                guard arrival <= start || (end.map { arrival + 45 * 60 <= $0 } ?? false) else { return nil }
+                return .event(start: start, end: end, venue: e.venue.components(separatedBy: ", ").first ?? e.venue)
             }
             // (an hour to wait counts as much as six minutes' way)
             f?.score += max(0, start.timeIntervalSince(now)) / 600 + 1000 * Double(rank(e))
