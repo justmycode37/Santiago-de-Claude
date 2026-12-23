@@ -201,7 +201,7 @@ list until it passes again. Commit the `.slm`, its `passed/<id>.txt` and the lis
 | `heiliggeistkirche` | Heiliggeistkirche, Bern | baroque church by the station |
 | `kirchenfeldbruecke` | Kirchenfeldbrücke, Bern | two iron arches of 81 m |
 | `schloss-thun` | Schloss Thun, Thun | keep with four corner turrets |
-| `jungfraujoch` | Jungfraujoch, Sphinx und Berghaus, Fieschertal | the Sphinx on its rock and the building below |
+| `jungfraujoch` | Jungfraujoch, Sphinx, Fieschertal | the Sphinx on its rock; the research station below stays swisstopo's |
 | `schilthorn` | Schilthorn, Piz Gloria, Mürren | the revolving restaurant |
 | `oberhofen` | Schloss Oberhofen, Oberhofen | castle in the lake |
 
@@ -297,11 +297,15 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `prime-tower` | 0.05 / 0.63 m (scan of 2024, without the cleaning crane and the mirror images in the glass) | 0.22 m | 2,343 / 915 / 193 | 16 kB | swisstopo; photo in `views/prime-tower.json`, others named in the model | passed; the heights of the overhangs' undersides, the foot of the wedge and the doors from photos, to about 0.5 m |
 | `st-peter-zuerich` | 0.04 / 0.23 m (scan of 2024) | 0.10 m | 10,638 / 1,692 / 492 | 72 kB | swisstopo; photo in `views/st-peter-zuerich.json`, others named in the model | passed; west wall blank and the foot of the tower to the east not seen in any photo, southern windows assumed like the northern ones |
 | `berner-muenster` | 0.09 / 0.47 m (scan of 2023, without the scaffolds on it) | 0.10 m | 19,743 / 3,051 / 518 | 146 kB | swisstopo; photos in `views/berner-muenster.json` | passed; the north aisle is the picture of the south one, two of its bays stood under a scaffold; tracery and balustrades simplified |
+
+| `berner-muenster` | 0.09 / 0.47 m (scan of 2023, without the scaffolds on it) | 0.10 m | 19,764 / 3,048 / 518 | 146 kB | swisstopo; photos in `views/berner-muenster.json` | passed; the north aisle is the picture of the south one, two of its bays stood under a scaffold; tracery and balustrades simplified |
 | `zytglogge` | 0.06 / 0.20 m (scan of 2023) | 0.10 m | 4,639 / 965 / 349 | 37 kB | swisstopo; photo in `views/zytglogge.json` | passed; south side not seen in any photo |
 | `kaefigturm` | 0.08 / 0.50 m (scan of 2023) | 0.10 m | 5,602 / 743 / 366 | 44 kB | swisstopo; photos in `views/kaefigturm.json` | passed; south side over the house and the yard side of the house not seen in any photo |
 | `heiliggeistkirche` | 0.05 / 0.29 m (scan of 2023) | 0.10 m to the scan (`outline`; 0.40 m to the survey) | 19,893 / 2,925 / 507 | 129 kB | swisstopo; photos in `views/heiliggeistkirche.json` | passed; behind the upper gables a narrow gap under the cornice, seen only from above |
 | `kirchenfeldbruecke` | 0.04 / 0.14 m (scan of 2023, without the tram on it) | not surveyed as a building | 19,818 / 3,068 / 502 | 80 kB | swisstopo; photos in `views/kirchenfeldbruecke.json`, others named in the model | passed; lattice, columns and bracing are read from photos and set on the measured ribs; safety nets and the tram's wire left out |
 | `schloss-thun` | 0.06 / 0.30 m (scan of 2023) | 0.22 m | 5,149 / 1,983 / 498 | 55 kB | swisstopo; photos in `views/schloss-thun.json` | passed; the vanes over the poles are from photos of 2014, the scan did not catch them |
+| `jungfraujoch` | 0.06 / 0.66 m (scan of 2022) | 0.10 m against the scan, 0.67 m against the survey | 6,588 / 1,266 / 437 | 46 kB | swisstopo; photos in `views/jungfraujoch.json` | passed; the surveyed building is too small, so the outline is measured against the scan; the ropes over the terrace are left out, what stands under the terraces is not seen in any photo |
 | `schilthorn` | none | none | none | none | swisstopo (scan of 2022, survey of 2021, both before the rebuilding) | left out on 23 December 2026: station and lower half were rebuilt until 2026. Rendering, engineer's model and a photo of the building site were solved against the round roof and the west terrace, which still stand: they agree on the station's height to 0.4 m, but its front comes out 2 to 3 m apart. The app shows swisstopo's own building, which is the old state. Look again in autumn 2027, or when swisstopo has flown it again |
+| `oberhofen` | 0.07 / 0.41 m (scan of 2022, without the scaffold on the north-east tower) | 0.28 m | 7,212 / 2,360 / 492 | 76 kB | swisstopo; photos in `views/oberhofen.json` | passed; the north side of the north-east tower is from photos, it stood in a scaffold; the lake wing's south front below its dormer and the north-east terrace are in no photo |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.
