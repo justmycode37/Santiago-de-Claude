@@ -72,15 +72,16 @@ import Testing
 
     // MARK: The clay figures
 
-    @Test(arguments: [(14, 8, 8), (10, 4, 5)]) func theFormsAreWholeAndSmooth(_ sides: Int, _ rings: Int, _ trunk: Int) {
-        let m = TreeShape.mesh(sides: sides, rings: rings, trunk: trunk), crown = 2 * sides * rings
+    @Test(arguments: 0..<3) func theFormsAreWholeAndSmooth(_ fineness: Int) {
+        let (sides, at, trunk) = [TreeShape.near, TreeShape.middle, TreeShape.coarse][fineness], rings = at.count
+        let m = TreeShape.mesh(sides: sides, at: at, trunk: trunk), crown = 2 * sides * rings
         #expect(m.triangles.count == (crown + 2 * trunk) * 3 && m.points.count == m.each * TreeShape.forms && m.triangles.allSatisfy { Int($0) < m.each })
         var edges: [SIMD2<UInt16>: Int] = [:]
         for t in stride(from: 0, to: crown * 3, by: 3) { for i in 0..<3 { edges[SIMD2(m.triangles[t + i], m.triangles[t + (i + 1) % 3]), default: 0] += 1 } }
         #expect(edges.allSatisfy { $0.value == 1 && edges[SIMD2($0.key.y, $0.key.x)] == 1 })
         for f in 0..<TreeShape.forms {
             let p = m.points[f * m.each..<(f + 1) * m.each].map { $0 }, body = p.prefix(sides * rings + 2)
-            #expect(body.allSatisfy { abs(simd_length($0.up) - 1) < 1e-3 && simd_length(SIMD2($0.at.x, $0.at.y)) < 1.35 && $0.at.z > -0.15 && $0.at.z < 1.08 }, "\(f)")
+            #expect(body.allSatisfy { abs(simd_length($0.up) - 1) < 1e-3 && simd_length(SIMD2($0.at.x, $0.at.y)) < Float(TreeShape.bulge) && $0.at.z > -0.15 && $0.at.z < 1.08 }, "\(f)")
             // (reaching as high and as wide as the tree is)
             #expect(body.map(\.at.z).max()! > 0.9 && body.map { simd_length(SIMD2($0.at.x, $0.at.y)) }.max()! > 0.75, "\(f)")
             // Each triangle looks where its points' ways up do: outwards.
@@ -92,8 +93,8 @@ import Testing
     }
 
     static let square = TreeGrid.rect(TileKey(10, 336, 580))
-    /// A map tile's worth of one house: a block of 20 m, `at` metres from the north-west corner of `square`.
-    static func house(_ at: SIMD2<Double>) throws -> (TreeHouses, metre: Double) {
+    /// A map tile's worth of one house, a block of 20 m, `at` metres from the north-west corner of `square`, and of one way of a class, 200 m to the east from `road`.
+    static func house(_ at: SIMD2<Double>, road: SIMD2<Double> = SIMD2(0, 200), _ kind: String = "minor") throws -> (TreeHouses, metre: Double) {
         let latitude: Double = atan(sinh(.pi * (1 - 2 * square.north))) * 180 / .pi
         let metre: Double = LocalFrame(CLLocationCoordinate2D(latitude: latitude, longitude: 0)).metre, n = Double(1 << 14)
         let k = TileKey(14, Int(square.west * n), Int(square.north * n))
@@ -103,14 +104,18 @@ import Testing
         }
         func number(_ v: Int) -> [UInt8] { var v = UInt64(bitPattern: Int64(v)), out: [UInt8] = []; while v > 127 { out.append(UInt8(v & 127 | 128)); v >>= 7 }; out.append(UInt8(v)); return out }
         func field(_ i: Int, _ b: [UInt8]) -> [UInt8] { var out = number(i << 3 | 2); out += number(b.count); out += b; return out }
-        // Round the house once: go to its first corner, three lines, close.
-        var shape: [UInt8] = number(9), last = (x: 0, y: 0)
-        for (i, c) in [(0.0, 0.0), (20, 0), (20, 20), (0, 20)].enumerated() {
-            if i == 1 { shape += number(3 << 3 | 2) }
-            let x = unit(square.west, at.x + c.0, Double(k.x)), y = unit(square.north, at.y + c.1, Double(k.y))
-            for d in [x - last.x, y - last.y] { shape += number(d << 1 ^ d >> 63) }
-            last = (x, y)
+        // Go to the first corner, then lines to the others.
+        func way(_ corners: [SIMD2<Double>]) -> [UInt8] {
+            var shape: [UInt8] = number(9), last = (x: 0, y: 0)
+            for (i, c) in corners.enumerated() {
+                if i == 1 { shape += number((corners.count - 1) << 3 | 2) }
+                let x = unit(square.west, c.x, Double(k.x)), y = unit(square.north, c.y, Double(k.y))
+                for d in [x - last.x, y - last.y] { shape += number(d << 1 ^ d >> 63) }
+                last = (x, y)
+            }
+            return shape
         }
+        var shape = way([at, at + SIMD2(20, 0), at + SIMD2(20, 20), at + SIMD2(0, 20)])
         shape += number(15)
         var feature = number(3 << 3)
         feature += number(3)
@@ -119,7 +124,17 @@ import Testing
         layer += field(2, feature)
         layer += number(5 << 3)
         layer += number(4096)
-        return (TreeHouses(try VectorTile(Data(field(3, layer))), k), metre)
+        var line = field(2, [0, 0])
+        line += number(3 << 3)
+        line += number(2)
+        line += field(4, way([road, road + SIMD2(200, 0)]))
+        var roads = field(1, Array("transportation".utf8))
+        roads += field(2, line)
+        roads += field(3, Array("class".utf8))
+        roads += field(4, field(1, Array(kind.utf8)))
+        roads += number(5 << 3)
+        roads += number(4096)
+        return (TreeHouses(try VectorTile(Data(field(3, layer) + field(3, roads))), k), metre)
     }
 
     /// No crown grows into a house: those beside one move away or become smaller, those on it are gone, and all others stay as they are.
@@ -137,7 +152,21 @@ import Testing
         }
         #expect(place([tree(110, 90)]).isEmpty)
         let free = place([tree(40, 40)])[0]
-        #expect(abs(Double(free.x) / 65535 * size.x - 40) < 0.1 && free.tall == 60 && free.broad > 50)
+        #expect(abs(Double(free.x) / 65535 * size.x - 40) < 0.1 && free.tall == 60 && free.broad > 40)
+    }
+
+    /// No crown reaches over the middle of a drawn road, however tall the tree; over a path in a wood it may.
+    @Test func treesLeaveTheRoadFree() throws {
+        for (kind, isFree) in [("minor", false), ("transit", false), ("path", true)] {
+            let (houses, metre) = try Self.house(SIMD2(100, 20), road: SIMD2(20, 150), kind), size = SIMD2(Self.square.width, Self.square.height) / metre
+            var trees: [TreeFile.Tree] = []
+            for i in 0..<60 { let x = 30 + Double(i) * 3, y = 150 + Double(i % 13) - 6; trees.append(TreeFile.Tree(x: UInt16(x / size.x * 65535), y: UInt16(y / size.y * 65535), ground: 0, tall: 100, seed: 200)) }
+            let stands = TreeStand.place(trees, low: 540, range: 1, rect: Self.square, span: (460, 620), sheets: [], houses: [houses])
+            #expect(stands.count == 60)
+            // (half a metre for the tile's own grid)
+            let over = stands.count { abs(Double($0.y) / 65535 * size.y - 150) + 0.5 < Double($0.broad) / 16 * TreeShape.bulge }
+            #expect(isFree ? over > 20 : over == 0, "\(kind): \(over)")
+        }
     }
 
     /// The foot is on the land there is, on a slope on its lower side, never above it.

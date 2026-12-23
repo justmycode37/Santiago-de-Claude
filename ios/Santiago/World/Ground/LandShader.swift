@@ -41,12 +41,14 @@ nonisolated enum LandShader {
         f = f * f * (3 - 2 * f);
         return mix(mix(rockChance(i), rockChance(i + int2(1, 0)), f.x), mix(rockChance(i + int2(0, 1)), rockChance(i + int2(1, 1)), f.x), f.y);
     }
+    inline float rockWave(float2 p) { return 0.5 + 0.25 * (sin(p.x * 2.4 + 1.3 * sin(p.y * 1.7)) + sin(p.y * 2.9 + p.x * 0.9 + 2)); }
     // Strokes across a wall, as a draughtsman has them: layers that rise and fall a little, broken here and there, and short clefts between them. Not measured: only what
     // says "rock". The layers know only the place and the height, so they go on over a corner and from tile to tile. p: metres to the east, to the north and up;
     // to: how much the wall looks to the east or west, and to the north or south; pixel: how many metres a pixel is.
     inline float rockStrokes(float3 p, float2 to, float pixel) {
-        float high = p.z + (rockNoise(p.xz / float2(83, 47)) + rockNoise(p.yz / float2(83, 47) + 300) - 1) * 20;
-        float2 along = p.yx + (float2(rockNoise(p.yz / float2(31, 23)), rockNoise(p.xz / float2(31, 23) + 700)) - 0.5) * 9;
+        // (slow bends need no noise: two waves cost a fraction of it)
+        float high = p.z + (rockWave((p.xy + p.z * 0.3) / 83) - 0.5) * 30;
+        float2 along = p.yx + (rockWave(p.zz / float2(23, 31) + p.xy / 90) - 0.5) * 9;
         float all = 0;
         for (int i = 0; i < 2; i++) {
             float gap = i == 0 ? 34 : 11, wide = (i == 0 ? 1.7 : 0.75) + pixel * 0.6, clear = 1 - smoothstep(gap * 0.1, gap * 0.3, pixel);
