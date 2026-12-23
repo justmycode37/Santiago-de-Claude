@@ -64,6 +64,13 @@ class Kit(unittest.TestCase):
             key = lambda T: np.sort(np.round(np.asarray(T, float).mean(1), 1).view('f8,f8,f8').ravel()); self.assertEqual(len(a['tris']), len(c['tris'])); self.assertLess(np.abs(np.asarray(a['tris']).reshape(-1, 3).min(0) - np.asarray(c['tris']).reshape(-1, 3).min(0)).max(), 0.01)
 
 
+    def test_a_closed_body_shows_no_backs(self):
+        import make
+        b = build.Builder(0)
+        with b.at(3, 5, turn=10.24): b.box(-7, 40, 0, 7, 42, 14, 'concrete', bottom=True); b.box(-7, -42, 0, 7, -40, 14, 'concrete', bottom=True)
+        T, N, M, St, Q = b.triangles(); L = dict(tris=T, mat=M, part=Q); self.assertLess(make.inside_out(L, -5.0)[0], 0.02)
+        k = np.ones(len(T), bool); k[:2] = False; self.assertGreater(make.inside_out({a: v[k] for a, v in L.items()}, -5.0)[0], 1.0)  # (one side missing)
+
     def test_a_moved_landmark_is_noticed(self):
         l = dict(id='a', lat=47.1234567, lon=8.1, radius=50)
         with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'SHARED', Path(d)):
