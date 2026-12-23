@@ -95,11 +95,11 @@ def keep(b):
 def wings(b):
     with b.part('eastern wing'):
         A, B, C, D = (7.78, -14.97), (12.3, -16.85), (16.85, -5.6), (13.2, -1.1); court = lambda u, w=0.95, h=1.2: win(u, 471.15, w, h, f=0.2)
-        P, l = b.on_wall(B, C); b.wall(B, C, 468.85, 473.0, W)
+        P, l = b.on_wall(B, C); b.wall(B, C, 468.85, 473.1, W)
         b.prism([(16.5, -5.45), (17.6, -5.8), (18.4, -3.8), (17.3, -3.2)], 468.85, 472.95, W, bottom=True)
         if b.lod == 0:  # the corbels of a parapet that is gone
-            for x, y in ((0.6, 6.2), (7.8, 11.3)): corbels(b, [P(x, 0, 0.45)[:2], P(y, 0, 0.45)[:2]], 468.85, (0.4, 0.0), 0.72, W, drop=0.85, first=0.2)
-        b.wall(D, A, 459.5, 473.0, W, [court(3.15), court(7.85), dark(1.45, 472.1, 0.3, 0.5)]); b.wall(A, B, 469.9, 473.0, W, [dark(3.6, 470.15, 0.9, 1.9)])
+            for x, y in ((0.6, 6.2), (7.8, 11.3)): corbels(b, [P(x, 0, 0.45)[:2], P(y, 0, 0.45)[:2]], 468.85, (0.4, 0.0), 0.72, W, drop=0.85, first=0.2, top=True)
+        b.wall(D, A, 459.5, 473.1, W, [court(3.15), court(7.85), dark(1.45, 472.1, 0.3, 0.5)]); b.wall(A, B, 469.9, 473.1, W, [dark(3.6, 470.15, 0.9, 1.9)])
         o = [(7.6, -14.9), (12.35, -16.95), (17.2, -5.2), (17.95, -3.3), (13.1, -1.3)]; sheet(b, [[(*p, 473.18) for p in o]], 0.16, 'granite')
     with b.part('western and southern wing'):
         z0, z1 = 467.67, 470.92; I, J = (-3.88, -5.15, z0), (-11.96, -8.92, z1)
