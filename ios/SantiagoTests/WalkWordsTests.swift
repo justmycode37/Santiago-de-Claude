@@ -32,12 +32,15 @@ final class WalkWordsTests: XCTestCase {
     private let saidOtherwise = [
         "Start": "Start here", "Turn left and walk 40 m": "Turn left and go 40 m on foot", "Walk 40 m on level 1": "Go 40 m on foot on level 1",
         "Take the lift to Bahnhofplatz": "Take the lift, to Bahnhofplatz", "Take the lift up to Bahnhofplatz": "Take the lift up, to Bahnhofplatz",
-        "Take the stairs (1 step)": "Take the stairs (1 steps)", // (the form for one is the strings file's)
     ]
+
+    private let oneStep = "Take the stairs (1 step)"
 
     func testEveryFormIsUnderstood() {
         for s in said { XCTAssertEqual(WalkWords.translated(s), s) }
         for (s, out) in saidOtherwise { XCTAssertEqual(WalkWords.translated(s), out) }
+        // (the form for one is the strings file's, which the tests on the Mac do without)
+        XCTAssertTrue(["Take the stairs (1 step)", "Take the stairs (1 steps)"].contains(WalkWords.translated(oneStep)))
     }
 
     func testASentenceThatIsNotUnderstoodStaysAsItIs() {
@@ -55,7 +58,7 @@ final class WalkWordsTests: XCTestCase {
     func testTheEngineSaysNothingElse() throws {
         let source = try String(contentsOf: Self.ios.appending(path: "../kante/engine/crates/walk/src/lib.rs"), encoding: .utf8)
         let start = try XCTUnwrap(source.range(of: "let depart = match")), end = try XCTUnwrap(source.range(of: "let arrive = if", range: start.upperBound..<source.endIndex))
-        let all = (said + saidOtherwise.keys).joined(separator: "\n").lowercased()
+        let all = (said + saidOtherwise.keys + [oneStep]).joined(separator: "\n").lowercased()
         var checked = 0
         for m in source[start.lowerBound..<end.lowerBound].matches(of: #/"((?:[^"\\]|\\.)*)"/#) {
             // "Walk {}{tail}" → "walk "; the words between what is filled in
@@ -90,7 +93,7 @@ final class WalkWordsTests: XCTestCase {
             let texts = catalog.strings.compactMapValues { e in e.localizations?[code].flatMap { $0.stringUnit?.value ?? $0.variations?.plural?["other"]?.stringUnit.value } }
             try PropertyListEncoder().encode(texts).write(to: folder.appending(path: "Localizable.strings"))
             AppText.shared.table = .init(language: try XCTUnwrap(AppLanguage.of(code)), bundle: try XCTUnwrap(Bundle(url: folder)))
-            for s in said + saidOtherwise.keys {
+            for s in said + saidOtherwise.keys + [oneStep] {
                 let out = try XCTUnwrap(WalkWords.translated(s), s)
                 XCTAssertNotEqual(out, s, code)
                 XCTAssertNil(out.firstMatch(of: english), "\(code): “\(s)” is “\(out)”")

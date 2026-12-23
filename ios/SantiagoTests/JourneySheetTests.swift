@@ -111,7 +111,6 @@ final class JourneySheetTests: XCTestCase {
         let change = walk(timeline(), 1, ctx(0))
         XCTAssertEqual(change.meta.last, "5 min to spare")
         XCTAssertNil(change.spare)
-        XCTAssertTrue(change.spoken.contains(", Platform 4 to Platform 7"), change.spoken)
         XCTAssertTrue(change.spoken.hasSuffix(", 5 min to spare"), change.spoken)
         let tight = walk(timeline(extraMin: 8), 1, ctx(0))
         XCTAssertEqual([tight.spare?.text, tight.spare?.note], ["5 min to spare", "less than your 8 min extra change time"])
@@ -131,6 +130,16 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertTrue(w.samePlatform)
         XCTAssertEqual([w.lead, w.spare?.text], ["Change at the same platform", "5 min to spare"])
         XCTAssertEqual(names(l.items(ctx(0))), ["IC 8", "Change at the same platform ", "S3"], "no walk to or from it: no places")
+    }
+
+    func testAChangeWithoutAWalkSaysBothPlatforms() {
+        let l = JourneyTimeline(Journey(Fx.journey("across", [
+            Fx.ride("a", line: Fx.ic, headsign: "x", from: Fx.call(1, "Bern", id: bern, label: "3", dep: Fx.at(0)), to: Fx.call(2, "Olten", id: olten, label: "4", arr: Fx.at(20), pos: north(0))),
+            Fx.ride("b", line: Fx.s3, headsign: "y", from: Fx.call(1, "Olten", id: olten, label: "5", dep: Fx.at(25), pos: north(0)), to: Fx.call(2, "Aarau", arr: Fx.at(40))),
+        ])), destination: "Aarau")
+        let w = walk(l, 0, ctx(0))
+        XCTAssertEqual(w.meta.first, "Platform 4 → 5")
+        XCTAssertTrue(w.spoken.contains(", Platform 4 to Platform 5"), w.spoken)
     }
 
     func testTheViaHasItsOwnRow() {

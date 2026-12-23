@@ -68,6 +68,7 @@ enum JourneyScenes {
         "journeys-offer": { app, trip in await list(app, trip); app.detent = .large },
         "journey-offer": { app, trip in await one(app, trip) },
         "journeys-link": { app, trip in await shared(app, trip) },
+        "journeys-gone": { app, trip in await shared(app, trip) { ($0.rides, $0.core) = ("gone", nil) } },
         "journeys-join": { app, trip in
             await shared(app, trip)
             await ready(app)
@@ -117,10 +118,11 @@ enum JourneyScenes {
         app.detent = .large
     }
     /// Opens the trip's best journey from its own (long) link, as a friend would.
-    private static func shared(_ app: AppModel, _ trip: String) async {
+    private static func shared(_ app: AppModel, _ trip: String, change: (inout SharedJourney) -> Void = { _ in }) async {
         await list(app, trip)
         guard let t = app.journeys.timeline, let from = app.from, let to = app.to else { return }
-        let s = t.forAll(t.shown(from: JourneyEnd(from), to: JourneyEnd(to), arriveBy: false, options: app.settings.settings.planOptions))
+        var s = t.forAll(t.shown(from: JourneyEnd(from), to: JourneyEnd(to), arriveBy: false, options: app.settings.settings.planOptions))
+        change(&s)
         if let link = await s.shareLink(save: { _ in throw KanteError(reason: .off) }, engine: KanteClient.defaultURL) { await app.journeys.open(link: link.url) }
     }
 }
