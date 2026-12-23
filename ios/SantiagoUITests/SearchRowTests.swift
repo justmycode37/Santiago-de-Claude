@@ -13,7 +13,7 @@ final class SearchRowTests: XCTestCase {
         let strip = app.buttons["Where to?"]
         XCTAssertTrue(strip.waitForExistence(timeout: 20))
         strip.tap()
-        let field = app.textFields.matching(NSPredicate(format: "label BEGINSWITH 'Destination' OR placeholderValue == 'Stop, place or address'")).firstMatch
+        let field = app.textFields["Destination: search places, food, shops and addresses"]
         XCTAssertTrue(field.waitForExistence(timeout: 20))
         field.typeText("Zürich HB")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB'")).firstMatch
