@@ -21,6 +21,9 @@ nonisolated struct PlaceList: Equatable, Sendable {
     /// "Finding the best cafés here…"
     var findingText: String { "Finding the best \(title.lowercased()) here…" }
 
+    /// What stands in place of the rows while there are none.
+    var emptyText: String { message ?? (openNow ? "Nothing open found here right now." : "Nothing found here.") }
+
     static let farM = 30_000.0, enoughNear = 5
 
     /// The places a list shows: those over 30 km away only when there are fewer than five nearer ones.

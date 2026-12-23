@@ -12,6 +12,7 @@ final class SearchBridgeTests: XCTestCase {
         XCTAssertEqual(keys(12).first, "restaurants")
         XCTAssertEqual(keys(18)[2], "bars")
         XCTAssertEqual(keys(23).first, "bars")
+        XCTAssertEqual([keys(2).first, keys(4)[2], keys(5).first, keys(10).first, keys(15)[1]], ["bars", "hotels", "cafes", "restaurants", "supermarkets"])
         XCTAssertTrue(SearchCategories.order(hour: 7).allSatisfy { SearchCategories.byKey($0) != nil })
         XCTAssertTrue(SearchCategories.order(hour: 23).allSatisfy { SearchCategories.byKey($0) != nil })
     }

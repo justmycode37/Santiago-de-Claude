@@ -49,8 +49,8 @@ nonisolated enum SearchCategories {
     /// What people look for at this time of day (Swiss hour).
     static func order(hour h: Int) -> [String] {
         if h >= 5 && h < 10 { return ["cafes", "bakeries", "supermarkets", "restaurants", "pharmacies", "parks", "hotels", "museums"] }
-        if h < 15 { return ["restaurants", "cafes", "supermarkets", "museums", "parks", "pharmacies", "hotels", "bars"] }
-        if h < 21 { return ["restaurants", "supermarkets", "bars", "cafes", "hotels", "pharmacies", "gyms", "museums"] }
+        if h >= 10 && h < 15 { return ["restaurants", "cafes", "supermarkets", "museums", "parks", "pharmacies", "hotels", "bars"] }
+        if h >= 15 && h < 21 { return ["restaurants", "supermarkets", "bars", "cafes", "hotels", "pharmacies", "gyms", "museums"] }
         return ["bars", "restaurants", "hotels", "atms", "pharmacies", "supermarkets", "cafes", "parks"]
     }
 

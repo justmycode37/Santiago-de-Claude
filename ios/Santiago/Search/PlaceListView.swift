@@ -23,8 +23,8 @@ struct PlaceListView: View {
         }
         if list.loading {
             HStack { ProgressView(); Text(list.category == nil ? "Searching…" : list.findingText).foregroundStyle(.secondary) }.padding(.vertical, 16)
-        } else if let message = list.message {
-            ContentUnavailableView(message, systemImage: "mappin.slash")
+        } else if list.places.isEmpty {
+            ContentUnavailableView(list.emptyText, systemImage: "mappin.slash")
         }
         ForEach(list.places) { r in
             Button { search.select(r) } label: { ResultRow(r) }

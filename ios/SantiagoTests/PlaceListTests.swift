@@ -43,6 +43,20 @@ final class PlaceListTests: XCTestCase {
         XCTAssertNil(PlaceList.rowText(results: two, category: nil, field: .via))
     }
 
+    func testAnEmptyListSaysWhy() {
+        var l = PlaceList(title: "Cafés", text: "cafe", places: PlaceList.shown([place(1, open: false)], openNow: true), openNow: true)
+        XCTAssertTrue(l.places.isEmpty)
+        XCTAssertEqual(l.emptyText, "Nothing open found here right now.")
+        var found = place(1)
+        (found.openText, found.openNow) = ("Open · Closes 18:30", true)
+        l.places = PlaceList.shown(PlaceList.adding([found], to: [place(1, open: false)]), openNow: true)
+        XCTAssertEqual(l.places.count, 1, "its hours have come: it is open")
+        l.openNow = false
+        XCTAssertEqual(l.emptyText, "Nothing found here.")
+        l.message = "No cafés found here."
+        XCTAssertEqual(l.emptyText, "No cafés found here.")
+    }
+
     func testDetailsJoinTheRowsAndKeepWhatIsThere() {
         var own = place(1), more = place(1), other = place(2)
         own.photo = "a.jpg"
