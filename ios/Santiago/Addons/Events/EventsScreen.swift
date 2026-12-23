@@ -33,6 +33,7 @@ struct EventsScreen: View {
                         .font(.subheadline)
                     Button("Add-ons") { app.openSettings(at: .addon(.events)) }
                 }
+                .listRowBackground(Color.clear)
             }
             if !list.isEmpty {
                 Section {
@@ -40,10 +41,12 @@ struct EventsScreen: View {
                         NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(event: item.event, km: item.km) }
                     }
                 } header: { Text("\(list.count) events") }
+                    .listRowBackground(Color.clear)
+                    .listSectionSeparator(.hidden, edges: .top)
             }
         }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(.compact)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .overlay {
             if ready, list.isEmpty {
                 if query.isEmpty {
@@ -140,7 +143,7 @@ struct EventsScreen: View {
             }
             .padding(.vertical, 4)
         }
-        .scrollClipDisabled()
+        .contentMargins(.horizontal, 20, for: .scrollContent)
         .sensoryFeedback(.selection, trigger: store.settings.eventTags)
     }
 
