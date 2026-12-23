@@ -319,5 +319,6 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `luzern` | 0.07 / 0.36 m (scan of 2020) | 0.22 m | 13,482 / 3,142 / 516 | 74 kB | swisstopo; photo in `views/luzern.json` | passed; the walls of the inner yard behind the west corner are assumed; the opening of the front hall into the ground is left out |
 | `st-gallen` | 0.10 / 0.49 m (scan of 2024) | 0.10 m | 18,631 / 3,139 / 507 | 95 kB | swisstopo; photos named in the model | passed; the lower storeys of the wing towards the square, the side towards the tracks and the space under the glass hall are assumed |
 | `visp` | none | none | none | none | swisstopo; photos on Wikimedia Commons | left out on 23 December 2026: a plain long box that is glass all over, so one calm wall in the drawn map; swisstopo's own building shows the same |
+| `bellinzona` | 0.05 / 0.17 m (scan of 2020) | 0.22 m | 9,985 / 1,277 / 318 | 45 kB | swisstopo; photos named in the model | passed; the southern wing's side towards the tracks and the posts of the platform roof are assumed |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.
