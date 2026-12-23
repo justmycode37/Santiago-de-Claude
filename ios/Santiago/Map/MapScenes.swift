@@ -43,6 +43,16 @@ enum MapScenes {
             app.map.add(TilesLayer())
             go(app, at, or: CLLocationCoordinate2D(latitude: 46.6240, longitude: 8.0414), zoom: 13)
         },
+        // a journey from near: map-journey:Zürich, ETH>Bern@47.3765,8.5480,16
+        "map-journey": { app, trip in
+            let parts = trip.split(separator: "@").map(String.init)
+            await DebugScene.plan(app, parts.first ?? "")
+            app.open(.journeys)
+            for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            app.detent = .peek
+            try? await Task.sleep(for: .seconds(1))
+            go(app, parts.count > 1 ? parts[1] : "", or: zurich, zoom: 16.5)
+        },
         // vehicles on discs of the ground while the camera moves: do they stay together?
         "map-drift": { app, _ in
             app.detent = .peek
