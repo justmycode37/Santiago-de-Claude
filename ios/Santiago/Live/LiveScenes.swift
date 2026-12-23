@@ -30,6 +30,10 @@ enum LiveScenes {
             Task { try? await Task.sleep(for: .seconds(12)); tracking?.pretendOffer() }
             await all["tracking-ride"]!(app, trip)
         },
+        "tracking-resume": { app, trip in
+            Task { try? await Task.sleep(for: .seconds(12)); tracking?.pretendLeftOff() }
+            await start(app, trip)
+        },
         "tracking-elsewhere": { app, trip in
             Task { try? await Task.sleep(for: .seconds(12)); app.popToRoot(); app.detent = .half }
             await all["tracking-ride"]!(app, trip)

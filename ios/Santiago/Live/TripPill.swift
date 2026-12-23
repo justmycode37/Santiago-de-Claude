@@ -29,7 +29,11 @@ struct TripQuestions: View {
 
     var body: some View {
         Group {
-            if let q = tracking.question {
+            if let k = tracking.leftOff {
+                AskCard(title: Text("Go on with your journey to \(JourneyEnd.shown(k.journey.to.title))?"), detail: Text("The app was closed on the way."), yes: Text("Go on"), no: Text("End")) {
+                    if $0 { tracking.resume() } else { tracking.forget() }
+                }
+            } else if let q = tracking.question {
                 AskCard(title: Text("Have you been to \(q.via)?"), detail: nil, yes: Text("Yes"), no: Text("No")) { tracking.answerVia($0) }
             } else if let o = tracking.offer {
                 AskCard(title: Text(verbatim: o.title), detail: Text(verbatim: o.body), yes: Text(verbatim: o.accept), no: Text("No, keep the route")) {
@@ -41,6 +45,7 @@ struct TripQuestions: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .animation(.snappy(duration: 0.3), value: tracking.question?.id)
         .animation(.snappy(duration: 0.3), value: tracking.offer)
+        .animation(.snappy(duration: 0.3), value: tracking.leftOff)
     }
 }
 
@@ -51,6 +56,7 @@ struct AskCard: View {
     let yes: Text
     let no: Text
     let answer: (Bool) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -67,7 +73,7 @@ struct AskCard: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassEffect(.regular, in: .rect(cornerRadius: 28))
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
     }
 
     @ViewBuilder private var buttons: some View {

@@ -7,8 +7,8 @@ struct TopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @Environment(\.accessibilityReduceMotion) private var still
-    /// The lower edges of the trip's card and of the bar under way, each while it is up (one goes while the other comes), and how high
-    /// the question under it is.
+    /// The lower edges of the trip's card and of the bar under way, each while it is up (one goes while the other comes), and of the
+    /// question under it; 0 without one.
     @State private var card: CGFloat = 0
     @State private var pill: CGFloat = 0
     @State private var question: CGFloat = 0
@@ -29,7 +29,7 @@ struct TopBar: View {
                         SearchAreaButton().padding(.top, 4)
                     }
                 }
-                if tracking.isTracking { TripQuestions().onGeometryChange(for: CGFloat.self) { $0.size.height } action: { question = $0 } }
+                TripQuestions().onGeometryChange(for: CGFloat.self) { $0.size.height > 0 ? $0.frame(in: .global).maxY : 0 } action: { question = $0 }
             }
             .opacity(app.menuOpen ? 0.2 : 1) // (glass on glass is not readable)
             .frame(maxWidth: .infinity)
@@ -45,8 +45,7 @@ struct TopBar: View {
     }
 
     private var edge: CGFloat {
-        let slot = app.showsTrip ? card : tracking.isTracking ? pill : 0
-        return tracking.isTracking && question > 0 ? slot + 8 + question : slot
+        tracking.isAsking && question > 0 ? question : app.showsTrip ? card : tracking.isTracking ? pill : 0
     }
     private var slide: AnyTransition { still ? .opacity : .move(edge: .top).combined(with: .opacity) }
 

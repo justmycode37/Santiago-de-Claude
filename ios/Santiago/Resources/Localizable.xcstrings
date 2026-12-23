@@ -4302,6 +4302,28 @@
         }
       }
     },
+    "Allow it for now": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorerst erlauben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’autoriser pour l’instant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti per ora"
+          }
+        }
+      }
+    },
     "Allow it in Settings to see where you are and plan from there.": {
       "localizations": {
         "de": {
@@ -15415,6 +15437,50 @@
         }
       }
     },
+    "Go on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua"
+          }
+        }
+      }
+    },
+    "Go on with your journey to %@?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reise nach %@ fortsetzen?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poursuivre votre trajet vers %@ ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuare il viaggio verso %@?"
+          }
+        }
+      }
+    },
     "Go there": {
       "localizations": {
         "de": {
@@ -24861,6 +24927,28 @@
         }
       }
     },
+    "Notifications are off: with the app closed nothing tells you when to get off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitteilungen sind aus: Bei geschlossener App sagt Ihnen nichts, wann Sie aussteigen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les notifications sont désactivées : app fermée, rien ne vous indique quand descendre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le notifiche sono disattivate: con l’app chiusa nulla avvisa quando scendere."
+          }
+        }
+      }
+    },
     "Now": {
       "localizations": {
         "de": {
@@ -28139,6 +28227,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "NPA %1$@"
+          }
+        }
+      }
+    },
+    "Precise location is off: the journey is followed by its timetable.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genauer Standort ist aus: Die Reise wird nach Fahrplan mitverfolgt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La position exacte est désactivée : le trajet est suivi selon l’horaire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La posizione esatta è disattivata: il viaggio è seguito secondo l’orario."
           }
         }
       }
@@ -36455,6 +36565,28 @@
         }
       }
     },
+    "The app was closed on the way.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die App wurde unterwegs geschlossen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’app a été fermée en route."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’app è stata chiusa durante il viaggio."
+          }
+        }
+      }
+    },
     "The best ones in this area": {
       "extractionState": "manual",
       "localizations": {
@@ -39635,6 +39767,28 @@
         }
       }
     },
+    "Turn them on in Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Einstellungen einschalten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les activer dans Réglages"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attivale in Impostazioni"
+          }
+        }
+      }
+    },
     "Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.": {
       "localizations": {
         "de": {
@@ -42263,24 +42417,24 @@
         }
       }
     },
-    "While you follow a trip, the Lock Screen and the Dynamic Island show its next step, and a notification tells you when to get off, and if a platform changes or a ride is cancelled.": {
+    "While you follow a trip, the Lock Screen and the Dynamic Island show its next step, and notifications tell you when to get off and if a platform changes or a ride is cancelled.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Während Sie eine Reise mitverfolgen, zeigen der Sperrbildschirm und die Dynamic Island den nächsten Schritt, und eine Mitteilung sagt, wann Sie aussteigen, und ob ein Gleis ändert oder eine Fahrt ausfällt."
+            "value": "Während Sie eine Reise mitverfolgen, zeigen der Sperrbildschirm und die Dynamic Island den nächsten Schritt, und Mitteilungen sagen, wann Sie aussteigen und ob ein Gleis ändert oder eine Fahrt ausfällt."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pendant que vous suivez un trajet, l’écran verrouillé et la Dynamic Island affichent l’étape suivante, et une notification vous indique quand descendre et si une voie change ou une course est supprimée."
+            "value": "Pendant que vous suivez un trajet, l’écran verrouillé et la Dynamic Island affichent l’étape suivante, et des notifications vous indiquent quand descendre et si une voie change ou une course est supprimée."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mentre si segue un viaggio, la schermata di blocco e la Dynamic Island mostrano il prossimo passo, e una notifica avvisa quando scendere e se un binario cambia o una corsa è soppressa."
+            "value": "Mentre si segue un viaggio, la schermata di blocco e la Dynamic Island mostrano il prossimo passo, e delle notifiche avvisano quando scendere e se un binario cambia o una corsa è soppressa."
           }
         }
       }
@@ -42481,6 +42635,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Con itinerari sciistici"
+          }
+        }
+      }
+    },
+    "With the app closed a notification tells you when to get off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei geschlossener App sagt eine Mitteilung, wann Sie aussteigen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App fermée, une notification vous indique quand descendre."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con l’app chiusa una notifica avvisa quando scendere."
           }
         }
       }
