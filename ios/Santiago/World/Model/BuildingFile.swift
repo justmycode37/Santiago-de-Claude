@@ -9,6 +9,8 @@ nonisolated struct BuildingFile {
         var mesh: DracoMesh
         /// Column by column: from the mesh's own measure to metres round `middle`.
         var matrix: [Double]
+        /// Same transform as `simd_double4x4` for zero-overhead vertex projection.
+        var transform: simd_double4x4
     }
 
     /// The middle of the file in the earth's own coordinates (ECEF), metres.
@@ -29,79 +31,615 @@ nonisolated struct BuildingFile {
     }
 
     private init(_ b: UnsafeRawBufferPointer) throws {
-        func word(_ at: Int) throws -> Int {
+        @inline(__always) func word(_ at: Int) throws -> Int {
             guard at >= 0, at + 4 <= b.count else { throw Failure.notAFile }
             return Int(UInt32(littleEndian: b.loadUnaligned(fromByteOffset: at, as: UInt32.self)))
         }
-        func part(_ at: Int, _ length: Int) throws -> UnsafeRawBufferPointer {
-            guard at >= 0, length >= 0, at + length <= b.count else { throw Failure.notAFile }
-            return UnsafeRawBufferPointer(rebasing: b[at..<at + length])
+        @inline(__always) func part(_ at: Int, _ length: Int) throws -> UnsafeRawBufferPointer {
+            guard at >= 0, length >= 0, at <= b.count, length <= b.count - at else { throw Failure.notAFile }
+            return UnsafeRawBufferPointer(rebasing: b[at..<(at + length)])
         }
-        func json(_ at: Int, _ length: Int) throws -> [String: Any] {
-            var text = try part(at, length)
-            while let last = text.last, last == 0 || last == 0x20 { text = UnsafeRawBufferPointer(rebasing: text.dropLast()) }
-            if text.isEmpty { return [:] }
-            guard let out = try JSONSerialization.jsonObject(with: Data(text)) as? [String: Any] else { throw Failure.notAFile }
-            return out
-        }
+
         guard b.count >= 28, try word(0) == 0x6d64_3362 else { throw Failure.notAFile }
-        let sizes = try [12, 16, 20, 24].map(word), tableAt = 28 + sizes[0] + sizes[1], glb = tableAt + sizes[2] + sizes[3]
-        let features = try json(28, sizes[0]), known = try json(tableAt, sizes[2])
-        let rtc = Self.numbers(features["RTC_CENTER"]) ?? [0, 0, 0]
-        guard rtc.count == 3 else { throw Failure.notAFile }
-        middle = SIMD3(rtc[0], rtc[1], rtc[2])
-        func column<T>(_ name: String, _ read: (Any) -> T?) -> [T?] { (known[name] as? [Any])?.map(read) ?? [] }
-        func metres(_ v: Any) -> Double? { ((v as? NSNumber)?.doubleValue ?? (v as? String).flatMap(Double.init)).flatMap { $0 > 0 && $0 < 10_000 ? $0 : nil } }
-        table = Table(top: column("DACH_MAX", metres), ground: column("GELAENDEPUNKT", metres), kind: column("OBJEKTART") { $0 as? String }, name: column("gml:id") { $0 as? String })
+        let s0 = try word(12), s1 = try word(16), s2 = try word(20), s3 = try word(24)
+        guard s0 >= 0, s1 >= 0, s2 >= 0, s3 >= 0 else { throw Failure.notAFile }
+        let tableAt = 28 + s0 + s1
+        let glb = tableAt + s2 + s3
+        guard tableAt >= 28, glb >= tableAt, glb + 20 <= b.count else { throw Failure.notAFile }
+
+        middle = try Self.parseFeatureTable(try part(28, s0))
+        table = try Self.parseBatchTable(try part(tableAt, s2))
 
         guard try word(glb) == 0x4654_6c67 else { throw Failure.notAFile }
-        let length = try word(glb + 12), gltf = try json(glb + 20, length), binAt = glb + 20 + length
-        let bin = try word(binAt + 4) == 0x004e_4942 ? try part(binAt + 8, try word(binAt)) : try part(0, 0)
-        let nodes = gltf["nodes"] as? [[String: Any]] ?? [], shapes = gltf["meshes"] as? [[String: Any]] ?? [], views = gltf["bufferViews"] as? [[String: Any]] ?? []
-        var out: [Mesh] = [], visits = 0
-        func visit(_ i: Int, _ parent: [Double]?, _ depth: Int) throws {
+        let length = try word(glb + 12)
+        let gltfBuf = try part(glb + 20, length)
+        let binAt = glb + 20 + length
+        let bin: UnsafeRawBufferPointer
+        if binAt + 8 <= b.count, try word(binAt + 4) == 0x004e_4942 {
+            bin = try part(binAt + 8, try word(binAt))
+        } else {
+            guard binAt + 8 <= b.count else { throw Failure.notAFile }
+            bin = try part(0, 0)
+        }
+
+        let gltf = try Self.parseGLTF(gltfBuf)
+        let nodes = gltf.nodes, shapes = gltf.meshes, views = gltf.bufferViews
+        var out: [Mesh] = []
+        out.reserveCapacity(max(1, shapes.count))
+        var visits = 0
+
+        func visit(_ i: Int, _ parent: simd_double4x4?, _ depth: Int) throws {
             // (nodes that name each other in a ring would be gone through for ever)
             visits += 1
             guard visits <= 4096 else { throw Failure.damaged }
-            guard nodes.indices.contains(i), depth < 16 else { return }
-            let node = nodes[i], own = Self.matrix(node), m = parent.map { Self.times($0, own) } ?? own
-            if let k = node["mesh"] as? Int, shapes.indices.contains(k) {
-                for p in shapes[k]["primitives"] as? [[String: Any]] ?? [] where p["mode"] as? Int ?? 4 == 4 {
-                    guard let draco = (p["extensions"] as? [String: Any])?["KHR_draco_mesh_compression"] as? [String: Any],
-                          let names = draco["attributes"] as? [String: Int], let position = names["POSITION"],
-                          let v = draco["bufferView"] as? Int, views.indices.contains(v), let size = views[v]["byteLength"] as? Int
-                    else { continue }
-                    let at = views[v]["byteOffset"] as? Int ?? 0
-                    guard at >= 0, size >= 0, at <= bin.count, size <= bin.count - at else { throw Failure.notAFile }
-                    out.append(Mesh(mesh: try DracoMesh(UnsafeRawBufferPointer(rebasing: bin[at..<at + size]), position: position, batch: names["_BATCHID"]), matrix: m))
+            guard i >= 0 && i < nodes.count, depth < 16 else { return }
+            let node = nodes[i]
+            let m = parent.map { $0 * node.transform } ?? node.transform
+            if let k = node.mesh, k >= 0 && k < shapes.count {
+                let c0 = m.columns.0, c1 = m.columns.1, c2 = m.columns.2, c3 = m.columns.3
+                let matArr: [Double] = [c0.x, c0.y, c0.z, c0.w, c1.x, c1.y, c1.z, c1.w, c2.x, c2.y, c2.z, c2.w, c3.x, c3.y, c3.z, c3.w]
+                for p in shapes[k] where p.mode == 4 {
+                    guard p.bufferView >= 0 && p.bufferView < views.count else { continue }
+                    let v = views[p.bufferView]
+                    guard v.byteOffset >= 0, v.byteLength >= 0, v.byteOffset <= bin.count, v.byteLength <= bin.count - v.byteOffset else { throw Failure.notAFile }
+                    let dracoBuf = UnsafeRawBufferPointer(rebasing: bin[v.byteOffset..<(v.byteOffset + v.byteLength)])
+                    out.append(Mesh(mesh: try DracoMesh(dracoBuf, position: p.position, batch: p.batch), matrix: matArr, transform: m))
                 }
             }
-            for c in node["children"] as? [Int] ?? [] { try visit(c, m, depth + 1) }
+            for c in node.children { try visit(c, m, depth + 1) }
         }
-        let scenes = gltf["scenes"] as? [[String: Any]] ?? [], scene = gltf["scene"] as? Int ?? 0
-        let children = Set(nodes.flatMap { $0["children"] as? [Int] ?? [] })
-        for r in (scenes.indices.contains(scene) ? scenes[scene]["nodes"] as? [Int] : nil) ?? nodes.indices.filter({ !children.contains($0) }) { try visit(r, nil, 0) }
+
+        var hasRoot = false
+        if gltf.scene >= 0 && gltf.scene < gltf.scenes.count, let sceneNodes = gltf.scenes[gltf.scene] {
+            hasRoot = true
+            for r in sceneNodes { try visit(r, nil, 0) }
+        }
+        if !hasRoot {
+            var isChild = [Bool](repeating: false, count: nodes.count)
+            for node in nodes {
+                for c in node.children where c >= 0 && c < nodes.count { isChild[c] = true }
+            }
+            for r in 0..<nodes.count where !isChild[r] { try visit(r, nil, 0) }
+        }
         guard !out.isEmpty else { throw Failure.noMesh }
         meshes = out
     }
 
-    private static func numbers(_ v: Any?) -> [Double]? { (v as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } }
+    // MARK: Fast bounds-checked UTF-8 JSON parsing (zero ObjC bridging)
 
-    private static func matrix(_ node: [String: Any]) -> [Double] {
-        if let m = numbers(node["matrix"]), m.count == 16 { return m }
-        func read(_ name: String, _ other: [Double]) -> [Double] { numbers(node[name]).flatMap { $0.count == other.count ? $0 : nil } ?? other }
-        let t = read("translation", [0, 0, 0]), q = read("rotation", [0, 0, 0, 1]), s = read("scale", [1, 1, 1])
-        let turn = simd_double3x3(simd_quatd(ix: q[0], iy: q[1], iz: q[2], r: q[3]))
-        let x = turn.columns.0 * s[0], y = turn.columns.1 * s[1], z = turn.columns.2 * s[2]
-        return [x.x, x.y, x.z, 0, y.x, y.y, y.z, 0, z.x, z.y, z.z, 0, t[0], t[1], t[2], 1]
+    private struct GLTFPrimitive {
+        var mode = 4
+        var bufferView = -1
+        var position = -1
+        var batch: Int?
+    }
+    private struct GLTFNode {
+        var transform = matrix_identity_double4x4
+        var mesh: Int?
+        var children: [Int] = []
+    }
+    private struct GLTFBufferView {
+        var byteOffset = 0
+        var byteLength = -1
+    }
+    private struct GLTFData {
+        var scenes: [[Int]?] = []
+        var scene = 0
+        var nodes: [GLTFNode] = []
+        var meshes: [[GLTFPrimitive]] = []
+        var bufferViews: [GLTFBufferView] = []
     }
 
-    private static func times(_ a: [Double], _ b: [Double]) -> [Double] {
-        (0..<16).map { k -> Double in
-            let row = k & 3, column = k & 12
-            var sum = 0.0
-            for i in 0..<4 { sum += a[row + 4 * i] * b[column + i] }
-            return sum
+    private struct JSONCursor {
+        let p: UnsafePointer<UInt8>
+        let end: Int
+        var at: Int
+
+        init(_ buf: UnsafeRawBufferPointer) {
+            var len = buf.count
+            let base = buf.baseAddress?.assumingMemoryBound(to: UInt8.self) ?? UnsafePointer(bitPattern: 1)!
+            while len > 0 && (base[len - 1] == 0 || base[len - 1] == 0x20) { len -= 1 }
+            p = base
+            end = len
+            at = 0
         }
+
+        var isEmpty: Bool { end == 0 }
+
+        @inline(__always) mutating func skipWS() {
+            while at < end {
+                let c = p[at]
+                if c == 0x20 || c == 0x09 || c == 0x0a || c == 0x0d { at += 1 } else { break }
+            }
+        }
+
+        @inline(__always) mutating func expect(_ byte: UInt8) throws {
+            skipWS()
+            guard at < end, p[at] == byte else { throw Failure.notAFile }
+            at += 1
+        }
+
+        @inline(__always) mutating func peek() -> UInt8? {
+            skipWS()
+            return at < end ? p[at] : nil
+        }
+
+        /// Reads a raw string token slice (between quotes) if it has no backslash escapes; otherwise falls back to decoded String.
+        @inline(__always) mutating func scanStringRaw() throws -> (start: Int, len: Int, escaped: Bool) {
+            skipWS()
+            guard at < end, p[at] == 0x22 else { throw Failure.notAFile }
+            at += 1
+            let start = at
+            var escaped = false
+            while at < end {
+                let c = p[at]
+                if c == 0x22 {
+                    let len = at - start
+                    at += 1
+                    return (start, len, escaped)
+                }
+                if c == 0x5c {
+                    escaped = true
+                    at += 2
+                    guard at <= end else { throw Failure.notAFile }
+                    continue
+                }
+                if c < 0x20 { throw Failure.notAFile }
+                at += 1
+            }
+            throw Failure.notAFile
+        }
+
+        @inline(__always) func rawEquals(_ tok: (start: Int, len: Int, escaped: Bool), _ ascii: StaticString) -> Bool {
+            guard !tok.escaped, tok.len == ascii.utf8CodeUnitCount else { return false }
+            let target = ascii.utf8Start
+            let src = p + tok.start
+            for i in 0..<tok.len where src[i] != target[i] { return false }
+            return true
+        }
+
+        mutating func readString() throws -> String {
+            let tok = try scanStringRaw()
+            if !tok.escaped {
+                return String(decoding: UnsafeBufferPointer(start: p + tok.start, count: tok.len), as: UTF8.self)
+            }
+            return try decodeEscapedString(tok.start, tok.len)
+        }
+
+        private func decodeEscapedString(_ start: Int, _ len: Int) throws -> String {
+            var bytes: [UInt8] = []
+            bytes.reserveCapacity(len)
+            var i = start
+            let lim = start + len
+            while i < lim {
+                let c = p[i]
+                if c != 0x5c { bytes.append(c); i += 1; continue }
+                i += 1
+                guard i < lim else { throw Failure.notAFile }
+                let esc = p[i]; i += 1
+                switch esc {
+                case 0x22, 0x5c, 0x2f: bytes.append(esc)
+                case 0x62: bytes.append(0x08)
+                case 0x66: bytes.append(0x0c)
+                case 0x6e: bytes.append(0x0a)
+                case 0x72: bytes.append(0x0d)
+                case 0x74: bytes.append(0x09)
+                case 0x75:
+                    guard i + 4 <= lim, let u = parseHex4(i) else { throw Failure.notAFile }
+                    i += 4
+                    var scalar: UInt32 = u
+                    if (0xd800...0xdbff).contains(u), i + 6 <= lim, p[i] == 0x5c, p[i + 1] == 0x75, let low = parseHex4(i + 2), (0xdc00...0xdfff).contains(low) {
+                        i += 6
+                        scalar = 0x10000 + ((u - 0xd800) << 10) + (low - 0xdc00)
+                    }
+                    if let s = UnicodeScalar(scalar) {
+                        for b in String(s).utf8 { bytes.append(b) }
+                    }
+                default: throw Failure.notAFile
+                }
+            }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+
+        private func parseHex4(_ i: Int) -> UInt32? {
+            var v: UInt32 = 0
+            for k in 0..<4 {
+                let c = p[i + k]
+                let d: UInt32
+                if c >= 0x30 && c <= 0x39 { d = UInt32(c - 0x30) }
+                else if c >= 0x41 && c <= 0x46 { d = UInt32(c - 0x41 + 10) }
+                else if c >= 0x61 && c <= 0x66 { d = UInt32(c - 0x61 + 10) }
+                else { return nil }
+                v = (v << 4) | d
+            }
+            return v
+        }
+
+        /// Fast ASCII Double parser (handles integers, decimals, scientific notation).
+        @inline(__always) static func parseASCIIFloat(_ ptr: UnsafePointer<UInt8>, _ len: Int) -> Double? {
+            guard len > 0 else { return nil }
+            var i = 0
+            var neg = false
+            if ptr[0] == 0x2d { neg = true; i = 1 } else if ptr[0] == 0x2b { i = 1 }
+            guard i < len else { return nil }
+            var intPart: UInt64 = 0
+            var digits = 0
+            var fracScale: Double = 1
+            var fracPart: UInt64 = 0
+            var fracDigits = 0
+            var simple = true
+            while i < len {
+                let c = ptr[i]
+                if c >= 0x30 && c <= 0x39 {
+                    if digits < 18 {
+                        intPart = intPart &* 10 &+ UInt64(c - 0x30)
+                        digits += 1
+                    } else { simple = false; break }
+                    i += 1
+                } else { break }
+            }
+            if simple && i < len && ptr[i] == 0x2e {
+                i += 1
+                while i < len {
+                    let c = ptr[i]
+                    if c >= 0x30 && c <= 0x39 {
+                        if fracDigits < 9 {
+                            fracPart = fracPart &* 10 &+ UInt64(c - 0x30)
+                            fracScale *= 10
+                            fracDigits += 1
+                        } else if digits + fracDigits < 18 {
+                            simple = false; break
+                        }
+                        i += 1
+                    } else { break }
+                }
+            }
+            if simple && i == len && (digits > 0 || fracDigits > 0) {
+                let v = Double(intPart) + (fracDigits > 0 ? Double(fracPart) / fracScale : 0)
+                return neg ? -v : v
+            }
+            // Fallback for scientific notation or >18 digits
+            let str = String(decoding: UnsafeBufferPointer(start: ptr, count: len), as: UTF8.self)
+            return Double(str)
+        }
+
+        mutating func readNumberToken() throws -> (start: Int, len: Int) {
+            skipWS()
+            let start = at
+            guard at < end else { throw Failure.notAFile }
+            if p[at] == 0x2d { at += 1 }
+            guard at < end, p[at] >= 0x30 && p[at] <= 0x39 else { throw Failure.notAFile }
+            while at < end && p[at] >= 0x30 && p[at] <= 0x39 { at += 1 }
+            if at < end && p[at] == 0x2e {
+                at += 1
+                guard at < end, p[at] >= 0x30 && p[at] <= 0x39 else { throw Failure.notAFile }
+                while at < end && p[at] >= 0x30 && p[at] <= 0x39 { at += 1 }
+            }
+            if at < end && (p[at] == 0x65 || p[at] == 0x45) {
+                at += 1
+                if at < end && (p[at] == 0x2b || p[at] == 0x2d) { at += 1 }
+                guard at < end, p[at] >= 0x30 && p[at] <= 0x39 else { throw Failure.notAFile }
+                while at < end && p[at] >= 0x30 && p[at] <= 0x39 { at += 1 }
+            }
+            return (start, at - start)
+        }
+
+        mutating func readDouble() throws -> Double {
+            let tok = try readNumberToken()
+            guard let v = Self.parseASCIIFloat(p + tok.start, tok.len) else { throw Failure.notAFile }
+            return v
+        }
+
+        mutating func readInt() throws -> Int {
+            skipWS()
+            guard at < end else { throw Failure.notAFile }
+            let start = at
+            var neg = false
+            if p[at] == 0x2d { neg = true; at += 1 }
+            guard at < end, p[at] >= 0x30 && p[at] <= 0x39 else { throw Failure.notAFile }
+            var val: Int64 = 0
+            var overflow = false
+            while at < end && p[at] >= 0x30 && p[at] <= 0x39 {
+                let d = Int64(p[at] - 0x30)
+                if val > (Int64.max - d) / 10 { overflow = true } else { val = val * 10 + d }
+                at += 1
+            }
+            // If fractional/exponent follows, parse as Double and truncate
+            if at < end && (p[at] == 0x2e || p[at] == 0x65 || p[at] == 0x45) {
+                at = start
+                let d = try readDouble()
+                guard d.isFinite, let exact = Int(exactly: d.rounded(.towardZero)) else { throw Failure.notAFile }
+                return exact
+            }
+            guard !overflow else { throw Failure.notAFile }
+            return Int(neg ? -val : val)
+        }
+
+        mutating func skipValue(depth: Int = 0) throws {
+            guard depth < 64 else { throw Failure.notAFile }
+            skipWS()
+            guard at < end else { throw Failure.notAFile }
+            switch p[at] {
+            case 0x22: // string
+                _ = try scanStringRaw()
+            case 0x7b: // object
+                at += 1
+                skipWS()
+                if at < end && p[at] == 0x7d { at += 1; return }
+                while true {
+                    _ = try scanStringRaw()
+                    try expect(0x3a)
+                    try skipValue(depth: depth + 1)
+                    skipWS()
+                    guard at < end else { throw Failure.notAFile }
+                    if p[at] == 0x2c { at += 1 } else if p[at] == 0x7d { at += 1; return } else { throw Failure.notAFile }
+                }
+            case 0x5b: // array
+                at += 1
+                skipWS()
+                if at < end && p[at] == 0x5d { at += 1; return }
+                while true {
+                    try skipValue(depth: depth + 1)
+                    skipWS()
+                    guard at < end else { throw Failure.notAFile }
+                    if p[at] == 0x2c { at += 1 } else if p[at] == 0x5d { at += 1; return } else { throw Failure.notAFile }
+                }
+            case 0x74: // true
+                guard at + 4 <= end, p[at + 1] == 0x72, p[at + 2] == 0x75, p[at + 3] == 0x65 else { throw Failure.notAFile }
+                at += 4
+            case 0x66: // false
+                guard at + 5 <= end, p[at + 1] == 0x61, p[at + 2] == 0x6c, p[at + 3] == 0x73, p[at + 4] == 0x65 else { throw Failure.notAFile }
+                at += 5
+            case 0x6e: // null
+                guard at + 4 <= end, p[at + 1] == 0x75, p[at + 2] == 0x6c, p[at + 3] == 0x6c else { throw Failure.notAFile }
+                at += 4
+            case 0x2d, 0x30...0x39:
+                _ = try readNumberToken()
+            default:
+                throw Failure.notAFile
+            }
+        }
+
+        mutating func readObject(_ body: (inout JSONCursor, (start: Int, len: Int, escaped: Bool)) throws -> Void) throws {
+            try expect(0x7b)
+            skipWS()
+            if at < end && p[at] == 0x7d { at += 1; return }
+            while true {
+                let key = try scanStringRaw()
+                try expect(0x3a)
+                try body(&self, key)
+                skipWS()
+                guard at < end else { throw Failure.notAFile }
+                if p[at] == 0x2c { at += 1 } else if p[at] == 0x7d { at += 1; return } else { throw Failure.notAFile }
+            }
+        }
+
+        mutating func readArray(_ body: (inout JSONCursor) throws -> Void) throws {
+            try expect(0x5b)
+            skipWS()
+            if at < end && p[at] == 0x5d { at += 1; return }
+            while true {
+                try body(&self)
+                skipWS()
+                guard at < end else { throw Failure.notAFile }
+                if p[at] == 0x2c { at += 1 } else if p[at] == 0x5d { at += 1; return } else { throw Failure.notAFile }
+            }
+        }
+
+        mutating func readDoubleArray() throws -> [Double]? {
+            guard peek() == 0x5b else { try skipValue(); return nil }
+            var out: [Double] = []
+            try readArray { c in
+                if let ch = c.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                    out.append(try c.readDouble())
+                } else {
+                    try c.skipValue()
+                }
+            }
+            return out
+        }
+
+        mutating func readIntArray() throws -> [Int]? {
+            guard peek() == 0x5b else { try skipValue(); return nil }
+            var out: [Int] = []
+            try readArray { c in
+                if let ch = c.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                    out.append(try c.readInt())
+                } else {
+                    try c.skipValue()
+                }
+            }
+            return out
+        }
+
+        mutating func readMetresColumn() throws -> [Double?] {
+            guard peek() == 0x5b else { try skipValue(); return [] }
+            var out: [Double?] = []
+            try readArray { c in
+                guard let ch = c.peek() else { throw Failure.notAFile }
+                var val: Double?
+                if ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                    val = try c.readDouble()
+                } else if ch == 0x22 {
+                    let tok = try c.scanStringRaw()
+                    if !tok.escaped { val = Self.parseASCIIFloat(c.p + tok.start, tok.len) }
+                    else { val = Double(try c.decodeEscapedString(tok.start, tok.len)) }
+                } else {
+                    try c.skipValue()
+                }
+                if let v = val, v > 0 && v < 10_000 { out.append(v) } else { out.append(nil) }
+            }
+            return out
+        }
+
+        mutating func readStringColumn() throws -> [String?] {
+            guard peek() == 0x5b else { try skipValue(); return [] }
+            var out: [String?] = []
+            try readArray { c in
+                if c.peek() == 0x22 { out.append(try c.readString()) }
+                else { try c.skipValue(); out.append(nil) }
+            }
+            return out
+        }
+    }
+
+    private static func parseFeatureTable(_ buf: UnsafeRawBufferPointer) throws -> SIMD3<Double> {
+        var c = JSONCursor(buf)
+        if c.isEmpty { return .zero }
+        var rtc: [Double]?
+        try c.readObject { cur, key in
+            if cur.rawEquals(key, "RTC_CENTER") {
+                rtc = try cur.readDoubleArray()
+            } else {
+                try cur.skipValue()
+            }
+        }
+        let v = rtc ?? [0, 0, 0]
+        guard v.count == 3 else { throw Failure.notAFile }
+        return SIMD3(v[0], v[1], v[2])
+    }
+
+    private static func parseBatchTable(_ buf: UnsafeRawBufferPointer) throws -> Table {
+        var c = JSONCursor(buf)
+        var t = Table()
+        if c.isEmpty { return t }
+        try c.readObject { cur, key in
+            if cur.rawEquals(key, "DACH_MAX") {
+                t.top = try cur.readMetresColumn()
+            } else if cur.rawEquals(key, "GELAENDEPUNKT") {
+                t.ground = try cur.readMetresColumn()
+            } else if cur.rawEquals(key, "OBJEKTART") {
+                t.kind = try cur.readStringColumn()
+            } else if cur.rawEquals(key, "gml:id") {
+                t.name = try cur.readStringColumn()
+            } else {
+                try cur.skipValue()
+            }
+        }
+        return t
+    }
+
+    private static func parseGLTF(_ buf: UnsafeRawBufferPointer) throws -> GLTFData {
+        var c = JSONCursor(buf)
+        var out = GLTFData()
+        guard !c.isEmpty else { return out }
+        try c.readObject { cur, key in
+            if cur.rawEquals(key, "scene") {
+                if let ch = cur.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) { out.scene = try cur.readInt() }
+                else { try cur.skipValue() }
+            } else if cur.rawEquals(key, "scenes") {
+                if cur.peek() == 0x5b {
+                    try cur.readArray { arr in
+                        var sNodes: [Int]?
+                        if arr.peek() == 0x7b {
+                            try arr.readObject { o, k in
+                                if o.rawEquals(k, "nodes") { sNodes = try o.readIntArray() } else { try o.skipValue() }
+                            }
+                        } else { try arr.skipValue() }
+                        out.scenes.append(sNodes)
+                    }
+                } else { try cur.skipValue() }
+            } else if cur.rawEquals(key, "bufferViews") {
+                if cur.peek() == 0x5b {
+                    try cur.readArray { arr in
+                        var bv = GLTFBufferView()
+                        if arr.peek() == 0x7b {
+                            try arr.readObject { o, k in
+                                if o.rawEquals(k, "byteOffset"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                    bv.byteOffset = try o.readInt()
+                                } else if o.rawEquals(k, "byteLength"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                    bv.byteLength = try o.readInt()
+                                } else { try o.skipValue() }
+                            }
+                        } else { try arr.skipValue() }
+                        out.bufferViews.append(bv)
+                    }
+                } else { try cur.skipValue() }
+            } else if cur.rawEquals(key, "nodes") {
+                if cur.peek() == 0x5b {
+                    try cur.readArray { arr in
+                        var node = GLTFNode()
+                        var mat: [Double]?, tr: [Double]?, rot: [Double]?, sc: [Double]?
+                        if arr.peek() == 0x7b {
+                            try arr.readObject { o, k in
+                                if o.rawEquals(k, "matrix") { mat = try o.readDoubleArray() }
+                                else if o.rawEquals(k, "translation") { tr = try o.readDoubleArray() }
+                                else if o.rawEquals(k, "rotation") { rot = try o.readDoubleArray() }
+                                else if o.rawEquals(k, "scale") { sc = try o.readDoubleArray() }
+                                else if o.rawEquals(k, "mesh"), let ch = o.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) { node.mesh = try o.readInt() }
+                                else if o.rawEquals(k, "children") { node.children = try o.readIntArray() ?? [] }
+                                else { try o.skipValue() }
+                            }
+                        } else { try arr.skipValue() }
+                        if let m = mat, m.count == 16 {
+                            node.transform = simd_double4x4(
+                                SIMD4(m[0], m[1], m[2], m[3]),
+                                SIMD4(m[4], m[5], m[6], m[7]),
+                                SIMD4(m[8], m[9], m[10], m[11]),
+                                SIMD4(m[12], m[13], m[14], m[15])
+                            )
+                        } else if tr != nil || rot != nil || sc != nil {
+                            let t = tr?.count == 3 ? tr! : [0.0, 0.0, 0.0]
+                            let q = rot?.count == 4 ? rot! : [0.0, 0.0, 0.0, 1.0]
+                            let s = sc?.count == 3 ? sc! : [1.0, 1.0, 1.0]
+                            let turn = simd_double3x3(simd_quatd(ix: q[0], iy: q[1], iz: q[2], r: q[3]))
+                            let x = turn.columns.0 * s[0], y = turn.columns.1 * s[1], z = turn.columns.2 * s[2]
+                            node.transform = simd_double4x4(
+                                SIMD4(x.x, x.y, x.z, 0),
+                                SIMD4(y.x, y.y, y.z, 0),
+                                SIMD4(z.x, z.y, z.z, 0),
+                                SIMD4(t[0], t[1], t[2], 1)
+                            )
+                        }
+                        out.nodes.append(node)
+                    }
+                } else { try cur.skipValue() }
+            } else if cur.rawEquals(key, "meshes") {
+                if cur.peek() == 0x5b {
+                    try cur.readArray { arr in
+                        var prims: [GLTFPrimitive] = []
+                        if arr.peek() == 0x7b {
+                            try arr.readObject { o, k in
+                                if o.rawEquals(k, "primitives") && o.peek() == 0x5b {
+                                    try o.readArray { pa in
+                                        var pr = GLTFPrimitive()
+                                        if pa.peek() == 0x7b {
+                                            try pa.readObject { po, pk in
+                                                if po.rawEquals(pk, "mode"), let ch = po.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                                    pr.mode = try po.readInt()
+                                                } else if po.rawEquals(pk, "extensions") && po.peek() == 0x7b {
+                                                    try po.readObject { eo, ek in
+                                                        if eo.rawEquals(ek, "KHR_draco_mesh_compression") && eo.peek() == 0x7b {
+                                                            try eo.readObject { dro, drk in
+                                                                if dro.rawEquals(drk, "bufferView"), let ch = dro.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                                                    pr.bufferView = try dro.readInt()
+                                                                } else if dro.rawEquals(drk, "attributes") && dro.peek() == 0x7b {
+                                                                    try dro.readObject { ao, ak in
+                                                                        if ao.rawEquals(ak, "POSITION"), let ch = ao.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                                                            pr.position = try ao.readInt()
+                                                                        } else if ao.rawEquals(ak, "_BATCHID"), let ch = ao.peek(), ch == 0x2d || (ch >= 0x30 && ch <= 0x39) {
+                                                                            pr.batch = try ao.readInt()
+                                                                        } else { try ao.skipValue() }
+                                                                    }
+                                                                } else { try dro.skipValue() }
+                                                            }
+                                                        } else { try eo.skipValue() }
+                                                    }
+                                                } else { try po.skipValue() }
+                                            }
+                                        } else { try pa.skipValue() }
+                                        if pr.position >= 0 && pr.bufferView >= 0 { prims.append(pr) }
+                                    }
+                                } else { try o.skipValue() }
+                            }
+                        } else { try arr.skipValue() }
+                        out.meshes.append(prims)
+                    }
+                } else { try cur.skipValue() }
+            } else {
+                try cur.skipValue()
+            }
+        }
+        return out
     }
 }
