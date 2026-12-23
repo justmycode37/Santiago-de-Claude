@@ -211,7 +211,7 @@ final class Station3DStore {
         rides = StationRide.rides(of: request)
         guard !rides.isEmpty else { return }
         for i in rides.indices { rides[i].place(in: model) }
-        for r in rides { controller.setVehicle(r.vehicle, role: r.id) }
+        controller.setVehicles(rides.map { ($0.id, $0.vehicle) })
         overviewAgain()
         for r in rides where r.train.isTrain {
             work.append(Task {
@@ -252,7 +252,7 @@ final class Station3DStore {
     private func drawTrains() async {
         guard let model, let controller else { return }
         for i in rides.indices { rides[i].place(in: model) }
-        for r in rides { controller.setVehicle(r.vehicle, role: r.id) }
+        controller.setVehicles(rides.map { ($0.id, $0.vehicle) })
         let doors = Doors(from: ride(.alight)?.doorStop, to: ride(.board)?.doorStop)
         guard doors != aimed, doors != Doors(), picked == nil, !exploring, !isLayout, let from = request.from, let to = request.to else { return overviewAgain() }
         aimed = doors
