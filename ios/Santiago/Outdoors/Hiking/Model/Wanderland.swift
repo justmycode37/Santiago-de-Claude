@@ -36,7 +36,7 @@ nonisolated enum Wanderland {
         var r = URLRequest(url: api.appending(path: "profile.json"))
         r.httpMethod = "POST"
         r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        let line = Hike.thin(hike.points, 300).map { lv95($0.at) }.map { "[\($0.e),\($0.n)]" }.joined(separator: ",")
+        let line = Hike.thinInParts(hike.points, starts: hike.starts, 300, at: \.at.coordinate).all.map { lv95($0.at) }.map { "[\($0.e),\($0.n)]" }.joined(separator: ",")
         let geometry = "{\"type\":\"LineString\",\"coordinates\":[\(line)]}"
         r.httpBody = Data("geom=\(geometry.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")&sr=2056&nb_points=300".utf8)
         return r

@@ -132,15 +132,17 @@ private struct HikeProfileCurve: View {
     let profile: HikeProfile
 
     var body: some View {
-        let samples = Array(profile.samples.enumerated()), end = profile.samples.last?.km ?? 0
+        // (a part each: where one ends and the next begins higher up, nobody climbed)
+        let samples = profile.parts.enumerated().flatMap { n, part in part.map { (part: n, at: $0) } }
+        let all = Array(samples.enumerated()), end = profile.samples.last?.km ?? 0
         let heights = profile.heightsShown, ink = Palette.accent
         Chart {
-            ForEach(samples, id: \.offset) { _, s in
-                AreaMark(x: .value("Distance", s.km), yStart: .value("Lowest", heights.lowerBound), yEnd: .value("Height", s.height))
+            ForEach(all, id: \.offset) { _, s in
+                AreaMark(x: .value("Distance", s.at.km), yStart: .value("Lowest", heights.lowerBound), yEnd: .value("Height", s.at.height), series: .value("Part", s.part))
                     .foregroundStyle(LinearGradient(colors: [ink.opacity(0.32), ink.opacity(0.06)], startPoint: .top, endPoint: .bottom))
             }
-            ForEach(samples, id: \.offset) { _, s in
-                LineMark(x: .value("Distance", s.km), y: .value("Height", s.height))
+            ForEach(all, id: \.offset) { _, s in
+                LineMark(x: .value("Distance", s.at.km), y: .value("Height", s.at.height), series: .value("Part", s.part))
                     .foregroundStyle(ink)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
