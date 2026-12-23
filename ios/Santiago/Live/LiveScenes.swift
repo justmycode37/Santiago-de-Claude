@@ -25,8 +25,18 @@ enum LiveScenes {
         "tracking-arrived": { app, trip in await follow(app, trip.isEmpty ? "Bern>47.3745,8.5430" : trip) { t in t.steps.lastIndex { $0.isFoot }.map { ($0, 1) } } },
         "tracking-steps": { app, trip in sheet = .large; await all["tracking-ride"]!(app, trip) },
         "tracking-half": { app, trip in sheet = .half; await all["tracking-walk"]!(app, trip) },
+        // (following goes on for ever: what comes on top of it, comes of itself)
+        "tracking-offer": { app, trip in
+            Task { try? await Task.sleep(for: .seconds(12)); tracking?.pretendOffer() }
+            await all["tracking-ride"]!(app, trip)
+        },
+        "tracking-elsewhere": { app, trip in
+            Task { try? await Task.sleep(for: .seconds(12)); app.popToRoot(); app.detent = .half }
+            await all["tracking-ride"]!(app, trip)
+        },
         // a vehicle near Bern station; "line:6" a line's
         "vehicle": { app, _ in
+            app.settings.settings.liveVehicles = true
             app.map.show(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420), zoom: 16, animated: false)
             for _ in 0..<60 where vehicles?.vehicles.isEmpty != false { try? await Task.sleep(for: .milliseconds(250)) }
             guard let v = vehicles?.vehicles.first(where: { $0.live }) ?? vehicles?.vehicles.first else { return }

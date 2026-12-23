@@ -328,7 +328,7 @@ final class TrackingStore {
         }
         showOffer()
     }
-    private func showOffer() { if offer != ride.offer?.words { offer = ride.offer?.words } }
+    private func showOffer() { if !isPretending, offer != ride.offer?.words { offer = ride.offer?.words } }
 
     private func planOn(_ p: RideWatch.Proposal) async throws -> JourneyStore.OnboardOffer? {
         if app.to != to { app.to = to }
@@ -470,4 +470,15 @@ final class TrackingStore {
         let mine = f.activeTrack(now: now).flatMap { t in f.trip.steps[t.i].kind == .ride && t.missed == nil && f.isBoarded(t, now: now) ? f.trip.vehicle(ofRide: f.trip.steps[t.i].ride!, now: now) : nil }
         if live.mineKey != mine { live.mineKey = mine }
     }
+
+    #if DEBUG
+    /// For the scene of the question.
+    func pretendOffer() {
+        isPretending = true
+        offer = follower.map { RideOfferText($0.trip.journey, trip: Kante_V1_Trip(), on: $0, now: now) }
+    }
+    @ObservationIgnored private var isPretending = false
+    #else
+    private let isPretending = false
+    #endif
 }
