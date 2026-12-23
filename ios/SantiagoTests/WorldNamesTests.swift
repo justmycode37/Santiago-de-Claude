@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import Santiago
@@ -19,7 +20,8 @@ struct WorldNamesTests {
     private static func zig(_ v: Int) -> UInt64 { UInt64(bitPattern: Int64(v << 1 ^ v >> 63)) }
 
     private struct Thing { var layer: String, points: [SIMD2<Int>], words: [String: String] }
-    private static func tile(_ things: [Thing]) throws -> VectorTile {
+    private static func tile(_ things: [Thing]) throws -> VectorTile { try VectorTile(packed(things), points: true) }
+    private static func packed(_ things: [Thing]) -> Data {
         var out: [UInt8] = []
         for (name, list) in Dictionary(grouping: things, by: \.layer) {
             var keys: [String] = [], values: [String] = [], features: [UInt8] = []
@@ -40,7 +42,7 @@ struct WorldNamesTests {
             out += field(3, field(1, Array(name.utf8)) + features + keys.flatMap { field(3, Array($0.utf8)) }
                 + values.flatMap { v in field(4, Double(v).map { whole(4, Int($0)) } ?? field(1, Array(v.utf8))) } + whole(5, 4096) + whole(15, 2))
         }
-        return try VectorTile(Data(out), points: true)
+        return Data(out)
     }
 
     /// Letters that are full squares of 12 × 18 with room of 14.
@@ -208,6 +210,24 @@ struct WorldNamesTests {
         #expect(at(2.5, 17) == [255, 255, 255, 255], "the halo beside it")
         #expect(at(0.5, 17) == [0, 0, 0, 0] && at(9, 1) == [0, 0, 0, 0])
         #expect(p.bytes.enumerated().allSatisfy { i, v in v <= p.bytes[i | 3] })
+    }
+
+    /// An accent apart from its letter, and one swisstopo's typefaces lack: the first is written whole, the second without it, and no letter goes missing.
+    @Test func noLetterGoesMissing() {
+        #expect(NameWriting.ranges("Zu\u{308}rich") == [0] && NameWriting.ranges("Œ") == [1] && NameWriting.ranges("Hạ") == [0, 30] && NameWriting.ranges("a\u{2011}b") == [0, 32])
+        func letters(_ text: String) -> [UInt32] {
+            var asked: [UInt32] = []
+            _ = NameWriting(text, Self.look) { c in
+                guard c < 0x180 else { return nil }
+                asked.append(c)
+                return NameGlyphs.Glyph(advance: 14)
+            }
+            // (each is asked for three times: twice how wide it is, and where it stands)
+            return Array(asked.suffix(asked.count / 3))
+        }
+        #expect(letters("Zu\u{308}r") == Array("Zür".unicodeScalars.map(\.value)))
+        #expect(letters("Hạ\u{2011}ế") == Array("Ha-e".unicodeScalars.map(\.value)))
+        #expect(letters("5\u{2032}\u{202f}山") == Array("5' ".unicodeScalars.map(\.value)))
     }
 
     @Test func longNamesAreBrokenAndHeightsAreSmaller() throws {
