@@ -144,6 +144,7 @@ struct ARCameraView: UIViewRepresentable {
         }
 
         private func handle(_ buffer: CVPixelBuffer, transform: simd_float4x4, intrinsics: simd_float3x3, resolution: CGSize, timestamp: TimeInterval, state now: CameraState) {
+            guard runs else { return } // (the last one, after the camera was stopped)
             // (a picture has come: the camera itself runs, whatever the tracking still does)
             report(now == .starting ? .live : now)
             let orientation = CameraOrientation.of(view), portrait = orientation == .right || orientation == .left
