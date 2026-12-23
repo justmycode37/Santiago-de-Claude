@@ -214,7 +214,10 @@ final class JourneyStore {
 
     var isOnline: Bool { online() }
 
-    private func say(_ text: String) { notice = Notice(id: (notice?.id ?? 0) + 1, text: text) }
+    private func say(_ text: String, _ haptic: Haptic = .warning) {
+        notice = Notice(id: (notice?.id ?? 0) + 1, text: text)
+        Haptics.play(haptic)
+    }
     func noticeShown() { notice = nil }
 
     // MARK: Choosing
@@ -740,7 +743,11 @@ final class JourneyStore {
     func isSaved(_ j: Journey) -> Bool? { draft(of: j).map { saved.find($0, now: now()) != nil } }
     /// Saves the journey on show, or removes it.
     func toggleSaved() { if let j = selected { toggleSaved(j) } }
-    func toggleSaved(_ j: Journey) { if let d = draft(of: j), let text = saved.toggle(d, now: now()) { say(text) } }
+    func toggleSaved(_ j: Journey) {
+        guard let d = draft(of: j) else { return }
+        // (it says nothing when it removes one)
+        if let text = saved.toggle(d, now: now()) { say(text, text == SavedJourneyLog.Message.saved ? .success : .warning) } else { Haptics.play(.toggle(false)) }
+    }
 
     // MARK: Joining a friend's trip
 

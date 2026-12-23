@@ -59,6 +59,7 @@ struct JourneysScreen: View {
             if isNew { (isNew, store.fitted) = (false, nil) }
             fitSelected()
         }
+        .haptic(trigger: store.phase) { _, now in if case .failed = now { .failure } else { now == .noRoute ? .warning : nil } }
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }
@@ -151,7 +152,7 @@ struct JourneysScreen: View {
     }
 
     @ViewBuilder private var leaveNow: some View {
-        if !store.query.isNow { Button("Leave now") { store.query = .init(); store.plan() }.buttonStyle(.chip()) }
+        if !store.query.isNow { Button("Leave now") { Haptics.play(.select); store.query = .init(); store.plan() }.buttonStyle(.chip()) }
     }
 
     private var joining: some View {
@@ -182,6 +183,7 @@ struct JourneysScreen: View {
     private func tabs(_ walk: Journey) -> some View {
         let fastest = store.journeys.map(\.durationS).min() ?? 0
         return Picker("Way to go", selection: Binding(get: { onFoot }, set: { foot in
+            Haptics.play(.select)
             onFoot = foot
             if let j = foot ? walk : store.journeys.first(where: { $0.id == store.bestID }) ?? store.journeys.first { store.select(j) }
         })) {
@@ -210,7 +212,7 @@ struct JourneysScreen: View {
                 .contextMenu { menu(row) }
             }
             if made.hidden > 0 {
-                Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
+                Button { Haptics.play(.select); withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
                     .buttonStyle(PressFade())
             }
         }

@@ -13,7 +13,7 @@ struct SavedJourneysList: View {
             VStack(alignment: .leading, spacing: 0) {
                 SheetHeading("Saved journeys") {
                     if list.count > SavedJourneyLog.shown {
-                        Button(all ? "Show less" : "Show all") { withAnimation(.snappy) { all.toggle() } }.foregroundStyle(Palette.accentInk)
+                        Button(all ? "Show less" : "Show all") { Haptics.play(.select); withAnimation(.snappy) { all.toggle() } }.foregroundStyle(Palette.accentInk)
                     }
                 }
                 let shown = all ? list : Array(list.prefix(SavedJourneyLog.shown))
@@ -49,7 +49,7 @@ struct SavedJourneysList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressFade())
-            Button { withAnimation(.snappy) { store.saved.remove(saved.id) } } label: {
+            Button { Haptics.play(.toggle(false)); withAnimation(.snappy) { store.saved.remove(saved.id) } } label: {
                 Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(PressFade())

@@ -153,7 +153,7 @@ private struct Expander: View {
 
     var body: some View {
         let isOpen = open.contains(key)
-        Button { if isOpen { open.remove(key) } else { open.insert(key) } } label: {
+        Button { Haptics.play(.select); if isOpen { open.remove(key) } else { open.insert(key) } } label: {
             HStack(spacing: 5) {
                 text.multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").imageScale(.small).fontWeight(.semibold).rotationEffect(.degrees(isOpen ? 180 : 0))
@@ -186,6 +186,7 @@ private struct Tag: View {
 
 /// Puts a step on the map, or the whole journey again.
 private func toggle(_ step: Int, _ focus: Binding<StepFocus?>) {
+    Haptics.play(.select)
     focus.wrappedValue = focus.wrappedValue?.step == step && focus.wrappedValue?.direction == nil && focus.wrappedValue?.platform != true ? nil : StepFocus(step: step)
 }
 
@@ -252,7 +253,7 @@ private struct WalkExtras: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(directions.enumerated()), id: \.offset) { n, d in
                         let isOn = focus?.step == step && focus?.direction == n
-                        Button { focus = StepFocus(step: step, direction: n) } label: { DirectionLabel(direction: d, isOn: isOn) }
+                        Button { Haptics.play(.select); focus = StepFocus(step: step, direction: n) } label: { DirectionLabel(direction: d, isOn: isOn) }
                             .buttonStyle(PressFade())
                             .accessibilityAddTraits(isOn ? .isSelected : [])
                     }
@@ -264,11 +265,11 @@ private struct WalkExtras: View {
 
     private func stepper(_ n: Int) -> some View {
         HStack(spacing: 4) {
-            Button { focus?.direction = n - 1 } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle()) }
+            Button { Haptics.play(.select); focus?.direction = n - 1 } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .disabled(n <= 0)
                 .accessibilityLabel("Previous direction")
             Text("\(n + 1) of \(directions.count)").monospacedDigit().contentTransition(.numericText())
-            Button { focus?.direction = n + 1 } label: { Image(systemName: "chevron.forward").frame(width: 44, height: 44).contentShape(Rectangle()) }
+            Button { Haptics.play(.select); focus?.direction = n + 1 } label: { Image(systemName: "chevron.forward").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .disabled(n + 1 >= directions.count)
                 .accessibilityLabel("Next direction")
         }
@@ -495,7 +496,7 @@ private struct RideStep: View {
     }
 
     private func standCard(_ s: RideItem.Stand) -> some View {
-        Button { focus = focus == StepFocus(step: item.step, platform: true) ? nil : StepFocus(step: item.step, platform: true) } label: {
+        Button { Haptics.play(.select); focus = focus == StepFocus(step: item.step, platform: true) ? nil : StepFocus(step: item.step, platform: true) } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
                     if let side = s.side { Text(verbatim: side).font(.subheadline.weight(.semibold)) }
@@ -636,7 +637,7 @@ private struct OtherWays: View {
 
     var body: some View {
         let isOpen = open.contains(key)
-        Button { if isOpen { open.remove(key) } else { open.insert(key) } } label: {
+        Button { Haptics.play(.select); if isOpen { open.remove(key) } else { open.insert(key) } } label: {
             HStack(spacing: 5) {
                 Text("Or")
                 ForEach(Array(ways.badges.enumerated()), id: \.offset) { LineBadge($1, compact: true) }
