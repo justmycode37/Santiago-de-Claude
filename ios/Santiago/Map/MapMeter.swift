@@ -73,7 +73,7 @@ final class MapMeter: NSObject {
     private var last: CFTimeInterval?, every = 1 / 60.0
     private var frames: [Frame] = []
     private var busy = 0.0, awake: CFTimeInterval?
-    private var worked = 0.0
+    private var worked = 0.0, commits = 0.0
     /// Seconds this thread has worked so far.
     private static func work() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 }
 
@@ -88,6 +88,15 @@ final class MapMeter: NSObject {
             MainActor.assumeIsolated { self.turned(what) }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes)
+        // `render`: MapLibre's drawing, from its call for a frame to the end of it. `commit`: Core Animation's (it comes at 2,000,000 before the loop waits).
+        let all = CFRunLoopActivity.beforeTimers.rawValue | CFRunLoopActivity.beforeSources.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
+        let drawn = CFRunLoopObserverCreateWithHandler(nil, all, true, .min) { _, _ in
+            MainActor.assumeIsolated { if let t = MapCost.drawingSince { MapCost.add("render", CACurrentMediaTime() - t); MapCost.drawingSince = nil } }
+        }
+        let before = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_999_999) { _, _ in MainActor.assumeIsolated { self.commits = CACurrentMediaTime() } }
+        let after = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { _, _ in MainActor.assumeIsolated { MapCost.add("commit", CACurrentMediaTime() - self.commits) } }
+        for o in [drawn, before, after] { CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes) }
+        defer { for o in [drawn, before, after] { CFRunLoopRemoveObserver(CFRunLoopGetMain(), o, .commonModes) } }
         var lines: [String] = []
         let legs: [(String, [(CLLocationCoordinate2D, Double, Double, Double)])] = [
             ("pan", [(LiveGeo.offset(c, east: 500, north: 0), 16.5, 0, 0), (LiveGeo.offset(c, east: 0, north: -500), 16.5, 0, 0)]),
@@ -106,7 +115,7 @@ final class MapMeter: NSObject {
         }
         link.invalidate()
         CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
-        Self.show(lines.joined(separator: "\n"), on: map)
+        Self.show((lines + ["SHADERS on the main thread", ShaderTimes.report]).joined(separator: "\n"), on: map)
     }
 
     private func turned(_ what: CFRunLoopActivity) {

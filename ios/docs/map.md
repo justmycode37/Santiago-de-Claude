@@ -19,8 +19,10 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapCanvas.swift` | The views: MapLibre's, the board with the markers over it, who the map is from |
 | `MapStyle.swift` | The ground's styles, `Resources/Data/Map/ground-*.json` |
 | `MapWorld.swift` | What the world in 3D (`map-3d.md`) is to the map |
+| `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
+| `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -60,6 +62,9 @@ app.map.follow = .location                     // .none, .location, .heading
   the middle, `fit` and the map's source keep clear of it and move up with it.
 - Before the map has a size, moves are kept and made then.
 - Any move ends `follow`. A pan by the traveller ends it too.
+- `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
+  (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
+  2D again. `MapModel.has3D` is false until the world in 3D is in: the map opens flat, and "3D" only tilts it.
 - With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do).
 
 A camera that follows something has the map for itself, until anything else moves it: the traveller's finger, the locate and
@@ -184,6 +189,7 @@ vehicle is, how its parts lie along the way, who waits behind whom.
 - Tilted, the bodies have sides and windows: pictures laid over each side, not paths.
 - While the map moves, new pictures and layers are made for 3 ms a frame at most; until its turn a vehicle stays a dot. Its
   parts are laid out anew every fourth frame only; between, the whole body is moved, turned and scaled with the ground as one layer.
+  On the flat map all vehicles together are drawn anew some 20 times a second, and between go with the ground as one.
 
 It is all Core Animation layers on one `MapGround`, pictures drawn once and then only moved. A display link runs whenever a
 vehicle is known, the map is near enough and somebody sees it; it draws as seldom as nobody sees a difference
@@ -250,9 +256,20 @@ colours are ours. A new layer of theirs stops the script until it has been given
 - The camera is moved in one place, `MapHost.send`.
 - Shapes are sources and layers of the style, under its names (`slot-shapes`) or on top. Another style (dark, satellite) is
   loaded behind a picture of the last one, and all shapes go into it again.
-- Tiles, fonts and signs seen lately stay on the phone (300 MB).
+- Of swisstopo's places only those stay that a traveller looks for or finds the way by (`PLACES` in the script): museums, churches, parks,
+  hospitals; schools from near; no offices and firms. Where a name of ours stands theirs give way: an unseen layer on top (`name-room`)
+  takes the room in MapLibre's own search for collisions.
+- After every move the map comes to rest once and lays out the names, whether MapLibre tells of it or not (`settleSoon`).
 - `MapHost.world` is the way in for the world in 3D: its layer, the height of its ground for markers, names and taps, and
   `showsFlat`, which hides everything flat.
+
+## Offline
+
+Tiles, fonts and signs seen lately stay on the phone (300 MB). `MapKeep` adds two small packs: 2.5 km round where the traveller is, and the
+journey that is followed (from near where one walks, boards and gets off, the rides up to zoom 12). Not in Low Data Mode. They hold a few dozen tiles each:
+[swisstopo's terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi) ask for fair use of the service ("an average of 20,000 users per
+day … corresponds to fair use") and that whole datasets for offline use come from the download service. Use is free, also commercially, with the
+source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
 
 ## Your location
 
@@ -271,7 +288,8 @@ the way you face. The compass is there while the map is turned; a tap puts north
 off: one off its disc has slipped.
 
 `map-meter` moves the map over Zürich HB for 12 seconds with 200 vehicles on it and writes on the map how many
-frames were late, how long the main thread was busy and with what (`MapCost`). `map-meter:bare` is the map alone,
+frames were late, how long the main thread worked (`cpu`: this counts on a busy Mac), how long it took and with what (`MapCost`; `render` is
+MapLibre's drawing, `commit` Core Animation's). `map-meter:bare` is the map alone,
 `map-meter:vehicles` and `map-meter:markers` one of the two:
 
 ```sh
