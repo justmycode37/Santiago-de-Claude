@@ -124,14 +124,16 @@ final class WorldRenderer {
         self.camera = camera
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
         let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
-        guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { last = 0; return }
+        let isFlat = !wanted && blend == 0
+        guard !isFlat || parts.contains(where: \.drawsFlat), pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { last = 0; return }
         let began = CACurrentMediaTime(), mark = signposts.beginInterval("prepare")
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
-        if step > 0, keepsUp { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime) }
+        // (a frame that had time says nothing about whether the phone keeps up)
+        if step > 0, keepsUp, !isFlat, !hadTime { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime) }
         context.quality = budget.quality
-        context.triangles = 0
+        context.begin()
 
         gpu.ring.begin(commands)
         gpu.arena.sweep(finished: gpu.ring.finished)
@@ -144,6 +146,14 @@ final class WorldRenderer {
         self.frame = frame
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
+        if isFlat {
+            for p in parts where p.drawsFlat { if p.prepare(frame, context) { again = true } }
+            uniformsAt = gpu.ring.write(uniforms(frame, SIMD2<Float>(pixels)))
+            drawn = true
+            follow(again)
+            cpu = CACurrentMediaTime() - began
+            return
+        }
         for p in parts where p.prepare(frame, context) { again = true }
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear), goal = isShown ? 1.0 : 0.0
         // The flat map is back under the world a few degrees before it is seen: it reads a part of its tiles again (6 of 27, measured).
@@ -156,12 +166,13 @@ final class WorldRenderer {
             again = again || blend != goal
         }
         if blend == 1, goal == 1, hides, !covers { cover(true) }
-        guard blend > 0, let targets = targets(pixels) else { if again || !settled { wantsFrame() }; return }
+        guard blend > 0, let targets = targets(pixels) else { follow(again || !settled); return }
 
         for p in parts { p.before(commands, frame, context) }
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
         let uniforms = gpu.ring.write(uniforms(frame, used))
+        uniformsAt = uniforms
         let d = MTLRenderPassDescriptor(), a = d.colorAttachments[0]!, sky = context.look.sky
         a.texture = targets.colour
         a.resolveTexture = targets.picture
@@ -185,7 +196,7 @@ final class WorldRenderer {
         }
         e.endEncoding()
         drawn = true
-        if again || !settled { wantsFrame() }
+        follow(again || !settled)
         cpu = CACurrentMediaTime() - began
         numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
     }
@@ -197,7 +208,9 @@ final class WorldRenderer {
 
     /// Into the map's own pass.
     func compose(_ e: any MTLRenderCommandEncoder) {
-        guard drawn, let compose, let targets else { return }
+        guard drawn, let compose, let frame else { return }
+        defer { over(e, frame) }
+        guard blend > 0, let targets else { return }
         var blend = Float(blend), part = part
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)
@@ -205,6 +218,29 @@ final class WorldRenderer {
         e.setFragmentBytes(&blend, length: MemoryLayout<Float>.stride, index: 0)
         e.setFragmentTexture(targets.picture, index: 0)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    /// Where this frame's uniforms are in the ring.
+    private var uniformsAt = 0
+    private func over(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame) {
+        e.setDepthStencilState(gpu.always)
+        e.setVertexBuffer(gpu.ring.buffer, offset: uniformsAt, index: 0)
+        e.setFragmentBuffer(gpu.ring.buffer, offset: uniformsAt, index: 0)
+        for p in parts { p.over(e, frame, context, blend: blend) }
+    }
+
+    /// The next frame: at once, or when the slowest of what moves is worth it.
+    private var pausing: Task<Void, Never>?, hadTime = false
+    private func follow(_ atOnce: Bool) {
+        pausing?.cancel()
+        pausing = nil
+        hadTime = !atOnce
+        if atOnce { wantsFrame(); return }
+        guard let pause = context.pause else { return }
+        pausing = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0.001, pause - 0.004)))
+            if !Task.isCancelled { self?.wantsFrame() }
+        }
     }
 
     // MARK: The camera

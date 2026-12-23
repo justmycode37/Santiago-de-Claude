@@ -23,4 +23,10 @@ protocol MapWorld: AnyObject {
     func themeChanged(_ t: MapTheme)
     /// The map's shapes have changed (`MapHost.shapes`): the world draws them itself.
     func shapesChanged()
+    /// The vehicles, for the world to draw, on the flat map too (`VehicleLayer` gives them).
+    var vehicles: (any VehicleSource)? { get set }
+    /// It draws them now: the layer has only the ring, the taps and what VoiceOver says.
+    var drawsVehicles: Bool { get }
+    /// Where the world draws one this moment.
+    func place(of vehicle: String) -> CLLocationCoordinate2D?
 }

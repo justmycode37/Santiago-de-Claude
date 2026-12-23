@@ -28,6 +28,11 @@ protocol WorldPart: AnyObject {
     /// Draws. `WorldUniforms` is bound at buffer 0 of both stages, the ground's pictures at
     /// `WorldGround.bind`'s places; buffers from 2 and textures from 4 are the part's own.
     func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext)
+    /// Whether it also has something to draw on the flat map now (`over`).
+    var drawsFlat: Bool { get }
+    /// Draws into the map's own picture, over the world and at full sharpness, on the flat map too: without depth, with pipelines made for
+    /// `WorldGPU.Target.map`. - Parameter blend: how much of the world is there, 0…1
+    func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, blend: Double)
     /// The system is short of memory, or the map is flat for a while: give back what can be had again.
     func shrink()
 }
@@ -35,6 +40,8 @@ protocol WorldPart: AnyObject {
 extension WorldPart {
     func build(_ gpu: WorldGPU) async throws {}
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
+    var drawsFlat: Bool { false }
+    func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, blend: Double) {}
     func shrink() {}
 }
 
@@ -62,6 +69,11 @@ final class WorldContext {
     var quality = Budget.Quality()
     /// Triangles the parts have drawn in this frame, for the numbers; each part keeps to its own share of `Budget.triangles`.
     var triangles = 0
+    /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
+    func soon(_ seconds: Double) { pause = min(pause ?? seconds, seconds) }
+    fileprivate(set) var pause: Double?
+    func begin() { (triangles, pause) = (0, nil) }
+
     /// Fewer and only the nearest tiles: little data to use, or a phone in a pocket.
     var lean = false
 

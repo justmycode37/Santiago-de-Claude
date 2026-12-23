@@ -65,6 +65,7 @@ final class WorldMap: MapWorld {
         path.start(queue: .global(qos: .utility))
         strain()
         WorldParts.add(to: r)
+        r.add(cars)
         // (for the next start; not while the map is still being drawn for the first time)
         Task(priority: .background) {
             try? await Task.sleep(for: .seconds(20))
@@ -117,8 +118,21 @@ final class WorldMap: MapWorld {
         var look = t.dark ? WorldLook.dark : .light
         look.satellite = t.satellite
         renderer.context.look = look
+        carsFeed?.theme = t
     }
 
     /// (the journey's line and what else lies on the map: the world's own ribbon, not yet there)
     func shapesChanged() {}
+
+    private let cars = VehiclePart()
+    private var carsFeed: VehicleFeed?
+    weak var vehicles: (any VehicleSource)? {
+        didSet {
+            guard vehicles !== oldValue else { return }
+            carsFeed = vehicles.flatMap { v in host.map { VehicleFeed(v, theme: $0.theme) } }
+            cars.source = carsFeed
+        }
+    }
+    var drawsVehicles: Bool { cars.drawsFlat }
+    func place(of vehicle: String) -> CLLocationCoordinate2D? { cars.place(of: vehicle) }
 }

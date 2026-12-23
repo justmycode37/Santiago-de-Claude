@@ -6,7 +6,7 @@ import Foundation
 nonisolated final class VehicleBodies {
     let paths: HopPaths
     /// Where the front of a line's tram halts at an edge (`PlatformPack.detail.tramMarks`), by the edge and the line's name.
-    var stopMark: ((CLLocationCoordinate2D, String) -> CLLocationCoordinate2D?)? { didSet { (marks, joined) = ([:], [:]) } }
+    var stopMark: (@Sendable (CLLocationCoordinate2D, String) -> CLLocationCoordinate2D?)? { didSet { (marks, joined) = ([:], [:]) } }
     /// What it said (each is asked for several times a frame), and the ways with their ends laid on the marks.
     private var marks: [Halt: CLLocationCoordinate2D?] = [:]
     private var joined: [Joined: LiveLine] = [:]
