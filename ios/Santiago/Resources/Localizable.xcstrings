@@ -710,6 +710,28 @@
         }
       }
     },
+    "%@ min late": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ min Verspätung"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ min de retard"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ min di ritardo"
+          }
+        }
+      }
+    },
     "%@ no longer gets you there in time: route not changed": {
       "localizations": {
         "de": {
@@ -5573,6 +5595,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Il più vicino possibile lungo il percorso"
+          }
+        }
+      }
+    },
+    "As of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stand %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "État à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiornato alle %@"
           }
         }
       }
@@ -11886,6 +11930,28 @@
         }
       }
     },
+    "Departures near you": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrten in Ihrer Nähe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départs près de vous"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenze vicino a te"
+          }
+        }
+      }
+    },
     "Departures unavailable": {
       "localizations": {
         "de": {
@@ -18175,6 +18241,28 @@
         }
       }
     },
+    "Home, Work and the places you starred. A tap plans the trip there.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuhause, Arbeit und die Orte mit Stern. Antippen plant die Fahrt dorthin."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domicile, Travail et les lieux avec une étoile. Un toucher planifie le trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casa, Lavoro e i luoghi con la stella. Un tocco pianifica il viaggio."
+          }
+        }
+      }
+    },
     "Hospital": {
       "extractionState": "manual",
       "localizations": {
@@ -24368,6 +24456,28 @@
         }
       }
     },
+    "New departures": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Abfahrten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveaux départs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuove partenze"
+          }
+        }
+      }
+    },
     "New to Switzerland": {
       "localizations": {
         "de": {
@@ -24453,6 +24563,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Avanti"
+          }
+        }
+      }
+    },
+    "Next departures": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste Abfahrten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prochains départs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossime partenze"
+          }
+        }
+      }
+    },
+    "Next departures of ${stop}": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste Abfahrten ab ${stop}"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prochains départs de ${stop}"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prossime partenze da ${stop}"
           }
         }
       }
@@ -24872,6 +25026,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna connessione"
+          }
+        }
+      }
+    },
+    "No connection · as of %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Verbindung · Stand %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas de connexion · état à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna connessione · aggiornato alle %@"
           }
         }
       }
@@ -27192,6 +27368,28 @@
         }
       }
     },
+    "Now open Santiago. It plans the trip there if you do so within 15 minutes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen Sie jetzt Santiago. Die App plant die Fahrt dorthin, wenn Sie das in den nächsten 15 Minuten tun."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez maintenant Santiago. L’app planifie le trajet si vous le faites dans les 15 minutes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ora apri Santiago. L’app pianifica il viaggio se lo fai entro 15 minuti."
+          }
+        }
+      }
+    },
     "OK": {
       "localizations": {
         "de": {
@@ -28056,6 +28254,28 @@
         }
       }
     },
+    "Open departures": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrten öffnen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les départs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri le partenze"
+          }
+        }
+      }
+    },
     "Open group": {
       "localizations": {
         "de": {
@@ -28162,6 +28382,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aprire l’app per un altro percorso."
+          }
+        }
+      }
+    },
+    "Open the departures of ${stop}": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abfahrten ab ${stop} öffnen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les départs de ${stop}"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri le partenze da ${stop}"
+          }
+        }
+      }
+    },
+    "Open the departures of a stop in Santiago. They then show here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen Sie in Santiago die Abfahrten einer Haltestelle. Dann stehen sie hier."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez les départs d’un arrêt dans Santiago. Ils s’affichent ensuite ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri le partenze di una fermata in Santiago. Poi appaiono qui."
           }
         }
       }
@@ -28344,6 +28608,28 @@
         }
       }
     },
+    "Opens the departures of a stop in Santiago.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet die Abfahrten einer Haltestelle in Santiago."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre les départs d’un arrêt dans Santiago."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apre le partenze di una fermata in Santiago."
+          }
+        }
+      }
+    },
     "Opens the search": {
       "localizations": {
         "de": {
@@ -28362,6 +28648,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apre la ricerca"
+          }
+        }
+      }
+    },
+    "Opens the search of Santiago.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet die Suche von Santiago."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre la recherche de Santiago."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apre la ricerca di Santiago."
           }
         }
       }
@@ -29890,6 +30198,50 @@
         }
       }
     },
+    "Plan a trip to ${target}": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrt zu ${target} planen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planifier un trajet vers ${target}"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pianifica un viaggio verso ${target}"
+          }
+        }
+      }
+    },
+    "Plan the trip there": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrt dorthin planen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planifier le trajet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pianifica il viaggio"
+          }
+        }
+      }
+    },
     "Planned": {
       "localizations": {
         "de": {
@@ -29930,6 +30282,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pianificazione da bordo…"
+          }
+        }
+      }
+    },
+    "Plans the trip home from where you are.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plant die Fahrt nach Hause ab Ihrem Standort."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planifie le trajet vers la maison depuis votre position."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pianifica il viaggio verso casa da dove ti trovi."
+          }
+        }
+      }
+    },
+    "Plans the trip to one of your saved places from where you are.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plant die Fahrt zu einem gespeicherten Ort ab Ihrem Standort."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planifie le trajet vers un de vos lieux enregistrés depuis votre position."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pianifica il viaggio verso uno dei tuoi luoghi salvati da dove ti trovi."
+          }
+        }
+      }
+    },
+    "Plans the trip to work from where you are.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plant die Fahrt zur Arbeit ab Ihrem Standort."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planifie le trajet vers le travail depuis votre position."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pianifica il viaggio al lavoro da dove ti trovi."
           }
         }
       }
@@ -31298,6 +31716,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rampa, su a %@"
+          }
+        }
+      }
+    },
+    "Reading the place…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Ort wird gelesen…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture du lieu…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lettura del luogo…"
           }
         }
       }
@@ -33078,6 +33518,50 @@
         }
       }
     },
+    "Santiago does not know this stop.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago kennt diese Haltestelle nicht."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago ne connaît pas cet arrêt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago non conosce questa fermata."
+          }
+        }
+      }
+    },
+    "Santiago has no departures for this stop.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago hat keine Abfahrten für diese Haltestelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago n’a pas de départs pour cet arrêt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago non ha partenze per questa fermata."
+          }
+        }
+      }
+    },
     "Santiago reads stop signs and the displays of buses, trams and trains to show you your stop, your vehicle and the way. The pictures stay on your iPhone.": {
       "localizations": {
         "de": {
@@ -33096,6 +33580,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Santiago legge i cartelli delle fermate e i display di bus, tram e treni per mostrarti la fermata, il veicolo e la strada. Le immagini restano sul tuo iPhone."
+          }
+        }
+      }
+    },
+    "Santiago searches for this place, and you pick the right one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago sucht diesen Ort, und Sie wählen den richtigen aus."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago cherche ce lieu, et vous choisissez le bon."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santiago cerca questo luogo e tu scegli quello giusto."
           }
         }
       }
@@ -33610,6 +34116,28 @@
         }
       }
     },
+    "Says and shows the next departures of a stop.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sagt und zeigt die nächsten Abfahrten einer Haltestelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dit et affiche les prochains départs d’un arrêt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dice e mostra le prossime partenze di una fermata."
+          }
+        }
+      }
+    },
     "School": {
       "localizations": {
         "de": {
@@ -33811,6 +34339,28 @@
         }
       }
     },
+    "Search for ${text}": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach ${text} suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chercher ${text}"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca ${text}"
+          }
+        }
+      }
+    },
     "Search for a place to save": {
       "localizations": {
         "de": {
@@ -34005,6 +34555,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ricerca non disponibile"
+          }
+        }
+      }
+    },
+    "Searches for a stop, a place or an address in Santiago.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sucht in Santiago eine Haltestelle, einen Ort oder eine Adresse."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cherche un arrêt, un lieu ou une adresse dans Santiago."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca una fermata, un luogo o un indirizzo in Santiago."
           }
         }
       }
@@ -35688,6 +36260,28 @@
         }
       }
     },
+    "Shows the departures of the stop nearest to you.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt die Abfahrten der nächsten Haltestelle."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche les départs de l’arrêt le plus proche."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra le partenze della fermata più vicina."
+          }
+        }
+      }
+    },
     "Shows the place": {
       "localizations": {
         "de": {
@@ -37022,6 +37616,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stella"
+          }
+        }
+      }
+    },
+    "Star a place in Santiago. It then shows here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markieren Sie in Santiago einen Ort mit einem Stern. Dann steht er hier."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marquez un lieu d’une étoile dans Santiago. Il s’affiche ensuite ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contrassegna un luogo con una stella in Santiago. Poi appare qui."
           }
         }
       }
@@ -39219,6 +39835,28 @@
         }
       }
     },
+    "Tap for new departures.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für neue Abfahrten tippen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touchez pour de nouveaux départs."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocca per nuove partenze."
+          }
+        }
+      }
+    },
     "Tap the map to save a place": {
       "localizations": {
         "de": {
@@ -39531,6 +40169,28 @@
         }
       }
     },
+    "Text": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testo"
+          }
+        }
+      }
+    },
     "Th": {
       "extractionState": "manual",
       "localizations": {
@@ -39621,6 +40281,28 @@
         }
       }
     },
+    "That place is no longer saved.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Ort ist nicht mehr gespeichert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lieu n’est plus enregistré."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo luogo non è più salvato."
+          }
+        }
+      }
+    },
     "That place is not in a bike area.": {
       "localizations": {
         "de": {
@@ -39661,6 +40343,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questo luogo non è in un comprensorio sciistico."
+          }
+        }
+      }
+    },
+    "That trip is no longer in your search history.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Fahrt ist nicht mehr im Suchverlauf."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce trajet n’est plus dans l’historique de recherche."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo viaggio non è più nella cronologia delle ricerche."
           }
         }
       }
@@ -40480,6 +41184,72 @@
         }
       }
     },
+    "The next departure from %@: %@ to %@ at %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die nächste Abfahrt ab %1$@: %2$@ nach %3$@ um %4$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le prochain départ de %1$@ : %2$@ vers %3$@ à %4$@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La prossima partenza da %1$@: %2$@ per %3$@ alle %4$@."
+          }
+        }
+      }
+    },
+    "The next departures from %@: %@ to %@ at %@, then %@ to %@ at %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die nächsten Abfahrten ab %1$@: %2$@ nach %3$@ um %4$@, dann %5$@ nach %6$@ um %7$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les prochains départs de %1$@ : %2$@ vers %3$@ à %4$@, puis %5$@ vers %6$@ à %7$@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le prossime partenze da %1$@: %2$@ per %3$@ alle %4$@, poi %5$@ per %6$@ alle %7$@."
+          }
+        }
+      }
+    },
+    "The next departures of a stop. Without one of its own, the stop you opened last in Santiago.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die nächsten Abfahrten einer Haltestelle. Ohne Auswahl die Haltestelle, die Sie zuletzt in Santiago geöffnet haben."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les prochains départs d’un arrêt. Sans choix, l’arrêt que vous avez ouvert en dernier dans Santiago."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le prossime partenze di una fermata. Senza una scelta, la fermata che hai aperto per ultima in Santiago."
+          }
+        }
+      }
+    },
     "The order of its coaches could not be loaded.": {
       "localizations": {
         "de": {
@@ -40938,6 +41708,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Impossibile caricare il modello 3D della stazione. Controlla la connessione e riprova."
+          }
+        }
+      }
+    },
+    "The stop of a departures widget, also while the app is closed, and the stop you ask Siri about. Your position is not sent with it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Haltestelle eines Abfahrten-Widgets, auch wenn die App geschlossen ist, und die Haltestelle, nach der Sie Siri fragen. Ihre Position wird dabei nicht gesendet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’arrêt d’un widget de départs, même quand l’app est fermée, et l’arrêt sur lequel vous interrogez Siri. Votre position n’est pas envoyée avec."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La fermata di un widget delle partenze, anche ad app chiusa, e la fermata di cui chiedi a Siri. La tua posizione non viene inviata."
           }
         }
       }
@@ -41671,6 +42463,28 @@
         }
       }
     },
+    "This build of Santiago cannot take places from other apps.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Version von Santiago kann keine Orte aus anderen Apps übernehmen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette version de Santiago ne peut pas recevoir de lieux d’autres apps."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa versione di Santiago non può ricevere luoghi da altre app."
+          }
+        }
+      }
+    },
     "This device has no camera the app can use.": {
       "localizations": {
         "de": {
@@ -41866,6 +42680,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questo mese"
+          }
+        }
+      }
+    },
+    "This place is not in Switzerland.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Ort liegt nicht in der Schweiz."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lieu n’est pas en Suisse."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo luogo non è in Svizzera."
           }
         }
       }
@@ -43559,6 +44395,28 @@
         }
       }
     },
+    "Trip home": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrt nach Hause"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trajet vers la maison"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viaggio verso casa"
+          }
+        }
+      }
+    },
     "Trip on the lock screen": {
       "localizations": {
         "de": {
@@ -43621,6 +44479,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Viaggio salvato nella cronologia viaggi"
+          }
+        }
+      }
+    },
+    "Trip to a saved place": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrt zu einem gespeicherten Ort"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trajet vers un lieu enregistré"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viaggio verso un luogo salvato"
+          }
+        }
+      }
+    },
+    "Trip to work": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fahrt zur Arbeit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trajet vers le travail"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viaggio al lavoro"
           }
         }
       }
@@ -45875,6 +46777,29 @@
         }
       }
     },
+    "Walk to Platform 8": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu Gleis 8 gehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aller à la voie 8"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andare al binario 8"
+          }
+        }
+      }
+    },
     "Walk to the main entrance": {
       "localizations": {
         "de": {
@@ -46586,6 +47511,28 @@
         }
       }
     },
+    "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures. A place you share with the app waits here until you open it, for 15 minutes at most.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was Widgets, Siri, Spotlight und das App-Symbol zeigen: die Namen Ihrer Orte, die zuletzt geöffnete Haltestelle und ihre Abfahrten. Ein Ort, den Sie mit der App teilen, wartet hier, bis Sie sie öffnen, höchstens 15 Minuten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce que montrent les widgets, Siri, Spotlight et l’icône de l’app : les noms de vos lieux, le dernier arrêt ouvert et ses départs. Un lieu que vous partagez avec l’app attend ici que vous l’ouvriez, 15 minutes au plus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze. Un luogo che condividi con l’app aspetta qui finché non la apri, al massimo 15 minuti."
+          }
+        }
+      }
+    },
     "What you search and the middle of the map to about 100 m, or a point you tap to about 1 m.": {
       "localizations": {
         "de": {
@@ -47226,6 +48173,28 @@
         }
       }
     },
+    "Which stop?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Welche Haltestelle?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quel arrêt ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quale fermata?"
+          }
+        }
+      }
+    },
     "Which travelcard or saver ticket would pay off for you.": {
       "localizations": {
         "de": {
@@ -47532,6 +48501,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "Con l’app chiusa una notifica avvisa quando scendere."
+          }
+        }
+      }
+    },
+    "Without a choice: Home, Work and the places starred first.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Auswahl: Zuhause, Arbeit und die zuerst markierten Orte."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans choix : Domicile, Travail et les premiers lieux avec une étoile."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senza una scelta: Casa, Lavoro e i primi luoghi con la stella."
+          }
+        }
+      }
+    },
+    "Without one: the stop you opened last in Santiago.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Auswahl: die Haltestelle, die Sie zuletzt in Santiago geöffnet haben."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans choix : l’arrêt que vous avez ouvert en dernier dans Santiago."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senza una scelta: la fermata che hai aperto per ultima in Santiago."
           }
         }
       }

@@ -1,0 +1,47 @@
+# Outside the app (iOS)
+
+Widgets, controls, Siri, Spotlight, the icon's menu, the share sheet and links. Each of them only makes a link; the app carries it out
+in one place, so all of them behave the same.
+
+## How it works
+
+| Part | Where |
+|---|---|
+| The links the app gives out (`santiago://open#go=home`, `work`, `departures`, `board&id=8507000`, `saved&id=`, `recent&id=`, `search&q=`) | `SantiagoShared/Model/OutsideLink` |
+| Every address the app takes: those, a shared journey, a shared place, `geo:` | `Santiago/Outside/Model/AppLink` |
+| Carrying it out: waits for the sheet and the question about your position, closes Settings, the camera or the tour | `Santiago/Outside/AppRouter` |
+| What the app tells the outside: words, saved places, last stop | `Santiago/Outside/OutsideRoot`, `SantiagoShared/Model/OutsideStore` |
+| The icon's menu | `QuickActions`, `Model/IconShortcuts` |
+| Siri, Shortcuts, Spotlight, the Action button | `SantiagoShared/Intents`, `Santiago/Outside/Intents` |
+| Widgets and controls | `SantiagoWidgets`; their views are in `SantiagoShared/Views`, so that the app can draw them for pictures |
+| The share sheet | `SantiagoShare` |
+
+A GPX file is not a link: Outdoors opens it.
+
+**App group.** The app and its extensions share `group.app.omniroute.santiago`. A build that is not signed for it still runs: the app
+keeps its values for itself, widgets show a stop you choose for them, but not the last one or your places, and the share sheet says that
+it cannot pass the place on. Saved places are written there with their name and symbol, never with their position.
+
+**Language.** The app can speak another language than the iPhone. It writes the words the extensions show into the group
+(`OutsideWords`, `ShareWords`). Names in the widget gallery, in Shortcuts and what Siri says follow the iPhone.
+
+**Departures.** The widget asks the engine itself (`OutsideBoard`, a small reader of its messages; the app's client is too large for an
+extension). One answer holds many departures, from which the timeline is made. It asks again after 20 to 30 minutes, later at night, and
+after a failure it goes on showing what it has, with its age.
+
+**The share sheet** cannot open the app: iOS has no public way for it. It keeps the place for 15 minutes, says so, and the app takes it
+when you open it.
+
+**The icon's menu** shows four entries at most. Home and Work make room for the latest searches while they are not set.
+
+## Adding one
+
+- **A link:** a case in `OutsideLink` (address and reading), what it does in `AppRouter.carryOut`, a line in `AppLinkTests`.
+- **A shortcut for Siri:** an intent that calls `OutsideActions.open`, a phrase in `SantiagoShortcuts` (ten at most) and its translations
+  in `Resources/AppShortcuts.xcstrings`.
+- **A widget or control:** its views in `SantiagoShared/Views`, the widget in `SantiagoWidgets`, a line in `SantiagoWidgets.swift`, a scene
+  in `OutsideScenes`.
+- **A text:** in the extensions through `OutsideWords` or `ShareWords`; then `scripts/build-string-catalog.mjs`, which also writes the
+  extensions' own small catalogs.
+
+Pictures: `scripts/dev.sh shot outside-widgets out.png` (also `outside-lock`, `outside-share`, `outside-siri`, `outside-open:<link>`).

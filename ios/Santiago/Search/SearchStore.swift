@@ -41,6 +41,8 @@ final class SearchStore {
     @ObservationIgnored var spotTask: Task<Void, Never>?
     /// A short note over the sheet ("Home saved").
     private(set) var notice: SearchNotice?
+    /// Counts up where the search field is to be typed in at once (opened from outside).
+    var wantsField = 0
     /// The screens opened over the search: the saved places, the search history.
     var page: SearchPage?
     /// A dropped pin's name once it is known: the card shows this in place of the pin it was opened with.
