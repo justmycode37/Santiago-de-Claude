@@ -225,11 +225,15 @@ private nonisolated struct DracoFlags {
 }
 
 /// Symbols with a probability each (rANS) using a single packed lookup table (symbol | freq | slot offset).
+/// Uses a compact 16 KB `UInt32` table for the common 12-bit small-alphabet case (`tags`, connectivity contexts),
+/// and a `UInt64` table for wider alphabets.
 private nonisolated struct DracoSymbols {
     private let p: UnsafePointer<UInt8>, bits: UInt32, mask: UInt32, base: UInt32
     private var at: Int, state: UInt32
-    /// Packed entry: bits 0..<20 symbol, bits 20..<41 chance (freq), bits 41..<61 offset (rest - before[s]).
-    private let lut: UnsafePointer<UInt64>
+    /// Compact 32-bit LUT when `bits == 12 && n <= 128`: bits 0..<7 sym, 7..<20 freq, 20..<32 off.
+    private let lut32: UnsafePointer<UInt32>?
+    /// Wide 64-bit LUT: bits 0..<20 sym, 20..<41 freq, 41..<61 off.
+    private let lut64: UnsafePointer<UInt64>?
 
     /// - Parameter length: the bits of the largest symbol
     init(_ b: inout DracoBytes, length: Int, _ memory: DracoMemory) throws {
@@ -239,7 +243,9 @@ private nonisolated struct DracoSymbols {
         base = 4 << bits
         let n = try b.varint()
         guard n > 0, n / 64 <= b.left else { throw DracoMesh.Failure.damaged }
-        let lutMut = try memory.raw(Int(whole), as: UInt64.self)
+        let useCompact = (bits == 12 && n <= 128)
+        let l32: UnsafeMutablePointer<UInt32>? = useCompact ? try memory.raw(Int(whole), as: UInt32.self) : nil
+        let l64: UnsafeMutablePointer<UInt64>? = useCompact ? nil : try memory.raw(Int(whole), as: UInt64.self)
         var i = 0
         var sum: UInt32 = 0
         while i < n {
@@ -258,21 +264,32 @@ private nonisolated struct DracoSymbols {
             }
             if c > 0 {
                 guard i < (1 << 20), c <= whole &- sum else { throw DracoMesh.Failure.damaged }
-                let baseEntry = UInt64(i) | (UInt64(c) << 20)
                 var k = Int(sum)
                 let end = k + Int(c)
-                var off: UInt64 = 0
-                while k < end {
-                    lutMut[k] = baseEntry | (off << 41)
-                    k += 1
-                    off += 1
+                if let l32 {
+                    let baseEntry = UInt32(i) | (c << 7)
+                    var off: UInt32 = 0
+                    while k < end {
+                        l32[k] = baseEntry | (off << 20)
+                        k += 1
+                        off &+= 1
+                    }
+                } else if let l64 {
+                    let baseEntry = UInt64(i) | (UInt64(c) << 20)
+                    var off: UInt64 = 0
+                    while k < end {
+                        l64[k] = baseEntry | (off << 41)
+                        k += 1
+                        off &+= 1
+                    }
                 }
                 sum &+= c
             }
             i += 1
         }
         guard sum == whole else { throw DracoMesh.Failure.damaged }
-        lut = UnsafePointer(lutMut)
+        lut32 = l32.map { UnsafePointer($0) }
+        lut64 = l64.map { UnsafePointer($0) }
         let size = try b.varint(), head = b.p + b.at
         try b.skip(size)
         p = head
@@ -280,11 +297,23 @@ private nonisolated struct DracoSymbols {
     }
 
     @inline(__always) mutating func next() -> UInt32 {
-        while state < base && at > 0 {
+        if state < base && at > 0 {
             at -= 1
             state = (state &<< 8) | UInt32(p[at])
+            while state < base && at > 0 {
+                at -= 1
+                state = (state &<< 8) | UInt32(p[at])
+            }
         }
-        let entry = lut[Int(state & mask)]
+        if let lut32 {
+            let entry = lut32[Int(state & 0xfff)]
+            let sym = entry & 0x7f
+            let freq = (entry >> 7) & 0x1fff
+            let off = entry >> 20
+            state = (state >> 12) &* freq &+ off
+            return sym
+        }
+        let entry = lut64![Int(state & mask)]
         let sym = UInt32(entry & 0xfffff)
         let freq = UInt32((entry >> 20) & 0x1fffff)
         let off = UInt32(entry >> 41)
