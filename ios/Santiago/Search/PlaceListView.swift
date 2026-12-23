@@ -73,7 +73,7 @@ struct ListedPlaceRow: View {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: place.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                    if !kind.isEmpty { Text(verbatim: SearchWords.string(kind)).font(.subheadline).foregroundStyle(.secondary) }
+                    if !kind.isEmpty { Text(verbatim: SearchWords.line(kind)).font(.subheadline).foregroundStyle(.secondary) }
                     if let line { line.font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 5 : 2) }
                     if let a = place.address, !a.isEmpty { Text(verbatim: a).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1) }
                 }
