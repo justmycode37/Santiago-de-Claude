@@ -7,7 +7,8 @@ struct StopCardBoard: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.scenePhase) private var scene
-    @State private var model = DeparturesModel()
+    /// Made once the card is on the screen: the card is drawn again at every fix, and a default would be made anew each time.
+    @State private var model: DeparturesModel?
     @State private var limit = DepartureBoard.few
     @State private var near: [PlatformStop] = []
     @State private var round = 0
@@ -17,8 +18,10 @@ struct StopCardBoard: View {
             if !near.isEmpty { alsoNear }
             TimelineView(.periodic(from: .now, by: 5)) { _ in board(now: AppClock.now) }
         }
-        .task(id: "\(stop.id)|\(round)|\(scene == .background)|\(model.isOnline)") {
+        .task(id: "\(stop.id)|\(round)|\(scene == .background)|\(model?.isOnline ?? true)") {
             guard scene != .background else { return }
+            let model = model ?? DeparturesModel()
+            self.model = model
             await model.open(stop, stops: app.stops as? StopStore)
             while !Task.isCancelled {
                 await model.load(stop)
@@ -28,7 +31,7 @@ struct StopCardBoard: View {
         .task(id: stop.id) {
             guard let pack = await (app.stops as? StopStore)?.load()?.pack else { return }
             let own = stop.kanteID.flatMap(pack.stop(id:)) ?? pack.stop(id: stop.id)
-            near = pack.stops(near: stop.coordinate, within: 1000).filter { $0.stop.uic != own?.uic && $0.stop.name != stop.name }.prefix(4).map(\.stop)
+            near = pack.stops(near: stop.coordinate, within: 1000).filter { $0.stop.uic != own?.uic && $0.stop.name != stop.name }.prefix(3).map(\.stop)
         }
     }
 
@@ -67,25 +70,25 @@ struct StopCardBoard: View {
     }
 
     @ViewBuilder private func board(now: Date) -> some View {
-        switch model.phase {
+        switch model?.phase ?? .loading {
         case .loading:
             HStack(spacing: 10) { ProgressView(); Text("Loading departures…").foregroundStyle(.secondary) }.padding(.vertical, 12).accessibilityElement(children: .combine)
         case .failed(let why):
             VStack(alignment: .leading, spacing: 10) {
                 Text(verbatim: why).foregroundStyle(.secondary)
-                Button("Try again") { model.again(); round += 1 }.buttonStyle(.chip())
+                Button("Try again") { model?.again(); round += 1 }.buttonStyle(.chip())
             }
         case .loaded:
-            let list = DepartureList(model.board, edge: nil, now: now, limit: limit)
+            let list = DepartureList(model?.board ?? [], edge: nil, now: now, limit: limit)
             VStack(alignment: .leading, spacing: 0) {
                 if let note = list.note { Text(verbatim: note).foregroundStyle(.secondary).padding(.vertical, 8) }
                 ForEach(list.rows) { row in
                     if row.id != list.rows.first?.id { ThinLine() }
                     if let vehicle = row.vehicle, !row.departure.cancelled {
-                        Button { app.open(.vehicle(vehicle)) } label: { StopBoardRow(row: row) }.buttonStyle(.row).accessibilityHint("Follows it on the map")
+                        Button { search.openVehicle(vehicle) } label: { StopBoardRow(row: row) }.buttonStyle(.row).accessibilityHint("Follows it on the map")
                     } else { StopBoardRow(row: row) }
                 }
-                if let t = model.staleSince { Text("No connection · departures as of \(SwissTime.clock(t.kanteSeconds))").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
+                if let t = model?.staleSince { Text("No connection · departures as of \(SwissTime.clock(t.kanteSeconds))").font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
                 if list.hasMore {
                     Button("Later departures") { withAnimation(.smooth) { limit += DepartureBoard.few } }
                         .font(.body.weight(.medium)).foregroundStyle(Palette.accentInk)
@@ -128,7 +131,11 @@ private struct StopBoardRow: View {
 
     private func platform(_ p: String) -> some View {
         let changed = row.insteadOf != nil
-        return Text(verbatim: p).font(.subheadline.weight(.semibold).monospacedDigit()).fixedSize()
+        return HStack(spacing: 4) {
+            if changed { Image(systemName: "exclamationmark.triangle").imageScale(.small) }
+            Text(verbatim: p).monospacedDigit()
+        }
+            .font(.subheadline.weight(.semibold)).fixedSize()
             .foregroundStyle(changed ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.primary))
             .padding(.horizontal, 7)
             .frame(minWidth: 30, minHeight: 28)

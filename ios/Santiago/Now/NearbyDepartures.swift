@@ -71,7 +71,7 @@ final class NearbyDepartures {
         guard !near.isEmpty else { stops = []; phase = .noStops; refreshed = .now; return }
         stops = near.map { s in
             if var old = stops.first(where: { $0.id == s.id }) { old.stop = s; return old }
-            return Stop(stop: s, services: kept[s.id].map { Self.services($0.board) }, asOf: nil)
+            return Stop(stop: s, services: kept[s.id].map { DepartureBoard.services($0.board, now: AppClock.now) }, asOf: nil)
         }
         phase = .shown
         await withTaskGroup(of: (String, [BoardDeparture]?).self) { group in
@@ -80,11 +80,11 @@ final class NearbyDepartures {
                 guard request == version, let i = stops.firstIndex(where: { $0.id == id }) else { continue }
                 if let board {
                     kept[id] = (board, AppClock.now)
-                    stops[i].services = Self.services(board)
+                    stops[i].services = DepartureBoard.services(board, now: AppClock.now)
                     stops[i].failed = false
                     stops[i].asOf = nil
-                } else if let old = kept[id], !Self.services(old.board).isEmpty {
-                    stops[i].services = Self.services(old.board)
+                } else if let old = kept[id], !DepartureBoard.services(old.board, now: AppClock.now).isEmpty {
+                    stops[i].services = DepartureBoard.services(old.board, now: AppClock.now)
                     stops[i].asOf = old.at
                 } else {
                     stops[i].services = []
@@ -101,17 +101,6 @@ final class NearbyDepartures {
         r.station = s.place.kanteID ?? s.id
         r.limit = 200
         return DepartureBoard.board(try await kante.departures(r))
-    }
-
-    /// The next vehicle of each line and direction, the first four.
-    static func services(_ board: [BoardDeparture], now: Date = AppClock.now, limit: Int = 4) -> [BoardDeparture] {
-        var seen = Set<String>(), out: [BoardDeparture] = []
-        for d in board where d.date >= now {
-            guard seen.insert("\(d.line.label)|\(d.headsign)|\(d.cancelled)").inserted else { continue }
-            out.append(d)
-            if out.count == limit { break }
-        }
-        return out
     }
 }
 
@@ -182,6 +171,7 @@ struct NearbyDeparturesView: View {
 
 private struct NearbyStopSection: View {
     @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
     let entry: NearbyDepartures.Stop
     let now: Date
 
@@ -204,7 +194,7 @@ private struct NearbyStopSection: View {
                 ForEach(services) { d in
                     ThinLine()
                     NearbyDepartureRow(departure: d, now: now, stale: entry.asOf != nil) {
-                        if d.cancelled || d.api.tripID.isEmpty { openBoard() } else { app.open(.vehicle("\(d.api.tripID)|\(d.api.serviceDate)")) }
+                        if d.cancelled || d.api.tripID.isEmpty { openBoard() } else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
                     }
                 }
                 if services.isEmpty {
@@ -287,11 +277,14 @@ struct NearbyDepartureRow: View {
 
     private var direction: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: departure.headsign).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
+            Text(verbatim: departure.towards).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
             if let p = departure.platform {
-                Text("\(departure.noun) \(p)")
-                    .font(.subheadline)
-                    .foregroundStyle(departure.changedPlatform ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.secondary))
+                if let planned = departure.plannedPlatform {
+                    Text(verbatim: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
+                        .accessibilityLabel(Text(verbatim: "\(departure.noun) \(p), \(String(localized: "not \(planned)"))"))
+                } else {
+                    Text(verbatim: "\(departure.noun) \(p)").font(.subheadline).foregroundStyle(.secondary)
+                }
             }
         }
     }
