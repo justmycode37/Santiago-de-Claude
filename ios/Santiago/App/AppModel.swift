@@ -43,8 +43,8 @@ final class AppModel {
     var sheetHeight: CGFloat = 0
     /// Search has the sheet: the field is being typed in, or its list is open.
     var searching = false
-    /// The stops of the timetable by place (Map/), once they are loaded.
-    var stops: StopDirectory?
+    /// The stops of the timetable by place (Map/StopStore.swift).
+    let stops: StopDirectory? = StopStore()
     /// Full-screen pages over the map.
     var showSettings = false
     var showOnboarding = false

@@ -12,6 +12,11 @@ enum MapScenes {
             app.detent = .peek
             go(app, at, or: bern, zoom: 14.5)
         },
+        // each platform and bay round Zürich HB
+        "map-zurich-stops": { app, at in
+            app.detent = .peek
+            go(app, at, or: CLLocationCoordinate2D(latitude: 47.3770, longitude: 8.5405), zoom: 17.5)
+        },
         "map-satellite": { app, at in
             app.detent = .peek
             app.map.style = .satellite
