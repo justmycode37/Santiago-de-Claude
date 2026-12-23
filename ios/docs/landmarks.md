@@ -134,7 +134,7 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 |---|---|---|
 | `grossmuenster` | Grossmünster, Zürich | two towers with their neo-Gothic tops, Romanesque nave |
 | `zuerich-hb` ★ | Zürich Hauptbahnhof, Zürich | the 1871 hall and its triumphal arch, the big shed, the entrances; great |
-| `andreasturm` | Andreasturm, Zürich | 80 m, stepped, façade in a fine grid |
+| `andreasturm` | Andreasturm, Zürich | 80 m, five-sided, its upper half shifted over the lower, light bands round every storey |
 | `prime-tower` | Prime Tower, Zürich | 126 m, widens upwards, greenish glass |
 | `fraumuenster` | Fraumünster, Zürich | one slender spire, Gothic choir |
 | `st-peter-zuerich` | St. Peter, Zürich | the largest dial of a church in Europe (8.7 m) |
@@ -220,5 +220,6 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 | id | Scan to model, median / 95 % | Outline, median | Triangles | Size | Sources, licences | Open |
 |---|---|---|---|---|---|---|
 | `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 41,903 / 5,929 / 623 | 290 kB | swisstopo; photos in `views/bundeshaus.json` | passed |
+| `andreasturm` | 0.04 / 0.37 m (scan of 2024, without the mirror images in its panes) | 0.10 m | 13,988 / 2,321 / 352 | 37 kB | swisstopo; plans of the architects (gigon-guyer.ch) and photos in `views/andreasturm.json`, only looked at | passed; the ground floor, which no scan sees, is from plans and one photo |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.

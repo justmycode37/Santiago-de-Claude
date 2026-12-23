@@ -32,7 +32,7 @@ def build(b):
 
 def volume(b, name, ring, z0, z1, bands, start):
     """Panes in a plane behind bands with a lip at their foot; behind the panes the posts of the inner front, one or two to a window."""
-    pane, posts = offset(ring, -IN), offset(ring, -IN + 0.06); n = len(ring)
+    pane, posts = offset(ring, -IN if b.lod < 2 else -0.05), offset(ring, -IN + 0.06); n = len(ring)
     with b.part(name):
         for (z, t) in bands:
             if b.lod == 0: b.rings([[(x, y, h) for x, y in offset(ring, o)] for o, h in ((-IN - 0.05, z), (0, z), (0, z + 0.09), (-0.07, z + 0.09), (-0.07, t), (-IN - 0.05, t))], BAND, tone=TONE)
@@ -41,6 +41,7 @@ def volume(b, name, ring, z0, z1, bands, start):
         gaps = [(t, z) for (_, t), (z, _) in zip(bands, bands[1:])]
         if bands[0][0] > z0 + 0.3: gaps.insert(0, (z0, bands[0][0]))
         if bands[-1][1] < z1 - 0.3: gaps.append((bands[-1][1], z1))
+        posts_far = gaps if len(gaps) == 1 else [(sum(gaps[0]) / 2, sum(gaps[-1]) / 2)]  # (ends in the middle of a window, where the light is right)
         for i in range(n):
             a, c = pane[i], pane[(i + 1) % n]; P, l = b.on_wall(a, c); m = 2.815; k = max(1, round(l / m)); m = l / k if abs(l / k - m) < 0.12 else m
             us = [0.0] + [q for q in ((m * j if start[i] > 0 else l - m * j) for j in range(1, k + 1)) if 0.7 < q < l - 0.7] + [l]; us.sort()
@@ -54,7 +55,8 @@ def volume(b, name, ring, z0, z1, bands, start):
                 w = v - u; strips = [(0, o + 0.2)] if j == 0 else [(o + u - 0.2, o + u + 0.2)]
                 if w > 2: strips += [(o + u + w / 2 - 0.13, o + u + w / 2 + 0.13)] + ([(o + u + w * 0.25 + 0.02, o + u + w * 0.25 + 0.12)] if b.lod == 0 else [])
                 if j == len(us) - 2: strips.append((o + v - 0.2, lq))
-                for s, q in strips: b.face([Q(s, z0 + 0.02), Q(q, z0 + 0.02), Q(q, z1 - 0.06), Q(s, z1 - 0.06)], POST, tone=TONE - 26)
+                for s, q in strips:  # (storey by storey; a long one would take its shade from its hidden ends)
+                    for z, t in gaps if b.lod == 0 else posts_far: b.face([Q(s, z - 0.03), Q(q, z - 0.03), Q(q, t + 0.03), Q(s, t + 0.03)], POST, tone=TONE - 26)
                 for s, turn in ([(o + 0.2, 1)] if j == 0 else []) + ([(o + v - 0.2, -1)] if j == len(us) - 2 else []): q = [Q(s, z0 + 0.02), Q(s, z0 + 0.02, -0.07), Q(s, z1 - 0.06, -0.07), Q(s, z1 - 0.06)]; b.face(q[::turn], POST, tone=TONE - 26)
                 if b.lod == 0 and j:
                     for z, t in bands: b.face([P(u - 0.02, z + 0.12, IN - 0.02), P(u + 0.02, z + 0.12, IN - 0.02), P(u + 0.02, t - 0.03, IN - 0.02), P(u - 0.02, t - 0.03, IN - 0.02)], BAND, tone=-24)
@@ -87,11 +89,11 @@ def ground(b):
 
 def roof(b):
     """Parapet, gravel, the plant room as high as the parapet, and the coolers and pipes beside it."""
-    inner = offset(HEAD, (-1.15, -1.15, -0.95, -1.15, -1.2)); lip = offset(HEAD, -0.12)
+    inner = offset(HEAD, (-1.15, -1.15, -0.95, -1.15, -1.2)); lip = offset(HEAD, -0.12 if b.lod < 2 else -0.03); top = TOP + (0.05 if b.lod < 2 else 0)
     with b.part('roof'):
-        b.flat(Polygon(lip).difference(Polygon(inner)), TOP + 0.05, 'aluminium')
+        b.flat(Polygon(lip).difference(Polygon(inner)), top, 'aluminium')
         if b.lod < 2: b.rings([[(x, y, z) for x, y in lip] for z in (TOP - 0.02, TOP + 0.05)], 'aluminium')
-        for i in range(5): a, c = inner[i], inner[(i + 1) % 5]; b.face([(*c, 513.5), (*a, 513.5), (*a, TOP + 0.05), (*c, TOP + 0.05)], 'aluminium')
+        for i in range(5): a, c = inner[i], inner[(i + 1) % 5]; b.face([(*c, 513.5), (*a, 513.5), (*a, top), (*c, top)], 'aluminium')
         b.flat(inner, 513.6, 'gravel')
         room = [(-0.9, 3.15), (-6.5, -5.2), (-4.9, -6.4), (-6.1, -9.6), (-5.0, -11.0), (-0.6, -16.5), (3.2, -15.2), (9.3, -5.7)]
         b.prism(room, 513.5, 515.22, 'aluminium', top='zinc')
@@ -115,12 +117,12 @@ def roof(b):
 
 def terrace(b):
     """The planted roof of the base with its skylights, round the foot of the tower."""
-    inner = offset(BASE, -0.55); lip = offset(BASE, -0.12)
+    inner = offset(BASE, -0.55); lip = offset(BASE, -0.12 if b.lod < 2 else -0.03); top = 444.4 if b.lod < 2 else 444.35
     with b.part('terrace'):
-        b.flat(Polygon(lip).difference(Polygon(inner)), 444.4, 'aluminium')
+        b.flat(Polygon(lip).difference(Polygon(inner)), top, 'aluminium')
         if b.lod < 2: b.rings([[(x, y, z) for x, y in lip] for z in (444.33, 444.4)], 'aluminium')
         n = len(inner)
-        for i in range(1, 5): a, c = inner[i], inner[(i + 1) % n]; b.face([(*c, 443.95), (*a, 443.95), (*a, 444.4), (*c, 444.4)], 'aluminium')
+        for i in range(1, 5): a, c = inner[i], inner[(i + 1) % n]; b.face([(*c, 443.95), (*a, 443.95), (*a, top), (*c, top)], 'aluminium')
         b.flat(Polygon(inner), 444.02, 'green-roof')
         if b.lod == 2: return
         for x, y, w, d in ((14.6, 24.4, 6.8, 2.2), (6.1, 18.4, 3.2, 3.2), (11.3, 16.2, 2.8, 2.8), (16.6, 14.1, 2.8, 2.8)):
