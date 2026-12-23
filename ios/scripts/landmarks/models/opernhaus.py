@@ -132,7 +132,7 @@ def entablature(b):
     """The main cornice round the house, and the lower one with its balustrade along the foyers."""
     rear = [(7.75, -29.2), (7.75, -29.05)] + HALF[1:9] + [(13.42, 2.45)]
     fr = [(13.42, 21.9), (16.7, 21.9), (16.7, 22.95), (17.3, 23.0), (17.3, 28.32), (10.8, 28.32), (10.8, 32.4)]
-    ring = rear + fr; ring = ring + mirror(ring); low = [(16.55, 2.45), *HALF[10:14], (16.55, 21.9)]; dn = 1.0 if b.lod == 0 else 0
+    ring = rear + fr; ring = ring + mirror(ring); low = [(16.55, 2.45), *HALF[10:14], (16.55, 21.9)]; dn = 1.05 if b.lod == 0 else 0
     with b.part('cornices'):
         b.cornice(ring, 424.62, 0.62, 0.75, S, dentils=dn)
         if b.lod < 2: b.sweep(ring, [(-0.05, 423.05), (0.1, 423.05), (0.16, 423.25), (-0.05, 423.3)], S)
@@ -167,7 +167,7 @@ def front(b):
         win = w(416.0, 1.6, 4.25, 'arch', (0.22, 0.08), depth=0.35); eye = w(421.5, 1.1, 1.1, 'round', (0.18, 0.07))
         b.wall((a, yb), (-a, yb), FLOOR - 0.1, 423.05, S, [q(a - x) for x in (3.35, 0, -3.35) for q in (win, eye)] if b.lod < 2 else [Opening(a, 416, 9, 5, glass='glass')])
         side(b, (a, 32.4), (a, yb), FLOOR - 0.1, 423.05, S); b.flat(rect(-a, yb, a, 32.4), 423.05, S, up=False); b.flat(rect(-a, yb, a, 32.4), FLOOR - 0.04, 'paving'); b.wall((a, 32.4), (-a, 32.4), 423.05, top, S)
-        for x in (-5.05, -1.67, 1.67, 5.05): b.column(x, 32.0, FLOOR, 423.05, 0.37, S, 'corinthian', 14)
+        for x in (-5.05, -1.67, 1.67, 5.05): b.column(x, 32.0, FLOOR, 423.05, 0.37, S, 'corinthian', 10)
     with b.part('attic'):
         for s in (-1, 1):
             gable(b, s * 8.25, 2.45, 32.4, 0.6, 424.6, 1.05, 0.68)
@@ -256,7 +256,7 @@ def stage(b):
             b.wall(a, c, 424.7, 431.7, S, [q for q in ops] if b.lod == 0 else [q for q in ops if q.glass == 'glass'])
             if l > 10 and b.lod == 0:
                 for m in ((-6, -2, 2, 6) if abs(a[1] - c[1]) < 0.1 else (-2.25, 2.25)): b.block(a, c, l / 2 + m - 0.32, l / 2 + m + 0.32, 428.2, 431.3, 0.1, S)
-        b.flat(ring, 432.19, S); b.cornice(ring, 432.22, 0.7, 0.72, S, dentils=1.0 if b.lod == 0 else 0)
+        b.flat(ring, 432.19, S); b.cornice(ring, 432.22, 0.7, 0.72, S, dentils=1.3 if b.lod == 0 else 0)
         if b.lod == 0: b.sweep(ring, [(-0.05, 427.45), (0.1, 427.45), (0.1, 427.75), (-0.05, 427.85)], S)
     with b.part('mansard'):
         r = lambda hw, z: [(x, y, z) for x, y in ((-hw, y0 - hw + 3.23), (hw, y0 - hw + 3.23), (hw, y0 + hw - 3.23), (-hw, y0 + hw - 3.23))]
@@ -275,7 +275,7 @@ def stage(b):
 
 def oculus(b, x, y, z, face):
     """A round window in a frame of zinc standing out of the mansard."""
-    n = b.pick(12, 6); c = lambda r, d: [(r * math.cos(math.tau * (i + 0.5) / n), -d, r * math.sin(math.tau * (i + 0.5) / n)) for i in range(n)]
+    n = b.pick(10, 6); c = lambda r, d: [(r * math.cos(math.tau * (i + 0.5) / n), -d, r * math.sin(math.tau * (i + 0.5) / n)) for i in range(n)]
     with b.at(x, y, z, turn=180 - face):
         o, i, g, far = c(0.95, 0.35), c(0.66, 0.35), c(0.66, 0.15), c(0.95, -1.6)
         for k in range(n):
