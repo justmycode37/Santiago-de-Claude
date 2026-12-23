@@ -5,7 +5,7 @@ enum NowScenes {
     /// The cards of the scene asked for; nil: the page asks for its own.
     static func stand(_ app: AppModel, _ search: SearchStore) -> NowStore? {
         #if DEBUG
-        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk"].contains(scene) else { return nil }
+        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late", "now-finding", "now-old", "now-walk", "now-reminder"].contains(scene) else { return nil }
         let store = NowStore(app: app, search: search, online: { scene != "now-offline" })
         let here = LatLon(lat: 46.9490, lon: 7.4390)
         store.show(scene == "now-first" ? [] : cards(scene), here: scene == "now-finding" ? nil : here) // (the simulator may have searched before)
@@ -34,6 +34,8 @@ enum NowScenes {
         "now-old": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-walk": { app, _ in SearchScenes.fill(); app.page = .now },
         "now-late": { app, _ in SearchScenes.fill(); app.page = .now },
+        // a reminder set for a trip whose page is closed
+        "now-reminder": { app, _ in SearchScenes.fill(); app.page = .now; await LiveScenes.remind() },
     ]
 
     private static func cards(_ scene: String) -> [NowStore.Card] {
