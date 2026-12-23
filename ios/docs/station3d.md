@@ -41,6 +41,9 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
   journey's own walk.
 - **Drawing.** The station is merged into a few meshes by material; the cutaway is one small height map read in the shaders. Zürich
   HB takes 20 to 40 draw calls and at most 80,000 triangles. A frame is drawn only when something moves.
+- **Building it again.** A new way, eye height, the whole station and light or dark each build the station off the main actor;
+  what was there stays and works until the new one is ready. Whatever is asked for goes into `StationSceneController.wish`, which every
+  build reads whole, so a build overtaken by a tap loses nothing; `settle` then goes on from where the traveller is by that time.
 - **Position.** `IndoorNavigator` feeds GPS, compass, steps and air pressure to the filter while a view is open and for ten
   minutes after. `IndoorNavigator.shared.sign(text)` takes what the AR camera reads. Nothing leaves the phone.
 
@@ -48,6 +51,7 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
 
 - `scripts/station3d-parity.mts` asks the web's own code about walks, trains, coaches and signs at real stations and writes
   `Station3DParityData.swift`; `Station3DParityTests` compares. Run it after a change to those web files.
+- `StationSceneTests` taps while a build is held back. It runs on the Mac too: `scripts/test-logic.sh --filter StationSceneTests`.
 - `scripts/station3d-fixture.mjs` writes the made-up station of `Station3DTests`.
 - Scenes: `station-bern`, `station-zurich`, `station-walk`, `station-tram`, `station-firstperson`, `station-layout`,
   `station:<uic>`. After a colon, with commas: `step=2`, `floor=-1`, `floors`, `eye`, `play`, `low`, `half`, `large`, `close`.

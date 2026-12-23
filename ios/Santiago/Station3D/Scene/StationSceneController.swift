@@ -20,6 +20,17 @@ final class StationSceneController {
         var lift: Lift?
     }
     enum Mode: Equatable { case whole, step, floor(Double) }
+    /// What the station is built for.
+    struct Wish: Sendable {
+        var route: Route?
+        /// Counts the ways asked for: another number is another way.
+        var way = 0
+        var firstPerson = false
+        /// The whole station, not only what lies round the way.
+        var showsAll = false
+    }
+    /// What to look at once a build is ready; nil: the same place as before it.
+    enum Goal { case whole, floor(Double), you(distance: Float?) }
 
     let scene = SCNScene()
     let cameraNode = SCNNode()
@@ -29,6 +40,8 @@ final class StationSceneController {
     /// Reduce Motion: the play-through goes from step to step, and nothing shimmers.
     var still = false
     var onChange: ((State) -> Void)?
+    /// Another way is shown.
+    var onRoute: ((Route?) -> Void)?
     var onUser: ((StationFollower.State, _ following: Bool) -> Void)?
     /// Something is to be drawn.
     var wake: (() -> Void)?
@@ -39,8 +52,13 @@ final class StationSceneController {
     var look: StationLook
     var step: Int?
     var mode = Mode.whole
-    var showsAll = false
     var firstPerson: Bool { plan.firstPerson }
+    /// What was asked for, shown or still being built.
+    var wish = Wish()
+    var goal: Goal?
+    /// To be framed anew, or played, once it is built.
+    var reframes = false, plays = false
+    private var shownWay = 0
     var platform: String?
     var labelScale: CGFloat = 1, pixelScale: CGFloat = 3
     private var generation = 0
@@ -112,18 +130,23 @@ final class StationSceneController {
 
     struct Built: Sendable { var plan: StationPlan; var world: StationWorld }
     @concurrent
-    static func build(_ model: Station3D.Model, _ solid: Station3D.Solid, _ route: Route?, showAll: Bool, firstPerson: Bool, look: StationLook) async -> Built {
-        let p = StationPlan(model: model, solid: solid, route: route, showAll: showAll, firstPerson: firstPerson)
+    static func build(_ model: Station3D.Model, _ solid: Station3D.Solid, _ w: Wish, _ look: StationLook) async -> Built {
+        let p = StationPlan(model: model, solid: solid, route: w.route, showAll: w.showsAll, firstPerson: w.firstPerson)
         return Built(plan: p, world: .make(p, look: look))
     }
+    /// (the tests have one that takes its time)
+    var builder: @concurrent @Sendable (Station3D.Model, Station3D.Solid, Wish, StationLook) async -> Built = StationSceneController.build
 
-    /// Builds the station for a way off the main actor; what was shown stays until it is ready. False when something newer was asked for meanwhile.
+    /// Builds the station as asked for (`wish`) off the main actor; until it is ready all goes on as it was. False when something
+    /// newer was asked for meanwhile: that build has this wish in it too, and shows it.
     @discardableResult
-    func rebuild(_ route: Route?, firstPerson: Bool) async -> Bool {
+    func rebuild() async -> Bool {
         generation += 1
-        let g = generation, b = await Self.build(model, solid, route, showAll: showsAll, firstPerson: firstPerson, look: look)
+        let g = generation, w = wish, b = await builder(model, solid, w, look)
         guard g == generation, !Task.isCancelled else { return false }
+        let was = spot, newWay = w.way != shownWay, newEye = w.firstPerson != firstPerson
         plan = b.plan
+        shownWay = w.way
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0
         install(b.world)
@@ -132,6 +155,8 @@ final class StationSceneController {
         drawWay()
         fixedLabels = StationLabels.fixed(plan, platform: platform)
         labelsStale = true
+        if newWay { onRoute?(plan.route) }
+        settle(was, newWay: newWay, newEye: newEye)
         SCNTransaction.commit()
         return true
     }
@@ -178,9 +203,9 @@ final class StationSceneController {
         car = StationLiftCar(look: l)
         car.node.isHidden = true
         scene.rootNode.addChildNode(car.node)
-        await rebuild(route, firstPerson: firstPerson)
-        drawActive()
-        wake?()
+        for n in [accuracyDisc, youArrow, you, walker] { for c in n.childNodes { c.removeFromParentNode() } }
+        makePucks()
+        await rebuild()
     }
 
     func drawWay() {
@@ -222,7 +247,7 @@ final class StationSceneController {
     }
     func noCut(above y: Float = StationCutaway.never * 10) { cutaway = StationCutaway(); cutY = y; applyCut() }
     func cut(step i: Int) {
-        guard let r = route, !firstPerson else { return noCut() }
+        guard let r = route, r.steps.indices.contains(i), !firstPerson else { return noCut() }
         let s = r.steps[i]
         cut(along: scenePoints(r.points[max(0, s.from - 3)..<min(r.points.count, s.to + 4)]), radius: playing ? StationCutaway.playRadius : StationCutaway.radius)
     }

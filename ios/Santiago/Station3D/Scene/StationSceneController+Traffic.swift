@@ -160,7 +160,7 @@ extension StationSceneController {
         guard let f = lastFix else { return }
         setUser(f)
     }
-    private func aimAtYou(distance: Float? = nil) {
+    func aimAtYou(distance: Float? = nil) {
         guard let p = youAt else { return }
         var off = camera.eye - camera.target
         if length(off) < 1 || off.y < 5 { off = V3(-0.45, 0.8, 0.4) }
@@ -169,16 +169,17 @@ extension StationSceneController {
     }
     func setFollowing(_ on: Bool) {
         following = on
-        if on { stopForYou { $0.aimAtYou() } }
+        if on { lookAtYou() }
         onUser?(follower.state, following)
     }
     /// Shows where you are, once.
-    func locate() { if youAt != nil { stopForYou { $0.aimAtYou(distance: 80) } } }
-    private func stopForYou(_ then: @escaping (StationSceneController) -> Void) {
+    func locate() { if youAt != nil { lookAtYou(distance: 80) } }
+    private func lookAtYou(distance: Float? = nil) {
         if isPlaying { pause() }
-        guard firstPerson else { return then(self) }
-        let on = following
-        Task { await setFirstPerson(false); following = on; then(self); onUser?(follower.state, following) }
+        if !firstPerson { aimAtYou(distance: distance) }
+        guard wish.firstPerson else { return }
+        (goal, wish.firstPerson) = (firstPerson ? .you(distance: distance) : nil, false)
+        Task { await rebuild() }
     }
 }
 

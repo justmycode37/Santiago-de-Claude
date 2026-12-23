@@ -10,47 +10,108 @@ extension StationSceneController {
 
     // MARK: - Asked for by the traveller
 
-    /// Another way (or none), shown whole.
-    func setRoute(_ r: Route?) async {
-        halt()
-        follower.reset()
-        guard await rebuild(r, firstPerson: false) else { return }
-        replayFix()
-        whole()
+    /// Another way (or none), shown whole. Whoever turned to a step or a floor meanwhile, or asked for the walk at eye height,
+    /// gets the new way there. `fly`: also when the traveller has moved the camera.
+    func setRoute(_ r: Route?, fly: Bool = true) async {
+        ask(for: r)
+        if !wish.firstPerson {
+            halt()
+            goal = goal ?? .whole
+            if fly { moved = false }
+        }
+        await rebuild()
     }
 
     /// Another way in place of this one: the view stays at the same spot (you turned the settings, the coach was chosen).
     func reaim(_ r: Route?) async {
-        let old = route, oldStep = step, was = mode, wasPlaying = isPlaying, eye = firstPerson, atEnd = old != nil && oldStep == (old?.steps.count ?? 0) - 1
-        let at: Station3D.XYL? = old.flatMap { o in o.same ? nil : oldStep.map { playing && along != nil ? o.point(at: along!) : o.points[o.steps[$0].from] } }
+        ask(for: r)
+        await rebuild()
+    }
+    private func ask(for r: Route?) {
+        wish.route = r
+        wish.way += 1
+        if r?.same ?? true { wish.firstPerson = false }
+    }
+
+    /// Where the traveller is, and what they look at.
+    struct Spot {
+        var step: Int?
+        var mode: Mode
+        var at: Station3D.XYL?
+        /// Metres along the way, while it plays.
+        var along: Double?
+        var atEnd: Bool, playing: Bool, following: Bool, moved: Bool
+        var camera: StationCamera
+    }
+    var spot: Spot {
+        let r = route.flatMap { $0.same ? nil : $0 }, m = playing ? along : nil
+        return Spot(step: step, mode: mode, at: r.flatMap { r in step.flatMap { m.map(r.point) ?? (r.steps.indices.contains($0) ? r.points[r.steps[$0].from] : nil) } }, along: m,
+                    atEnd: step != nil && step == r.map { $0.steps.count - 1 }, playing: isPlaying, following: following, moved: moved, camera: camera)
+    }
+
+    /// A build is in its place: goes to what was asked for, else on from where the traveller was.
+    func settle(_ was: Spot, newWay: Bool, newEye: Bool) {
+        let goal = goal, plays = plays || was.playing, reframes = reframes
+        (self.goal, self.plays, self.reframes) = (nil, false, false)
+        if !newWay, !newEye, goal == nil {
+            drawActive()
+            if reframes, !moved, !firstPerson, !isPlaying, !following { reframe() } else { show() }
+            return
+        }
         quiet = true
         defer { quiet = false; changed() }
         halt()
-        follower.reset()
-        let walkable = r.map { !$0.same } ?? false
-        guard await rebuild(r, firstPerson: eye && walkable) else { return }
+        if newWay { follower.reset(); (step, mode) = (nil, .whole) }
         replayFix()
-        guard let R = r, walkable else { return whole() }
-        if case .floor(let id) = was, !eye { return show(floor: id) }
-        guard let at else { return eye ? enter(at: 0) : whole() }
-        var best = (d: Double.infinity, k: 0, along: 0.0)
-        for k in R.points.indices.dropLast() {
-            let a = R.points[k], b = R.points[k + 1], t = Plane.along(at.xy, a.xy, b.xy)
-            let d = Plane.length(a.xy + (b.xy - a.xy) * t, at.xy) + 30 * abs(a.level + (b.level - a.level) * t - at.level)
-            if d < best.d { best = (d, k, R.dists[k] + (R.dists[k + 1] - R.dists[k]) * t) }
+        if newEye, !firstPerson { leftEyeHeight() }
+        switch goal {
+        case .whole: whole()
+        case .floor(let id): show(floor: id)
+        case .you(let distance):
+            stay(was, newWay: newWay)
+            following = was.following
+            aimAtYou(distance: distance)
+            onUser?(follower.state, following)
+            return
+        case nil:
+            stay(was, newWay: newWay)
+            if plays { startPlaying() } else if was.following { setFollowing(true) }
         }
-        let i = atEnd ? R.steps.count - 1 : R.steps.firstIndex { $0.from <= best.k && best.k < $0.to } ?? 0
-        makePlay()
-        if eye { jump(to: i) } else { show(step: i) }
-        let s = R.steps[i], span = R.dists[s.to] - R.dists[s.from]
-        if let pc = play?.piece(ofStep: i), span > 0, !atEnd {
-            playT = pc.start + (pc.end - pc.start) * min(0.999, max(0, (best.along - R.dists[s.from]) / span))
-            if eye, let pose = play?.pose(at: playT) { aim(from: best.k); look(from: eyePoint(place(pose))) }
+        if was.moved, !newEye, !firstPerson, !isPlaying, !following {
+            // (moved by hand: it stays there)
+            (camera, flight, moved) = (was.camera, nil, true)
         }
-        if wasPlaying { startPlaying() }
     }
 
-    func go(to i: Int) { halt(); if firstPerson { jump(to: clamped(i)) } else { show(step: i) } }
+    /// The same place on what is shown now: on another way the point of it that is nearest.
+    private func stay(_ was: Spot, newWay: Bool) {
+        guard let r = route, !r.same else { return whole() }
+        if case .floor(let id) = was.mode, !firstPerson { return show(floor: id) }
+        var to = (step: was.step, along: was.along, piece: was.along.map { m in r.dists.lastIndex { $0 <= m } ?? 0 } ?? 0)
+        if newWay {
+            to = (nil, nil, 0)
+            if let at = was.at {
+                var best = Double.infinity
+                for k in r.points.indices.dropLast() {
+                    let a = r.points[k], b = r.points[k + 1], t = Plane.along(at.xy, a.xy, b.xy)
+                    let d = Plane.length(a.xy + (b.xy - a.xy) * t, at.xy) + 30 * abs(a.level + (b.level - a.level) * t - at.level)
+                    // (where two pieces meet it is the later one: a step starts there)
+                    if d <= best + 1e-6 { best = d; to = (nil, r.dists[k] + (r.dists[k + 1] - r.dists[k]) * t, k) }
+                }
+                to.step = was.atEnd ? r.steps.count - 1 : r.steps.firstIndex { $0.from <= to.piece && to.piece < $0.to } ?? 0
+            }
+        }
+        makePlay()
+        guard let i = to.step.map(clamped) else { return firstPerson ? jump(to: 0) : whole() }
+        if firstPerson { jump(to: i) } else { show(step: i) }
+        let s = r.steps[i], span = r.dists[s.to] - r.dists[s.from]
+        if let m = to.along, let pc = play?.piece(ofStep: i), span > 0, !was.atEnd {
+            playT = pc.start + (pc.end - pc.start) * min(0.999, max(0, (m - r.dists[s.from]) / span))
+            if firstPerson, let pose = play?.pose(at: playT) { aim(from: to.piece); look(from: eyePoint(place(pose))) }
+        }
+    }
+
+    func go(to i: Int) { halt(); goal = nil; if firstPerson { jump(to: clamped(i)) } else { show(step: i) } }
     func next() { go(to: (step ?? -1) + 1) }
     func previous() {
         guard let step else { return }
@@ -58,26 +119,29 @@ extension StationSceneController {
     }
     /// Back to what is shown, when the camera was moved away from it; else all of it.
     func recentre() { if moved { reset() } else { showWhole() } }
-    func showWhole() { leaveEyeHeight { $0.whole() } }
-    func showFloor(_ id: Double?) { leaveEyeHeight { c in if let id { c.show(floor: id) } else { c.whole() } } }
-    private func leaveEyeHeight(_ then: @escaping (StationSceneController) -> Void) {
+    func showWhole() { leaveEyeHeight(for: .whole) }
+    func showFloor(_ id: Double?) { leaveEyeHeight(for: id.map { .floor($0) } ?? .whole) }
+    private func leaveEyeHeight(for g: Goal) {
         halt()
-        guard firstPerson else { return then(self) }
-        Task { if await rebuild(route, firstPerson: false) { leftEyeHeight(); then(self) } }
+        goal = firstPerson ? g : nil
+        if !firstPerson { if case .floor(let id) = g { show(floor: id) } else { whole() } }
+        guard wish.firstPerson else { return }
+        wish.firstPerson = false
+        Task { await rebuild() }
     }
     /// The whole station, not only what lies round the way.
     func setShowsAll(_ on: Bool) async {
-        guard on != showsAll else { return }
-        showsAll = on
-        guard await rebuild(route, firstPerson: firstPerson) else { return }
-        if firstPerson { noCut(); wake?() } else { reframe() }
+        guard on != wish.showsAll else { return }
+        wish.showsAll = on
+        (reframes, moved) = (true, false)
+        await rebuild()
     }
     func reset() { halt(); if firstPerson { jump(to: step ?? 0) } else { reframe() } }
 
     /// Everything that moves by itself stops.
     func halt() {
         follower.manualAt = now
-        playing = false; playT = 0
+        playing = false; playT = 0; plays = false
         setLift(nil)
         if following { setFollowing(false) }
         stepper?.cancel(); stepper = nil
@@ -90,14 +154,15 @@ extension StationSceneController {
 
     func startPlaying() {
         guard let r = route, !r.same, !isPlaying else { return }
+        goal = nil
         follower.manualAt = now
         if following { setFollowing(false) }
         if still {
             func go(_ i: Int) { if firstPerson { jump(to: i) } else { show(step: i) } }
             stepper = Task { [weak self] in
-                while let self, let r = self.route {
+                while true {
                     try? await Task.sleep(for: .seconds(3.5))
-                    if Task.isCancelled { return }
+                    guard let self, let r = self.route, !Task.isCancelled else { return }
                     let i = (self.step ?? -1) + 1
                     if i >= r.steps.count { break }
                     if self.firstPerson { self.jump(to: i) } else { self.show(step: i) }
@@ -136,7 +201,7 @@ extension StationSceneController {
 
     private func chasing(_ p: V3) -> V3 { p - heading * (Self.chase * cos(Self.chasePitch)) + V3(0, Self.chase * sin(Self.chasePitch), 0) }
     /// Where the walker is: on the smoothed way where it is walked.
-    private func place(_ p: StationPlay.Pose) -> Station3D.XYL { StationPlan.isWalk(route!.steps[p.step].kind) ? plan.smooth?.at(p.along) ?? p.point : p.point }
+    private func place(_ p: StationPlay.Pose) -> Station3D.XYL { route.map { $0.steps.indices.contains(p.step) && StationPlan.isWalk($0.steps[p.step].kind) } ?? false ? plan.smooth?.at(p.along) ?? p.point : p.point }
     private func scenePlace(_ p: StationPlay.Pose) -> V3 { plan.scene(place(p), lift: StationWayMesh.lift) }
     private func eyePoint(_ p: Station3D.XYL) -> V3 { plan.scene(p, lift: Self.eyeHeight) }
 
@@ -153,7 +218,7 @@ extension StationSceneController {
         let dt = min(0.1, max(0, now - playLast))
         playLast = now
         playT = min(play.duration, playT + dt)
-        guard let pose = play.pose(at: playT) else { return }
+        guard let pose = play.pose(at: playT), r.steps.indices.contains(pose.step) else { playing = false; return }
         along = pose.along
         if pose.step != step || cueNext { cueNext = false; cue(pose.step) } else { labelsStale = labelsStale || Int(now * 2.5) != Int((now - dt) * 2.5) }
         if firstPerson {
@@ -187,18 +252,13 @@ extension StationSceneController {
 
     // MARK: - Eye height
 
-    func setFirstPerson(_ on: Bool) async {
-        guard on != firstPerson, !on || (route.map { !$0.same } ?? false) else { return }
-        let i = step
+    /// The walk at eye height, or back to the view from above. `playing`: it walks on by itself once it is there.
+    func setFirstPerson(_ on: Bool, playing: Bool = false) async {
+        guard on != wish.firstPerson, !on || !(wish.route?.same ?? true) else { return }
         halt()
-        guard await rebuild(route, firstPerson: on) else { return }
-        replayFix()
-        if on { enter(at: clamped(i ?? 0)) } else {
-            leftEyeHeight()
-            if let i { show(step: i) } else { whole() }
-        }
+        (goal, plays, wish.firstPerson) = (nil, on && playing, on)
+        await rebuild()
     }
-    private func enter(at i: Int) { makePlay(); jump(to: i) }
     private func leftEyeHeight() {
         fieldOfView = StationCamera.fieldOfView
         camera = StationCamera(eye: camera.eye + V3(-18, 32, 16), target: camera.eye)
@@ -206,7 +266,7 @@ extension StationSceneController {
 
     /// Puts you at the start of a step, facing the way it goes.
     func jump(to i: Int) {
-        guard let r = route else { return }
+        guard let r = route, r.steps.indices.contains(i) else { return }
         let s = r.steps[i], p = (StationPlan.isWalk(s.kind) ? plan.smooth?.at(r.dists[s.from]) : nil) ?? r.points[s.from]
         aim(from: s.from)
         playT = play?.piece(ofStep: i)?.start ?? 0
