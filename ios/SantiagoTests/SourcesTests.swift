@@ -7,13 +7,17 @@ import Testing
 struct SourcesTests {
     struct Source: Sendable { var name: String; var lines: [String] }
 
-    static let app: [Source] = {
+    static let app = read { $0.pathExtension == "swift" }
+    /// The map's styles, which name the hosts of its tiles, fonts and signs.
+    static let mapStyles = read { $0.pathExtension == "json" && $0.path.contains("/Resources/Data/Map/") }
+
+    private static func read(_ wanted: (URL) -> Bool) -> [Source] {
         let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago")
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
-        return files.filter { $0.pathExtension == "swift" }.compactMap { url in
+        return files.filter(wanted).compactMap { url in
             (try? String(contentsOf: url, encoding: .utf8)).map { Source(name: url.lastPathComponent, lines: $0.components(separatedBy: "\n")) }
         }
-    }()
+    }
 
     /// SwiftUI looks these up in the language the app started in, so the words must go through `Text("…")`
     /// (Design/LocalizedControls.swift).
@@ -37,6 +41,7 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"],
+            "ShaderTimes.swift": ["report"],
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = [
@@ -116,13 +121,13 @@ struct SourcesTests {
         before.contains(#/(localized: ?|AppText\.string\(|LocalizedStringKey\(|Text\(|Button\(|Label\(|case |[sS]ystemImage: ?|systemName: ?|[=!]= ?|contains\(|has(Pre|Suf)fix\(|forKey: |separator: ?|, |\[)$/#)
     }
 
-    /// Every website the code names is on the privacy page, or on its list of plain links.
+    /// Every website the code or a style of the map names is on the privacy page, or on its list of plain links.
     @Test func thePrivacyPageNamesEveryHost() throws {
         try #require(Self.app.count > 100)
         let address = try Regex(#"(?:https?|wss?)://([A-Za-z0-9.-]+\.[a-z]{2,})"#)
         let told = Set([PrivacyNotice.server] + (PrivacyNotice.others + PrivacyNotice.fallbacks).flatMap(\.domains) + PrivacyNotice.links)
         var named: Set<String> = []
-        for s in Self.app {
+        for s in Self.app + Self.mapStyles {
             for (i, line) in s.lines.enumerated() where line.contains("://") && !line.contains("xmlns=") && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                 for m in line.matches(of: address) {
                     let host = String(m.output[1].substring ?? "").lowercased()
@@ -131,6 +136,6 @@ struct SourcesTests {
                 }
             }
         }
-        #expect(named.contains(PrivacyNotice.server))
+        #expect(named.contains(PrivacyNotice.server) && named.contains("vectortiles.geo.admin.ch"))
     }
 }
