@@ -49,6 +49,9 @@ final class NamePart: WorldPart {
     /// Seconds between two looks at which names there are while the map moves.
     private static let often = 0.25
 
+    /// The land goes first, without it there is no world to write on; a name is worth more than the ground further away.
+    nonisolated static func rank(_ away: Double) -> Float { max(100, TileQueue.rank(away: away) * 0.7) }
+
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         guard frame.time - asked > Self.often, !isBusy else { return false }
         let now = [frame.middle.latitude, frame.middle.longitude, frame.zoom, frame.pitch, frame.bearing, frame.shift, world.look.isDark ? 1 : 0, world.look.satellite ? 1 : 0]
@@ -70,7 +73,7 @@ final class NamePart: WorldPart {
         let wishes = WorldNames.tiles(frame), keys = Set(wishes.map(\.key))
         if keys != wanted || frame.time - told > 1, let tiles {
             (wanted, told) = (keys, frame.time)
-            feed.want(tiles, wishes.lazy.filter { self.blobs[$0.key] == nil && !self.nothing.contains($0.key) }.map { TileQueue.Wish(key: $0.key, rank: Float($0.near / frame.focal)) })
+            feed.want(tiles, wishes.lazy.filter { self.blobs[$0.key] == nil && !self.nothing.contains($0.key) }.map { TileQueue.Wish(key: $0.key, rank: Self.rank($0.near)) })
         }
         if blobs.count > 120 { blobs = blobs.filter { keys.contains($0.key) } }
         isBusy = true
@@ -80,7 +83,7 @@ final class NamePart: WorldPart {
             isBusy = false
             if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty {
                 wantedGlyphs = missing
-                feed.want(letters, missing.map { TileQueue.Wish(key: $0, rank: 0) })
+                feed.want(letters, missing.map { TileQueue.Wish(key: $0, rank: Self.rank(0)) })
             }
             show(names)
             // (it moved meanwhile, or something came: in a frame of its own)
