@@ -513,7 +513,7 @@ class Builder:
         if b.lod == 2: b.rings([[(x + r * i, y + r * j, z) for i, j in ((-1, 0), (0, -1), (1, 0), (0, 1))] for z in (z0, z1)], mat, tone=tone); return
         hc = {'corinthian': 2.2, 'ionic': 0.95, 'doric': 0.7, 'plain': 0}[order] * r; hb = 0 if order == 'plain' else 0.9 * r; zs, zt = z0 + hb, z1 - hc
         shaft = [(r, zs), (r * 0.985, zs + (zt - zs) / 3), (r * 0.85, zt)]
-        if b.lod == 1: b.lathe(x, y, [(r * 1.2, z0), (r, zs), (r * 0.85, zt), (r * 1.25, z1)], mat, 14, 50, tone=tone); return
+        if b.lod == 1: b.lathe(x, y, [(0, z0), (r * 1.08, z0), (r * 0.86, zt), (r * 1.25, z1), (0, z1)], mat, 14 if r > 0.6 else 12, 50, tone=tone); return
         if r < 0.3:  # (a slim one: base, shaft and capital in one piece)
             b.lathe(x, y, [(r * 1.3, z0), (r * 1.3, z0 + r * 0.5), (r, z0 + r * 0.9), (r * 0.86, z1 - hc), (r * 1.3, z1 - hc * 0.45), (r * 1.3, z1), (0, z1)], mat, min(n, 10), 40, tone=tone); return
         if hb: b.box(x - r * 1.35, y - r * 1.35, z0, x + r * 1.35, y + r * 1.35, z0 + r * 0.35, mat, tone=tone); b.lathe(x, y, [(r * 1.32, z0 + r * 0.35), (r * 1.32, z0 + r * 0.6), (r, zs)], mat, n, 50, tone=tone)

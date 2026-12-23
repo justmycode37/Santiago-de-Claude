@@ -100,6 +100,13 @@ class Kit(unittest.TestCase):
     def test_the_committed_list_is_whole(self):
         for q in json.loads((frame.OUT / 'landmarks.json').read_text())['landmarks']: self.assertTrue(frame.passed(q['id']), q['id']); self.assertEqual((frame.OUT / f"{q['id']}.slm").stat().st_size, q['bytes'])
 
+    def test_what_git_would_commit_is_whole(self):
+        import hashlib, subprocess
+        top = Path(subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=frame.OUT, capture_output=True, text=True).stdout.strip() or '.'); at = lambda p: subprocess.run(['git', 'show', f':{p.resolve().relative_to(top.resolve())}'], cwd=top, capture_output=True).stdout
+        if not (top / '.git').exists(): self.skipTest('not a git checkout')
+        for q in json.loads(at(frame.OUT / 'landmarks.json'))['landmarks']:  # (the staged files, not those on disk: a check that ends while one commits changes the list)
+            b = at(frame.OUT / f"{q['id']}.slm"); self.assertEqual(len(b), q['bytes'], f"{q['id']}: listed, but its .slm is not staged or committed"); self.assertIn(hashlib.sha256(b).hexdigest(), at(frame.PASSED / f"{q['id']}.txt").decode(), f"{q['id']}: this .slm has not passed")
+
     def test_open_parts_need_a_reason_and_the_scan(self):
         import check
         from scipy.spatial import cKDTree

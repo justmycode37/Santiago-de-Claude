@@ -90,7 +90,7 @@ def half(b, north):
         b.lod == 2 or b.sweep(line, [(-0.05, BELT - 0.15), (0.14, BELT - 0.12), (0.3, BELT + 0.2), (0.3, BELT + 0.4), (0.12, BELT + 0.55), (-0.05, BELT + 0.56)], W, closed=False)
         if north and b.lod == 0: b.sweep([(w_, -63.6), (m0, -63.6), (m0, ym), (m1, ym), (m1, -63.6), (e, -63.6)], [(-0.05, 466.8), (0.14, 466.85), (0.14, 467.1), (-0.05, 467.15)], W, closed=False)
         b.lod == 2 or b.sweep(line, [(-0.05, 453.2), (0.12, 453.2), (0.12, 454.1), (-0.05, 454.2)], R, closed=False)
-        b.cornice(line, EAVES, 0.94, 1.35, W, closed=False) if b.lod < 2 else b.sweep(line, [(-0.05, EAVES - 1.0), (0.8, EAVES)], W, closed=False, least=-1)
+        b.cornice(line, EAVES, b.pick(0.94, 1.08), 1.35, W, closed=False) if b.lod < 2 else b.sweep(line, [(-0.05, EAVES - 1.0), (0.8, EAVES)], W, closed=False, least=-1)
     with b.part('roofs of the arms'):
         b.roof([(30.1, -75.35), (53.6, -75.35), (53.6, -64.3), (58.2, -64.3), (58.2, -41.25), (30.1, -41.25)] if b.lod < 2 else [(30.2, -75.8), (53.6, -75.8), (53.6, -64.15), (58.4, -64.15), (58.4, -41.25), (30.2, -41.25)], EAVES, [30.9, 30.8, 31.7, 31.45, 31.6, 30.7], T)
         b.roof(rect(8.0, -59.95, 44.0, -41.25), EAVES, [31.6, 90, 31.6, 90], T, top=4.38, flat='gravel')
@@ -178,7 +178,7 @@ def rotunda(b):
     with b.part('lantern'), b.at(DX, 0):
         k = b.pick(24, 12, 7); b.lathe(0, 0, [(2.95, 490.6), (2.95, 491.25), (2.6, 491.45), (0, 491.5)], W, k, 30)
         if b.lod < 2:
-            for i in range(10): t = math.radians(36 * i + 18); b.column(2.2 * math.cos(t), 2.2 * math.sin(t), 491.4, 494.45, 0.24, W, 'doric', 6)
+            for i in range(10): t = math.radians(36 * i + 18); x, y = 2.2 * math.cos(t), 2.2 * math.sin(t); b.box(x - 0.2, y - 0.2, 491.4, x + 0.2, y + 0.2, 494.45, W, top=False) if b.lod else b.column(x, y, 491.4, 494.45, 0.24, W, 'doric', 6)
             b.lathe(0, 0, [(1.15, 491.4), (1.15, 494.5)], 'dark', b.pick(12, 8))
             b.lathe(0, 0, [(1.1, 494.45), (2.5, 494.4), (2.5, 494.85), (2.95, 495.05), (2.95, 495.3), (1.75, 495.85), (1.5, 495.95), (1.5, 497.2), (1.75, 497.35), (1.75, 497.55), (1.5, 497.65)], 'copper', k, 30)
         else: b.lathe(0, 0, [(2.2, 491.4), (2.4, 494.6), (2.9, 495.2), (1.55, 495.9), (1.55, 497.6)], 'copper', k)
