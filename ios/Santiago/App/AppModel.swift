@@ -188,10 +188,11 @@ final class AppModel {
     /// A page is chosen: what was open on it is there again; chosen once more, its first screen.
     func show(_ to: AppPage) {
         if page == to {
-            let had = hasTripAnywhere
+            let had = to == .map && hasTripAnywhere
             popToRoot()
-            // (its line would stay on the map, and the next search start from it)
-            if had, journeys.followedID == nil, !hasTripAnywhere { journeys.end() }
+            // (its line would stay on the map, and the next search start from it. On Now and Explore `journeyLinks` ends it, once the page
+            // is gone)
+            if had, !hasTripAnywhere { journeys.close() }
         }
         page = to
         searching = false
