@@ -171,7 +171,7 @@ def terraces(b):
         b.wall(SIDE, (-86.46, -10.16), 2054.5, D, 'rubble'); b.wall((-84.71, -13.9), (-72.27, -7.9), 2059.8, D, 'rubble', [] if b.lod == 2 else [O(u, 2060.1, 2.3, 2.5, depth=0.8, glass='dark', foot=True) for u in (1.9, 5.0, 8.1, 11.2)]); b.wall((-86.46, -10.16), (-84.71, -13.9), 2059.8, D, 'rubble')
         b.rail([(-86.46, -10.16), (-84.71, -13.9), (-72.27, -7.9), TS[0], TS[1]], D, 1.15, 'steel', step=2.0, r=0.035)
         if b.lod < 2: rampart(b, TS[1:], offset(TS[1:], -0.32, False), 2064.5, 2062.3, GREY) 
-        if b.lod < 2: b.lathe(-81.8, -11.9, [(0.55, D - 0.1), (0.55, 2068.95), (0, 2068.95)], 'steel', 14)      # a flue
+        if b.lod < 2: b.lathe(-81.85, -11.85, [(0.5, D - 0.1), (0.5, 2068.95), (0, 2068.95)], 'steel', 14)      # a flue
                # the concrete parapet over the lower walk
         q = offset(TS[1:], -0.6 if b.lod < 2 else 0, False)
         for p, s in zip(q, q[1:]): b.wall(p, s, 2054.5, 2062.5 if b.lod < 2 else D, 'rubble')
