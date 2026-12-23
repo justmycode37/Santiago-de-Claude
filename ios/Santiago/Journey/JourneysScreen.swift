@@ -289,7 +289,11 @@ struct JourneyCopyCard: View {
             ForEach(Array(copy.rides.enumerated()), id: \.offset) { _, r in
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(Text(verbatim: r.dep).monospacedDigit()) \(Text(verbatim: r.line).bold()) from \(place(r.from, r.fromAt))")
-                    (Text(verbatim: r.arr + " ").monospacedDigit() + Text(verbatim: place(r.to, r.toAt))).foregroundStyle(.secondary) // (no "at": that text is for times)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) { // (no "at": that text is for times)
+                        Text(verbatim: r.arr).monospacedDigit()
+                        Text(verbatim: place(r.to, r.toAt))
+                    }
+                    .foregroundStyle(.secondary)
                 }
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
