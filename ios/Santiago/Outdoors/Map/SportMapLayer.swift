@@ -48,6 +48,8 @@ final class SportMapLayer: MapLayer {
             }
             now.dimmed = store.isWayOnMap(app) && store.way?.route != nil
             if case .outdoor(let route) = app.path.last { now.open = route }
+            // (the open area is there however far out the map must go to show it whole)
+            if case .area(sport, let id) = now.open, let a = store.loaded[id], !now.areas.contains(where: { $0 === a }) { now.areas.append(a) }
         }
         shown = now
         let ids = Set(now.areas.map(ObjectIdentifier.init))
@@ -60,7 +62,7 @@ final class SportMapLayer: MapLayer {
 
     // MARK: Lines
 
-    static let from = 10.0, places = 13.2, names = 14.0
+    static let from = 10.0, openFrom = 8.0, places = 13.2, names = 14.0
 
     private func drawLines() {
         guard let surface else { return }
@@ -68,20 +70,21 @@ final class SportMapLayer: MapLayer {
         var out: [MapShape] = []
         for a in shown.areas {
             guard let p = parts[ObjectIdentifier(a)] else { continue }
+            let from = ZoomSpan(from: shown.open == .area(sport, a.id) ? Self.openFrom : Self.from)
             for w in p.ways {
                 // (trails without a rating are paths: thinner)
                 let faint = sport == .mtb && w.grade == nil
                 out.append(MapShape(id: "\(a.id)|way\(w.grade ?? -1)", geometry: .lines(w.lines), stroke: .init(sport.ink(w.grade), night: night),
                                     width: faint ? .init([(10, 0.6), (15, 2)]) : .init([(10, 1.2), (15, 4)]), alpha: (faint ? 0.8 : 1) * dim,
                                     dash: sport.isDashed(w.grade) ? [2, 1.2] : nil, cap: sport.isDashed(w.grade) ? .butt : .round,
-                                    band: .lines, zooms: .init(from: Self.from), order: Double(w.grade ?? -1)))
+                                    band: .lines, zooms: from, order: Double(w.grade ?? -1)))
             }
             let closed = shown.closed[a.id] ?? []
             for isClosed in [false, true] {
                 let lines = a.lifts.indices.filter { closed.contains($0) == isClosed }.map { a.lifts[$0].path.map(\.coordinate) }
                 guard !lines.isEmpty else { continue }
                 out.append(MapShape(id: "\(a.id)|lifts\(isClosed ? "-closed" : "")", geometry: .lines(lines), stroke: .init(.lift, night: night),
-                                    width: .init([(10, 0.8), (15, 2)]), alpha: (isClosed ? 0.3 : 1) * dim, band: .lines, zooms: .init(from: Self.from), order: 20))
+                                    width: .init([(10, 0.8), (15, 2)]), alpha: (isClosed ? 0.3 : 1) * dim, band: .lines, zooms: from, order: 20))
             }
             if case .lift(sport, a.id, let i) = shown.open, a.lifts.indices.contains(i) {
                 out.append(MapShape(id: "\(a.id)|open", geometry: .line(a.lifts[i].path.map(\.coordinate)), stroke: UIColor(Palette.accent),

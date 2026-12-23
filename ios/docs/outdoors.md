@@ -39,7 +39,7 @@ symbols on a card's ground, as places are; the open one is in the accent.
 
 ## The map
 
-- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another: `SportAreas.signs`), from zoom 10 its
+- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another: `SportAreas.signs`), from zoom 10 (the open area from 8) its
   runs by difficulty, one shape a colour (`SportMapParts`), the lifts in grey (black is a run), from
   zoom 13.2 a sign for each place, then the names. Tapped: an area, a lift, a place. Held: "Ski here" and "Ski from here" on the card of
   the pin.
