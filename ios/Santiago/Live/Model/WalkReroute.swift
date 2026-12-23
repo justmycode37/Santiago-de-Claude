@@ -184,19 +184,145 @@ nonisolated struct WalkReroute: Sendable {
 
     /// The answer came when it was no longer wanted (you moved on, GPS got worse): nothing is taken, nothing waits.
     mutating func dropped() { flight = nil }
+}
 
-    // MARK: Is it a way you can be on
+/// The walk to ask the engine for, from where the traveller is.
+nonisolated struct WalkAsk: Sendable {
+    var step: Int
+    var version: Int
+    /// Where they were, and how far into the step's line they had left its way.
+    var from: CLLocationCoordinate2D
+    var fromKm: Double
+    var request: Kante_V1_WalkRequest
+}
 
-    /// Is a walk from where you are worth taking? The engine decides whether you are on a way at all: one that starts with a guess (a
-    /// straight line of over 20 m onto its network) or that it finds no way for is not taken.
-    static func routeIsTaken(approximate: Bool, approxStart: UInt32?) -> Bool { !approximate && (approxStart ?? 0) == 0 }
+nonisolated extension TripFollower {
+    private typealias R = WalkRerouteTuning
 
-    /// A walk that may be rerouted, with you where you are on it: not a straight line, GPS recent, you have not arrived or missed the
-    /// next ride, and are not about at its end; `.coarse`: all that, but this fix is too coarse to tell.
-    static func eligible(step: TripStep, kmIn: Double, len: Double, p: CLLocationCoordinate2D, acc: Double, fixAgeMs: Double,
-                         arrivedOrMissed: Bool) -> Eligible {
-        if arrivedOrMissed || fixAgeMs > 20_000 || step.isRide || step.line.points.count < 2 || step.approximate { return .no }
-        guard let end = step.line.points.last, (len - kmIn) * 1000 > T.endM, LiveGeo.distM(p, end) > T.endM else { return .no }
-        return acc > 0 && acc <= T.maxAcc ? .yes : .coarse
+    func walkedKm(_ i: Int) -> Double { (walked[i] ?? []).reduce(0) { $0 + $1.lengthKm } }
+    private var rawAccuracy: Double { max(taken?.accuracy ?? accuracy, accuracy) }
+
+    /// A fix on or near a walk: keeps its time of arrival, and watches for the traveller leaving its way. Whether "Off the route" waits.
+    mutating func noteWalk(_ s: TripSnap, fresh: Bool, tol: Double, now: Double, ask: inout WalkAsk?) -> Bool {
+        let st = trip.steps[s.i], nowMs = now * 1000
+        guard let p = position, st.isFoot else { return false }
+        let leftM = max(0, layout.lens[s.i] - s.kmIn) * 1000
+        if fresh {
+            if let r = st.reroute { trip.steps[s.i].reroute!.eta = fixAt / 1000 + leftM * r.sPerM }
+            noteThere(s.i, leftM: leftM, at: fixAt / 1000)
+            if st.reroute != nil { trip.applyLiveTimes(at: s.place, now: now) }
+        }
+        let line = st.lines.flatMap { $0 }, done = walkedKm(s.i)
+        var eligible = WalkReroute.Eligible.no
+        if !s.guess, track?.arrived != true, track?.missed == nil, !arrivedForGood, fixAge(now: now) <= 20_000, let end = line.last, st.routed, st.parts?.approximate == false,
+           leftM > R.endM, LiveGeo.distKm(p, end) * 1000 > R.endM {
+            eligible = rawAccuracy > 0 && rawAccuracy <= R.maxAcc ? .yes : .coarse
+        }
+        let near = LiveGeo.project(p, onto: line, LiveGeo.cumKm(line)) ?? (0, .infinity, 0)
+        let out = reroute.noteFix(.init(step: s.i, version: version, p: p, acc: rawAccuracy, fixAt: fixAt, fresh: fresh, nowMs: nowMs, nearD: near.d,
+                                        nearKm: done + near.km, tol: tol, eligible: eligible, offAlready: track?.off ?? false))
+        if let c = out.ask { ask = walkAsk(c, from: p, now: now) }
+        return out.hold
+    }
+
+    private func walkAsk(_ c: WalkReroute.Candidate, from p: CLLocationCoordinate2D, now: Double) -> WalkAsk? {
+        guard var r = trip.walkRequest(c.step, options: options.plan) else { return nil }
+        let st = trip.steps[c.step]
+        r.from = .init()
+        r.from.pos = Kante_V1_Coord(p)
+        if let deg = course.walkCourse(fixAt: fixAt) { r.from.heading = Float(deg.rounded()) }
+        rerouteLimit(&r, st, now: now)
+        return WalkAsk(step: c.step, version: version, from: p, fromKm: c.fromKm, request: r)
+    }
+    /// A walk from where the traveller is: from now, and within the time until the ride leaves.
+    func rerouteLimit(_ r: inout Kante_V1_WalkRequest, _ st: JourneyStep, now: Double) {
+        r.time = UInt32(max(0, now))
+        r.clearLimitS()
+        if st.kind == .change || !st.isFinal, let n = st.nextRide, let dep = trip.rides[n].from.live(arrival: false) {
+            r.limitS = Float(max(0, (dep - now - (st.kind == .change ? Double(options.extraMin * 60) : 0)).rounded()))
+        }
+    }
+
+    /// The engine's answer to `ask`; `refused`: it found no way (else it could not be reached). True when the walk was taken.
+    @discardableResult
+    mutating func answered(_ ask: WalkAsk, walk w: Kante_V1_Walk?, refused: Bool = false, now: Double) -> Bool {
+        let nowMs = now * 1000, i = ask.step
+        guard let f = reroute.flight, f.step == i, f.version == ask.version, f.from.isSame(as: ask.from) else { return false }
+        guard var w else {
+            if refused { reroute.refused(at: ask.from, nowMs: nowMs) } else { reroute.failed(nowMs: nowMs) }
+            return false
+        }
+        guard version == ask.version, let t = track, t.i == i, !t.arrived, t.missed == nil, !arrivedForGood, fixAge(now: now) < 20_000, let here = position,
+              rawAccuracy > 0, rawAccuracy <= R.maxAcc else { reroute.dropped(); return false }
+        // (a walk that begins with a guess: the engine does not have them on a way)
+        guard !w.approximate, let parts = WalkParts(w), !parts.approximate, (parts.approxTo ?? 0) == 0 else { reroute.refused(at: ask.from, nowMs: nowMs); return false }
+        let line = parts.coordinates, near = LiveGeo.project(here, onto: line, LiveGeo.cumKm(line))!
+        guard near.d <= R.enterTol(rawAccuracy) else { reroute.dropped(); return false }
+
+        let st = trip.steps[i]
+        var behind = walkedPieces(i, upTo: ask.fromKm)
+        if let left = behind.last?.coordinates.last ?? st.lines.first?.first, LiveGeo.distKm(left, line[0]) > 0.001 { behind.append(WalkedPiece(coordinates: [left, line[0]], guess: true)) }
+        walked[i] = behind
+        if !w.to.hasQuay, let old = st.walks.last?.to, old.hasQuay { w.to = old }
+        (trip.steps[i].lines, trip.steps[i].walks, trip.steps[i].parts, trip.steps[i].routed) = ([line], [w], parts, true)
+        relaid()
+        let kmIn = walkedKm(i) + near.km
+        track!.snap = TripSnap(cost: t.snap.cost, d: near.d, i: i, kmIn: kmIn, km: layout.km0[i] + kmIn)
+        (track!.version, track!.offCount, track!.off) = (version, 0, false)
+        reroute.taken(nowMs: nowMs, fixAt: fixAt, step: i, kmIn: kmIn, version: version)
+        rerouteTimes(i, onKm: near.km, now: now)
+        return true
+    }
+
+    /// The walk's line up to `km`: what is behind the traveller.
+    private func walkedPieces(_ i: Int, upTo km: Double) -> [WalkedPiece] {
+        var out = walked[i] ?? [], left = km - walkedKm(i)
+        for p in TripLayout.pieces(trip.steps[i]) where left > 0 {
+            let len = p.lengthKm
+            if len <= left { out.append(p) } else {
+                let cum = LiveGeo.cumKm(p.coordinates), at = LiveGeo.pointAt(p.coordinates, cum, km: left)
+                out.append(WalkedPiece(coordinates: p.coordinates[..<LiveGeo.segAt(cum, left)] + [at], guess: p.guess))
+            }
+            left -= len
+        }
+        return out
+    }
+
+    /// The times of a walk that goes on from where the traveller left its way: they get there at the walk's own pace from where they are.
+    mutating func rerouteTimes(_ i: Int, onKm: Double? = nil, now: Double) {
+        let st = trip.steps[i], line = st.lines.flatMap { $0 }, cum = LiveGeo.cumKm(line), km = cum.last ?? 0, pace = max(0.1, options.paceMps)
+        let metres = st.parts?.metres.map(Double.init) ?? km * 1000, s = st.routed ? st.parts?.walkS ?? km * 1000 / pace : km * 1000 * 1.35 / pace
+        let t = track, onIt = t?.i == i && position != nil
+        let on = onKm ?? (onIt ? LiveGeo.project(position!, onto: line, cum)?.km ?? 0 : 0)
+        let sPerM = s / max(1, km * 1000), at = fixAge(now: now) < 20_000 ? fixAt / 1000 : now, past = t.map { $0.i > i } == true && st.reroute != nil
+        let leftM = max(0, km - on) * 1000, doneM = walkedKm(i) * 1000
+        trip.steps[i].reroute = .init(eta: past ? st.reroute!.eta : at + leftM * sPerM, sPerM: sPerM)
+        if !past { noteThere(i, leftM: onIt ? leftM : .infinity, at: at) }
+        let walkS = (doneM / pace + s).rounded(), shown = doneM + metres >= 10 ? max(30, walkS) : walkS
+        (trip.steps[i].walkS, trip.steps[i].minutes, trip.steps[i].estimated) = (walkS, Int((shown / 60).rounded()), !st.routed)
+        trip.applyLiveTimes(at: t?.snap.place, now: now)
+    }
+
+    /// They are at the walk's end: since when.
+    private mutating func noteThere(_ i: Int, leftM: Double, at: Double) {
+        let st = trip.steps[i]
+        guard let end = st.footEnd, trip.gotAt(st) == nil, let p = position, LiveGeo.distKm(p, end) * 1000 < 30, leftM < 90 else { return }
+        trip.steps[i].got = .init(at: min(at, max(st.t1 ?? at, st.seen ?? -.infinity)), coordinate: end)
+    }
+
+    /// A walk routed again because a platform moved (nil: no answer, its straight line).
+    mutating func rewalked(_ answers: [(step: Int, walk: Kante_V1_Walk?)], watch: inout WalkWatch, now: Double) {
+        for a in answers { watch.answered(a.step, a.walk, in: &trip, speed: options.paceMps) }
+        relaid()
+        for a in answers where trip.steps[a.step].reroute != nil { rerouteTimes(a.step, now: now) }
+        trip.applyLiveTimes(at: track?.snap.place, now: now)
+    }
+    /// The requests for the walks that a moved platform or a change of the times makes different.
+    func walkRequests(_ due: [Int], now: Double) -> [(step: Int, request: Kante_V1_WalkRequest)] {
+        due.compactMap { i in
+            guard var r = trip.walkRequest(i, options: options.plan) else { return nil }
+            if trip.steps[i].reroute != nil { rerouteLimit(&r, trip.steps[i], now: now) }
+            return (i, r)
+        }
     }
 }

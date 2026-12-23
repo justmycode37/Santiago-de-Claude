@@ -51,6 +51,10 @@ struct Settings: Codable, Equatable, Sendable {
     var liveVehicles = false
     var stations3dMap = true
     var firstPerson = false
+    /// While a trip is followed: the phone buzzes once when your stop is next.
+    var alightBuzz = true
+    /// While a trip is followed: its next step on the lock screen, and an alert when a platform changes or a ride is cancelled.
+    var tripNotice = true
     var newcomer = false
     var lowVision = false
     var freeFood = false
@@ -80,6 +84,7 @@ struct Settings: Codable, Equatable, Sendable {
         maxWalkMin = min(60, max(5, v(.maxWalkMin, d.maxWalkMin)))
         lessOutside = v(.lessOutside, d.lessOutside); modes = v(.modes, d.modes); mapHidden = v(.mapHidden, d.mapHidden)
         liveVehicles = v(.liveVehicles, d.liveVehicles); stations3dMap = v(.stations3dMap, d.stations3dMap)
+        alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
         firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)
         freeFood = v(.freeFood, d.freeFood); women = v(.women, d.women); adaptiveSport = v(.adaptiveSport, d.adaptiveSport)
         fareTracking = v(.fareTracking, d.fareTracking); searchHistory = v(.searchHistory, d.searchHistory)

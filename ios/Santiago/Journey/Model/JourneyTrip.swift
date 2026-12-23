@@ -152,6 +152,12 @@ nonisolated struct WalkWatch: Sendable {
         }
     }
 
+    /// Walk `i` got another way from where the traveller is: nothing to ask again as it stands.
+    mutating func took(_ i: Int, in t: JourneyTimeline) {
+        asked[i] = Self.state(t, i)
+        routed[i] = asked[i]?.ends
+    }
+
     /// The answer for walk `i`: put on the timeline, unless it failed and the way on show still fits. Asked again next time where it failed.
     mutating func answered(_ i: Int, _ walk: Kante_V1_Walk?, in t: inout JourneyTimeline, speed: Double) {
         if walk == nil {

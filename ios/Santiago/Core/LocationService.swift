@@ -7,6 +7,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var location: CLLocation?
     /// Degrees clockwise from true north, nil when unknown.
     private(set) var heading: CLLocationDirection?
+    /// Half the angle it may be off.
+    @ObservationIgnored private(set) var headingSpread = 25.0
     private(set) var authorization: CLAuthorizationStatus
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
@@ -32,13 +34,47 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
     }
 
-    /// Following a trip: fixes keep coming with the screen off and the app in the background (the blue bar says so), at navigation
-    /// quality, and are not paused when you stand still. Off again when the trip is left.
-    func setTracking(_ on: Bool) {
-        manager.allowsBackgroundLocationUpdates = on
+    /// Following a trip (Live/TrackingStore.swift): fixes keep coming with the screen off and the app in the background, where the blue
+    /// indicator says so, as closely as the trip needs. They never pause: iOS would not start them again in the background.
+    func setTracking(_ mode: GpsMode) {
+        guard mode != tracking else { return }
+        tracking = mode
+        let on = mode != .off
+        (manager.desiredAccuracy, manager.distanceFilter) = switch mode {
+        case .off, .precise: (kCLLocationAccuracyBest, kCLDistanceFilterNone)
+        case .ride: (kCLLocationAccuracyNearestTenMeters, 15)
+        case .coarse: (kCLLocationAccuracyKilometer, 500)
+        }
+        manager.activityType = on ? .otherNavigation : .other
         manager.pausesLocationUpdatesAutomatically = !on
         manager.showsBackgroundLocationIndicator = on
-        manager.activityType = on ? .otherNavigation : .other
+        manager.allowsBackgroundLocationUpdates = on
+    }
+    @ObservationIgnored private var tracking = GpsMode.off
+
+    /// The compass is for the screen only.
+    func setHeading(_ on: Bool) {
+        guard CLLocationManager.headingAvailable(), isAuthorized else { return }
+        if on { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
+    }
+
+    #if DEBUG
+    /// For the scenes: fixes as if from the phone; its own are left aside from then on.
+    func pretend(_ l: CLLocation, heading h: Double? = nil) {
+        isPretending = true
+        take([l])
+        if let h { (heading, headingSpread) = (h, 10) }
+    }
+    @ObservationIgnored private var isPretending = false
+    #else
+    private let isPretending = false
+    #endif
+
+    private func take(_ locations: [CLLocation]) {
+        guard let last = locations.last else { return }
+        location = last
+        recentFixes = (recentFixes + locations).filter { last.timestamp.timeIntervalSince($0.timestamp) <= 150 }
+        for l in locations { onFix?(l) }
     }
 
     func stop() {
@@ -47,17 +83,13 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let last = locations.last else { return }
-        Task { @MainActor in
-            self.location = last
-            self.recentFixes = (self.recentFixes + locations).filter { last.timestamp.timeIntervalSince($0.timestamp) <= 150 }
-            for l in locations { self.onFix?(l) }
-        }
+        Task { @MainActor in if !self.isPretending { self.take(locations) } }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let h = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
-        Task { @MainActor in self.heading = h }
+        let spread = newHeading.headingAccuracy >= 0 ? max(5, newHeading.headingAccuracy) : 60
+        Task { @MainActor in if !self.isPretending { (self.heading, self.headingSpread) = (h, spread) } }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

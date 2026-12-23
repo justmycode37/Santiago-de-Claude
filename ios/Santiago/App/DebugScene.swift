@@ -34,6 +34,7 @@ enum DebugScene {
         },
     ].merging(MapScenes.all) { a, _ in a }
         .merging(JourneyScenes.all) { a, _ in a }
+        .merging(LiveScenes.all) { a, _ in a }
 
     static func run(_ app: AppModel) async {
         guard let requested else { return }

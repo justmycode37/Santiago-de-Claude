@@ -101,7 +101,7 @@ struct OnboardCard: View {
         if let n = p.next { parts.append("Next: \(n)") }
         if p.track { parts.append("moving with you") }
         else {
-            if let d = p.distM { parts.append("\(TripStatusBuilder.distance(d)) away") }
+            if let d = p.distM { parts.append("\(JourneyTimeline.distance(d)) away") }
             if let t = p.turn { parts.append(abs(t) < 45 ? "your direction" : abs(t) > 135 ? "the other way" : "across") }
             else if p.toward == true { parts.append("towards your destination") }
         }

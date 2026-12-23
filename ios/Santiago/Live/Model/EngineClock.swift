@@ -9,12 +9,19 @@ nonisolated final class EngineClock: @unchecked Sendable {
 
     init() {}
 
+    #if DEBUG
+    /// For the scenes: a trip is looked at as if it were this much later (s).
+    nonisolated(unsafe) static var ahead = 0.0
+    #else
+    private static let ahead = 0.0
+    #endif
+
     /// An answer said it was `engine` (unix s) when the device's clock said `device`.
     func note(engine: Double, device: Double) { offset = engine - device }
 
     /// The engine's clock now (unix s) for the device's `device`; never earlier than it has been.
     func now(device: Double = Date().timeIntervalSince1970) -> Double {
-        last = max(last, device + offset)
+        last = max(last, device + offset + Self.ahead)
         return last
     }
 }

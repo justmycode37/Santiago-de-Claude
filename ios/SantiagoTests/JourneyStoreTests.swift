@@ -436,7 +436,7 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.selected?.id, "b")
     }
 
-    func testReplanningLeavesNowFromHereWithoutTheViaBehind() async {
+    func testReplanningLeavesNowFromHere() async {
         store.via = JourneyVia(place: JourneyEnd(title: "Pin", latitude: 47, longitude: 7.5), stayS: 600)
         store.query = JourneyTimeQuery(arriveBy: true, date: Date(kante: Fx.at(70)))
         answer(Fx.direct("a", dep: 10))
@@ -445,24 +445,28 @@ final class JourneyStoreTests: XCTestCase {
         await turns()
         // no answer: all of the trip is as it was
         engine.plan = { _ in throw KanteError(reason: .down) }
-        store.replan("a", part: 1, kmIn: 1, here: .init(latitude: 47.1, longitude: 7.6))
+        store.replan("a", place: StepPlace(i: 1, kmIn: 1), here: .init(latitude: 47.1, longitude: 7.6))
         await store.settled()
         XCTAssertEqual(store.phase, .loaded)
         XCTAssertEqual(app.from, bern)
         XCTAssertTrue(store.query.arriveBy)
         XCTAssertNotNil(store.via)
+        XCTAssertTrue(store.wentBack)
         answer(Fx.direct("b", dep: 40))
-        store.replan("a", part: 1, kmIn: 1, here: .init(latitude: 47.1, longitude: 7.6))
+        store.replan("a", place: StepPlace(i: 1, kmIn: 1), here: .init(latitude: 47.1, longitude: 7.6))
         await store.settled()
         XCTAssertNil(app.from)
         XCTAssertTrue(store.query.isNow)
         XCTAssertEqual(engine.plans.last?.hasTime, false)
         XCTAssertEqual(store.selected?.id, "b")
+        XCTAssertFalse(store.wentBack)
+        XCTAssertNotNil(store.via, "they have not said that they have been there")
         // without GPS it starts where it did
         app.from = bern
-        store.replan("b", part: nil, kmIn: 0, here: nil)
+        store.replan("b", place: nil, here: nil, isViaDone: true)
         await store.settled()
         XCTAssertEqual(app.from, bern)
+        XCTAssertNil(store.via)
     }
 
     func testTheCopyHelpsAfterALaunchWhereTheEngineCannotBeReached() async {

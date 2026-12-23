@@ -123,13 +123,18 @@ private struct JourneyHead: View {
                 Text(verbatim: head.summary).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if timeline.hasEnded(now: context.now) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }
-            else { first(timeline.firstAction(context)) }
+            else {
+                HStack(alignment: .center, spacing: 8) {
+                    first(timeline.firstAction(context))
+                    LeaveBell(timeline: timeline, now: context.now)
+                }
+            }
             if let stale { QuietLine(text: Text(verbatim: stale), symbol: offline ? "wifi.slash" : "clock.arrow.circlepath") }
             if shared != nil { QuietLine(text: Text(LocalizedStringKey(JourneyTimeline.senderNote)), symbol: "info.circle") }
         }
     }
 
-    /// "Leave in 5 min +3 min Platform 7". The leave reminder's bell has its place at the end of this row (docs/journeys.md).
+    /// "Leave in 5 min +3 min Platform 7".
     @ViewBuilder private func first(_ a: FirstAction) -> some View {
         if !a.text.isEmpty || a.platform?.label.isEmpty == false {
             WrapLayout(spacing: 8, lineSpacing: 4) {

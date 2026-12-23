@@ -1,427 +1,460 @@
+import Accessibility
 import CoreLocation
-import MapKit
 import Observation
 import UIKit
 
-/// Following a journey (src/app/tracking.ts, walk-reroute.ts, follow-cam.ts): from "Start" until the traveller stops, each GPS fix is
-/// filtered and snapped onto the trip, the rides' own trips are asked for every 30 s (live times, platforms, where the vehicle is), a
-/// walk the traveller has left is asked again from where they are, and the map follows them, turned the way they face.
-///
-/// The journey is copied when tracking starts (`TripPlan`): the planner may plan again meanwhile; this keeps its own live times.
+/// Following a journey (docs/live.md): from "Start" until they stop, arrive, or it is long over. It brings `TripFollower` the fixes, the
+/// clock and the engine's answers, and hands on what comes of it: the words for the screens, the followed journey for the sheet and the
+/// map, the reminders, the Live Activity.
 @Observable
 final class TrackingStore {
-    // MARK: What the screen reads
+    // MARK: What the screens read
 
     private(set) var journeyID: String?
-    private(set) var plan: TripPlan?
-    /// Where GPS has you on the trip, nil before it has said or while the trip is not under way.
-    private(set) var track: TrackState?
-    /// Where you are shown: GPS, else (a while without a fix on board) the vehicle, else the clock.
-    private(set) var place: TripPlace?
-    private(set) var status: TripStatus?
-    /// Unix seconds, moved on every second.
-    private(set) var now = Date().timeIntervalSince1970
-    /// Where the filtered GPS puts you.
-    private(set) var position: CLLocationCoordinate2D?
-    /// The map follows you; false once you have moved it (and "Back to where you are" says so).
-    private(set) var following = true
-    /// A walk was rerouted: its lines as now (by step index), drawn over the planned ones.
-    private(set) var rerouted: [Int: [CLLocationCoordinate2D]] = [:]
-    /// The plan's lines changed (a reroute): the version the tracker measures on.
-    private(set) var version = 0
-    /// GPS is not available (denied or restricted): the trip is followed by its timetable.
-    var gpsOff: Bool { !app.location.isAuthorized }
+    /// The journey as it is now: live times, rerouted walks.
+    private(set) var trip: JourneyTimeline?
+    /// What to do now.
+    private(set) var guidance: Guidance?
+    /// Where on the journey they are, by GPS or else by the clock; whether it is GPS.
+    private(set) var place: StepPlace?
+    private(set) var isByPosition = false
+    /// How far along the whole trip, 0…1.
+    private(set) var share = 0.0
+    private(set) var isArrived = false
+    /// Live times and position are followed already (from half an hour before the start).
+    private(set) var isLive = false
+    private(set) var drawing = TripDrawing()
+    /// "Looks like you're on the 12 to Bern".
+    private(set) var offer: RideOfferText?
+    /// "Have you been to …?", before a new way leaves the via out.
+    private(set) var question: ViaQuestion?
+    private(set) var isReplanning = false
+
+    struct ViaQuestion: Identifiable { var id: Int; var via: String; fileprivate var answer: (Bool) -> Void }
 
     var isTracking: Bool { journeyID != nil }
+    /// GPS is not available (denied or restricted): the trip is followed by its timetable.
+    var gpsOff: Bool { !app.location.isAuthorized }
+    let camera: FollowCamera
 
     // MARK: Internals
 
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let live: LiveVehiclesStore
+    @ObservationIgnored private let reminders: ReminderCenter
     /// The engine's clock (shared with the vehicles): the times of the trip are the engine's.
     @ObservationIgnored private let clock: EngineClock
-    @ObservationIgnored private var tracker = TripTracker()
-    @ObservationIgnored private var filter = GpsFilter()
-    @ObservationIgnored private var course = CourseTracker()
-    @ObservationIgnored private var reroute = WalkReroute()
-    @ObservationIgnored private var trips: [String: FetchedTrip] = [:]
-    @ObservationIgnored private var lastFix: LiveFix?
-    @ObservationIgnored private var lastFixAt = Date.distantPast
+    @ObservationIgnored private let engine: JourneyEngine
+    @ObservationIgnored private var follower: TripFollower?
+    @ObservationIgnored private var watch: WalkWatch?
+    @ObservationIgnored private var ride = RideWatch()
+    /// The journey as it was planned: what the map draws where nothing has moved.
+    @ObservationIgnored private var planned: JourneyTimeline?
+    /// The trip's destination: a new way goes there, whatever is on the sheet meanwhile.
+    @ObservationIgnored private var to: AppPlace?
+    /// The journeys followed since "Start": a screen of the first still shows the one planned on from it.
+    @ObservationIgnored private var ids: Set<String> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
-    @ObservationIgnored private var tripsTask: Task<Void, Never>?
-    @ObservationIgnored private var walkTask: Task<Void, Never>?
-    @ObservationIgnored private var lastTripsFetch = Date.distantPast
-    @ObservationIgnored private var lastCameraHeading: Double?
-    @ObservationIgnored private var lastCameraMove = Date.distantPast
-    /// What the camera was last put at.
-    @ObservationIgnored private var lastCamera: (centre: CLLocationCoordinate2D, distance: Double)?
+    @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var nextPoll: ContinuousClock.Instant?
     /// Counts the sessions: an answer for an earlier one is not for this one.
     @ObservationIgnored private var session = 0
-    /// Background location and the awake screen are on (only while the trip is under way and not arrived for good).
-    @ObservationIgnored private var keepingAwake = false
-    @ObservationIgnored private var alerted: Set<String> = []
-    @ObservationIgnored private var shownKm: [Int: Double] = [:]
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var arrivedAt: Double?
+    @ObservationIgnored private var drawnVersion: Int?
+    @ObservationIgnored private var tripAt = 0.0
+    @ObservationIgnored private var said: Set<String> = []
+    @ObservationIgnored private var cues: String?
+    /// The trips near them that were asked for lately, by key.
+    @ObservationIgnored private var near: [String: RideWatch.NearTrip] = [:]
+    /// The app is out of sight.
+    @ObservationIgnored private(set) var isHidden = false
 
-    static let tripsEvery = 30.0
-    static let tickSeconds = 1.0
-
-    init(app: AppModel, live: LiveVehiclesStore, clock: EngineClock = EngineClock()) {
-        self.app = app
-        self.live = live
-        self.clock = clock
+    init(app: AppModel, live: LiveVehiclesStore, reminders: ReminderCenter, clock: EngineClock = EngineClock(), engine: JourneyEngine? = nil) {
+        (self.app, self.live, self.reminders, self.clock) = (app, live, reminders, clock)
+        self.engine = engine ?? JourneyEngine(app.kante)
+        camera = FollowCamera(app: app)
+        camera.here = { [weak self] in self?.cameraHere }
+        camera.course = { [weak self] in self.flatMap { s in s.follower?.course.fresh(now: s.now * 1000) } }
     }
 
-    // MARK: Session
+    /// The trip's clock.
+    var now: Double { clock.now() }
+    /// The rides a position has shown them on, and the first step whose boarding is still ahead.
+    private(set) var riding: Set<Int> = []
+    private(set) var firstUnboarded = 0
+    private var settings: Settings { app.settings.settings }
 
-    /// Starts following a journey (again: the same one goes on as it was).
+    // MARK: Start and stop
+
+    /// Whether a screen for journey `id` shows what is followed now.
+    func follows(_ id: String) -> Bool { ids.contains(id) }
+
+    /// Starts following a journey (the one followed already goes on as it was).
     func start(journeyID id: String) {
-        if journeyID == id { return }
+        guard !follows(id), let j = app.journeys.journey(id: id), let t = app.journeys.timelines[j.id] else { return }
         stop()
         session += 1
-        lastTripsFetch = .distantPast
-        guard let journey = app.journeys.journey(id: id) else { return }
-        let name = app.journeys.plannedTo?.name ?? app.to?.name ?? ""
-        plan = TripPlan(journey: journey, destinationName: name)
-        journeyID = id
-        following = true
-        version = 0
-        rerouted = [:]
-        tracker.reset()
-        filter.reset()
-        course.reset()
-        reroute.reset()
-        trips = [:]
-        alerted = []
-        shownKm = [:]
-        track = nil
-        place = nil
-        position = nil
-        lastCameraHeading = nil
-        lastCamera = nil
-        takeCamera()
-        TrackNotifier.requestPermission()
-        app.location.onFix = { [weak self] l in self?.noteFix(l) }
+        to = app.to
+        let options = TripFollower.Options(walkKmh: settings.walkKmh, plan: settings.planOptions, extraMin: settings.extraChangeMin)
+        begin(TripFollower(t, options: options, destination: app.to?.coordinate, startsElsewhere: app.from != nil), id: j.id)
+        ids.insert(id)
+        for l in app.location.recentFixes { note(l) } // (where they are is known already)
+        app.location.onFix = { [weak self] l in self?.fix(l) }
         app.location.start()
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 self?.tick()
-                try? await Task.sleep(for: .seconds(Self.tickSeconds))
+                try? await Task.sleep(for: .seconds(1))
             }
         }
         tick()
+        camera.start()
+        reminders.run(reminders.rules.cancelLeave())
+        if settings.tripNotice || settings.alightBuzz { Task { await reminders.allow() } }
     }
 
-    /// Stops: the screen may stay awake no more, background location is off, the map is the traveller's again.
+    /// Follows `f`, a journey just started or planned on from where they are.
+    private func begin(_ f: TripFollower, id: String) {
+        (follower, planned, watch) = (f, f.trip, WalkWatch(f.trip))
+        ids.insert(id)
+        journeyID = id
+        app.journeys.followedID = id
+        (drawnVersion, nextPoll, tripAt) = (nil, nil, 0)
+        ride.replanned()
+        trip = f.trip
+    }
+
+    /// The journey is followed no more: background location and the reminders for getting off end, the map is the traveller's again.
     func stop() {
         guard journeyID != nil else { return }
+        session += 1
         loop?.cancel()
-        tripsTask?.cancel()
-        walkTask?.cancel()
-        loop = nil
-        tripsTask = nil
-        walkTask = nil
-        journeyID = nil
-        plan = nil
-        track = nil
-        place = nil
-        status = nil
-        position = nil
-        rerouted = [:]
-        trips = [:]
-        // the map the traveller gets back is north-up and flat again (where it follows them, tilted and turned)
-        if following { app.map.releaseCamera(self); app.map.setCamera(heading: 0, pitch: 0, duration: 0.8) }
-        keepAwake(false)
-        TrackNotifier.clear()
+        for t in tasks.values { t.cancel() }
+        (loop, tasks, follower, planned, watch, to, near) = (nil, [:], nil, nil, nil, nil, [:])
+        (ids, ride, arrivedAt, said, cues) = ([], RideWatch(), nil, [], nil)
+        (journeyID, trip, guidance, place, offer, question) = (nil, nil, nil, nil, nil, nil)
+        (share, isByPosition, isArrived, isLive, isReplanning, drawing) = (0, false, false, false, false, TripDrawing())
+        (riding, firstUnboarded) = ([], 0)
+        app.journeys.followedID = nil
         app.location.onFix = nil
+        app.location.setTracking(.off)
+        UIApplication.shared.isIdleTimerDisabled = false
+        reminders.run(reminders.rules.stop())
         live.watch(trips: nil)
         live.mineKey = nil
-        tracker.reset()
+        camera.stop()
     }
 
-    /// Background location (and the screen awake) while the trip is under way, not before it starts or after you have arrived.
-    private func keepAwake(_ on: Bool) {
-        guard on != keepingAwake else { return }
-        keepingAwake = on
-        UIApplication.shared.isIdleTimerDisabled = on
-        app.location.setTracking(on)
+    // MARK: Fixes and time
+
+    private func fix(_ l: CLLocation) {
+        note(l)
+        update()
     }
-
-    /// The map is the traveller's as soon as they move it themselves or show something else on it, until "Back to where you are".
-    private func takeCamera() {
-        app.map.takeCamera(self, losesTo: [.pan, .zoom, .rotate, .pitch]) { [weak self] in self?.following = false }
+    private func note(_ l: CLLocation) {
+        guard var fix = LiveFix(l) else { return }
+        // (its time as the trip's clock has it)
+        fix.time += (now - Date().timeIntervalSince1970) * 1000
+        if let ask = follower?.note(fix, now: now) { walk(ask) }
     }
-
-    /// Takes the camera back (the traveller moved the map; "Back to where you are").
-    func follow() {
-        following = true
-        lastCamera = nil
-        takeCamera()
-        lastCameraHeading = nil
-        lastCameraMove = .distantPast
-        moveCamera(animated: true)
-    }
-
-    /// "Replan": from where you are now (without GPS from where the trip started), leaving now, to the same destination. Tracking ends; the
-    /// journeys planned again are shown.
-    func replanFromHere() {
-        guard let id = journeyID else { return }
-        let here = gpsOff || track == nil ? nil : position, at = here == nil ? nil : place
-        stop()
-        app.path = [.journeys]
-        app.journeys.replan(id, part: at?.i, kmIn: at?.kmIn ?? 0, here: here)
-    }
-
-    // MARK: A fix
-
-    private func noteFix(_ location: CLLocation) {
-        guard plan != nil, let fix = LiveFix(location) else { return }
-        lastFix = fix
-        lastFixAt = Date()
-        course.note(fix)
-        let est = filter.update(fix)
-        guard est.taken || est.raw else { return }
-        position = est.coordinate
-        evaluate(est, fix: fix)
-        refresh()
-        if following { moveCamera(animated: true) }
-    }
-
-    private func evaluate(_ est: GpsEstimate, fix: LiveFix) {
-        guard let plan else { return }
-        var ctx = context(fixAgeMs: 0)
-        let p = est.coordinate
-        ctx.reroute = { [unowned self] snap, fresh, fixAt, tol in rerouteCheck(snap, fresh: fresh, fixAt: fixAt, tol: tol, p: p, fix: fix) }
-        let before = track
-        track = tracker.update(p, acc: est.accuracy, taken: fix, fixAt: fix.time, plan: plan, version: version, ctx: ctx)
-        if let t = track, before?.i != t.i { shownKm[t.i] = nil }
-    }
-
-    private func context(fixAgeMs: Double) -> TrackContext {
-        var c = TrackContext(now: now)
-        guard let plan else { return c }
-        let live = trips, clock = clock
-        c.rideGone = { i in plan.steps.indices.contains(i) && TripVehicle.gone(plan.steps[i], trips: live, now: clock.now()) }
-        c.hasForecast = { i in plan.steps.indices.contains(i) && TripVehicle.hasForecast(plan.steps[i], trips: live, now: clock.now()) }
-        c.vehicleKm = { [self] i in plan.steps.indices.contains(i) ? vehicleKm(plan.steps[i]) : nil }
-        c.fixAgeMs = fixAgeMs
-        c.startsElsewhere = app.from != nil
-        return c
-    }
-
-    /// Where the ride's vehicle is by the live data, km along its line.
-    private func vehicleKm(_ step: TripStep) -> Double? {
-        guard let plan else { return nil }
-        return TripVehicle.place(step, plan: plan, trips: trips, now: now, engineNow: now)?.place.km
-    }
-
-    // MARK: Every second
 
     private func tick() {
-        now = clock.now()
-        if let plan { keepAwake(plan.isLive(now: now) && !tracker.arrivedForGood) }
-        if Date().timeIntervalSince(lastTripsFetch) >= Self.tripsEvery { fetchTrips() }
-        // GPS gone quiet: the place follows the clock and the vehicle (see `place`)
-        refresh()
-        updateWatching()
-        if following, Date().timeIntervalSince(lastCameraMove) > 3 { moveCamera(animated: true) }
+        guard follower != nil else { return }
+        if let ask = follower!.follow(now: now) { walk(ask) }
+        if nextPoll.map({ ContinuousClock.now >= $0 }) ?? true { poll() }
+        update()
     }
 
-    /// Recomputes what the screen shows from the plan, the fix and the clock.
-    private func refresh() {
-        guard let plan else { return }
-        let ageMs = Date().timeIntervalSince(lastFixAt) * 1000
-        var shown: TripPlace?
-        if let t = track {
-            shown = tracker.ridingPlace(t, plan: plan, ctx: context(fixAgeMs: ageMs), shownBefore: shownKm[t.i])
-            if let s = shown, plan.steps[s.i].isRide { shownKm[s.i] = s.kmIn }
-        } else {
-            shown = plan.timeProgress(now: now) { [self] st, _ in TripVehicle.place(st, plan: plan, trips: trips, now: now, engineNow: now)?.place }
+    /// Tells everybody what has come of the last fix, second or answer.
+    private func update(isNews: Bool = false) {
+        guard let f = follower, let journeyID else { return }
+        let now = now
+        if f.track?.arrived == true, f.arrivedForGood { arrivedAt = arrivedAt ?? now } else { arrivedAt = nil }
+        if f.isOver(arrivedAt: arrivedAt, now: now) { return stop() }
+        app.location.setTracking(f.gpsMode(isHidden: isHidden, now: now))
+        app.location.setHeading(!isHidden)
+        UIApplication.shared.isIdleTimerDisabled = f.keepsScreenOn(now: now)
+
+        let g = f.guidance(now: now, edges: edges), at = f.progress(now: now), step = place?.i
+        if guidance != g { guidance = g }
+        if place != at { place = at }
+        set(\.isByPosition, f.activeTrack(now: now) != nil)
+        set(\.isArrived, f.track?.arrived == true)
+        set(\.isLive, f.isLive(now: now))
+        set(\.riding, f.riding)
+        set(\.firstUnboarded, f.firstUnboarded(now: now))
+        set(\.share, (f.share(now: now) * 500).rounded() / 500)
+        if drawnVersion != f.version, let planned { (drawnVersion, drawing.ways) = (f.version, f.mapWays(planned: planned)) }
+        let p = f.mapProgress(now: now)
+        if drawing.progress != p { drawing.progress = p }
+        // (its times move with every fix on a rerouted walk: for the list every few seconds are enough)
+        if isNews || step != at?.i || now - tripAt > 10 {
+            tripAt = now
+            trip = f.trip
+            app.journeys.followedID = journeyID
+            app.journeys.followed(f.trip)
         }
-        place = shown
-        let live = trips, clock = clock
-        status = TripStatusBuilder.status(plan: plan, track: track, now: now,
-                                          rideGone: { TripVehicle.gone(plan.steps[$0], trips: live, now: clock.now()) },
-                                          cancelled: { plan.steps.indices.contains($0) && plan.steps[$0].cancelled },
-                                          walkKmh: app.settings.settings.walkKmh, extraChangeS: Double(app.settings.settings.extraChangeMin * 60), place: shown)
-        alertIfNeeded()
+        reminders.run(reminders.rules.syncStops(f, wanted: settings.tripNotice, now: now))
+        if let g { tell(g, f) }
+        watchVehicles(f, now: now)
+        lookForAnotherRide()
+    }
+    private func set<V: Equatable>(_ key: ReferenceWritableKeyPath<TrackingStore, V>, _ v: V) { if self[keyPath: key] != v { self[keyPath: key] = v } }
+
+    /// Which end of the bus to leave by is read from the stop's own boarding points.
+    private func edges(_ stop: Kante_V1_StopCall) -> [PlatformEdge] {
+        Int(stop.uic).flatMap { (app.stops as? StopStore)?.index?.pack.stop(uic: $0) }?.edges ?? []
     }
 
-    // MARK: Trips
-
-    /// Asks for the trips of the rides still ahead (and the one under way): their live times, platforms and vehicles.
-    private func fetchTrips() {
-        guard let plan, tripsTask == nil else { return }
-        lastTripsFetch = Date()
-        let from = place?.i ?? track?.i ?? 0
-        let keys = Set(plan.steps.filter { $0.isRide && $0.index >= from }.flatMap(\.trips))
-        guard !keys.isEmpty else { return }
-        let kante = app.kante, mine = session
-        tripsTask = Task { [weak self] in
-            await withTaskGroup(of: (String, Kante_V1_Trip)?.self) { group in
-                for key in keys {
-                    group.addTask {
-                        let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
-                        guard parts.count == 2 else { return nil }
-                        var r = Kante_V1_TripRequest()
-                        r.id = parts[0]
-                        r.date = parts[1]
-                        return (try? await kante.trip(r)).map { (key, $0) }
-                    }
-                }
-                var got: [String: Kante_V1_Trip] = [:]
-                for await one in group { if let one { got[one.0] = one.1 } }
-                self?.took(got, session: mine)
-            }
-            if self?.session == mine { self?.tripsTask = nil }
+    /// The app goes out of sight, or comes back.
+    func setHidden(_ on: Bool) {
+        guard on != isHidden else { return }
+        isHidden = on
+        guard let f = follower else { return }
+        if on { reminders.rules.hidden(f, now: now) } else {
+            reminders.run(reminders.rules.shown())
+            nextPoll = nil
+            tick()
         }
     }
 
-    private func took(_ got: [String: Kante_V1_Trip], session mine: Int) {
-        guard var plan, journeyID != nil, mine == session else { return }
-        let at = clock.now()
-        for (k, t) in got { trips[k] = FetchedTrip(trip: t, at: at) }
-        plan = plan.applying(trips.mapValues(\.trip))
-        self.plan = plan
-        refresh()
+    // MARK: What is felt and read out
+
+    /// Once per thing to do: a buzz and VoiceOver's word as their stop comes next, on trouble, on arriving; a tap as a walk's cue changes.
+    private func tell(_ g: Guidance, _ f: TripFollower) {
+        let isNext = g.alight && g.kind == .gps
+        let key = isNext ? "alight|\(g.key)" : g.kind == .trouble || g.action == .arrived ? g.key : nil
+        if let key, said.insert(key).inserted {
+            if isNext, let n = g.step.flatMap({ f.trip.steps[$0].ride }) { reminders.run(reminders.rules.alight(f, ride: n, now: now)) }
+            if !isHidden {
+                if !isNext || settings.alightBuzz { UINotificationFeedbackGenerator().notificationOccurred(g.action == .arrived ? .success : g.kind == .trouble ? .error : .warning) }
+                AccessibilityNotification.Announcement(g.spoken).post()
+            }
+        }
+        if g.kind != .trouble { said = said.filter { !$0.hasPrefix("off") } } // (off the route again: said again)
+        if let cue = g.cue, cue != cues, !isHidden {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            AccessibilityNotification.Announcement(cue).post()
+        }
+        cues = g.cue
     }
 
-    /// The vehicles of the rides on the map: the one under way and the next, at any zoom; the one you are on is ringed.
-    private func updateWatching() {
-        guard let plan else { return }
-        let from = place?.i ?? track?.i ?? 0
-        let rides = plan.steps.filter { $0.isRide && $0.index >= from && !$0.cancelled }.prefix(2)
-        let keys = Set(rides.flatMap(\.trips))
-        var box: LiveBox?
-        let pts = rides.flatMap(\.line.points)
-        if !pts.isEmpty {
-            box = LiveBox(south: pts.map(\.latitude).min()!, west: pts.map(\.longitude).min()!, north: pts.map(\.latitude).max()!, east: pts.map(\.longitude).max()!)
-            if box?.isAskable != true, let p = position ?? app.location.location?.coordinate {
-                box = LiveBox(south: p.latitude - 0.12, west: p.longitude - 0.18, north: p.latitude + 0.12, east: p.longitude + 0.18)
+    // MARK: Live times
+
+    /// Runs `work` for this session, one of each name at a time.
+    private func run(_ name: String, _ work: @escaping (_ isMine: @escaping () -> Bool) async -> Void) {
+        guard tasks[name] == nil else { return }
+        let mine = session
+        tasks[name] = Task { [weak self] in
+            await work { [weak self] in self?.session == mine && !Task.isCancelled }
+            if self?.session == mine { self?.tasks[name] = nil }
+        }
+    }
+
+    private func poll() {
+        guard let f = follower, tasks["trips"] == nil else { return }
+        nextPoll = .now + .seconds(JourneyTimeline.pollS)
+        let asks = f.trip.toAsk(now: now), engine = engine
+        guard !asks.isEmpty else { return }
+        run("trips") { [weak self] isMine in
+            let answers = await Self.all(asks) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
+            guard isMine(), let self, follower != nil else { return }
+            _ = follower!.took(answers.map { (ask: $0.0, trip: $0.1) }, now: now)
+            reminders.run(reminders.rules.changed(follower!, isHidden: isHidden, wanted: settings.tripNotice, now: now))
+            update(isNews: true)
+            await routeAgain(isMine)
+        }
+    }
+
+    /// The walks that a moved platform or another time makes different.
+    private func routeAgain(_ isMine: () -> Bool) async {
+        guard let f = follower, let due = watch?.due(f.trip), !due.isEmpty else { return }
+        let asks = f.walkRequests(due, now: now), version = f.version, engine = engine
+        guard !asks.isEmpty else { return }
+        let answers = await Self.all(asks.map(\.request)) { try? await engine.walk($0) }
+        // (they left the way meanwhile, and are on another walk now)
+        guard isMine(), follower?.version == version, watch != nil else { return }
+        follower!.rewalked(zip(asks, answers).map { ($0.step, $1.1) }, watch: &watch!, now: now)
+        update(isNews: true)
+    }
+
+    /// The walk from where they are, off the way.
+    private func walk(_ ask: WalkAsk) {
+        let mine = session, engine = engine
+        Task { [weak self] in
+            var walk: Kante_V1_Walk?, refused = false
+            do { walk = try await engine.walk(ask.request) } catch { refused = (error as? KanteError)?.reason == .refused }
+            guard let self, session == mine, follower != nil else { return }
+            if follower!.answered(ask, walk: walk, refused: refused, now: now) {
+                watch?.took(ask.step, in: follower!.trip)
+                if !isHidden { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
             }
+            update(isNews: true)
+        }
+    }
+
+    /// Asks for all at once; the answers in the order of the questions.
+    private static func all<Q: Sendable, A: Sendable>(_ qs: [Q], _ ask: @escaping @Sendable (Q) async -> A) async -> [(Q, A)] {
+        await withTaskGroup(of: (Int, A).self) { group in
+            for (i, q) in qs.enumerated() { group.addTask { (i, await ask(q)) } }
+            var out: [Int: A] = [:]
+            for await (i, a) in group { out[i] = a }
+            return qs.indices.compactMap { i in out[i].map { (qs[i], $0) } }
+        }
+    }
+
+    // MARK: Another vehicle than planned
+
+    private func lookForAnotherRide() {
+        guard let f = follower, app.to == nil || app.to == to else { return }
+        switch ride.check(f, isHidden: isHidden, now: now) {
+        case .look(let l): run("look") { [weak self] isMine in await self?.look(l, isMine) }
+        case .plan(let p):
+            run("offer") { [weak self] isMine in
+                guard let self else { return }
+                let offer = try? await planOn(p)
+                guard isMine(), let f = follower else { return }
+                ride.planned(p, offer?.journey, on: f, now: now)
+                showOffer()
+            }
+        case nil: break
+        }
+        showOffer()
+    }
+    private func showOffer() { if offer != ride.offer?.words { offer = ride.offer?.words } }
+
+    private func planOn(_ p: RideWatch.Proposal) async throws -> JourneyStore.OnboardOffer? {
+        if app.to != to { app.to = to }
+        return try await app.journeys.planOnboard(p.trip, at: Date(timeIntervalSince1970: p.at), lastSeq: p.match.lastSeq, nextSeq: p.match.nextSeq)
+    }
+
+    private func look(_ l: RideWatch.Look, _ isMine: () -> Bool) async {
+        let engine = engine
+        guard let around = try? await app.kante.vehicles(.with { $0.bbox = OnboardModel.box(around: l.center, half: l.half).proto }), isMine() else {
+            if isMine() { ride.looked(nil, now: now) }
+            return
+        }
+        let picks = NearVehicles.pick(around.vehicles, near: l.center, heading: l.heading), at = now
+        near = near.filter { at - $0.value.at <= 60 }
+        let keys = picks.vehicles.map { (id: $0.tripID, date: $0.serviceDate, key: $0.tripKey) }.filter { near[$0.key] == nil }
+        let got = await Self.all(keys) { k in try? await engine.trip(.with { $0.id = k.id; $0.date = k.date }) }
+        guard isMine() else { return }
+        for (k, t) in got { if let t { near[k.key] = .init(trip: t, at: now) } }
+        let trips = picks.vehicles.compactMap { near[$0.tripKey] }
+        ride.looked((trips, picks.crowded, picks.vehicles.count - trips.count), now: now)
+    }
+
+    /// "No, keep the route".
+    func keepRoute() { ride.dismiss(); showOffer() }
+
+    /// "Update route": plans on from the vehicle they are on.
+    func takeOffer() {
+        guard let o = ride.take(), let f = follower else { return }
+        showOffer()
+        ask(f.isViaDone(onBoard: true, now: now)) { [weak self] gone in self?.take(o, isViaDone: gone) }
+    }
+    private func take(_ o: RideWatch.Offer, isViaDone: Bool) {
+        guard follower != nil, !ride.isTaking else { return }
+        ride.isTaking = true
+        if isViaDone { app.journeys.via = nil }
+        let engine = engine
+        run("take") { [weak self] isMine in
+            var p = o.proposal
+            if let fresh = try? await engine.trip(.with { $0.id = p.trip.tripID; $0.date = p.trip.serviceDate }), let self { (p.trip, p.at) = (fresh, now) }
+            var offer: JourneyStore.OnboardOffer?, isDown = false
+            do { offer = try await self?.planOn(p) } catch { isDown = (error as? KanteError)?.reason != .refused }
+            guard isMine(), let self, let f = follower else { return }
+            ride.isTaking = false
+            guard let offer, RideWatch.isSensible(offer.journey, p.match, trip: p.key, on: f, now: now) else {
+                app.journeys.say(isDown ? RideOfferText.failed : RideOfferText.tooLate((offer?.journey.rides.first?.line ?? ShownLine(p.trip.line, to: p.trip.headsign)).label))
+                return
+            }
+            app.journeys.say(RideOfferText.done)
+            app.journeys.showOnboard(offer)
+            goOn(offer.journey.id)
+        }
+    }
+
+    // MARK: Another way
+
+    /// "Replan": from where they are, leaving now. The journey followed stays until another one is there.
+    func replan() {
+        guard let f = follower, !isReplanning else { return }
+        ask(f.isViaDone(now: now)) { [weak self] gone in self?.replan(isViaDone: gone) }
+    }
+    private func replan(isViaDone: Bool) {
+        guard let f = follower, let journeyID, !isReplanning else { return }
+        isReplanning = true
+        run("replan") { [weak self] isMine in
+            guard let self else { return }
+            let journeys = app.journeys, at = f.surePlace(now: now)
+            if app.to != to { app.to = to }
+            journeys.replan(journeyID, place: at.place, here: at.here, isViaDone: isViaDone)
+            await journeys.settled()
+            guard isMine() else { return }
+            isReplanning = false
+            if journeys.wentBack { return } // (it has said so)
+            if journeys.phase == .loaded, let id = journeys.selected?.id { goOn(id) } else { journeys.say(JourneyTrip.Message.stays) }
+        }
+    }
+
+    /// The same traveller on another journey.
+    private func goOn(_ id: String) {
+        guard let f = follower, let t = app.journeys.timelines[id] else { return }
+        said = []
+        begin(f.on(t), id: id)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        tick()
+    }
+
+    static let askS = 10.0
+    /// Asks whether they have been at the via where that may be so; no answer is no.
+    private func ask(_ isNeeded: Bool, then: @escaping (Bool) -> Void) {
+        guard isNeeded, let via = follower?.trip.via else { return then(false) }
+        asked += 1
+        let id = asked, answer: (Bool) -> Void = { [weak self] yes in
+            guard let self, question?.id == id else { return }
+            question = nil
+            then(yes)
+        }
+        question = ViaQuestion(id: id, via: via.place.title, answer: answer)
+        AccessibilityNotification.Announcement(String(localized: "Have you been to \(via.place.title)?")).post()
+        Task {
+            try? await Task.sleep(for: .seconds(Self.askS))
+            answer(false)
+        }
+    }
+    func answerVia(_ yes: Bool) { question?.answer(yes) }
+
+    // MARK: The map
+
+    private var cameraHere: FollowCamera.Here? {
+        let now = now
+        guard let f = follower, f.isLive(now: now), f.hasPosition(now: now), let p = f.shownPosition(now: now) else { return nil }
+        var here = FollowCamera.Here(position: p)
+        guard let h = f.heading(now: now), let t = f.track else { return here }
+        (here.onRide, here.bearing) = (h.onRide, h.bearing)
+        let st = f.trip.steps[t.i]
+        if h.onRide, let a = st.depAt?.coordinate, let b = st.arrAt?.coordinate { here.span = (LiveGeo.distM(a, b), st.stopAt.count) }
+        return here
+    }
+
+    /// The vehicles of the ride under way and the next, at any zoom; the one they are on is ringed.
+    private func watchVehicles(_ f: TripFollower, now: Double) {
+        guard !isHidden, f.isLive(now: now), f.track?.arrived != true else { return live.watch(trips: nil) }
+        let from = f.progress(now: now)?.i ?? 0
+        let rides = f.trip.steps.indices.filter { $0 >= from && f.trip.steps[$0].kind == .ride }.prefix(2)
+        let keys = Set(rides.compactMap { f.trip.vehicle(ofRide: f.trip.steps[$0].ride!, now: now) })
+        let pts = rides.flatMap { f.trip.steps[$0].path }
+        var box = pts.isEmpty ? nil : LiveBox(south: pts.map(\.latitude).min()!, west: pts.map(\.longitude).min()!, north: pts.map(\.latitude).max()!, east: pts.map(\.longitude).max()!)
+        if box?.isAskable != true, let p = f.position ?? app.location.location?.coordinate {
+            // (in steps, so that it is not asked for anew with every fix)
+            let lat = (p.latitude * 20).rounded() / 20, lon = (p.longitude * 20).rounded() / 20
+            box = LiveBox(south: lat - 0.12, west: lon - 0.18, north: lat + 0.12, east: lon + 0.18)
         }
         live.watch(trips: keys.isEmpty ? nil : keys, view: box)
-        if let t = track, plan.steps.indices.contains(t.i), plan.steps[t.i].isRide, !t.off, t.missed == nil {
-            live.mineKey = TripVehicle.currentTrip(plan.steps[t.i], now: now)
-        } else {
-            live.mineKey = nil
-        }
-    }
-
-    // MARK: A walk asked again
-
-    /// Called by the tracker for a fix on or near a walk: says whether "Off the route" waits, and asks for the walk from here when
-    /// the fixes off the way have made sure of it.
-    private func rerouteCheck(_ s: TripSnap, fresh: Bool, fixAt: Double, tol: Double, p: CLLocationCoordinate2D, fix: LiveFix) -> Bool {
-        guard let plan, plan.steps.indices.contains(s.i) else { return false }
-        let step = plan.steps[s.i]
-        let ageMs = Date().timeIntervalSince(lastFixAt) * 1000
-        let eligible = WalkReroute.eligible(step: step, kmIn: s.kmIn, len: plan.lens[s.i], p: p, acc: fix.accuracy, fixAgeMs: ageMs,
-                                            arrivedOrMissed: (track?.arrived ?? false) || track?.missed != nil)
-        let nowMs = Date().timeIntervalSince1970 * 1000
-        let input = WalkReroute.Input(step: s.i, version: version, p: p, acc: fix.accuracy, fixAt: fixAt, fresh: fresh, nowMs: nowMs, nearD: s.d,
-                                      nearKm: s.kmIn, tol: tol, eligible: eligible, offAlready: track?.off ?? false)
-        let out = reroute.noteFix(input)
-        if let ask = out.ask { askWalk(ask, from: p, fixAt: fixAt) }
-        return out.hold
-    }
-
-    /// `PlanWalk` from where you are to where the step leads: the boarding platform by its quay for a walk to a ride, else the
-    /// destination; set out the way you go, within the time there is until the ride leaves.
-    private func askWalk(_ c: WalkReroute.Candidate, from p: CLLocationCoordinate2D, fixAt: Double) {
-        guard let plan, plan.steps.indices.contains(c.step), let goal = plan.steps[c.step].line.points.last else { reroute.dropped(); return }
-        let step = plan.steps[c.step]
-        let nowS = clock.now()
-        var r = Kante_V1_WalkRequest()
-        r.from.pos = Kante_V1_Coord(p)
-        if let deg = course.walkCourse(fixAt: fixAt) { r.from.heading = Float(deg.rounded()) }
-        r.to.pos = Kante_V1_Coord(goal)
-        if !step.isFinal, let ride = plan.nextRide(after: step.index) {
-            if let q = ride.stops.first?.quay, !q.isEmpty { r.to.quay = q }
-            if let dep = ride.departs {
-                let extra = step.kind == .change ? Double(app.settings.settings.extraChangeMin * 60) : 0
-                r.limitS = Float(max(0, (dep - nowS - extra).rounded()))
-            }
-        }
-        r.options = app.settings.settings.planOptions
-        r.time = UInt32(nowS)
-        let version = self.version, index = c.step, kante = app.kante, mine = session
-        walkTask?.cancel()
-        walkTask = Task { [weak self] in
-            do {
-                let w = try await kante.planWalk(r)
-                guard !Task.isCancelled, self?.session == mine else { return }
-                self?.rerouteAnswered(w, index: index, version: version, from: p)
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled, self?.session == mine else { return }
-                self?.rerouteFailed(error, from: p)
-            }
-        }
-    }
-
-    private func rerouteFailed(_ error: Error, from p: CLLocationCoordinate2D) {
-        let nowMs = Date().timeIntervalSince1970 * 1000
-        if let e = error as? KanteError, e.reason == .refused { reroute.refused(at: p, nowMs: nowMs) } else { reroute.failed(nowMs: nowMs) }
-    }
-
-    /// The answer is taken only for the walk as it was asked for, with you still on it, GPS recent and sure, and you on the new way.
-    private func rerouteAnswered(_ w: Kante_V1_Walk, index: Int, version asked: Int, from p: CLLocationCoordinate2D) {
-        guard var plan, version == asked, let t = track, t.i == index, !t.arrived, t.missed == nil, plan.steps.indices.contains(index),
-              let fix = lastFix, Date().timeIntervalSince(lastFixAt) < 20, fix.accuracy > 0, fix.accuracy <= WalkRerouteTuning.maxAcc else {
-            reroute.dropped()
-            return
-        }
-        let path = Polyline.decode(w.geometry)
-        guard WalkReroute.routeIsTaken(approximate: w.approximate, approxStart: w.hasApproxStart ? w.approxStart : nil), path.count >= 2 else {
-            reroute.refused(at: p, nowMs: Date().timeIntervalSince1970 * 1000)
-            return
-        }
-        let line = LiveLine(path)
-        let here = position ?? p
-        guard let near = line.project(here), near.d <= WalkRerouteTuning.enterTol(fix.accuracy) else { reroute.dropped(); return }
-        plan.steps[index].line = line
-        plan.steps[index].approximate = false
-        if w.durationS > 0 { plan.steps[index].walkS = Double(w.durationS) }
-        plan.layout()
-        self.plan = plan
-        rerouted[index] = path
-        version += 1
-        let km = plan.km0[index] + near.km
-        tracker.rebased(to: TripSnap(cost: near.d, d: near.d, i: index, kmIn: near.km, km: km), version: version)
-        track = tracker.track
-        reroute.taken(nowMs: Date().timeIntervalSince1970 * 1000, fixAt: fix.time, step: index, kmIn: near.km, version: version)
-        refresh()
-    }
-
-    // MARK: Prompts
-
-    /// A buzz (or, with the app in the background, a notification), once, when you must get off (as the status line says), when a ride is missed or you are off the route, and on arriving.
-    private func alertIfNeeded() {
-        guard let plan, let alert = TrackAlert.next(track: track, status: status, plan: plan), alerted.insert(alert.key).inserted else { return }
-        TrackNotifier.deliver(alert)
-    }
-
-    // MARK: The map following
-
-    /// The camera on you: looking ahead, tilted, turned the way you face, as close as the pace says (on foot nearer than on a ride).
-    private func moveCamera(animated: Bool) {
-        guard following, let plan, let c = position ?? app.location.location?.coordinate else { return }
-        lastCameraMove = Date()
-        let onRide = track.map { plan.steps.indices.contains($0.i) && plan.steps[$0.i].isRide && !$0.off && tracker.boarded($0, plan: plan, now: now) } ?? false
-        let compass = app.location.heading.map { FollowCam.Heading(deg: $0, spread: 25) }
-        let heading = FollowCam.heading(onRide: onRide, course: course.fresh(now: Date().timeIntervalSince1970 * 1000), compass: compass)
-        var bearing: Double?
-        if let t = track, plan.steps.indices.contains(t.i) { bearing = FollowCam.lineBearing(plan.steps[t.i].line, atKm: t.kmIn) }
-        var turn = lastCameraHeading ?? 0
-        var turns = false
-        if let target = FollowCam.target(onRide: onRide, lineBearing: bearing, heading: heading) {
-            if lastCameraHeading == nil || FollowCam.shouldTurn(current: turn, target: target.deg, deadband: target.deadband) { turn = target.deg; turns = true }
-        }
-        let distance = FollowCam.distance(onRide: onRide)
-        guard FollowCam.shouldMove(from: lastCamera?.centre, to: c, distance: distance, lastDistance: lastCamera?.distance, turns: turns) else { return }
-        lastCameraHeading = turn
-        lastCamera = (c, distance)
-        app.map.setCamera(center: c, distance: distance, heading: turn, pitch: FollowCam.pitch, duration: animated ? 1 : 0, curve: .linear, by: self)
+        let mine = f.activeTrack(now: now).flatMap { t in f.trip.steps[t.i].kind == .ride && t.missed == nil && f.isBoarded(t, now: now) ? f.trip.vehicle(ofRide: f.trip.steps[t.i].ride!, now: now) : nil }
+        if live.mineKey != mine { live.mineKey = mine }
     }
 }

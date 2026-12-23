@@ -11,6 +11,8 @@ struct MapScreen: View {
     @Environment(PlacesStore.self) private var places
     @Environment(EventsStore.self) private var events
     @State private var screen = Screen()
+    /// How much of the map the followed journey's card covers from above.
+    @State private var cardHeight: CGFloat = 0
 
     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
 
@@ -21,7 +23,21 @@ struct MapScreen: View {
                 Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
             } action: { screen = $0 }
-            .overlay(alignment: .topTrailing) { MapControls().padding(.trailing, 12).padding(.top, 8) }
+            .overlay(alignment: .top) {
+                VStack(alignment: .trailing, spacing: 10) {
+                    if tracking.isTracking {
+                        TrackingOverlay()
+                            .frame(maxWidth: .infinity)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    MapControls()
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .animation(.snappy(duration: 0.35), value: tracking.isTracking)
+            }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
             .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate) } }
             .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
@@ -32,7 +48,7 @@ struct MapScreen: View {
     /// What the sheet and the top of the screen cover. Pulled all the way up the sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        return UIEdgeInsets(top: screen.top, left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.5) + 4, right: screen.trailing)
+        return UIEdgeInsets(top: screen.top + (tracking.isTracking ? cardHeight + 8 : 0), left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.5) + 4, right: screen.trailing)
     }
 
     private func addLayers() {

@@ -5,6 +5,7 @@ import SwiftUI
 struct MapControls: View {
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
+    @Environment(TrackingStore.self) private var tracking
     @Environment(\.openURL) private var openURL
     @State private var asksForLocation = false
     /// Locate was tapped before the app may know where you are: followed as soon as it may.
@@ -16,7 +17,7 @@ struct MapControls: View {
         VStack(spacing: 10) {
             MapButtonStack {
                 styleMenu
-                MapButton(locateSymbol, label: locateLabel, isOn: map.follow != .none, action: locate)
+                MapButton(locateSymbol, label: locateLabel, isOn: map.follow != .none || tracking.camera.state == .on, action: locate)
                     .sensoryFeedback(.selection, trigger: map.follow)
             }
             MapButtonStack {
@@ -57,6 +58,7 @@ struct MapControls: View {
     }
 
     private var locateSymbol: String {
+        if tracking.isTracking { return tracking.camera.state == .on ? "location.north.line.fill" : "location" }
         switch map.follow {
         case .none: return "location"
         case .location: return "location.fill"
@@ -65,6 +67,7 @@ struct MapControls: View {
     }
 
     private var locateLabel: LocalizedStringKey {
+        if tracking.isTracking { return "Back to where you are" }
         switch map.follow {
         case .none: return "Show where I am"
         case .location: return "Turn the map the way I face"
@@ -78,6 +81,7 @@ struct MapControls: View {
         case .denied, .restricted: asksForLocation = true
         default:
             app.location.start()
+            if tracking.isTracking { return tracking.camera.start() }
             map.cycleFollow()
         }
     }

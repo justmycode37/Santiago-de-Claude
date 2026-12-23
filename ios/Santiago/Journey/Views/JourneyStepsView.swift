@@ -14,12 +14,14 @@ struct JourneyStepsView: View {
     let timeline: JourneyTimeline
     let context: SheetContext
     @Binding var focus: StepFocus?
+    /// The step the traveller is on, while the journey is followed: those before it are behind them.
+    var current: Int?
 
     /// What is unfolded: "stops-2-0", "board-2", "ways-2", "walk-1", "change-1".
     @State private var open: Set<String> = []
 
-    init(timeline: JourneyTimeline, context: SheetContext, focus: Binding<StepFocus?>) {
-        (self.timeline, self.context) = (timeline, context)
+    init(timeline: JourneyTimeline, context: SheetContext, focus: Binding<StepFocus?>, current: Int? = nil) {
+        (self.timeline, self.context, self.current) = (timeline, context, current)
         _focus = focus
         #if DEBUG
         _open = State(initialValue: JourneyScenes.unfolded)
@@ -40,18 +42,24 @@ struct JourneyStepsView: View {
                     }
                 }
                 .opacity(isAside(item) ? 0.5 : 1)
+                .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
             }
         }
         .animation(.snappy(duration: 0.25), value: open)
     }
 
     private func isAside(_ item: SheetItem) -> Bool {
-        guard let focus else { return false }
+        let i = step(item)
+        if let focus { return i != focus.step }
+        guard let current else { return false }
+        return i.map { $0 < current } ?? (item.isStart && current > 0)
+    }
+    private func step(_ item: SheetItem) -> Int? {
         switch item {
-        case .place: return true
-        case .walk(let w): return w.step != focus.step
-        case .ladder(let l): return l.step != focus.step
-        case .ride(let r): return r.step != focus.step
+        case .place: return nil
+        case .walk(let w): return w.step
+        case .ladder(let l): return l.step
+        case .ride(let r): return r.step
         }
     }
 
@@ -66,6 +74,10 @@ struct JourneyStepsView: View {
             return .line(LineColors.color(for: line).stroke)
         }
     }
+}
+
+private extension SheetItem {
+    var isStart: Bool { if case .place(let p) = self { return p.kind == .from }; return false }
 }
 
 // MARK: - Pieces

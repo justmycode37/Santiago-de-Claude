@@ -480,6 +480,8 @@ final class MapHost: NSObject {
         }
     }
 
+    var isTouched: Bool { [pan, pinch, turn].contains { $0.state == .began || $0.state == .changed } }
+
     private func say(_ g: MapGesture) {
         guard said.insert(g).inserted else { return } // (once a gesture)
         move = nil

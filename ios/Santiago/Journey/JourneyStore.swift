@@ -209,7 +209,7 @@ final class JourneyStore {
 
     var isOnline: Bool { online() }
 
-    private func say(_ text: String) { notice = Notice(id: (notice?.id ?? 0) + 1, text: text) }
+    func say(_ text: String) { notice = Notice(id: (notice?.id ?? 0) + 1, text: text) }
     func noticeShown() { notice = nil }
 
     // MARK: Choosing
@@ -280,6 +280,7 @@ final class JourneyStore {
         isReadingLink = false
         dropPage()
         task?.cancel()
+        wentBack = false
         generation += 1
         if !keepSelection { tripNumber += 1; onboardJourney = nil }
         // (another trip than the link's, or the friend's)
@@ -339,8 +340,12 @@ final class JourneyStore {
         (query, via, onboardJourney, planKey, linkKey) = (k.query, k.via, k.onboard, k.planKey, k.linkKey)
         (shared, isSharedMissing, sharedBySender, join, detourKey) = (k.shared, k.isSharedMissing, k.sharedBySender, k.join, k.detourKey)
         phase = .loaded
+        wentBack = true
         say(JourneyTrip.Message.stays)
     }
+
+    /// The last plan got no answer, and what was on show before is again.
+    private(set) var wentBack = false
 
     private func fail(_ text: String, canRetry: Bool = false) { (phase, self.canRetry) = (.failed(text), canRetry) }
 
@@ -350,15 +355,16 @@ final class JourneyStore {
         await task?.value
     }
 
-    /// Plans on from where the traveller is on journey `id` ("Replan" while following it): leaving now, by the via unless it is behind them.
-    /// Without an answer the journey stays as it was.
+    /// Plans on from where the traveller is on journey `id` ("Replan" while following it): leaving now, by the via and what is left of its stay.
+    /// Without an answer the journey stays as it was (`wentBack`).
     /// - Parameters:
-    ///   - part: the part of the journey they are on, and how many km into it, as GPS has it
+    ///   - place: where on the journey GPS has them
     ///   - here: where that is; nil without GPS: the trip starts where it did
-    func replan(_ id: String, part: Int?, kmIn: Double, here: CLLocationCoordinate2D?) {
+    ///   - isViaDone: they have been at the via (`TripFollower.isViaDone` says when to ask them): the new way leaves it out
+    func replan(_ id: String, place: StepPlace?, here: CLLocationCoordinate2D?, isViaDone: Bool = false) {
         let back = kept
-        if via != nil, let t = journey(id: id).flatMap({ timelines[$0.id] }), t.via != nil {
-            via = t.viaAhead(place: part.flatMap { t.place(part: $0, kmIn: kmIn) }, here: here, now: now().timeIntervalSince1970)
+        if isViaDone { via = nil } else if via != nil, let t = journey(id: id).flatMap({ timelines[$0.id] }), t.via != nil {
+            via = t.viaAhead(place: place, here: here, now: now().timeIntervalSince1970) ?? via
         }
         // (another way for them, not the link's journey or onto their friend's trip again)
         forgetLink()
@@ -370,6 +376,12 @@ final class JourneyStore {
         }
         plan(keepSelection: false, back: back)
     }
+
+    /// The journey that is followed (Live/TrackingStore.swift): its live times come from there, they are not asked for here as well.
+    @ObservationIgnored var followedID: String?
+    /// The followed journey as it is now.
+    func followed(_ t: JourneyTimeline) { if let id = followedID, let j = journey(id: id) { timelines[j.id] = t } }
+
     /// Waits for the plan under way.
     func settled() async { await task?.value }
 
@@ -593,7 +605,7 @@ final class JourneyStore {
 
     /// Asks once for the trips of the journey on show, puts them on it, and routes the walks again that they move.
     func poll() async {
-        guard !asking, let id = liveID, let t = timelines[id] else { return }
+        guard !asking, let id = liveID, id != followedID.map({ aliases[$0] ?? $0 }), let t = timelines[id] else { return }
         let asks = t.toAsk(now: now().timeIntervalSince1970)
         guard !asks.isEmpty else { return }
         asking = true

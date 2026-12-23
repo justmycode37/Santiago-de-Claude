@@ -95,7 +95,7 @@ nonisolated extension JourneyTimeline {
     }
     /// On its way with you: past its first stop, or seen rolling there. Beside the line along the platform you may still be waiting for it.
     func movedOff(_ i: Int, kmIn: Double, rolling: Bool = false) -> Bool {
-        let kms = stopKms(i)
+        let kms = stopKms(i), n = steps[i].ride!, rolling = rolling || self.rolling.contains(n) || rides[n].legs[0].onboard
         return kmIn > (rolling ? (kms.first ?? 0) + Self.atStopKm : platformKm(i, kms: kms))
     }
 
