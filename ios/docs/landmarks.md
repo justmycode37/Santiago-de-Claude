@@ -44,6 +44,10 @@ Everything shared lies in `~/Library/Caches/santiago-landmarks/<id>/`: `points.n
   then speak in metres along the building's walls.
 - `replaces`: the `gml:id`s of the surveyed buildings that are not drawn where the model stands (`buildings.json`; both sets, `sb3_0` and `sb2_0`, are in there). Only
   what the model really contains, and all of it. The given ones are a first guess: check them.
+- `outline: {"against": "scan", "why": "…", "survey_offset_m": [east, north]}` only where the survey itself lies beside the scan: `check.py` then compares the outline with the
+  scan, at the same limit, and prints the distance to the survey as a note. Allowed for a **freestanding** building (at a neighbour's wall the scan has no edge) whose offset shows
+  the same way in several slices on every side; the numbers say where the survey lies seen from the scan. Without a reason and numbers, or if moving the survey back does not
+  bring it nearer to the scan, the check fails. Not a way round a wrong outline.
 - `great: true` for the three with the big budget. `unsurveyed: "a bridge: …"` where there is no surveyed building.
 
 ## Step by step
@@ -80,6 +84,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 - Three levels: `b.lod` 0 near, 1 middle, 2 far. Most methods leave out by themselves what is too small; own small things go under `if b.lod == 0`. Level 2 is the outline: what is
   recognised from 1 km. Its walls get the tone of their windows by themselves.
 - The three levels must keep the same outline, or the building jumps.
+- A flat course or plinth between two storeys becomes a plain strip at levels 1 and 2, so the wall stays closed; you need no wall behind it.
 - Improve the kit where it lacks something, in its own small commit, and run `$PY -m unittest kit.test_kit`. Do not change what others use without need, and never the order of the materials.
 
 ## The limits
@@ -88,7 +93,7 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 |---|---|
 | Scan to model | median 0.3 m, 95 % 1.0 m |
 | Model (seen from above) to scan | median 0.3 m |
-| Outline against the survey | median 0.3 m |
+| Outline against the survey (or the scan, see `outline`) | median 0.3 m |
 | Each top (spire, cross, corner tower) | 0.5 m |
 | Faces seen from behind | 0.5 m² near, 1.0 m² middle, the mean of 90 directions |
 | Flicker (different tones in one plane) | 0.5 m² near, 1.0 m² middle |
