@@ -67,7 +67,7 @@ extension View {
 }
 
 /// A map region as a value to compare (MKCoordinateRegion is not Equatable); rounded so a hairline move does not count.
-struct RegionKey: Equatable {
+nonisolated struct RegionKey: Equatable {
     var lat: Int, lon: Int, dLat: Int, dLon: Int
 
     init(_ r: MKCoordinateRegion) {

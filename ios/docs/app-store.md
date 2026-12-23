@@ -1,0 +1,46 @@
+# To the App Store
+
+What App Store Connect asks for, and the answers that are true for this app. Check them again when a feature sends
+something new.
+
+## Upload a build
+
+1. Open `Santiago.xcodeproj`. Target **Santiago** › *Signing & Capabilities*: *Automatically manage signing* is on, the
+   team is set. The first time, Xcode registers the bundle ID `app.omniroute.santiago` with your account.
+2. In App Store Connect: *Apps* › **+** › *New App*, iOS, bundle ID `app.omniroute.santiago`, a SKU of your choice.
+3. In Xcode choose *Any iOS Device (arm64)*, then *Product* › *Archive*, then *Distribute App* › *App Store Connect*.
+4. Raise `CURRENT_PROJECT_VERSION` in `project.yml` for every upload (`MARKETING_VERSION` for a new version), then
+   `scripts/dev.sh gen`.
+
+`scripts/dev.sh archive` builds the same release archive without signing and checks that the privacy manifest, the icon
+and the version keys are in it.
+
+## Answers
+
+| Question | Answer |
+|---|---|
+| Category | Navigation (second: Travel) |
+| Encryption | Only HTTPS by the system: `ITSAppUsesNonExemptEncryption` is `NO`, so no question at each upload |
+| Devices | iPhone, iOS 26 or later |
+| Sign-in for the review | None: the app has no accounts |
+| Background location | Only while a journey is followed: to say when to get off and to keep the Live Activity right |
+| Content rights | Timetable and map data are open data, credited in the app (Settings) |
+| Advertising identifier, tracking | None |
+
+### App Privacy
+
+Matches `Santiago/PrivacyInfo.xcprivacy`. None of it is linked to a person or used for tracking; the app has no accounts,
+no analytics and no advertising.
+
+| Data | Why it is named | Purpose |
+|---|---|---|
+| Precise location | Start, end and position go to the journey engine to plan and follow a trip; a shared journey is kept on the server for 400 days | App functionality |
+| Search history | What is typed goes to the engine to find places; the history itself stays on the iPhone | App functionality |
+
+A **privacy policy URL** is required. The text of Settings › Privacy can serve as the page.
+
+## Still needs a person
+
+- The privacy policy URL and a support URL.
+- The name "Santiago" may be taken in the App Store: have a second one ready ("Santiago: Swiss transport").
+- A look at the review notes: the timetable covers Switzerland, so tell the reviewer to search "Bern" to "Zürich HB".
