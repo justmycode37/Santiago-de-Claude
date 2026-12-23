@@ -108,6 +108,12 @@ nonisolated enum LineColors {
 
     /// The table bundled with the app; empty when it cannot be read.
     static let bundled: Table = {
+        if let url = Bundle.main.url(forResource: "journey-line-colors", withExtension: "bin")
+                ?? Bundle.main.url(forResource: "journey-line-colors", withExtension: "bin", subdirectory: "Data/Journey"),
+           let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+           let table = decodeBinary(data) {
+            return table
+        }
         guard let url = Bundle.main.url(forResource: "journey-line-colors", withExtension: "json")
                 ?? Bundle.main.url(forResource: "journey-line-colors", withExtension: "json", subdirectory: "Data/Journey"),
               let data = try? Data(contentsOf: url),
@@ -115,15 +121,30 @@ nonisolated enum LineColors {
         return table
     }()
 
+    static func decodeBinary(_ data: Data) -> Table? {
+        guard data.count > 8,
+              data[data.startIndex] == 0x4C, data[data.startIndex + 1] == 0x4E,
+              data[data.startIndex + 2] == 0x43, data[data.startIndex + 3] == 0x31,
+              let raw = try? (data.dropFirst(8) as NSData).decompressed(using: .zlib) as Data else { return nil }
+        return try? JSONDecoder().decode(Table.self, from: raw)
+    }
+
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var cache: [String: LineColor] = [:]
+    nonisolated(unsafe) private static var cache: [ShownLine: LineColor] = [:]
+    nonisolated(unsafe) private static var legacyCache: [String: LineColor] = [:]
 
     /// The colour a line is known by: its own by operator and number, else the one of its kind.
     static func color(for line: ShownLine) -> LineColor {
-        let key = "\(line.operator)|\(line.category)|\(line.number)|\(line.to)"
-        if let c = lock.withLock({ cache[key] }) { return c }
+        if PerfFlags.useOld {
+            let key = "\(line.operator)|\(line.category)|\(line.number)|\(line.to)"
+            if let c = lock.withLock({ legacyCache[key] }) { return c }
+            let c = color(for: line, table: bundled)
+            lock.withLock { legacyCache[key] = c }
+            return c
+        }
+        if let c = lock.withLock({ cache[line] }) { return c }
         let c = color(for: line, table: bundled)
-        lock.withLock { cache[key] = c }
+        lock.withLock { cache[line] = c }
         return c
     }
 
@@ -146,16 +167,24 @@ nonisolated enum LineColors {
     /// The colour of a line of `operator` (as the timetable names it) that goes by one of `refs` (the first the table
     /// has counts: "S7" before "7").
     static func colorOf(operator op: String?, refs: [String], to: String? = nil, table: Table = bundled) -> LineColor {
-        let of = table[(op ?? "").trimmingCharacters(in: .whitespaces).lowercased()]
         let operatorName = (op ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        let of = table[operatorName]
         var entry = refs.first.flatMap { zurichTram(operator: operatorName, ref: $0, table: table) }
-        entry = entry ?? of.flatMap { lines in refs.compactMap { lines[refOf($0)] }.first }
+        if entry == nil, let of {
+            for r in refs {
+                if let hit = of[refOf(r)] { entry = hit; break }
+            }
+        }
         if let e = entry, e.contains("@") { entry = lineTo(e, to) }
         if entry == nil || entry!.isEmpty { entry = of?["*"] }
         guard let entry, !entry.isEmpty else { return plain }
-        let parts = entry.split(separator: " ").map(String.init)
-        guard let bg = hex(parts[0]) else { return plain }
-        return colorsOf(bg: bg, text: parts.count > 1 ? hex(parts[1]) : nil)
+        if let sp = entry.firstIndex(of: " ") {
+            guard let bg = hex(entry[..<sp]) else { return plain }
+            let rest = entry[entry.index(after: sp)...]
+            return colorsOf(bg: bg, text: hex(rest))
+        }
+        guard let bg = hex(entry[...]) else { return plain }
+        return colorsOf(bg: bg, text: nil)
     }
 
     private static let vbz = "verkehrsbetriebe zürich", vbzInfo = "verkehrsbetriebe zürich info+", vbg = "verkehrsbetriebe glattal"
@@ -163,17 +192,44 @@ nonisolated enum LineColors {
     /// Zürich's trams run under three operators' names, with today's colours in the "INFO+" table: a tram of the
     /// operator that runs the line now (12: Glattal, the others: Zürich) has that one, and the other way round.
     private static func zurichTram(operator op: String, ref: String, table: Table) -> String? {
-        guard op == vbz || op == vbzInfo || op == vbg, let m = refOf(ref).wholeMatch(of: #/(?:T(?:RAM)?|M)(\d+)/#) else { return nil }
-        let n = refOf(String(m.1)), current = n == "12" ? vbg : vbz
+        guard op == vbz || op == vbzInfo || op == vbg else { return nil }
+        let r = refOf(ref)
+        let digitsStart: String.Index
+        if r.hasPrefix("TRAM") { digitsStart = r.index(r.startIndex, offsetBy: 4) }
+        else if r.hasPrefix("T") || r.hasPrefix("M") { digitsStart = r.index(after: r.startIndex) }
+        else { return nil }
+        let tail = r[digitsStart...]
+        guard !tail.isEmpty, tail.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 }) else { return nil }
+        let n = refOf(String(tail)), current = n == "12" ? vbg : vbz
         if n == "6", op != vbg { return "D89D3E" }
         return op == current ? table[vbzInfo]?[n] : op == vbzInfo ? table[current]?[n] : nil
     }
 
     /// A line's number as the colour table writes it: "S 7" → "S7", "007" → "7".
     static func refOf(_ s: String) -> String {
-        var t = s.filter { !$0.isWhitespace }.uppercased()
-        while t.count > 1, t.hasPrefix("0"), t.dropFirst().first?.isNumber == true { t.removeFirst() }
-        return t
+        if PerfFlags.useOld {
+            var t = s.filter { !$0.isWhitespace }.uppercased()
+            while t.count > 1, t.hasPrefix("0"), t.dropFirst().first?.isNumber == true { t.removeFirst() }
+            return t
+        }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(s.utf8.count)
+        var nonASCII = false
+        for b in s.utf8 {
+            if b >= 128 { nonASCII = true; break }
+            if b == 32 || b == 9 || b == 10 || b == 13 { continue }
+            bytes.append(b >= 97 && b <= 122 ? b - 32 : b)
+        }
+        if nonASCII {
+            var t = s.filter { !$0.isWhitespace }.uppercased()
+            while t.count > 1, t.hasPrefix("0"), t.dropFirst().first?.isNumber == true { t.removeFirst() }
+            return t
+        }
+        var start = 0
+        while bytes.count - start > 1 && bytes[start] == 48 && bytes[start + 1] >= 48 && bytes[start + 1] <= 57 {
+            start += 1
+        }
+        return String(decoding: bytes[start...], as: UTF8.self)
     }
 
     /// Which of an operator's lines of one number a ride is of ("COLOUR@place;place|COLOUR@…"): the one that goes
@@ -181,9 +237,9 @@ nonisolated enum LineColors {
     static func lineTo(_ entry: String, _ to: String?) -> String {
         let ends = (to ?? "").components(separatedBy: " | ")
         for line in entry.split(separator: "|") {
-            let parts = line.split(separator: "@", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { continue }
-            if parts[1].split(separator: ";").contains(where: { ends.contains(String($0)) }) { return parts[0] }
+            guard let at = line.firstIndex(of: "@") else { continue }
+            let places = line[line.index(after: at)...]
+            if places.split(separator: ";").contains(where: { p in ends.contains { $0 == p } }) { return String(line[..<at]) }
         }
         return ""
     }
@@ -194,15 +250,21 @@ nonisolated enum LineColors {
     /// For lines without a colour of their own: the accent's blue, dark enough for white words.
     static let plain = LineColor(bg: 0x176B87, fg: white, line: 0x176B87, darkLine: 0x65B5CE)
 
-    private static func hex(_ s: String) -> UInt32? { s.count == 6 ? UInt32(s, radix: 16) : nil }
-    private static func channels(_ c: UInt32) -> [Double] { [Double((c >> 16) & 255), Double((c >> 8) & 255), Double(c & 255)] }
+    private static func hex(_ s: Substring) -> UInt32? { s.utf8.count == 6 ? UInt32(s, radix: 16) : nil }
+    @inline(__always)
+    private static func channels(_ c: UInt32) -> (Double, Double, Double) {
+        (Double((c >> 16) & 255), Double((c >> 8) & 255), Double(c & 255))
+    }
+
+    @inline(__always)
+    private static func linearize(_ v: Double) -> Double {
+        let x = v / 255.0
+        return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+    }
 
     static func luminance(_ c: UInt32) -> Double {
-        let l = channels(c).map { v -> Double in
-            let x = v / 255
-            return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+        let (r, g, b) = channels(c)
+        return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
     }
 
     /// How far apart two colours are in lightness as WCAG counts it: 1 (the same) to 21.
@@ -213,14 +275,16 @@ nonisolated enum LineColors {
 
     /// `a` with a share `t` of `b` mixed in.
     static func mix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
-        let ca = channels(a), cb = channels(b)
-        let m = (0..<3).map { UInt32(max(0, min(255, (ca[$0] + (cb[$0] - ca[$0]) * t).rounded()))) }
-        return m[0] << 16 | m[1] << 8 | m[2]
+        let (ar, ag, ab) = channels(a), (br, bg, bb) = channels(b)
+        let r = UInt32(max(0, min(255, (ar + (br - ar) * t).rounded())))
+        let g = UInt32(max(0, min(255, (ag + (bg - ag) * t).rounded())))
+        let bl = UInt32(max(0, min(255, (ab + (bb - ab) * t).rounded())))
+        return r << 16 | g << 8 | bl
     }
 
     private static func isGrey(_ c: UInt32) -> Bool {
-        let ch = channels(c)
-        return (ch.max() ?? 0) - (ch.min() ?? 0) < 30
+        let (r, g, b) = channels(c)
+        return max(r, max(g, b)) - min(r, min(g, b)) < 30
     }
 
     /// `colour` as it can be drawn on `ground`: itself where it stands out, else moved towards `to`.
@@ -262,23 +326,33 @@ nonisolated enum LineColors {
 
     /// The mode a timetable category stands for; any other category is a bus.
     static func categoryMode(_ category: String?) -> LineMode {
-        let c = (category ?? "").uppercased()
-        if ["IC", "ICE", "ICN", "IR", "IRE", "EC", "EN", "EXT", "NJ", "RE", "R", "RB", "S", "SN", "PE", "TGV", "RJ", "RJX", "GEX", "BEX", "VAE", "TER"].contains(c) { return .train }
-        if ["T", "TRAM", "M"].contains(c) { return .tram }
-        if ["BAT", "FAE", "BAV"].contains(c) { return .boat }
-        if ["FUN", "PB", "GB", "SL", "LB", "ASC"].contains(c) { return .cable }
-        return .bus
+        guard let raw = category, !raw.isEmpty else { return .bus }
+        let c = raw.utf8.allSatisfy({ $0 < 97 || $0 > 122 }) ? raw : raw.uppercased()
+        switch c {
+        case "IC", "ICE", "ICN", "IR", "IRE", "EC", "EN", "EXT", "NJ", "RE", "R", "RB", "S", "SN", "PE", "TGV", "RJ", "RJX", "GEX", "BEX", "VAE", "TER":
+            return .train
+        case "T", "TRAM", "M":
+            return .tram
+        case "BAT", "FAE", "BAV":
+            return .boat
+        case "FUN", "PB", "GB", "SL", "LB", "ASC":
+            return .cable
+        default:
+            return .bus
+        }
     }
 
     /// "S7", "IC 8", "63": a badge's text (`lineLabel`).
     static func label(category: String, number: String) -> String {
-        let c = category.uppercased()
+        let c = category.utf8.allSatisfy({ $0 < 97 || $0 > 122 }) ? category : category.uppercased()
         var n = number.contains { $0.isLetter || $0.isNumber } ? number : ""
         while n.count > 1, n.hasPrefix("0"), n.dropFirst().first?.isNumber == true { n.removeFirst() }
         if n.isEmpty { return c }
-        if ["S", "SN"].contains(c) { return c + n }
-        if ["R", "RE", "IR", "IC", "EC", "ICE"].contains(c) { return "\(c) \(n)" }
-        if ["B", "T", "BUS", "TRAM"].contains(c) { return n }
-        return "\(c) \(n)".trimmingCharacters(in: .whitespaces)
+        switch c {
+        case "S", "SN": return c + n
+        case "R", "RE", "IR", "IC", "EC", "ICE": return "\(c) \(n)"
+        case "B", "T", "BUS", "TRAM": return n
+        default: return "\(c) \(n)".trimmingCharacters(in: .whitespaces)
+        }
     }
 }

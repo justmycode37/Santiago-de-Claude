@@ -116,6 +116,97 @@ nonisolated extension CommunityEvent {
         end = through.flatMap(EventDates.iso) ?? EventDates.over(when)
     }
 
+    /// Direct initializer for pre-packed CEV1 binary records (skips per-event date parsing).
+    init(precomputedId id: String, cat: EventKind, title: String, lat: Double, lon: Double, city: String, venue: String,
+         when: String, through: String?, cost: String, attendance: String, about: String, audience: String,
+         tags: [String], url: String, image: String?, areaOnly: Bool?, start: Date?, end: Date?) {
+        (self.id, self.cat, self.title, self.lat, self.lon, self.city, self.venue) = (id, cat, title, lat, lon, city, venue)
+        (self.when, self.through, self.cost, self.attendance, self.about, self.audience) = (when, through, cost, attendance, about, audience)
+        (self.tags, self.url, self.image, self.areaOnly) = (tags, url, image, areaOnly)
+        (self.start, self.end) = (start, end)
+    }
+
+    /// Decodes a CEV1 packed binary (`community-events.bin`) with string interning and precomputed timestamps.
+    static func decodeBinary(_ data: Data) -> [CommunityEvent]? {
+        guard data.count > 8,
+              data[data.startIndex] == 0x43, data[data.startIndex + 1] == 0x45,
+              data[data.startIndex + 2] == 0x56, data[data.startIndex + 3] == 0x31,
+              let raw = try? (data.dropFirst(8) as NSData).decompressed(using: .zlib) as Data else { return nil }
+        return raw.withUnsafeBytes { buf -> [CommunityEvent]? in
+            guard let base = buf.baseAddress else { return nil }
+            var off = 0
+            let total = buf.count
+            @inline(__always) func need(_ n: Int) -> Bool { off + n <= total }
+            @inline(__always) func rU8() -> UInt8? { guard need(1) else { return nil }; let v = base.load(fromByteOffset: off, as: UInt8.self); off += 1; return v }
+            @inline(__always) func rU32() -> UInt32? { guard need(4) else { return nil }; let v = base.loadUnaligned(fromByteOffset: off, as: UInt32.self).littleEndian; off += 4; return v }
+            @inline(__always) func rF64() -> Double? { guard need(8) else { return nil }; let bits = base.loadUnaligned(fromByteOffset: off, as: UInt64.self).littleEndian; off += 8; return Double(bitPattern: bits) }
+
+            guard let strCountU = rU32() else { return nil }
+            let strCount = Int(strCountU)
+            var strings: [String] = []
+            strings.reserveCapacity(strCount)
+            for _ in 0..<strCount {
+                guard let lenU = rU32() else { return nil }
+                let len = Int(lenU)
+                guard need(len) else { return nil }
+                strings.append(String(decoding: UnsafeRawBufferPointer(start: base.advanced(by: off), count: len), as: UTF8.self))
+                off += len
+            }
+            @inline(__always) func str(_ idx: UInt32) -> String? {
+                let i = Int(idx)
+                return i < strings.count ? strings[i] : nil
+            }
+            @inline(__always) func optStr(_ idx: UInt32) -> String? {
+                idx == 0xFFFF_FFFF ? nil : str(idx)
+            }
+
+            let kinds = EventKind.allCases
+            guard let recCountU = rU32() else { return nil }
+            let recCount = Int(recCountU)
+            var out: [CommunityEvent] = []
+            out.reserveCapacity(recCount)
+            let recompute = PerfFlags.useOld
+            for _ in 0..<recCount {
+                guard let catRaw = rU8(), Int(catRaw) < kinds.count,
+                      let flags = rU8(), let tagCount = rU8(),
+                      let idI = rU32(), let titleI = rU32(),
+                      let lat = rF64(), let lon = rF64(),
+                      let cityI = rU32(), let venueI = rU32(), let whenI = rU32(), let throughI = rU32(),
+                      let costI = rU32(), let attI = rU32(), let aboutI = rU32(), let audI = rU32(),
+                      let urlI = rU32(), let imgI = rU32(),
+                      let id = str(idI), let title = str(titleI), let city = str(cityI), let venue = str(venueI),
+                      let when = str(whenI), let cost = str(costI), let attendance = str(attI),
+                      let about = str(aboutI), let audience = str(audI), let url = str(urlI) else { return nil }
+                var tags: [String] = []
+                if tagCount > 0 {
+                    tags.reserveCapacity(Int(tagCount))
+                    for _ in 0..<tagCount {
+                        guard let ti = rU32(), let t = str(ti) else { return nil }
+                        tags.append(t)
+                    }
+                }
+                let startTs = (flags & 4) != 0 ? rF64() : nil
+                let endTs = (flags & 8) != 0 ? rF64() : nil
+                let areaBits = flags & 3
+                let areaOnly: Bool? = areaBits == 1 ? true : areaBits == 2 ? false : nil
+                let through = optStr(throughI)
+                let image = optStr(imgI)
+                if recompute {
+                    out.append(CommunityEvent(id: id, cat: kinds[Int(catRaw)], title: title, lat: lat, lon: lon, city: city,
+                                              venue: venue, when: when, through: through, cost: cost, attendance: attendance,
+                                              about: about, audience: audience, tags: tags, url: url, image: image, areaOnly: areaOnly))
+                } else {
+                    out.append(CommunityEvent(precomputedId: id, cat: kinds[Int(catRaw)], title: title, lat: lat, lon: lon, city: city,
+                                              venue: venue, when: when, through: through, cost: cost, attendance: attendance,
+                                              about: about, audience: audience, tags: tags, url: url, image: image, areaOnly: areaOnly,
+                                              start: startTs.map(Date.init(timeIntervalSince1970:)),
+                                              end: endTs.map(Date.init(timeIntervalSince1970:))))
+                }
+            }
+            return out
+        }
+    }
+
     /// The page of the web app that opens this event (what "Share" sends).
     var link: URL? {
         id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed).flatMap { URL(string: "\(EventSource.site.absoluteString)#event/\($0)") }

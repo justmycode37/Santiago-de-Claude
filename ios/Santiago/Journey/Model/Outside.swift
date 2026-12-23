@@ -66,52 +66,284 @@ nonisolated struct Outside: Sendable {
 
 /// What is over each boarding point: keyed by SLOID without "ch:1:sloid:", with the seconds' walk to an indoor space.
 nonisolated struct Shelter: Sendable {
-    var covers: [String: (Cover, Double?)]
+    private enum Storage: Sendable {
+        case dictionary([String: (Cover, Double?)])
+        case indexed(packed: Data, stopIDs: [UInt32], starts: [UInt32], ends: [UInt32])
+    }
+
+    private let storage: Storage
+
+    var covers: [String: (Cover, Double?)] {
+        switch storage {
+        case .dictionary(let d): return d
+        case .indexed(let packed, _, _, _): return Self.materialize(packed)
+        }
+    }
 
     static let empty = Shelter(covers: [:])
 
     /// The data bundled with the app; empty (every stop counts as open) when it cannot be read.
     static let bundled: Shelter = {
+        if let url = Bundle.main.url(forResource: "journey-shelter", withExtension: "bin")
+                ?? Bundle.main.url(forResource: "journey-shelter", withExtension: "bin", subdirectory: "Data/Journey"),
+           let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+           let s = Shelter(binary: data) {
+            return s
+        }
         guard let url = Bundle.main.url(forResource: "journey-shelter", withExtension: "json")
                 ?? Bundle.main.url(forResource: "journey-shelter", withExtension: "json", subdirectory: "Data/Journey"),
               let data = try? Data(contentsOf: url), let s = try? Shelter(json: data) else { return .empty }
         return s
     }()
 
-    init(covers: [String: (Cover, Double?)]) { self.covers = covers }
+    init(covers: [String: (Cover, Double?)]) { self.storage = .dictionary(covers) }
+
+    /// SHL1 compressed packed shelter binary (`journey-shelter.bin`).
+    init?(binary data: Data) {
+        guard data.count > 8,
+              data[data.startIndex] == 0x53, data[data.startIndex + 1] == 0x48,
+              data[data.startIndex + 2] == 0x4C, data[data.startIndex + 3] == 0x31,
+              let raw = try? (data.dropFirst(8) as NSData).decompressed(using: .zlib) as Data else { return nil }
+        self.init(packedBytes: raw)
+    }
 
     init(json: Data) throws {
+        if !PerfFlags.useOld, let extracted = Self.extractSField(from: json) {
+            self.init(packedBytes: extracted)
+            return
+        }
         struct File: Decodable { var s: String }
         self.init(packed: try JSONDecoder().decode(File.self, from: json).s)
+    }
+
+    /// Fast byte-level extractor for `{"date":"...","s":"<ascii>"}` (zero JSONDecoder overhead).
+    private static func extractSField(from json: Data) -> Data? {
+        json.withUnsafeBytes { raw -> Data? in
+            let n = raw.count
+            guard n > 6 else { return nil }
+            let p = raw.bindMemory(to: UInt8.self)
+            // Find `"s":"`
+            var i = 0
+            while i + 4 < n {
+                if p[i] == 34 && p[i + 1] == 115 && p[i + 2] == 34 && p[i + 3] == 58 {
+                    var j = i + 4
+                    while j < n && (p[j] == 32 || p[j] == 9) { j += 1 }
+                    guard j < n && p[j] == 34 else { return nil }
+                    let start = j + 1
+                    var k = start
+                    while k < n {
+                        let b = p[k]
+                        if b == 92 { return nil } // escaped char: fall back to JSONDecoder
+                        if b == 34 { return Data(bytes: p.baseAddress!.advanced(by: start), count: k - start) }
+                        k += 1
+                    }
+                    return nil
+                }
+                i += 1
+            }
+            return nil
+        }
     }
 
     /// The web's packed form (`shelterOf` of src/outside.ts): "10 0:1751r43,0:19o62;3 …": per stop the step from the
     /// number before, then its boarding points with a letter for the cover and the seconds to an indoor space.
     init(packed: String) {
-        var out: [String: (Cover, Double?)] = [:]
-        var stop = 0
-        for line in packed.split(separator: ";") {
-            let parts = line.split(separator: " ", maxSplits: 1)
-            guard parts.count == 2, let step = Int(parts[0]), step >= 0, step < 10_000_000 else { continue }
-            stop += step
-            for p in parts[1].split(separator: ",") {
-                guard let at = p.firstIndex(where: { $0.isASCII && $0.isLowercase }) else { continue }
-                let quay = p[..<at], refuge = p[p.index(after: at)...]
-                guard quay.allSatisfy({ $0.isNumber || $0 == ":" || $0 == "A" }), refuge.allSatisfy(\.isNumber) else { continue }
-                let cover: Cover = ["o": .open, "r": .roof, "u": .under, "i": .indoor][p[at]] ?? .open
-                out[quay.isEmpty ? "\(stop)" : "\(stop):\(quay)"] = (cover, Double(refuge))
+        if PerfFlags.useOld {
+            var out: [String: (Cover, Double?)] = [:]
+            var stop = 0
+            for line in packed.split(separator: ";") {
+                let parts = line.split(separator: " ", maxSplits: 1)
+                guard parts.count == 2, let step = Int(parts[0]), step >= 0, step < 10_000_000 else { continue }
+                stop += step
+                for p in parts[1].split(separator: ",") {
+                    guard let at = p.firstIndex(where: { $0.isASCII && $0.isLowercase }) else { continue }
+                    let quay = p[..<at], refuge = p[p.index(after: at)...]
+                    guard quay.allSatisfy({ $0.isNumber || $0 == ":" || $0 == "A" }), refuge.allSatisfy(\.isNumber) else { continue }
+                    let cover: Cover = ["o": .open, "r": .roof, "u": .under, "i": .indoor][p[at]] ?? .open
+                    out[quay.isEmpty ? "\(stop)" : "\(stop):\(quay)"] = (cover, Double(refuge))
+                }
+            }
+            storage = .dictionary(out)
+            return
+        }
+        self.init(packedBytes: Data(packed.utf8))
+    }
+
+    /// Builds a compact ~72 KB sorted index of stop IDs -> byte slice in `packed` (zero 18k String/Dict allocs!).
+    private init(packedBytes: Data) {
+        if PerfFlags.useOld {
+            self.init(packed: String(decoding: packedBytes, as: UTF8.self))
+            return
+        }
+        var stopIDs: [UInt32] = [], starts: [UInt32] = [], ends: [UInt32] = []
+        let est = max(16, packedBytes.count / 14)
+        stopIDs.reserveCapacity(est); starts.reserveCapacity(est); ends.reserveCapacity(est)
+        packedBytes.withUnsafeBytes { raw in
+            let p = raw.bindMemory(to: UInt8.self), n = p.count
+            var i = 0, stop = 0
+            while i < n {
+                var lineEnd = i
+                while lineEnd < n && p[lineEnd] != 59 { lineEnd += 1 } // ';'
+                if lineEnd > i {
+                    var j = i, step = 0, hasDigit = false, valid = true
+                    while j < lineEnd && p[j] != 32 { // ' '
+                        let b = p[j]
+                        if b >= 48 && b <= 57 {
+                            step = step * 10 + Int(b - 48); hasDigit = true
+                            if step >= 10_000_000 { valid = false; break }
+                        } else {
+                            valid = false; break
+                        }
+                        j += 1
+                    }
+                    if valid && hasDigit && j < lineEnd && p[j] == 32 && j + 1 < lineEnd {
+                        stop += step
+                        stopIDs.append(UInt32(stop))
+                        starts.append(UInt32(j + 1))
+                        ends.append(UInt32(lineEnd))
+                    }
+                }
+                i = lineEnd + 1
             }
         }
-        covers = out
+        storage = .indexed(packed: packedBytes, stopIDs: stopIDs, starts: starts, ends: ends)
+    }
+
+    @inline(__always)
+    private static func coverByte(_ b: UInt8) -> Cover {
+        switch b {
+        case 114: return .roof   // 'r'
+        case 117: return .under  // 'u'
+        case 105: return .indoor // 'i'
+        default: return .open    // 'o'
+        }
+    }
+
+    private static func materialize(_ packed: Data) -> [String: (Cover, Double?)] {
+        var out: [String: (Cover, Double?)] = [:]
+        out.reserveCapacity(max(8, packed.count / 7))
+        packed.withUnsafeBytes { raw in
+            let p = raw.bindMemory(to: UInt8.self), n = p.count
+            var i = 0, stop = 0
+            while i < n {
+                var lineEnd = i
+                while lineEnd < n && p[lineEnd] != 59 { lineEnd += 1 }
+                if lineEnd > i {
+                    var j = i, step = 0, hasDigit = false, valid = true
+                    while j < lineEnd && p[j] != 32 {
+                        let b = p[j]
+                        if b >= 48 && b <= 57 { step = step * 10 + Int(b - 48); hasDigit = true; if step >= 10_000_000 { valid = false; break } }
+                        else { valid = false; break }
+                        j += 1
+                    }
+                    if valid && hasDigit && j < lineEnd && p[j] == 32 {
+                        stop += step
+                        let stopStr = String(stop)
+                        var k = j + 1
+                        while k < lineEnd {
+                            var partEnd = k
+                            while partEnd < lineEnd && p[partEnd] != 44 { partEnd += 1 } // ','
+                            if let (quayStart, quayEnd, cover, refuge) = parseEntry(p, k, partEnd) {
+                                if quayStart == quayEnd {
+                                    out[stopStr] = (cover, refuge)
+                                } else {
+                                    let q = String(decoding: UnsafeBufferPointer(start: p.baseAddress!.advanced(by: quayStart), count: quayEnd - quayStart), as: UTF8.self)
+                                    out["\(stopStr):\(q)"] = (cover, refuge)
+                                }
+                            }
+                            k = partEnd + 1
+                        }
+                    }
+                }
+                i = lineEnd + 1
+            }
+        }
+        return out
+    }
+
+    @inline(__always)
+    private static func parseEntry(_ p: UnsafeBufferPointer<UInt8>, _ start: Int, _ end: Int) -> (Int, Int, Cover, Double?)? {
+        var at = start
+        while at < end && !(p[at] >= 97 && p[at] <= 122) {
+            let b = p[at]
+            if !((b >= 48 && b <= 57) || b == 58 || b == 65) { return nil } // digit, ':', 'A'
+            at += 1
+        }
+        guard at < end else { return nil }
+        let cov = coverByte(p[at])
+        var refVal = 0, hasRef = false
+        var r = at + 1
+        while r < end {
+            let b = p[r]
+            guard b >= 48 && b <= 57 else { return nil }
+            refVal = refVal * 10 + Int(b - 48); hasRef = true
+            r += 1
+        }
+        return (start, at, cov, hasRef ? Double(refVal) : nil)
     }
 
     /// What is over a boarding point (its quay id, an SLOID): the stop's, else "open".
     func cover(of quay: String?) -> (Cover, Double?) {
         guard let quay, !quay.isEmpty else { return (.open, nil) }
-        let id = quay.hasPrefix("ch:1:sloid:") ? String(quay.dropFirst("ch:1:sloid:".count)) : quay
-        if let c = covers[id] { return c }
-        if let stop = id.split(separator: ":").first, let c = covers[String(stop)] { return c }
-        return (.open, nil)
+        switch storage {
+        case .dictionary(let covers):
+            let id = quay.hasPrefix("ch:1:sloid:") ? String(quay.dropFirst("ch:1:sloid:".count)) : quay
+            if let c = covers[id] { return c }
+            if let stop = id.split(separator: ":").first, let c = covers[String(stop)] { return c }
+            return (.open, nil)
+        case .indexed(let packed, let stopIDs, let starts, let ends):
+            var q = quay
+            return q.withUTF8 { qb -> (Cover, Double?) in
+                var i = 0, n = qb.count
+                // Strip "ch:1:sloid:" (11 bytes)
+                if n > 11 && qb[0] == 99 && qb[1] == 104 && qb[2] == 58 && qb[3] == 49 && qb[4] == 58 &&
+                   qb[5] == 115 && qb[6] == 108 && qb[7] == 111 && qb[8] == 105 && qb[9] == 100 && qb[10] == 58 {
+                    i = 11
+                }
+                var stopNum: UInt32 = 0, digits = 0
+                while i < n && qb[i] != 58 { // ':'
+                    let b = qb[i]
+                    guard b >= 48 && b <= 57 else { return (.open, nil) }
+                    stopNum = stopNum &* 10 &+ UInt32(b - 48); digits += 1
+                    i += 1
+                }
+                guard digits > 0 else { return (.open, nil) }
+                // Binary search stopIDs
+                var lo = 0, hi = stopIDs.count - 1, found = -1
+                while lo <= hi {
+                    let mid = (lo + hi) >> 1
+                    let v = stopIDs[mid]
+                    if v == stopNum { found = mid; break }
+                    if v < stopNum { lo = mid + 1 } else { hi = mid - 1 }
+                }
+                guard found >= 0 else { return (.open, nil) }
+                let subStart = i < n ? i + 1 : n // bytes after first ':'
+                let subLen = n - subStart
+                let sliceStart = Int(starts[found]), sliceEnd = Int(ends[found])
+                return packed.withUnsafeBytes { raw -> (Cover, Double?) in
+                    let p = raw.bindMemory(to: UInt8.self)
+                    var fallback: (Cover, Double?)?
+                    var k = sliceStart
+                    while k < sliceEnd {
+                        var partEnd = k
+                        while partEnd < sliceEnd && p[partEnd] != 44 { partEnd += 1 }
+                        if let (qs, qe, cov, ref) = Self.parseEntry(p, k, partEnd) {
+                            let qLen = qe - qs
+                            if qLen == subLen {
+                                if subLen == 0 { return (cov, ref) }
+                                var eq = true
+                                for t in 0..<subLen where p[qs + t] != qb[subStart + t] { eq = false; break }
+                                if eq { return (cov, ref) }
+                            } else if qLen == 0 {
+                                fallback = (cov, ref)
+                            }
+                        }
+                        k = partEnd + 1
+                    }
+                    return fallback ?? (.open, nil)
+                }
+            }
+        }
     }
 }
 

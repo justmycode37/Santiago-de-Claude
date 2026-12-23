@@ -60,14 +60,22 @@ private nonisolated struct TunnelLines: Sendable {
     }
 
     func isUnder(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool {
-        let px = (a.longitude + b.longitude) / 2, py = (a.latitude + b.latitude) / 2, cx = Self.cellOf(px), cy = Self.cellOf(py)
-        let kx = LiveGeo.kx(at: py), ky = LiveGeo.mPerDeg, dx = (b.longitude - a.longitude) * kx, dy = (b.latitude - a.latitude) * ky, dl = hypot(dx, dy)
+        let px = (a.longitude + b.longitude) * 0.5, py = (a.latitude + b.latitude) * 0.5, cx = Self.cellOf(px), cy = Self.cellOf(py)
+        let kx = LiveGeo.kx(at: py), ky = LiveGeo.mPerDeg, dx = (b.longitude - a.longitude) * kx, dy = (b.latitude - a.latitude) * ky
+        let dl2 = dx * dx + dy * dy
+        let along2 = Self.along * Self.along, snap2 = Self.snap * Self.snap
         for x in cx - 1...cx + 1 { for y in cy - 1...cy + 1 {
-            for n in cells[Self.key(x, y)] ?? [] {
+            guard let list = cells[Self.key(x, y)] else { continue }
+            for n in list {
                 let i = Int(n), sx = (bx[i] - ax[i]) * kx, sy = (by[i] - ay[i]) * ky, l2 = sx * sx + sy * sy
-                guard l2 > 0, dl == 0 || abs(sx * dx + sy * dy) >= Self.along * l2.squareRoot() * dl else { continue }
+                guard l2 > 0 else { continue }
+                if dl2 > 0 {
+                    let dot = sx * dx + sy * dy
+                    guard dot * dot >= along2 * l2 * dl2 else { continue }
+                }
                 let u = min(1, max(0, ((px - ax[i]) * kx * sx + (py - ay[i]) * ky * sy) / l2))
-                if hypot((ax[i] - px) * kx + u * sx, (ay[i] - py) * ky + u * sy) <= Self.snap { return true }
+                let rx = (ax[i] - px) * kx + u * sx, ry = (ay[i] - py) * ky + u * sy
+                if rx * rx + ry * ry <= snap2 { return true }
             }
         } }
         return false
@@ -78,6 +86,14 @@ extension RailTunnels {
     /// The app's own, read off the main actor.
     nonisolated static func load() async -> RailTunnels? {
         await Task.detached(priority: .utility) {
+            if let url = Bundle.main.url(forResource: "rail-tunnels", withExtension: "bin")
+                    ?? Bundle.main.url(forResource: "rail-tunnels", withExtension: "bin", subdirectory: "Data/Map"),
+               let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+               data.count > 8, data[data.startIndex] == 0x52, data[data.startIndex + 1] == 0x54,
+               data[data.startIndex + 2] == 0x4E, data[data.startIndex + 3] == 0x31,
+               let raw = try? (data.dropFirst(8) as NSData).decompressed(using: .zlib) as Data {
+                return RailTunnels(text: String(decoding: raw, as: UTF8.self))
+            }
             guard let url = Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt")
                     ?? Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt", subdirectory: "Data/Map"),
                   let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }

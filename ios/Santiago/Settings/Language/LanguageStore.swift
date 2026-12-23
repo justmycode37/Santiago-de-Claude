@@ -39,9 +39,20 @@ final class LanguageStore {
         }
     }
 
-    /// Every text of the app (scripts/build-string-catalog.mjs writes the list).
-    nonisolated static let appStrings: [AppString] = Bundle.main.url(forResource: "app-strings", withExtension: "json")
-        .flatMap { try? JSONDecoder().decode([AppString].self, from: Data(contentsOf: $0)) } ?? []
+    /// Every text of the app (scripts/build-string-catalog.mjs writes the list; packed by scripts/pack-data.mjs).
+    nonisolated static let appStrings: [AppString] = {
+        if let url = Bundle.main.url(forResource: "app-strings", withExtension: "bin")
+                ?? Bundle.main.url(forResource: "app-strings", withExtension: "bin", subdirectory: "Data/Strings"),
+           let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+           data.count > 8, data[data.startIndex] == 0x53, data[data.startIndex + 1] == 0x54,
+           data[data.startIndex + 2] == 0x52, data[data.startIndex + 3] == 0x31,
+           let raw = try? (data.dropFirst(8) as NSData).decompressed(using: .zlib) as Data,
+           let decoded = try? JSONDecoder().decode([AppString].self, from: raw) {
+            return decoded
+        }
+        return Bundle.main.url(forResource: "app-strings", withExtension: "json")
+            .flatMap { try? JSONDecoder().decode([AppString].self, from: Data(contentsOf: $0)) } ?? []
+    }()
 
     /// The language of Settings changed, or the app starts.
     func use(_ code: String?) {

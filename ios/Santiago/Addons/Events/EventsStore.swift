@@ -47,12 +47,19 @@ final class EventsStore {
     }
 
     nonisolated private static func bundled() -> [CommunityEvent] {
+        if let url = Bundle.main.url(forResource: "community-events", withExtension: "bin")
+                ?? Bundle.main.url(forResource: "community-events", withExtension: "bin", subdirectory: "Data/Events"),
+           let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+           let decoded = CommunityEvent.decodeBinary(data) {
+            return decoded
+        }
         guard let url = Bundle.main.url(forResource: "community-events", withExtension: "json"), let data = try? Data(contentsOf: url) else { return [] }
         return parse(data)
     }
 
     nonisolated static func parse(_ data: Data) -> [CommunityEvent] {
-        (try? JSONDecoder().decode([CommunityEvent].self, from: data)) ?? []
+        if let binary = CommunityEvent.decodeBinary(data) { return binary }
+        return (try? JSONDecoder().decode([CommunityEvent].self, from: data)) ?? []
     }
 
     /// The events matching "Events for you" (src/extensions/events `visibleEvents`).

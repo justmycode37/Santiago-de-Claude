@@ -64,6 +64,11 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				"Resources/Data/Events/community-events.json",
+				"Resources/Data/Journey/journey-line-colors.json",
+				"Resources/Data/Journey/journey-shelter.json",
+				"Resources/Data/Map/rail-tunnels.txt",
+				"Resources/Data/Strings/app-strings.json",
 			);
 			target = 91C4FDE617E56EF771457863 /* Santiago */;
 		};
