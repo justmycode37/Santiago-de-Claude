@@ -101,6 +101,7 @@ def glazing(b):
                 p = [(x0, 457.86), (m, 458.52), (x1, 457.86)]
                 b.face([(x0, y1, 457.86), (x0, y0, 457.86), (m, y0, 458.52), (m, y1, 458.52)], 'glass-roof'); b.face([(m, y1, 458.52), (m, y0, 458.52), (x1, y0, 457.86), (x1, y1, 457.86)], 'glass-roof')
                 b.face([(x0, y0, 457.6), (x1, y0, 457.6)] + [(x, y0, z) for x, z in p[::-1]], RIM); b.face([(x1, y1, 457.6), (x0, y1, 457.6)] + [(x, y1, z) for x, z in p], RIM)
+        for x, y, z0, z1, w in ((-45.75, -0.1, 458.4, 461.35, 0.22), (0.75, -48.05, 457.9, 460.35, 0.16)) if b.lod == 0 else (): b.lathe(x, y, [(0.06, z0), (0.06, z1 - 0.2), (w, z1 - 0.18), (w, z1), (0, z1 + 0.02)], 'white-metal', 8)  # two little masts
         for x0, x1 in ((0.0, 4.55 - 0.85), (26.35, 29.9)): pane(b, x0 + 0.1, x1, 2.0, 6.5, south)
 
 
@@ -150,7 +151,7 @@ def middle(b):
     """The Luzerner Saal between the two water channels, with the foyer and its terrace before it."""
     x0, x1, yf, ys = -31.0, -8.8, 21.5, -55.95; slab, deck = 441.4, 443.0
     with b.part('middle'):
-        b.face([(x1, 0, deck), (x0, 0, deck), (x0, 0, UP), (x1, 0, UP)], PANEL)
+        b.face([(x1, 0, GROUND), (x0, 0, GROUND), (x0, 0, UP), (x1, 0, UP)], PANEL)
         flank(b, x0, 0, 1, PANEL); flank(b, x1, 0, -1, PANEL)
         under(b, x0, x1, ys)
         x0, x1 = -30.52, -11.02
@@ -185,7 +186,7 @@ def hall(b):
         # the body behind it, up to the ceiling; on the lake side a bay is cut out
         xi = 26.0
         b.face([(xi, yb, low), (x0, yb, low), (x0, yb, UP), (xi, yb, UP)], PANEL)
-        flank(b, x0, yb, 1, PANEL)
+        flank(b, x0, yb, 1, PANEL); b.face([(xi, yb, low), (x1, yb, low), (x1, yb, top), (xi, yb, top)], PANEL)
         b.face([(xi, -2.9, GROUND), (xi, yb, GROUND), (xi, yb, UP), (xi, -2.9, UP)], PANEL); b.face([(x1, -2.9, low - 0.6), (xi, -2.9, low - 0.6), (xi, -2.9, UP), (x1, -2.9, UP)], PANEL)
         b.face([(x1, -46.6, GROUND), (x1, -16, GROUND), (x1, -16, 441.2), (x1, -2.9, 441.2), (x1, -2.9, UP), (x1, -46.6, UP)], PANEL)
         b.face([(x1, -16, GROUND), (xi, -16, GROUND), (xi, -16, 441.2), (x1, -16, 441.2)], PANEL); b.face([(xi, -16, GROUND), (xi, -2.9, GROUND), (xi, -2.9, 441.2), (xi, -16, 441.2)], GLASS); b.face([(xi, -16, 441.2), (xi, -2.9, 441.2), (x1, -2.9, 441.2), (x1, -16, 441.2)], PANEL)
