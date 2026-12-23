@@ -154,7 +154,8 @@ final class JourneyOutsideTests: XCTestCase {
     }
 
     func testTheBundledShelterFileIsRead() throws {
-        let dir = try XCTUnwrap(ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"])
+        let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data").path
         let s = try Shelter(json: Data(contentsOf: URL(fileURLWithPath: dir + "/Journey/journey-shelter.json")))
         XCTAssertGreaterThan(s.covers.count, 10_000)
     }
