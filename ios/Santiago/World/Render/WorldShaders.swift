@@ -97,9 +97,9 @@ enum WorldShaders {
     }
 
     // Stations, whether the houses' part draws them or the stations' own.
-    // A station's walls are of a quiet petrol grey, the colour of the house times this; its roofs like everybody's, or they look like water.
-    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.92, 1.03, 1.07) : float3(0.925, 0.97, 0.98); }
-    constant float kRoofPetrol = 0.12;
+    // A station's walls have a breath of petrol, the colour of the house times this; its roofs are like everybody's.
+    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.97, 1.01, 1.03) : float3(0.97, 0.99, 0.995); }
+    constant float kRoofPetrol = 0;
 
     /// A roof without walls, one of glass too: a thin sheet, one of four samples of each pixel left open. `n`: towards the eye.
     struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
