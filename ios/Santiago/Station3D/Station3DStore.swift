@@ -121,7 +121,7 @@ final class Station3DStore {
         work.forEach { $0.cancel() }
         work = []
         controller?.halt()
-        IndoorNavigator.shared.closed()
+        IndoorNavigator.shared.closed(by: self)
     }
 
     private func level(of end: Station3DPoint, in m: Station3D.Model) -> Double? {
@@ -310,7 +310,7 @@ final class Station3DStore {
             }
             return
         }
-        let s = await IndoorNavigator.shared.opened(model, day: request.day)
+        let s = await IndoorNavigator.shared.opened(model, day: request.day, by: self)
         session = s
         await s.start(of: route)
         while !Task.isCancelled {

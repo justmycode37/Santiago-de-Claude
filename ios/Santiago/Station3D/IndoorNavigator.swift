@@ -7,11 +7,14 @@ import Foundation
 /// again knows your floor. Nothing leaves the phone.
 final class IndoorNavigator {
     static let shared = IndoorNavigator()
-    private static let keepS = 600.0, signKeptS = 120.0
+    private static let signKeptS = 120.0
 
     private(set) var session: IndoorSession?
     private var key: String?
-    private var open = false
+    /// The view that is open, and how many were opened so far: an answer for an earlier one comes too late.
+    private weak var viewer: AnyObject?
+    private var openings = 0
+    private let keep: Duration
     private let motion = CMMotionManager(), altimeter = CMAltimeter()
     private var retained: Task<Void, Never>?
     private var signs: [(text: String, at: Double)] = []
@@ -20,15 +23,20 @@ final class IndoorNavigator {
 
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
-    /// The station's view opened.
-    func opened(_ model: Station3D.Model, day: String?) async -> IndoorSession {
+    /// `keep`: how long it goes on after the view was closed.
+    init(keep: Duration = .seconds(600)) { self.keep = keep }
+
+    /// The station's view opened; `viewer` is what shows it.
+    func opened(_ model: Station3D.Model, day: String?, by viewer: AnyObject) async -> IndoorSession {
         retained?.cancel()
-        open = true
+        openings += 1
+        self.viewer = viewer
+        let opening = openings
         if let session, key == model.key { await session.shownAgain(); return session }
         stop()
         let s = await Self.make(model, day: day)
         // (closed or another one opened meanwhile)
-        guard open, !Task.isCancelled else { return s }
+        guard opening == openings, self.viewer === viewer, !Task.isCancelled else { return s }
         session = s
         key = model.key
         if let f = lastFix, -f.timestamp.timeIntervalSinceNow < IndoorSession.gpsFreshS { feed(f) }
@@ -40,11 +48,14 @@ final class IndoorNavigator {
     }
     @concurrent private static func make(_ m: Station3D.Model, day: String?) async -> IndoorSession { IndoorSession(m, day: day) }
 
-    func closed() {
-        open = false
-        retained = Task {
-            try? await Task.sleep(for: .seconds(Self.keepS))
-            if !Task.isCancelled { stop() }
+    /// The view closed. (Where another one is open by now, or this one had closed already, nothing changes.)
+    func closed(by viewer: AnyObject) {
+        guard self.viewer === viewer else { return }
+        self.viewer = nil
+        retained?.cancel()
+        retained = Task { [weak self, keep] in
+            try? await Task.sleep(for: keep)
+            if !Task.isCancelled, let self, self.viewer == nil { self.stop() }
         }
     }
 
