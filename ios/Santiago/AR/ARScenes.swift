@@ -28,9 +28,9 @@ enum ARScenes {
         "ar-find-vehicle": { app, file in
             let ride = bessieres(dep: 60)
             let board = VehicleBoard(at: 0, entries: [
-                BoardEntry(tripID: "T7", serviceDate: "2026-12-23", line: "7", headsign: ride.destination, state: .approaching, etaS: 25, dep: 1, servesTo: true, live: true),
-                BoardEntry(tripID: "T6", serviceDate: "2026-12-23", line: "6", headsign: "Lausanne, Maladière", state: .approaching, etaS: 180, dep: 1, servesTo: false, live: true),
-                BoardEntry(tripID: "T22", serviceDate: "2026-12-23", line: "22", headsign: "Lausanne, Sallaz", state: .approaching, etaS: 400, dep: 1, servesTo: false, live: true),
+                BoardEntry(tripID: "T7", serviceDate: "2026-12-23", line: "7", headsign: ride.destination, state: .approaching, etaS: 25, dep: AppClock.shared.seconds + 25, servesTo: true, live: true),
+                BoardEntry(tripID: "T6", serviceDate: "2026-12-23", line: "6", headsign: "Lausanne, Maladière", state: .approaching, etaS: 180, dep: AppClock.shared.seconds + 180, servesTo: false, live: true),
+                BoardEntry(tripID: "T22", serviceDate: "2026-12-23", line: "22", headsign: "Lausanne, Sallaz", state: .approaching, etaS: 400, dep: AppClock.shared.seconds + 400, servesTo: false, live: true),
             ], complete: true)
             show(app, ARScene(picture: picture(file, "004"), heading: 60, board: board), ARGuidanceContext(rides: [ride], destinationName: "Lausanne, Ouchy"))
         },
@@ -39,8 +39,8 @@ enum ARScenes {
             var ride = bessieres(dep: 400)
             (ride.line, ride.destination, ride.tripID) = ("22", "Lausanne, Sallaz", "T22")
             let board = VehicleBoard(at: 0, entries: [
-                BoardEntry(tripID: "T7", serviceDate: "2026-12-23", line: "7", headsign: "Lausanne, St-François", state: .approaching, etaS: 25, dep: 1, servesTo: false, live: true),
-                BoardEntry(tripID: "T22", serviceDate: "2026-12-23", line: "22", headsign: ride.destination, state: .approaching, etaS: 400, dep: 1, servesTo: true, live: true),
+                BoardEntry(tripID: "T7", serviceDate: "2026-12-23", line: "7", headsign: "Lausanne, St-François", state: .approaching, etaS: 25, dep: AppClock.shared.seconds + 25, servesTo: false, live: true),
+                BoardEntry(tripID: "T22", serviceDate: "2026-12-23", line: "22", headsign: ride.destination, state: .approaching, etaS: 400, dep: AppClock.shared.seconds + 400, servesTo: true, live: true),
             ], complete: true)
             show(app, ARScene(picture: picture(file, "004"), heading: 60, board: board), ARGuidanceContext(rides: [ride], destinationName: "Lausanne, Sallaz"))
         },
@@ -60,7 +60,7 @@ enum ARScenes {
     ]
 
     private static func bessieres(dep: Double) -> ARGuidanceContext.Ride {
-        let now = Date()
+        let now = AppClock.now
         func call(_ lat: Double, _ lon: Double, _ s: Double) -> ARGuidanceContext.Ride.Call { .init(latitude: lat, longitude: lon, arrival: now.addingTimeInterval(dep + s)) }
         return ARGuidanceContext.Ride(line: "7", destination: "Lausanne, St-François", mode: "bus", tripID: "T7", serviceDate: "2026-12-23",
                                       boardingStopName: "Lausanne, Bessières", boardingStopID: "st:Parentch:1:sloid:89523", boardingLatitude: 46.52155, boardingLongitude: 6.63730,
@@ -112,7 +112,7 @@ struct StillCameraView: View {
             guard let image = CIImage(image: scene.picture, options: [.applyOrientationProperty: true]) ?? scene.picture.cgImage.map({ CIImage(cgImage: $0) }) else { return }
             events.onState(.live)
             while !Task.isCancelled {
-                events.onFrame(CameraFrame(picture: image, at: Date().timeIntervalSince1970, pose: CameraPose(heading: scene.heading, pitch: scene.pitch), field: (42, 58)))
+                events.onFrame(CameraFrame(picture: image, at: AppClock.shared.seconds, pose: CameraPose(heading: scene.heading, pitch: scene.pitch), field: (42, 58)))
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }

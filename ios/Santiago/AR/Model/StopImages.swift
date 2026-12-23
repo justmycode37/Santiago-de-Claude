@@ -48,7 +48,8 @@ nonisolated struct StopPhoto: Sendable {
                     parts.count > 2 ? web("https://commons.wikimedia.org/wiki/File:" + parts[2]) : nil)
         case "p:":
             let m = rest.firstMatch(of: #/\/derivat\w*\/(\w\w)\/(\w\w)\/(\w\w)\/(\w\w)\/([\w-]+)\//#)
-            return (web(rest), m.flatMap { web("https://api.panoramax.xyz/#focus=pic&pic=\($0.output.1)\($0.output.2)\($0.output.3)\($0.output.4)-\($0.output.5)") })
+            // (the site has a copy of its own of each of these, "t:": the photo's server is asked for nothing)
+            return (nil, m.flatMap { web("https://api.panoramax.xyz/#focus=pic&pic=\($0.output.1)\($0.output.2)\($0.output.3)\($0.output.4)-\($0.output.5)") })
         case "m:":
             return (nil, web("https://www.mapillary.com/app/?pKey=" + rest))
         default:

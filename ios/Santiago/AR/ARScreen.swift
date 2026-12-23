@@ -12,8 +12,6 @@ struct ARScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @State private var store: ARGuidanceStore?
-    /// Whether the screen was already kept on (a journey being followed does).
-    @State private var staysAwake = false
     @State private var access = AVCaptureDevice.authorizationStatus(for: .video)
 
     var body: some View {
@@ -42,20 +40,12 @@ struct ARScreen: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task { await start() }
-        .onAppear {
-            // the phone is held up, not touched
-            staysAwake = UIApplication.shared.isIdleTimerDisabled
-            UIApplication.shared.isIdleTimerDisabled = true
-        }
         .onChange(of: scenePhase) { _, p in
             // (allowed in Settings meanwhile)
             if p == .active, access != .authorized { access = AVCaptureDevice.authorizationStatus(for: .video); Task { await start() } }
             if p == .background { store?.stop() } else if p == .active { store?.start() }
         }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = staysAwake
-            store?.stop()
-        }
+        .onDisappear { store?.stop() }
     }
 
     private func start() async {
@@ -73,23 +63,31 @@ struct ARScreen: View {
         let s = ARGuidanceStore(context: app.arContext, location: app.location, kante: app.kante)
         s.developer = app.settings.settings.devOptions
         if let context = app.arContext {
-            s.tracked = { [tracking] in tracking.plan.flatMap { TrackedTrip(context, plan: $0, track: tracking.track, place: tracking.place) } }
+            s.tracked = { [tracking] in trip(context, tracking, waiting: $0) }
         } else if tracking.isTracking, let id = tracking.journeyID, let journey = app.journeys.journey(id: id) {
             // Scan on the way: it says where the next ride leaves from
             let context = ARGuidanceContext(journey: journey.api)
             s.nextRide = { [tracking, location = app.location] in
-                let phase = tracking.plan.flatMap { TrackedTrip(context, plan: $0, track: tracking.track, place: tracking.place)?.phase }
-                    ?? ARPhase.of(context, now: Date(), location: location.location)
+                let phase = trip(context, tracking, waiting: nil)?.phase
+                    ?? ARPhase.of(context, now: AppClock.now, location: location.location, offset: AppClock.shared.offset)
                 if case .board(let i) = phase, context.rides.indices.contains(i) { return context.rides[i] }
                 return nil
             }
         }
         #if DEBUG
         s.sceneBoard = ARScenes.current?.board
+        s.sceneCompassError = ARScenes.current == nil ? nil : 10
         if UserDefaults.standard.bool(forKey: "ar.diagnostics") { s.developer = true } // dev.sh shot … -- -ar.diagnostics YES
         #endif
         s.start()
         store = s
+    }
+
+    /// What the live tracking says of this journey; nothing when it follows another one.
+    private func trip(_ context: ARGuidanceContext, _ tracking: TrackingStore, waiting: Int?) -> TrackedTrip? {
+        tracking.plan.flatMap {
+            TrackedTrip(context, following: tracking.journeyID, plan: $0, track: tracking.track, place: tracking.place, now: tracking.now, waiting: waiting)
+        }
     }
 
     /// "Show on map": the camera goes, the stop's departures come.
@@ -156,7 +154,9 @@ struct ARLiveView: View {
     @State private var plain = !ARCameraView.isSupported
     /// Another one starts the camera afresh.
     @State private var attempt = 0
+    #if DEBUG
     @State private var capture: URL?
+    #endif
 
     var body: some View {
         ZStack {
@@ -188,7 +188,10 @@ struct ARLiveView: View {
         .onChange(of: picked) { _, item in
             guard let item else { return }
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self), let picture = CIImage(data: data, options: [.applyOrientationProperty: true]) { store.use(picture) }
+                if let data = try? await item.loadTransferable(type: Data.self), let picture = await PickedPhoto.open(data) {
+                    torch = false
+                    store.use(CIImage(cgImage: picture))
+                }
                 picked = nil
             }
         }
@@ -198,7 +201,7 @@ struct ARLiveView: View {
     // MARK: The picture
 
     private var events: CameraEvents {
-        CameraEvents(onFrame: { [store] in store.offer($0) }, onState: { [store] in if store.camera != $0 { store.camera = $0 } }, onNoTracking: { plain = true })
+        CameraEvents(onFrame: { [store] in store.offer($0) }, onState: { [store] in if store.camera != $0 { store.camera = $0 } }, onNoTracking: { plain = true }, onTorchOff: { torch = false })
     }
 
     @ViewBuilder private var pictures: some View {
@@ -224,7 +227,7 @@ struct ARLiveView: View {
 
     @ViewBuilder private var camera: some View {
         if plain { PlainCameraView(torch: torch, events: events).id(attempt) }
-        else { ARCameraView(arrowBearing: found ? nil : store.arrowBearing, torch: torch, events: events).id(attempt) }
+        else { ARCameraView(arrowBearing: found || !store.arrowOnGround ? nil : store.arrowBearing, northAgain: store.northAgain, torch: torch, events: events).id(attempt) }
     }
 
     // MARK: On the picture
@@ -243,8 +246,8 @@ struct ARLiveView: View {
                     TapRing().position(fit.rect(TextBox(t.x, t.y, 0, 0)).origin)
                 }
             }
-            ForEach(store.tags) { TagView(tag: $0).position(x: $0.x * size.width, y: $0.y * size.height).transition(.opacity) }
-            if plain, !found, let turn = store.turn { FlatArrow(turn: turn).position(x: size.width / 2, y: size.height * 0.64) }
+            ForEach(store.tags) { TagView(tag: $0, width: size.width * 0.8).position(x: $0.x * size.width, y: $0.y * size.height).transition(.opacity) }
+            if plain || !store.arrowOnGround, !found, let turn = store.turn { TurnArrow(turn: turn).position(x: size.width / 2, y: size.height * 0.27) }
         }
         .animation(still ? nil : .smooth(duration: 0.25), value: store.vehicles.map(\.id))
         .animation(still ? nil : .smooth(duration: 0.25), value: store.tags.map(\.id))
@@ -272,7 +275,7 @@ struct ARLiveView: View {
                             .accessibilityLabel("Use a photo instead")
                     }
                 }
-                if store.photo == nil, Torch.exists {
+                if store.photo == nil, TorchLight.exists {
                     GlassRound(torch ? "flashlight.on.fill" : "flashlight.off.fill", label: "Torch", on: torch) { torch.toggle() }
                 }
             }
@@ -283,9 +286,11 @@ struct ARLiveView: View {
     private var developer: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: store.diagnostics ?? "").font(.caption2.monospaced())
+            #if DEBUG
             if !store.isScan {
-                if let capture { ShareLink("Share the last 10 s", item: capture) } else { Button("Save last 10 s") { capture = store.capture() } }
+                if let capture { ShareLink(item: capture) { Text("Share the last 10 s") } } else { Button("Save last 10 s") { capture = store.capture() } }
             }
+            #endif
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
@@ -309,17 +314,34 @@ struct ARLiveView: View {
     }
 }
 
+/// A photo from the library, made no larger than the readers and the screen can use: 48 megapixels would take 190 MB drawn whole.
+enum PickedPhoto {
+    nonisolated static let longSide = 3000
+
+    @concurrent nonisolated static func open(_ data: Data) async -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                              kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: longSide] as CFDictionary)
+    }
+}
+
 /// A photo in place of the camera, filling the screen as the camera does.
 private struct PhotoView: View {
     let picture: CIImage
+    @Environment(\.displayScale) private var pixels
     @State private var image: CGImage?
 
     var body: some View {
         GeometryReader { geo in
-            if let image { Image(decorative: image, scale: 1).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height).clipped() }
+            Group { if let image { Image(decorative: image, scale: 1).resizable().scaledToFill().frame(width: geo.size.width, height: geo.size.height).clipped() } }
+                .task(id: ObjectIdentifier(picture)) { image = await Self.draw(picture, covering: CGSize(width: geo.size.width * pixels, height: geo.size.height * pixels)) }
         }
-        .task(id: ObjectIdentifier(picture)) { image = await Self.draw(picture) }
     }
 
-    @concurrent nonisolated private static func draw(_ p: CIImage) async -> CGImage? { CIContext().createCGImage(p, from: p.extent) }
+    /// At the screen's pixels, not the photo's.
+    @concurrent nonisolated private static func draw(_ p: CIImage, covering s: CGSize) async -> CGImage? {
+        let k = min(1, max(s.width / p.extent.width, s.height / p.extent.height))
+        let small = p.transformed(by: CGAffineTransform(scaleX: k, y: k), highQualityDownsample: true)
+        return CIContext().createCGImage(small, from: small.extent.integral)
+    }
 }

@@ -55,8 +55,46 @@ nonisolated struct ARGuidanceContext: Hashable, Sendable {
 
         /// "Bay B", "Platform 7", or the stop's name.
         var boardingPointName: String {
-            if let quayLabel, !quayLabel.isEmpty { return "\(quayNoun ?? "Platform") \(quayLabel)" }
+            if let quayLabel, !quayLabel.isEmpty {
+                switch quayNoun {
+                case "Bay": return String(localized: "Bay \(quayLabel)")
+                case "Pier": return String(localized: "Pier \(quayLabel)")
+                default: return String(localized: "Platform \(quayLabel)")
+                }
+            }
             return boardingStopName
+        }
+
+        /// The way on foot to where it is boarded, as planned; empty: none, or not to the place it leaves from now.
+        var approach: [Point] = []
+        /// False after it moved to another platform whose place is not known yet: then there is no way and no distance to give.
+        var boardingKnown = true
+
+        var isRail: Bool { mode == "train" }
+
+        /// The rider's own run as the live board has it: when it leaves now and from where. True: it leaves from another platform or
+        /// bay than so far, and everything about the old one is over.
+        mutating func follow(_ run: BoardEntry) -> Bool {
+            if let dep = run.dep.map(Date.init(timeIntervalSince1970:)) {
+                // it gets everywhere as much later as it leaves here, until on board the trip itself says
+                if let old = departure, dep != old {
+                    let later = dep.timeIntervalSince(old)
+                    arrival = arrival?.addingTimeInterval(later)
+                    for k in calls.indices { calls[k].arrival = calls[k].arrival?.addingTimeInterval(later) }
+                }
+                departure = dep
+            }
+            guard let quay = run.quayID, !quay.isEmpty, let old = quayID, quay != old else { return false }
+            quayID = quay
+            quayLabel = run.quayLabel.flatMap { $0.isEmpty ? nil : $0 }
+            approach = []
+            boardingKnown = false
+            return true
+        }
+
+        /// Where that platform is.
+        mutating func board(at c: CLLocationCoordinate2D) {
+            (boardingLatitude, boardingLongitude, boardingKnown) = (c.latitude, c.longitude, true)
         }
 
         /// How many stops are left, the one to get off at included: by where GPS has the traveller between them, else by their times.
@@ -83,6 +121,16 @@ nonisolated struct ARGuidanceContext: Hashable, Sendable {
         }
     }
 
+    struct Point: Hashable, Sendable {
+        var latitude: Double
+        var longitude: Double
+        var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+    }
+
+    /// Which journey this is (the engine's id): the live tracking may be following another one.
+    var journeyID: String?
+    /// The way of the last walk, as planned.
+    var lastWalk: [Point] = []
     /// The rides still to come, in order.
     var rides: [Ride]
     var destinationName: String
@@ -129,14 +177,20 @@ nonisolated enum ARPhase: Equatable, Sendable {
     /// A fix older than this counts as none (underground the last fix is the platform's, for as long as the ride lasts).
     static let maxFixAgeS = 45.0
 
-    /// Where the traveller is now. `location`: the latest fix, nil without one.
-    static func of(_ c: ARGuidanceContext, now: Date, location: CLLocation?) -> ARPhase {
-        let fix = location.flatMap { l in
-            l.horizontalAccuracy >= 0 && l.horizontalAccuracy <= usableAccuracyM && now.timeIntervalSince(l.timestamp) <= maxFixAgeS
-                ? l.coordinate : nil
-        }
+    /// A fix good and new enough to decide by. `offset`: the app's clock against the phone's (AppClock).
+    static func usable(_ l: CLLocation?, now: Date, offset: Double = 0) -> CLLocationCoordinate2D? {
+        guard let l, l.horizontalAccuracy >= 0, l.horizontalAccuracy <= usableAccuracyM,
+              now.timeIntervalSince(l.timestamp) - offset <= maxFixAgeS else { return nil }
+        return l.coordinate
+    }
+
+    /// Where the traveller is now. `location`: the latest fix, nil without one. `waiting`: the ride whose own run the live board has
+    /// coming or standing at the stop right now: nobody can be on it, however late it is.
+    static func of(_ c: ARGuidanceContext, now: Date, location: CLLocation?, waiting: Int? = nil, offset: Double = 0) -> ARPhase {
+        let fix = usable(location, now: now, offset: offset)
         if let fix, let dest = c.destinationCoordinate, GuidanceMath.distance(fix, dest) <= arrivedM { return .arrived }
         for (i, r) in c.rides.enumerated() {
+            if i == waiting { return .board(i) }
             let finished: Bool
             if let fix {
                 let atEnd = GuidanceMath.distance(fix, r.alightCoordinate) <= 80

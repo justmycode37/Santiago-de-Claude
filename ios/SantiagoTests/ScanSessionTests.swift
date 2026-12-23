@@ -195,7 +195,8 @@ final class ScanSessionTests: XCTestCase {
             s.comparePhotos([1, 0, 0], now: Double(t))
         }
         XCTAssertEqual(s.evidence(top).visStreak, 3)
-        XCTAssertEqual(s.recognised(s.candidates[0], 3), s.candidates[0].geoTop ? .photo : nil)
+        XCTAssertTrue(s.candidates[0].geoTop, "clearly the nearest")
+        XCTAssertEqual(s.recognised(s.candidates[0], 3), .photo)
         XCTAssertNil(s.recognised(s.candidates[0], 9.1), "not for longer than six seconds")
         XCTAssertEqual(s.sheet(now: 3, route: nil).photo?.credit, "Closest reference photo: A, CC0")
     }
@@ -207,6 +208,7 @@ final class ScanSessionTests: XCTestCase {
         let p = StopPhoto.links("t:0123456789abcdef:p:https://panoramax.openstreetmap.fr/derivates/1e/ae/80/08/95e9-40ee-8daf-604716705981/sd.jpg")
         XCTAssertEqual(p.thumb?.lastPathComponent, "0123456789abcdef.webp")
         XCTAssertEqual(p.page?.absoluteString, "https://api.panoramax.xyz/#focus=pic&pic=1eae8008-95e9-40ee-8daf-604716705981")
+        XCTAssertNil(StopPhoto.links("p:https://panoramax.openstreetmap.fr/derivates/1e/ae/80/08/95e9-40ee-8daf-604716705981/sd.jpg").thumb, "never from its own server")
         XCTAssertNil(StopPhoto.links("x:javascript:alert(1)").page)
     }
 

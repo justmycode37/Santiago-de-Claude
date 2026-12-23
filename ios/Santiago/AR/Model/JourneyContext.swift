@@ -5,15 +5,18 @@ nonisolated extension ARGuidanceContext {
     /// The AR camera's context for a planned journey (the engine's `Journey`): its rides from now on and where it ends.
     /// A ride the traveller stays seated into (`stay_on_board`) continues the one before. `now`: rides that have
     /// already ended are left out.
-    init(journey: Kante_V1_Journey, destinationName: String? = nil, now: Date = Date()) {
+    init(journey: Kante_V1_Journey, destinationName: String? = nil, now: Date = AppClock.now) {
         var rides: [Ride] = []
         var lastWalkEnd: Kante_V1_WalkPoint?
         var lastWalkDoor: Kante_V1_Coord?
+        // the way of the walk since the last ride
+        var way: [Point] = []
         for leg in journey.legs {
             switch leg.kind {
             case .ride(let r)?:
                 lastWalkEnd = nil
                 lastWalkDoor = nil
+                defer { way = [] }
                 if r.stayOnBoard, var prev = rides.popLast() {
                     prev.stopsBetween += [prev.alightStopName] + r.intermediate.map(Self.stopName)
                     prev.calls += Self.calls(r)
@@ -24,10 +27,14 @@ nonisolated extension ARGuidanceContext {
                     prev.arrival = r.to.hasArr ? Date(kante: r.to.arr) : prev.arrival
                     rides.append(prev)
                 } else {
-                    rides.append(Self.ride(r))
+                    var ride = Self.ride(r)
+                    ride.approach = way
+                    rides.append(ride)
                 }
             case .walk(let w)?:
                 lastWalkEnd = w.to
+                // (a straight line where no way was found is no way)
+                way = w.approximate ? [] : Polyline.decode(w.geometry).map { Point(latitude: $0.latitude, longitude: $0.longitude) }
                 lastWalkDoor = w.hasDoor && !w.door.pos.isZero ? w.door.pos : nil
             case nil:
                 break
@@ -35,9 +42,11 @@ nonisolated extension ARGuidanceContext {
         }
         let upcoming = rides.filter { r in r.arrival.map { $0 > now } ?? true }
         let end = lastWalkDoor ?? lastWalkEnd?.pos ?? rides.last.map { Kante_V1_Coord(CLLocationCoordinate2D(latitude: $0.alightLatitude, longitude: $0.alightLongitude)) }
-        let name = destinationName ?? lastWalkEnd?.name.nilIfEmpty ?? rides.last?.alightStopName ?? "your destination"
+        let name = destinationName ?? lastWalkEnd?.name.nilIfEmpty ?? rides.last?.alightStopName ?? String(localized: "your destination")
         self.init(rides: upcoming, destinationName: name,
                   destinationLatitude: end.map { $0.coordinate.latitude }, destinationLongitude: end.map { $0.coordinate.longitude })
+        journeyID = journey.id.nilIfEmpty
+        lastWalk = way
     }
 
     private static func calls(_ r: Kante_V1_RideLeg) -> [Ride.Call] {

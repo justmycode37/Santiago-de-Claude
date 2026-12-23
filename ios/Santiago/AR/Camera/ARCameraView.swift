@@ -1,4 +1,5 @@
 import ARKit
+import CoreMotion
 import SceneKit
 import SwiftUI
 import UIKit
@@ -9,13 +10,18 @@ struct CameraEvents {
     var onState: (CameraState) -> Void
     /// ARKit cannot run here: use the plain camera.
     var onNoTracking: () -> Void = {}
+    /// The light went out by itself (a hot phone, another app).
+    var onTorchOff: () -> Void = {}
 }
 
 /// How the sensor's picture has to be turned to stand upright.
 @MainActor
 enum CameraOrientation {
-    static func of(_ view: UIView?) -> CGImagePropertyOrientation {
-        switch view?.window?.windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait {
+    static func of(_ view: UIView?) -> CGImagePropertyOrientation { of(view?.window?.windowScene?.effectiveGeometry.interfaceOrientation ?? .portrait) }
+
+    /// The back camera's picture stands upright with the phone's right side down (its home button's side, once).
+    static func of(_ interface: UIInterfaceOrientation) -> CGImagePropertyOrientation {
+        switch interface {
         case .landscapeRight: return .up
         case .landscapeLeft: return .down
         case .portraitUpsideDown: return .left
@@ -27,8 +33,10 @@ enum CameraOrientation {
 /// ARKit's camera (world tracking aligned with gravity and the compass), full screen, with an arrow that stands in the world: the way to
 /// the boarding point or the door. Hands every picture to `events`, on the main actor.
 struct ARCameraView: UIViewRepresentable {
-    /// Where the arrow points (degrees from true north); nil hides it.
+    /// Where the arrow on the ground points (degrees from true north); nil hides it.
     var arrowBearing: Double?
+    /// Another number has ARKit find north again.
+    var northAgain = 0
     var torch = false
     var events: CameraEvents
 
@@ -55,11 +63,14 @@ struct ARCameraView: UIViewRepresentable {
     func updateUIView(_ view: ARSCNView, context: Context) {
         context.coordinator.events = events
         context.coordinator.arrowBearing = arrowBearing
+        if context.coordinator.northAgain != northAgain { context.coordinator.northAgain = northAgain; context.coordinator.run() }
         context.coordinator.setTorch(torch)
     }
 
     static func dismantleUIView(_ view: ARSCNView, coordinator: Coordinator) {
         coordinator.setTorch(false)
+        coordinator.keepTorch()
+        coordinator.compass.stop()
         view.session.pause()
         view.session.delegate = nil
     }
@@ -68,13 +79,17 @@ struct ARCameraView: UIViewRepresentable {
         weak var view: ARSCNView?
         var events: CameraEvents
         var arrowBearing: Double?
+        var northAgain = 0
         let arrow = WayArrow()
+        let compass = CameraCompass()
         private var state: CameraState?
-        private var torchOn = false
+        private var torch = TorchLight()
 
         init(_ events: CameraEvents) { self.events = events }
 
         func run() {
+            compass.start()
+            torch.lost() // (a new session begins without light)
             let config = ARWorldTrackingConfiguration()
             config.worldAlignment = .gravityAndHeading
             config.isLightEstimationEnabled = false
@@ -85,10 +100,11 @@ struct ARCameraView: UIViewRepresentable {
             view?.session.run(config, options: [.resetTracking, .removeExistingAnchors])
         }
 
-        func setTorch(_ on: Bool) {
-            guard on != torchOn, let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera else { return }
-            Torch.set(device, on)
-            torchOn = on
+        /// (Brought about at the next picture.)
+        func setTorch(_ on: Bool) { torch.wanted = on }
+
+        func keepTorch() {
+            if torch.keep(ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera, now: ProcessInfo.processInfo.systemUptime) { events.onTorchOff() }
         }
 
         private func report(_ s: CameraState) {
@@ -125,9 +141,10 @@ struct ARCameraView: UIViewRepresentable {
             let heading = now == .starting ? nil : GuidanceMath.cameraHeading(forwardX: Double(f.x), y: Double(f.y), z: Double(f.z))
             let pitch = asin(max(-1, min(1, Double(f.y)))) * 180 / .pi
             events.onFrame(CameraFrame(picture: CIImage(cvPixelBuffer: buffer).oriented(orientation),
-                                       at: Date().timeIntervalSince1970 - (ProcessInfo.processInfo.systemUptime - timestamp),
-                                       pose: CameraPose(heading: heading, pitch: pitch), field: portrait ? (down, across) : (across, down)))
+                                       at: AppClock.shared.seconds - (ProcessInfo.processInfo.systemUptime - timestamp),
+                                       pose: CameraPose(heading: heading, pitch: pitch, compass: compass.direction?.heading), field: portrait ? (down, across) : (across, down)))
             arrow.point(arrowBearing, from: transform)
+            keepTorch()
         }
 
         nonisolated func sessionWasInterrupted(_ session: ARSession) { MainActor.assumeIsolated { report(.busy) } }
@@ -148,14 +165,57 @@ struct ARCameraView: UIViewRepresentable {
     }
 }
 
-nonisolated enum Torch {
-    static func set(_ device: AVCaptureDevice, _ on: Bool) {
-        guard device.hasTorch, device.isTorchAvailable, (try? device.lockForConfiguration()) != nil else { return }
-        device.torchMode = on ? .on : .off
-        device.unlockForConfiguration()
-    }
+/// The light beside the camera, as the button has it: a session that starts again, a call or a hot phone puts it out by itself.
+struct TorchLight {
+    var wanted = false
+    private var lit = false
+    private var since = 0.0
 
     static var exists: Bool { AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)?.hasTorch ?? false }
+
+    /// The session started again: what was lit is out.
+    mutating func lost() { lit = false }
+
+    /// Brings the light to what is wanted. True: it went out and cannot be had, the button has to say so.
+    mutating func keep(_ device: AVCaptureDevice?, now: Double) -> Bool {
+        guard let device, device.hasTorch else { return wanted }
+        if wanted != lit {
+            guard now - since > 1 || !wanted else { return false } // (tried a moment ago)
+            since = now
+            guard device.isTorchAvailable || !wanted, (try? device.lockForConfiguration()) != nil else { return wanted }
+            device.torchMode = wanted ? .on : .off
+            device.unlockForConfiguration()
+            lit = wanted
+            return false
+        }
+        guard lit, now - since > 2, !device.isTorchActive else { return false }
+        (lit, wanted) = (false, false)
+        return true
+    }
+}
+
+/// Where the camera looks by the motion sensors and the compass alone, however the phone is held.
+final class CameraCompass {
+    private let motion = CMMotionManager()
+
+    func start() {
+        guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
+        let frames = CMMotionManager.availableAttitudeReferenceFrames()
+        motion.deviceMotionUpdateInterval = 1 / 30
+        motion.startDeviceMotionUpdates(using: frames.contains(.xTrueNorthZVertical) ? .xTrueNorthZVertical
+            : frames.contains(.xMagneticNorthZVertical) ? .xMagneticNorthZVertical : .xArbitraryZVertical)
+    }
+
+    func stop() { motion.stopDeviceMotionUpdates() }
+
+    /// The heading is nil without a compass, or looking almost straight up or down.
+    var direction: (heading: Double?, pitch: Double)? {
+        guard let m = motion.deviceMotion else { return nil }
+        // the camera looks along the phone's −z; the reference has x to the north, y to the west, z up
+        let r = m.attitude.rotationMatrix, north = -r.m31, west = -r.m32, up = -r.m33
+        return (motion.attitudeReferenceFrame == .xArbitraryZVertical ? nil : GuidanceMath.cameraHeading(forwardX: -west, y: up, z: -north),
+                asin(max(-1, min(1, up))) * 180 / .pi)
+    }
 }
 
 /// Three chevrons lying on the ground ahead, one after the other, pointing the way: sun (the walk's colour) with a navy edge.

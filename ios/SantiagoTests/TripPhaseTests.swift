@@ -15,6 +15,7 @@ final class TripPhaseTests: XCTestCase {
     /// A walk, a ride of four stops, a change, a second ride, the last walk.
     private var plan: TripPlan {
         var ride = TripStep(index: 1, kind: .ride, line: LiveLine([at(0), at(3)]))
+        (ride.t0, ride.t1) = (t0.timeIntervalSince1970, t0.timeIntervalSince1970 + 360)
         ride.stops = [stop(0), stop(1), stop(2), stop(3)]
         ride.trips = ["A|D"]
         var second = TripStep(index: 3, kind: .ride, line: LiveLine([at(3), at(5)]))
@@ -31,7 +32,7 @@ final class TripPhaseTests: XCTestCase {
                                calls: [1.0, 2, 3].map { .init(latitude: at($0).latitude, longitude: 7.4, arrival: t0.addingTimeInterval($0 * 120)) })
     }
     private var context: ARGuidanceContext {
-        ARGuidanceContext(rides: [ride("A"), ride("B")], destinationName: "Z", destinationLatitude: at(5.2).latitude, destinationLongitude: 7.4)
+        ARGuidanceContext(journeyID: "J", rides: [ride("A"), ride("B")], destinationName: "Z", destinationLatitude: at(5.2).latitude, destinationLongitude: 7.4)
     }
 
     private func track(_ i: Int, _ kmIn: Double, missed: Int? = nil, arrived: Bool = false) -> TrackState {
@@ -39,7 +40,9 @@ final class TripPhaseTests: XCTestCase {
         (t.missed, t.arrived) = (missed, arrived)
         return t
     }
-    private func phase(_ t: TrackState?, place: TripPlace? = nil) -> TrackedTrip? { TrackedTrip(context, plan: plan, track: t, place: place) }
+    private func phase(_ t: TrackState?, place: TripPlace? = nil, following: String? = "J", at s: Double = 0, waiting: Int? = nil) -> TrackedTrip? {
+        TrackedTrip(context, following: following, plan: plan, track: t, place: place, now: t0.timeIntervalSince1970 + s, waiting: waiting)
+    }
 
     func testPhases() {
         XCTAssertEqual(phase(track(0, 0.1))?.phase, .board(0), "on the way to the first stop")
@@ -50,10 +53,73 @@ final class TripPhaseTests: XCTestCase {
         XCTAssertEqual(phase(track(4, 0.2, arrived: true))?.phase, .arrived)
         XCTAssertEqual(phase(track(1, 0.02, missed: 1))?.phase, .board(0), "it left without you: its stop stays")
         XCTAssertNil(phase(nil))
-        XCTAssertNil(phase(nil, place: TripPlace(i: 1, kmIn: 1)), "on a ride by the timetable alone: the camera decides itself")
         var other = context
         other.rides = [ride("C")]
-        XCTAssertNil(TrackedTrip(other, plan: plan, track: track(1, 0.9), place: nil), "another journey is followed")
+        XCTAssertNil(TrackedTrip(other, following: "J", plan: plan, track: track(1, 0.9), place: nil, now: 0), "a ride the context does not have")
+    }
+
+    func testAnotherJourneyIsFollowed() {
+        // the camera is opened on one journey while the tracking follows another: nothing of that one counts
+        for t in [track(0, 0.1), track(1, 0.9), track(4, 0.05), track(4, 0.2, arrived: true)] {
+            XCTAssertNil(phase(t, following: "other"), "step \(t.i), arrived \(t.arrived)")
+            XCTAssertNil(phase(t, following: nil))
+        }
+        XCTAssertNil(phase(nil, place: TripPlace(i: 4, kmIn: 0.2, ended: true), following: "other"))
+        var unnamed = context
+        unnamed.journeyID = nil
+        XCTAssertNil(TrackedTrip(unnamed, following: nil, plan: plan, track: track(4, 0.05), place: nil, now: 0), "no journey is not the same journey")
+    }
+
+    func testWithoutGPSTheLiveTimesDecide() {
+        let on = TripPlace(i: 1, kmIn: 0.4)
+        XCTAssertEqual(phase(nil, place: on, at: 100)?.phase, .board(0), "two minutes' grace on the platform")
+        XCTAssertEqual(phase(nil, place: on, at: 130)?.phase, .ride(0))
+        XCTAssertEqual(phase(nil, place: on, at: 130, waiting: 0)?.phase, .board(0), "the board has it coming still")
+        XCTAssertEqual(phase(track(1, 0.9), waiting: 0)?.phase, .board(0))
+        XCTAssertEqual(phase(nil, place: TripPlace(i: 4, kmIn: 0.2, ended: true), at: 9000)?.phase, .walk)
+        XCTAssertEqual(phase(nil, place: TripPlace(i: 4, kmIn: 0.2, ended: true), at: 9000, waiting: 1)?.phase, .board(1), "not over while the ride has not come")
+    }
+
+    // MARK: The live board
+
+    private func run(dep s: Double, quay: String = "Q4", label: String = "4") -> BoardEntry {
+        BoardEntry(tripID: "A", serviceDate: "D", line: "9", headsign: "X", quayID: quay, quayLabel: label, state: .approaching, etaS: s, dep: t0.timeIntervalSince1970 + s, servesTo: true, live: true)
+    }
+
+    func testALateRideKeepsItsPlatform() {
+        // underground, no fix; the ride planned for t0 is later and later
+        var c = context
+        c.rides = [ride("A")]
+        (c.rides[0].departure, c.rides[0].arrival) = (t0, t0.addingTimeInterval(600))
+        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(121), location: nil), .ride(0), "by the timetable alone it has gone")
+        for s in [121.0, 700, 1201, 4000] {
+            XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(s), location: nil, waiting: 0), .board(0), "the board has it coming at \(s) s")
+        }
+        // the board is not to be had any more: the last time it gave stands
+        XCTAssertFalse(c.rides[0].follow(run(dep: 900)))
+        XCTAssertEqual(c.rides[0].departure, t0.addingTimeInterval(900))
+        XCTAssertEqual(c.rides[0].arrival, t0.addingTimeInterval(1500), "and it gets there as much later")
+        XCTAssertEqual(c.rides[0].calls.last?.arrival, t0.addingTimeInterval(360 + 900))
+        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(1000), location: nil), .board(0))
+        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(1021), location: nil), .ride(0))
+        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(1700), location: nil), .ride(0), "not over by the arrival it was planned to have")
+    }
+
+    func testAnotherPlatformIsANewTarget() {
+        var r = ride("A")
+        (r.quayID, r.quayLabel, r.quayNoun) = ("Q4", "4", "Platform")
+        r.approach = [.init(latitude: 46.9, longitude: 7.4), .init(latitude: 46.901, longitude: 7.4)]
+        XCTAssertFalse(r.follow(run(dep: 60)), "the same platform")
+        XCTAssertTrue(r.boardingKnown && !r.approach.isEmpty)
+        XCTAssertTrue(r.follow(run(dep: 60, quay: "Q7", label: "7")))
+        XCTAssertEqual(r.boardingPointName, "Platform 7")
+        XCTAssertEqual(r.rideToBoard.quayID, "Q7")
+        XCTAssertFalse(r.boardingKnown, "no way and no distance until its place is known")
+        XCTAssertTrue(r.approach.isEmpty, "the way led to the old one")
+        r.board(at: at(0.1))
+        XCTAssertTrue(r.boardingKnown)
+        XCTAssertEqual(r.boardingLatitude, at(0.1).latitude)
+        XCTAssertFalse(r.follow(run(dep: 60, quay: "Q7", label: "7")), "and stays")
     }
 
     func testStopsLeft() {

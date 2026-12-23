@@ -243,9 +243,15 @@ final class ScanSession {
         return out
     }
 
-    private func nameHits(_ pool: [Candidate], _ tokens: [String], _ layout: SignLayout?, located: Bool) -> [NameHit] {
-        Self.hits(pool.map(\.variants), tokens: tokens, layout: layout, located: located)
+    /// Against the stops around, off the main actor.
+    private func nearby(_ tokens: [String], _ layout: SignLayout?) async -> [NameHit] {
+        let pool = candidates
+        return await Self.compare(pool.map(\.variants), tokens, layout)
             .map { NameHit(candidate: pool[$0.index], score: $0.score, what: $0.what, box: $0.box, height: $0.height) }
+    }
+
+    @concurrent nonisolated private static func compare(_ names: [[String]], _ tokens: [String], _ layout: SignLayout?) async -> [Name] {
+        hits(names, tokens: tokens, layout: layout, located: true)
     }
 
     /// Every stop of the country with a name that starts like one of the words, off the main actor.
@@ -274,7 +280,7 @@ final class ScanSession {
             return
         }
         let located = here != nil, mine = generation
-        var hits = located ? nameHits(candidates, tokens, layout, located: true) : await everywhere(tokens, tokens, layout)
+        var hits = located ? await nearby(tokens, layout) : await everywhere(tokens, tokens, layout)
         guard mine == generation else { return }
         for h in hits {
             let ev = evidence(h.candidate.uic)

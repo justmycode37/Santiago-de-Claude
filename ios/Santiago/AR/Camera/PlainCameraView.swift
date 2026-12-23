@@ -1,5 +1,4 @@
 import AVFoundation
-import CoreMotion
 import SwiftUI
 import UIKit
 
@@ -53,11 +52,11 @@ struct PlainCameraView: UIViewRepresentable {
         nonisolated let session = AVCaptureSession()
         weak var view: UIView?
         var events: CameraEvents
-        private let motion = CMMotionManager()
+        private let compass = CameraCompass()
         private nonisolated let queue = DispatchQueue(label: "santiago.camera", qos: .userInitiated)
         private var device: AVCaptureDevice?
         private var field = (across: 65.0, down: 40.0)
-        private var torchOn = false
+        private var torch = TorchLight()
         private var watchers: [NSObjectProtocol] = []
 
         init(_ events: CameraEvents) { self.events = events }
@@ -76,10 +75,7 @@ struct PlainCameraView: UIViewRepresentable {
             session.commitConfiguration()
             let across = Double(device.activeFormat.videoFieldOfView)
             field = (across, 2 * atan(tan(across / 2 * .pi / 180) * 9 / 16) * 180 / .pi)
-            motion.deviceMotionUpdateInterval = 1 / 30
-            let frames = CMMotionManager.availableAttitudeReferenceFrames()
-            motion.startDeviceMotionUpdates(using: frames.contains(.xTrueNorthZVertical) ? .xTrueNorthZVertical
-                : frames.contains(.xMagneticNorthZVertical) ? .xMagneticNorthZVertical : .xArbitraryZVertical)
+            compass.start()
             let center = NotificationCenter.default
             watchers = [
                 center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { [weak self] _ in
@@ -94,33 +90,27 @@ struct PlainCameraView: UIViewRepresentable {
 
         func stop() {
             setTorch(false)
+            _ = torch.keep(device, now: ProcessInfo.processInfo.systemUptime)
             watchers.forEach(NotificationCenter.default.removeObserver)
-            motion.stopDeviceMotionUpdates()
+            compass.stop()
             queue.async { [session] in session.stopRunning() }
         }
 
         func setTorch(_ on: Bool) {
-            guard on != torchOn, let device else { return }
-            Torch.set(device, on)
-            torchOn = on
+            torch.wanted = on // (brought about at the next picture)
         }
 
         nonisolated func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
             guard let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
-            let picture = CIImage(cvPixelBuffer: buffer), at = Date().timeIntervalSince1970
+            let picture = CIImage(cvPixelBuffer: buffer), at = AppClock.shared.seconds
             Task { @MainActor [weak self] in self?.handle(picture, at: at) }
         }
 
         private func handle(_ picture: CIImage, at: Double) {
             events.onState(.live)
             let orientation = CameraOrientation.of(view), portrait = orientation == .right || orientation == .left
-            var pose = CameraPose(heading: nil, pitch: 0)
-            if let m = motion.deviceMotion {
-                // the camera looks along the phone's −z; the reference has x to the north, y to the west, z up
-                let r = m.attitude.rotationMatrix, north = -r.m31, west = -r.m32, up = -r.m33
-                if motion.attitudeReferenceFrame != .xArbitraryZVertical { pose.heading = GuidanceMath.cameraHeading(forwardX: -west, y: up, z: -north) }
-                pose.pitch = asin(max(-1, min(1, up))) * 180 / .pi
-            }
+            let look = compass.direction, pose = CameraPose(heading: look?.heading, pitch: look?.pitch ?? 0)
+            if torch.keep(device, now: ProcessInfo.processInfo.systemUptime) { events.onTorchOff() }
             events.onFrame(CameraFrame(picture: picture.oriented(orientation), at: at, pose: pose,
                                        field: portrait ? (field.down, field.across) : (field.across, field.down)))
         }

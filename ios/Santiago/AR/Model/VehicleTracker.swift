@@ -563,6 +563,19 @@ nonisolated final class VehicleSession {
 
     private func display(_ line: String, _ dest: String) -> String { "\(line) → \(dest)" }
 
+    /// "Your bus 10 → Rüti", whole for each kind of vehicle: other languages have another "your" for each.
+    static func yours(_ mode: String?, _ text: String) -> String {
+        switch mode {
+        case "bus": String(localized: "Your bus \(text)")
+        case "tram": String(localized: "Your tram \(text)")
+        case "train": String(localized: "Your train \(text)")
+        case "boat": String(localized: "Your boat \(text)")
+        case "cable car": String(localized: "Your cable car \(text)")
+        case "metro": String(localized: "Your metro \(text)")
+        default: String(localized: "Your ride \(text)")
+        }
+    }
+
     /// Runs due here whose display is the rider's, and why green is not allowed (empty: it is).
     func plausibleRuns() -> (runs: [BoardEntry], why: String) {
         guard let board else { return ([], "no_board") }
@@ -620,7 +633,7 @@ nonisolated final class VehicleSession {
                 let text = display(ride.line, ride.destination)
                 let why = board == nil ? "no_board" : !fresh ? "board_stale" : !board!.complete ? "board_incomplete" : plausibleRuns().why
                 if !why.isEmpty { label(.neutral, String(localized: "Display: \(text)"), why) }
-                else { label(.green, String(localized: "Your \(ride.mode ?? "ride") \(text)"), d.reason) }
+                else { label(.green, Self.yours(ride.mode, text), d.reason) }
             case .wrong:
                 let other = d.other?.name ?? ""
                 let text = d.reason == "out_of_service" ? String(localized: "Not in service") : !other.isEmpty ? String(localized: "Not yours: \(other)") : String(localized: "Not yours")

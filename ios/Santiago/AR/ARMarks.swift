@@ -80,6 +80,8 @@ struct GuidanceCard: View {
     /// The vehicle was found: the card says so in the same colour as its label.
     let mine: Bool
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var height = 0.0
 
     private var symbol: String {
         switch phase {
@@ -91,7 +93,24 @@ struct GuidanceCard: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
+        ScrollView {
+            content.onGeometryChange(for: Double.self, of: { $0.size.height }) { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollDisabled(!typeSize.isAccessibilitySize)
+        // as tall as its words; the largest text scrolls rather than hide the street
+        .containerRelativeFrame(.vertical, alignment: .bottom) { h, _ in min(height, h * 0.45) }
+        .clipShape(.rect(cornerRadius: 30, style: .continuous))
+        .glassEffect(.overPicture, in: .rect(cornerRadius: 30))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text([title, subtitle, turn.map(GuidanceMath.turnWords) ?? ""].filter { !$0.isEmpty }.joined(separator: ". ")))
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    private var content: some View {
+        // (the arrow over the words where they need the width)
+        let layout = typeSize >= .accessibility3 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
             Group {
                 if let turn = turn, !mine {
                     Image(systemName: "arrow.up").rotationEffect(.degrees(turn)).animation(still ? nil : .smooth(duration: 0.2), value: turn)
@@ -103,16 +122,12 @@ struct GuidanceCard: View {
             .background(turn != nil && !mine ? Palette.walk : Palette.navy, in: Circle())
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline).lineLimit(4)
-                if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().lineLimit(4) }
+                Text(title).font(.headline)
+                if !subtitle.isEmpty { Text(subtitle).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(14)
-        .glassEffect(.overPicture, in: .rect(cornerRadius: 30))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text([title, subtitle, turn.map(GuidanceMath.turnWords) ?? ""].filter { !$0.isEmpty }.joined(separator: ". ")))
-        .accessibilityAddTraits(.updatesFrequently)
     }
 }
 
@@ -211,12 +226,15 @@ struct SignOutline: View {
 /// A stop where the compass has it: from the map, not from the picture, so its edge is dashed.
 struct TagView: View {
     let tag: ARGuidanceStore.StopTag
+    /// The widest it may get.
+    var width = 260.0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
                 Image(systemName: tag.mode.symbol).font(.caption.weight(.bold)).foregroundStyle(.black).frame(width: 26, height: 26).background(.white, in: Circle())
-                Text(tag.name).fontWeight(.semibold).lineLimit(1)
+                Text(tag.name).fontWeight(.semibold).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 if !tag.ref.isEmpty {
                     Text(tag.ref).fontWeight(.bold).foregroundStyle(.black).padding(.horizontal, 6).frame(minWidth: 22, minHeight: 22).background(.white, in: Capsule())
                 }
@@ -227,15 +245,15 @@ struct TagView: View {
             .padding(.leading, 5)
             .padding(.trailing, 12)
             .padding(.vertical, 5)
-            .background(tag.recognised ? AnyShapeStyle(Color(hex: 0x344D77)) : AnyShapeStyle(.black.opacity(0.62)), in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(tag.recognised ? 1 : 0.55), style: StrokeStyle(lineWidth: tag.recognised ? 2 : 1, dash: tag.recognised ? [] : [4, 3])) }
-            .frame(maxWidth: 260)
+            .background(tag.recognised ? AnyShapeStyle(Color(hex: 0x344D77)) : AnyShapeStyle(.black.opacity(0.62)), in: .rect(cornerRadius: 20, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(tag.recognised ? 1 : 0.55), style: StrokeStyle(lineWidth: tag.recognised ? 2 : 1, dash: tag.recognised ? [] : [4, 3])) }
+            .frame(maxWidth: typeSize.isAccessibilitySize ? width : 260)
             Rectangle().fill(.white.opacity(0.75)).frame(width: 2, height: 26)
         }
         // its foot stands on the point
         .alignmentGuide(VerticalAlignment.center) { $0[.bottom] }
         .shadow(color: .black.opacity(0.35), radius: 5)
-        .fixedSize()
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
         .accessibilityElement(children: .combine)
     }
 }
@@ -254,32 +272,19 @@ struct TapRing: View {
     }
 }
 
-/// The way, drawn as if it lay on the ground: the chevrons `WayArrow` lays there with ARKit.
-struct FlatArrow: View {
+/// Which way to turn, over the picture: a direction only, not a place on the ground.
+struct TurnArrow: View {
     let turn: Double
 
     var body: some View {
-        VStack(spacing: -14) {
-            ForEach(0..<3) { i in
-                Chevron()
-                    .fill(Palette.walk)
-                    .overlay { Chevron().stroke(Color(hex: 0x344D77), style: StrokeStyle(lineWidth: 3, lineJoin: .round)) }
-                    .frame(width: 104, height: 74)
-                    .opacity(0.5 + 0.25 * Double(i))
-            }
-        }
-        .rotationEffect(.degrees(turn))
-        .rotation3DEffect(.degrees(58), axis: (1, 0, 0), perspective: 0.7)
-        .shadow(color: .black.opacity(0.5), radius: 5, y: 3)
-        .accessibilityHidden(true)
-    }
-
-    private struct Chevron: Shape {
-        func path(in r: CGRect) -> Path {
-            Path { p in
-                p.addLines([(0.5, 0), (1, 0.62), (1, 1), (0.5, 0.4), (0, 1), (0, 0.62)].map { CGPoint(x: r.minX + $0.0 * r.width, y: r.minY + $0.1 * r.height) })
-                p.closeSubpath()
-            }
-        }
+        Image(systemName: "arrow.up")
+            .font(.system(size: 54, weight: .black))
+            .foregroundStyle(Palette.walk)
+            .rotationEffect(.degrees(turn))
+            .frame(width: 96, height: 96)
+            .background(.black.opacity(0.45), in: Circle())
+            .overlay { Circle().strokeBorder(Palette.walk.opacity(0.9), lineWidth: 3) }
+            .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
+            .accessibilityHidden(true)
     }
 }

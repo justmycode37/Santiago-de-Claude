@@ -12,8 +12,12 @@ enum RepoFiles {
 
     static func data(_ path: String) throws -> Data {
         let url = root.appendingPathComponent(path)
-        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("\(path) is not here") }
+        #if targetEnvironment(simulator) || os(macOS)
+        return try Data(contentsOf: url) // (they belong there: a missing one is a failure, not a test left out)
+        #else
+        guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("\(path) is not on the phone") }
         return try Data(contentsOf: url)
+        #endif
     }
 
     static func json<T: Decodable>(_ path: String, as: T.Type = T.self) throws -> T { try JSONDecoder().decode(T.self, from: data(path)) }

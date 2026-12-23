@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Makes the AR camera's Core ML models (Santiago/Resources/Models/) from the ones the web app uses, and checks them.
 
-  uv venv -p 3.12 /tmp/ar-models && uv pip install -p /tmp/ar-models/bin/python torch==2.7.0 coremltools==9.0 \
-      onnx onnx2torch onnxruntime numpy pillow "transformers<5" scikit-learn
+  uv venv -p 3.12 /tmp/ar-models && uv pip install -p /tmp/ar-models/bin/python torch==2.7.0 torchvision==0.22.0 coremltools==9.0 \
+      onnx==1.24.0 onnx2torch==1.5.15 onnxruntime==1.32.0 numpy==2.5.5 pillow==13.0.0 transformers==4.57.6 huggingface-hub==0.36.2 \
+      scikit-learn==1.10.0
   /tmp/ar-models/bin/python ios/scripts/convert-ar-models.py WORK [--check PHOTOS]
 
 WORK: a folder outside the repository for the downloads. PHOTOS: a folder of street photos (.jpg) to compare with the ONNX originals on.
@@ -26,7 +27,18 @@ YOLOX = ('https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1r
          '427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7')
 DINO = ('https://huggingface.co/onnx-community/dinov2-small/resolve/8b1f705a3a7f6f062f6bdd21986c1583d3ef105d/onnx/model.onnx',
         'f22797eabf810a75e41de68d378541ebea372122b25c4ce3ef25ff618250c20a')
+# (the ONNX file above is an export of these weights; it is what the conversion is checked against)
+DINO_WEIGHTS = ('facebook/dinov2-small', 'ed25f3a31f01632728cabb09d1542f84ab7b0056', 'ae1e99fcefd534ed978cdeb8326f08030c96e28b7a81ffcbc98a857c84d14be1')
 SIDE = 416
+
+
+def dino_weights():
+    from huggingface_hub import hf_hub_download
+    repo, revision, want = DINO_WEIGHTS
+    got = hashlib.sha256(pathlib.Path(hf_hub_download(repo, 'model.safetensors', revision=revision)).read_bytes()).hexdigest()
+    if got != want:
+        sys.exit(f'{repo} {revision}: SHA-256 {got}, expected {want}')
+    return repo, revision
 
 
 def fetch(spec, work):
@@ -77,7 +89,8 @@ class Photos(torch.nn.Module):
         from transformers import Dinov2Model
         p, k = idx['pca'], idx['pca']['k']
         read = lambda n, ty: np.frombuffer(base64.b64decode(p[n]), ty)
-        self.net = Dinov2Model.from_pretrained('facebook/dinov2-small', attn_implementation='eager').eval()
+        repo, revision = dino_weights()
+        self.net = Dinov2Model.from_pretrained(repo, revision=revision, attn_implementation='eager').eval()
         for n, v in (('mu', np.array(idx['model']['mean']).reshape(1, 3, 1, 1) * 255), ('sd', np.array(idx['model']['std']).reshape(1, 3, 1, 1) * 255),
                      ('mean', read('mean', np.float32)), ('w', read('w', np.int8).reshape(768, k) * read('scale', np.float32)[None])):
             self.register_buffer(n, torch.tensor(np.array(v), dtype=torch.float32))

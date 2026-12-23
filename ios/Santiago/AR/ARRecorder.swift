@@ -1,6 +1,7 @@
+#if DEBUG
 import Foundation
 
-/// Developer mode: what the camera told the vehicle tracker in the last ten seconds, as the web app's `ar-capture/1` file, so that a
+/// Developer mode of a debug build: what the camera told the vehicle tracker in the last ten seconds, as the web app's `ar-capture/1` file, so that a
 /// surprise in the street becomes a replay test (docs/ar-field-test.md, tools/ar-replays). No pictures are kept.
 final class ARRecorder {
     private var ride: RideToBoard?
@@ -62,9 +63,10 @@ final class ARRecorder {
         let out: [String: Any] = ["format": "ar-capture/1", "savedAt": now, "ua": "Santiago for iPhone", "ride": want, "phase": "board", "log": first + log,
                                   "labels": labels.map { ["track": $0.track, "box": box($0.box), "kind": $0.kind.rawValue, "text": $0.text, "reason": $0.reason] as [String: Any] },
                                   "banner": banner ?? NSNull()]
-        let stamp = Date().formatted(.iso8601.dateSeparator(.dash).timeSeparator(.omitted))
+        let stamp = AppClock.now.formatted(.iso8601.dateSeparator(.dash).timeSeparator(.omitted))
         let url = FileManager.default.temporaryDirectory.appending(path: "ar-capture-\(stamp).json")
         guard let data = try? JSONSerialization.data(withJSONObject: out), (try? data.write(to: url)) != nil else { return nil }
         return url
     }
 }
+#endif

@@ -16,8 +16,10 @@ map (Scan).
 ## Two modes
 
 - **A journey** (`AppModel.arContext`, made with `ARGuidanceContext(journey:destinationName:)`). `TrackedTrip` takes the traveller's place
-  from the live tracking when it follows this journey; otherwise `ARPhase.of` works it out from GPS (good to 50 m, not older than 45 s) and
-  the timetable. A new phase of the latter must hold for 3 s. Before a ride: the stop, its vehicle and the arrow. On board: where to
+  from the live tracking when it follows this very journey (`journeyID`); otherwise `ARPhase.of` works it out from GPS (good to 50 m, not
+  older than 45 s) and the times. A new phase of the latter must hold for 3 s. The times are the rider's own run on the live board, so a late
+  ride stays "to come", and nobody is taken to be on it while the board has it coming or at the stop. If it leaves from another platform,
+  the search starts afresh there; until that platform's place is known (from the trip, or the bundled stops) there is no arrow and no distance. Before a ride: the stop, its vehicle and the arrow. On board: where to
   get off, how many stops, when (live). After the last ride: the arrow to the door.
 - **Scan** (no context): which stop, which edge, which side of the road, its departures. While a journey is being followed it also says
   where the next ride leaves from.
@@ -30,13 +32,20 @@ map (Scan).
 | Signs, displays | Vision (`VNRecognizeTextRequest`); whole pictures every 1.5 s, one vehicle's display band in between, one at a time | PP-OCRv5 |
 | Photos of stops (Scan) | DINOv2 small in Core ML, every 1.2 s until the sign is read | the same in WebAssembly |
 | Turning | ARKit's pose; marks move with the picture between two readings | the gyroscope |
-| The way | chevrons on the ground, ARKit aligned with gravity and north; GPS ≤ 30 m and a heading | a flat arrow (also here without ARKit) |
+| The way | an arrow on the picture that says which way to turn; on the planned walk, chevrons on the ground | an arrow on the picture |
 
-Nothing of this runs on the main actor. A hot phone (thermal state serious: 2.5×, critical: 5×) or Low Power Mode (2×) reads less often. The
+**The arrow** needs GPS to 30 m and a compass to be believed (`CompassTrust`): its own error at most 30°, and ARKit's north within 40° of it. The
+same holds for the stops' tags and the side of the road. After six seconds of disagreement with a good compass ARKit looks for north again. The
+arrow follows the planned walk (`WayAhead`) and points straight at the target only without one. The chevrons lie on the ground only for a
+traveller who is on that walk (10 m, GPS to 12 m), and never on the way to a train: a straight line can lead over a platform's edge.
+
+None of it runs on the main actor, nor does matching what was read (`VehicleWatch`; up to 12 ms for one picture on a Mac, optimised). A hot phone (thermal state serious: 2.5×, critical: 5×) or Low Power Mode (2×) reads less often. The
 models are let go two minutes after the camera closes.
 
 What leaves the phone: no picture, no text read and no position. The engine is asked for the departures of the stop Scan shows, what is due at
-the stop to board at, and the trip ridden, by their ids; the site for the reference photos' files of the area (tiles of about 2 km).
+the stop to board at, and the trip ridden, by their ids; the site for the reference photos' files of the area (tiles of about 2 km)
+and its small copy of the photo it shows, or Wikimedia Commons for one of theirs. Panoramax and Mapillary are only opened by a tap on the
+credit.
 
 ### The models
 
@@ -46,6 +55,16 @@ the stop to board at, and the trip ridden, by their ids; the site for the refere
 |---|---|---|---|
 | `VehicleDetector` | 5.0 MB, 8-bit palettes | YOLOX-tiny (COCO), release 0.1.1rc0, © Megvii | Apache 2.0 |
 | `StopPhotos` | 16 MB, 6-bit palettes | DINOv2 ViT-S/14, © Meta; with the PCA of `stop-images/index.js` | Apache 2.0 |
+
+For the acknowledgements, as the licence asks (Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0; its text for YOLOX is in
+`models/yolox/LICENSE`; neither project has a NOTICE file of its own to pass on):
+
+- **YOLOX-tiny**, YOLOX 0.1.1rc0, Copyright (c) 2021-2022 Megvii Inc. https://github.com/Megvii-BaseDetection/YOLOX, file `yolox_tiny.onnx`,
+  SHA-256 `427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7`. Changed: converted to Core ML; the boxes are worked out in the model and
+  only the classes bus, train and the likeliest other are given; weights in 8-bit palettes.
+- **DINOv2 ViT-S/14** (`dinov2-small`), Copyright (c) Meta Platforms, Inc. and affiliates. https://github.com/facebookresearch/dinov2, weights
+  https://huggingface.co/facebook/dinov2-small at `ed25f3a31f01632728cabb09d1542f84ab7b0056`. Changed: converted to Core ML at 224 px; the class token and the
+  mean patch joined and taken to 128 numbers by the project's own PCA; weights in 6-bit palettes.
 
 Both are in the app, so Scan works without a download the site would first have to publish. Checked on a Mac:
 
@@ -66,7 +85,7 @@ Glass for the buttons, the status line and the card; vehicles outlined navy with
 palette has it, where the web uses green and red. The page forces the dark look, so text is white on dark glass over any picture. Your vehicle
 found and a stop recognised are felt (haptics) and said by VoiceOver, as are a change of phase and every short message. The torch is in the top bar.
 
-Developer mode adds a line with sizes and times and **Save last 10 s**: the web's `ar-capture/1` file
+Developer mode adds a line with sizes and times and, in debug builds, **Save last 10 s**: the web's `ar-capture/1` file
 ([field test](../../docs/ar-field-test.md)), to put into `tools/ar-replays/`. It holds no pictures.
 
 ## Tests and pictures
