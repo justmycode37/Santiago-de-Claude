@@ -23,12 +23,13 @@ struct PlacesEntry: TimelineEntry {
     var date: Date
     var places: [PlaceShown]
     var words: OutsideWords
+    var isRightToLeft = false
 }
 
 struct PlacesTimeline: AppIntentTimelineProvider {
     private func entry(_ chosen: [String], _ context: Context) -> PlacesEntry {
         let state = OutsideStore.shared.state
-        return PlacesEntry(date: .now, places: PlaceShown.list(state, chosen: chosen, limit: context.family == .systemSmall ? 1 : 4), words: state.words)
+        return PlacesEntry(date: .now, places: PlaceShown.list(state, chosen: chosen, limit: context.family == .systemSmall ? 1 : 4), words: state.words, isRightToLeft: state.isRightToLeft)
     }
     func placeholder(in context: Context) -> PlacesEntry { entry([], context) }
     func snapshot(for settings: PlacesSettings, in context: Context) async -> PlacesEntry { entry(settings.places?.map(\.id) ?? [], context) }
@@ -44,6 +45,7 @@ struct PlacesView: View {
         Group {
             if family == .systemSmall, let p = entry.places.first { PlaceSmall(place: p, words: entry.words).widgetURL(p.link.url) } else { PlacesMedium(places: entry.places, words: entry.words) }
         }
+        .environment(\.layoutDirection, entry.isRightToLeft ? .rightToLeft : .leftToRight)
         .containerBackground(Palette.sheet, for: .widget)
     }
 }

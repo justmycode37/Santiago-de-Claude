@@ -5,7 +5,7 @@ import Foundation
 nonisolated struct OutsideWords: Codable, Hashable, Sendable {
     var departures, cancelled, noDepartures, failed, unknown, noStop, ranOut, offline: String
     var platform, bay, pier, train, tram, bus, boat, cable: String
-    var home, work, set, search, tripHome, near, nothingSaved, plans: String
+    var home, work, set, search, tripHome, near, nothingSaved, plans, refresh, gone: String
     /// With "%@" where the value goes.
     var asOf, offlineAsOf, late, instead, to: String
 
@@ -22,6 +22,7 @@ nonisolated struct OutsideWords: Codable, Hashable, Sendable {
             home: String(localized: "Home"), work: String(localized: "Work"), set: String(localized: "Set"), search: String(localized: "Search"),
             tripHome: String(localized: "Trip home"), near: String(localized: "Departures near you"),
             nothingSaved: String(localized: "Star a place in Santiago. It then shows here."), plans: String(localized: "Plans the way there"),
+            refresh: String(localized: "New departures"), gone: String(localized: "No longer saved"),
             asOf: String(localized: "As of \(x)"), offlineAsOf: String(localized: "No connection · as of \(x)"),
             late: String(localized: "\(x) min late"), instead: String(localized: "not \(x)"), to: String(localized: "to \(x)"))
     }

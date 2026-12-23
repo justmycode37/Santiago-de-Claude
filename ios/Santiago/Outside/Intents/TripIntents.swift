@@ -18,6 +18,8 @@ struct PlanTripIntent: OpenIntent {
     static let title: LocalizedStringResource = "Trip to a saved place"
     static let description = IntentDescription("Plans the trip to one of your saved places from where you are.")
     static let supportedModes: IntentModes = .foreground
+    /// (Siri would else name your places to anybody who holds the locked iPhone)
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
     static var parameterSummary: some ParameterSummary { Summary("Plan a trip to \(\.$target)") }
 
     @Parameter(title: "Place", requestValueDialog: "Where to?") var target: SavedPlaceEntity
@@ -56,7 +58,7 @@ struct NextDeparturesIntent: AppIntent {
         let state = OutsideStore.shared.state, now = Date.now
         let board = KeptBoard(tried: now).after(await OutsideBoard.load(stop.stop, engine: state.engine), now: now)
         let shown = BoardShown(stop: stop.stop, board: board, words: state.words, now: now)
-        return .result(dialog: dialog(board, now: now), view: BoardSnippet(shown: shown))
+        return .result(dialog: dialog(board, now: now), view: BoardSnippet(shown: shown, isRightToLeft: state.isRightToLeft))
     }
 
     /// In the language of Siri, not the app's: it is said.

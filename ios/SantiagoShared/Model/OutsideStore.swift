@@ -23,6 +23,8 @@ nonisolated struct OutsideStop: Codable, Hashable, Sendable {
 /// A saved place as the widgets and the shortcuts name it. Where it is stays in the app: a tap opens the app with its id.
 nonisolated struct OutsidePlace: Codable, Hashable, Identifiable, Sendable {
     enum Role: String, Codable, Sendable { case home, work, star }
+    /// Home and Work are known by what they are, so that a widget goes along when they move.
+    static let home = "home", work = "work"
     var id: String
     var role: Role
     /// "Home", or what you call it.
@@ -43,10 +45,30 @@ nonisolated struct OutsideState: Codable, Equatable, Sendable {
     var engine: String
     /// The saved places: Home, Work, then the starred ones in their order.
     var places: [OutsidePlace]
+    /// The app's language is written from right to left.
+    var isRightToLeft = false
 
     static let engine = "https://kante.omniroute.app"
     /// Before the app was ever opened: the texts in the phone's language, and nothing saved.
     static var none: OutsideState { OutsideState(words: .own, share: .own, engine: engine, places: []) }
+}
+
+/// What an earlier version of the app wrote is still read after an update: a text it did not have comes in the phone's language until the app
+/// has been opened, and the places and the other texts stay.
+nonisolated extension OutsideState {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(words: Self.filled(.own, try? c.decode([String: String].self, forKey: .words)), share: Self.filled(.own, try? c.decode([String: String].self, forKey: .share)),
+                  engine: (try? c.decode(String.self, forKey: .engine)) ?? Self.engine, places: (try? c.decode([OutsidePlace].self, forKey: .places)) ?? [],
+                  isRightToLeft: (try? c.decode(Bool.self, forKey: .isRightToLeft)) ?? false)
+    }
+
+    /// The texts of today's version, with those that were written in place of its own.
+    private static func filled<T: Codable>(_ own: T, _ written: [String: String]?) -> T {
+        guard let written, let data = try? JSONEncoder().encode(own), let all = try? JSONDecoder().decode([String: String].self, from: data),
+              let mixed = try? JSONEncoder().encode(all.merging(written) { $1 }) else { return own }
+        return (try? JSONDecoder().decode(T.self, from: mixed)) ?? own
+    }
 }
 
 /// A place shared from another app that waits for Santiago to be opened.
@@ -78,7 +100,7 @@ nonisolated struct OutsideStore: @unchecked Sendable {
         return OutsideStore(defaults: d)
     }()
 
-    private enum Key { static let state = "outside.state.v1", stop = "outside.stop.v1", boards = "outside.boards.v1", waiting = "outside.waiting.v1" }
+    private enum Key { static let state = "outside.state.v1", stop = "outside.stop.v1", boards = "outside.boards.v1", waiting = "outside.waiting.v1", indexed = "outside.indexed.v1" }
 
     private func read<T: Decodable>(_ key: String) -> T? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
     private func write<T: Encodable>(_ value: T?, _ key: String) {
@@ -99,6 +121,12 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     /// The stop whose board was opened last: what a widget without a stop of its own shows.
     var lastStop: OutsideStop? { read(Key.stop) }
     func remember(_ stop: OutsideStop) { write(stop, Key.stop) }
+    /// Whatever tells which stops were looked at: it goes with the search history.
+    func forgetStops() { defaults.removeObject(forKey: Key.stop); defaults.removeObject(forKey: Key.boards) }
+
+    /// The places Spotlight has; nil: never given any.
+    var indexed: [OutsidePlace]? { read(Key.indexed) }
+    func index(_ places: [OutsidePlace]) { write(places, Key.indexed) }
 
     // MARK: The boards the widgets have
 

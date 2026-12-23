@@ -12,12 +12,17 @@ nonisolated struct BoardShown: Hashable, Sendable {
     var words: OutsideWords
     /// What a tap opens; nil: the app as it is.
     var link: OutsideLink?
+    /// The stop is the one opened last, not one chosen to be shown: its name is hidden while the iPhone is locked.
+    var isPrivate = false
+    /// More rows than any picture has room for are not carried along.
+    static let mostRows = 11
 
-    init(stop: OutsideStop?, board: KeptBoard?, words: OutsideWords, now: Date) {
+    init(stop: OutsideStop?, board: KeptBoard?, words: OutsideWords, now: Date, isPrivate: Bool = false) {
         self.words = words
+        self.isPrivate = isPrivate && stop != nil
         link = stop?.link
         name = stop?.name ?? words.departures
-        rows = board?.upcoming(now) ?? []
+        rows = Array((board?.upcoming(now) ?? []).prefix(Self.mostRows))
         status = board?.status(words) ?? ""
         empty = !rows.isEmpty ? nil : stop == nil ? words.noStop : board.map { $0.empty(words) } ?? ""
     }
@@ -150,14 +155,18 @@ struct BoardHomeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: isSmall ? 6 : 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: shown.name).font(.headline).lineLimit(1).minimumScaleFactor(0.85).widgetAccentable()
+                Text(verbatim: shown.name).font(.headline).lineLimit(1).minimumScaleFactor(0.85).widgetAccentable().privacySensitive(shown.isPrivate)
                 Spacer(minLength: 0)
                 if !isSmall {
                     Text(verbatim: shown.status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if shown.link != nil {
-                        Button(intent: RefreshBoardIntent()) { Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold)).foregroundStyle(Palette.accentInk) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(Text(verbatim: shown.words.departures))
+                        // (44 pt to tap, without the row growing for it)
+                        Button(intent: RefreshBoardIntent()) {
+                            Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold)).foregroundStyle(Palette.accentInk).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(-15)
+                        .accessibilityLabel(Text(verbatim: shown.words.refresh))
                     }
                 }
             }
@@ -187,6 +196,7 @@ struct BoardHomeView: View {
 /// The Lock Screen: the next one in a circle or beside the clock, two with their stop in the rectangle.
 struct BoardCircle: View {
     let shown: BoardShown
+    @Environment(\.redactionReasons) private var hidden
     var body: some View {
         if let d = shown.rows.first(where: { !$0.cancelled }) {
             VStack(spacing: 0) {
@@ -195,7 +205,7 @@ struct BoardCircle: View {
             }
             .padding(5)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "\(shown.name), \(d.spoken(shown.words))"))
+            .accessibilityLabel(Text(verbatim: shown.isPrivate && hidden.contains(.privacy) ? d.spoken(shown.words) : "\(shown.name), \(d.spoken(shown.words))"))
         } else {
             Image(systemName: "tram").font(.title3).accessibilityLabel(Text(verbatim: shown.empty ?? shown.name))
         }
@@ -206,7 +216,7 @@ struct BoardRectangle: View {
     let shown: BoardShown
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: shown.name).font(.headline).lineLimit(1).widgetAccentable()
+            Text(verbatim: shown.name).font(.headline).lineLimit(1).widgetAccentable().privacySensitive(shown.isPrivate)
             if let empty = shown.empty { Text(verbatim: empty).font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8) }
             ForEach(Array(shown.rows.prefix(2).enumerated()), id: \.offset) { _, d in
                 HStack(spacing: 4) {
@@ -237,13 +247,14 @@ struct BoardLine: View {
     let shown: BoardShown
     var body: some View {
         if let d = shown.rows.first(where: { !$0.cancelled }) { Label { Text(verbatim: "\(d.line.label) \(d.time) \(d.to)") } icon: { Image(systemName: "tram") } }
-        else { Label { Text(verbatim: shown.name) } icon: { Image(systemName: "tram") } }
+        else { Label { Text(verbatim: shown.name).privacySensitive(shown.isPrivate) } icon: { Image(systemName: "tram") } }
     }
 }
 
 /// The answer to "Next departures" in Siri and Shortcuts.
 struct BoardSnippet: View {
     let shown: BoardShown
+    var isRightToLeft = false
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: shown.name).font(.headline)
@@ -253,6 +264,7 @@ struct BoardSnippet: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
+        .environment(\.layoutDirection, isRightToLeft ? .rightToLeft : .leftToRight)
     }
 }
 
@@ -268,7 +280,7 @@ nonisolated extension BoardShown {
             d(11, "IR", "17", "Zürich HB", "3", off: true), d(14, "IC", "61", "Interlaken Ost", "7"), d(16, "S", "1", "Thun", "11"), d(19, "S", "2", "Langnau i.E.", "10"),
             d(22, "IC", "8", "Brig", "6"), d(26, "IR", "65", "Biel/Bienne", "8"), d(30, "S", "31", "Münchenbuchsee", "12"), d(34, "IC", "6", "Basel SBB", "4"),
         ]
-        let board = KeptBoard(departures: all, at: now.addingTimeInterval(isOffline ? -1500 : 0), tried: now, fails: isOffline ? 2 : 0)
+        let board = KeptBoard(departures: all, at: now.addingTimeInterval(isOffline ? -1500 : 0), tried: now, fails: isOffline ? 2 : 0, isOffline: isOffline)
         return BoardShown(stop: OutsideStop(uic: "8507000", name: "Bern"), board: board, words: words, now: now)
     }
 }

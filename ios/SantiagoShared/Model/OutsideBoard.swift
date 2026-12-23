@@ -48,6 +48,8 @@ nonisolated enum OutsideClock {
     }()
     /// "14:05" in Swiss time, as everywhere in the app.
     static func hm(_ d: Date) -> String { format.string(from: d) }
+    /// From 23 to 5 o'clock, when little runs.
+    static func isNight(_ d: Date) -> Bool { Int(hm(d).prefix(2)).map { $0 >= 23 || $0 < 5 } ?? false }
 }
 
 /// A stop's board as a widget keeps it: the last answer, when it came, and what has gone wrong since.
@@ -60,14 +62,22 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
     var fails = 0
     /// The engine does not know the stop.
     var isUnknown = false
+    /// The last failure was the network's, not the engine's.
+    var isOffline = false
+    /// How often in a row an answer said nothing new.
+    var same = 0
 
     /// The board after an ask.
     func after(_ answer: Result<[OutsideDeparture], Error>, now: Date) -> KeptBoard {
         switch answer {
-        case .success(let d): return KeptBoard(departures: d.filter { $0.date < now.addingTimeInterval(Self.keepsS) }, at: now, tried: now)
+        case .success(let d):
+            var b = KeptBoard(departures: d.filter { $0.date < now.addingTimeInterval(Self.keepsS) }, at: now, tried: now)
+            let old = upcoming(now), new = b.upcoming(now)
+            if fails == 0, at != nil, new.count >= old.count, zip(old, new).allSatisfy(==) { b.same = same + 1 }
+            return b
         case .failure(let e):
             var b = self
-            (b.tried, b.fails, b.isUnknown) = (now, fails + 1, (e as? OutsideBoardError) == .unknownStop)
+            (b.tried, b.fails, b.isUnknown, b.isOffline, b.same) = (now, fails + 1, (e as? OutsideBoardError) == .unknownStop, e is URLError, 0)
             return b
         }
     }
@@ -80,11 +90,11 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
 
     // MARK: What it says
 
-    /// "As of 09:41", "No connection · as of 09:41".
+    /// "As of 09:41", "No connection · as of 09:41". (An engine that gives no answer is not a missing connection: the age says enough.)
     func status(_ w: OutsideWords) -> String {
         if isUnknown { return "" }
         let time = at.map(OutsideClock.hm)
-        if fails > 0 { return time.map { OutsideWords.fill(w.offlineAsOf, $0) } ?? w.offline }
+        if fails > 0, isOffline { return time.map { OutsideWords.fill(w.offlineAsOf, $0) } ?? w.offline }
         return time.map { OutsideWords.fill(w.asOf, $0) } ?? ""
     }
     /// In place of the departures, where none is left to show.
@@ -92,27 +102,39 @@ nonisolated struct KeptBoard: Codable, Equatable, Sendable {
 
     // MARK: When
 
-    static let maxEntries = 40
-    /// When the picture changes by itself until the next ask: now, and each time a departure has gone.
-    func changes(from now: Date, until: Date) -> [Date] {
-        var out = [now]
+    /// The most pictures made ahead, and how far they are apart at least: an hour or more, long after the next ask should have come.
+    static let maxEntries = 60, apartS = 60.0
+
+    /// When the picture changes by itself: now, and each time a departure has gone (within a minute). However late iOS lets the widget ask
+    /// again, none that has gone stays: the board that comes with the dates lists only those that go before the last of them, so that nothing
+    /// is left in the last picture ("Tap for new departures.").
+    func ahead(from now: Date) -> (board: KeptBoard, dates: [Date]) {
+        var dates = [now], listed: [OutsideDeparture] = []
         for d in upcoming(now) {
-            let gone = d.date.addingTimeInterval(Self.staysS + 1)
-            if gone > until || out.count == Self.maxEntries { break }
-            if gone.timeIntervalSince(out.last!) >= 1 { out.append(gone) }
+            let gone = d.date.addingTimeInterval(Self.staysS + 1), last = dates.last ?? now
+            if gone > last {
+                if dates.count == Self.maxEntries { break }
+                dates.append(max(gone, last.addingTimeInterval(Self.apartS)))
+            }
+            listed.append(d)
         }
-        return out
+        var board = self
+        if !listed.isEmpty { board.departures = listed }
+        return (board, dates)
     }
 
-    /// When to ask again. iOS gives a widget some 40 to 70 asks a day, so: every 20 minutes while delays are known, else every half an hour;
-    /// at night half an hour before the first departure, at the latest after three hours; after a failure in 5, 10, 20, 30 minutes.
+    /// When to ask again. iOS gives a widget some 40 to 70 asks a day, so: every 20 minutes while delays are known, else every half an hour,
+    /// ten minutes later each time nothing was new, and once an hour at night, but sooner where the list ends before. Half an hour before the
+    /// first departure where that is a while away, at the latest after three hours; after a failure in 5, 10, 20, 30 minutes.
     func nextAsk(_ now: Date) -> Date {
         if isUnknown { return now.addingTimeInterval(6 * 3600) }
         if fails > 0 { return now.addingTimeInterval(min(5 * pow(2, Double(min(fails, 4) - 1)), 30) * 60) }
-        let next = upcoming(now)
-        let every = next.contains(where: \.live) ? 20 * 60.0 : 30 * 60
-        guard let first = next.first else { return now.addingTimeInterval(3600) }
-        return now.addingTimeInterval(max(every, min(first.date.timeIntervalSince(now) - 1800, 3 * 3600)))
+        let next = upcoming(now), hour = 3600.0
+        guard let first = next.first, let last = next.last else { return now.addingTimeInterval(hour) }
+        let least = next.contains(where: \.live) ? 20 * 60.0 : 30 * 60
+        let every = OutsideClock.isNight(now) ? hour : min(least + Double(same) * 600, hour)
+        let ends = last.date.timeIntervalSince(now) + Self.staysS
+        return now.addingTimeInterval(max(least, min(every, ends), min(first.date.timeIntervalSince(now) - 1800, 3 * hour)))
     }
 }
 
@@ -127,7 +149,7 @@ nonisolated enum OutsideBoardError: Error, Equatable {
 nonisolated enum OutsideBoard {
     static let limit: UInt32 = 200
     static let timeoutS = 10.0
-    static let maxBytes = 4_000_000
+    static let maxBytes = 1_000_000
 
     /// A stop's departures; the id that it has as part of a station first, then the one it has by itself.
     static func load(_ stop: OutsideStop, engine: String, send: (URLRequest) async throws -> (Data, URLResponse) = send) async -> Result<[OutsideDeparture], Error> {
@@ -147,8 +169,20 @@ nonisolated enum OutsideBoard {
         (config.urlCache, config.httpShouldSetCookies, config.httpCookieAcceptPolicy, config.waitsForConnectivity) = (nil, false, .never, false)
         config.timeoutIntervalForResource = timeoutS
         let session = URLSession(configuration: config)
-        defer { session.finishTasksAndInvalidate() }
-        return try await session.data(for: request)
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(for: request)
+        return (try await whole(bytes, expected: response.expectedContentLength), response)
+    }
+
+    /// The whole body, unless it is larger than any answer of the engine's: that is given up before it fills the widget's small memory.
+    static func whole<S: AsyncSequence>(_ bytes: S, expected: Int64) async throws -> Data where S.Element == UInt8 {
+        guard expected <= Int64(maxBytes) else { throw OutsideBoardError.noAnswer("too large") }
+        var data = Data()
+        for try await b in bytes {
+            data.append(b)
+            if data.count > maxBytes { throw OutsideBoardError.noAnswer("too large") }
+        }
+        return data
     }
 
     static func request(station: String, engine: String) -> URLRequest? {

@@ -22,30 +22,37 @@ struct DeparturesSettings: WidgetConfigurationIntent {
 struct DeparturesEntry: TimelineEntry {
     var date: Date
     var shown: BoardShown
+    var isRightToLeft = false
 }
 
 struct DeparturesTimeline: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> DeparturesEntry { sample(.now) }
-    private func sample(_ now: Date) -> DeparturesEntry { DeparturesEntry(date: now, shown: .sample(now: now, words: OutsideStore.shared.state.words)) }
+    private func sample(_ now: Date) -> DeparturesEntry {
+        let state = OutsideStore.shared.state
+        return DeparturesEntry(date: now, shown: .sample(now: now, words: state.words), isRightToLeft: state.isRightToLeft)
+    }
 
+    /// The stop's picture at a moment: the one chosen for the widget, else the one opened last, which is nobody else's business on a locked screen.
+    private func entry(_ settings: DeparturesSettings, _ board: KeptBoard?, _ state: OutsideState, _ now: Date) -> DeparturesEntry {
+        DeparturesEntry(date: now, shown: BoardShown(stop: stop(settings), board: board, words: state.words, now: now, isPrivate: settings.stop == nil), isRightToLeft: state.isRightToLeft)
+    }
     private func stop(_ settings: DeparturesSettings) -> OutsideStop? { settings.stop?.stop ?? OutsideStore.shared.lastStop }
 
     func snapshot(for settings: DeparturesSettings, in context: Context) async -> DeparturesEntry {
         let now = Date.now
-        guard !context.isPreview, let stop = stop(settings) else { return sample(now) }
-        return DeparturesEntry(date: now, shown: BoardShown(stop: stop, board: await board(of: stop, now: now), words: OutsideStore.shared.state.words, now: now))
+        if context.isPreview { return sample(now) } // (the gallery; a widget that is placed never shows made-up trains)
+        let board: KeptBoard? = if let stop = stop(settings) { await board(of: stop, now: now) } else { nil }
+        return entry(settings, board, OutsideStore.shared.state, now)
     }
 
     func timeline(for settings: DeparturesSettings, in context: Context) async -> Timeline<DeparturesEntry> {
-        let store = OutsideStore.shared, words = store.state.words
+        let state = OutsideStore.shared.state
         // (the app draws the widgets again when a stop's board is opened there)
         guard let stop = stop(settings) else {
-            return Timeline(entries: [DeparturesEntry(date: .now, shown: BoardShown(stop: nil, board: nil, words: words, now: .now))], policy: .after(.now.addingTimeInterval(6 * 3600)))
+            return Timeline(entries: [entry(settings, nil, state, .now)], policy: .after(.now.addingTimeInterval(6 * 3600)))
         }
-        let board = await board(of: stop, now: .now), now = Date.now, next = board.nextAsk(now)
-        // (a while longer than until the next ask: iOS may take its time)
-        let dates = board.changes(from: now, until: next.addingTimeInterval(3600))
-        return Timeline(entries: dates.map { DeparturesEntry(date: $0, shown: BoardShown(stop: stop, board: board, words: words, now: $0)) }, policy: .after(next))
+        let board = await board(of: stop, now: .now), now = Date.now, ahead = board.ahead(from: now)
+        return Timeline(entries: ahead.dates.map { entry(settings, ahead.board, state, $0) }, policy: .after(board.nextAsk(now)))
     }
 
     /// The stop's board now. Several widgets of one stop share an ask of the last half a minute.
@@ -74,6 +81,7 @@ struct DeparturesView: View {
             default: BoardHomeView(shown: shown, isSmall: false, most: 4)
             }
         }
+        .environment(\.layoutDirection, entry.isRightToLeft ? .rightToLeft : .leftToRight)
         .containerBackground(Palette.sheet, for: .widget)
         .widgetURL(shown.link?.url)
     }

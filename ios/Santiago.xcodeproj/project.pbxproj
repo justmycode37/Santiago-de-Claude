@@ -121,6 +121,8 @@
 			membershipExceptions = (
 				Intents/OpenIntents.swift,
 				Intents/OutsideEntities.swift,
+				Model/StopSearch.swift,
+				Model/TripNow.swift,
 				TripActivity.swift,
 				Views/BoardViews.swift,
 				Views/SavedPlacesViews.swift,

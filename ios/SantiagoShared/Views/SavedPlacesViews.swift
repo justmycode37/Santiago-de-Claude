@@ -8,20 +8,27 @@ nonisolated struct PlaceShown: Hashable, Sendable, Identifiable {
     var symbol: String
     var link: OutsideLink
     var isSet = true
+    /// A starred place's name says something about you; "Home" and "Work" do not.
+    var isPrivate = false
     var id: OutsideLink { link }
 
-    init(_ p: OutsidePlace) { (title, detail, symbol, link) = (p.title, p.detail, p.symbol, p.link) }
-    private init(unset title: String, symbol: String, link: OutsideLink, words: OutsideWords) { (self.title, detail, self.symbol, self.link, isSet) = (title, words.set, symbol, link, false) }
+    init(_ p: OutsidePlace, isSet: Bool = true) { (title, detail, symbol, link, self.isSet, isPrivate) = (p.title, p.detail, p.symbol, p.link, isSet, isSet && p.role == .star) }
 
-    /// The chosen ones that are still saved, else the first of all: Home, Work, the starred ones.
+    /// The chosen ones, else the first of all: Home, Work, the starred ones. A chosen one that is no longer saved says so.
     static func list(_ state: OutsideState, chosen: [String], limit: Int) -> [PlaceShown] {
-        let mine = chosen.compactMap { id in state.places.first { $0.id == id } }
-        if !mine.isEmpty { return mine.prefix(limit).map(PlaceShown.init) }
-        func role(_ r: OutsidePlace.Role, _ title: String, _ symbol: String, _ link: OutsideLink) -> PlaceShown {
-            state.places.first { $0.role == r }.map(PlaceShown.init) ?? PlaceShown(unset: title, symbol: symbol, link: link, words: state.words)
+        let ids = chosen.isEmpty ? [OutsidePlace.home, OutsidePlace.work] + state.places.filter { $0.role == .star }.map(\.id) : chosen
+        return ids.prefix(limit).map { id in state.places.first { $0.id == id }.map { PlaceShown($0) } ?? PlaceShown(state.missing(id), isSet: false) }
+    }
+}
+
+nonisolated extension OutsideState {
+    /// What stands for a place that is not there: Home and Work can be set, any other was taken off the saved places.
+    func missing(_ id: String) -> OutsidePlace {
+        switch id {
+        case OutsidePlace.home: OutsidePlace(id: id, role: .home, title: words.home, detail: words.set, symbol: AppSymbol.house)
+        case OutsidePlace.work: OutsidePlace(id: id, role: .work, title: words.work, detail: words.set, symbol: "briefcase")
+        default: OutsidePlace(id: id, role: .star, title: words.gone, detail: "", symbol: "mappin.slash")
         }
-        let first = [role(.home, state.words.home, AppSymbol.house, .home), role(.work, state.words.work, "briefcase", .work)]
-        return Array((first + state.places.filter { $0.role == .star }.map(PlaceShown.init)).prefix(limit))
     }
 }
 
@@ -53,7 +60,7 @@ struct PlaceSmall: View {
                 Image(systemName: "arrow.triangle.turn.up.right.diamond").font(.title3).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
             }
             Spacer(minLength: 4)
-            Text(verbatim: place.title).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7)
+            Text(verbatim: place.title).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7).privacySensitive(place.isPrivate)
             if !place.detail.isEmpty { Text(verbatim: place.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).privacySensitive(place.isSet) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -74,7 +81,7 @@ struct PlacesMedium: View {
                     VStack(spacing: 6) {
                         PlaceSign(place: p, size: 58)
                         VStack(spacing: 0) {
-                            Text(verbatim: p.title).font(.caption.weight(.semibold)).lineLimit(p.detail.isEmpty ? 2 : 1).minimumScaleFactor(0.8)
+                            Text(verbatim: p.title).font(.caption.weight(.semibold)).lineLimit(p.detail.isEmpty ? 2 : 1).minimumScaleFactor(0.8).privacySensitive(p.isPrivate)
                             if !p.detail.isEmpty { Text(verbatim: p.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1).privacySensitive(p.isSet) }
                         }
                         .multilineTextAlignment(.center)

@@ -93,6 +93,34 @@ struct AppLinkTests {
         #expect(s.lastStop?.name == "Bern")
     }
 
+    /// After an update the widgets run before the app has written its new words: what an earlier version wrote still counts.
+    @Test func anOlderStateIsStillRead() throws {
+        let s = store()
+        var state = OutsideState.none
+        (state.places, state.words.home, state.share.done, state.isRightToLeft) = ([place(.home)], "Zuhause", "Fertig", true)
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        var words = try #require(json["words"] as? [String: String]), share = try #require(json["share"] as? [String: String])
+        words["gone"] = nil; words["refresh"] = nil; words["aWordOfOld"] = "x"; share["reading"] = nil
+        (json["words"], json["share"], json["isRightToLeft"]) = (words, share, nil)
+        s.defaults.set(try JSONSerialization.data(withJSONObject: json), forKey: "outside.state.v1")
+        let told = try #require(s.told)
+        #expect(told.words.home == "Zuhause" && told.words.gone == OutsideWords.own.gone && told.words.refresh == OutsideWords.own.refresh)
+        #expect(told.share.done == "Fertig" && told.share.reading == ShareWords.own.reading)
+        #expect(told.places == state.places && told.engine == state.engine && !told.isRightToLeft)
+        // (without any words at all)
+        s.defaults.set(try JSONSerialization.data(withJSONObject: ["places": json["places"]!]), forKey: "outside.state.v1")
+        #expect(s.told?.places == state.places && s.told?.words == .own && s.told?.engine == OutsideState.engine)
+    }
+
+    @Test func theStopsAreForgotten() {
+        let s = store()
+        s.remember(OutsideStop(uic: "8507000", name: "Bern"))
+        s.keep(KeptBoard(tried: .now), of: "8507000")
+        s.tell(.none)
+        s.forgetStops()
+        #expect(s.lastStop == nil && s.board(of: "8507000") == nil && s.told != nil)
+    }
+
     @Test func onlyTheNewestBoardsAreKept() {
         let s = store(), t = Date(timeIntervalSince1970: 1_800_000_000)
         for i in 0..<9 { s.keep(KeptBoard(tried: t.addingTimeInterval(Double(i))), of: "\(8_507_000 + i)") }
