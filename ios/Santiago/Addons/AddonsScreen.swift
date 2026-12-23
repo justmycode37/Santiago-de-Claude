@@ -164,8 +164,12 @@ struct AddonPreferences: View {
                 SettingToggle(title: "First-person walk-through", note: "The 3D station view offers a walk-through from your eye level.",
                               symbol: "eye.fill", isOn: $store.settings.firstPerson)
             } header: { Text("Settings") }
-        case .ar:
+        case .ar, .hiking:
             EmptyView()
+        case .ski:
+            Section { OutdoorSettings(sport: .ski) } header: { Text("Settings") }
+        case .mtb:
+            Section { OutdoorSettings(sport: .mtb) } header: { Text("Settings") }
         case .events:
             Section {
                 SettingToggle(title: "Community events", note: "Show events on the map.", symbol: "calendar", color: .tang, isOn: layerBinding(.events))

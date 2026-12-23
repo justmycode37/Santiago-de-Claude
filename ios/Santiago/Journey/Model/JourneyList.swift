@@ -100,7 +100,7 @@ nonisolated extension JourneyTimeline {
     func isBroken(now: Double) -> Bool { rowSpares(now: now).contains { $0.seconds < 0 } }
 
     func row(_ c: SheetContext) -> JourneyRowModel {
-        let first = rides.first, t0 = start, t1 = max(end, t0 + 60), onFoot = steps.first?.kind == .walk, dep = first?.from.live(arrival: false)
+        let first = rides.first, t0 = c.span.start ?? start, t1 = max(c.span.end ?? end, t0 + 60), onFoot = c.span.start != nil || steps.first?.kind == .walk, dep = first?.from.live(arrival: false)
         let secs = (onFoot ? t0 : dep ?? t0) - c.now, notes = JourneyNotes.rowNotes(journey, extraMin: extraMin, shown: rowSpares(now: c.now))
         let cancelled = !c.onboard && rides.contains { $0.trouble(now: Date(timeIntervalSince1970: c.now)) == .cancelled }
         let late = first?.from.lateMinutes(arrival: false) ?? 0, phrase = c.onboard ? String(localized: "On board") : Self.leavePhrase(secs, onFoot: onFoot)
@@ -108,7 +108,7 @@ nonisolated extension JourneyTimeline {
         if let first, let dep, !c.onboard, !cancelled { board = .init(clock: SwissTime.clock(UInt32(dep)), late: late >= 2 ? late : 0, platform: QuayInfo(first, arrival: false)) }
         return JourneyRowModel(
             id: journey.id, title: cancelled ? String(localized: "Cancelled") : phrase.isEmpty ? SwissTime.clock(UInt32(max(0, t0))) : phrase, cancelled: cancelled,
-            gone: cancelled || (!c.onboard && secs < -45), arrive: SwissTime.clock(UInt32(max(0, end))), chain: chain(showLong: true),
+            gone: cancelled || (!c.onboard && secs < -45), arrive: SwissTime.clock(UInt32(max(0, c.span.end ?? end))), chain: chain(showLong: true),
             duration: SwissTime.shortDuration(Int((t1 - t0).rounded())), changes: Self.changesText(rides.count), board: board, flag: notes.flag,
             alert: notes.alert.map { ($0.text, $0.severity) },
             outside: c.lessOutside ? outsideText(c) : nil, meeting: c.meeting, crowd: c.onboard ? nil : Crowding.row(rides))
@@ -120,8 +120,8 @@ nonisolated extension JourneyTimeline {
         if c.onboard, let i, let t1 = steps[i].t1, c.now <= t1 + 60 {
             return FirstAction(text: String(localized: "On board · get off at"), stop: ride!.to.stopName, state: .plain, late: 0)
         }
-        let onFoot = steps.first?.kind == .walk
-        guard let when = onFoot ? steps[0].t0 : i.flatMap({ steps[$0].t0 }) else { return FirstAction(text: "", state: .plain, late: 0, platform: platform) }
+        let onFoot = c.span.start != nil || steps.first?.kind == .walk
+        guard let when = c.span.start ?? (onFoot ? steps[0].t0 : i.flatMap({ steps[$0].t0 })) else { return FirstAction(text: "", state: .plain, late: 0, platform: platform) }
         let s = when - c.now, late = ride?.from.lateMinutes(arrival: false) ?? 0, forecast = ride?.from.hasForecast(arrival: false) ?? false
         return FirstAction(text: Self.leavePhrase(s, onFoot: onFoot), state: s < -45 ? .gone : !forecast ? .plain : late > 0 ? .late : .onTime,
                            late: s >= -45 && late >= 2 ? late : 0, platform: platform)
@@ -129,21 +129,21 @@ nonisolated extension JourneyTimeline {
 
     /// "12:04 – 13:10", "1 h 06 min · 2 changes · 9 min outside".
     func head(_ c: SheetContext) -> (times: String, summary: String) {
-        let metres = rides.isEmpty ? walkMetres(0) ?? 0 : 0
+        let metres = rides.isEmpty ? walkMetres(0) ?? 0 : 0, start = c.span.start ?? start, end = c.span.end ?? end
         var summary = "\(SwissTime.shortDuration(Int((end - start).rounded()))) · \(Self.changesText(rides.count, onFoot: metres > 0 ? String(localized: "\(Self.distance(Double(metres))) on foot") : String(localized: "On foot")))"
         if c.lessOutside { summary += " · \(outsideText(c))" }
         return ("\(SwissTime.clock(UInt32(max(0, start)))) – \(SwissTime.clock(UInt32(max(0, end))))", summary)
     }
     private func outsideText(_ c: SheetContext) -> String { String(localized: "\(OutsideModel.outside(of: journey, shelter: c.shelter).minutes) min outside") }
     /// Two minutes past its end: "This journey has ended".
-    func hasEnded(now: Double) -> Bool { now > end + 120 }
+    func hasEnded(now: Double, _ span: TripSpan = TripSpan()) -> Bool { now > (span.end ?? end) + 120 }
 }
 
 nonisolated enum JourneyListModel {
     /// The rows with the day above the first of each other day, without the ways together not worth their time
     /// (`all` shows them); `hidden`: how many "More ways to meet" there are.
     static func rows(_ list: [JourneyTimeline], meetings: [String: Meeting] = [:], all: Bool = false, open: String? = nil,
-                     onboard: Set<String> = [], _ c: SheetContext) -> (rows: [JourneyRowModel], hidden: Int) {
+                     onboard: Set<String> = [], spans: [String: TripSpan] = [:], _ c: SheetContext) -> (rows: [JourneyRowModel], hidden: Int) {
         let shown = list.filter { all || $0.journey.id == open || meetings[$0.journey.id]?.offered != false }
         let now = Date(timeIntervalSince1970: c.now)
         var last = SwissTime.dayLabel(now, now: now)
@@ -151,6 +151,7 @@ nonisolated enum JourneyListModel {
             var own = c
             own.meeting = meetings[t.journey.id]
             own.onboard = onboard.contains(t.journey.id)
+            own.span = spans[t.journey.id] ?? TripSpan()
             var r = t.row(own)
             let day = SwissTime.dayLabel(t.journey.departure, now: now)
             if day != last { r.day = day }

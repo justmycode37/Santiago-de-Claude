@@ -52,6 +52,9 @@ The model, by what it answers:
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
 - **Start** opens `.tracking(id)`. The **leave reminder** has its place at the end of the first-action row (`JourneyHead.first` in
   `JourneyDetailScreen`): the travelling part (`Live/`) puts its bell there. "Options" opens Settings (`TripEditor`, one place).
+- Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the
+  journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
+  their times (`SheetContext.span`).
 - `LineBadge(line)` and `LineColors.color(for:)` anywhere a line is named.
 - `SheetRoute.station3D(uic)` is opened with the stop's **UIC number** ("8507000"); `StationModels.model(for:)` says which stops
   have a model (the web's `stations3d/index.js`).

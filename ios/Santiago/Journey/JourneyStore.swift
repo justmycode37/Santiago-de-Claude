@@ -75,6 +75,12 @@ final class JourneyStore {
     private(set) var plannedArriveBy = false
     /// The via of the journeys on show; nil where the engine took none.
     private var plannedVia: JourneyVia?
+    /// The trip's own ends, where a detour's are the plan's.
+    private var plannedOwn: (from: AppPlace, to: AppPlace)?
+    /// Counts the plans answered: the journeys on screen are new (what add-ons offer for them is worked out anew).
+    private(set) var answers = 0
+    /// Another start or end for the plan while an add-on covers part of the trip (Journey/TripAddons.swift).
+    private(set) var detour: TripDetour?
 
     /// The journey of the link that was opened, while its trip is the one on show.
     private(set) var shared: SharedJourney?
@@ -150,6 +156,8 @@ final class JourneyStore {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// What the last plan was for (the ends and the time): a screen that appears again does not plan again.
     @ObservationIgnored private var planKey: String?
+    /// The trip the detour is for.
+    @ObservationIgnored private var detourKey: String?
     /// A journey's id changes when its live times move: where a new plan has the same rides, the old id leads to it.
     private var aliases: [String: String] = [:]
     /// Counts the trips planned (a refresh of the times is not a new one): the map fits a new trip.
@@ -159,7 +167,9 @@ final class JourneyStore {
     /// A saved journey being opened: found again, it is opened; else its trip is shown.
     @ObservationIgnored private var restoring: SharedJourney?
     /// The trip `shared` and `join` belong to.
-    @ObservationIgnored private var linkKey: String?
+    private var linkKey: String?
+    /// The traveller's own trip: not a link's, a saved journey's or a friend's, whose rides are what counts. Only then add-ons offer theirs.
+    var isOwnTrip: Bool { linkKey == nil && shared == nil && join == nil && sharedBySender == nil }
     /// Counts the pages of earlier and later journeys asked for, and the plans: a page for the list before is not for this one.
     @ObservationIgnored private var page = 0
     /// Whether the first trip since the launch is still the one asked for (`reopened` of journey-actions.ts), and which it is.
@@ -230,6 +240,27 @@ final class JourneyStore {
     /// What decides that the journeys are planned again.
     private var wantedKey: String { "\(tripKey)|\(app.settings.settings.lessOutside)" }
 
+    /// Plans the trip from or to somewhere else, for an add-on that covers the rest; nil: the whole trip again.
+    func take(_ detour: TripDetour?) {
+        if detour != nil { forgetLink() }
+        self.detour = detour
+        detourKey = tripKey
+        plan()
+    }
+
+    /// When a journey leaves and arrives as things are now, if it is one of those planned for the detour; else nil.
+    func timesOnDetour(_ journey: Journey) -> (start: Date, end: Date)? {
+        guard detour?.covers(from: plannedFrom, to: plannedTo) == true, all.contains(where: { $0.id == journey.id }) else { return nil }
+        return timelines[journey.id].map { (Date(timeIntervalSince1970: $0.start), Date(timeIntervalSince1970: $0.end)) } ?? (journey.departure, journey.arrival)
+    }
+
+    /// The plan for a detour came to nothing: the whole trip is planned instead, unless journeys for the detour are on screen.
+    private func isBackFromDetour(noRoute: Bool) -> Bool {
+        guard let detour, noRoute || all.isEmpty || !detour.covers(from: plannedFrom, to: plannedTo) else { return false }
+        take(nil)
+        return true
+    }
+
     /// Plans where the trip, the time or Less outside have changed since the last plan, or the last one failed.
     func planIfNeeded() {
         if planKey == wantedKey, phase != .idle, !isFailed { return }
@@ -257,17 +288,24 @@ final class JourneyStore {
             if app.to?.id != j.back.to.place.id { forgetLink() } else if app.from == nil {
                 // (joining waits for the start the traveller picks, wherever they are)
                 show(nil)
+                self.detour = nil
                 phase = .idle
                 return
             } else { linkKey = tripKey }
         }
-        guard let from = app.origin, let to = app.to else {
+        // (an add-on's way is for the trip it was offered for. Where the plan may come to nothing the journeys on show keep theirs until then)
+        let detour = detourKey == tripKey && linkKey == nil ? detour : nil
+        if back == nil { self.detour = detour }
+        guard let own = app.to, let from = detour?.from ?? app.origin else {
             clear()
             return
         }
+        let to = detour?.to ?? own
         let settings = app.settings.settings, start = JourneyEnd(from), end = JourneyEnd(to)
+        let query = detour?.leaves(now: now()).map { TimeQuery(date: $0) } ?? query
         planKey = wantedKey
-        if app.from != nil, start.isSame(as: end) {
+        if app.from != nil || detour?.from != nil, start.isSame(as: end) {
+            if detour != nil { return take(nil) }
             show(nil)
             fail(JourneyTrip.Message.sameEnds)
             return
@@ -279,22 +317,27 @@ final class JourneyStore {
         let trip = JourneyTrip(from: start, to: end, query: query, via: join == nil ? via : nil, options: settings.planOptions, lessOutside: settings.lessOutside,
                                wanted: restoring ?? shared, friend: join?.friend)
         phase = .loading
-        task = Task { [weak self] in await self?.run(trip, from: from, to: to, keep: keep, back: back, extraMin: settings.extraChangeMin) }
+        let planned = Planned(from: from, to: to, own: (app.origin ?? from, own), detour: detour)
+        task = Task { [weak self] in await self?.run(trip, planned, keep: keep, back: back, extraMin: settings.extraChangeMin) }
     }
+
+    /// The ends of a plan, and the trip they are for.
+    private struct Planned { var from: AppPlace, to: AppPlace, own: (from: AppPlace, to: AppPlace), detour: TripDetour? }
 
     /// The journeys on show with their trip (`keepShown()`): what a plan without an answer goes back to.
     private struct Kept {
         var from: AppPlace?, query: TimeQuery, via: JourneyVia?, onboard: Journey?, planKey: String?, linkKey: String?
         var shared: SharedJourney?, isSharedMissing: Bool, sharedBySender: Kante_V1_PlanOptions?, join: Join?
+        var detourKey: String?
     }
     private var kept: Kept? {
         phase != .loaded ? nil : Kept(from: app.from, query: query, via: via, onboard: onboardJourney, planKey: planKey, linkKey: linkKey,
-                                      shared: shared, isSharedMissing: isSharedMissing, sharedBySender: sharedBySender, join: join)
+                                      shared: shared, isSharedMissing: isSharedMissing, sharedBySender: sharedBySender, join: join, detourKey: detourKey)
     }
     private func goBack(to k: Kept) {
         if app.from != k.from { app.from = k.from }
         (query, via, onboardJourney, planKey, linkKey) = (k.query, k.via, k.onboard, k.planKey, k.linkKey)
-        (shared, isSharedMissing, sharedBySender, join) = (k.shared, k.isSharedMissing, k.sharedBySender, k.join)
+        (shared, isSharedMissing, sharedBySender, join, detourKey) = (k.shared, k.isSharedMissing, k.sharedBySender, k.join, k.detourKey)
         phase = .loaded
         say(JourneyTrip.Message.stays)
     }
@@ -320,7 +363,11 @@ final class JourneyStore {
         // (another way for them, not the link's journey or onto their friend's trip again)
         forgetLink()
         query = TimeQuery()
-        if here != nil { app.from = nil }
+        if here != nil {
+            app.from = nil
+            // (the way down to the valley is behind them, or they never took it)
+            if detour?.from != nil { detourKey = nil }
+        }
         plan(keepSelection: false, back: back)
     }
     /// Waits for the plan under way.
@@ -352,6 +399,8 @@ final class JourneyStore {
         aliases = [:]
         plannedFrom = nil
         plannedTo = nil
+        plannedOwn = nil
+        detour = nil
         copy = nil
         forgetLink()
         phase = .idle
@@ -363,7 +412,7 @@ final class JourneyStore {
         clear()
     }
 
-    private func run(_ trip: JourneyTrip, from: AppPlace, to: AppPlace, keep: Journey?, back: Kept?, extraMin: Int) async {
+    private func run(_ trip: JourneyTrip, _ planned: Planned, keep: Journey?, back: Kept?, extraMin: Int) async {
         let started = generation, aboard = keep != nil && keep?.id == onboardJourney?.id
         do {
             let out = try await trip.plan(engine, shelter: shelter, now: now())
@@ -372,11 +421,14 @@ final class JourneyStore {
             // (the one from on board has a place of its own beside the list)
             let (list, kept) = out.result.map { aboard ? ($0.list, keep) : JourneyPlanning.keeping(keep, in: $0) } ?? ([], nil)
             let shown = list + known.filter { j in !list.contains { $0.id == j.id } }, via = trip.friend == nil && !out.noVia ? trip.via : nil
-            var lines = await Self.timelines(shown, to: to.name, via: via, extraMin: extraMin)
+            var lines = await Self.timelines(shown, to: planned.to.name, via: via, extraMin: extraMin)
             guard started == generation, !Task.isCancelled else { return }
             // (what is known live of a journey the engine has no more is not to be had again)
             if let k = kept, !known.contains(where: { $0.id == k.id }), let t = timelines[k.id] { lines[k.id] = t }
-            (plannedFrom, plannedTo) = (from, to)
+            detour = planned.detour
+            if out.result == nil, isBackFromDetour(noRoute: true) { return }
+            (plannedFrom, plannedTo, plannedOwn) = (planned.from, planned.to, planned.own)
+            answers += 1
             guard var r = out.result else {
                 show(nil)
                 let meta = await engine.ready()
@@ -407,6 +459,8 @@ final class JourneyStore {
             if Task.isCancelled || started != generation { return }
             let isOutside = (error as? KanteError)?.isOutsideTimetable == true
             if let back, !isOutside { return goBack(to: back) }
+            detour = planned.detour
+            if isBackFromDetour(noRoute: false) { return }
             let text = await failure(error)
             if started == generation { fail(text, canRetry: !isOutside && (error as? KanteError)?.reason != .off) }
         }
@@ -647,10 +701,14 @@ final class JourneyStore {
         (app.from, app.to, via, query) = (s.from.place, s.to.place, s.via, s.query())
     }
 
-    /// The journey on show, to be found again.
+    /// The journey on show, to be found again: with the trip's own ends, also while an add-on covers a part of it (`trip()` of src/app/state.ts).
     private func shown(_ t: JourneyTimeline) -> SharedJourney {
-        t.shown(from: plannedFrom.map(JourneyEnd.init) ?? JourneyEnd(title: JourneyEnd.mapCentre, at: app.here), to: plannedTo.map(JourneyEnd.init) ?? JourneyEnd(title: t.destination, at: app.here),
-                arriveBy: plannedArriveBy, options: sharedBySender ?? result?.request.options ?? app.settings.settings.planOptions)
+        var s = t.shown(from: plannedOwn.map { JourneyEnd($0.from) } ?? JourneyEnd(title: JourneyEnd.mapCentre, at: app.here),
+                        to: plannedOwn.map { JourneyEnd($0.to) } ?? JourneyEnd(title: t.destination, at: app.here),
+                        arriveBy: plannedArriveBy, options: sharedBySender ?? result?.request.options ?? app.settings.settings.planOptions)
+        // (it leaves the trip's own start before the valley)
+        if let d = detour, d.from != nil, !plannedArriveBy { s.at = d.wayS.map { s.at - Int($0) } ?? query.date.map { min(s.at, Int($0.timeIntervalSince1970)) } ?? s.at }
+        return s
     }
 
     /// The journey on show as it is saved; nil on foot, and once it is long over.

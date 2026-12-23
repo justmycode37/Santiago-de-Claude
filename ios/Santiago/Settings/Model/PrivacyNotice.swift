@@ -22,6 +22,9 @@ enum PrivacyNotice {
               gets: "Holds the photos of places and stops. It gets which photos you load. A few places’ photos are on another website that OpenStreetMap names, and that website then gets the same."),
         .init(name: "Opendata.ch", domains: ["transport.opendata.ch"],
               gets: "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know how full the train is, it also gets your boarding station and departure time."),
+        .init(name: "swisstopo", domains: ["wmts.geo.admin.ch", "api3.geo.admin.ch"],
+              gets: "With the Hiking add-on: the part of the map you look at, and the name of a hike you search."),
+        .init(name: "LiftRadar", domains: ["liftradar.eu"], gets: "Only while Lift busyness is on: the ski and bike areas you look at or are on the way in."),
         .init(name: "Google Translate", domains: ["translate.googleapis.com"],
               gets: "Only when you choose a language other than English, German, French or Italian: the language, and the app’s own texts, all of them at once. Never a place, a name, an address or what you type: those are filled in on your iPhone."),
     ]

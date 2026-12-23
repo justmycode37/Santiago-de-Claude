@@ -21,6 +21,14 @@ nonisolated struct SheetContext: Sendable {
     var firstUnboarded = 0
     /// Where a friend is met.
     var meeting: Meeting?
+    /// The trip's own times where an add-on covers its start or its end.
+    var span = TripSpan()
+}
+
+/// When a trip starts or ends with an add-on's part ("Ski down to Furi"); nil: as its journey does.
+nonisolated struct TripSpan: Hashable, Sendable {
+    var start: Double?
+    var end: Double?
 }
 
 /// A quiet line under a step.

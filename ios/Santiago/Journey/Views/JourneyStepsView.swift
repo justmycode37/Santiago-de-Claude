@@ -13,13 +13,16 @@ struct StepFocus: Equatable {
 struct JourneyStepsView: View {
     let timeline: JourneyTimeline
     let context: SheetContext
+    /// What an add-on covers of the trip, before the journey and after it.
+    let before: TripPart?
+    let after: TripPart?
     @Binding var focus: StepFocus?
 
     /// What is unfolded: "stops-2-0", "board-2", "ways-2", "walk-1", "change-1".
     @State private var open: Set<String> = []
 
-    init(timeline: JourneyTimeline, context: SheetContext, focus: Binding<StepFocus?>) {
-        (self.timeline, self.context) = (timeline, context)
+    init(timeline: JourneyTimeline, context: SheetContext, before: TripPart? = nil, after: TripPart? = nil, focus: Binding<StepFocus?>) {
+        (self.timeline, self.context, self.before, self.after) = (timeline, context, before, after)
         _focus = focus
         #if DEBUG
         _open = State(initialValue: JourneyScenes.unfolded)
@@ -29,11 +32,12 @@ struct JourneyStepsView: View {
     var body: some View {
         let ladders = Set(timeline.steps.indices.filter { open.contains("change-\($0)") }), items = timeline.items(context, open: ladders)
         VStack(alignment: .leading, spacing: 0) {
+            if let before { TripPartRows(part: before, side: .start) }
             ForEach(Array(items.enumerated()), id: \.offset) { n, item in
                 let above = n > 0 ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
                 Group {
                     switch item {
-                    case .place(let p): PlaceStep(place: p, above: p.kind == .from ? nil : above, below: p.kind == .to ? nil : below)
+                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? nil : above, below: p.kind == .to ? nil : below)
                     case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
                     case .ladder(let l): LadderStep(item: l, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
@@ -41,6 +45,7 @@ struct JourneyStepsView: View {
                 }
                 .opacity(isAside(item) ? 0.5 : 1)
             }
+            if let after { TripPartRows(part: after, side: .end) }
         }
         .animation(.snappy(duration: 0.25), value: open)
     }
@@ -70,8 +75,54 @@ struct JourneyStepsView: View {
 
 // MARK: - Pieces
 
+/// An add-on's part of the trip ("Ski down to Furi") as a step, with the trip's own end.
+private struct TripPartRows: View {
+    let part: TripPart
+    let side: TripSide
+
+    private var rail: Rail { .line(Palette.accent) }
+
+    var body: some View {
+        if side == .start { place(.from, above: nil, below: rail) }
+        RailRow(above: part.place != nil || side == .end ? rail : nil, below: part.place != nil || side == .start ? rail : nil) {
+            if let duration = part.duration { RailTime(clock: duration) }
+        } mark: {
+            Image(systemName: part.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).frame(width: 24, height: 24)
+                .background(Palette.accent, in: Circle()).accessibilityHidden(true)
+        } content: {
+            Button { part.open() } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: part.title).font(.headline).multilineTextAlignment(.leading)
+                    if !part.detail.isEmpty { Text(verbatim: part.detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressFade())
+            .accessibilityHint(Text("Shows the way on the map"))
+            if let note = part.note { Text(verbatim: note).font(.subheadline).foregroundStyle(.secondary) }
+            ForEach(part.steps) { s in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: s.title).font(.subheadline)
+                    Text(verbatim: [s.what == s.title ? "" : s.what, s.detail].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.top, 3)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        if side == .end { place(.to, above: rail, below: nil) }
+    }
+
+    @ViewBuilder private func place(_ kind: SheetPlace.Kind, above: Rail?, below: Rail?) -> some View {
+        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), isEnd: true, above: above, below: below) }
+    }
+}
+
 private struct PlaceStep: View {
     let place: SheetPlace
+    /// The trip's own start or destination; else a place on the way.
+    let isEnd: Bool
     let above: Rail?
     let below: Rail?
 
@@ -79,7 +130,7 @@ private struct PlaceStep: View {
         RailRow(above: above, below: below) {
             RailTime(clock: place.clock, strong: true)
         } mark: {
-            switch place.kind {
+            switch isEnd ? place.kind : .via {
             case .from: Circle().strokeBorder(Palette.accentInk, lineWidth: 4).frame(width: 14, height: 14).background(.background, in: Circle())
             case .via: Image(systemName: "smallcircle.filled.circle.fill").foregroundStyle(Palette.accentInk).background(.background, in: Circle())
             case .to: Image(systemName: "mappin.circle.fill").font(.title3).foregroundStyle(Palette.pin).background(.background, in: Circle())

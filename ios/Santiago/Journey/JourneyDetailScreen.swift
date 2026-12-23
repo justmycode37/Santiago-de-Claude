@@ -10,6 +10,7 @@ struct JourneyDetailScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(OnboardStore.self) private var onboard
+    @Environment(TripAddons.self) private var tripAddons: TripAddons?
 
     @State private var focus: StepFocus?
 
@@ -18,7 +19,7 @@ struct JourneyDetailScreen: View {
             if let j = store.journey(id: journeyID), let t = store.timelines[j.id] {
                 ScrollView {
                     // (the minutes to the departure count down by themselves; the times are the store's)
-                    TimelineView(.periodic(from: .now, by: 10)) { _ in content(j, t, SheetContext(app: app, store: store, journey: j, now: AppClock.now)) }
+                    TimelineView(.periodic(from: .now, by: 10)) { _ in content(j, t, context(j)) }
                         .padding(.horizontal, 20)
                         .padding(.top, 6)
                         .padding(.bottom, focus == nil ? 24 : 84)
@@ -47,16 +48,22 @@ struct JourneyDetailScreen: View {
 
     // MARK: Content
 
+    private func context(_ j: Journey) -> SheetContext {
+        var c = SheetContext(app: app, store: store, journey: j, now: AppClock.now)
+        c.span = tripAddons?.times(of: j) ?? TripSpan()
+        return c
+    }
+
     private func content(_ j: Journey, _ t: JourneyTimeline, _ c: SheetContext) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             JourneyHead(timeline: t, context: c, shared: store.shared, offline: !store.isOnline)
-            JourneyButtons(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now))
+            JourneyButtons(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span))
             let notices = t.notices()
             if !notices.isEmpty {
                 VStack(alignment: .leading, spacing: 8) { ForEach(Array(notices.enumerated()), id: \.offset) { StepNoteView(note: $1) } }
             }
             if showsOnboard { OnboardCard() }
-            JourneyStepsView(timeline: t, context: c, focus: $focus)
+            JourneyStepsView(timeline: t, context: c, before: tripAddons?.part(.start, of: j), after: tripAddons?.part(.end, of: j), focus: $focus)
             if store.shared == nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "person.2") }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -122,7 +129,7 @@ private struct JourneyHead: View {
                 Text(verbatim: head.times).font(.title.bold().monospacedDigit()).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
                 Text(verbatim: head.summary).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            if timeline.hasEnded(now: context.now) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }
+            if timeline.hasEnded(now: context.now, context.span) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }
             else { first(timeline.firstAction(context)) }
             if let stale { QuietLine(text: Text(verbatim: stale), symbol: offline ? "wifi.slash" : "clock.arrow.circlepath") }
             if shared != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "info.circle") }
