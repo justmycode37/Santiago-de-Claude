@@ -1,0 +1,245 @@
+// LOGIC_TEST
+import CoreLocation
+import Foundation
+import Metal
+import simd
+import Testing
+@testable import Santiago
+
+/// swisstopo's buildings: from the file to what the graphics chip gets.
+@Suite struct WorldBuildingTests {
+    /// A small tile near the Rhine, the one the web app is tested with.
+    private static let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630)
+    private static func tile() throws -> Data { try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")) }
+
+    @Test func aTileBecomesBuildings() throws {
+        let file = try BuildingFile(Self.tile()), made = try BuildingMesh(file, origin: Self.cell.middle)
+        let m = try #require(made)
+        #expect(!m.infos.isEmpty && m.infos.count == m.keys.count && m.infos.count == m.middles.count)
+        #expect(m.keys.allSatisfy { $0 != 0 })
+        // Every number points at something that is there.
+        for p in m.parts {
+            for (span, count) in [(p.near, m.indices.count), (p.middle, m.indices.count), (p.far, m.indices.count), (p.block, m.indices.count), (p.vertices, m.vertices.count), (p.infos, m.infos.count)] { #expect(span.range.upperBound <= count) }
+            for s in [p.near, p.middle, p.far, p.block] {
+                #expect(s.count % 3 == 0)
+                #expect(m.indices[s.range].allSatisfy { UInt32($0) < p.vertices.count })
+            }
+            #expect(m.vertices[p.vertices.range].allSatisfy { UInt32($0.building & ~BuildingVertex.foot) < p.infos.count })
+            // Coarser is never more.
+            #expect(p.near.count >= p.middle.count && p.middle.count >= p.far.count && p.block.count > 0)
+        }
+        // They stand in their cell, on land that is there, and are as high as houses are.
+        for (i, at) in zip(m.infos, m.middles) {
+            #expect(simd_length(at) < Float(Self.cell.size) * 1.5)
+            #expect(i.top - i.foot > 1 && i.top - i.foot < 150)
+            #expect((200...2000).contains(m.head.level + Double(i.foot)))
+        }
+    }
+
+    @Test func itComesBackFromTheDiskAsItWas() throws {
+        let made = try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)
+        let m = try #require(made)
+        let back = try TileBlob(m.blob().data)
+        #expect(back.read(BuildingMesh.Block.vertices.rawValue, as: BuildingVertex.self) { Array($0) } == m.vertices)
+        #expect(back.read(BuildingMesh.Block.indices.rawValue, as: UInt16.self) { Array($0) } == m.indices)
+        #expect(back.read(BuildingMesh.Block.keys.rawValue, as: UInt64.self) { Array($0) } == m.keys)
+    }
+
+    /// A download that broke off, or one with wrong bytes: an error or other buildings, never a crash.
+    @Test(arguments: 0..<8) func aDamagedFileDoesNoHarm(_ part: Int) throws {
+        let good = try [UInt8](Self.tile())
+        var random = SplitMix(state: UInt64(part) &+ 7)
+        for _ in 0..<60 {
+            var bad = good
+            if Bool.random(using: &random) { bad.removeLast(Int.random(in: 1..<bad.count, using: &random)) }
+            for _ in 0..<Int.random(in: 0...6, using: &random) where !bad.isEmpty {
+                bad[Int.random(in: bad.indices, using: &random)] = UInt8.random(in: 0...255, using: &random)
+            }
+            _ = (try? BuildingFile(Data(bad))).flatMap { try? BuildingMesh($0, origin: Self.cell.middle) }.flatMap { try? $0.blob() }
+        }
+    }
+
+    /// A corner a thousand kilometres away is a broken number: the tile is left out, not measured.
+    @Test func aTileWithCornersFarAwayIsRefused() throws {
+        var bad = try Self.tile()
+        let at = try #require(bad.range(of: Data("RTC_CENTER".utf8))?.upperBound), digit = try #require(bad[at...].firstIndex { (0x30...0x39).contains($0) })
+        bad[digit] = bad[digit] == 0x39 ? 0x31 : 0x39
+        let file = try BuildingFile(bad)
+        #expect(throws: BuildingFile.Failure.self) { try BuildingMesh(file, origin: Self.cell.middle) }
+    }
+
+    /// Numbers far too large where the file has its measures: no whole number is made of them.
+    @Test(arguments: 0..<4) func hugeNumbersDoNoHarm(_ part: Int) throws {
+        let good = try [UInt8](Self.tile())
+        var random = SplitMix(state: UInt64(part) &+ 70)
+        for _ in 0..<120 {
+            var bad = good
+            let i = Int.random(in: 0..<bad.count - 4, using: &random)
+            for (k, b) in withUnsafeBytes(of: [Float.infinity, .greatestFiniteMagnitude, .nan, 3e9][part].bitPattern.littleEndian, Array.init).enumerated() { bad[i + k] = b }
+            _ = (try? BuildingFile(Data(bad))).flatMap { try? BuildingMesh($0, origin: Self.cell.middle) }.flatMap { try? $0.blob() }
+        }
+    }
+
+    /// Nodes that name each other would be gone through some 10^16 times.
+    @Test func aRingOfNodesIsRefused() throws {
+        let nodes = (0..<8).map { _ in #"{"children":[0,1,2,3,4,5,6,7]}"# }.joined(separator: ","), text = #"{"scenes":[{"nodes":[0]}],"nodes":[\#(nodes)]}"#
+        let json = Data(text.utf8)
+        func words(_ v: [Int]) -> Data { v.reduce(into: Data()) { d, n in withUnsafeBytes(of: UInt32(n).littleEndian) { d.append(contentsOf: $0) } } }
+        let file = Data("b3dm".utf8) + words([1, 28 + 28 + json.count, 0, 0, 0, 0]) + Data("glTF".utf8) + words([2, 28 + json.count, json.count]) + Data("JSON".utf8) + json + words([0, 0x004e_4942])
+        #expect(throws: BuildingFile.Failure.damaged) { try BuildingFile(file) }
+    }
+
+    // MARK: Made anew
+
+    private static func list(_ sets: [String]) -> Data {
+        Data(#"{"root":{"children":[\#(sets.map { #"{"content":{"uri":"20270131/\#($0)/tileset.json"}}"# }.joined(separator: ","))]}}"#.utf8)
+    }
+
+    @Test func onlyAnAnswerWithBothSetsIsKept() async throws {
+        let name = "santiago-\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        func ask(_ sets: [String]) async -> BuildingSets? {
+            await BuildingSets.ask({ url in
+                if url.absoluteString == BuildingSet.root { return (Self.list(sets), 200) }
+                return (Data(#"{"root":{"boundingVolume":{"region":[0.11,0.79,0.16,0.83,100,3000]}}}"#.utf8), 200)
+            }, { UserDefaults(suiteName: name)! })
+        }
+        let half = await ask(["sb3_0"])
+        #expect(half == nil && BuildingSets.last(UserDefaults(suiteName: name)!) == .built)
+        let whole = try #require(await ask(["sb2_0", "sb3_0"]))
+        #expect(whole.isWhole && whole.sets[0].name == "sb3_0" && whole.sets[0].base.contains("20270131") && BuildingSets.last(UserDefaults(suiteName: name)!) == whole)
+        #expect(!whole.hasGrid(of: .built) && whole.hasGrid(of: whole))
+        // The version is of both days: a new one of either is another.
+        var other = BuildingSets.built
+        other.sets[1].base = other.sets[1].base.replacing("20261116", with: "20261201")
+        #expect(other.day != BuildingSets.built.day && BuildingSource(sets: other).version != BuildingSource(sets: .built).version && other.hasGrid(of: .built))
+    }
+
+    /// Something of ours stands there: the plain one goes by its number, and by its place where the survey numbers it anew.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func whatIsReplacedIsHidden() throws {
+        let gpu = try #require(MTLCreateSystemDefaultDevice().flatMap(WorldGPU.init))
+        let made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)), store = BuildingStore(sets: .built), key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
+        #expect(try store.put(key, made.blob(), gpu, now: 0))
+        let c = try #require(store.cells[key]), frame = LocalFrame(Self.cell.middle)
+        func hidden() -> [Int] {
+            let list = (c.slice.buffer.contents() + c.infos).assumingMemoryBound(to: BuildingInfo.self)
+            return c.keys.indices.filter { list[$0].flags & BuildingInfo.hidden != 0 }
+        }
+        let m = SIMD2<Double>(c.middles[0]), a = m - 1.5, b = m + 1.5
+        let place = try #require(Footprint(frame, [(a, SIMD2(b.x, a.y), b), (a, b, SIMD2(a.x, b.y))])), mine = c.keys.indices.filter { place.contains(frame.place(SIMD2<Double>(c.middles[$0]))) }
+        #expect(mine.contains(0))
+        store.replacing = ["a": Replacing(keys: [c.keys[1]], place: place)]
+        #expect(hidden() == c.keys.indices.filter { c.keys[$0] == c.keys[1] }, "its number is there: nothing else goes")
+        store.replacing = ["a": Replacing(keys: [42], place: place)]
+        #expect(hidden() == mine)
+        store.replacing = [:]
+        #expect(hidden().isEmpty)
+    }
+
+    /// What is asked for: all that is seen and not there, the nearest first, and no more than there is use for.
+    @Test func theNearestCellsAreAskedForFirst() throws {
+        let set = BuildingSets.built.sets[0], bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        var anchor = WorldAnchor()
+        let f = anchor.frame(for: MapCamera(middle: bern, zoom: 14.5, pitch: 58, bearing: 40, size: CGSize(width: 402, height: 874)), scale: 3, time: 0, step: 0) { _ in 540 }.0
+        let ground = BuildingChoice.Ground(set, f, land: 540)
+        // The short way of measuring is right to a hundredth.
+        for c in set.cells(round: bern, radius: 4000) {
+            let low = f.anchor.metres(CLLocationCoordinate2D(latitude: c.south, longitude: c.west)), high = f.anchor.metres(CLLocationCoordinate2D(latitude: c.north, longitude: c.east))
+            let p = simd_clamp(SIMD2(f.eye.x, f.eye.y), low, high), away = simd_length(SIMD3(p.x, p.y, f.up(540)) - f.eye), short = ground.away(Int(c.key.x), Int(c.key.y))
+            #expect(abs(short.eye - away) < 1 + away * 0.01 && abs(short.middle - c.distance(to: bern)) < 1 + short.middle * 0.01)
+        }
+        func ask(_ most: Int, _ known: Set<TileKey> = []) -> [TileQueue.Wish] { BuildingChoice.wishes(f, [set], .init(most: most), reach: BuildingChoice.reach, land: 540, isKnown: known.contains) }
+        let all = ask(.max), few = ask(50)
+        #expect(all.count > 300 && few.count == 50 && few.map(\.rank) == all.map(\.rank).sorted().prefix(50).map { $0 })
+        let there = Set(few.map(\.key)), next = ask(50, there)
+        #expect(next.count == 50 && there.isDisjoint(with: next.map(\.key)) && next[0].rank >= few[49].rank)
+    }
+
+    /// Never more draws than there may be: the farthest cells give way, and come back only when there is clearly room.
+    @Test func theDrawsStayWithinTheirNumber() {
+        let away = (0..<500).map { 100 + Double($0 * 37 % 500) * 10 }
+        let r = BuildingDetail.within(away, most: 200, now: .infinity)
+        #expect(away.count { $0 <= r } == 200)
+        #expect(BuildingDetail.within(Array(away.prefix(400)), most: 200, now: r) == r, "a few fewer: nothing changes")
+        #expect(BuildingDetail.within(Array(away.prefix(150)), most: 200, now: r) == .infinity)
+        #expect(BuildingDetail.within(away, most: 0, now: .infinity) == 0 && BuildingDetail.within([], most: 200, now: 0) == .infinity)
+    }
+
+    @Test func aFootprintHasItsShape() throws {
+        let f = LocalFrame(Self.cell.middle), p = try #require(Footprint(f, [(SIMD2(0, 0), SIMD2(20, 0), SIMD2(0, 20))]))
+        #expect(p.contains(f.place(SIMD2(5, 5))) && !p.contains(f.place(SIMD2(15, 15))) && !p.contains(f.place(SIMD2(-3, 5))) && !p.contains(CLLocationCoordinate2D(latitude: 0, longitude: 0)))
+        #expect(p.isNear(f.place(SIMD2(30, 0)), SIMD2(12, 1)) && !p.isNear(f.place(SIMD2(30, 0)), SIMD2(5, 5)))
+        #expect(Footprint(f, []) == nil && Footprint(f, [(SIMD2(.nan, 0), SIMD2(1, 0), SIMD2(0, 1))]) == nil)
+    }
+
+    private struct SplitMix: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
+    @Test func aBuildingsNumber() {
+        #expect(BuildingMesh.key("ID_0A1B2C3D-4E5F-6789-ABCD-000000000000") == 0x0A1B_2C3D_4E5F)
+        #expect(BuildingMesh.key("{0A1B2C3D-4E5F-6789-ABCD-000000000000}") == 0x0A1B_2C3D_4E5F)
+        #expect(BuildingMesh.key("a house") == 0 && BuildingMesh.key(nil) == 0)
+    }
+
+    @Test func stationsAreFound() throws {
+        let some = StationBuildings(Data([0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1, 0, 0x0A, 0x1B, 0x2C, 0x3D, 0x4E, 0x5F]))
+        #expect(some.count == 3 && some.contains(5) && some.contains(256) && some.contains(0x0A1B_2C3D_4E5F))
+        #expect(!some.contains(0) && !some.contains(6) && !some.contains(.max))
+        // The app's own list is sorted, or the search would miss some.
+        let data = try Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Data/Map/station-buildings.bin")), all = StationBuildings(data)
+        #expect(all.count > 2000)
+        let keys = stride(from: 0, to: data.count, by: 6).map { i in data[i..<i + 6].reduce(UInt64(0)) { $0 << 8 | UInt64($1) } }
+        #expect(keys.allSatisfy(all.contains))
+    }
+
+    @Test func theCellsRoundAPlace() throws {
+        let set = BuildingSets.built.sets[0], bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let own = try #require(set.cell(at: bern))
+        #expect(own.distance(to: bern) == 0)
+        let round = set.cells(round: bern, radius: 500)
+        #expect(round.contains(own) && round.allSatisfy { $0.distance(to: bern) <= 500 } && Set(round).count == round.count)
+        #expect(set.cells(round: CLLocationCoordinate2D(latitude: 10, longitude: 10), radius: 500).isEmpty)
+    }
+
+    @Test func aLevelStaysAtItsBorder() {
+        let focal = 1300.0, border = BuildingDetail.reach(focal: focal, tight: 1)
+        #expect(BuildingDetail.level(away: 100, focal: focal, tight: 1, now: nil) == .near)
+        #expect(BuildingDetail.level(away: border.middle + 50, focal: focal, tight: 1, now: nil) == .middle)
+        #expect(BuildingDetail.level(away: border.far + 50, focal: focal, tight: 1, now: nil) == .far)
+        #expect(BuildingDetail.level(away: border.block + 50, focal: focal, tight: 1, now: nil) == .block)
+        // Just past the border, or just before it, it keeps the one it has.
+        #expect(BuildingDetail.level(away: border.middle * 1.04, focal: focal, tight: 1, now: .near) == .near)
+        #expect(BuildingDetail.level(away: border.middle * 0.96, focal: focal, tight: 1, now: .middle) == .middle)
+        #expect(BuildingDetail.level(away: border.far * 0.96, focal: focal, tight: 1, now: .far) == .far)
+    }
+
+    @Test func tooManyTrianglesBringTheCoarserLevelsNearer() {
+        let cells = (0..<100).map { (away: 100.0 + Double($0) * 20, triangles: SIMD4<Int32>(9000, 3000, 500, 200)) }
+        func sum(_ t: Double) -> Int { cells.reduce(0) { $0 + Int($1.triangles[BuildingDetail.level(away: $1.away, focal: 1300, tight: t, now: nil).rawValue]) } }
+        let t = BuildingDetail.tight(cells, focal: 1300, most: 260_000, now: 1)
+        #expect(t < 1 && sum(t) <= 260_000)
+        // Asked again it stays, and opens up when they are gone.
+        #expect(BuildingDetail.tight(cells, focal: 1300, most: 260_000, now: t) == t)
+        #expect(BuildingDetail.tight([], focal: 1300, most: 260_000, now: t) == 1)
+    }
+
+    @Test func aFadeIsFinishedBeforeTheNext() {
+        var f = BuildingFade()
+        #expect(f.isGone(0))
+        f.go(to: .far, at: 1)
+        let early = f.go(to: .near, at: 1.1)
+        #expect(!early && f.level == .far && f.isMoving(1.1) && f.share(1.125) == 0.5)
+        f.go(to: .near, at: 1.3)
+        #expect(f.level == .near && f.before == .far)
+        f.go(to: nil, at: 2)
+        #expect(!f.isGone(2.1) && f.isGone(2.3))
+    }
+}

@@ -40106,6 +40106,28 @@
         }
       }
     },
+    "The format in which the shapes of swisstopo’s 3D buildings are packed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Format, in dem die Formen der 3D-Gebäude von swisstopo gepackt sind."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le format dans lequel les formes des bâtiments 3D de swisstopo sont compressées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il formato in cui sono compresse le forme degli edifici 3D di swisstopo."
+          }
+        }
+      }
+    },
     "The entrance %@": {
       "localizations": {
         "de": {
@@ -40326,24 +40348,24 @@
         }
       }
     },
-    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and buildings of stations in 3D.": {
+    "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and in 3D the land, buildings, trees, and the platforms and tracks of stations.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und Gebäude der Bahnhöfe in 3D."
+            "value": "Die Karte und ihre Satellitenbilder, Adressen und Gebäudeeingänge (Amtliches Gebäudeadressverzeichnis), Namen von Orten, Bergen und Seen, Höhen und in 3D das Gelände, Gebäude, Bäume sowie Perrons und Gleise der Bahnhöfe."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et les bâtiments des gares en 3D."
+            "value": "La carte et ses images satellite, les adresses et entrées de bâtiments (Amtliches Gebäudeadressverzeichnis), les noms de localités, de montagnes et de lacs, les altitudes et, en 3D, le terrain, les bâtiments, les arbres ainsi que les quais et les voies des gares."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini ed edifici delle stazioni in 3D."
+            "value": "La mappa e le sue immagini satellitari, indirizzi e ingressi degli edifici (Amtliches Gebäudeadressverzeichnis), nomi di località, montagne e laghi, altitudini e, in 3D, il terreno, gli edifici, gli alberi, nonché i marciapiedi e i binari delle stazioni."
           }
         }
       }
@@ -42648,24 +42670,24 @@
         }
       }
     },
-    "Toilets, drinking water, defibrillators and other places of public bodies and companies.": {
+    "Toilets, drinking water, defibrillators and other places of public bodies and companies, and platforms, clocks and signs of stations in 3D.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toiletten, Trinkwasser, Defibrillatoren und weitere Orte von Behörden und Unternehmen."
+            "value": "Toiletten, Trinkwasser, Defibrillatoren und weitere Orte von Behörden und Unternehmen sowie Perrons, Uhren und Schilder der Bahnhöfe in 3D."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toilettes, eau potable, défibrillateurs et autres lieux d’administrations et d’entreprises."
+            "value": "Toilettes, eau potable, défibrillateurs et autres lieux d’administrations et d’entreprises, ainsi que quais, horloges et panneaux des gares en 3D."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Servizi igienici, acqua potabile, defibrillatori e altri luoghi di enti pubblici e aziende."
+            "value": "Servizi igienici, acqua potabile, defibrillatori e altri luoghi di enti pubblici e aziende, nonché marciapiedi, orologi e cartelli delle stazioni in 3D."
           }
         }
       }
@@ -47643,6 +47665,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lavoro e formazione"
+          }
+        }
+      }
+    },
+    "Written anew in Swift, and only the part that reads them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Swift neu geschrieben, und nur der Teil, der sie liest."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réécrit en Swift, et seulement la partie qui les lit."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riscritto in Swift, e solo la parte che le legge."
           }
         }
       }
