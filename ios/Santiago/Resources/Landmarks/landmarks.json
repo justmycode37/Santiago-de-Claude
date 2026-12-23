@@ -47,5 +47,6 @@
 {"id": "kaefigturm", "name": "Käfigturm", "place": "Bern", "lat": 46.94815, "lon": 7.44399, "foot": 541.92, "top": 590.95, "reach": 12.7, "bytes": 43789, "replaces": ["ID_15F1FCA2-DEE2-49E2-8FAD-973F2320D33A"]},
 {"id": "heiliggeistkirche", "name": "Heiliggeistkirche", "place": "Bern", "lat": 46.94803, "lon": 7.44073, "foot": 542.08, "top": 601.1, "reach": 24.7, "bytes": 129133, "replaces": ["ID_A982228A-39BF-448D-ADC7-DD2EDBF51371"]},
 {"id": "kirchenfeldbruecke", "name": "Kirchenfeldbrücke", "place": "Bern", "lat": 46.94529, "lon": 7.44867, "foot": 501.45, "top": 544.95, "reach": 128.9, "bytes": 80224, "replaces": []},
+{"id": "schloss-thun", "name": "Schloss Thun", "place": "Thun", "lat": 46.76008, "lon": 7.62986, "foot": 595.7, "top": 643.3, "reach": 18.3, "bytes": 55348, "replaces": ["ID_F8124400-D59A-4AAC-9864-DFC07258BD82"]},
 {"id": "kapellbruecke", "name": "Kapellbrücke und Wasserturm", "place": "Luzern", "lat": 47.0516, "lon": 8.3076, "foot": 433.44, "top": 467.93, "reach": 106.1, "bytes": 65627, "replaces": ["ID_4CDF289D-5C73-4781-A97A-B169126FF729", "ID_28316B1A-C899-45B6-8801-8BE2F59D25F5"]}
 ]}
