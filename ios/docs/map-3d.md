@@ -138,7 +138,7 @@ Names are ours too in the world: placed at the land's height, with collisions an
 - The rules learned on the web hold (`docs/map-terrain.md`): cells picked by nearness, faces welded, walls on terraces, the journey seen through buildings in its way.
   But buildings stand **at their true height**: the web's feet on the drawn land go, walls are only made longer downwards, with land of z 15 or finer under them.
 - To scale, always: the land is not exaggerated (the web's 1.3 goes), so slopes, roofs and terraces fit each other.
-- **Every building of swissBUILDINGS3D, not a choice**: from zoom 14.5 each in a simple form, from 16 with its full roof. No holes in a town. Where the limit of
+- **Every building of swissBUILDINGS3D, not a choice**: from zoom 13.7 each in a simple form, from 16 with its full roof. No holes in a town. Where the limit of
   triangles bites, the far ones get simpler; they do not vanish. The cells are those the view covers, up to 7,600 m from the eye, and 500 m round the middle ahead of time.
 - Four levels in one file: all faces; corners within 1.2 m made one; within 3.5 m; and for the far ones the outline on a 6.5 m grid, small houses as a box along
   their longest wall. A cell changes where that is some 1.5 points on the screen, sooner when the cells in view have more than 260,000 triangles
