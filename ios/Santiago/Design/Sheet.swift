@@ -6,13 +6,14 @@ extension PresentationDetent {
     static let half = PresentationDetent.fraction(0.52)
     /// Under way: what to do now (so high) with the buttons under it.
     static func now(_ content: CGFloat) -> PresentationDetent { .height(min(360, max(216, (content / 12).rounded(.up) * 12 + 100))) }
-    /// Up to just below the trip's card, which is as tall as what is in it.
+    /// Up to the trip's card: a strip of the map with the route stays in sight below it, a narrower one where the card is tall.
     /// - Parameters:
     ///   - card: its lower edge (`AppModel.topCard`), 0 while it is not known yet
-    ///   - screen: the height of the screen, `bottom` of it below the safe area
-    static func below(card: CGFloat, screen: CGFloat, bottom: CGFloat) -> PresentationDetent {
-        // (the system adds the safe area, and the margin a sheet that floats has around it)
-        card > 0 && screen > 0 ? .height(max(200, (screen - bottom - card - 16).rounded())) : .fraction(0.71)
+    ///   - free: the share of the screen above the sheet at least; none under way, where every step counts
+    static func below(card: CGFloat, screen: CGFloat, free: CGFloat = 0.35) -> PresentationDetent {
+        guard card > 0, screen > 0 else { return .fraction(0.71) }
+        let edge = max(card + 14, screen * free)
+        return .height((screen - edge - 18).rounded()) // (a sheet is 18 points taller than it is asked to be, for the safe area)
     }
 }
 
