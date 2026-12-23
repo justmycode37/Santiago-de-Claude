@@ -11,6 +11,7 @@ from kit.build import Opening as O, rect, offset
 
 IGNORE = [(-30.5, -46, 29, -40.7, 'umbrellas on the square'), (-22.5, 22.8, 22.5, 27, 'fans of the cooling plant: the model has them as plain boxes'),
           (62.5, 139.5, 71, 143.5, 'something thin 15 m above the footway, gone in the photo of 2024'), (16, 68.5, 19, 71.5, 'a lamp on the car park'), (50, 129, 53.5, 132.5, 'the side of the car park'), (53, 134.5, 55.5, 137.5, 'the wall towards the tracks')]
+UNSURVEYED = [(-67, 22, -30.6, 44, 'the roof towards the post buses, which the survey does not have'), (6, -43, 31.5, -36.5, 'the terrace of the restaurant, which the survey does not have')]
 X, YS, YN = 29.5, -37.8, 37.8                       # the glass skin
 BOT, TOP = 549.1, 562.7
 FLOORS = (550.2, 553.8, 557.5, 561.05)

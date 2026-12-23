@@ -34,7 +34,7 @@ def flicker(L, thick=0.012):
 
 
 def floating(b, ground):
-    """Pieces that touch nothing on the way to the ground."""
+    """Pieces that touch nothing on the way to the ground, and do not stand on it by themselves."""
     from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components; from scipy.spatial import cKDTree
     T, _, M, _, Q = b.triangles(); V = np.unique(np.round(T.reshape(-1, 3) * 200).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1, 3); n = V.max() + 1
     c = connected_components(coo_matrix((np.ones(len(V) * 2), (np.r_[V[:, 0], V[:, 1]], np.r_[V[:, 1], V[:, 2]])), shape=(n, n)), directed=False)[1][V[:, 0]]
@@ -42,6 +42,10 @@ def floating(b, ground):
     m = c.max() + 1; pairs = cKDTree(P); d, i = pairs.query(P, k=6, distance_upper_bound=0.24, workers=4); a = np.repeat(C, 6); j = i.ravel(); ok = j < len(P); e = np.unique(np.stack([a[ok], C[j[ok]]], 1), axis=0); g = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(m, m)), directed=False)[1]
     size = np.bincount(g[C], minlength=g.max() + 1); main = np.argmax(size); lost = {}
     for t in np.nonzero(g[c] != main)[0]: lost.setdefault(g[c[t]], []).append(t)
+    if ground is not None and lost:
+        soil = np.asarray(ground, float).reshape(-1, 3); near = cKDTree(soil[:, :2])
+        def stands(t): v = T[t].reshape(-1, 3); v = v[np.argsort(v[:, 2])[:12]]; return bool((v[:, 2] < soil[near.query(v[:, :2])[1], 2] + 0.15).any())
+        lost = {k: t for k, t in lost.items() if not stands(t)}
     return [(Q[t[0]], len(t), np.round(T[t].reshape(-1, 3).min(0), 1).tolist(), np.round(T[t].reshape(-1, 3).max(0), 1).tolist()) for t in lost.values()]
 
 

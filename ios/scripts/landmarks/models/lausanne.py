@@ -12,6 +12,7 @@ from kit.build import Opening as O, rect
 from kit.station import slab, arc, dial, sbb
 
 IGNORE = [(-108, -89, 90, -41, 'trains, masts and wires under and over the platform hall'), (-108, -36, 109, -28.4, 'the roof of platform 1, which belongs to the platforms')]
+UNSURVEYED = [(-108.6, -7.2, 109.6, 8, 'the canopies along the square, which the survey does not have')]
 S, T = 'molasse', 'tile-brown'
 YN, YS, G = -6.3, -28.2, 446.8
 WEST, EAST = ((-95.0, 7.35), (-71.6, 7.25)), (78.95, 9.45)      # pavilions: middle, half their width
@@ -30,12 +31,12 @@ def hip(b, rects, mat, crease=0.0):
 
 def eaves(b, x0, y0, x1, y1, out, z, h=0.32, step=0.0, mat='plaster'):
     """A light cornice board far out over the walls; step: beams under it, as far apart."""
-    b.rings([[(*p, q) for p in rect(x0 - d, y0 - d, x1 + d, y1 + d)] for d, q in ((0, z - h * 1.4), (out - 0.1, z - h), (out, z - h), (out, z), (0, z + 0.02))], mat)
+    b.rings([[(*p, q) for p in rect(x0 - d, y0 - d, x1 + d, y1 + d)] for d, q in b.pick(*[((0, z - h * 1.4), (out - 0.1, z - h), (out, z - h), (out, z), (0, z + 0.02))] * 2, ((0, z - h * 1.4), (out, z)))], mat)
     if step and b.lod == 0:
         for x in [x0 + step * (i + 0.5) for i in range(int((x1 - x0) / step))]:
-            for y, s in ((y1, 1), (y0, -1)): b.box(x - 0.13, min(y, y + s * (out - 0.35)), z - h * 1.4 - 0.42, x + 0.13, max(y, y + s * (out - 0.35)), z - h, mat, top=False, bottom=True)
+            for y, s in ((y1, 1), (y0, -1)): b.box(x - 0.13, min(y - s * 0.05, y + s * (out - 0.35)), z - h * 1.4 - 0.42, x + 0.13, max(y - s * 0.05, y + s * (out - 0.35)), z - h, mat, top=False, bottom=True)
         for y in [y0 + step * (i + 0.5) for i in range(int((y1 - y0) / step))]:
-            for x, s in ((x1, 1), (x0, -1)): b.box(min(x, x + s * (out - 0.35)), y - 0.13, z - h * 1.4 - 0.42, max(x, x + s * (out - 0.35)), y + 0.13, z - h, mat, top=False, bottom=True)
+            for x, s in ((x1, 1), (x0, -1)): b.box(min(x - s * 0.05, x + s * (out - 0.35)), y - 0.13, z - h * 1.4 - 0.42, max(x - s * 0.05, x + s * (out - 0.35)), y + 0.13, z - h, mat, top=False, bottom=True)
 
 
 def pair(u, z, w, h, gap=0.34, depth=0.28, **k): return [O(u - (w + gap) / 2, z, w, h, depth=depth, **k), O(u + (w + gap) / 2, z, w, h, depth=depth, **k)]
@@ -59,7 +60,7 @@ def wings(b):
             for x0, x1 in ((-64.3, -20.6), (20.6, 69.4), (88.5, 108.1), (-87.6, -78.9)): b.box(x0, YN - 0.1, 455.75, x1, YN + 0.14, 455.95, S, bottom=True)
     with b.part('wing-roofs'):
         up = [(-5.15, 459.15, 0), (-6.2, 459.65, 0.85), (-7.15, 461.8, 1.6), (-10.3, 464.12, 5.1), (-17.2, 465.55, 10.9), (-23.8, 464.12, 5.1), (-27.6, 461.8, 1.6), (-28.6, 459.65, 0.85), (-29.35, 459.15, 0)]
-        sec = [(-29.35, 458.83, 0), (YS, 458.7, 1.15), (YN, 458.7, 1.15), (-5.15, 458.83, 0)] + b.pick(up, up[:1] + up[2:-2] + up[-1:], up[:1] + up[2:-2] + up[-1:])
+        sec = [(-29.35, 458.83, 0), (YS, 458.7, 1.15), (YN, 458.7, 1.15), (-5.15, 458.83, 0)] + b.pick(up, up[:1] + up[2:-2] + up[-1:], [up[0], up[2], up[4], up[6], up[8]])
         run = lambda z: 3.2 if z > 463 else 0.3 if z > 461 else 0.0      # (the ridge runs into the roofs of the pavilions, the eaves stop at their walls)
         for x0, x1, w, e in ((-108.35, -102.3, 1, 0), (-87.7, -78.8, 0, 0), (-64.4, -16.5, 0, 0), (16.5, 69.55, 0, 0), (88.35, 109.15, 0, 1)):
             ends = [[(x + s * (d if hip_ else -run(z)), y, z) for y, z, d in sec] for x, s, hip_ in ((x0, 1, w), (x1, -1, e))]; ends[0] = [(min(p[0], q[0]), *p[1:]) for p, q in zip(ends[0], ends[1])]; b.rings(ends, T)
@@ -154,7 +155,7 @@ def canopies(b):
         t = [(0, z)]
         for m, r, h in humps: t += [(x1 - m - r * math.cos(math.pi * i / n), z + h * math.sin(math.pi * i / n) ** 0.9) for i in range(n + 1)]
         t += [(x1 - x0, z)]; a, c = (x1, YN), (x0, YN); d = y - YN
-        slab(b, a, c, t[::-1] + [(u, q - 0.16) for u, q in t], 0.0, d - 0.2, 'glass-roof'); slab(b, a, c, t[::-1] + [(u, q - 0.62) for u, q in t], d - 0.25, d, 'copper')
+        slab(b, a, c, t[::-1] + [(u, q - 0.16) for u, q in t], -0.05, d - 0.2 if b.lod < 2 else d, 'glass-roof', back=False); b.lod < 2 and slab(b, a, c, [(u, q + 0.04) for u, q in t[::-1]] + [(u, q - 0.62) for u, q in t], d - 0.25, d, 'copper')
         if b.lod == 0:                                   # its girders
             for i in range(1, max(2, round((x1 - x0) / 4.75))):
                 u = (x1 - x0) * i / round((x1 - x0) / 4.75); q = max(z, *(z + h * max(0, 1 - ((x1 - u - m) / r) ** 2) ** 0.5 for m, r, h in humps)) if humps else z
@@ -167,7 +168,7 @@ def canopies(b):
         for x in (-7, 0, 7) if b.lod < 2 else ():
             k = b.pick(16, 8); b.rings([[(x + r * 1.25 * math.cos(math.tau * i / k), 2.15 + r * math.sin(math.tau * i / k), z) for i in range(k)] for r, z in ((2.45, 454.88), (2.2, 455.35), (1.4, 455.85), (0.5, 456.12))], 'glass-roof', 35, cap1='glass-roof')
     with b.part('signs'):
-        sbb(b, (-20.7, -0.1), (-60, -0.1), 2.6, 452.75, 0.8, 0.12); sbb(b, (62.0, -0.05), (20, -0.05), 24.0, 452.75, 0.8, 0.12)
+        sbb(b, (-20.7, -0.33), (-60, -0.33), 2.6, 452.75, 0.8, 0.12, foot=452.1); sbb(b, (62.0, -0.28), (20, -0.28), 24.0, 452.75, 0.8, 0.12, foot=452.1)
 
 
 # -- the hall over the tracks

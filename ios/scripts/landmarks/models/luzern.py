@@ -56,7 +56,7 @@ def front(b):
         if b.lod == 0:                                  # the wing is held by rods down to the glass roof
             for i in range(46): x = 2.2 + 2.394 * (i - 22); x += 0 if west(9) < x < east(9) else 99; x < 60 and b.beam((x, 13.4, 447.95), (x, 7.7, 446.3), 0.1, 0.14, 'white-metal', caps=False)
     with b.part('front-columns'):
-        c = b.pick(COLUMN, COLUMN[::2] + COLUMN[-1:], [COLUMN[0], COLUMN[4]])
+        c = b.pick(COLUMN, [COLUMN[i] for i in (0, 3, 5, 7)], [COLUMN[0], COLUMN[4]])
         for i in range(16):
             x = 2.2 + 7.18 * (i - 7.5); t = lambda z: 0.42 if z < 444 else 0.36 if z < 445.4 else 0.27
             if b.lod == 2 and i % 3: continue
@@ -64,7 +64,7 @@ def front(b):
             if b.lod == 0: b.lathe(x, 13.32, [(0.09, 435.7), (0.09, 444.8)], 'steel', 6, 60)
     if b.lod < 2:
         with b.part('front-signs'):
-            dial(b, (3.2, 10.55), (1.2, 10.55), 1, 442.35, 0.68, 0.22, 0.9); sbb(b, (4.5, 10.3), (0, 10.3), 0.2, 441.0, 0.42, 0.35, 3.4, back=0.1)
+            dial(b, (3.2, 10.55), (1.2, 10.55), 1, 442.35, 0.68, 0.22, 0.9); sbb(b, (4.5, 10.3), (0, 10.3), 0.2, 441.0, 0.42, 0.35, 3.4, back=0.1); [b.box(x - 0.04, 9.55, 440.93, x + 0.04, 10.45, 441.0, 'white-metal', bottom=True) for x in (0.9, 3.9)]
 
 
 # -- the long building
@@ -103,7 +103,7 @@ def long(b):
         if b.lod == 0:
             q = [(x * 0.985, y - 1.8) for x, y in NORTH]
             for i in range(38): x = -56 + i * 3.1; y = between(q, x); b.box(x - 0.09, y - 0.05, TOP, x + 0.09, y + 0.3, 460.2, 'white-metal', top=False)
-        if b.lod < 2: b.flag(2.2, -4.9, 460.8, 5.0, 1.7, face=0)
+        if b.lod < 2: b.flag(2.2, -5.7, 460.75, 5.0, 1.7, face=0)
     with b.part('roof-plant'):
         if b.lod == 2: return
         for x0, x1, y0, y1, h0, h1 in ((-57.8, -45.5, -17.0, -11.6, 462.5, 461.0), (62.6, 48.5, -17.5, -11.5, 462.55, 461.0)):   # the lift houses, like upturned boats
@@ -111,7 +111,7 @@ def long(b):
             b.hull([(x, y, 460.7) for x, y in e] + [(x, y, h0 + (h1 - h0) * abs(x - x0) / abs(x1 - x0)) for x, y in e], 'white-metal')
         for q in ((-36, -18.5, -33.4, -13.7, 462.9), (-40, -17.5, -38.8, -14.6, 462.2), (-27, -17, -25, -15.2, 461.6), (-21, -16.3, -19, -14.8, 461.6), (-1.6, -12.6, -0.4, -8, 462.2), (-0.4, -13, 5, -12, 462.2), (5.5, -15, 21, -13.4, 462.7), (8.8, -16.3, 10.6, -11.8, 463.0), (21.6, -14, 24, -11, 463.0), (25.2, -14.2, 26.6, -10.6, 463.0), (27.4, -14.4, 29.2, -12.6, 462.8), (33.6, -16.8, 45, -15.2, 462.5)): b.box(*q[:2], 460.75, *q[2:4], q[4], 'aluminium')
         for f in ((-7.7, 0.0026), (-18.0, 0.0012)) if b.lod == 0 else ():                      # two rows of upright solar panels that follow the bend
-            for i in range(14): x0, x1 = -42 + i * 6.3, -42 + i * 6.3 + 6.3; y0, y1 = (f[0] - f[1] * (x - 1) ** 2 for x in (x0, x1)); b.beam((x0, y0, 462.3), (x1, y1, 462.3), 0.08, 2.1, 'blue-roof')
+            for i in range(14): x0, x1 = -42 + i * 6.3, -42 + i * 6.3 + 6.3; y0, y1 = (f[0] - f[1] * (x - 1) ** 2 for x in (x0, x1)); b.beam((x0, y0, 462.3), (x1, y1, 462.3), 0.08, 2.1, 'blue-roof'); b.box(x0 + 3, (y0 + y1) / 2 - 0.05, 460.7, x0 + 3.1, (y0 + y1) / 2 + 0.05, 461.6, 'steel')
 
 
 def corners(b):
@@ -156,7 +156,7 @@ def vault(b, x0, x1, y0, y1, crown=CZ, n=10, skylight=False):
 
 def hall(b):
     with b.part('platform-hall'):
-        for x0, x1 in zip(VALLEYS, VALLEYS[1:]): vault(b, x0, x1, Y0, Y1, n=b.pick(12, 6, 4), skylight=b.lod < 2)
+        for x0, x1 in zip(VALLEYS, VALLEYS[1:]): vault(b, x0, x1, Y0, Y1, n=b.pick(12, 5, 3), skylight=b.lod < 2)
         vault(b, -53.9, -41.55, -38.3, Y1, 448.45, b.pick(8, 4, 3))
         b.box(-46.0, Y0, 443.3, -41.6, -38.4, 443.75, 'zinc', bottom=True)
         if b.lod == 2: return
@@ -173,7 +173,7 @@ def hall(b):
 # -- the old portal
 
 def portal(b):
-    S, G = 'molasse', 'granite'; n = b.pick(24, 12, 6)
+    S, G = 'molasse', 'granite'; n = b.pick(24, 9, 5)
     with b.at(2.2, 0), b.part('portal'):
         a, c = (0, 63.2), (-10, 63.2)                       # u to the west (left when seen from the south: it is symmetric)
         arc = lambda r, z, m=n: [(r * math.cos(math.pi * i / m), z + r * math.sin(math.pi * i / m)) for i in range(m + 1)]
@@ -188,13 +188,13 @@ def portal(b):
             for i in range(19):
                 t = math.pi * (0.135 + 0.73 * i / 18); q = lambda r, w: (r * math.cos(t) - w * math.sin(t), 445.2 + r * math.sin(t) + w * math.cos(t)); slab(b, a, c, Polygon([q(7.05, -0.17), q(7.98, -0.2), q(7.98, 0.2), q(7.05, 0.17)]), 0.1, 0.6, S, back=False)
         # the three arches below, on columns
-        holes = [Polygon([(m + 1.42, 440.0)] + [(m + x, z) for x, z in arc(1.42, 441.0, b.pick(12, 6, 4))] + [(m - 1.42, 440.0)]) for m in (-3.87, 0, 3.87)]
+        holes = [Polygon([(m + 1.42, 440.0)] + [(m + x, z) for x, z in arc(1.42, 441.0, b.pick(12, 6, 4))] + [(m - 1.42, 440.0)]) for m in ((-3.87, 0, 3.87) if b.lod < 2 else ())]
         w = box(-5.85, 440.95, 5.85, 444.05)
         for h in holes: w = w.difference(h)
         slab(b, a, c, w, -2.6, -0.4, S); slab(b, a, c, box(-5.85, 444.0, 5.85, 444.95), -2.8, -0.1, S); b.lod < 2 and slab(b, a, c, box(-5.85, 444.62, 5.85, 444.97), -3.1, 0.25, S)
         for m in (-5.65, -1.935, 1.935, 5.65):
             k = 0.35 if abs(m) > 5 else 0.62
-            for y in (62.2, 61.05): b.lod < 2 and b.column(m, y, 437.0, 440.95, 0.33, 'red-stone' if b.lod == 0 else S, 'corinthian' if b.lod == 0 else 'doric', b.pick(14, 6))
+            for y in (62.2, 61.05): b.lod < 2 and b.column(m, y, 437.0, 440.95, 0.33, 'red-stone' if b.lod == 0 else S, 'corinthian' if b.lod == 0 else 'doric', b.pick(14, 5))
             if b.lod == 2: b.box(m - 0.35, 60.7, 435.6, m + 0.35, 62.5, 441, S, top=False); continue
             b.box(m - k, 60.5, 435.6, m + k, 62.85, 437.0, G)
         if b.lod == 0:

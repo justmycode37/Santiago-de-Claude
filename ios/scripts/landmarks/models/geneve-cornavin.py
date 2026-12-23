@@ -9,7 +9,7 @@ Not known: the walls towards the tracks (above the platform roofs they are left 
 import math
 from shapely.geometry import Polygon
 from kit.build import Opening as O, rect, offset
-from kit.station import slab, dial, sbb
+from kit.station import slab, dial, sbb, rim
 
 S, G = 'molasse', 382.6
 Y, YR, YF = 0.55, 0.3, 5.65                              # wall of the wings, of the raised bays, foot of the flat roof's step
@@ -63,9 +63,6 @@ def bays(b):
             rim(b, r, ((0, 400.35), (0.14, 400.4), (0.14, 400.6), (0.75, 400.72), (0.75, 401.0), (-0.3, 401.04)), S); rim(b, r, ((-0.3, 401.04), (-0.32, 401.6), (-0.4, 401.68)), 'copper-brown')
             b.rings([[(x0 + 0.4, YR + 0.4, 401.68), (x1 - 0.4, YR + 0.4, 401.68)], [(x0 + 0.4, YF + 0.1, 401.84), (x1 - 0.4, YF + 0.1, 401.84)]], 'copper-brown', closed=False)
             for x, s in ((x0 + 0.4, -1), (x1 - 0.4, 1)): q = [(x, YR + 0.4, 401.68), (x, YF + 0.1, 401.68), (x, YF + 0.1, 401.84)]; b.face(q if s > 0 else q[::-1], 'copper-brown')
-
-
-def rim(b, path, levels, mat): b.rings([[(*q, z) for q in offset(path, d, closed=False)] for d, z in levels], mat, closed=False)
 
 
 def roofs(b):
@@ -151,7 +148,7 @@ def canopy(b):
         for x0, x1, y0, y1, z in ((-64.4, -14.6, -4.2, Y, 389.98), (-14.6, 14.2, -6.2, 0.0, 390.18), (14.2, 109.6, -4.2, Y, 389.98)):
             P = [[(x, y, q) for y, q in ((y1 - 0.05, z - 0.3), (y1 - 0.05, z - 0.18), (y0 + 0.12, z - 0.02), (y0 + 0.12, z - 0.14))] for x in (x0, x1)]; b.rings(P, 'glass-roof', cap0='glass-roof', cap1='glass-roof')
             b.box(x0, y0, z - 0.42, x1, y0 + 0.14, z + 0.03, 'steel', bottom=True)
-            for x, s in ((x0, 1), (x1, -1)): b.box(min(x, x + s * 0.14), y0 + 0.14, z - 0.42, max(x, x + s * 0.14), y1 - 0.02, z + 0.02, 'steel', bottom=True)
+            for x, s in ((x0, 1), (x1, -1)) if b.lod < 2 else (): b.box(min(x, x + s * 0.14), y0 + 0.14, z - 0.42, max(x, x + s * 0.14), y1 - 0.02, z + 0.02, 'steel', bottom=True)
             if b.lod == 0:
                 n = round((x1 - x0) / 4.7)
                 for i in range(1, n): x = x0 + (x1 - x0) * i / n; b.hull([(x + d, y, q) for d in (-0.13, 0.13) for y, q in ((y1 - 0.01, z - 1.15), (y1 - 0.01, z - 0.3), (y1 - 0.9, z - 1.05), (y0 + 0.1, z - 0.38), (y0 + 0.1, z - 0.14))], 'steel')

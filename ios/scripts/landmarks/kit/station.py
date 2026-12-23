@@ -33,12 +33,17 @@ STROKES = {'S': ((0, 0, 1, .2), (0, .4, 1, .6), (0, .8, 1, 1), (0, .6, .22, .8),
            'C': ((0, 0, 1, .2), (0, .8, 1, 1), (0, .2, .22, .8)), 'F': ((0, 0, .22, 1), (.22, .8, 1, 1), (.22, .4, .9, .6))}
 
 
-def sbb(b, a, c, u, z, h, depth=0.2, box=3.0, order=('SBB', 'CFF', 'FFS'), back=0.0, mat='white-metal'):
-    """The red box with the railways' letters beside it, h high, beginning at u; returns where it ends."""
+def sbb(b, a, c, u, z, h, depth=0.2, box=3.0, order=('SBB', 'CFF', 'FFS'), back=0.0, mat='white-metal', foot=None):
+    """The red box with the railways' letters beside it, h high, beginning at u, on a thin rail and, with `foot`, posts down to that height;
+    returns where it ends."""
     if b.lod == 2: return u
     P, _ = b.on_wall(a, c); s = u + box * h + 0.35 * h
     def piece(u0, u1, z0, z1, m): b._block(P, u0, u1, z0, z1, depth, m, back=back); b.face([P(u1, z0, back), P(u0, z0, back), P(u0, z1, back), P(u1, z1, back)], m)      # (they often stand free)
     piece(u, u + box * h, z - h * 0.1, z + h * 1.1, 'red')
+    e = s + (len(order) * 2.52 - 0.38) * h
+    if b.lod == 0:
+        piece(u + box * h, e, z - h * 0.1, z - h * 0.02, mat)
+        for i in range(4) if foot is not None else (): v = u + 0.2 + (e - u - 0.4) * i / 3; piece(v - 0.04, v + 0.04, foot, z - h * 0.06, 'steel')
     for w in order if b.lod == 0 else ():
         for ch in w:
             for x0, y0, x1, y1 in STROKES[ch]: piece(s + 0.62 * h * x0, s + 0.62 * h * x1, z + h * y0, z + h * y1, mat)
@@ -49,6 +54,7 @@ def sbb(b, a, c, u, z, h, depth=0.2, box=3.0, order=('SBB', 'CFF', 'FFS'), back=
 
 def rim(b, path, levels, mat, closed=False):
     """A cornice or an eaves along a path (outside on its right): `levels` are (out, z) from the bottom to the top."""
+    if b.lod == 2 and len(levels) > 3: levels = [levels[0], next(q for q in levels if q[0] == max(d for d, _ in levels)), levels[-1]]
     b.rings([[(*q, z) for q in offset(path, d, closed=closed)] for d, z in levels], mat, closed=closed)
 
 
