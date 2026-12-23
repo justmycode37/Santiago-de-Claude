@@ -14,13 +14,16 @@ nonisolated struct TileQueue: Sendable {
         /// Small ones first, across all sources: how far away it is, in the measure of `rank(…)`.
         var rank: Float
     }
-    enum Outcome: Sendable { case tile, empty, failed }
+    /// `busy`: the service asks for so many seconds without a question.
+    enum Outcome: Sendable { case tile, empty, failed, busy(Double) }
 
     /// How many are loaded at a time.
     var most = 10
     private var wishes: [Job: Float] = [:]
     private(set) var running: Set<Job> = []
     private var failed: [Job: (tries: Int, until: Double)] = [:]
+    /// Until when a source is asked nothing.
+    private var pauses: [Int: Double] = [:]
 
     /// What a source wants from now on, in place of what it wanted: only tiles it does not have.
     mutating func want(_ source: Int, _ list: [Wish]) {
@@ -28,21 +31,32 @@ nonisolated struct TileQueue: Sendable {
         for w in list { wishes[Job(source: source, key: w.key)] = w.rank }
     }
 
+    /// Nothing is wanted any more, by nobody.
+    mutating func rest() { wishes = [:] }
+
     /// The jobs to start now.
     mutating func start(now: Double) -> [Job] {
         guard running.count < most else { return [] }
-        let next = wishes.filter { !running.contains($0.key) && (failed[$0.key]?.until ?? 0) <= now }
-            .sorted { ($0.value, $0.key.source, $0.key.key.x, $0.key.key.y) < ($1.value, $1.key.source, $1.key.key.x, $1.key.key.y) }
-            .prefix(most - running.count).map(\.key)
-        running.formUnion(next)
-        return next
+        func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.source, a.job.key.x, a.job.key.y) < (b.rank, b.job.source, b.job.key.x, b.job.key.y) }
+        // (a few of a thousand, after every tile that comes: they are picked, not all of them sorted)
+        let room = most - running.count
+        var next: [(job: Job, rank: Float)] = []
+        for (job, rank) in wishes {
+            let w = (job: job, rank: rank)
+            if next.count == room, !isBefore(w, next[room - 1]) { continue }
+            guard !running.contains(job), (failed[job]?.until ?? 0) <= now, (pauses[job.source] ?? 0) <= now else { continue }
+            if next.count == room { next.removeLast() }
+            next.insert(w, at: next.firstIndex { isBefore(w, $0) } ?? next.count)
+        }
+        running.formUnion(next.map(\.job))
+        return next.map(\.job)
     }
 
     /// Those that are loaded and that nobody wants any more.
     var unwanted: [Job] { running.filter { wishes[$0] == nil } }
 
     /// - Returns: whether it is still wanted
-    mutating func finish(_ job: Job, _ outcome: Outcome, now: Double) -> Bool {
+    @discardableResult mutating func finish(_ job: Job, _ outcome: Outcome, now: Double) -> Bool {
         running.remove(job)
         switch outcome {
         case .tile, .empty:
@@ -53,13 +67,19 @@ nonisolated struct TileQueue: Sendable {
             // 2, 4, 8, 16, 30 seconds and no longer: somebody is looking at the gap
             failed[job] = (tries, now + min(30, pow(2, Double(tries))))
             return false
+        case let .busy(seconds):
+            pauses[job.source] = max(pauses[job.source] ?? 0, now + min(300, max(2, seconds)))
+            return false
         }
     }
 
     mutating func cancelled(_ job: Job) { running.remove(job) }
 
     /// When something that failed is to be asked for again.
-    var nextTry: Double? { failed.filter { wishes[$0.key] != nil && !running.contains($0.key) }.map(\.value.until).min() }
+    var nextTry: Double? {
+        let some = Set(wishes.keys.lazy.map(\.source))
+        return (failed.filter { wishes[$0.key] != nil && !running.contains($0.key) }.map { max($0.value.until, pauses[$0.key.source] ?? 0) } + pauses.filter { some.contains($0.key) }.map(\.value)).min()
+    }
 
     /// The network is back: what failed is asked for at once.
     mutating func again() { failed = [:] }
