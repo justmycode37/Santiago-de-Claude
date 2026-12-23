@@ -2,10 +2,10 @@ import CoreLocation
 import SwiftUI
 
 extension View {
-    /// Where a scene looks further down a screen (`-santiago.scene-scroll 0.5`).
+    /// Where a scene looks further down a screen (`-santiago.scene-scroll 0.5`); one that is not full stays at the top.
     @ViewBuilder func sceneScroll() -> some View {
         #if DEBUG
-        if let anchor = JourneyScenes.anchor { defaultScrollAnchor(anchor) } else { self }
+        if let anchor = JourneyScenes.anchor { defaultScrollAnchor(anchor).defaultScrollAnchor(.top, for: .alignment) } else { self }
         #else
         self
         #endif

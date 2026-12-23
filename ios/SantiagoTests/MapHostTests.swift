@@ -67,6 +67,28 @@ struct MapHostTests {
         #expect(abs(model.zoom - 15) < 0.05)
     }
 
+    @Test func aMapNobodySeesSleepsAndIsThereAtOnceAgain() async {
+        host.dozes = .milliseconds(20)
+        #expect(!model.isAsleep)
+        model.isAway = true
+        #expect(!host.view.map.isHidden, "what comes over it still slides in")
+        #expect(await until { host.view.map.isHidden && model.isAsleep })
+        layer.surface.setMarkers([marker("a")])
+        layer.surface.setMarkers([marker("a", Self.c(8.541, 47.378))], moving: 1)
+        #expect(layer.surface.markers["a"]?.seenAt.longitude == 8.541, "nothing glides on it")
+        model.isAway = false
+        #expect(!host.view.map.isHidden && !model.isAsleep)
+    }
+
+    @Test func aShortLookElsewhereDoesNotPutTheMapToSleep() async {
+        host.dozes = .milliseconds(200)
+        model.isAway = true
+        try? await Task.sleep(for: .milliseconds(20))
+        model.isAway = false
+        try? await Task.sleep(for: .seconds(2))
+        #expect(!host.view.map.isHidden && !model.isAsleep)
+    }
+
     @Test func onlyWhatChangedIsChanged() async {
         layer.surface.setMarkers([marker("a"), marker("b"), marker("c")])
         let a = layer.surface.markers["a"], b = layer.surface.markers["b"]

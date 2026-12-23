@@ -296,7 +296,7 @@ final class MapHost: NSObject {
 
     /// Another fix, or the phone was turned.
     func travellerChanged() {
-        guard followed != .none, let at = model.here?.at else { return }
+        guard followed != .none, !model.isAsleep, let at = model.here?.at else { return }
         // (the way into the middle is not cut short)
         if let move, move.curve == .smooth, move.end > CACurrentMediaTime() { return }
         let now = CACurrentMediaTime()
@@ -343,6 +343,33 @@ final class MapHost: NSObject {
 
     let warmUp = MapWarmUp()
     private var warmed = false
+
+    // MARK: Out of sight
+
+    private var fallingAsleep: Task<Void, Never>?
+    /// (the tests do not wait that long)
+    var dozes = Duration.seconds(2)
+
+    /// A map nobody sees would go on drawing, up to 120 times a second while anything on it moves. Hidden, MapLibre stops its clock.
+    /// (Not at once: what comes over the map slides in, and a short look at another page is no reason to begin anew. And the first
+    /// map is drawn to its end, so that it is there when its page is opened.)
+    func awayChanged() {
+        fallingAsleep?.cancel()
+        guard model.isAway else {
+            guard model.isAsleep else { return }
+            (map.isHidden, model.isAsleep) = (false, false)
+            travellerChanged()
+            return
+        }
+        fallingAsleep = Task { [weak self] in
+            for _ in 0..<8 {
+                guard let wait = self?.dozes, (try? await Task.sleep(for: wait)) != nil else { return }
+                if self?.warmed ?? true { break }
+            }
+            guard let self, !Task.isCancelled else { return }
+            (map.isHidden, model.isAsleep) = (true, true)
+        }
+    }
 
     @objc private func shortOfMemory() { spare = [] }
     @objc private func cameBack() { refreshTheme(comingBack: true) }
@@ -483,7 +510,7 @@ final class MapHost: NSObject {
     private func glide(_ a: PlacedMarker, to c: CLLocationCoordinate2D, _ duration: TimeInterval) {
         a.coordinate = c
         glides[ObjectIdentifier(a)] = nil
-        guard duration > 0 else { a.seenAt = c; return }
+        guard duration > 0, !model.isAsleep else { a.seenAt = c; return }
         let now = CACurrentMediaTime()
         glides[ObjectIdentifier(a)] = Glide(marker: a, from: a.seenAt, start: now, end: now + duration)
     }
