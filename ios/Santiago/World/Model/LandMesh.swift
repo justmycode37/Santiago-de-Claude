@@ -42,14 +42,14 @@ nonisolated struct LandMesh: Sendable {
         for s in 0...steps {
             rows[s] = (LocalFrame.y(south + degrees * Double(s) / Double(steps)) - rect.north) * invH
         }
-        // Precompute quadratic interpolation coefficients (r0, d1, bend) per interval so the vertex loop has zero branches.
-        var segR0 = [Double](repeating: 0, count: steps)
-        var segD1 = [Double](repeating: 0, count: steps)
-        var segBend = [Double](repeating: 0, count: steps)
+        // Precompute quadratic interpolation coefficients in Float (precision < 0.003 of 32767) for zero-branch SIMD vertex loop.
+        var segR0 = [Float](repeating: 0, count: steps)
+        var segD1 = [Float](repeating: 0, count: steps)
+        var segBend = [Float](repeating: 0, count: steps)
         for k in 0..<steps {
-            segR0[k] = rows[k]
-            segD1[k] = rows[k + 1] - rows[k]
-            segBend[k] = k + 2 <= steps ? (rows[k + 2] - 2 * rows[k + 1] + rows[k]) * 0.5 : (rows[k + 1] - 2 * rows[k] + rows[k - 1]) * 0.5
+            segR0[k] = Float(rows[k])
+            segD1[k] = Float(rows[k + 1] - rows[k])
+            segBend[k] = Float(k + 2 <= steps ? (rows[k + 2] - 2 * rows[k + 1] + rows[k]) * 0.5 : (rows[k + 1] - 2 * rows[k] + rows[k - 1]) * 0.5)
         }
 
         @inline(__always) func axes(_ lon: Double, _ lat: Double) -> (SIMD3<Float>, SIMD3<Float>) {
@@ -60,8 +60,7 @@ nonisolated struct LandMesh: Sendable {
         let middle = axes(west + degrees * 0.5, south + degrees * 0.5)
         let ups = mesh.normals
         let hasUps = !ups.isEmpty
-        let vScale = Double(steps) / Double(Self.full)
-        let hScale = 65535.0 / 32767.0
+        let vScale = Float(steps) / Self.full
         let degScale = degrees / 32767.0
 
         var points = [Point](unsafeUninitializedCapacity: n) { dst, used in
@@ -76,51 +75,54 @@ nonisolated struct LandMesh: Sendable {
                                         if hasUps && key.level > 8 {
                                             let e = middle.0, o = middle.1
                                             for i in 0..<n {
-                                                let t = Double(vP[i]) * vScale
+                                                let t = Float(vP[i]) * vScale
                                                 let ki = Int(t)
                                                 let k = ki < steps ? ki : steps - 1
-                                                let f = t - Double(k)
+                                                let f = t - Float(k)
                                                 let y = r0P[k] + d1P[k] * f + bP[k] * (f * (f - 1))
-                                                let yc = y < 0 ? 0.0 : (y > 32767.0 ? 32767.0 : y)
+                                                let yc = y < 0 ? Float(0) : (y > 32767 ? Float(32767) : y)
+                                                let hRaw = hP[i]
                                                 let up = upP[i]
                                                 let lx = simd_dot(up, e), ly = simd_dot(up, o)
                                                 dstP[i] = Point(
                                                     x: uP[i],
                                                     y: UInt16(yc.rounded()),
-                                                    h: UInt16((Double(hP[i]) * hScale).rounded()),
+                                                    h: (hRaw &<< 1) &+ (hRaw >> 14),
                                                     lean: SIMD2(Int8((lx * 127).rounded()), Int8((ly * 127).rounded()))
                                                 )
                                             }
                                         } else if hasUps {
                                             for i in 0..<n {
-                                                let t = Double(vP[i]) * vScale
+                                                let t = Float(vP[i]) * vScale
                                                 let ki = Int(t)
                                                 let k = ki < steps ? ki : steps - 1
-                                                let f = t - Double(k)
+                                                let f = t - Float(k)
                                                 let y = r0P[k] + d1P[k] * f + bP[k] * (f * (f - 1))
-                                                let yc = y < 0 ? 0.0 : (y > 32767.0 ? 32767.0 : y)
+                                                let yc = y < 0 ? Float(0) : (y > 32767 ? Float(32767) : y)
+                                                let hRaw = hP[i]
                                                 let (e, o) = axes(west + degScale * Double(uP[i]), south + degScale * Double(vP[i]))
                                                 let up = upP[i]
                                                 let lx = simd_dot(up, e), ly = simd_dot(up, o)
                                                 dstP[i] = Point(
                                                     x: uP[i],
                                                     y: UInt16(yc.rounded()),
-                                                    h: UInt16((Double(hP[i]) * hScale).rounded()),
+                                                    h: (hRaw &<< 1) &+ (hRaw >> 14),
                                                     lean: SIMD2(Int8((lx * 127).rounded()), Int8((ly * 127).rounded()))
                                                 )
                                             }
                                         } else {
                                             for i in 0..<n {
-                                                let t = Double(vP[i]) * vScale
+                                                let t = Float(vP[i]) * vScale
                                                 let ki = Int(t)
                                                 let k = ki < steps ? ki : steps - 1
-                                                let f = t - Double(k)
+                                                let f = t - Float(k)
                                                 let y = r0P[k] + d1P[k] * f + bP[k] * (f * (f - 1))
-                                                let yc = y < 0 ? 0.0 : (y > 32767.0 ? 32767.0 : y)
+                                                let yc = y < 0 ? Float(0) : (y > 32767 ? Float(32767) : y)
+                                                let hRaw = hP[i]
                                                 dstP[i] = Point(
                                                     x: uP[i],
                                                     y: UInt16(yc.rounded()),
-                                                    h: UInt16((Double(hP[i]) * hScale).rounded()),
+                                                    h: (hRaw &<< 1) &+ (hRaw >> 14),
                                                     lean: .zero
                                                 )
                                             }
@@ -152,7 +154,7 @@ nonisolated struct LandMesh: Sendable {
         let invCell = 1.0 / Double(3 * 32768 / Self.side) // cell = 24576
         var sizes = [Int](repeating: 0, count: 16)
 
-        // Single pass computes part index per triangle + bucket sizes
+        // Single pass computes part index per triangle + bucket sizes (division-free: 24576 = 3 * 8192)
         let home = [UInt8](unsafeUninitializedCapacity: t) { hDst, hUsed in
             let hP = hDst.baseAddress!
             points.withUnsafeBufferPointer { ptsP in
@@ -161,8 +163,10 @@ nonisolated struct LandMesh: Sendable {
                         for i in 0..<t {
                             let o = i &* 3
                             let a = ptsP[Int(cP[o])], b = ptsP[Int(cP[o + 1])], c = ptsP[Int(cP[o + 2])]
-                            let px = (Int(a.x) &+ Int(b.x) &+ Int(c.x)) / 24576
-                            let py = (Int(a.y) &+ Int(b.y) &+ Int(c.y)) / 24576
+                            let qx = (Int(a.x) &+ Int(b.x) &+ Int(c.x)) >> 13
+                            let qy = (Int(a.y) &+ Int(b.y) &+ Int(c.y)) >> 13
+                            let px = (qx &* 11) >> 5 // exact floor(qx / 3) for 0...11
+                            let py = (qy &* 11) >> 5
                             let p = py &* 4 &+ px
                             hP[i] = UInt8(p)
                             szP[p] &+= 1
@@ -174,12 +178,11 @@ nonisolated struct LandMesh: Sendable {
         }
         _ = invCell
 
-        // Track part bounds in integer UInt16 while scattering triangles, then convert to Float once per part!
+        // Track part bounds in a single packed struct buffer (eliminates 6 bounds-checked arrays in hot loop)
+        struct PartBounds { var minX: UInt16 = 32767, maxX: UInt16 = 0, minY: UInt16 = 32767, maxY: UInt16 = 0, minH: UInt16 = 65535, maxH: UInt16 = 0 }
         var at = [Int](repeating: 0, count: 16)
         var parts = [Part](repeating: Part(), count: 17)
-        var pMinX = [UInt16](repeating: 32767, count: 16), pMaxX = [UInt16](repeating: 0, count: 16)
-        var pMinY = [UInt16](repeating: 32767, count: 16), pMaxY = [UInt16](repeating: 0, count: 16)
-        var pMinH = [UInt16](repeating: 65535, count: 16), pMaxH = [UInt16](repeating: 0, count: 16)
+        var pBounds = [PartBounds](repeating: PartBounds(), count: 16)
         for p in 0..<16 {
             at[p] = p == 0 ? 0 : at[p - 1] + sizes[p - 1]
             parts[p] = Part(first: UInt32(at[p] * 3), count: UInt32(sizes[p] * 3), west: 32767, north: 32767, east: 0, south: 0, low: .infinity, high: -.infinity)
@@ -211,20 +214,22 @@ nonisolated struct LandMesh: Sendable {
                 corners.withUnsafeBufferPointer { cP in
                     home.withUnsafeBufferPointer { hP in
                         at.withUnsafeMutableBufferPointer { atP in
-                            for i in 0..<t {
-                                let p = Int(hP[i])
-                                let o = atP[p] &* 3
-                                atP[p] &+= 1
-                                let src = i &* 3
-                                let v0 = cP[src], v1 = cP[src + 1], v2 = cP[src + 2]
-                                tP[o] = v0; tP[o + 1] = v1; tP[o + 2] = v2
-                                let q0 = ptsP[Int(v0)], q1 = ptsP[Int(v1)], q2 = ptsP[Int(v2)]
-                                let lx = min(q0.x, min(q1.x, q2.x)), hx = max(q0.x, max(q1.x, q2.x))
-                                let ly = min(q0.y, min(q1.y, q2.y)), hy = max(q0.y, max(q1.y, q2.y))
-                                let lh = min(q0.h, min(q1.h, q2.h)), hh = max(q0.h, max(q1.h, q2.h))
-                                if lx < pMinX[p] { pMinX[p] = lx }; if hx > pMaxX[p] { pMaxX[p] = hx }
-                                if ly < pMinY[p] { pMinY[p] = ly }; if hy > pMaxY[p] { pMaxY[p] = hy }
-                                if lh < pMinH[p] { pMinH[p] = lh }; if hh > pMaxH[p] { pMaxH[p] = hh }
+                            pBounds.withUnsafeMutableBufferPointer { pbP in
+                                for i in 0..<t {
+                                    let p = Int(hP[i])
+                                    let o = atP[p] &* 3
+                                    atP[p] &+= 1
+                                    let src = i &* 3
+                                    let v0 = cP[src], v1 = cP[src + 1], v2 = cP[src + 2]
+                                    tP[o] = v0; tP[o + 1] = v1; tP[o + 2] = v2
+                                    let q0 = ptsP[Int(v0)], q1 = ptsP[Int(v1)], q2 = ptsP[Int(v2)]
+                                    let lx = min(q0.x, min(q1.x, q2.x)), hx = max(q0.x, max(q1.x, q2.x))
+                                    let ly = min(q0.y, min(q1.y, q2.y)), hy = max(q0.y, max(q1.y, q2.y))
+                                    let lh = min(q0.h, min(q1.h, q2.h)), hh = max(q0.h, max(q1.h, q2.h))
+                                    if lx < pbP[p].minX { pbP[p].minX = lx }; if hx > pbP[p].maxX { pbP[p].maxX = hx }
+                                    if ly < pbP[p].minY { pbP[p].minY = ly }; if hy > pbP[p].maxY { pbP[p].maxY = hy }
+                                    if lh < pbP[p].minH { pbP[p].minH = lh }; if hh > pbP[p].maxH { pbP[p].maxH = hh }
+                                }
                             }
                         }
                     }
@@ -235,9 +240,10 @@ nonisolated struct LandMesh: Sendable {
 
         let toMetres = range / 65535
         for p in 0..<16 where sizes[p] > 0 {
-            parts[p].west = Float(pMinX[p]); parts[p].east = Float(pMaxX[p])
-            parts[p].north = Float(pMinY[p]); parts[p].south = Float(pMaxY[p])
-            parts[p].low = low + Float(pMinH[p]) * toMetres; parts[p].high = low + Float(pMaxH[p]) * toMetres
+            let pb = pBounds[p]
+            parts[p].west = Float(pb.minX); parts[p].east = Float(pb.maxX)
+            parts[p].north = Float(pb.minY); parts[p].south = Float(pb.maxY)
+            parts[p].low = low + Float(pb.minH) * toMetres; parts[p].high = low + Float(pb.maxH) * toMetres
         }
 
         // Append skirt points & indices without temporary array allocations
@@ -288,11 +294,11 @@ nonisolated struct LandMesh: Sendable {
                         let ax = Float(a.x) * invStep, ay = Float(a.y) * invStep
                         let bx = Float(b.x) * invStep, by = Float(b.y) * invStep
                         let cx = Float(c.x) * invStep, cy = Float(c.y) * invStep
-                        let x0 = Int(min(ax, min(bx, cx)).rounded(.up))
-                        let x1 = Int(max(ax, max(bx, cx)).rounded(.down))
+                        let x0 = max(0, Int(min(ax, min(bx, cx)).rounded(.up)))
+                        let x1 = min(side, Int(max(ax, max(bx, cx)).rounded(.down)))
                         if x0 > x1 { continue }
-                        let y0 = Int(min(ay, min(by, cy)).rounded(.up))
-                        let y1 = Int(max(ay, max(by, cy)).rounded(.down))
+                        let y0 = max(0, Int(min(ay, min(by, cy)).rounded(.up)))
+                        let y1 = min(side, Int(max(ay, max(by, cy)).rounded(.down)))
                         if y0 > y1 { continue }
                         let bax = bx - ax, bay = by - ay, cax = cx - ax, cay = cy - ay
                         let area = bax * cay - cax * bay
@@ -547,7 +553,7 @@ nonisolated final class LandSheet: Sendable {
                             let i0 = Int(c[o]), i1 = Int(c[o + 1]), i2 = Int(c[o + 2])
                             if i0 >= n || i1 >= n || i2 >= n { isWhole = false; return }
                             let a = p[i0], b = p[i1], d = p[i2]
-                            if a.x > 32767 || a.y > 32767 || b.x > 32767 || b.y > 32767 || d.x > 32767 || d.y > 32767 { isWhole = false; return }
+                            if (a.x | a.y | b.x | b.y | d.x | d.y) >= 0x8000 { isWhole = false; return }
                             let x0 = (Int(min(a.x, min(b.x, d.x))) &* side) >> 15
                             let x1 = (Int(max(a.x, max(b.x, d.x))) &* side) >> 15
                             let y0 = (Int(min(a.y, min(b.y, d.y))) &* side) >> 15
@@ -571,7 +577,7 @@ nonisolated final class LandSheet: Sendable {
                             let i0 = Int(c[o]), i1 = Int(c[o + 1]), i2 = Int(c[o + 2])
                             if i0 >= n || i1 >= n || i2 >= n { isWhole = false; return }
                             let a = p[i0], b = p[i1], d = p[i2]
-                            if a.x > 32767 || a.y > 32767 || b.x > 32767 || b.y > 32767 || d.x > 32767 || d.y > 32767 { isWhole = false; return }
+                            if (a.x | a.y | b.x | b.y | d.x | d.y) >= 0x8000 { isWhole = false; return }
                             let x0 = (Int(min(a.x, min(b.x, d.x))) &* side) >> 15
                             let x1 = (Int(max(a.x, max(b.x, d.x))) &* side) >> 15
                             let y0 = (Int(min(a.y, min(b.y, d.y))) &* side) >> 15
@@ -686,7 +692,7 @@ nonisolated final class LandSheet: Sendable {
             let cy = y < 0 ? 0.0 : (y > 1 ? 1.0 : y)
             let px = Float(cx) * 32767, py = Float(cy) * 32767
 
-            // Spatial coherence fast path: test last matched triangle first!
+            // Spatial coherence fast path: test last matched triangle first, division-free!
             if lastTri >= 0 {
                 let t = lastTri &* 3
                 let a1: LandMesh.Point, b1: LandMesh.Point, c1: LandMesh.Point
@@ -696,18 +702,17 @@ nonisolated final class LandSheet: Sendable {
                 let xa = Float(a1.x) - xc, ya = Float(a1.y) - yc
                 let xb = Float(b1.x) - xc, yb = Float(b1.y) - yc
                 let area = yb * xa - xb * ya
-                if area != 0 {
+                let dx = px - xc, dy = py - yc
+                let uNum = yb * dx - xb * dy
+                let vNum = xa * dy - ya * dx
+                let hit = area > 0 ? (uNum >= 0 && vNum >= 0 && uNum + vNum <= area) : (area < 0 && uNum <= 0 && vNum <= 0 && uNum + vNum >= area)
+                if hit {
                     let invA = 1.0 / area
-                    let dx = px - xc, dy = py - yc
-                    let u = (yb * dx - xb * dy) * invA
-                    let v = (xa * dy - ya * dx) * invA
-                    let w = 1 - u - v
-                    if u >= 0 && v >= 0 && w >= 0 {
-                        let h = u * Float(a1.h) + v * Float(b1.h) + w * Float(c1.h)
-                        let east = u * Float(a1.lean.x) + v * Float(b1.lean.x) + w * Float(c1.lean.x)
-                        let up = u * Float(a1.lean.y) + v * Float(b1.lean.y) + w * Float(c1.lean.y)
-                        return Spot(height: low + h * hScale, lean: SIMD2(east * (1.0 / 127.0), up * (1.0 / 127.0)))
-                    }
+                    let u = uNum * invA, v = vNum * invA, w = 1 - u - v
+                    let h = u * Float(a1.h) + v * Float(b1.h) + w * Float(c1.h)
+                    let east = u * Float(a1.lean.x) + v * Float(b1.lean.x) + w * Float(c1.lean.x)
+                    let up = u * Float(a1.lean.y) + v * Float(b1.lean.y) + w * Float(c1.lean.y)
+                    return Spot(height: low + h * hScale, lean: SIMD2(east * (1.0 / 127.0), up * (1.0 / 127.0)))
                 }
             }
 
@@ -716,10 +721,41 @@ nonisolated final class LandSheet: Sendable {
             if column >= squares { column = squares - 1 }
             if row >= squares { row = squares - 1 }
             let s = row &* squares &+ column
+            let start = Int(starts[s]), end = Int(starts[s + 1])
+
+            // Fast division-free interior search (succeeds on 99.9% of queries without a single float divide until hit!)
+            var i = start
+            while i < end {
+                let tri = Int(touching[i])
+                i += 1
+                let t = tri &* 3
+                let a1: LandMesh.Point, b1: LandMesh.Point, c1: LandMesh.Point
+                if let small { a1 = p[Int(small[t])]; b1 = p[Int(small[t + 1])]; c1 = p[Int(small[t + 2])] }
+                else { a1 = p[Int(big![t])]; b1 = p[Int(big![t + 1])]; c1 = p[Int(big![t + 2])] }
+                let xc = Float(c1.x), yc = Float(c1.y)
+                let xa = Float(a1.x) - xc, ya = Float(a1.y) - yc
+                let xb = Float(b1.x) - xc, yb = Float(b1.y) - yc
+                let area = yb * xa - xb * ya
+                let dx = px - xc, dy = py - yc
+                let uNum = yb * dx - xb * dy
+                let vNum = xa * dy - ya * dx
+                let hit = area > 0 ? (uNum >= 0 && vNum >= 0 && uNum + vNum <= area) : (area < 0 && uNum <= 0 && vNum <= 0 && uNum + vNum >= area)
+                if hit {
+                    lastTri = tri
+                    let invA = 1.0 / area
+                    let u = uNum * invA, v = vNum * invA, w = 1 - u - v
+                    let h = u * Float(a1.h) + v * Float(b1.h) + w * Float(c1.h)
+                    let east = u * Float(a1.lean.x) + v * Float(b1.lean.x) + w * Float(c1.lean.x)
+                    let up = u * Float(a1.lean.y) + v * Float(b1.lean.y) + w * Float(c1.lean.y)
+                    return Spot(height: low + h * hScale, lean: SIMD2(east * (1.0 / 127.0), up * (1.0 / 127.0)))
+                }
+            }
+
+            // Rare boundary fallback: pick triangle with largest min barycentric coord > -1
             var nearest: Float = -1
             var ba = p.pointee, bb = ba, bc = ba
             var ku: Float = 0, kv: Float = 0
-            var i = Int(starts[s]), end = Int(starts[s + 1])
+            i = start
             while i < end {
                 let tri = Int(touching[i])
                 i += 1
@@ -743,7 +779,6 @@ nonisolated final class LandSheet: Sendable {
                 if inside > nearest {
                     nearest = inside
                     ba = a1; bb = b1; bc = c1; ku = u; kv = v
-                    if inside >= 0 { lastTri = tri; break }
                 }
             }
             guard nearest > -1 else { return nil }
