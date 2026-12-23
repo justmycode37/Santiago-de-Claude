@@ -1,6 +1,7 @@
 import CoreLocation
 import MapKit
 import MapLibre
+import Metal
 import UIKit
 
 /// The map view itself: the one place that talks to MapLibre. `MapModel` tells it where to go, layers what to draw; it
@@ -84,6 +85,7 @@ final class MapHost: NSObject {
             return
         }
         refreshTheme()
+        if MapModel.has3D, world == nil { world = WorldMap(self, device: MTLCreateSystemDefaultDevice()) }
         place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
         isReady = true
         readFrame()
