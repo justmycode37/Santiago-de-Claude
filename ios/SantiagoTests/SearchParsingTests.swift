@@ -88,10 +88,10 @@ final class SearchParsingTests: XCTestCase {
         XCTAssertEqual(found[2].address, "Marktgasse 5, Bern")
         XCTAssertNotNil(found[0].distance)
         // the shop and its building are one place: the shop stays
-        let deduped = PhotonSearch.dedupe(found)
+        let deduped = PlaceSearch.dedupe(found)
         XCTAssertEqual(deduped.count, 2)
         XCTAssertFalse(deduped[0].building)
-        XCTAssertEqual(PhotonSearch.subtitle(found[2]).hasPrefix("Fast food · "), true)
+        XCTAssertEqual(PlaceSearch.subtitle(found[2]).hasPrefix("Fast food · "), true)
     }
 
     func testPhotonReverseTitle() throws {
@@ -121,17 +121,17 @@ final class SearchParsingTests: XCTestCase {
     }
 
     func testOpenNowIsSplitOff() {
-        XCTAssertEqual(PhotonSearch.splitOpenNow("pharmacy open now").text, "pharmacy")
-        XCTAssertTrue(PhotonSearch.splitOpenNow("pharmacy open now").openNow)
-        XCTAssertEqual(PhotonSearch.splitOpenNow("Apotheke jetzt offen").text, "apotheke")
-        XCTAssertTrue(PhotonSearch.splitOpenNow("Apotheke offen").openNow)
-        XCTAssertFalse(PhotonSearch.splitOpenNow("Offen").openNow) // may be a name
-        XCTAssertFalse(PhotonSearch.splitOpenNow("Migros").openNow)
+        XCTAssertEqual(PlaceSearch.splitOpenNow("pharmacy open now").text, "pharmacy")
+        XCTAssertTrue(PlaceSearch.splitOpenNow("pharmacy open now").openNow)
+        XCTAssertEqual(PlaceSearch.splitOpenNow("Apotheke jetzt offen").text, "apotheke")
+        XCTAssertTrue(PlaceSearch.splitOpenNow("Apotheke offen").openNow)
+        XCTAssertFalse(PlaceSearch.splitOpenNow("Offen").openNow) // may be a name
+        XCTAssertFalse(PlaceSearch.splitOpenNow("Migros").openNow)
         let open = SearchResult(title: "a", kind: .shop, origin: .place, position: LatLon(lat: 0, lon: 0))
         var closed = open; closed.openNow = false
         var yes = open; yes.openNow = true
-        XCTAssertEqual(PhotonSearch.openFirst([closed, open, yes]).count, 2)
-        XCTAssertEqual(PhotonSearch.openFirst([closed, open, yes]).first?.openNow, true)
+        XCTAssertEqual(PlaceSearch.openFirst([closed, open, yes]).count, 2)
+        XCTAssertEqual(PlaceSearch.openFirst([closed, open, yes]).first?.openNow, true)
     }
 
     // MARK: Categories
@@ -202,11 +202,11 @@ final class SearchParsingTests: XCTestCase {
     }
 
     func testEngineQueryWords() {
-        XCTAssertEqual(KanteSearch.query(for: "Bern Gleis 7").query, "Bern")
-        XCTAssertEqual(KanteSearch.query(for: "bus stop Zytglogge").query, "Zytglogge")
+        XCTAssertEqual(KanteSearch.query(for: "Bern Gleis 7").asks[0], "Bern")
+        XCTAssertEqual(KanteSearch.query(for: "bus stop Zytglogge").asks[0], "Zytglogge")
         XCTAssertTrue(KanteSearch.query(for: "bus stop Zytglogge").stopAsked)
         XCTAssertFalse(KanteSearch.query(for: "Zytglogge").stopAsked)
-        XCTAssertEqual(KanteSearch.query(for: "Haltestelle Rössliplatz").query, "Rössliplatz")
+        XCTAssertEqual(KanteSearch.query(for: "Haltestelle Rössliplatz").asks[0], "Rössliplatz")
     }
 
     // MARK: Wikidata and OpenStreetMap

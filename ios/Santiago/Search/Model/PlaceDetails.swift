@@ -1,9 +1,12 @@
 import Foundation
 
 /// What a place's card shows beyond its name: open now and the week's hours, phone, website, what it serves, wheelchair
-/// access, a photo. From what the row already knows, then from OpenStreetMap's tags and Wikidata (the web's osmDetails()
-/// in src/places.ts; the optional Google source is not ported). Every part may be empty: the card leaves those out.
+/// access, a photo. From what the row already knows, then from OpenStreetMap's tags and Wikidata (the web's details()
+/// in src/places.ts). Every part may be empty: the card leaves those out.
 nonisolated struct PlaceDetails: Sendable, Equatable {
+    /// What it is and where, when the engine told it of a place kept by its name only.
+    var category = ""
+    var address = ""
     var open: OpeningHours.State?
     /// "Monday: 08:00–18:30", … and after them the public holidays where the place names them.
     var weekLines: [String] = []
@@ -26,36 +29,78 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
         d.open = OpeningHours.openState(hours, now: now)
         d.weekLines = lines
         d.hoursText = lines.isEmpty ? (hours ?? "") : ""
-        d.phone = info[PlaceInfo.phone] ?? ""
-        let site = info[PlaceInfo.website] ?? ""
-        d.website = site.isEmpty ? "" : (site.hasPrefix("http://") || site.hasPrefix("https://") ? site : "https://" + site)
-        if let c = info[PlaceInfo.cuisine], !c.isEmpty {
-            d.summary = c.prefix(1).uppercased() + c.dropFirst()
-        } else if let diet = info[PlaceInfo.diet], !diet.isEmpty {
-            d.summary = diet
-        }
+        d.phone = ContactText.first(info[PlaceInfo.phone])
+        d.website = ContactText.withScheme(ContactText.first(info[PlaceInfo.website]))
+        if let c = info[PlaceInfo.cuisine], !c.isEmpty { d.summary = c.prefix(1).uppercased() + c.dropFirst() }
         d.wheelchair = wheelchairWords[info[PlaceInfo.wheelchair] ?? ""] ?? ""
-        d.photo = info[PlaceInfo.image].flatMap { $0.isEmpty ? nil : $0 }
-        d.photoIsLogo = d.photo != nil && info[PlaceInfo.photoIsLogo] == "1"
+        if let photo = info[PlaceInfo.image], !photo.isEmpty { d.photo = photo; d.photoIsLogo = info[PlaceInfo.photoIsLogo] == "1" }
+        else if let logo = info[PlaceInfo.logo], !logo.isEmpty { d.photo = logo; d.photoIsLogo = true }
         return d
     }
 
-    /// The details once OpenStreetMap's tags (a place found by name) or Wikidata's photo (the engine's places) are in.
-    @concurrent static func load(info known: [String: String]) async -> PlaceDetails {
-        var info = known
-        if let id = info[PlaceInfo.osmID], PlaceEnrichment.osmParts(id) != nil {
-            let tags = await PlaceEnrichment.tags(for: [id])
-            if let t = tags[id] {
-                // what the row knew stays; the tags fill what it did not
-                var row = SearchResult(title: "", kind: .other, origin: .place, position: LatLon(lat: 0, lon: 0), osmID: id)
-                row.info = info
-                let found = PlaceEnrichment.apply(t, to: row)
-                for (k, v) in found.info where info[k] == nil || info[k]!.isEmpty { info[k] = v }
-                if info[PlaceInfo.image] == nil, let photo = found.photo { info[PlaceInfo.image] = photo }
-            }
-        } else if info[PlaceInfo.image] == nil, let q = info[PlaceInfo.wikidata] {
-            if let url = await PlaceEnrichment.wikidataImages([(q, "P18")])["\(q):P18"] { info[PlaceInfo.image] = url; info[PlaceInfo.photoIsLogo] = nil }
+    /// Nothing was found out about the place.
+    var isBare: Bool { phone.isEmpty && website.isEmpty && hoursText.isEmpty && weekLines.isEmpty && photo == nil }
+}
+
+nonisolated extension PlaceSearch {
+    static let samePlaceM = 150.0
+
+    /// A place of the history or the saved ones is kept by its name, its point and perhaps its engine id only.
+    static func isKeptByName(_ p: AppPlace) -> Bool {
+        let about: Set<String> = [PlaceInfo.kind, PlaceInfo.origin, PlaceInfo.address]
+        return p.kind == .poi && (p.info ?? [:]).keys.allSatisfy { about.contains($0) }
+    }
+
+    /// The engine's record of such a place: by its id, else the nearest of its name.
+    private func lookUp(_ p: AppPlace) async -> SearchResult? {
+        guard engine.isAvailable else { return nil }
+        let at = LatLon(lat: p.latitude, lon: p.longitude)
+        let area = SearchArea(west: at.lon - 0.003, south: at.lat - 0.002, east: at.lon + 0.003, north: at.lat + 0.002)
+        guard let near = try? await engineByName(p.name, center: at, origin: at, area: area) else { return nil }
+        if let id = p.kanteID, let same = near.first(where: { $0.kanteID == id }) { return same }
+        let name = Folding.fold(p.name)
+        return Self.nearestFirst(near.filter { Folding.fold($0.title) == name && at.metres(to: $0.position) < Self.samePlaceM }, from: at).first
+    }
+
+    /// What the card shows of a place, with what the engine, OpenStreetMap and Wikidata add.
+    @concurrent func details(of p: AppPlace) async -> PlaceDetails {
+        var info = p.info ?? [:], category = p.category ?? "", address = info[PlaceInfo.address] ?? ""
+        let kept = Self.isKeptByName(p) ? await lookUp(p) : nil
+        if let kept {
+            info.merge(kept.info) { _, new in new }
+            info[PlaceInfo.image] = kept.photo
+            if let c = kept.category, !c.isEmpty { category = c }
+            if address.isEmpty { address = kept.address ?? "" }
         }
-        return from(info: info)
+        if let id = info[PlaceInfo.osmID], PlaceEnrichment.osmParts(id) != nil {
+            // what the row knew stays; the tags fill what it did not
+            let row = SearchResult(title: p.name, kind: .other, origin: .place, position: LatLon(lat: p.latitude, lon: p.longitude), osmID: id)
+            if let found = await enrich([row]).first {
+                for key in [PlaceInfo.openingHours, PlaceInfo.website, PlaceInfo.phone, PlaceInfo.wheelchair, PlaceInfo.image] where (info[key] ?? "").isEmpty {
+                    info[key] = found.info[key]
+                }
+            }
+        } else if (info[PlaceInfo.image] ?? "").isEmpty, !engine.hasPictures {
+            if let q = info[PlaceInfo.wikidata], let url = await wikidataImages([(q, "P18")])["\(q):P18"] {
+                info[PlaceInfo.image] = url
+                info[PlaceInfo.photoIsLogo] = nil
+            } else if kept != nil, (info[PlaceInfo.logo] ?? "").isEmpty, let q = info[PlaceInfo.brandWikidata] {
+                info[PlaceInfo.logo] = await wikidataImages([(q, "P154")])["\(q):P154"]
+            }
+        }
+        var d = PlaceDetails.from(info: info)
+        d.category = category
+        d.address = address
+        return d
+    }
+
+    /// `details`, and once more when the engine is ready, for a place to look up that it could not answer for yet.
+    func showDetails(of p: AppPlace, show: @MainActor (PlaceDetails) -> Void) async {
+        let early = Self.isKeptByName(p) && engine.knownMeta == nil
+        let d = await details(of: p)
+        await show(d)
+        guard early, d.isBare else { return }
+        while !Task.isCancelled, await engine.ready() == nil { try? await Task.sleep(for: .seconds(KanteClient.retryS)) }
+        if !Task.isCancelled { await show(await details(of: p)) }
     }
 }

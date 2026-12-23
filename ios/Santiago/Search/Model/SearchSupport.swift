@@ -70,16 +70,26 @@ nonisolated enum Folding {
     }
 }
 
+nonisolated extension LatLon {
+    /// Rounded as the web's `toFixed`, so the same spot asks for the same answer.
+    func fixed(_ digits: Int) -> LatLon {
+        func fix(_ x: Double) -> Double { Double(String(format: "%.\(digits)f", x)) ?? x }
+        return LatLon(lat: fix(lat), lon: fix(lon))
+    }
+}
+
 nonisolated enum Distance {
-    /// The place search's words: "120 m", "1.4 km", "12 km".
+    // (rounded half up, as the web does)
+    private static func tenths(_ m: Double) -> String { String(format: "%.1f km", (m / 100 + 0.5).rounded(.down) / 10) }
+    private static func tens(_ m: Double) -> Int { Int((m / 10 + 0.5).rounded(.down)) * 10 }
+
+    /// The place search's words (src/places.ts `formatDistance`): "120 m", "1.4 km", "12 km".
     static func place(_ m: Double) -> String {
-        if m < 950 { return "\(Int(max(10, (m / 10).rounded() * 10))) m" }
-        if m < 9950 { return String(format: "%.1f km", m / 1000) }
-        return "\(Int((m / 1000).rounded())) km"
+        if m < 950 { return "\(max(10, tens(m))) m" }
+        if m < 9950 { return tenths(m) }
+        return "\(Int((m / 1000 + 0.5).rounded(.down))) km"
     }
 
-    /// The engine's rows: "850 m", "1.2 km" (to 10 m, at least 10 m).
-    static func engine(_ m: Double) -> String {
-        m >= 1000 ? String(format: "%.1f km", m / 1000) : "\(Int(max(10, (m / 10).rounded() * 10))) m"
-    }
+    /// The other rows' (src/util.ts `fmtDist`): "850 m", "1.2 km" (to 10 m, at least 10 m).
+    static func engine(_ m: Double) -> String { tens(m) >= 1000 ? tenths(m) : "\(max(10, tens(m))) m" }
 }

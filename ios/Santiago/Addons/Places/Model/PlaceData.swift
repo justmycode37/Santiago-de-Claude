@@ -75,6 +75,17 @@ nonisolated struct GeoBox: Hashable, Sendable {
         self.init(west: center.longitude - w, south: center.latitude - h, east: center.longitude + w, north: center.latitude + h)
     }
 
+    /// The box that reaches `km` to each side of a point.
+    init(lon: Double, lat: Double, km: Double) {
+        let h = km / 111.32, w = h / max(cos(lat * .pi / 180), 0.01)
+        self.init(west: lon - w, south: lat - h, east: lon + w, north: lat + h)
+    }
+
+    /// The part of it in the other box; without room (west after east) when they do not meet.
+    func clipped(to b: GeoBox) -> GeoBox {
+        GeoBox(west: max(west, b.west), south: max(south, b.south), east: min(east, b.east), north: min(north, b.north))
+    }
+
     func contains(lon: Double, lat: Double) -> Bool { lon >= west && lon <= east && lat >= south && lat <= north }
 }
 

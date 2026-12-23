@@ -6,26 +6,26 @@ import SwiftUI
 struct SearchContent: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(PlacesStore.self) private var places
     @State private var confirmClear = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if search.pickingOnMap != nil {
                 mapPickHint
-            } else if !typed.isEmpty {
+            } else if !search.typed.isEmpty {
                 typedResults
             } else {
                 emptySearch
             }
         }
+        .onAppear { search.use(places) }
         .confirmationDialog("Clear what you searched for?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear search history", role: .destructive) { search.history.clear() }
         } message: {
             Text("Your saved places stay.")
         }
     }
-
-    private var typed: String { search.query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var mapPickHint: some View {
         VStack(spacing: 12) {
@@ -52,19 +52,16 @@ struct SearchContent: View {
                           icon: SearchIcon(symbol: "hand.tap.fill", tint: .navy), accessory: "chevron.right")
             }
             .buttonStyle(.plain)
-            historySections(placesOnly: true)
+            historySections
         } else {
             SavedPlacesBar()
-            historySections(placesOnly: false)
+            historySections
             CategoryChips()
         }
     }
 
-    @ViewBuilder private func historySections(placesOnly: Bool) -> some View {
-        let filter: HistoryLog.Filter = { e in
-            if placesOnly, case .place = e.item { return search.saved.notSaved()(e) }
-            return !placesOnly && search.saved.notSaved()(e)
-        }
+    @ViewBuilder private var historySections: some View {
+        let filter = search.historyFilter
         let recent = search.history.recent(4, filter: filter)
         let frequent = search.history.frequent(3, except: recent, filter: filter)
         if !recent.isEmpty {
@@ -85,10 +82,10 @@ struct SearchContent: View {
             case .place(let p):
                 ResultRow(title: p.title, subtitle: p.sub, icon: p.searchResult.icon, accessory: "clock.arrow.circlepath")
             case .category(let c):
-                ResultRow(title: c.label, subtitle: "The best ones in this area", icon: SearchCategories.fromHistory(c)?.icon ?? SearchKind.other.icon,
+                ResultRow(title: c.label, subtitle: "Category", icon: SearchCategories.fromHistory(c)?.icon ?? SearchKind.other.icon,
                           accessory: "clock.arrow.circlepath")
             case .trip(let f, let t):
-                ResultRow(title: "\(f.title) → \(t.title)", subtitle: "Plan this trip", icon: SearchIcon(symbol: "arrow.triangle.turn.up.right.diamond.fill", tint: .navy),
+                ResultRow(title: "\(f.title) → \(t.title)", subtitle: "Trip", icon: SearchIcon(symbol: "arrow.triangle.turn.up.right.diamond.fill", tint: .navy),
                           accessory: "clock.arrow.circlepath")
             }
         }
@@ -99,9 +96,8 @@ struct SearchContent: View {
     // MARK: Typing
 
     @ViewBuilder private var typedResults: some View {
-        let q = typed
-        let savedMatches = search.savedMatches(q)
-        let entries = search.historyMatches(q)
+        let savedMatches = search.savedMatches
+        let entries = search.historyMatches, session = search.session
         if let role = search.assigning {
             HStack {
                 Text(role == .home ? "Set your home" : "Set your work").font(.subheadline.weight(.semibold))
@@ -112,74 +108,58 @@ struct SearchContent: View {
         }
         ForEach(savedMatches) { s in
             Button { search.pick(saved: s) } label: {
-                ResultRow(title: s.label, subtitle: s.role == .fav ? s.p.sub : s.role.name,
+                ResultRow(title: s.role == .fav ? s.label : s.role.name, subtitle: s.role == .fav && s.name == nil ? s.p.sub : s.p.title,
                           icon: SavedPlacesBar.icon(for: s.role), accessory: "star.fill")
             }
             .buttonStyle(.plain)
         }
-        ForEach(Array(entries)) { historyRow($0) }
+        ForEach(entries) { historyRow($0) }
         if let c = search.typedCategory, search.assigning == nil {
             Button { search.open(c) } label: {
                 ResultRow(title: c.label, subtitle: c.subtitle ?? "The best ones in this area", icon: c.icon, accessory: "chevron.right")
             }
             .buttonStyle(.plain)
         }
-        ForEach(search.results) { r in
+        ForEach(search.lines) { l in
+            Button { search.choose(l) } label: {
+                ResultRow(title: l.title, subtitle: l.subtitle, icon: SearchKind.station.icon, accessory: "chevron.right")
+            }
+            .buttonStyle(.plain)
+        }
+        if session.isPartial { Text(session.partialNote).font(.footnote).foregroundStyle(.secondary).padding(.vertical, 6) }
+        if session.placeCategory != nil { showPlacesRow }
+        ForEach(session.visible) { r in
             Button { search.pick(r) } label: { ResultRow(r) }
                 .buttonStyle(.plain)
                 .contextMenu { resultMenu(r) }
         }
-        if search.results.isEmpty {
-            switch search.status {
-            case .searching, .idle:
-                HStack { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }.padding(.vertical, 16)
-            case .done:
-                if savedMatches.isEmpty && entries.isEmpty && search.typedCategory == nil {
-                    ContentUnavailableView.search(text: q)
-                }
-            case .unavailable:
-                ContentUnavailableView("Search unavailable", systemImage: "wifi.slash", description: Text("Check your connection and try again."))
+        if session.placeCategory == nil { showPlacesRow }
+        if session.hasMore {
+            Button("Show more…") { session.isExpanded = true }.font(.subheadline).padding(.vertical, 10)
+        }
+        if session.visible.contains(where: \.fromOSM) {
+            Text(PlaceSearch.attribution).font(.caption2).foregroundStyle(.tertiary).padding(.top, 8)
+        }
+        if session.results.isEmpty, search.lines.isEmpty, let message = session.message {
+            if message == .searching {
+                HStack { ProgressView(); Text(message.text).foregroundStyle(.secondary) }.padding(.vertical, 16)
+            } else {
+                Text(message.text).foregroundStyle(.secondary).padding(.vertical, 16)
             }
-        } else if search.status == .searching {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 8)
+        }
+    }
+
+    @ViewBuilder private var showPlacesRow: some View {
+        if let text = search.showPlacesText {
+            Button { search.showPlaces() } label: { Label(text, systemImage: "map").font(.subheadline.weight(.medium)) }.padding(.vertical, 10)
         }
     }
 
     @ViewBuilder private func resultMenu(_ r: SearchResult) -> some View {
+        Button("Fill in the search box", systemImage: "arrow.up.backward") { search.fill(r) }
         Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") { search.plan(to: r.appPlace) }
         Button("Start from here", systemImage: "location") { app.from = r.appPlace }
         Button("Set as Home", systemImage: "house") { search.setRole(.home, r.appPlace) }
         Button("Set as Work", systemImage: "briefcase") { search.setRole(.work, r.appPlace) }
-    }
-}
-
-extension SearchStore {
-    /// The saved places the typed text names, shown above the results.
-    func savedMatches(_ q: String) -> [SavedPlace] {
-        assigning == nil ? Array(saved.matching(q, 2)) : []
-    }
-
-    /// The history rows the typed text names, shown above the results (places only while Home or Work is being set).
-    func historyMatches(_ q: String) -> ArraySlice<HistoryEntry> {
-        let inResults = { (p: HistoryPlace) in self.results.contains { HistoryRules.samePlace(p, $0.historyPlace) } }
-        return history.matching(q, 40) { e in
-            switch e.item {
-            case .place(let p): return !inResults(p)
-            case .category(let c): return self.assigning == nil && self.typedCategory?.key != c.key
-            case .trip: return !self.startIsPicked && self.assigning == nil
-            }
-        }.prefix(2)
-    }
-
-    /// Enter: the saved place or history row on top opens first (pickTypedHistory in search-history-ui.ts), else the search.
-    func submitTyped() {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let s = savedMatches(q).first {
-            pick(saved: s)
-        } else if let e = historyMatches(q).first {
-            pick(history: e)
-        } else {
-            submit()
-        }
     }
 }

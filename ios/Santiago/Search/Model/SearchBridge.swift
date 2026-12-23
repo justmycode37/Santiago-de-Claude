@@ -43,6 +43,13 @@ nonisolated extension SearchResult {
 }
 
 extension AppPlace {
+    /// Whether it is where the other is, too: a trip needs two different ends (src/geo.ts `sameEnds`).
+    func isSameEnd(as o: AppPlace?) -> Bool {
+        guard let o else { return false }
+        if let a = kanteID, let b = o.kanteID, a == b || (a.hasPrefix("st:") && b.hasPrefix("st:")) { return a == b }
+        return LatLon(coordinate).metres(to: LatLon(o.coordinate)) < 25
+    }
+
     var origin: SearchOrigin? { SearchOrigin(rawValue: info?[PlaceInfo.origin] ?? "") }
 
     /// What the history and the saved places keep of it; nil for the current position.

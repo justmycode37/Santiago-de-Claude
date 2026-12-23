@@ -6,6 +6,7 @@ import SwiftUI
 struct MapSearchGestures: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(PlacesStore.self) private var places
     /// Where the finger went down, while it is down; reset when the gesture ends or is cancelled (a pan or pinch of
     /// the map taking over), so a later long press never uses an old start.
     @GestureState private var touch: CGPoint?
@@ -13,9 +14,13 @@ struct MapSearchGestures: ViewModifier {
     func body(content: Content) -> some View {
         MapReader { proxy in
             content
-                .onAppear { search.attach(app) }
+                .onAppear {
+                    search.attach(app)
+                    search.use(places)
+                }
                 .simultaneousGesture(DragGesture(minimumDistance: 0)
-                    .updating($touch) { value, state, _ in if state == nil { state = value.startLocation } })
+                    .updating($touch) { value, state, _ in if state == nil { state = value.startLocation } }
+                    .onEnded { if hypot($0.translation.width, $0.translation.height) > 12 { search.mapMovedByHand() } })
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 12)
                     .onEnded { _ in
                         if let touch, let c = proxy.convert(touch, from: .local) { search.dropPin(at: c) }

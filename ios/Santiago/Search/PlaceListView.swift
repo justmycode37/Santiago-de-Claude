@@ -16,24 +16,23 @@ struct PlaceListView: View {
             .accessibilityLabel("Close the list")
         }
         .padding(.top, 6)
-        if let c = list.category, !list.loading {
-            Button { search.load(c) } label: { Label("Search this area again", systemImage: "arrow.clockwise") }
+        if search.areaOffered, !list.loading {
+            Button { search.searchArea() } label: { Label("Search this area", systemImage: "arrow.clockwise") }
                 .font(.subheadline)
                 .padding(.bottom, 4)
         }
         if list.loading {
-            HStack { ProgressView(); Text("Finding the best \(list.title.lowercased()) here…").foregroundStyle(.secondary) }.padding(.vertical, 16)
-        } else if list.places.isEmpty {
-            ContentUnavailableView("No \(list.title.lowercased()) found here", systemImage: "mappin.slash",
-                                   description: Text("Move the map and search this area again."))
+            HStack { ProgressView(); Text(list.category == nil ? "Searching…" : list.findingText).foregroundStyle(.secondary) }.padding(.vertical, 16)
+        } else if let message = list.message {
+            ContentUnavailableView(message, systemImage: "mappin.slash")
         }
         ForEach(list.places) { r in
             Button { search.select(r) } label: { ResultRow(r) }
                 .buttonStyle(.plain)
             Divider()
         }
-        if !list.places.isEmpty {
-            Text("Places © OpenStreetMap contributors").font(.caption2).foregroundStyle(.tertiary).padding(.top, 8)
+        if list.places.contains(where: \.fromOSM) {
+            Text(PlaceSearch.attribution).font(.caption2).foregroundStyle(.tertiary).padding(.top, 8)
         }
     }
 }

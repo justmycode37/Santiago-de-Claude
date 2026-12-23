@@ -56,6 +56,12 @@ final class PlacesStore {
     /// The sources of the data (names), for the card's "Source:" line; empty before the index has come.
     var sources: [String] { index?.sources ?? [] }
     var version: String? { index?.version }
+    /// The kinds of place there are; empty before the index has come.
+    var kinds: [MapPlaceCategory] { index?.cats ?? [] }
+    /// The places in memory by tile.
+    var loadedTiles: [String: [MapPlace]] { tiles }
+    /// The same, made ready for the search (PlacesStore+Search.swift).
+    @ObservationIgnored var searchTiles: [String: BundledPlaces.Tile] = [:]
 
     // MARK: Following the map
 
@@ -99,6 +105,7 @@ final class PlacesStore {
             if index.version == self.index?.version {
                 self.index = nil
                 tiles = [:]
+                searchTiles = [:]
                 recent = []
             }
             guard let fresh = await loadIndex() else { return [] }
