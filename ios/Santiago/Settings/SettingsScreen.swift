@@ -52,8 +52,46 @@ enum HillChoice: String, CaseIterable, Identifiable {
     }
 }
 
-/// The Settings page: personal preferences, walking and accessibility, walking speed, transport types, map and display,
-/// and the way into Language and Add-ons. Everything is saved on this device (src/settings.ts).
+/// Where Settings can be opened at (`AppModel.openSettings`): one of its sections, or a page of its own.
+enum SettingsPlace: Hashable {
+    case access, speed, display, about
+    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, developer, fares, tripHistory, travelProfile, events, mapLayers
+
+    var isSection: Bool {
+        switch self {
+        case .access, .speed, .display, .about: return true
+        default: return false
+        }
+    }
+}
+
+/// The page behind a row of Settings.
+struct SettingsDestination: View {
+    let place: SettingsPlace
+
+    var body: some View {
+        switch place {
+        case .access, .speed, .display, .about: EmptyView() // (sections of the first page)
+        case .language: LanguageScreen()
+        case .addons: AddonsScreen()
+        case .addon(let addon): AddonDetailScreen(addon: addon)
+        case .savedPlaces: SavedPlacesSettings()
+        case .transport: TransportTypesScreen()
+        case .privacy: PrivacyScreen()
+        case .credits: CreditsScreen()
+        case .developer: DeveloperScreen()
+        case .fares: FareSuggestionsScreen()
+        case .tripHistory: TripHistoryScreen()
+        case .travelProfile: FareProfileScreen()
+        case .events: EventsScreen()
+        case .mapLayers: MapLayersScreen()
+        }
+    }
+}
+
+/// The Settings page, as the iPhone's own: personal preferences, walking and accessibility, walking speed, transport types,
+/// map and display, and the way into Language, Add-ons, the saved places and Privacy. Everything is saved on this device
+/// (src/settings.ts, index.html #settingsPage).
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(SettingsStore.self) private var store
@@ -66,79 +104,84 @@ struct SettingsScreen: View {
     @State private var confirmReset = false
     @State private var confirmClearHistory = false
     @State private var historyCleared = false
-    @State private var devKmh = 5.0
-    @State private var devResult = ""
+    @State private var path = NavigationPath()
 
     var body: some View {
         @Bindable var store = store
-        NavigationStack {
-            List {
-                if let notice = pace.data.notice { paceNotice(notice) }
-                topSection
-                personalSection($store.settings)
-                accessSection($store.settings)
-                speedSection($store.settings)
-                modesSection($store.settings)
-                displaySection($store.settings)
-                resetSection
-                developerSection($store.settings)
+        NavigationStack(path: $path) {
+            ScrollViewReader { scroll in
+                List {
+                    topSection
+                    personalSection($store.settings)
+                    accessSection($store.settings)
+                    speedSection($store.settings)
+                    travelSection($store.settings)
+                    displaySection($store.settings)
+                    aboutSection
+                    resetSection
+                    developerSection($store.settings)
+                }
+                .task {
+                    guard let place = app.settingsPlace else { return }
+                    app.settingsPlace = nil
+                    guard place.isSection else { return path.append(place) }
+                    try? await Task.sleep(for: .milliseconds(350)) // the sheet is up
+                    withAnimation { scroll.scrollTo(place, anchor: .top) }
+                }
             }
-            .navigationTitle("Settings")
+            .navigationTitle(Text("Settings"))
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: SettingsPlace.self) { SettingsDestination(place: $0) }
             // screens of the sheet reached from here (an event of the Events add-on, …)
             .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(role: .confirm) { dismiss() } label: { Image(systemName: "checkmark") }.accessibilityLabel("Done")
+                }
             }
         }
-        .presentationDragIndicator(.visible)
+        .sensoryFeedback(.selection, trigger: store.settings)
     }
 
     // MARK: Sections
 
     private var topSection: some View {
         Section {
-            NavigationLink { LanguageScreen() } label: {
-                HStack {
-                    SettingLabel(title: "Language", symbol: "globe", color: .navy)
-                    Spacer()
-                    Text(AppLanguage.of(store.settings.language)?.nativeName ?? store.t("Device language"))
-                        .foregroundStyle(.secondary)
-                }
+            NavigationLink(value: SettingsPlace.language) {
+                SettingValue(title: "Language", value: Text(verbatim: AppText.language.ownName ?? AppText.language.englishName), symbol: "globe")
             }
-            NavigationLink { AddonsScreen() } label: {
-                HStack {
-                    SettingLabel(title: "Add-ons", symbol: "puzzlepiece.extension.fill", color: .rose)
-                    Spacer()
-                    Text(addons.enabledCount > 0 ? "\(addons.enabledCount) on" : store.t("None")).foregroundStyle(.secondary)
-                }
+            NavigationLink(value: SettingsPlace.addons) {
+                SettingValue(title: "Add-ons", value: addons.enabledCount > 0 ? Text("\(addons.enabledCount) on") : Text("None"),
+                             symbol: "puzzlepiece.extension.fill", color: .rose)
             }
         }
     }
 
     private func personalSection(_ s: Binding<Settings>) -> some View {
         Section {
-            SettingToggle(title: "Half Fare Travelcard", note: "Show reduced prices on journeys.", symbol: "creditcard.fill", color: .navy,
+            SettingToggle(title: "Half Fare Travelcard", note: "Show reduced prices on journeys.", symbol: "creditcard.fill",
                           isOn: Binding(get: { fares.profile.hasHalfFare == true }, set: { fares.setHalfFare($0) }))
             SettingToggle(title: "New to Switzerland", note: "Migration offices first in the search, and language courses with the Events add-on.",
-                          symbol: "globe.europe.africa.fill", color: .navy, isOn: s.newcomer)
+                          symbol: "suitcase.fill", color: .rose, isOn: s.newcomer)
+            NavigationLink(value: SettingsPlace.savedPlaces) {
+                SettingLabel(title: "Saved places", note: "Home, Work and the places you star.", symbol: "star.fill", color: .sun)
+            }
             SettingToggle(title: "Remember searches", note: "Keep recent places and trips on this device until cleared.",
-                          symbol: "clock.arrow.circlepath", color: .navy, isOn: Binding(get: { s.wrappedValue.searchHistory }, set: {
-                              s.wrappedValue.searchHistory = $0
-                              historyCleared = false
-                          }))
-            Button("Clear search history", role: .destructive) { confirmClearHistory = true }
-                .confirmationDialog("Clear your recent and frequent searches on this device? Your saved places stay.",
-                                    isPresented: $confirmClearHistory, titleVisibility: .visible) {
-                    Button("Clear search history", role: .destructive) {
-                        search.history.clear() // recent and frequent searches; saved places stay
-                        historyCleared = true
+                          symbol: "clock.arrow.circlepath", isOn: s.searchHistory)
+            if search.history.count > 0 {
+                Button("Clear search history", role: .destructive) { confirmClearHistory = true }
+                    .confirmationDialog(Text("Clear your recent and frequent searches on this device? Your saved places and journeys stay."),
+                                        isPresented: $confirmClearHistory, titleVisibility: .visible) {
+                        Button("Clear search history", role: .destructive) {
+                            withAnimation { search.history.clear(); historyCleared = true }
+                            AccessibilityNotification.Announcement(String(localized: "Search history cleared.")).post()
+                        }
                     }
-                }
+            }
         } header: {
             Text("Personal preferences")
         } footer: {
-            if historyCleared { Text("Search history cleared.") }
+            if historyCleared, search.history.count == 0 { Text("Search history cleared.") }
         }
     }
 
@@ -146,161 +189,146 @@ struct SettingsScreen: View {
         Section {
             Picker(selection: Binding(get: { AccessChoice(s.wrappedValue) }, set: { $0.apply(to: &s.wrappedValue) })) {
                 ForEach(AccessChoice.allCases) { Text($0.label).tag($0) }
-            } label: { SettingLabel(title: "Stairs and access", symbol: "figure.roll", color: .navy) }
+            } label: { SettingLabel(title: "Stairs and access", symbol: "figure.roll") }
+                .pickerStyle(.navigationLink)
+            SettingToggle(title: "Less time outside", note: "Prefer journeys with less walking and waiting outdoors.", symbol: "cloud.rain.fill",
+                          isOn: s.lessOutside)
             Picker(selection: Binding(get: { HillChoice(s.wrappedValue) }, set: { $0.apply(to: &s.wrappedValue) })) {
                 ForEach(HillChoice.allCases) { Text($0.label).tag($0) }
             } label: { SettingLabel(title: "Hills", symbol: "mountain.2.fill", color: .rose) }
-            Stepper(value: s.extraChangeMin, in: 0...15) {
-                SettingLabel(title: "Extra change time", symbol: "arrow.left.arrow.right", color: .tang)
-                    .overlay(alignment: .trailing) { Text("\(s.wrappedValue.extraChangeMin) min").foregroundStyle(.secondary).offset(x: -4) }
-            }
-            .accessibilityValue("\(s.wrappedValue.extraChangeMin) min")
-            Stepper(value: s.maxWalkMin, in: 5...60, step: 5) {
-                SettingLabel(title: "Maximum walk", symbol: "figure.walk", color: .sun)
-                    .overlay(alignment: .trailing) { Text("\(s.wrappedValue.maxWalkMin) min").foregroundStyle(.secondary).offset(x: -4) }
-            }
-            .accessibilityValue("\(s.wrappedValue.maxWalkMin) min")
+                .pickerStyle(.navigationLink)
+            SettingStepper(title: "Extra change time", symbol: "arrow.left.arrow.right", color: .tang, value: s.extraChangeMin, range: Settings.extraChangeRange)
+            SettingStepper(title: "Maximum walk", symbol: "figure.walk", color: .sun, value: s.maxWalkMin, range: Settings.maxWalkRange,
+                           step: Settings.maxWalkStep)
+            SettingToggle(title: "Vibrate before your stop", note: "While you follow a trip, the phone buzzes once when your stop is next.",
+                          symbol: "iphone.radiowaves.left.and.right", isOn: s.alightBuzz)
+            SettingToggle(title: "Trip on the lock screen",
+                          note: "While you follow a trip, a quiet notification shows its next step, and one with sound if a platform changes or a ride is cancelled.",
+                          symbol: "platter.filled.bottom.iphone", isOn: s.tripNotice)
         } header: {
-            Text("Walking and accessibility")
+            Text("Walking and accessibility").id(SettingsPlace.access)
         } footer: {
-            if s.wrappedValue.effective.stepFree { Text("Step-free boarding and paths can’t be guaranteed. Check with the operator.") }
+            VStack(alignment: .leading, spacing: 6) {
+                if s.wrappedValue.effective.stepFree { Text("Step-free boarding and paths can’t be guaranteed. Check with the operator.") }
+                if s.wrappedValue.devOptions {
+                    Text("Step-free transfers allow at least 7 minutes, wheelchair transfers 10. Walking times use swisstopo terrain data.")
+                }
+            }
         }
     }
 
     private func speedSection(_ s: Binding<Settings>) -> some View {
         Section {
-            SpeedSlider(kmh: Binding(get: { s.wrappedValue.walkKmh }, set: { v in
-                s.wrappedValue.walkKmh = v
-                pace.forget() // you set the speed yourself: measure afresh from here
-            }))
-            SettingToggle(title: "Adjust to how I walk", note: "Use my measured pace.", symbol: "figure.walk.motion", color: .navy,
-                          isOn: Binding(get: { s.wrappedValue.autoSpeed }, set: {
-                              s.wrappedValue.autoSpeed = $0
-                              if !$0 { pace.forget() } // switched off: delete what was measured
-                          }))
+            SpeedSlider(kmh: s.walkKmh)
+            SettingToggle(title: "Adjust to how I walk", note: "Use my measured pace.", symbol: "figure.walk.motion",
+                          isOn: s.autoSpeed)
         } header: {
-            Text("Walking speed")
+            Text("Walking speed").id(SettingsPlace.speed)
         } footer: {
-            Text("Pace stays on this device and is deleted when switched off.")
+            Label { Text("Pace stays on this device and is deleted when switched off.") } icon: { Image(systemName: "lock.fill").imageScale(.small) }
         }
     }
 
-    private func modesSection(_ s: Binding<Settings>) -> some View {
-        Section("Transport types") {
-            ForEach(TransportMode.allCases) { mode in
-                let on = Set(s.wrappedValue.modes ?? TransportMode.allCases)
-                SettingToggle(title: Self.modeTitle(mode), symbol: Self.modeSymbol(mode), color: Self.modeColor(mode),
-                              isOn: Binding(get: { on.contains(mode) }, set: { want in
-                                  var next = on
-                                  if want { next.insert(mode) } else { next.remove(mode) }
-                                  guard !next.isEmpty else { return } // keep at least one
-                                  s.wrappedValue.modes = next.count == TransportMode.allCases.count ? nil : TransportMode.allCases.filter(next.contains)
-                              }))
-                .disabled(on.contains(mode) && on.count == 1)
+    private func travelSection(_ s: Binding<Settings>) -> some View {
+        Section {
+            NavigationLink(value: SettingsPlace.transport) {
+                SettingValue(title: "Transport types", value: s.wrappedValue.modes.map { Text("\($0.count) of \(TransportMode.allCases.count)") } ?? Text("All"),
+                             symbol: "tram.fill", color: .tang)
             }
         }
     }
 
     private func displaySection(_ s: Binding<Settings>) -> some View {
-        Section("Map and display") {
+        Section {
             Picker(selection: s.appearance) {
-                Text("System").tag("system")
-                Text("Light").tag("light")
-                Text("Dark").tag("dark")
-            } label: { SettingLabel(title: "Appearance", symbol: "circle.lefthalf.filled", color: .navy) }
-            SettingToggle(title: "Live vehicles", note: "Show nearby vehicles when zoomed in.", symbol: "bus.fill", color: .navy, isOn: s.liveVehicles)
-            SettingToggle(title: "3D stations when tilted",
-                          note: "Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does.",
-                          symbol: "cube.transparent", color: .navy, isOn: s.stations3dMap)
-            SettingToggle(title: "First-person walk-through", note: "The 3D station view offers a walk-through from your eye level.",
-                          symbol: "eye.fill", color: .navy, isOn: s.firstPerson)
+                Text("Like your device").tag("system")
+                Text("Off").tag("light")
+                Text("On").tag("dark")
+            } label: { SettingLabel(title: "Dark mode", symbol: "circle.lefthalf.filled") }
+            SettingToggle(title: "Live vehicles",
+                          note: s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : "Show nearby vehicles when zoomed in.",
+                          symbol: "bus.fill", color: .rose, isOn: s.liveVehicles)
+            SettingToggle(title: "Buildings in 3D", note: "Buildings stand up when the map is tilted.", symbol: "building.2.fill", isOn: s.buildings3d)
+            SettingToggle(title: "Turn the map with two fingers", note: "Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.",
+                          symbol: "arrow.trianglehead.clockwise.rotate.90", isOn: s.twoFingerTurn)
+        } header: {
+            Text("Map and display").id(SettingsPlace.display)
+        }
+    }
+
+    private var aboutSection: some View {
+        Section {
+            Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play.fill") }.tint(.primary).id(SettingsPlace.about)
+            NavigationLink(value: SettingsPlace.privacy) { SettingLabel(title: "Privacy", symbol: "hand.raised.fill") }
+            NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Walking map credits", symbol: "map.fill", color: .tang) }
         }
     }
 
     private var resetSection: some View {
         Section {
             Button("Reset all settings", role: .destructive) { confirmReset = true }
-                .confirmationDialog("Reset all settings to how they were at the start?", isPresented: $confirmReset, titleVisibility: .visible) {
-                    Button("Reset all settings", role: .destructive) {
-                        store.settings = Settings()
-                        fares.setHalfFare(false)
-                        if fares.hasDummy { fares.setDummy(false) } // developer mode goes off with its dummy trips (settings.ts)
-                        pace.forget()
-                    }
+                .confirmationDialog(Text("Reset all settings? Your saved places, journeys and search history stay."), isPresented: $confirmReset,
+                                    titleVisibility: .visible) {
+                    Button("Reset all settings", role: .destructive, action: reset)
                 }
-            Button("Show the introduction again") { app.wantsOnboarding = true }
         } footer: {
-            Text("Your saved places and search history stay.")
+            Text("Your saved places, journeys and search history stay.")
         }
     }
 
-    @ViewBuilder
+    private func reset() {
+        var fresh = Settings()
+        fresh.language = store.settings.language // (a choice of its own)
+        withAnimation { store.settings = fresh }
+        fares.setHalfFare(false)
+        if fares.hasDummy { fares.setDummy(false) } // developer mode goes off, and its dummy trips with it (settings.ts)
+        pace.forget()
+        AppClock.shared.stop()
+    }
+
     private func developerSection(_ s: Binding<Settings>) -> some View {
         Section {
-            SettingToggle(title: "Developer mode", note: "Show diagnostics and testing tools.", symbol: "hammer.fill", color: .navy, isOn: s.devOptions)
+            SettingToggle(title: "Developer mode", note: "Show diagnostics and testing tools.", symbol: "hammer.fill", isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
+                withAnimation { s.wrappedValue.devOptions = on }
+                guard !on else { return }
+                if fares.hasDummy { fares.setDummy(false) }
+                AppClock.shared.stop()
+            }))
+            if s.wrappedValue.devOptions {
+                NavigationLink(value: SettingsPlace.developer) { SettingLabel(title: "Testing tools", symbol: "testtube.2", color: .rose) }
+            }
         }
-        if s.wrappedValue.devOptions {
+    }
+}
+
+/// Settings › Transport types: what to travel with, at least one.
+struct TransportTypesScreen: View {
+    @Environment(SettingsStore.self) private var store
+
+    var body: some View {
+        List {
             Section {
-                let sum = pace.summary
-                Text(PaceDecision.state(on: s.wrappedValue.autoSpeed, seconds: sum.seconds, stretches: sum.stretches, usual: sum.usualKmh,
-                                    current: s.wrappedValue.walkKmh))
-                    .font(.footnote)
-                VStack(alignment: .leading) {
-                    HStack { Text("Simulated walking speed"); Spacer(); Text(String(format: "%.1f km/h", devKmh)).foregroundStyle(.secondary) }
-                    Slider(value: $devKmh, in: 2...8, step: 0.1)
+                ForEach(TransportMode.allCases) { mode in
+                    let on = Set(store.settings.modes ?? TransportMode.allCases)
+                    SettingToggle(title: LocalizedStringKey(mode.label), symbol: mode.symbol, color: mode.color,
+                                  isOn: Binding(get: { on.contains(mode) }, set: { want in
+                                      let next = want ? on.union([mode]) : on.subtracting([mode])
+                                      if !next.isEmpty { store.settings.modes = Settings.types(next) }
+                                  }))
+                        .disabled(on == [mode])
                 }
-                Button("Log a 10-minute walk") {
-                    s.wrappedValue.autoSpeed = true
-                    pace.logDevWalk(kmh: devKmh)
-                    if let to = pace.check(current: s.wrappedValue.walkKmh) {
-                        s.wrappedValue.walkKmh = to
-                        devResult = "Walking speed changed to \(Settings.nearestPreset(to).label)."
-                    } else {
-                        devResult = "The speed in use fits already."
-                    }
-                }
-                Button("Delete recorded walks", role: .destructive) { pace.forget(); devResult = "" }
-            } header: {
-                Text("Test: adjust to how I walk")
             } footer: {
-                Text(devResult.isEmpty ? "Walks logged here are instant, at the speed set here. They replace what was recorded and turn “Adjust to how I walk” on." : LocalizedStringKey(devResult))
+                Text("Journeys use the types that are on. One of them always stays on.")
             }
         }
+        .navigationTitle(Text("Transport types"))
+        .navigationBarTitleDisplayMode(.inline)
     }
+}
 
-    // MARK: The notice
-
-    private func paceNotice(_ n: PaceData.Notice) -> some View {
-        Section {
-            HStack(alignment: .top, spacing: 12) {
-                SettingIcon(symbol: "figure.walk.motion", color: .navy)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Walking speed set to \(store.t(Settings.nearestPreset(n.to).label))").font(.headline)
-                    Text("Was \(store.t(Settings.nearestPreset(n.from).label)). Based on how you walk.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button { pace.closeNotice() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
-            }
-        }
-    }
-
-    // MARK: Words
-
-    private static func modeTitle(_ m: TransportMode) -> LocalizedStringKey {
-        switch m {
-        case .train: return "Train"
-        case .tram: return "Tram"
-        case .bus: return "Bus"
-        case .ship: return "Boat"
-        case .cableway: return "Cable car and funicular"
-        }
-    }
-
-    private static func modeSymbol(_ m: TransportMode) -> String {
-        switch m {
+private extension TransportMode {
+    var symbol: String {
+        switch self {
         case .train: return "train.side.front.car"
         case .tram: return "tram.fill"
         case .bus: return "bus.fill"
@@ -309,12 +337,26 @@ struct SettingsScreen: View {
         }
     }
 
-    private static func modeColor(_ m: TransportMode) -> MapColor {
-        switch m {
+    var color: MapColor {
+        switch self {
         case .train, .cableway: return .rose
         case .tram: return .tang
         case .bus: return .navy
         case .ship: return .sun
         }
+    }
+}
+
+/// Where the walking map comes from.
+struct CreditsScreen: View {
+    var body: some View {
+        List {
+            Section {
+                Text("Walking routes follow paths from © OpenStreetMap contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).")
+                Link("OpenStreetMap copyright", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+            }
+        }
+        .navigationTitle(Text("Walking map credits"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

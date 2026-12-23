@@ -16,6 +16,7 @@ struct SantiagoApp: App {
                 .outdoorStores(app)
                 .addonStores(app)
                 .liveStores(app)
+                .modifier(AppLanguageRoot(settings: app.settings))
                 .tint(Palette.accent)
                 .preferredColorScheme(colorScheme)
                 #if DEBUG

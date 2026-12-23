@@ -1,20 +1,30 @@
 import Foundation
 
-/// The engine's clock as this device sees it: the offset the last answer's `t` shows against the device's clock, and never going
-/// back. Shared by the live vehicles and the tracking, so that a device whose clock is off (or an answer a little old) moves a
+/// The engine's clock as this device sees it: the offset the last answer's `t` shows against the app's clock (`AppClock`), and
+/// never going back. Shared by the live vehicles and the tracking, so that a device whose clock is off (or an answer a little old) moves a
 /// vehicle and counts a ride's time the same way everywhere.
 nonisolated final class EngineClock: @unchecked Sendable {
     private var offset = 0.0
     private var last = 0.0
+    /// The time of the app was changed (Settings › Testing tools): it may go back then.
+    private var era = AppClock.shared.era
+
+    /// What the app's clock was corrected by when `offset` was measured.
+    private var corrected = AppClock.shared.offset
 
     init() {}
 
     /// An answer said it was `engine` (unix s) when the device's clock said `device`.
-    func note(engine: Double, device: Double) { offset = engine - device }
+    func note(engine: Double, device: Double) {
+        if era != AppClock.shared.era { era = AppClock.shared.era; last = 0 }
+        offset = engine - device
+        corrected = AppClock.shared.offset
+    }
 
     /// The engine's clock now (unix s) for the device's `device`; never earlier than it has been.
-    func now(device: Double = Date().timeIntervalSince1970) -> Double {
-        last = max(last, device + offset)
+    func now(device: Double = AppClock.now.timeIntervalSince1970) -> Double {
+        if era != AppClock.shared.era { era = AppClock.shared.era; offset = 0; last = 0; corrected = AppClock.shared.offset }
+        last = max(last, device + offset - (AppClock.shared.offset - corrected))
         return last
     }
 }

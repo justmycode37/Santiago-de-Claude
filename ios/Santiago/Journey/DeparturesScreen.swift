@@ -46,7 +46,7 @@ final class DeparturesModel {
             board = fresh
             stationName = info.name
             realtime = info.realtime
-            updated = Date()
+            updated = AppClock.now
             phase = .loaded
         } catch is CancellationError {
             return
@@ -112,8 +112,8 @@ struct DeparturesScreen: View {
                 if shown.isEmpty {
                     emptyNote(platform == nil ? "No departures in the next hours." : "No departures from this platform soon.")
                 } else {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        ForEach(shown) { d in DepartureRow(departure: d, now: context.date) }
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        ForEach(shown) { d in DepartureRow(departure: d, now: AppClock.now) }
                     }
                 }
                 if let updated = model.updated {

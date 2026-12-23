@@ -19,7 +19,7 @@ enum DebugScene {
         "home-peek": { app, _ in app.detent = .peek },
         "home-full": { app, _ in app.detent = .large },
         "search-empty": { app, _ in app.searching = true; app.detent = .large },
-        "settings": { app, _ in app.showSettings = true },
+        "first-start": { app, _ in app.askingLocation = true },
         "departures": { app, uic in
             app.open(.departures(AppPlace(id: "stop:\(uic)", name: "Bern", coordinate: .init(latitude: 46.9488, longitude: 7.4391), kind: .stop,
                                           kanteID: Station.id(uic: uic.isEmpty ? "8507000" : uic))))
@@ -34,10 +34,12 @@ enum DebugScene {
         },
     ].merging(MapScenes.all) { a, _ in a }
 
+    static let all: [String: Run] = scenes.merging(settingsScenes) { a, _ in a }
+
     static func run(_ app: AppModel) async {
         guard let requested else { return }
         try? await Task.sleep(for: .milliseconds(700)) // the sheet is up
-        guard let scene = scenes[requested.name] else { print("no scene \(requested.name)"); return }
+        guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
         await scene(app, requested.argument)
     }
 
