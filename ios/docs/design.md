@@ -108,5 +108,5 @@ What a touch changes answers in the hand, softly and always in the same way. Sai
 | the trip was planned anew and goes on | `success` |
 | the destination is reached | `arrived` |
 
-The simulator has none. `log stream --level debug --predicate 'category == "haptics"'` says what would be felt, the scenes `haptics` and `haptics:off` play
-each once, and so does Testing tools › Haptics on an iPhone, by a tap.
+The simulator has none. `xcrun simctl spawn booted log stream --level debug --predicate 'category == "haptics"'` says what would be felt;
+the scenes `haptics` and `haptics:off` play each once. On an iPhone, Testing tools › Haptics plays each by a tap.

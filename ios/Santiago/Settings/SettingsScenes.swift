@@ -29,7 +29,7 @@ extension DebugScene {
             app.settings.settings.haptics = how != "off"
             app.openSettings(at: .developer)
             try? await Task.sleep(for: .seconds(2))
-            for h in Haptic.all { Haptics.play(h); try? await Task.sleep(for: .milliseconds(400)) }
+            for h in Haptic.all { Haptics.play(h); try? await Task.sleep(for: .seconds(h.length + 0.4)) } // (never within the one before)
         },
         // the app on another day: test-clock:2027-06-01T08:00
         "test-clock": { _, at in AppClock.shared.start(at: AppClock.parse(at) ?? AppClock.now.addingTimeInterval(86400)) },

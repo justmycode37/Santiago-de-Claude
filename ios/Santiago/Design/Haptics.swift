@@ -73,7 +73,7 @@ enum Haptics {
     }
 
     #if DEBUG
-    /// The simulator has no haptics: `log stream --level debug --predicate 'category == "haptics"'` says what would be felt.
+    /// The simulator has no haptics: `xcrun simctl spawn booted log stream --level debug --predicate 'category == "haptics"'` says what would be felt.
     private static let log = Logger(subsystem: "app.omniroute.santiago", category: "haptics")
     #endif
 }
