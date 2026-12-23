@@ -40,7 +40,8 @@ Pull to refresh; minutes go on by themselves; offline what is known, and said so
 
 **Where to?** is the same search on every page: the strip itself becomes the field and moves up to the keyboard, what is found stands over it. What differs is where it leads.
 On **Now and Explore** a destination opens the **timetable** page: from, to and swap, chips for when, via and options, below them the connections. A connection opens as a
-page; "Show on map" and Start go to the map. The arrow at the strip's end opens the timetable with nothing chosen. Places found by kind ("Restaurants") are shown on the map
+page; the round map button, a tap on one of its steps and Start go to the map. The arrow at the strip's end opens the timetable with nothing chosen: saved and
+recent places stand under the field then. The arrow back from the timetable ends the trip. Places found by kind ("Restaurants") are shown on the map
 from every page, as their list is one with it.
 
 ## Map
@@ -84,6 +85,6 @@ Right to left everything is mirrored, the swipe too.
   that sheet, whichever is on top, one after the other (`App/Shell/Covers.swift`).
 - The search (`Strip`, `SearchPageView`) has its field at the foot, on the keyboard: it is where the strip was and where the thumb is.
 - The strip asks `StripContent` (search or trip) and knows nothing of tracking itself.
-- Scenes for pictures: `now`, `now-first`, `timetable`, `map`, `explore`, `side-menu`, `side-menu:0.5` (half way),
+- Scenes for pictures: `now`, `now-first`, `timetable` (and `-start`, `-journey`, `-none`), `map`, `explore`, `side-menu`, `side-menu:0.5` (half way),
   `side-menu-map`, `search-from:explore/Bern`, `strip-trip`, `strip-trip:map`, `map-layers`, `stations`; `menu-meter` measures the menu's frames. `dev.sh shot … --calm` has
   Reduce Motion and Reduce Transparency on, `-- -santiago.width 375` is as narrow as the smallest iPhone.

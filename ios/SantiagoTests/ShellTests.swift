@@ -35,6 +35,24 @@ struct PagePathsTests {
         #expect(p[.map] == ["journeys", "journey"])
     }
 
+    @Test func aTripIsLeftOnceItIsNowhere() {
+        var on = PagePaths<String>(), now = PagePaths<String>()
+        on[.now] = ["journeys", "journey"]
+        func isLeft() -> Bool { on.isLeft(in: now) { $0.hasPrefix("journey") } }
+        now[.now] = ["journeys"]
+        #expect(!isLeft())
+        now[.now] = []
+        #expect(isLeft())
+        now[.explore] = ["journeys"]
+        #expect(!isLeft(), "still open on another page")
+        now = on
+        now.moveToMap(from: .now)
+        #expect(!isLeft(), "it goes on over the map")
+        on = now
+        now[.map] = []
+        #expect(!isLeft(), "the map's sheet sees to its own")
+    }
+
     @Test func removedOnEveryPage() {
         var p = PagePaths<String>()
         p[.now] = ["a", "b"]

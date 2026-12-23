@@ -57,6 +57,19 @@ final class TripEndsTests: XCTestCase {
         XCTAssertEqual(remembered, [], "neither a pin nor the trip left behind")
     }
 
+    func testAFieldKeepsTheTimeThatIsChosen() {
+        XCTAssertTrue(ends.fill(start: false, with: place("Bern", 7.44)))
+        XCTAssertTrue(ends.fill(start: true, with: place("Thun", 7.63)))
+        XCTAssertEqual([trip.from?.name, trip.to?.name], ["Thun", "Bern"])
+        XCTAssertEqual(Set(remembered), ["Bern", "Thun", "Thun → Bern"])
+        XCTAssertFalse(ends.fill(start: true, with: place("Bern", 7.44)), "both ends at one spot")
+        XCTAssertFalse(ends.fill(from: place("Bern", 7.44), to: place("Bern", 7.44)))
+        XCTAssertEqual(trip.from?.name, "Thun")
+        XCTAssertTrue(ends.fill(from: place("Olten", 7.90), to: place("Basel", 7.59)))
+        XCTAssertEqual([trip.from?.name, trip.to?.name], ["Olten", "Basel"])
+        XCTAssertEqual(trip.resets, 0)
+    }
+
     func testBothEndsAtOneSpotAreRefused() {
         trip.from = place("Bern", 7.44)
         XCTAssertFalse(ends.choose(place("Bern again", 7.4401)))

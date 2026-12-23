@@ -85,6 +85,18 @@ enum JourneyScenes {
             await ready(app)
             app.detent = .large
         },
+        // the timetable's page (App/Shell/ShellScenes.swift has "timetable", "timetable-start" and "timetable-journey")
+        "timetable-stand-in": { app, _ in SearchScenes.fill(); app.page = .now }, // (for SantiagoUITests)
+        "timetable-none": { app, trip in app.page = .now; await pretend(app, trip, .noRoute) },
+        "timetable-busy": { app, trip in app.page = .now; await pretend(app, trip, .failed("The journey engine can't be reached right now.")) },
+        "timetable-first": { app, _ in SearchScenes.empty(); app.page = .now; app.open(.journeys) },
+        "timetable-via": { app, trip in app.page = .now; await all["journeys-via"]!(app, trip) },
+        "timetable-step": { app, trip in // a step tapped on the page: over the map
+            app.page = .now
+            await one(app, trip)
+            app.journeys.stepWanted = StepFocus(step: 1)
+            app.showOnMap()
+        },
         // a journey
         "journey-full": { app, trip in await one(app, trip) },
         "journey-open": { app, trip in

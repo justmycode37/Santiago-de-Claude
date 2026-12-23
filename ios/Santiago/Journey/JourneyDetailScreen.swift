@@ -41,7 +41,11 @@ struct JourneyDetailScreen: View {
             }
         }
         .safeAreaBar(edge: .top, spacing: 0) {
-            JourneyHeader(title: title, onBack: { if case .journeyDetail = app.path.last { app.path.removeLast() } }, onMap: page == .map ? nil : { app.showOnMap() }) { store.end(); app.popToRoot() }
+            if isPage {
+                PageBar(onBack: back, onMap: store.journey(id: journeyID) == nil ? nil : { app.showOnMap() })
+            } else {
+                JourneyHeader(title: title, onBack: back) { store.end(); app.popToRoot() }
+            }
         }
         .ownHeader()
         .onAppear {
@@ -49,10 +53,24 @@ struct JourneyDetailScreen: View {
             #if DEBUG
             if focus == nil { focus = JourneyScenes.step }
             #endif
+            takeStep()
             // (back from a screen on top of this one: the step is still the one looked at)
             if let j = store.journey(id: journeyID), let t = store.timelines[j.id] { show(focus, j, t) }
         }
-        .onDisappear { store.focusedPart = nil }
+        .onChange(of: store.stepWanted) { _, _ in takeStep() }
+        .onDisappear { if !isPage { store.focusedPart = nil } }
+    }
+
+    /// On a page of its own rather than over the map.
+    private var isPage: Bool { page != .map }
+
+    private func back() { if case .journeyDetail = app.path.last { app.path.removeLast() } }
+
+    /// A step that was tapped on the page is the one the map looks at.
+    private func takeStep() {
+        guard !isPage, let step = store.stepWanted else { return }
+        store.stepWanted = nil
+        focus = step
     }
 
     // MARK: Content
@@ -65,6 +83,7 @@ struct JourneyDetailScreen: View {
 
     private func content(_ j: Journey, _ t: JourneyTimeline, _ c: SheetContext) -> some View {
         VStack(alignment: .leading, spacing: 18) {
+            if isPage { PageTitle(title).padding(.bottom, -18) }
             JourneyHead(timeline: t, context: c, shared: store.shared, offline: !store.isOnline)
             let notices = t.notices()
             if !notices.isEmpty {
@@ -98,7 +117,12 @@ struct JourneyDetailScreen: View {
     // MARK: The map
 
     private func show(_ f: StepFocus?, _ j: Journey, _ t: JourneyTimeline) {
-        guard page == .map else { return store.focusedPart = f.flatMap { t.part(ofStep: $0.step) } }
+        if isPage { // (there is no map here: the journey goes on over it, at that step)
+            guard let f else { return }
+            focus = nil
+            store.stepWanted = f
+            return app.showOnMap()
+        }
         guard let f else {
             store.focusedPart = nil
             JourneyMapLayer.fit(j, app: app)
@@ -139,7 +163,7 @@ private struct JourneyHead: View {
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) { times(head.times).fixedSize(); summary(head.summary).fixedSize() }
-                VStack(alignment: .leading, spacing: 2) { times(head.times); summary(head.summary).fixedSize(horizontal: false, vertical: true) }
+                VStack(alignment: .leading, spacing: 2) { times(head.times).lineLimit(1).minimumScaleFactor(0.6); summary(head.summary).fixedSize(horizontal: false, vertical: true) }
             }
             if timeline.rides.count > 1 || timeline.via != nil { JourneyChainView(chain: timeline.chain()).padding(.vertical, 2) }
             if timeline.hasEnded(now: context.now, context.span) { QuietLine(text: Text("This journey has ended"), symbol: "checkmark.circle") }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension View {
-    /// Opens links to shared journeys, and tells the journeys when the app comes back and goes away.
+    /// Opens links to shared journeys, tells the journeys when the app comes back and goes away, and ends the trip once its page is left.
     func journeyLinks() -> some View { modifier(JourneyLinks()) }
     /// Shows what the journeys say for a moment, `foot` points over the bottom of the page or the sheet, whichever is on top.
     func journeyNotices(isOn: Bool = true, foot: CGFloat = 12) -> some View { modifier(JourneyNotices(isOn: isOn, foot: foot)) }
@@ -19,6 +19,22 @@ private struct JourneyLinks: ViewModifier {
             .onChange(of: scene) { _, phase in
                 if phase == .active { Task { await store.returned() } } else if phase == .background { store.keepCopy() }
             }
+            .onChange(of: app.paths) { old, now in if old.isLeft(in: now, Self.isTrip) { left() } }
+    }
+
+    nonisolated private static func isTrip(_ route: SheetRoute) -> Bool {
+        switch route {
+        case .journeys, .journeyDetail: true
+        default: false
+        }
+    }
+
+    /// Back from the timetable: the trip is over, as with the ✕ over the map. (Once the page is gone, so that it does not empty on its way out.)
+    private func left() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            if !app.paths.everywhere.contains(where: Self.isTrip) { store.end() }
+        }
     }
 
     private func open(_ url: URL) {

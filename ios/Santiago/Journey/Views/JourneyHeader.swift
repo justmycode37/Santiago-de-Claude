@@ -1,12 +1,10 @@
 import SwiftUI
 
 /// The head of the journeys and of a journey: a large name at the leading edge, the round ✕ at its end, and the round arrow before
-/// it where there is something to go back to. Put it in a `safeAreaBar(edge: .top)`: what scrolls under it blurs out.
+/// it where there is something to go back to; on the pages without a map it is a `PageBar`. Put it in a `safeAreaBar(edge: .top)`: what scrolls under it blurs out.
 struct JourneyHeader: View {
     let title: Text
     var onBack: (() -> Void)?
-    /// Shows it on the map, where it is on a page without one.
-    var onMap: (() -> Void)?
     let onClose: () -> Void
 
     var body: some View {
@@ -17,7 +15,6 @@ struct JourneyHeader: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            if let onMap { RoundButton("map", label: "Show on the map", action: onMap) }
             CloseButton(label: "Close journey", action: onClose)
         }
         .padding(.horizontal, 20)

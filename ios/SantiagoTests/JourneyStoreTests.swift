@@ -416,6 +416,7 @@ final class JourneyStoreTests: XCTestCase {
         answer(Fx.direct("a", dep: 40))
         await plan()
         XCTAssertTrue(store.canJoin)
+        app.location.simulate(bern.coordinate) // (at the friend's start, wherever the simulator was left)
         store.joinTrip()
         XCTAssertEqual(store.join?.needsStart, true)
         XCTAssertEqual(store.phase, .idle)

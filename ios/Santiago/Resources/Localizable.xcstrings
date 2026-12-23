@@ -14579,6 +14579,28 @@
         }
       }
     },
+    "Finds the connections": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sucht die Verbindungen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cherche les liaisons"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca i collegamenti"
+          }
+        }
+      }
+    },
     "Finds vehicles in the camera’s picture (YOLOX-tiny).": {
       "localizations": {
         "de": {
@@ -28770,6 +28792,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scegliere una destinazione qui sopra, oppure cercare un luogo e toccare «Indicazioni»."
+          }
+        }
+      }
+    },
+    "Pick a destination above.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie oben ein Ziel."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez une destination ci-dessus."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli una destinazione qui sopra."
           }
         }
       }

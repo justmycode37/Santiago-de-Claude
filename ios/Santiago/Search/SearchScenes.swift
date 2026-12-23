@@ -54,9 +54,9 @@ enum SearchScenes {
         "search-history": { _, _ in fill(); store?.page = .history },
     ]
 
-    /// In the scene "search-stand-in" the app's place search: one station, and no network.
+    /// In the scenes "search-stand-in" and "timetable-stand-in" the app's place search: one station, and no network.
     static var standIn: PlaceSearch? {
-        guard DebugScene.requested?.name == "search-stand-in" else { return nil }
+        guard ["search-stand-in", "timetable-stand-in"].contains(DebugScene.requested?.name) else { return nil }
         return PlaceSearch(engine: OneStation(), web: SearchWeb { _, _ in throw URLError(.notConnectedToInternet) }, memory: AnswerMemory(), pictures: WikidataMemory())
     }
 

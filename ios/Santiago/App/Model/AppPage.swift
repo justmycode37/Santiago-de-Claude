@@ -34,6 +34,11 @@ nonisolated struct PagePaths<Route: Hashable>: Equatable {
 
     mutating func clear() { stacks = [:] }
 
+    /// What was open on Now or Explore has been left for good: it is nowhere any more, also not on the map.
+    func isLeft(in now: PagePaths, _ isIt: (Route) -> Bool) -> Bool {
+        AppPage.allCases.contains { $0 != .map && self[$0].contains(where: isIt) } && !now.everywhere.contains(where: isIt)
+    }
+
     /// "Show on map": what is open on a page goes on there, in place of what the map had.
     mutating func moveToMap(from page: AppPage) {
         guard page != .map, !self[page].isEmpty else { return }
