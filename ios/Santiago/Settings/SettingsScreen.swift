@@ -200,7 +200,7 @@ struct SettingsScreen: View {
                            step: Settings.maxWalkStep)
             SettingToggle(title: "Vibrate before your stop", symbol: "iphone.radiowaves.left.and.right", isOn: s.alightBuzz)
             SettingToggle(title: "Trip on the lock screen",
-                          note: "While you follow a trip, a quiet notification shows its next step, and one with sound if a platform changes or a ride is cancelled.",
+                          note: "While you follow a trip, the Lock Screen shows its next step, and notifications tell you when to get off, if you miss a ride, and if a platform changes or a ride is cancelled.",
                           symbol: "platter.filled.bottom.iphone", isOn: s.tripNotice)
         } header: {
             Text("Walking and accessibility").id(SettingsPlace.access)
