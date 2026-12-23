@@ -6,12 +6,15 @@ import Foundation
 /// for hundreds of metres right above a railway tunnel (Bahnhofplatz in Zürich).
 nonisolated struct RailTunnels: Sendable {
     private var trains: TunnelLines, trams: TunnelLines
+    /// How high the rails lie in them. (Its own copy for each who asks: it remembers.)
+    let heights: TunnelHeights
 
     var count: Int { trains.count + trams.count }
 
     init(trains: [[CLLocationCoordinate2D]], trams: [[CLLocationCoordinate2D]] = []) {
         self.trains = TunnelLines(trains)
         self.trams = TunnelLines(trams)
+        heights = TunnelHeights(trains: trains, trams: trams)
     }
 
     /// One encoded polyline (precision 5) a line: those of trains, an empty line, those of trams and metros.
@@ -20,6 +23,30 @@ nonisolated struct RailTunnels: Sendable {
             part.filter { !$0.isEmpty }.map { Polyline.decode(String($0), precision: 5) }
         }
         self.init(trains: parts.first ?? [], trams: parts.count > 1 ? parts[1] : [])
+    }
+
+    /// The parts of a ride in tunnels, in shares of its length on the map (as `MapShape.trim` counts).
+    /// Shorter ones than a bridge over the tracks do not count, nor do gaps in one that are no longer.
+    func stretches(of way: [CLLocationCoordinate2D], _ mode: LineMode) -> [ClosedRange<Double>] {
+        guard way.count > 1, mode == .train || mode == .tram else { return [] }
+        let p = way.map { (x: ($0.longitude + 180) / 360, y: MapFit.mercatorY($0.latitude)) }, lengths = zip(p, p.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }, all = lengths.reduce(0, +)
+        guard all > 0 else { return [] }
+        let metre = 1 / (MapZoom.equatorM * cos(way[0].latitude * .pi / 180)), shortest = 40 * metre
+        var out: [(from: Double, to: Double)] = [], done = 0.0
+        for (i, l) in lengths.enumerated() where l > 0 {
+            defer { done += l }
+            // (a long straight piece may go in and out of one)
+            let n = max(1, Int((l / (30 * metre)).rounded(.up)))
+            func at(_ k: Int) -> CLLocationCoordinate2D {
+                let t = Double(k) / Double(n)
+                return CLLocationCoordinate2D(latitude: way[i].latitude + (way[i + 1].latitude - way[i].latitude) * t, longitude: way[i].longitude + (way[i + 1].longitude - way[i].longitude) * t)
+            }
+            for k in 0..<n where (mode == .tram ? trams : trains).isUnder(at(k), at(k + 1)) {
+                let from = done + l * Double(k) / Double(n), to = done + l * Double(k + 1) / Double(n)
+                if let last = out.last, from - last.to < shortest { out[out.count - 1].to = to } else { out.append((from, to)) }
+            }
+        }
+        return out.filter { $0.to - $0.from >= shortest }.map { min(1, $0.from / all)...min(1, $0.to / all) }
     }
 
     /// Whether what lies from `a` to `b` on the rails of such a vehicle is in a tunnel (its middle is).
@@ -75,8 +102,11 @@ private nonisolated struct TunnelLines: Sendable {
 }
 
 extension RailTunnels {
-    /// The app's own, read off the main actor.
-    nonisolated static func load() async -> RailTunnels? {
+    /// The app's own, read once, off the main actor.
+    nonisolated static func load() async -> RailTunnels? { await all.value }
+    private static let all = Task { await read() }
+
+    private nonisolated static func read() async -> RailTunnels? {
         await Task.detached(priority: .utility) {
             guard let url = Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt")
                     ?? Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt", subdirectory: "Data/Map"),

@@ -12,6 +12,17 @@ the photo: land, roofs, walls, bridges and vehicles are in the palette's neutral
 calm tone, and light alone gives them their form. The map opens in 3D (about 45° at home
 from zoom 14, one button for 2D and 3D), so the budgets hold for the normal case and not for a special one.
 
+### Soft, as if cast in plaster
+The whole world has one look: every shape, height and place is true, and every edge a little rounded. There is one strength and no switch for it (`WorldShaders.soft`).
+
+- **The light goes over an edge within 0.6 m**, from a wall to the roof, from one wall to the next. It is done once, as the finished picture is put into the map (`WorldShaders.compose`):
+  a pixel near an edge takes the mean of the tones on the thing itself within a ball of that size, which is what a rounded edge would show. No triangles, no other shapes; an outline
+  stays where it is, and as sharp.
+- **A shader says how much of it a thing gets**: `softly(colour, share)` in place of `float4(colour, 1)`. Houses 1, landmarks 0.4 (their ornaments are finer than a wall), a station's walls and
+  roofs 1, sheets of glass 0.6. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
+- **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls.
+- Tried and left out: shade drawn from the depth picture (a rim round every outline) and corners cut off the houses themselves (many triangles, hardly to be seen).
+
 ## One map, two pictures
 
 | | Flat (pitch 0) | Tilted |
@@ -77,7 +88,9 @@ World/
   Buildings/   swissBUILDINGS3D, landmarks
   Bridges/     decks from swissTLM3D, and their height for what runs on them
   Nature/      trees, water, sky and haze
-  Traffic/     vehicles, the journey's lines, signs and names
+  Traffic/     vehicles, the journey's lines and signs
+  Names/       the names of the flat map
+  Lines/       the journey and the map's other lines
 ```
 
 - **`WorldFrame`** (Model): positions are metres east, north and up from an anchor near the camera, in the map's projection
@@ -155,7 +168,7 @@ is seen at, painted with CoreGraphics on a background thread (one at a time), gi
 does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` adds what makes mountains of white cloth, very quietly: swisstopo's rock drawing
 (`hachure`), scree, glaciers as the lightest tone; and it takes the outlines of houses back to a breath, for where no building has come yet. Water is marked in the page's fourth
 channel and mirrors the sky a little at a flat angle; it does not move. Satellite comes from SWISSIMAGE tiles, four to a page.
-Names are ours too in the world: placed at the land's height, with collisions and taps.
+Names are ours too in the world ([below](#names)).
 
 ### Buildings
 - The rules learned on the web hold (`docs/map-terrain.md`): cells picked by nearness, faces welded, walls on terraces, the journey seen through buildings in its way.
@@ -176,7 +189,7 @@ Names are ours too in the world: placed at the land's height, with collisions an
 - That made the towns cheaper too: without the pass for the lines and the hidden walls Bern by the station has 148,000 triangles instead of 203,000,
   the old town at zoom 17 173,000 instead of 305,000, 2.2 ms instead of 3.6 on the graphics chip of a Mac.
 - Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station's walls
-  have a trace of petrol, its roofs are like everybody's: a tinted flat roof looks like water. Roofs without walls (`Offenes Gebaeude`, `Flugdach`: the Baldachin in Bern) are a
+  have a breath of petrol, its roofs are like everybody's: a tinted flat roof looks like water. Roofs without walls (`Offenes Gebaeude`, `Flugdach`: the Baldachin in Bern) are a
   sheet of light grey one sees a quarter through (one of the four samples of a pixel stays open, so nothing has to be sorted), with a soft shadow on the ground. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in the photo (the Prime Tower's roof lies 14 m beside
   its foot) and get their mean colour.
 - A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 96 MB are kept.
@@ -219,7 +232,7 @@ Drawn by the world **in both views**. As Core Animation layers of the flat map 2
 - So the world also draws at 0° of tilt, but there nothing except the vehicles, and no frame when none moves in view.
 - Taps on them and the chosen one's label stay with the map.
 
-### Nature, names
+### Nature
 Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km. They are **soft figures as if of clay** (`TreeShape`): plump crowns of two or three
 lumps on a short, thick trunk, rounded cones, low bushes; one matte tone, light from above worked out for each pixel, so no facets at any distance, no outlines, and no two quite alike. Which kind a tree is the scan does not say: more cones the higher up, bushes below 3 m.
 - 180 triangles near by, 90 from 150 m, 54 from 320 m, 12 from 1,000 m (a round lid that always looks at the eye); up to twice as far where there is room. All kinds of one fineness share their triangles, so a tile of trees is one draw. When there
@@ -232,8 +245,43 @@ lumps on a short, thick trunk, rounded cones, low bushes; one matte tone, light 
 - A tree grows out of the ground at a distance of its own as one comes nearer, so none ever appears. Where only some are left the crowns are wider, so a wood stays closed.
 - With satellite pictures it has the colour the photo has at its place.
 
-The journey's line as a ribbon on the land, seen through what hides it. Names, stops and signs
-stand upright at the land's height, faded behind mountains, placed by the same rules as on the flat map.
+### Lines
+The journey, a hike, a walk, a recorded track and the edges of areas, on the land (`World/Lines/`, the web's `xray.ts`). They are the flat map's shapes with their colours, widths and dashes.
+
+- **Seen through**: two draws of the same corners. The first comes with the solid things, after houses and trees and before the vehicles, and only where something is in front: about a third as strong. The
+  second is the line itself, where one sees it. Nothing is read back from the depth.
+- **In a tunnel** a ride goes straight from portal to portal through the mountain, a little stronger than behind a house, with a small sign at both ends. `RailTunnels.stretches` finds where:
+  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out.
+- **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
+- **Corners** are chosen away from the main thread by how far they are from the eye (`WorldLines`), 12 000 at most, and once more when the eye has gone a tenth of its distance. Their
+  heights are looked up for 0.1 ms in a frame; until then the old ones are drawn.
+- **Width** is the flat map's in the middle of the screen, about half of it far away.
+- **Heights in tunnels** for whoever needs them, trains too: `TunnelHeights`. OpenStreetMap's pieces that meet are one tunnel; forks lie between the portals round them.
+
+Not there: what fills an area (the circle of how exact a position is), and overlays of tiles.
+
+### Names
+MapLibre's names lie under the world. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:
+
+- **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
+  is drawn from (one source, one folder on the disk). A name is worked out **for the zoom its place is seen at**: in the middle of the screen that is the map's zoom, so nothing
+  changes when the map tilts; far away it is a smaller one, with fewer and smaller names, and coarser tiles.
+- **How it looks**: swisstopo's own letters (`NameGlyphs`, from the font files MapLibre reads too), set by the same rules (`NameWriting`): size, colour, halo, line breaks, side of
+  the spot. Drawn on a background thread, each once. The typeface is not in the app: it is fetched and kept like a tile.
+- **On the map** they are markers of the lowest rank (`Map/Layers/WorldNamesLayer.swift`). So they share one layout with the stops' names (`MapLabelLayout`: stops first, then by the
+  order of the style's layers), fade as those do, and cost a frame no more than being moved.
+- **Room**: a name without room takes its spot or line with it. Those that stand somewhere in the middle of a quarter, a wood or a lake may go 13 points up or down for a stop's dot,
+  and keep that place while it is free.
+- **How many**: 40 at most (`MapLabelLayout.most`), the most important first; names of streets and rivers come after those of places. While the map moves they are laid out four
+  times a second (MapLibre's own: three), between that they only move. One without room has no view.
+- **Vehicles go first**: the world decides which of their badges and signs are seen and says where (`MapWorld.labels`, `MapHost.labelsMoved`), names give way to those, and one that has gone comes
+  back only with 8 points to spare. What is chosen and the traveller's own signs go before the vehicles (`MapHost.firstLabels`).
+- **Streets and rivers** have their name once, upright, at the middle of the longest line, streets from zoom 15 where the street is about as long as its name. Summits
+  stand 14 points above their top on a thin line.
+- **Behind a mountain** names and stops fade out: `WorldFrame.hides` goes from the place towards the eye over the land's heights. A few are looked at in each frame (0.06 ms), all of
+  them within about a second, and all once more when the map has come to rest. The traveller, the journey's own signs and what is chosen are always seen. Buildings hide nothing.
+
+Not there: numbers of roads, heights along contour lines, names along glaciers (all lie flat on the ground), and swisstopo's small pictures beside sights and waterfalls (their names are).
 
 ## Budgets
 

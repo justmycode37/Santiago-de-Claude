@@ -182,11 +182,12 @@ nonisolated struct PhotoSource: TileSource {
     }
 }
 
-/// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What the ground does not draw of them (names, their own shading) is left out, the rest kept packed.
+/// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What neither the ground nor its names need is left out (their own shading), the rest kept packed.
 nonisolated struct VectorSource: TileSource {
-    let name: String, version = 2
+    let name: String, version = 3
     let limit = 120_000_000
-    private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree"]
+    private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
+                                              "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
     func proof(_ key: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/tiles.json") }
     func url(_ k: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/\(k.level)/\(k.x)/\(k.y).pbf") }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
@@ -196,8 +197,8 @@ nonisolated struct VectorSource: TileSource {
         w.add([UInt8](try (data as NSData).compressed(using: .lzfse) as Data))
         return try w.blob()
     }
-    static func tile(_ blob: TileBlob, names: Set<String>) -> VectorTile? {
+    static func tile(_ blob: TileBlob, names: Set<String>, points: Bool = false) -> VectorTile? {
         let packed = blob.read(0, as: UInt8.self) { Data($0) }
-        return (try? (packed as NSData).decompressed(using: .lzfse) as Data).flatMap { try? VectorTile($0, names: names) }
+        return (try? (packed as NSData).decompressed(using: .lzfse) as Data).flatMap { try? VectorTile($0, names: names, points: points) }
     }
 }

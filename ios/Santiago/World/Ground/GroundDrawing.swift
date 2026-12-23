@@ -24,10 +24,14 @@ actor GroundDrawing {
     /// the screen's, this is between the two.
     static let points = 1.5 * 2.0.squareRoot(), below = log2(points)
 
+    /// A style of the flat map, as the app has it.
+    static func file(_ name: String) -> Data? {
+        let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: name, withExtension: "json") ?? folder?.appending(path: "\(name).json")
+        return url.flatMap { try? Data(contentsOf: $0) }
+    }
+
     private static func style(dark: Bool) -> GroundStyle? {
-        guard let url = Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json", subdirectory: "Data/Map")
-            ?? Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json") ?? folder?.appending(path: dark ? "ground-dark.json" : "ground-light.json"),
-            let data = try? Data(contentsOf: url) else { return nil }
+        guard let data = file(dark ? "ground-dark" : "ground-light") else { return nil }
         return try? GroundStyle(data).world(dark: dark)
     }
     /// Where the styles are when there is no app round this: tests and tools.

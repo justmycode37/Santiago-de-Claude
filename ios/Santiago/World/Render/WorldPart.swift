@@ -42,6 +42,8 @@ extension WorldPart {
 protocol WorldGround: AnyObject {
     /// Metres above the sea, as finely as it is known now; nil where it is not. Called often: a look into a table.
     func height(at p: CLLocationCoordinate2D) -> Double?
+    /// Another number whenever a height may have become another.
+    var version: Int { get }
     /// How far off that height may still be, metres: finer land may be on its way. nil: it is not known at all.
     func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
@@ -149,8 +151,8 @@ struct WorldLook: Equatable {
 
     static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
 
-    static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.34, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
-                                 wall: rgb(0xE5E5E5), roof: rgb(0xFFFFFF), edge: rgb(0xBDBDBD), shade: 0.17)
-    static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.3, sky: rgb(0x151515), haze: rgb(0x191A1B), hazeAway: 30_000,
-                                wall: rgb(0x303234), roof: rgb(0x3C3E40), edge: rgb(0x56585B), shade: 0.4)
+    static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.29, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
+                                 wall: rgb(0xE5E5E5), roof: rgb(0xFFFFFF), edge: rgb(0xBDBDBD), shade: 0.19)
+    static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.44, sky: rgb(0x151515), haze: rgb(0x161717), hazeAway: 30_000,
+                                wall: rgb(0x323436), roof: rgb(0x4A4C4E), edge: rgb(0x56585B), shade: 0.4)
 }
