@@ -7,6 +7,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var location: CLLocation?
     /// Degrees clockwise from true north, nil when unknown.
     private(set) var heading: CLLocationDirection?
+    /// How far off the heading can be, degrees; negative while the compass is disturbed, nil before it has said anything.
+    private(set) var headingAccuracy: CLLocationDirectionAccuracy?
     private(set) var authorization: CLAuthorizationStatus
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
@@ -62,7 +64,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let h = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
-        Task { @MainActor in self.heading = h }
+        let accuracy = newHeading.headingAccuracy
+        Task { @MainActor in
+            self.heading = h
+            self.headingAccuracy = accuracy
+        }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {

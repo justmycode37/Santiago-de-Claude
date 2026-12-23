@@ -38,5 +38,5 @@ enum PrivacyNotice {
     ]
 
     /// Websites that open only when you tap a link to them.
-    static let links = ["www.sbb.ch", "www.openstreetmap.org"]
+    static let links = ["www.sbb.ch", "www.openstreetmap.org", "api.panoramax.xyz", "www.mapillary.com"]
 }

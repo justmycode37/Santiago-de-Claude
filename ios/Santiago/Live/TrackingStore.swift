@@ -142,7 +142,7 @@ final class TrackingStore {
     private func keepAwake(_ on: Bool) {
         guard on != keepingAwake else { return }
         keepingAwake = on
-        UIApplication.shared.isIdleTimerDisabled = on
+        StayAwake.set(on, for: self)
         app.location.setTracking(on)
     }
 
