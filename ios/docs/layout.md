@@ -1,0 +1,71 @@
+# The base layout
+
+Decided by the user on 23 December 2026, from sketches (`images/layout-sketch.png`: the measure for places, sizes and what is on a page; the
+look itself is in [design.md](design.md)). It replaces the map with a sheet that is always there, the ••• fan and the settings button.
+
+Not another maps app and not another timetable form: the app **answers first**. What people open it for, and where the answer is:
+
+| "I have to get to work" | **Now** says when to leave, without typing |
+|---|---|
+| "What leaves here?" | **Now**, just below |
+| "Where is it?" | **Map** |
+| "What can I do today?" | **Explore** |
+| "I'm on my way" | **the strip** above the tabs, on every page |
+| settings, trips, rarely used things | **the side menu** |
+
+## Always there
+
+- **Three tabs** at the bottom on Liquid Glass: Now, Map (in the middle), Explore. Outline symbols, the chosen one filled, on a quiet pill with its word. A finger
+  that slides along the bar takes the pill with it. The system's `TabView` if it can look and move like this, else a bar of our own.
+- **The strip** above it, as wide as the screen but for its margins: "Where to?" with the pin, and the turn arrow, which opens the timetable with both ends.
+  Under way it is the trip instead: line badge, next step in a few words, grey second line, a chevron; a tap opens the guide on the map.
+  It stays the same view while pages change (as the song in Apple Music does).
+- **Top left** two lines: the side menu. **Top right** one round button at most (Now and Map: where I am; the compass under it while the map is turned).
+- No sheet while there is nothing in it. A card, a search, journeys and the guide come up as the sheet over the map, over the strip and the tabs too; its ✕
+  or pulling it down brings those back.
+
+## Now
+
+Large heading. A card each for **Work, Home and the usual routes** (saved trips, then the ones searched most; at most four, worked out on the phone, nothing new
+is sent anywhere): name, first line and platform, and large at the end *in how many minutes to leave*, with the arrival below. The next one if the first cannot
+be reached any more; "from here" is where you are. A tap opens its connections, holding it changes or removes it. A place that is where you are already has no card.
+Below: **From here**, the departures of the nearest stops as they are today. First day: one quiet row "Add Home and Work", then the departures.
+Pull to refresh; minutes go on by themselves; offline what is known, and said so.
+
+**Where to? from Now** opens the **timetable** page: from, to and swap, chips for when, via and options, below them the connections. Nothing chosen yet: saved and
+recent places under the field. A connection opens as a page; "Show on map" and Start go to the map.
+
+## Map
+
+The map as it is, 3D included, all the way to the edges, with nothing on it but the two round buttons, the strip and the tabs. **Where to? from the map** is the same search;
+places and ways are shown on the map with the sheet (trip card at the top, connections below), as today. Views (normal, satellite, 3D), events and places on the map
+and the piste map: a small sheet behind **holding or tapping a layers button** that stands under the location button.
+
+## Explore
+
+No map. **Good for today**: up to five suggestions that are true now, each with how to get there from here (minutes on foot or by train): events near you, ski areas with
+lifts open, hikes for the season and the light that is left, day trips. Below: large tiles **Skiing, Hiking, Events, Day trips** (and Mountain biking in summer), each opening its list.
+Only data the app has already; nothing made up, no advertising, and why something is suggested is said in its grey line. An add-on that is off is offered by its
+tile with one word more ("Get"). What needs a map opens it on the Map page.
+
+## The side menu
+
+As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywhere brings it in with the finger; on the map only the two lines do (a swipe moves the map). The page
+**stays where it is and blurs** the further the menu is in, more at the left; the menu's texts slide in over it. Not a panel, no edge, no shadow.
+
+- Now, Map, Explore (large)
+- **Trips**: under way (with a dot), planned, saved; the latest five, then "All trips"
+- **More**: AR camera, Stations in 3D, Follow a train, Saved places, Piste maps (when there are any near), Add-ons
+- At the bottom, floating: **New trip** (the one filled capsule) and on one piece of glass search, light or dark (held: as the iPhone), settings
+
+A tap beside it, a swipe back or choosing something closes it. VoiceOver: a page of its own with "Close"; Reduce Motion: it fades; Reduce Transparency: a plain ground.
+Right to left everything is mirrored, the swipe too.
+
+## How it is built
+
+- `AppPage` (now, map, explore) in `AppModel.page`; `App/Shell/`: `RootView`, `PageTabs`, `Strip`, `SideMenu`. The pages are `Now/NowPage.swift`, `Map/MapPage.swift`,
+  `Explore/ExplorePage.swift`; each stays alive while another is on show, and the map rests while it is covered.
+- Now and Explore have a `NavigationStack` of their own (`app.paths[.now]`), the map's is the sheet's. `app.open(_:)` is still the only way to open something: a route that needs the
+  map (`SheetRoute.needsMap`: a guide, a vehicle, slopes, a hike's way) goes to the Map page and its sheet, any other opens on the page that is on show.
+- The strip asks `StripContent` (search or trip) and knows nothing of tracking itself.
+- Scenes for pictures: `now`, `now-first`, `timetable`, `map`, `explore`, `side-menu`, `side-menu:0.5` (half way), `strip-trip`.
