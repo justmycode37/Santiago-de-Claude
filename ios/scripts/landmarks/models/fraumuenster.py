@@ -17,6 +17,8 @@ IGNORE = []
 def build(b):
     if b.lod == 2: far(b); tower(b); spire(b); return
     nave(b); aisles(b); west(b); transept(b); choir(b); chapel(b); tower(b); spire(b)
+    if b.lod == 0:  # two rods on the ridge
+        with b.part('nave'): [b.beam((x, y, 435.4), (x, y, 436.76), 0.09, 0.09, 'steel') for x, y in ((21.4, 1.3), (-3.5, 1.1))]
 
 
 def far(b):
