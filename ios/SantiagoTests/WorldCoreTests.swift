@@ -215,6 +215,14 @@ struct WorldBudgetTests {
         #expect(b.step == 0)
     }
 
+    /// The land gets lighter before the picture gets coarse, and long before houses go: no step takes more than one thing, and none gives one back.
+    @Test func lighterLandComesBeforeFewerHouses() {
+        let steps = Budget.steps, light = steps.firstIndex { $0.isLight }, fewer = steps.firstIndex { $0.radius < 1 }
+        #expect(light == 2 && fewer == 4 && steps[2].resolution == steps[1].resolution)
+        for (a, b) in zip(steps, steps.dropFirst()) { #expect(a.resolution >= b.resolution && a.radius >= b.radius && a.error <= b.error && (b.isLight || !a.isLight)) }
+        #expect(Budget.light.land < Budget.triangles.land && Budget.light.trees < Budget.triangles.trees)
+    }
+
     @Test func itEndsSomewhere() {
         var b = Budget()
         run(&b, 1000, 1 / 20)
@@ -319,6 +327,20 @@ struct WorldTileTests {
         q.again()
         let now = q.start(now: 4)
         #expect(now == [.init(source: 0, key: key(3))])
+    }
+
+    /// The network was away for minutes: the gap in the picture closes half a minute later at most.
+    @Test func whatKeepsFailingIsTriedEveryHalfMinute() {
+        var q = TileQueue(), now = 0.0
+        let k = TileKey(16, 1, 1)
+        q.want(0, [.init(key: k, rank: 1)])
+        for _ in 0..<12 {
+            #expect(q.start(now: now).count == 1)
+            _ = q.finish(.init(source: 0, key: k), .failed, now: now)
+            let next = q.nextTry ?? .infinity
+            #expect(next > now && next <= now + 30)
+            now = next
+        }
     }
 
     private struct Numbers: TileSource {

@@ -6,7 +6,8 @@ nonisolated struct Budget: Sendable {
     struct Quality: Equatable, Sendable {
         /// Of the screen's pixels each way.
         var resolution = 1.0
-        var farTrees = true
+        /// Lighter land: fewer triangles of it, no trees far away, and of the strokes on rock only the main ones.
+        var isLight = false
         /// How far there are buildings, of what there would be.
         var radius = 1.0
         /// Points the land may be off.
@@ -17,15 +18,17 @@ nonisolated struct Budget: Sendable {
     static let steps: [Quality] = [
         Quality(),
         Quality(resolution: 0.85),
-        Quality(resolution: 0.7),
-        Quality(resolution: 0.7, farTrees: false),
-        Quality(resolution: 0.7, farTrees: false, radius: 0.7),
-        Quality(resolution: 0.7, farTrees: false, radius: 0.5, error: 7),
+        Quality(resolution: 0.85, isLight: true),
+        Quality(resolution: 0.7, isLight: true),
+        Quality(resolution: 0.7, isLight: true, radius: 0.7),
+        Quality(resolution: 0.7, isLight: true, radius: 0.5, error: 7),
     ]
 
     /// Triangles in one frame: of all parts, and of the land and the buildings. Beyond the first the chip's own memory may
     /// not hold them, and a frame would be lost.
     static let triangles = (all: 700_000, land: 380_000, buildings: 260_000, trees: 160_000)
+    /// The same of lighter land.
+    static let light = (land: 220_000, trees: 80_000)
 
     /// What the phone asks for by itself: a warm one or one that saves power starts further down, with fewer frames.
     enum Strain: Int, Sendable { case none, some, much }

@@ -85,8 +85,8 @@ struct ARScreen: View {
 
     /// What the live tracking says of this journey; nothing when it follows another one.
     private func trip(_ context: ARGuidanceContext, _ tracking: TrackingStore, waiting: Int?) -> TrackedTrip? {
-        tracking.plan.flatMap {
-            TrackedTrip(context, following: tracking.journeyID, plan: $0, track: tracking.track, place: tracking.place, now: tracking.now, waiting: waiting)
+        tracking.follower.flatMap {
+            TrackedTrip(context, following: tracking.journeyID, plan: TrackedPlan($0), track: $0.track, place: tracking.place, now: tracking.now, waiting: waiting)
         }
     }
 

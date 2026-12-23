@@ -50,6 +50,10 @@ struct MapScreen: View {
         guard app.map.layers.isEmpty else { return }
         search.attach(app)
         search.use(places)
+        search.openLine = { [live, app] line in
+            live.show(line: line)
+            app.open(.line)
+        }
         if let stops = app.stops as? StopStore { app.map.add(StopsMapLayer(app: app, store: stops)) }
         outdoors.addLayers(app)
         app.map.add(JourneyMapLayer(app: app, tracking: tracking))

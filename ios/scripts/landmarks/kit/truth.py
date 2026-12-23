@@ -17,11 +17,11 @@ class Truth:
     def points(s): return s._npz('points.npz')
     @property
     def ground(s):
-        """The bare ground, as the app draws it: under a hollow building brought down to `ground` in landmarks.json."""
+        """The bare ground, as the app draws it: under a hollow building brought to `ground` in landmarks.json."""
         g = s._npz('ground.npz'); hole, _ = fr.lowered_land(s.l)
         if g and hole:
             from shapely import Polygon, contains_xy
-            h, w = g['z'].shape; x, y = np.meshgrid(g['x0'] + np.arange(w) * g['step'], g['y0'] + np.arange(h) * g['step']); k = contains_xy(Polygon(hole['polygon']), x, y); g['z'] = np.where(k, np.minimum(g['z'], hole['max']), g['z'])
+            h, w = g['z'].shape; x, y = np.meshgrid(g['x0'] + np.arange(w) * g['step'], g['y0'] + np.arange(h) * g['step']); k = contains_xy(Polygon(hole['polygon']), x, y); g['z'] = np.where(k, np.clip(g['z'], hole.get('min', -np.inf), hole.get('max', np.inf)), g['z'])
         return g
     @property
     def surface(s): return s._npz('surface.npz')

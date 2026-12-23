@@ -86,6 +86,34 @@ import Testing
         }
     }
 
+    /// A path is as wide as a path from close by, however many points the flat map gives it; from afar, and for a road, it stays as the flat map has it.
+    @Test func aPathIsNotAsWideAsARoad() async throws {
+        func style(_ name: String, _ width: Double) throws -> GroundStyle {
+            try GroundStyle(Data(##"{"layers":[{"id":"\##(name)","type":"line","source":"base","source-layer":"transportation","filter":["==",["get","class"],"motorway"],"paint":{"line-width":\##(width),"line-color":"#ff0000"}}]}"##.utf8)).world(dark: false)
+        }
+        let dashed = #"{"layers":[{"id":"tunnel","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9,"line-dasharray":[2,1]}},{"id":"road","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9}},{"id":"road_pedestrian","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":9}}]}"#
+        let world = try GroundStyle(Data(dashed.utf8)).world(dark: false)
+        #expect(["tunnel", "road", "road_pedestrian"].map { n in world.layers.first { $0.name == n }?.widest } == [1.5, nil, 1.5])
+
+        let size = GroundPages.full * GroundPages.full * 4, blob = try #require(try VectorSource(name: "base").decode(Self.tile(), TileKey(14, 0, 0)))
+        /// How many pixels are red.
+        func red(_ page: TileKey, _ name: String, _ width: Double) async throws -> Int {
+            let s = try style(name, width)
+            let m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+            defer { m.to.deallocate() }
+            memset(m.to, 0, size)
+            _ = await GroundDrawing([false: s]).map(page, dark: false, base: blob, relief: nil, m)
+            let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
+            return (0..<size / 4).count { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
+        }
+        // (in the middle of Switzerland: a pixel is 0.2 m in the first, 3.3 m in the second)
+        let near = TileKey(18, 16 * 8500, 16 * 5767), far = TileKey(14, 8500, 5767)
+        let wide = try await red(near, "road", 10), narrow = try await red(near, "road_pedestrian", 10), same = try await red(near, "road", 1.5 / 0.2036 / GroundDrawing.points)
+        #expect(narrow * 2 < wide && abs(narrow - same) < 12, "\(wide) \(narrow) \(same)")
+        let afar = try await red(far, "road_pedestrian", 0.8), before = try await red(far, "road", 0.8)
+        #expect(afar == before)
+    }
+
     @Test func unknownRulesAreSaid() throws {
         let s = try GroundStyle(Data(##"{"layers":[{"id":"g","type":"background","paint":{"background-color":"#F8F8F8"}},{"id":"a","type":"fill","source":"base","source-layer":"x","paint":{"fill-color":["magic",1]}},{"id":"b","type":"fill","source":"base","source-layer":"y","paint":{"fill-color":"rgba(255,0,0,0.5)"}}]}"##.utf8))
         #expect(s.layers.map(\.name) == ["b"] && s.left.count == 1)

@@ -50,8 +50,8 @@ nonisolated struct TileQueue: Sendable {
             return wishes.removeValue(forKey: job) != nil
         case .failed:
             let tries = (failed[job]?.tries ?? 0) + 1
-            // 2, 4, 8 … 120 seconds
-            failed[job] = (tries, now + min(120, pow(2, Double(tries))))
+            // 2, 4, 8, 16, 30 seconds and no longer: somebody is looking at the gap
+            failed[job] = (tries, now + min(30, pow(2, Double(tries))))
             return false
         }
     }

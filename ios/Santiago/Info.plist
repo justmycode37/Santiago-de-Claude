@@ -38,8 +38,15 @@
 	<string>public.app-category.navigation</string>
 	<key>NSCameraUsageDescription</key>
 	<string>The AR camera reads stop signs and vehicle displays to guide you to the right ride.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>FollowJourney</key>
+		<string>With your exact position Santiago can tell you when to turn, board and get off on this journey.</string>
+	</dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Santiago uses your location to plan journeys from where you are, follow your route and show nearby stops.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSMotionUsageDescription</key>
 	<string>Motion sensors help find which floor of a station you are on.</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
