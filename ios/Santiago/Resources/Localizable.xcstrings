@@ -2041,7 +2041,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld m · %lld min · alles auf einer Ebene"
+            "value": "%lld m · %lld min · alles auf einem Stockwerk"
           }
         },
         "fr": {
@@ -5181,6 +5181,7 @@
         }
       }
     },
+    "All trips": {},
     "Allow camera access if you are asked.": {
       "localizations": {
         "de": {
@@ -5324,7 +5325,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déjà à bord ?"
+            "value": "Déjà à bord ?"
           }
         },
         "it": {
@@ -9959,7 +9960,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer vos recherches récentes et fréquentes sur cet appareil ? Vos lieux et trajets enregistrés sont conservés."
+            "value": "Effacer vos recherches récentes et fréquentes sur cet appareil ? Vos lieux et trajets enregistrés sont conservés."
           }
         },
         "it": {
@@ -12164,7 +12165,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer les parcours enregistrés ? Cette action est irréversible."
+            "value": "Supprimer les parcours enregistrés ? Cette action est irréversible."
           }
         },
         "it": {
@@ -13105,6 +13106,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disegna la mappa del tour, sempre la stessa piazza di Berna, secondo l’informativa sulla privacy di Apple."
+          }
+        }
+      }
+    },
+    "Draws the map of the tour, always the same square in Bern. When you tap Translate at an event, iOS translates its text. Both under Apple’s own privacy policy.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeichnet die Karte der Tour, immer denselben Ort in Bern. Tippen Sie bei einem Anlass auf «Übersetzen», übersetzt iOS seinen Text. Für beides gilt Apples eigene Datenschutzerklärung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dessine la carte de la visite, toujours le même endroit à Berne. Quand vous touchez « Traduire » pour un événement, iOS traduit son texte. Les deux selon la politique de confidentialité d’Apple."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disegna la mappa del tour, sempre lo stesso punto di Berna. Quando tocchi «Traduci» in un evento, iOS ne traduce il testo. Entrambi secondo l’informativa sulla privacy di Apple."
           }
         }
       }
@@ -15707,7 +15730,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ebene unbekannt · ±%lld m"
+            "value": "Stockwerk unbekannt · ±%lld m"
           }
         },
         "fr": {
@@ -15729,7 +15752,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ebene unsicher: %@ %@ oder %@ %@ · ±%lld m"
+            "value": "Stockwerk unsicher: %@ %@ oder %@ %@ · ±%lld m"
           }
         },
         "fr": {
@@ -17210,6 +17233,28 @@
         }
       }
     },
+    "Get off at %@ in %lld min": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In %2$lld Min. in %1$@ aussteigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descendre à %1$@ dans %2$lld min"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scendi a %1$@ tra %2$lld min"
+          }
+        }
+      }
+    },
     "Get off the %@ at %@ (%@)": {
       "localizations": {
         "de": {
@@ -17405,6 +17450,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Scarica o attiva l’estensione Stazioni 3D per vedere questa stazione in 3D."
+          }
+        }
+      }
+    },
+    "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know a train’s coaches, it also gets which train you look at and the day; where it does not know how full the train is, your boarding station and departure time.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erhält für den Billettpreis die Bahnhöfe und Zeiten einer Verbindung, die Sie öffnen. Kennt unser Server die Wagen eines Zuges nicht, erhält es auch, welchen Zug Sie sich ansehen, und den Tag. Weiss er nicht, wie voll der Zug ist, erhält es auch Ihren Einstiegsbahnhof und die Abfahrtszeit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reçoit les gares et les heures d’un trajet que vous ouvrez, pour le prix du billet. Si notre serveur ne connaît pas les voitures d’un train, il reçoit aussi le train que vous regardez et le jour. S’il n’en connaît pas l’affluence, il reçoit votre gare de départ et l’heure de départ."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riceve le stazioni e gli orari di un viaggio che apri, per il prezzo del biglietto. Se il nostro server non conosce le carrozze di un treno, riceve anche quale treno guardi e il giorno. Se non sa quanto è pieno il treno, riceve la stazione di salita e l’orario di partenza."
           }
         }
       }
@@ -19398,6 +19465,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quanto cammini veloce?"
+          }
+        }
+      }
+    },
+    "How long it takes could not be updated.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie lange es dauert, konnte nicht aktualisiert werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La durée du trajet n’a pas pu être actualisée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato possibile aggiornare la durata del viaggio."
           }
         }
       }
@@ -27221,6 +27310,7 @@
         }
       }
     },
+    "No saved trips yet": {},
     "No seats": {
       "localizations": {
         "de": {
@@ -28557,7 +28647,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pas ce véhicule ?"
+            "value": "Pas ce véhicule ?"
           }
         },
         "it": {
@@ -28963,7 +29053,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adesso"
+            "value": "Ora"
           }
         }
       }
@@ -29876,6 +29966,7 @@
         }
       }
     },
+    "Open a journey and tap the bookmark to keep it here.": {},
     "Open a layout from a railway platform or a journey walk or change. See mapped tracks, platforms and station access. Journey walks show their routed path, steps and floor changes. Detailed stations including Bern and Zürich HB also show coaches.": {
       "localizations": {
         "de": {
@@ -31413,7 +31504,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli un punto sulla mappa"
+            "value": "Scegliere un punto sulla mappa"
           }
         }
       }
@@ -34192,7 +34283,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer %1$@ ?"
+            "value": "Supprimer %1$@ ?"
           }
         },
         "it": {
@@ -34457,7 +34548,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réinitialiser tous les réglages ? Vos lieux et trajets enregistrés et votre historique de recherche sont conservés."
+            "value": "Réinitialiser tous les réglages ? Vos lieux et trajets enregistrés et votre historique de recherche sont conservés."
           }
         },
         "it": {
@@ -42068,7 +42159,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca la mappa per impostare casa"
+            "value": "Toccare la mappa per impostare casa"
           }
         }
       }
@@ -43075,7 +43166,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Ebenen darüber sind abgehoben."
+            "value": "Die Stockwerke darüber sind abgehoben."
           }
         },
         "fr": {
@@ -45657,6 +45748,7 @@
         }
       }
     },
+    "To %@": {},
     "To find the way from where you are.": {
       "localizations": {
         "de": {
@@ -46899,6 +46991,7 @@
         }
       }
     },
+    "Trips": {},
     "True heights": {
       "localizations": {
         "de": {
@@ -47674,6 +47767,7 @@
         }
       }
     },
+    "Under way": {},
     "Underpass": {
       "localizations": {
         "de": {
@@ -50424,7 +50518,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Où aller ?"
+            "value": "Où aller ?"
           }
         },
         "it": {
@@ -50534,7 +50628,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans lequel êtes-vous ?"
+            "value": "Dans lequel êtes-vous ?"
           }
         },
         "it": {
@@ -50739,6 +50833,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mentre si segue un viaggio, la schermata di blocco e la Dynamic Island mostrano il prossimo passo, e delle notifiche avvisano quando scendere e se un binario cambia o una corsa è soppressa."
+          }
+        }
+      }
+    },
+    "While you follow a trip, the Lock Screen shows its next step, and notifications tell you when to get off, if you miss a ride, and if a platform changes or a ride is cancelled.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Während Sie einer Reise folgen, zeigt der Sperrbildschirm den nächsten Schritt. Mitteilungen sagen Ihnen, wann Sie aussteigen, wenn Sie eine Fahrt verpassen und wenn ein Gleis ändert oder eine Fahrt ausfällt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pendant que vous suivez un trajet, l’écran verrouillé montre la prochaine étape. Des notifications vous disent quand descendre, si vous manquez une course et si une voie change ou une course est supprimée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mentre segui un viaggio, la schermata di blocco mostra il prossimo passo. Le notifiche ti dicono quando scendere, se perdi una corsa e se cambia un binario o una corsa è soppressa."
           }
         }
       }

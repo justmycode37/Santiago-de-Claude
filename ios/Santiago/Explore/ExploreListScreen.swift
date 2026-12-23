@@ -21,7 +21,7 @@ struct ExploreListScreen: View {
                 Button { isBarrierFree = !free } label: { Text("Barrier-free") }
                     .buttonStyle(.chip(on: free))
                     .accessibilityAddTraits(free ? .isSelected : [])
-                    .sensoryFeedback(.selection, trigger: free)
+                    .haptic(.select, trigger: free)
                     .plain()
             }
             if list == .hikes, query.isEmpty, !outdoors.hikes.yours.isEmpty {

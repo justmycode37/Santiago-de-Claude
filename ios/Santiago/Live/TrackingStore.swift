@@ -84,8 +84,7 @@ final class TrackingStore {
     @ObservationIgnored private var arrivedAt: Double?
     @ObservationIgnored private var drawnVersion: Int?
     @ObservationIgnored private var tripAt = 0.0
-    @ObservationIgnored private var said: Set<String> = []
-    @ObservationIgnored private var cues: String?
+    @ObservationIgnored private var feel = TripFeel()
     /// The trips near them that were asked for lately, by key.
     @ObservationIgnored private var near: [String: RideWatch.NearTrip] = [:]
     /// The app is out of sight.
@@ -122,7 +121,7 @@ final class TrackingStore {
         stop()
         session += 1
         anotherWayBy = wantsAnotherWay && leftOff == nil && !isResuming ? now + Self.findS : nil // (not for another one than that)
-        (leftOff, isGone, isResuming, wantsAnotherWay) = (nil, false, false, false)
+        (leftOff, isGone, isResuming, wantsAnotherWay, feel) = (nil, false, false, false, TripFeel(.start))
         if reminders.rules.leave?.isSnoozed == true { reminders.run(reminders.rules.dropLeave(of: t)) }
         to = app.to
         let options = TripFollower.Options(walkKmh: settings.walkKmh, plan: settings.planOptions, extraMin: settings.extraChangeMin)
@@ -212,7 +211,7 @@ final class TrackingStore {
         loop?.cancel()
         tasks.cancelAll()
         (loop, follower, planned, watch, to, near) = (nil, nil, nil, nil, nil, [:])
-        (ids, ride, arrivedAt, said, cues) = ([], RideWatch(), nil, [], nil)
+        (ids, ride, arrivedAt, feel) = ([], RideWatch(), nil, TripFeel())
         (journeyID, trip, guidance, place, offer, question) = (nil, nil, nil, nil, nil, nil)
         (share, isByPosition, isArrived, isLive, isReplanning, drawing) = (0, false, false, false, false, TripDrawing())
         (riding, firstUnboarded, anotherWayBy) = ([], 0, nil)
@@ -286,10 +285,10 @@ final class TrackingStore {
         }
         reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, now: now))
         reminders.run(reminders.rules.following(f.trip, journey: kept?.journey, isLive: f.isLive(now: now), wanted: wantsNotices, now: now))
+        tell(g, f)
         // (a ride is missed by the clock and their place too, without an answer of the engine)
         reminders.run(reminders.rules.changed(f, isHidden: isHidden, wanted: settings.tripNotice, now: now))
         if let g {
-            tell(g, f)
             if settings.tripNotice { activity.show(f, g, now: now, isVisible: !isHidden) } else { activity.end() }
         }
         watchVehicles(f, now: now)
@@ -317,31 +316,20 @@ final class TrackingStore {
 
     // MARK: What is felt and read out
 
-    /// Once per thing to do: a buzz and VoiceOver's word as their stop comes next, on trouble, on arriving; a tap as a walk's cue changes.
-    private func tell(_ g: Guidance, _ f: TripFollower) {
-        let isNext = TripReminders.isNext(g, hasAlarms: !reminders.isDenied, now: now)
-        let key = isNext ? "alight|\(g.key)" : g.kind == .trouble || g.action == .arrived ? g.key : nil
-        // (out of sight and with notifications off nothing can say it: kept until the app is back on screen)
-        if let key, !(isNext && isHidden && reminders.isDenied), said.insert(key).inserted {
-            // (in Low Power Mode the system lets nothing be felt)
-            let isFelt = !isHidden && settings.alightBuzz && !ProcessInfo.processInfo.isLowPowerModeEnabled
-            if isNext { reminders.run(reminders.rules.alight(f, g, isFelt: isFelt, now: now)) }
-            if !isHidden {
-                if !isNext || settings.alightBuzz { UINotificationFeedbackGenerator().notificationOccurred(g.action == .arrived ? .success : g.kind == .trouble ? .error : .warning) }
-                AccessibilityNotification.Announcement(g.spoken).post()
-            }
-        }
-        if g.kind != .trouble { said = said.filter { !$0.hasPrefix("off") } } // (off the route again: said again)
-        if let cue = g.cue, cue != cues, !isHidden {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            AccessibilityNotification.Announcement(cue).post()
-        }
-        cues = g.cue
+    /// What has come up since the last look (`TripFeel`). Out of sight nothing is felt: a notification says it there.
+    private func tell(_ g: Guidance?, _ f: TripFollower) {
+        let said = feel.look(g, buzz: settings.alightBuzz, hasAlarms: !reminders.isDenied, isSeen: !isHidden, now: now)
+        // (in Low Power Mode the system lets nothing be felt)
+        let isFelt = !isHidden && settings.alightBuzz && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        if said.isAlight, let g { reminders.run(reminders.rules.alight(f, g, isFelt: isFelt, now: now)) }
+        guard !isHidden else { return }
+        if let h = said.haptic { Haptics.play(h) }
+        for text in said.spoken { AccessibilityNotification.Announcement(text).post() }
     }
     /// The alarm for their stop has sounded with the app on screen: no buzz for it as well once the position is back. (With a stop before
     /// theirs the buzz still comes, at that.)
     private func heard() {
-        if let g = guidance, g.action == .alight { said.insert("alight|\(g.key)") }
+        if let g = guidance, g.action == .alight { feel.heard(g) }
     }
 
     /// The app's language was changed: what is booked, and the buttons, in the new one.
@@ -401,7 +389,7 @@ final class TrackingStore {
             guard let self, (session, round) == mine, follower != nil else { return }
             if follower!.answered(ask, walk: walk, refused: refused, now: now) {
                 watch?.took(ask.step, in: follower!.trip)
-                if !isHidden { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                feel.rerouted()
             }
             update(isNews: true)
         }
@@ -484,10 +472,10 @@ final class TrackingStore {
             guard isMine(), let self, let f = follower else { return }
             ride.isTaking = false
             guard let offer, RideWatch.isSensible(offer.journey, p.match, trip: p.key, on: f, now: now) else {
-                app.journeys.say(isDown ? RideOfferText.failed : RideOfferText.tooLate((offer?.journey.rides.first?.line ?? ShownLine(p.trip.line, to: p.trip.headsign)).label))
+                app.journeys.say(isDown ? RideOfferText.failed : RideOfferText.tooLate((offer?.journey.rides.first?.line ?? ShownLine(p.trip.line, to: p.trip.headsign)).label), isDown ? .failure : .warning)
                 return
             }
-            app.journeys.say(RideOfferText.done)
+            app.journeys.say(RideOfferText.done, nil) // (felt as the new trip goes on)
             app.journeys.showOnboard(offer)
             goOn(offer.journey.id)
         }
@@ -519,10 +507,9 @@ final class TrackingStore {
     /// The same traveller on another journey.
     func goOn(_ id: String) {
         guard let f = follower, let t = app.journeys.timelines[id] else { return }
-        said = []
+        feel = TripFeel(.success)
         reminders.run(reminders.rules.dropLeave(of: f.trip))
         begin(f.on(t), id: id)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
         tick()
     }
 

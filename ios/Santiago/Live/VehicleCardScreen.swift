@@ -34,7 +34,6 @@ struct VehicleCardScreen: View {
             onboard.leave(vehicle: key)
         }
         .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
-        .sensoryFeedback(.selection, trigger: vehicles.followedKey)
     }
 
     private var content: some View {
@@ -116,8 +115,8 @@ struct VehicleCardScreen: View {
                 .padding(.horizontal, 20)
                 .transition(.opacity)
             }
-            FootBar(title: isFollowed ? nil : "Follow") { vehicles.follow(key) } others: {
-                if isFollowed { word(Text("Stop following")) { vehicles.stopFollowing() } }
+            FootBar(title: isFollowed ? nil : "Follow") { Haptics.play(.select); vehicles.follow(key) } others: {
+                if isFollowed { word(Text("Stop following")) { Haptics.play(.select); vehicles.stopFollowing() } }
                 if isMine { word(Text("I’m on this")) { Task { await onboard.choose(vehicle: key) } }.disabled(said != nil && onboard.state.isBusy) }
                 if isFollowed { Spacer(minLength: 0) }
             }

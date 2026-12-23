@@ -224,6 +224,7 @@ final class JourneyStore {
 
     var isOnline: Bool { online() }
 
+    /// - Parameter haptic: nil where something else is felt for it
     func say(_ text: String, _ haptic: Haptic? = .warning) {
         notice = Notice(id: (notice?.id ?? 0) + 1, text: text)
         if let haptic { Haptics.play(haptic) }
