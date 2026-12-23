@@ -24,6 +24,17 @@ final class IndoorNavigatorTests: XCTestCase {
         XCTAssertNil(n.session)
     }
 
+    /// Out of sight it takes no reading; back again it goes on in the same station.
+    func testItRestsOutOfSight() async {
+        let n = IndoorNavigator(), a = View(), center = NotificationCenter.default
+        let s = await n.opened(station("a"), day: nil, by: a)
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        XCTAssertTrue(n.isResting)
+        center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        XCTAssertFalse(n.isResting)
+        XCTAssertTrue(n.session === s)
+    }
+
     /// Two stations opened one after the other: the last one counts, whichever is ready first.
     func testTheStationOpenedLastIsTheOne() async {
         let n = IndoorNavigator(), a = View(), b = View()

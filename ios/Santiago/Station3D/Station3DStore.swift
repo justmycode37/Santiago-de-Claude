@@ -303,7 +303,7 @@ final class Station3DStore {
         if isLayout {
             // (a layout has no floors to tell apart: the position as it comes, on the journey's way)
             while !Task.isCancelled {
-                if route != nil, let l = location.location, l.horizontalAccuracy >= 0, -l.timestamp.timeIntervalSinceNow < 60 {
+                if route != nil, !IndoorNavigator.shared.isResting, let l = location.location, l.horizontalAccuracy >= 0, -l.timestamp.timeIntervalSinceNow < 60 {
                     controller?.setUser(.init(xy: model.toLocal(l.coordinate), accuracy: l.horizontalAccuracy, heading: l.course >= 0 ? l.course : nil))
                 }
                 try? await Task.sleep(for: .seconds(1))
@@ -314,7 +314,7 @@ final class Station3DStore {
         session = s
         await s.start(of: route)
         while !Task.isCancelled {
-            if let fix = await s.news(now: ProcessInfo.processInfo.systemUptime) { controller?.setUser(fix) }
+            if !IndoorNavigator.shared.isResting, let fix = await s.news(now: ProcessInfo.processInfo.systemUptime) { controller?.setUser(fix) }
             try? await Task.sleep(for: .milliseconds(250))
         }
     }

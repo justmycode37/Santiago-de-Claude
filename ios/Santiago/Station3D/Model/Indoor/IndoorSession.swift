@@ -24,7 +24,7 @@ actor IndoorSession {
     private(set) var away = false
     private var fromKey: String?
     private var seenSigns: [String: Double] = [:]
-    private var changed = false, tickedAt = 0.0, heardAt: Double?
+    private var changed = false, tickedAt = 0.0, heardAt: Double?, movedAt: Double?
 
     init(_ model: Station3D.Model, day: String? = nil, options: IndoorFilter.Options = .init()) {
         self.model = model
@@ -52,7 +52,9 @@ actor IndoorSession {
         motion.compass(deg, accuracy: accuracy, t: now)
     }
 
-    func moved(t: Double, dt: Double, gravity: SIMD3<Double>, acceleration: SIMD3<Double>, rotation: SIMD3<Double>) {
+    func moved(t: Double, gravity: SIMD3<Double>, acceleration: SIMD3<Double>, rotation: SIMD3<Double>) {
+        guard let dt = IndoorMotion.interval(since: movedAt, t) else { return }
+        movedAt = t
         heard(t)
         if let s = motion.motion(t: t, dt: dt, gravity: gravity, acceleration: acceleration, rotation: rotation) {
             filter.step(t: t, length: s.length, heading: s.heading, headingSigma: s.sigma)
