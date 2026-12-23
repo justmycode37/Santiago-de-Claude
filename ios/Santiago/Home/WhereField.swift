@@ -44,11 +44,17 @@ struct WhereField: View {
             if search.isSubmitting {
                 ProgressView().controlSize(.small).frame(width: pin * 0.8).accessibilityLabel("Searching…")
             } else {
-                SantiagoPin().fill(style: FillStyle(eoFill: true)).frame(width: pin * 0.8, height: pin).accessibilityHidden(true)
+                SantiagoPin().fill(Color(uiColor: .label), style: FillStyle(eoFill: true)).frame(width: pin * 0.8, height: pin).accessibilityHidden(true)
             }
-            TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }),
-                      prompt: Text(search.assigning?.searchPrompt ?? "Where to?").foregroundStyle(isSearching ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))) {
+            TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }), prompt: Text(verbatim: "")) {
                 Text("Destination: search places, food, shops and addresses")
+            }
+            // (a prompt of the field itself is always pale)
+            .overlay(alignment: .leading) {
+                if search.query.isEmpty {
+                    Text(search.assigning?.searchPrompt ?? "Where to?").foregroundStyle(Color(uiColor: isSearching ? .secondaryLabel : .label))
+                        .lineLimit(1).minimumScaleFactor(0.7).allowsHitTesting(false).accessibilityHidden(true)
+                }
             }
             .font(isSearching ? .title3 : .title2.bold())
             .tint(Palette.accent)

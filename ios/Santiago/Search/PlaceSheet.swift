@@ -133,7 +133,7 @@ private struct PlaceCardActions: View {
         SavePlaceMenu(place: place)
         if place.kind == .stop { CardRoundButton("Departures", symbol: "clock") { search.openDepartures(place) } }
         if let tel = ContactText.telURL(details.phone) { CardRoundButton("Call", symbol: "phone") { openURL(tel) } }
-        if let web = ContactText.webURL(details.website) { CardRoundButton("Website", symbol: "safari") { openURL(web) } }
+        // (the website is a row of the card)
     }
 }
 
@@ -272,7 +272,7 @@ private struct PlaceCardInfo: View {
                 rowLabel(symbol: "clock") {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: today ?? SearchWords.line(details.open?.text ?? "")).foregroundStyle(.primary).monospacedDigit()
-                        Text("Opening hours").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Opening hours").font(.subheadline).foregroundStyle(Color(uiColor: .secondaryLabel))
                     }
                     .padding(.vertical, 7)
                 }

@@ -244,7 +244,7 @@ struct LargeLineBadge: View {
         .lineLimit(1)
         .foregroundStyle(color.badgeForeground)
         .padding(.horizontal, 9)
-        .frame(minWidth: 66, minHeight: 38)
+        .frame(minWidth: 76, minHeight: 38)
         .background(color.badgeBackground, in: shape)
         .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
         .accessibilityElement(children: .ignore)
@@ -324,7 +324,7 @@ private struct NearbySkeleton: View {
         VStack(spacing: 0) {
             ForEach(0..<rows, id: \.self) { _ in
                 HStack(spacing: 14) {
-                    RoundedRectangle(cornerRadius: 10).frame(width: 66, height: 38)
+                    RoundedRectangle(cornerRadius: 10).frame(width: 76, height: 38)
                     VStack(alignment: .leading, spacing: 6) {
                         Capsule().frame(width: 150, height: 12)
                         Capsule().frame(width: 60, height: 10)
