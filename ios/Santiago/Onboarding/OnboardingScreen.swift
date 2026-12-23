@@ -29,7 +29,7 @@ struct OnboardingScreen: View {
             case .access: access.transition(turn)
             }
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Palette.page.ignoresSafeArea())
         .interactiveDismissDisabled()
         .onAppear { if page == .demo { player.start(reduceMotion: reduceMotion) } }
     }
@@ -159,7 +159,7 @@ struct OnboardingScreen: View {
     private func question<Content: View, Actions: View>(
         _ number: Int, _ symbol: String, _ title: LocalizedStringKey, _ note: LocalizedStringKey,
         @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions, back: @escaping () -> Void) -> some View {
-        List {
+        GroupedList {
             Section {
                 VStack(spacing: 10) {
                     Image(systemName: symbol).font(.system(size: 34, weight: .semibold)).foregroundStyle(.white)
@@ -179,7 +179,7 @@ struct OnboardingScreen: View {
         .contentMargins(.top, 56, for: .scrollContent)
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(Palette.page.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             actions().frame(maxWidth: 480).padding(.horizontal, 24).padding(.vertical, 12)
         }

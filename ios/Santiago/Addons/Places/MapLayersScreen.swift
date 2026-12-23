@@ -9,7 +9,7 @@ struct MapLayersScreen: View {
     private var hiddenGroups: [MapGroup] { MapGroup.placeGroups.filter { store.settings.mapHidden.contains($0.rawValue) } }
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 ForEach(MapGroup.placeGroups) { group in
                     Toggle(isOn: binding(group)) {

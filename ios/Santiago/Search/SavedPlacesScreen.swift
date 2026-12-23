@@ -9,7 +9,7 @@ struct SavedPlacesScreen: View {
 
     var body: some View {
         let favs = search.saved.favs, trips = search.savedTrips?.list() ?? []
-        List {
+        GroupedList {
             Section {
                 ForEach([SavedRole.home, .work], id: \.self) { role($0).groupedRow() }
             }
@@ -109,7 +109,7 @@ struct SavedPlaceEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            GroupedList {
                 Section {
                     TextField(text: $name, prompt: Text(verbatim: place.p.title)) { Text("Name") }
                         .submitLabel(.done)

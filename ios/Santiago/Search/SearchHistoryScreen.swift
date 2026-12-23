@@ -10,7 +10,7 @@ struct SearchHistoryScreen: View {
         @Bindable var settings = settings
         let isOn = settings.settings.searchHistory
         let entries = isOn ? search.history.log.list : []
-        List {
+        GroupedList {
             Section {
                 Toggle("Remember searches", isOn: $settings.settings.searchHistory)
             } footer: {

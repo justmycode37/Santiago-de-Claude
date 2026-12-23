@@ -110,7 +110,7 @@ struct SettingsScreen: View {
         @Bindable var store = store
         NavigationStack(path: $path) {
             ScrollViewReader { scroll in
-                List {
+                GroupedList {
                     topSection
                     personalSection($store.settings)
                     accessSection($store.settings)
@@ -306,7 +306,7 @@ struct TransportTypesScreen: View {
     @Environment(SettingsStore.self) private var store
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 ForEach(TransportMode.allCases) { mode in
                     let on = Set(store.settings.modes ?? TransportMode.allCases)
@@ -341,7 +341,7 @@ private extension TransportMode {
 /// Where the walking map comes from.
 struct CreditsScreen: View {
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 Text("Walking routes follow paths from © OpenStreetMap contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).")
                 Link("OpenStreetMap copyright", destination: URL(string: "https://www.openstreetmap.org/copyright")!)

@@ -8,7 +8,7 @@ struct AddonsScreen: View {
     @State private var removing: Addon?
 
     var body: some View {
-        List {
+        GroupedList {
             if !addons.installed.isEmpty {
                 Section {
                     ForEach(addons.installed) { addon in
@@ -50,7 +50,7 @@ struct AddonDetailScreen: View {
     @State private var removing: Addon?
 
     var body: some View {
-        List {
+        GroupedList {
             Section {
                 AddonHead(addon: addon, size: 76, large: true) { AddonControl(addon: addon) }
                     .padding(.vertical, 4)
