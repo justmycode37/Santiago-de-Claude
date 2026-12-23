@@ -28,6 +28,8 @@ struct MapShape: Identifiable, Equatable {
     /// The part of a `.line` that is drawn, in shares of its length on the map (0…1): one line in two looks, the way behind
     /// you and the way ahead, is two shapes that differ in this.
     var trim: ClosedRange<Double>?
+    /// The parts of a `.line` in a tunnel, in the same shares: in the world in 3D they go through the mountain, on the flat map nothing changes.
+    var tunnels: [ClosedRange<Double>] = []
     /// At which zooms it is there; it comes and goes while the map is moved.
     var zooms = ZoomSpan.all
     /// Within the band, higher on top.
@@ -38,7 +40,7 @@ struct MapShape: Identifiable, Equatable {
     var rank: MapTapRank?
 
     static func == (a: MapShape, b: MapShape) -> Bool {
-        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(as: b)
+        a.id == b.id && a.sameLook(as: b) && a.trim == b.trim && a.tunnels == b.tunnels && a.sameHeight(as: b) && a.rank == b.rank && a.sameWay(as: b)
     }
 
     func sameLook(as b: MapShape) -> Bool {

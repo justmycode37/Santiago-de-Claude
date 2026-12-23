@@ -38,7 +38,7 @@ final class WorldMap: MapWorld {
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
     private var isOffline = false
-    private let names = WorldNamesLayer()
+    private let names = WorldNamesLayer(), lines = LinePart()
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
 
@@ -68,6 +68,8 @@ final class WorldMap: MapWorld {
         path.start(queue: .global(qos: .utility))
         strain()
         WorldParts.add(to: r)
+        // (after the solid things and before the vehicles: seen through houses, not through a train)
+        r.add(lines)
         r.add(names.part)
         host.attach(names)
         r.showing = { [weak self] in self?.names.isShown = $0 }
@@ -142,8 +144,26 @@ final class WorldMap: MapWorld {
         var look = t.dark ? WorldLook.dark : .light
         look.satellite = t.satellite
         renderer.context.look = look
+        draw(t)
     }
 
-    /// (the journey's line and what else lies on the map: the world's own ribbon, not yet there)
-    func shapesChanged() {}
+    func shapesChanged() { if let host { draw(host.theme) } }
+
+    /// The map's lines and the edges of its areas. (Not in the world: what fills an area, and tiles.)
+    private func draw(_ t: MapTheme) {
+        lines.lines = (host?.shapes ?? []).compactMap { p in
+            let s = p.shape, o = p.outline
+            guard let c = s.stroke?.resolvedColor(with: t.traits) else { return nil }
+            // (the way itself, not its drawn part: the dots stay where they are as one goes along it)
+            var way = WorldLine(ways: o.rings.isEmpty ? o.lines : o.rings)
+            if case .line(let all) = s.geometry { way = WorldLine(ways: [all], trim: s.trim, tunnels: s.tunnels) }
+            var (r, g, b, a) = (CGFloat(), CGFloat(), CGFloat(), CGFloat())
+            c.getRed(&r, green: &g, blue: &b, alpha: &a)
+            let ink = SIMD4(Float(r), Float(g), Float(b), Float(a * s.alpha))
+            return LinePart.Line(way: way) { zoom in
+                LinePart.Look(colour: s.zooms.contains(zoom) ? ink : SIMD4(ink.x, ink.y, ink.z, 0), width: s.width.value(at: zoom), dash: s.dash, isRound: s.cap == .round)
+            }
+        }
+        layerNow?.setNeedsDisplay()
+    }
 }
