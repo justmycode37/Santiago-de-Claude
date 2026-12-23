@@ -101,7 +101,7 @@ struct ShellFoot: View {
         .background(alignment: .bottom) {
             if !app.searching {
                 // (on a page that was opened no higher than the tabs: its own button floats above them)
-                FootFade(height: ShellSize.tabs + (showsStrip ? ShellSize.gap + app.stripHeight + 56 : 16), plain: ShellSize.tabs + (showsStrip ? 4 : -4))
+                FootFade(height: ShellSize.tabs + (showsStrip ? ShellSize.gap + app.stripHeight + 56 : 16), plain: ShellSize.tabs + (showsStrip ? 4 : -4), isBlurred: app.page == .map)
                     .padding(.horizontal, -ShellSize.side)
                     .padding(.bottom, -foot) // (down to the edge of the screen)
             }

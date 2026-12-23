@@ -26,16 +26,18 @@ struct EdgeBlur: View {
 }
 
 /// The foot of the screen under the strip and the tabs: what is there blurs and goes over into the page's own colour, which is plain
-/// from `plain` points up to the edge. (One blurred layer: it lies over the moving map.)
+/// from `plain` points up to the edge. The map blurs under one layer of material; a page that scrolls has the system's own blur there
+/// (`safeAreaBar`), which does not tint it.
 struct FootFade: View {
     let height: CGFloat
     let plain: CGFloat
+    let isBlurred: Bool
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
 
     var body: some View {
         let full = 1 - plain / height
         ZStack {
-            if !isOpaque {
+            if isBlurred, !isOpaque {
                 Rectangle().fill(.ultraThinMaterial)
                     .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.6), location: full * 0.35), .init(color: .black, location: full * 0.7)],
                                          startPoint: .top, endPoint: .bottom))
