@@ -17,11 +17,11 @@ from models.castle import rampart
 IGNORE = [([(60.6, -12.6), (52.6, -28.9), (54.9, -42.6), (59.4, -42.6), (62.0, -35.0), (57.6, -28.6), (63.2, -14.6)], 2050, 2069, 'covered bridge and lift to the cogwheel station, built 2022/23; the scan is of 2019'),
           ([(94.0, 0.2), (85.2, -12.9), (90.8, -16.6), (98.2, -5.2)], 2066.3, 2073, 'sloping roof beside the round hotel, built after the scan of 2019'),
           ([(7.2, 0.6), (24.9, 2.6), (35.4, 1.3), (35.4, 20.6), (28.5, 21.8), (12, 18.3), (-4, 22), (-4, 14.2), (7.2, 12.8)], 2068.0, 2070.8, 'parasols, people and tables on the gallery'),
-          ([(37.5, 1.3), (44.4, 1.4), (44.4, 8.2), (51.3, 8.2), (51.3, 15.6), (45.4, 15.6), (45.0, 10.2), (37.5, 10.2)], 2068.0, 2070.9, 'parasols on the gallery; the large awning at its eastern end stood there in 2019 and is in no photo of 2024'),
-          ([(70.5, 38.2), (62, 33.4), (55, 25.6), (51.2, 17.5), (50.6, 2.8), (53, -5), (58, -12), (62, -10.5), (59.4, -4), (59.4, 5.8), (63, 12.6), (68, 15.6), (72.5, 16.4)], 2067.3, 2070.2, 'people, telescopes and parasols on the ring terrace'),
+          ([(37.5, 1.3), (44.4, 1.4), (44.4, 8.2), (51.3, 8.2), (51.3, 15.6), (43.8, 16.6), (43.8, 10.2), (37.5, 10.2)], 2068.0, 2070.9, 'parasols on the gallery; the large awning at its eastern end stood there in 2019 and is in no photo of 2024'),
+          ([(70.5, 38.2), (62, 33.4), (55, 25.6), (51.2, 17.5), (50.6, 2.8), (53, -5), (59, -14.2), (62.3, -12.8), (59.4, -4), (59.4, 5.8), (63, 12.6), (68, 15.6), (72.5, 16.4)], 2067.3, 2070.2, 'people, telescopes and parasols on the ring terrace'),
           ([(51.2, 1), (60.3, 0.6), (60.3, 5), (51.2, 5)], 2070.2, 2083, 'three single points in the air over the ring terrace, up to 15 m: a rope or a bird, nothing stands there in the photos'),
-          ([(-79.6, -5.4), (-78.4, -10.8), (-72.3, -7.8), (-71, -11.9), (-35.0, 0.3), (-34, 9), (-42, 8.1), (-77, -3.8)], 2064.0, 2067.2, 'parasols, guests and lamps on the hotel terrace'),
-          ([(79.6, -4.9), (80.9, -4.9), (80.9, -3.9), (79.6, -3.9)], 2079.3, 2082, 'a satellite dish on the round hotel'), ([(81.5, 30.7), (82.7, 30.7), (82.7, 33.2), (81.5, 33.2)], 2075.2, 2078, 'aerials behind the cable car station')]
+          ([(-79.6, -5.4), (-78.4, -10.8), (-72.3, -7.8), (-70.9, -12.4), (-35.0, 0.2), (-34, 9), (-42, 8.1), (-77, -3.8)], 2064.0, 2067.2, 'parasols, guests and lamps on the hotel terrace'),
+          ([(79.5, -5.9), (81.0, -5.9), (81.0, -3.8), (79.5, -3.8)], 2080.2, 2082, 'a satellite dish on the round hotel'), ([(81.5, 30.7), (82.7, 30.7), (82.7, 33.2), (81.5, 33.2)], 2075.2, 2078, 'aerials behind the cable car station')]
 
 WALL, STONE, SHUT, ZINC, GREY = 'plaster', 'granite', 'bronze', 'zinc', 'concrete'
 G = [(-0.39, -0.81), (24.92, 2.13), (41.79, -0.10), (50.53, 2.79)]                      # the gallery's southern front, its northern one, its western end
@@ -106,7 +106,7 @@ def hotel(b):
             letters(b, S, E, 'PILATUS=KULM', 19.15, 2067.62, 1.105, 1.08, 'black'); b.block(S, E, L - 0.2, L + 0.04, F, 2069.12, 0.06, STONE); b.block(E, NE, -0.04, 0.7, F, 2069.12, 0.06, STONE)
         if b.lod < 2:                                                                  # the ventilation behind the roof
             b.box(2.0, 11.9, 2071.5, 19.5, 14.0, 2074.3, ZINC, bottom=True); b.box(18.9, 11.95, 2071.5, 22.95, 15.0, 2075.0, ZINC, bottom=True); b.box(15.7, 12.15, 2074.2, 18.95, 14.2, 2077.45, ZINC)
-            b.lathe(10.6, 12.95, [(1.05, 2074.2), (1.05, 2076.7), (1.4, 2077.5), (0, 2077.5)], ZINC, 14); b.lathe(14.1, 13.05, [(0.7, 2074.2), (0.7, 2076.5), (1.0, 2076.7), (0.6, 2077.4), (0, 2077.4)], ZINC, 14)
+            b.lathe(10.6, 12.95, [(1.05, 2074.2), (1.05, 2076.7), (1.4, 2077.8), (0, 2077.8)], ZINC, 14); b.lathe(14.1, 13.05, [(0.7, 2074.2), (0.7, 2076.5), (1.0, 2076.7), (0.6, 2077.4), (0, 2077.4)], ZINC, 14)
     with b.part('tower'): b.wall((-89.4, -9.323), SIDE, 2056, 2063.4, 'rubble')
     with b.part('tower'), b.at(-88.856, -9.061, 0, 25.728):
         ws = [(u, z, 0.95, 1.35, 2) for z in (2073.45, 2070.65, 2067.98) for u in (3.55, 5.85, 7.6, 9.55, 11.75)] + [(0.3, z, 0.95, 1.35, 2) for z in (2073.5, 2070.72)] + [(0.6, 2065.6, 1.05, 2.2, 2), (11.85, 2065.0, 0.95, 1.5, 2)]
@@ -145,7 +145,7 @@ def wing(b):
                 for s in (-1, 1): m = q.u + s * (q.w / 2 + 0.47); b._block(P, m - 0.3, m + 0.3, q.z, q.z + q.h, 0.07, SHUT)
         w = [a, (-109.15, -10.4), (-109.2, -9.0), (-99.2, -2.4), (-97.5, -3.7), (-94.6, -1.75)]
         for p, q in zip([w[5], w[4], w[3], w[2], w[1]], [w[4], w[3], w[2], w[1], w[0]]): b.wall(p, q, 2056, 2069.4 if q == a else 2069.6, WALL)
-        r = [(-103.49, -19.46), (-89.04, -10.08), (-90.33, -10.0), (-95.35, -2.36), (-97.67, -3.88), (-99.07, -2.02), (-109.54, -8.81), (-109.26, -10.5)]
+        r = [(-103.6, -19.55), (-89.04, -10.08), (-90.33, -10.0), (-95.35, -2.36), (-97.67, -3.88), (-99.07, -2.02), (-109.6, -8.75), (-109.42, -10.55)]
         plate(b, [(x, y, z(x, y)) for x, y in r], ('thick', 0.4), 'gravel')
     with b.part('annex'):
         slant(b, [(-99.47, -1.49, 2072.52), (-97.6, -3.84, 2072.57), (-95.35, -2.36, 2072.94), (-93.13, 1.63, 2073.47), (-90.31, 3.46, 2073.92), (-91.55, 6.09, 2073.96), (-95.17, 4.13, 2073.40)], 2056, WALL, 'gravel'); b.box(-97.75, -3.55, 2071.5, -97.1, -2.85, 2076.4, WALL)      # (its chimney is only in the scan)
@@ -171,7 +171,7 @@ def terraces(b):
         b.wall(SIDE, (-86.46, -10.16), 2054.5, D, 'rubble'); b.wall((-84.71, -13.9), (-72.27, -7.9), 2059.8, D, 'rubble', [] if b.lod == 2 else [O(u, 2060.1, 2.3, 2.5, depth=0.8, glass='dark', foot=True) for u in (1.9, 5.0, 8.1, 11.2)]); b.wall((-86.46, -10.16), (-84.71, -13.9), 2059.8, D, 'rubble')
         b.rail([(-86.46, -10.16), (-84.71, -13.9), (-72.27, -7.9), TS[0], TS[1]], D, 1.15, 'steel', step=2.0, r=0.035)
         if b.lod < 2: rampart(b, TS[1:], offset(TS[1:], -0.32, False), 2064.5, 2062.3, GREY) 
-        if b.lod < 2: b.lathe(-81.8, -11.9, [(0.55, D - 0.1), (0.55, 2068.75), (0, 2068.75)], 'steel', 14)      # a flue
+        if b.lod < 2: b.lathe(-81.85, -11.85, [(0.5, D - 0.1), (0.5, 2068.95), (0, 2068.95)], 'steel', 14)      # a flue
                # the concrete parapet over the lower walk
         q = offset(TS[1:], -0.6 if b.lod < 2 else 0, False)
         for p, s in zip(q, q[1:]): b.wall(p, s, 2054.5, 2062.5 if b.lod < 2 else D, 'rubble')

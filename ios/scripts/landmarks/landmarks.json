@@ -54,7 +54,7 @@
 {"id": "fribourg-cathedrale", "name": "Cathédrale Saint-Nicolas", "place": "Fribourg", "lat": 46.80615, "lon": 7.16315, "radius": 65, "group": 6, "replaces": ["ID_E08278C4-C5EB-4B58-8288-5EE2AB80C27C"]},
 {"id": "palais-des-nations", "name": "Palais des Nations", "place": "Genève", "lat": 46.2266, "lon": 6.1405, "radius": 280, "group": 6, "replaces": []},
 {"id": "grande-dixence", "name": "Barrage de la Grande Dixence", "place": "Hérémence", "lat": 46.0806, "lon": 7.4039, "radius": 400, "group": 6, "unsurveyed": "a dam: not among the surveyed buildings", "replaces": []},
-{"id": "valere", "name": "Basilique et château de Valère", "place": "Sion", "lat": 46.23379, "lon": 7.36457, "radius": 90, "group": 6, "replaces": ["ID_31B6313D-CF84-4D36-868E-FA292B71308A", "ID_2E1B0D21-50AB-48DA-A8FF-C1F673556504"]},
+{"id": "valere", "name": "Basilique et château de Valère", "place": "Sion", "lat": 46.23379, "lon": 7.36457, "radius": 90, "axis": [0.88, -1.89, 24.9], "group": 6, "replaces": ["ID_31B6313D-CF84-4D36-868E-FA292B71308A", "ID_2E1B0D21-50AB-48DA-A8FF-C1F673556504"]},
 {"id": "gruyeres", "name": "Château de Gruyères", "place": "Gruyères", "lat": 46.58474, "lon": 7.08403, "radius": 46, "group": 6, "replaces": ["ID_C54E7D72-2B85-451A-BAA4-20519062DEB7"]},
 {"id": "neuchatel-collegiale", "name": "Château et collégiale", "place": "Neuchâtel", "lat": 46.99219, "lon": 6.9267, "radius": 86, "group": 6, "replaces": ["ID_1BFC9017-2B9C-4379-BF39-E4ECE40808BE", "ID_EA00076D-3231-401B-BBEB-1698C604C3E1"]},
 {"id": "rolex-learning-center", "name": "Rolex Learning Center, EPFL", "place": "Ecublens", "lat": 46.51835, "lon": 6.56834, "radius": 116, "group": 6, "replaces": ["ID_2D99720B-011D-497A-9275-4C538C87779A"]},
