@@ -87,6 +87,12 @@ class Kit(unittest.TestCase):
         true = (gx > 5) & (gx < 15) & (gy > 4) & (gy < 16); far = lambda m: float(np.median(check.outline(m, scan, step))); self.assertLess(far(true), 0.15)
         survey = check.moved(true, 0.5, -0.5, step); self.assertGreater(far(survey), 0.3); self.assertLess(far(check.moved(survey, -0.5, 0.5, step)), 0.15); self.assertGreater(far((gx > 5.6) & (gx < 14.4) & (gy > 4.6) & (gy < 15.4)), 0.3)
 
+    def test_tops_leave_out_the_same_in_both(self):
+        """A pole between two heights is left out of the model too when tops are compared; a whole footprint is not."""
+        import check
+        x, y, z = np.array([0.0, 0.0, 3.0]), np.zeros(3), np.array([5.0, 12.0, 12.0]); round_ = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+        self.assertEqual(check.counted([(round_, 10, 20, 'a vane')], x, y, z).tolist(), [True, False, True]); self.assertEqual(check.counted([(-1, -1, 1, 1, 'a crane')], x, y, z).tolist(), [True] * 3); self.assertEqual(check.counted([], x, y, z).tolist(), [True] * 3)
+
     def test_open_parts_need_a_reason_and_the_scan(self):
         import check
         from scipy.spatial import cKDTree
