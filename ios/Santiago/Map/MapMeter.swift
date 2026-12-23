@@ -64,7 +64,7 @@ final class VehicleFleet: VehicleSource {
 
 /// How long the frames take while the map is moved with everything on it: drives the camera, counts the display's frames
 /// and writes the result on the map (and to the log, category "Meter"). For the late frames it tells how long the main
-/// thread was at work, and with which part of the map: what is late without that is MapKit's own drawing, or a busy Mac.
+/// thread was at work, and with which part of the map: what is late without that is MapLibre's own drawing, or a busy Mac.
 final class MapMeter: NSObject {
     private struct Frame { var time: Double, busy: Double, parts: [String: Double] }
 
@@ -160,8 +160,8 @@ final class MapMeter: NSObject {
     }
 }
 
-/// Do the vehicles stay on the ground while the map moves? Discs that MapKit draws, and in the middle of each a vehicle that
-/// stands there: one off its disc has slipped. Measures too how far they are from where MapKit has their places.
+/// Do the vehicles stay on the ground while the map moves? Discs that MapLibre draws, and in the middle of each a vehicle that
+/// stands there: one off its disc has slipped. Measures too how far they are from where the map has their places.
 final class MapDrift: NSObject, MapLayer, VehicleSource {
     let vehicles: [MapVehicle], layout = VehicleLayout()
     let isStale = false, focusedVehicle: String? = nil, openVehicle: String? = nil, showsAtAnyZoom = true

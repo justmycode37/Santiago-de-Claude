@@ -1,6 +1,5 @@
 #if DEBUG
 import CoreLocation
-import MapKit
 
 /// The map's scenes for `scripts/dev.sh shot` (App/DebugScene.swift).
 enum MapScenes {

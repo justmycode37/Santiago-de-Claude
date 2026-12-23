@@ -1,5 +1,4 @@
 import CoreLocation
-import MapKit
 import SwiftUI
 
 /// The chosen journey on the map (src/app/journey-map.ts): rides along their rails and roads in the colour the line is

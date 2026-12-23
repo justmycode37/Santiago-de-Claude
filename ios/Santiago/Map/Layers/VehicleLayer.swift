@@ -1,5 +1,4 @@
 import CoreLocation
-import MapKit
 import OSLog
 import UIKit
 
@@ -308,7 +307,7 @@ final class VehicleLayer: MapLayer {
     }
 
     #if DEBUG
-    /// What is drawn and where its zero lies on the screen, for the tests: MapKit draws nothing offscreen.
+    /// What is drawn and where its zero lies on the screen, for the tests: nothing is drawn offscreen.
     var debugContent: (CALayer, CGPoint)? { ground.flatMap { g in g.origin.map { (g.content, $0) } } }
     /// Points between where a vehicle without a way is seen and where the map has its place.
     func debugOff(_ id: String, _ c: CLLocationCoordinate2D) -> Double? {

@@ -1,4 +1,3 @@
-import MapKit
 import SwiftUI
 
 /// The round buttons over the map, Santiago's own (index.html `#menu`, src/app/overlays.ts): ••• fans out into what is not
@@ -174,15 +173,28 @@ private struct FanLabel: View {
     }
 }
 
-/// MapKit's compass: there while the map is turned, a tap puts north up again.
-private struct MapCompass: UIViewRepresentable {
+/// There while the map is turned; a tap puts north up again.
+private struct MapCompass: View {
     let map: MapModel
+    /// Degrees from north, while the map moves too.
+    @State private var heading = 0.0
+    @State private var ears = Ears()
 
-    func makeUIView(context: Context) -> MKCompassButton {
-        let b = MKCompassButton(mapView: map.hostView().view)
-        b.compassVisibility = .adaptive
-        return b
+    private final class Ears {}
+    private var isTurned: Bool { min(heading, 360 - heading) > 1 }
+
+    var body: some View {
+        ZStack {
+            if isTurned {
+                RoundGlassButton("location.north.fill", label: "North up") { map.setCamera(heading: 0) }
+                    .rotationEffect(.degrees(-heading))
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: isTurned)
+        .onAppear {
+            heading = map.heading
+            map.onCameraMove(ears) { if abs($0.heading - heading) > 0.2 { heading = $0.heading } }
+        }
     }
-
-    func updateUIView(_ view: MKCompassButton, context: Context) {}
 }
