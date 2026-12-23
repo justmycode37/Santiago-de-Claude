@@ -74,7 +74,7 @@ struct MainSheet: View {
                 }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
-        .presentationDetents(detents, selection: Binding { isBelowCard && app.detent == .large ? .belowCard : app.detent } set: { app.detent = $0 })
+        .presentationDetents(detents, selection: Binding { isBelowCard && app.detent == .large ? .belowCard : app.detent } set: { app.detent = $0 == .belowCard ? .large : $0 })
         .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? .belowCard : .half))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
