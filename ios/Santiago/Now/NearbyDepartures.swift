@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 /// A stop near a point: what the Now page lists (its id is the engine's or its number).
-struct NearbyStop: Identifiable, Hashable, Sendable {
+nonisolated struct NearbyStop: Identifiable, Hashable, Sendable {
     var id: String
     var name: String
     var coordinate: CLLocationCoordinate2D

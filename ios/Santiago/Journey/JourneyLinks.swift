@@ -8,6 +8,7 @@ extension View {
 }
 
 private struct JourneyLinks: ViewModifier {
+    @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(\.scenePhase) private var scene
 
