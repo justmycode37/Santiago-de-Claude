@@ -38,6 +38,8 @@ struct RootView: View {
             search.hasEvents = { [addons] in addons.isEnabled(.events) }
             app.started()
         }
+        // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
+        .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
         .onChange(of: AppText.bundle) { _, _ in search.languageChanged() }
         .journeyLinks()
@@ -143,6 +145,7 @@ struct ShellTop: View {
 /// The two lines that open the side menu.
 private struct MenuButton: View {
     @Environment(AppModel.self) private var app
+    @AccessibilityFocusState private var isFocused: Bool
 
     var body: some View {
         Button { app.menu.open() } label: {
@@ -157,6 +160,8 @@ private struct MenuButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Menu")
+        .accessibilityFocused($isFocused)
+        .onChange(of: app.menu.isOpen) { _, isOpen in if !isOpen { Task { isFocused = true } } } // (once the page is there for VoiceOver again)
     }
 }
 

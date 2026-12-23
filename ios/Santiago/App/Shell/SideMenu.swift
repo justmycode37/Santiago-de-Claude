@@ -34,12 +34,15 @@ private struct SideMenuList: View {
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var size
+    @AccessibilityFocusState private var isFocused: Bool
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                // (for VoiceOver: a tap beside the words does it for everyone else)
-                Color.clear.frame(height: 1).accessibilityElement().accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityAction { menu.close() }
+                // (for VoiceOver, over the first line: a tap beside the words does it for everyone else)
+                Color.clear.frame(height: 44).padding(.top, -43).accessibilityElement().accessibilityLabel("Close").accessibilityAddTraits(.isButton).accessibilityAction { menu.close() }
+                    .accessibilityFocused($isFocused)
+                    .onChange(of: menu.isOpen) { _, isOpen in if isOpen { Task { isFocused = true } } } // (once the menu is there for VoiceOver)
                 ForEach(AppPage.allCases) { p in
                     MenuRow(p.title, symbol: p.symbol, isLarge: true) { menu.close(); app.show(p) }
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])
