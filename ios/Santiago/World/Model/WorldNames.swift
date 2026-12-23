@@ -7,7 +7,7 @@ nonisolated struct WorldName: Identifiable, Sendable, Equatable {
     var id: String, text: String
     var at: CLLocationCoordinate2D
     var kind: NameStyle.Kind, look: NameLook, stand: NameStand
-    /// Whose name goes first where there is not room for all: smaller first.
+    /// Whose name goes first where there is not room for all: smaller first. Rivers and streets come last: upright they take the room that along their line they do not.
     var importance: Double
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.stand == b.stand && a.importance == b.importance && a.at.latitude == b.at.latitude && a.at.longitude == b.at.longitude }
@@ -68,7 +68,7 @@ nonisolated enum WorldNames {
                     if there[same]?.contains(where: { simd_length($0.at - p) < max($0.apart, apart) }) == true { continue }
                     there[same, default: []].append((p, apart))
                     out.append(WorldName(id: "\(same)|\(Int((at.latitude * 200).rounded()))|\(Int((at.longitude * 200).rounded()))", text: n.text, at: at, kind: l.kind, look: n.look, stand: n.stand,
-                                         importance: Double(order) * 1000 + min(max(n.rank, 0), 999)))
+                                         importance: Double(l.isLine ? order + style.layers.count : order) * 1000 + min(max(n.rank, 0), 999)))
                 }
             }
         }

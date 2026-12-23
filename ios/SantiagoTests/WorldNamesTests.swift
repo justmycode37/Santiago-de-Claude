@@ -133,6 +133,10 @@ struct WorldNamesTests {
         #expect(road.kind == .street && abs(p.x) < 3 && abs(p.y - 60) < 3)
         #expect(try #require(n.first { $0.text == "Lauterbrunnen" }).importance < road.importance)
         #expect(Set(n.map(\.id)).count == n.count)
+        // (a river too, though swisstopo's style names it before the villages)
+        let river = Thing(layer: "waterway", points: [Self.at(-300, 0), Self.at(300, 0)], words: ["name:latin": "Weisse Lütschine", "class": "river"])
+        let both = WorldNames.names([(Self.key, try Self.tile([village, river]))], s, f) { _ in 800 }
+        #expect(try #require(both.first { $0.text == "Lauterbrunnen" }).importance < #require(both.first { $0.text == "Weisse Lütschine" }).importance)
         // from far there is no room for a street
         #expect(!WorldNames.names([(Self.key, t)], s, Self.frame(zoom: 13), land: { _ in 800 }).contains { $0.text == "Fuhren" })
     }
