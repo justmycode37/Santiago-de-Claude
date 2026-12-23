@@ -18,14 +18,13 @@ UP = CEIL + 0.1                                            # walls end a little 
 BEAMS = [36.5 - 5.398 * i for i in range(15)]             # their middles, from the east
 MAIN = [BEAMS[i] for i in (0, 1, 7, 8, 13, 14)]           # those that run on to the southern edge
 HALF = 0.41
-ROOF, RIM, PANEL, GLASS = 'zinc', 'copper', 'steel', 'glass'
+ROOF, RIM, PANEL, GLASS = 'zinc', 'copper', 'steel', 'glass-wall'
 north = lambda y: EDGE + 0.0954 * (N - y)                 # the slope to the lake
 south = lambda y: 460.03 - 0.0815 * (19 - y)              # the one behind the ridge, down to y = 1.2
 inner = lambda y: 459.515 + 0.0182 * y                    # where the eastern slope begins, at the first beam
 SHEDS = [(1.2, 457.53), (-0.2, 457.53), (-0.2, 458.45), (-7.2, 458.45), (-7.2, 457.53), (-11.2, 457.53), (-11.2, 458.45), (-18.2, 458.45), (-18.2, 457.53), (-21.95, 457.53), (-21.95, 458.45),
          (-28.95, 458.45), (-28.95, 457.53), (-32.75, 457.53), (-32.75, 458.45), (-39.7, 458.45), (-39.7, 457.53), (-41.25, 457.53), (-41.25, 458.57), (-47.75, 458.07), (-55.95, 458.5)]
 ROWS = [(1.2, south(1.2)), (-6.7, 458.97), (-15.0, 458.43), (-22.5, 458.82), (-31.5, 458.26), (-39.0, 458.62), (-47.75, 458.07), (-55.95, 458.5)]
-LEVELS = [435.5, 439.25, 442.9, 446.5, 450.1, 453.55]     # storeys of the congress building
 
 
 SOUTH, SET = -55.95, -53.35                              # the southern fronts, and the ground floor set back under them
@@ -110,15 +109,9 @@ def pane(b, x0, x1, y0, y1, z, h=0.1):
     for (a, c), (d, e) in zip(q, q[1:] + q[:1]): b.face([(a, c, z(c) - 0.05), (d, e, z(e) - 0.05), (d, e, z(e) + h), (a, c, z(c) + h)], RIM)
 
 
-def grid(b, a, c, z1, levels=LEVELS, z0=GROUND, module=2.7, d=0.25, ends=True):
-    """The fronts of steel gratings: glass, a ledge at every floor and posts that stand out before it. The line a – c is that of the glass."""
+def grid(b, a, c, z1, z0=GROUND):
+    """The fronts of steel gratings before glass, glass all over: one plain wall, without lines for its floors and posts. a – c is the line of the glass."""
     P, l = b.on_wall(a, c); b.face([P(0, z0), P(l, z0), P(l, z1), P(0, z1)], GLASS)
-    if b.lod == 2: return
-    lv = [z for z in levels if z0 + 0.3 < z < z1 - 0.5] + [z1 - 0.24]
-    for z in lv: b._block(P, 0, l, z - 0.24, z + 0.24, d, PANEL)
-    if b.lod: return
-    m = max(1, round(l / module)); w = 0.16
-    for j in range(m + 1): s = min(max(l * j / m, w / 2), l - w / 2); b._fin(P, s, w, z0, z1, d + 0.03, PANEL, None)
 
 
 def congress(b):
@@ -143,7 +136,7 @@ def flank(b, x, y, s, mat):
 
 def under(b, x0, x1, y, foot=443.6, back=2.6, on=0):
     """A southern front: it hangs over a set-back ground floor; it runs on by `on` into the next part."""
-    grid(b, (x0, y), (x1 + on, y), UP, [447.35, 451.0, 454.6], foot); b.face([(x0, y, foot), (x0, y + back, foot), (x1, y + back, foot), (x1, y, foot)], PANEL)
+    grid(b, (x0, y), (x1 + on, y), UP, foot); b.face([(x0, y, foot), (x0, y + back, foot), (x1, y + back, foot), (x1, y, foot)], PANEL)
     b.face([(x0, y + back, GROUND), (x1, y + back, GROUND), (x1, y + back, foot), (x0, y + back, foot)], GLASS); b.lod == 2 or b._block(b.on_wall((x0, y), (x1, y))[0], 0, x1 + on - x0, foot, foot + 0.4, 0.25, PANEL)
 
 
@@ -213,7 +206,7 @@ def towers(b):
     with b.part('lift towers'):
         for x0, x1 in ((-10.98, -7.28), (-34.54, -30.56)):
             y0, y1 = 18.6, 22.31; r = rect(x0, y0, x1, y1)
-            b.prism(rect(x0 + 0.45, y0 + 0.45, x1 - 0.45, y1 - 0.45), GROUND, UP, 'dark' if b.lod < 2 else PANEL, top=False)
+            b.prism(rect(x0 + 0.45, y0 + 0.45, x1 - 0.45, y1 - 0.45), GROUND, UP, PANEL, top=False)
             if b.lod == 2: continue
             for x, y in r: sx, sy = (1 if x == x0 else -1), (1 if y == y0 else -1); b.box(min(x, x + sx * 0.3), min(y, y + sy * 0.3), GROUND, max(x, x + sx * 0.3), max(y, y + sy * 0.3), UP, PANEL, top=False)
             k = b.pick(12, 4)

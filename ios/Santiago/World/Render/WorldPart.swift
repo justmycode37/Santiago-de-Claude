@@ -42,6 +42,8 @@ extension WorldPart {
 protocol WorldGround: AnyObject {
     /// Metres above the sea, as finely as it is known now; nil where it is not. Called often: a look into a table.
     func height(at p: CLLocationCoordinate2D) -> Double?
+    /// Another number whenever a height may have become another.
+    var version: Int { get }
     /// How far off that height may still be, metres: finer land may be on its way. nil: it is not known at all.
     func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
