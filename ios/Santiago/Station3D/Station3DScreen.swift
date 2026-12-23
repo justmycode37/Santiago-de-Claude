@@ -47,7 +47,7 @@ struct Station3DScreen: View {
             size = CGSize(width: $0[0], height: $0[1]); topInset = $0[2]
         }
         .sheet(isPresented: .constant(isReady)) {
-            Station3DCard(store: store, rest: $rest, height: $cardHeight) { if store.finish() { onDone() } }
+            Station3DCard(store: store, rest: $rest, height: $cardHeight, screen: size.height) { if store.finish() { onDone() } }
         }
         .task(id: attempt) {
             await store.open(look: StationLook(dark: scheme == .dark), still: still, textScale: min(textScale, 1.7))

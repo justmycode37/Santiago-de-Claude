@@ -50,7 +50,7 @@ private struct RideCard: View {
                     if let label = say.showIt { Button("Show it") { store.bringOut(ride.id) }.buttonStyle(.chip()).accessibilityLabel(label) }
                 }
             }
-            if !ride.cars.isEmpty { CoachStrip(ride: ride) }
+            if ride.train.isTrain, !ride.cars.isEmpty { CoachStrip(ride: ride).padding(.horizontal, -14) }
             VStack(alignment: .leading, spacing: 2) {
                 if let l = say.lead { Text(l).font(.subheadline.weight(.semibold)) }
                 if !say.text.isEmpty { Text(say.text).font(.subheadline).foregroundStyle(.secondary) }
@@ -121,8 +121,12 @@ private struct CoachStrip: View {
                     }
                 }
             }
-            .scrollClipDisabled()
-            .onChange(of: ride.target, initial: true) { _, t in if let i = t.first { scroll.scrollTo(i, anchor: .center) } }
+            .contentMargins(.horizontal, 14, for: .scrollContent)
+            .task(id: ride.target) {
+                guard let i = ride.target.first else { return }
+                try? await Task.sleep(for: .milliseconds(60)) // (laid out)
+                withAnimation(.snappy) { scroll.scrollTo(i, anchor: .center) }
+            }
         }
     }
 }

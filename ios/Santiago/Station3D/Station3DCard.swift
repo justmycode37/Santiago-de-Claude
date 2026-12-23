@@ -5,6 +5,8 @@ struct Station3DCard: View {
     let store: Station3DStore
     @Binding var rest: Station3DRest
     @Binding var height: CGFloat
+    /// The height of the screen.
+    let screen: CGFloat
     let done: () -> Void
 
     @State private var guide: CGFloat = 170
@@ -37,7 +39,7 @@ struct Station3DCard: View {
         .presentationDetents([.height(low), .half, .large], selection: Binding(
             get: { rest.detent(low: low) },
             set: { d in rest = d == .large ? .large : d == .half ? .half : .low }))
-        .presentationBackgroundInteraction(.enabled(upThrough: .half))
+        .presentationBackgroundInteraction(.enabled(upThrough: low > screen * 0.45 ? .height(low) : .half))
         .presentationContentInteraction(.resizes)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()
@@ -84,6 +86,7 @@ struct Station3DCard: View {
 private struct Station3DGuide: View {
     let store: Station3DStore
     let done: () -> Void
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         if let r = store.route, let i = store.state.step, r.steps.indices.contains(i) {
@@ -154,7 +157,7 @@ private struct Station3DGuide: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.text).font(.headline).foregroundStyle(s.warn ? Palette.warn : .primary).fixedSize(horizontal: false, vertical: true)
                     Text(StationSay.step(i, of: r)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-                    if last { lead.padding(.top, 2) } else { Text("Then: \(r.steps[i + 1].text)").font(.footnote).foregroundStyle(.secondary).lineLimit(1).padding(.top, 2) }
+                    if last { lead.padding(.top, 2) } else { Text("Then: \(r.steps[i + 1].text)").font(.footnote).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? 2 : 1).padding(.top, 2) }
                 }
             }
             .accessibilityElement(children: .combine)
@@ -170,8 +173,10 @@ private struct Station3DGuide: View {
         VStack(alignment: .leading, spacing: 8) {
             title(Text("Find your way"))
             HStack {
-                Text("From").foregroundStyle(.secondary)
-                Spacer()
+                if !type.isAccessibilitySize {
+                    Text("From").foregroundStyle(.secondary)
+                    Spacer()
+                }
                 Menu {
                     Picker("From", selection: Binding(get: { store.start?.id ?? "" }, set: { store.choose(start: $0) })) {
                         ForEach(store.starts) { Text($0.name).tag($0.id) }
@@ -254,7 +259,7 @@ private struct StepTile: View {
     init(step: StationRouter.Step, size: CGFloat) { self.step = step; _size = ScaledMetric(wrappedValue: size, relativeTo: .headline) }
 
     var body: some View {
-        let sun = step.kind == .walk, down = step.kind == .escalator && step.dir == "down"
+        let size = min(size, 64), sun = step.kind == .walk, down = step.kind == .escalator && step.dir == "down"
         StepGlyph(name: StationSay.symbol(step), size: size * 0.45)
             .foregroundStyle(sun ? Color(hex: 0x344D77) : .white)
             .frame(width: size, height: size)
