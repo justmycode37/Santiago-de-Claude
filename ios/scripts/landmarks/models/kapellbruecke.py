@@ -43,9 +43,6 @@ def bridge(b):
         if b.lod < 2: (x, y, z), e, w = RIDGE[-1], side(HALF)[-1], side(-HALF)[-1]; d = FALL[-1] * HALF; b.face([(*e, z - d - 0.14), (*e, z - d), (x, y, z), (*w, z - d), (*w, z - d - 0.14), (x, y, z - 0.16)][::-1], D)
         if b.lod == 0:
             for p, q in zip(RIDGE, RIDGE[1:]): b.seam([p, q], 0.26, 0.08, T, lambda _: (0, 0, 1), sink=0.13)
-            for d in (0.55, 1.05, 1.55, 2.05):  # some of the rows of tiles
-                for s in (1, -1):
-                    e, q = side(s * d), side(s * (d + 0.05)); rows(b, [(*c, RIDGE[i][2] - FALL[i] * d + 0.04) for i, c in enumerate(e)], [(*c, RIDGE[i][2] - FALL[i] * (d + 0.05) + 0.04) for i, c in enumerate(q)], s < 0, T)
     with b.part('walls'):
         r, l = side(WALL), side(-WALL)
         for i in range(n - 1):
@@ -56,18 +53,6 @@ def bridge(b):
         if b.lod == 2: b.flat(side(WALL) + side(-WALL)[::-1], 435.7, D, up=False)
         deck = side(WALL - 0.06) + side(-WALL + 0.06)[::-1]
         if b.lod < 2: b.prism(deck, 435.95, DECK, D, bottom=True)
-
-
-def rows(b, up, low, flip, mat):
-    """A thin line of shade between two edges on a roof."""
-    for i in range(len(up) - 1): q = [low[i], low[i + 1], up[i + 1], up[i]]; b.face(q[::-1] if flip else q, mat, tone=-22)
-
-
-def boards(b, P, l, low, high, step=0.62, d=0.0, tone=-26):
-    """The joints of upright boards, every third or so: low is a number or a function of u."""
-    if b.lod: return
-    m = max(2, round(l / step)); f = low if callable(low) else lambda u: low
-    for j in range(1, m): u = l * (j + 0.12 * math.sin(j * 2.4)) / m; b.face([P(u - 0.02, f(u), d + 0.03), P(u + 0.02, f(u), d + 0.03), P(u + 0.02, high, d + 0.03), P(u - 0.02, high, d + 0.03)], B, tone=tone)
 
 
 def parapet(b, a, c, k, zp):
@@ -84,7 +69,6 @@ def parapet(b, a, c, k, zp):
     b.face([P(0, RAIL, -0.13), P(l, RAIL, -0.13)] + [P(u, z, -0.13) for u, z in foot[::-1]], D)
     for (u, z), (v, y) in zip(foot, foot[1:]): b.face([P(u, z, -0.13), P(v, y, -0.13), P(v, y, 0), P(u, z, 0)], D)
     for u, f in ((0, 1), (l, -1)): q = [P(u, foot[0][1], -0.13), P(u, foot[0][1], 0), P(u, RAIL, 0), P(u, RAIL, -0.13)]; b.face(q[::f], B)
-    boards(b, P, l, lambda u: lo if min(abs(u - l * (j + 0.5) / k) for j in range(k)) < w else hi, RAIL - 0.05)
     b._bar(lambda s, z, d=0.0: P(s, z, d - 0.05), 0, l, RAIL - 0.04, RAIL + 0.09, 0.3, B)
     b._bar(lambda s, z, d=0.0: P(s, z, d - 0.1), 0, l, zp - 0.2, zp, 0.2, D)  # the plate under the rafters
     m = max(1, round(l / b.pick(2.05, 5.0)))
@@ -132,7 +116,7 @@ def south_head(b):
         a, c = offset(LINE, WALL, closed=False)[0], offset(LINE, -WALL, closed=False)[0]; f = lambda p: (p[0] + 0.19, p[1] - 1.3)
         if b.lod == 2: b.prism([f(c), f(a), a, c], 434.0, 438.0, B, top=False); return
         for p, q in ((f(a), a), (c, f(c))): parapet(b, p, q, 1, RIDGE[0][2] - FALL[0] * WALL - 0.2)
-        if b.lod < 2: b.prism([f(c), f(a), a, c], 434.0, 435.6, 'granite')
+        a, c = offset(LINE, WALL - 0.06, closed=False)[0], offset(LINE, -WALL + 0.06, closed=False)[0]; b.prism([f(c), f(a), a, c], 434.0, 435.6, 'granite')
 
 
 def north_head(b):
@@ -172,7 +156,6 @@ def north_head(b):
                     low += [(l, low[0][1])]; ring = [P(u, z, d) for u, z in low + [(l, zt), (0, zt)]]; b.face(ring if f > 0 else ring[::-1], B if f > 0 else D)
                 foot = [(0, 435.35), (l, 435.35)] if i != 1 else [(0, 435.35), (l * 0.45, 435.35), (l, 434.5)]
                 for d, f in ((0, 1), (-0.13, -1)) if b.lod < 2 else ((0, 1),): ring = [P(u, z, d) for u, z in foot + [(l, 436.8), (0, 436.8)]]; b.face(ring if f > 0 else ring[::-1], B if f > 0 else D)
-                boards(b, P, l, 435.4 if i != 1 else (lambda u: 435.4 - max(0, u / l - 0.45) * 1.5), 436.75); boards(b, P, l, 438.42, zt - 0.05)
                 if b.lod < 2:
                     b._bar(lambda s, z, d=0.0: P(s, z, d - 0.05), 0, l, 436.78, 436.92, 0.32, B)
                     for (u, z), (v, y) in zip(foot, foot[1:]): b.face([P(u, z, -0.13), P(v, y, -0.13), P(v, y, 0), P(u, z, 0)], D)
@@ -194,11 +177,6 @@ def north_head(b):
             b.lathe(x, y, [(0.1, z), (0.05, z + 0.42), (0.13, z + 0.52), (0.13, z + 0.62), (0.03, z + 0.72), (0.0, z + 1.12)], D, 8, 60)
             if b.lod == 0: b.box(x - 0.26, y - 0.015, z + 0.88, x - 0.01, y + 0.015, z + 1.06, 'blue-roof', bottom=True)
         if b.lod == 0:
-            for f, _ in faces[:4]:  # rows of tiles
-                for h in (439.75, 440.25, 440.75, 441.25, 441.75):
-                    c = lambda h: [tuple(p[k] + (q[k] - p[k]) * (h - p[2]) / (q[2] - p[2]) + (0.045 if k == 2 else 0) for k in range(3)) for p, q in zip(f, f[1:] + f[:1]) if (p[2] < h) != (q[2] < h)]
-                    up, low = c(h), c(h - 0.045)
-                    if len(up) == 2 and len(low) == 2: b.face([low[1], low[0], up[0], up[1]], T, tone=-22)
             for p, q in ((S, K), (K, N), (EB, K)): m = lambda _: (0, 0, 1); b.seam([p, q], 0.24, 0.08, T, m, sink=0.12)
 
 
@@ -224,29 +202,20 @@ def tower(b):
             else: q = pair(l / 2)
             if f in (1, 3, 4): q.append(O(l / 2 + 0.15, 441.45, 0.17, 2.2, depth=0.35, glass='dark'))
             b.wall(a, c, WATER, 451.5, R, q)
-            if b.lod == 0:  # their dressed stone, and that of the corners
+            if b.lod == 0:  # their frames of dressed stone
                 if f != 2:
                     P, _ = b.on_wall(a, c)
                     for u0, u1, z0, z1 in ((l / 2 - 0.72, l / 2 - 0.375, 448.3, 451.2), (l / 2 + 0.375, l / 2 + 0.72, 448.3, 451.2), (l / 2 - 0.105, l / 2 + 0.105, 448.65, 450.85), (l / 2 - 0.375, l / 2 + 0.375, 448.3, 448.65), (l / 2 - 0.375, l / 2 + 0.375, 450.85, 451.2)): b._block(P, u0, u1, z0, z1, 0.03, 'limestone')
-        if b.lod == 0:
-            p = octagon(TOWER, 5.7); n = 26
-            for k in range(8):
-                x = p[k]; o = [(p[(k + s) % 8][0] - x[0], p[(k + s) % 8][1] - x[1]) for s in (-1, 1)]; o = [(d[0] / math.hypot(*d), d[1] / math.hypot(*d)) for d in o]
-                for j in range(n):
-                    z0 = 433.3 + j * 0.69; long = 0.85, 0.5; i = j % 2; A = (x[0] + o[0][0] * long[i], x[1] + o[0][1] * long[i]); C = (x[0] + o[1][0] * long[1 - i], x[1] + o[1][1] * long[1 - i])
-                    b.face([(*A, z0), (*x, z0), (*x, z0 + 0.64), (*A, z0 + 0.64)], 'limestone-rustic'); b.face([(*x, z0), (*C, z0), (*C, z0 + 0.64), (*x, z0 + 0.64)], 'limestone-rustic')
-        # the timber storey: a leaning beam, boards, the fall board, eaves
+        # the timber storey: a leaning beam, the fall board, eaves
         b.rings([[(x, y, z) for x, y in w(a)] for a, z in ((5.6, 451.35), (5.85, 451.35), (6.5, 452.3), (6.62, 452.3), (6.62, 455.2))], B, tone=-6)
         if b.lod == 0:
             b.band(w(6.62), 453.85, 453.97, 0.07, B)
             for k in range(8):
                 a, c = w(6.62)[k], w(6.62)[(k + 1) % 8]; P, l = b.on_wall(a, c)
-                boards(b, P, l, 452.35, 454.85, 0.45)
     with b.part('tower roof'):
         r = lambda a, z: [(x, y, z) for x, y in octagon(CROWN, a)]; ze, s, top = 454.92, 1.719, 467.66; at = lambda a: top - s * a
         b.rings([r(5.9, ze + 0.1), r(7.42, ze - 0.18), r(7.42, ze), r(0.2, at(0.2))], 'tile', cap1='tile') if b.lod < 2 else b.rings([r(7.42, ze), r(0.2, at(0.2))], 'tile', cap1='tile')
         if b.lod == 0:
-            for a in [0.95 + 0.72 * i for i in range(9)]: rows(b, [(x, y, z + 0.06) for x, y, z in r(a, at(a)) + r(a, at(a))[:1]], [(x, y, z + 0.06) for x, y, z in r(a + 0.045, at(a + 0.045)) + r(a + 0.045, at(a + 0.045))[:1]], False, 'tile')
             for (x, y, z), (u, v, _) in zip(r(7.4, ze + 0.03), r(0.35, 0)): b.seam([(x, y, z), (u, v, at(0.35))], 0.22, 0.09, 'tile', lambda p: (p[0] - CROWN[0], p[1] - CROWN[1], 5))
         if b.lod < 2:
             for k in (1, 3, 5, 7):  # the hatches near the top
