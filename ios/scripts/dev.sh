@@ -66,6 +66,7 @@ archive)
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary
   in_slot; id=$(device $SLOT); up "$id"
+  xcrun simctl uninstall "$id" $bundle 2>/dev/null # (the settings of the last run, its language too, would be the tests')
   result="$dd/last-test.xcresult"; rm -rf "$result"
   limit 900 xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" -resultBundlePath "$result" \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building > "$dd/last-test.log" 2>&1

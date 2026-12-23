@@ -70,10 +70,6 @@
             argument = "-AppleLanguages (en)"
             isEnabled = "YES">
          </CommandLineArgument>
-         <CommandLineArgument
-            argument = "-santiago.settings.v1 &lt;7b7d&gt;"
-            isEnabled = "YES">
-         </CommandLineArgument>
       </CommandLineArguments>
    </TestAction>
    <LaunchAction
