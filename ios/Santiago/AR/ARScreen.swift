@@ -41,11 +41,20 @@ struct ARScreen: View {
         .persistentSystemOverlays(.hidden)
         .task { await start() }
         .onChange(of: scenePhase) { _, p in
-            // (allowed in Settings meanwhile)
-            if p == .active, access != .authorized { access = AVCaptureDevice.authorizationStatus(for: .video); Task { await start() } }
-            if p == .background { store?.stop() } else if p == .active { store?.start() }
+            // (allowed in Settings meanwhile, or no longer)
+            if p == .active, !isScene { access = AVCaptureDevice.authorizationStatus(for: .video); Task { await start() } }
+            if p == .background { store?.stop() } else if p == .active { if access == .authorized { store?.start() } else { store?.stop() } }
         }
         .onDisappear { store?.stop() }
+    }
+
+    /// A picture plays the camera's part (`ARScenes`): no permission counts.
+    private var isScene: Bool {
+        #if DEBUG
+        ARScenes.current != nil
+        #else
+        false
+        #endif
     }
 
     private func start() async {
