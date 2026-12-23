@@ -228,15 +228,15 @@ struct DeparturesScreen: View {
             HStack(spacing: 10) { ProgressView(); Text("Loading departures…").foregroundStyle(.secondary) }
                 .font(.subheadline).frame(maxWidth: .infinity).padding(.vertical, 28).accessibilityElement(children: .combine)
         case .failed(let why):
-            SheetNote(LocalizedStringKey(why), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+            SheetNote(verbatim: why, symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
                 Button("Try again") { model.again(); round += 1 }.buttonStyle(.chip())
             }
         case .loaded:
             let board = DepartureList(model.board, edge: model.edge, now: now, limit: limit)
             VStack(alignment: .leading, spacing: 0) {
                 if let note = board.note {
-                    if board.rows.isEmpty { SheetNote(LocalizedStringKey(note), symbol: "clock.badge.xmark") }
-                    else { Text(LocalizedStringKey(note)).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
+                    if board.rows.isEmpty { SheetNote(verbatim: note, symbol: "clock.badge.xmark") }
+                    else { Text(verbatim: note).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
                 }
                 ForEach(board.rows) { row in
                     if row.id != board.rows.first?.id { Divider() }

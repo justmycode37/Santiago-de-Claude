@@ -76,10 +76,10 @@ struct JourneysScreen: View {
             if let copy = store.copy { JourneyCopyCard(copy: copy) }
             JourneySkeleton()
         case .noRoute:
-            SheetNote(LocalizedStringKey(JourneyTrip.Message.noWay), symbol: "point.topleft.down.to.point.bottomright.curvepath") { leaveNow }
+            SheetNote(verbatim: JourneyTrip.Message.noWay, symbol: "point.topleft.down.to.point.bottomright.curvepath") { leaveNow }
             onboardHere
         case .failed(let message):
-            SheetNote(LocalizedStringKey(message), symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+            SheetNote(verbatim: message, symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
                 if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
             }
             if !store.canRetry { onboardHere }
