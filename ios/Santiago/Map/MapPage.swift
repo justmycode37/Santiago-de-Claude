@@ -16,7 +16,7 @@ struct MapPage: View {
     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
 
     var body: some View {
-        MapCanvas(map: app.map)
+        MapCanvas(map: app.map, isBehind: app.isBehind(.map))
             .ignoresSafeArea()
             .overlay {
                 VStack(spacing: 0) {
@@ -85,7 +85,9 @@ struct MapPage: View {
 /// The map view in SwiftUI.
 struct MapCanvas: UIViewRepresentable {
     let map: MapModel
+    /// Another page is on show: its markers are not VoiceOver's then. (`accessibilityHidden` around it does not reach them.)
+    var isBehind = false
 
     func makeUIView(context: Context) -> MapCanvasView { map.hostView().view }
-    func updateUIView(_ view: MapCanvasView, context: Context) {}
+    func updateUIView(_ view: MapCanvasView, context: Context) { view.accessibilityElementsHidden = isBehind }
 }

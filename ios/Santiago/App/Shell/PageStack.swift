@@ -16,10 +16,12 @@ struct PageStack<Root: View>: View {
         NavigationStack(path: Binding { app.paths[page] } set: { app.paths[page] = $0 }) {
             root()
                 .id(app.clockEra)
+                .background { OutOfReach(isHidden: app.isBehind(page)) }
                 .containerBackground(Palette.sheet, for: .navigation)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: SheetRoute.self) { route in
                     SheetDestination(route: route)
+                        .background { OutOfReach(isHidden: app.isBehind(page)) }
                         .safeAreaBar(edge: .bottom, spacing: 0) { BarRoom(height: app.hasKeyboard ? 1 : ShellSize.tabs + 10 - app.footInset + (tracking.isTracking ? app.stripHeight + ShellSize.gap : 0)) }
                         .containerBackground(Palette.sheet, for: .navigation)
                 }

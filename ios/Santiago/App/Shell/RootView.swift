@@ -61,7 +61,7 @@ struct RootView: View {
         return content()
             .opacity(isShown ? 1 : 0)
             .allowsHitTesting(isShown && !app.searching)
-            .accessibilityHidden(!isShown || app.searching)
+            .accessibilityHidden(app.isBehind(p)) // (and within the page: OutOfReach, MapCanvas)
             .animation(.easeOut(duration: 0.16), value: isShown)
     }
 }
