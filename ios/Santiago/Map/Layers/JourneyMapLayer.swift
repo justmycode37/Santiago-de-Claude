@@ -12,6 +12,9 @@ final class JourneyMapLayer: MapLayer {
     private var parts: JourneyMapParts?
     private var focus: Int?
     private var endName = ""
+    /// The stop on the way that was asked for, and the trip of the friend who is joined.
+    private var via: (name: String, coordinate: CLLocationCoordinate2D)?
+    private var friend: [[CLLocationCoordinate2D]] = []
 
     init(app: AppModel, tracking: TrackingStore) {
         self.app = app
@@ -40,6 +43,8 @@ final class JourneyMapLayer: MapLayer {
         let journey = shown
         focus = app.journeys.focusedPart
         endName = app.journeys.plannedTo?.name ?? String(localized: "Destination")
+        via = journey == nil ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
+        friend = journey == nil ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
             if tracking.journeyID == journey.id {
@@ -59,7 +64,9 @@ final class JourneyMapLayer: MapLayer {
 
     private func drawLines() {
         guard let parts else { surface?.setShapes([]); return }
-        var shapes: [MapShape] = []
+        var shapes = friend.enumerated().map { n, line in
+            MapShape(id: "friend\(n)", geometry: .line(line), stroke: Self.friendInk, width: .init([(10, 4), (17, 6)]), alpha: 1, dash: [1.6, 1.4], cap: .butt, band: .journey, order: 0)
+        }
         for l in parts.lines {
             /// The way ahead and the way behind you are one line in two strengths.
             func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, cap: CGLineCap = .round) {
@@ -101,6 +108,7 @@ final class JourneyMapLayer: MapLayer {
         return c
     }
     private static var edges: [UInt32: UIColor] = [:]
+    private static let friendInk = UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? 0x8997A8 : 0x717784) }
 
     private func drawMarkers() {
         guard let surface else { return }
@@ -175,6 +183,13 @@ final class JourneyMapLayer: MapLayer {
             m.band = .stops
             m.order = 0.7
             m.spoken = String(localized: "Start")
+            out.append(m)
+        }
+        if let via {
+            var m = MapMarker(id: "via", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle", fill: UIColor(Palette.navy), ink: .white, key: "via"))
+            m.name = via.name
+            m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
+            m.importance = -1500
             out.append(m)
         }
         if let end = parts.end {

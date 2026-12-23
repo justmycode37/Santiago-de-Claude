@@ -62,6 +62,17 @@ nonisolated enum LineMode: String, Sendable {
         }
     }
 
+    /// "Train", said before a line's name.
+    var word: String {
+        switch self {
+        case .train: return "Train"
+        case .tram: return "Tram"
+        case .bus: return "Bus"
+        case .boat: return "Boat"
+        case .cable: return "Cableway"
+        }
+    }
+
     var symbol: String {
         switch self {
         case .train: return "tram.fill"

@@ -406,6 +406,12 @@ final class JourneyStore {
         phase = .idle
     }
 
+    /// The traveller closes the journeys: the trip is over, with its via and its time.
+    func end() {
+        (app.from, app.to, via, query) = (nil, nil, nil, TimeQuery())
+        clear()
+    }
+
     private func run(_ trip: JourneyTrip, _ planned: Planned, keep: Journey?, back: Kept?, extraMin: Int) async {
         let started = generation, aboard = keep != nil && keep?.id == onboardJourney?.id
         do {
@@ -749,6 +755,16 @@ final class JourneyStore {
         plan()
     }
     func showAllMeetings() { join?.all = true }
+
+    #if DEBUG
+    /// Shows a state as if the engine had left it at that (scenes).
+    func pretend(_ p: Phase) {
+        clear()
+        task?.cancel()
+        canRetry = true
+        phase = p
+    }
+    #endif
 
     // MARK: Sharing and the fare
 
