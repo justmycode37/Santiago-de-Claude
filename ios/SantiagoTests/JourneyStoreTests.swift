@@ -287,6 +287,18 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(model.edge)
     }
 
+    /// Online, and the engine does not answer: the board that stays says so too.
+    func testAnOldBoardSaysThatItIsOld() async {
+        let stop = AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)
+        let model = DeparturesModel(stop: nil, board: [], kante: KanteClient(baseURL: nil))
+        XCTAssertNil(model.staleNote)
+        await model.load(stop)
+        XCTAssertEqual(model.phase, .loaded)
+        XCTAssertNotNil(model.staleNote)
+        XCTAssertEqual(DeparturesModel.staleNote(since: Date(kante: Fx.noon), isOnline: true), "Departures as of 12:00")
+        XCTAssertEqual(DeparturesModel.staleNote(since: Date(kante: Fx.noon), isOnline: false), "No connection · departures as of 12:00")
+    }
+
     // MARK: Links and saved journeys
 
     private func link(_ j: Kante_V1_Journey) -> SharedJourney {
