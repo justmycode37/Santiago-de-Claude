@@ -42,13 +42,12 @@ struct ExploreListScreen: View {
         .overlay {
             if isReady, rows.isEmpty { if query.isEmpty { ContentUnavailableView("Nothing here", systemImage: "magnifyingglass") } else { ContentUnavailableView.search(text: query) } }
         }
-        .background(Palette.sheet.ignoresSafeArea())
         .navigationTitle(Text(list.title))
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
             if list == .hikes {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { app.open(.outdoor(.hikes)) } label: { Image(systemName: "map") }.tint(.primary).accessibilityLabel("On the map")
+                    Button { app.page = .map; app.open(.outdoor(.hikes)) } label: { Image(systemName: "map") }.tint(.primary).accessibilityLabel("On the map")
                 }
             }
         }

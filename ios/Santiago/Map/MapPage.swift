@@ -1,9 +1,9 @@
 import CoreLocation
 import SwiftUI
 
-/// The map under everything. Each feature draws its own layer (Map/Layers/): the journey, the live vehicles, places and
+/// The Map page: the map to all four edges, 3D included; what stands over it is the shell's (App/Shell) and `MapTopBar`. Each feature draws its own layer (Map/Layers/): the journey, the live vehicles, places and
 /// events, search pins (docs/map.md).
-struct MapScreen: View {
+struct MapPage: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(LiveVehiclesStore.self) private var live
@@ -18,6 +18,7 @@ struct MapScreen: View {
     var body: some View {
         MapCanvas(map: app.map)
             .ignoresSafeArea()
+            .overlay(alignment: .top) { EdgeBlur().frame(height: 112).ignoresSafeArea(edges: .top) }
             .onGeometryChange(for: Screen.self) {
                 Screen(height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom, top: $0.safeAreaInsets.top,
                        leading: $0.safeAreaInsets.leading, trailing: $0.safeAreaInsets.trailing)
@@ -33,16 +34,17 @@ struct MapScreen: View {
             .onAppear(perform: addLayers)
     }
 
-    /// What the sheet and the top of the screen cover, with room above the sheet for the map's credit. Pulled all the way up the
+    /// What the sheet, or the strip and the tabs, and the top of the screen cover, with room above for the map's credit. Pulled all the way up the
     /// sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.52) + 16, right: screen.trailing)
+        let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
+        return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: foot + 16, right: screen.trailing)
     }
 
     /// (while the sheet is pulled down again, the map behind it moves)
     private var isCovered: Bool {
-        app.showAR || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetHeight >= screen.height - screen.top - 24)
+        app.page != .map || app.searching || app.showAR || app.showSettings || app.showOnboarding || (app.detent == .large && app.sheetIsUp(search) && app.sheetHeight >= screen.height - screen.top - 24)
     }
 
     private func addLayers() {

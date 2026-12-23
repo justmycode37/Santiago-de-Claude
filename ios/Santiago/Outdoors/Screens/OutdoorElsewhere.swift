@@ -41,14 +41,12 @@ private struct OutdoorNotices: ViewModifier {
     @Environment(Addons.self) private var addons
 
     func body(content: Content) -> some View {
-        @Bindable var outdoors = outdoors
         let hikes = outdoors.hikes
         content
             #if DEBUG
             .onAppear { (OutdoorScenes.outdoors, OutdoorScenes.addons) = (outdoors, addons) }
             #endif
             .alert(Text(verbatim: hikes.message ?? ""), isPresented: Binding { hikes.message != nil } set: { if !$0 { hikes.message = nil } }) { Button("OK") {} }
-            .fullScreenCover(item: $outdoors.openMap) { PisteMapScreen(area: $0.area, map: $0.map, position: outdoors.ski.position) }
             .onChange(of: addons.isEnabled(.hiking), initial: true) { _, on in search.offersHikes = on }
             .onChange(of: outdoors.ski.welcome) { _, _ in welcome(outdoors.ski) }
             .onChange(of: outdoors.bike.welcome) { _, _ in welcome(outdoors.bike) }

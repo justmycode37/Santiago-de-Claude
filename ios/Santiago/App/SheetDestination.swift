@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// The screen for each place the sheet can go. Each feature replaces its placeholder with its own view.
+/// The screen for each route, in the sheet over the map or as a page (`EnvironmentValues.page` says which).
 struct SheetDestination: View {
     let route: SheetRoute
+    @Environment(\.page) private var page
 
     var body: some View {
         switch route {
         case .place(let place): PlaceSheet(place: place).id(place.id) // (another place is another card, with nothing of the last one)
-        case .journeys: JourneysScreen()
+        case .journeys: if page == .map { JourneysScreen() } else { TimetablePage() }
         case .journeyDetail(let id): JourneyDetailScreen(journeyID: id)
         case .tracking(let id): TrackingScreen(journeyID: id)
         case .departures(let stop): DeparturesScreen(stop: stop)
@@ -17,6 +18,8 @@ struct SheetDestination: View {
         case .station3D, .station3DWalk: EmptyView() // (over the whole screen: AppModel.open)
         case .addons: AddonsScreen()
         case .vehicle(let key): VehicleCardScreen(key: key)
+        case .trips: TripsScreen()
+        case .stations3D: StationsScreen()
         case .outdoor(let route): OutdoorDestination(route: route)
         case .explore(let list): ExploreListScreen(list: list)
         }

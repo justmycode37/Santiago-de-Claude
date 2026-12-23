@@ -58,7 +58,6 @@ extension SearchStore {
     func assignFromPage(_ role: SavedRole) {
         page = nil
         app?.showSettings = false
-        app?.popToRoot()
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(500)) // (the keyboard comes only once the screen has gone)
             self?.startAssigning(role)
@@ -71,7 +70,13 @@ extension SearchStore {
         assigning = role
         setQuery("")
         app?.searching = true
-        app?.detent = .large
+    }
+
+    /// The search is put away: nothing is typed or being set any more.
+    func leaveSearch() {
+        setQuery("")
+        cancelAssigning()
+        app?.searching = false
     }
 
     func cancelAssigning() {
@@ -82,12 +87,14 @@ extension SearchStore {
     /// The map waits for no tap any more, and a name still being looked up is not wanted.
     private func stopPicking() {
         pickingOnMap = nil
+        if let back = pageBefore { app?.page = back }
+        pageBefore = nil
         isNamingSpot = false
         spotTask?.cancel()
         spotTask = nil
     }
 
-    /// "Cancel" while the map waits for a tap: back to the first screen.
+    /// "Cancel" while the map waits for a tap: back to where it was asked for.
     func leavePicking() {
         cancelAssigning()
         setQuery("")
@@ -95,11 +102,16 @@ extension SearchStore {
         app?.detent = .half
     }
 
-    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite. The sheet goes down and says so.
+    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite. The map comes up, with a low sheet that says so.
     func pickOnMap(_ role: SavedRole) {
         assigning = role
         pickingOnMap = role
-        app?.detent = .peek
+        guard let app else { return }
+        if app.page != .map { pageBefore = app.page }
+        app.page = .map
+        app.popToRoot()
+        app.searching = false
+        app.detent = .peek
     }
 
     func mapTapped(_ c: CLLocationCoordinate2D) {

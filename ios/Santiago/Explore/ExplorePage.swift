@@ -12,22 +12,14 @@ struct ExplorePage: View {
     @State private var store = ExploreStore()
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("Explore").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    suggestions
-                }
+        PageFrame("Explore") {
+            VStack(alignment: .leading, spacing: 28) {
+                suggestions
                 tiles
                 if store.today.contains(where: { $0.kind != .event }) || !store.tomorrow.isEmpty { OutdoorAttribution(text: ExploreText.attribution) }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 24)
         }
-        .softEdges()
-        .background(Palette.sheet.ignoresSafeArea())
         .task(id: watch) { await keepUpToDate() }
     }
 
@@ -114,7 +106,7 @@ struct ExplorePage: View {
         var clock: Int
     }
 
-    private var isShown: Bool { phase != .background }
+    private var isShown: Bool { phase != .background && app.page == .explore && app.paths[.explore].isEmpty }
     private var isPosition: Bool { app.location.location != nil }
     private var isBarrierFree: Bool { settings.settings.effective.stepFree }
     private var options: Int { settings.settings.planOptions.hashValue }
@@ -129,14 +121,15 @@ struct ExplorePage: View {
     private func keepUpToDate() async {
         guard isShown else { return }
         await events.load()
-        let ask = ExploreStore.engine(app)
+        let ask = ExploreStore.engine(app), ski = outdoors.ski
+        let openLifts: ((String) async -> Int?)? = asksLifts ? { await ski.openLifts($0) } : nil
         while !Task.isCancelled {
             let now = AppClock.now
             var kinds: Set<Suggestion.Kind> = [.trip]
             for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)] where addons.isEnabled(addon) { kinds.insert(kind) }
             let c = ExploreStore.Circumstances(here: SportPoint(app.here), isPosition: isPosition, kinds: kinds, isBarrierFree: isBarrierFree,
                                                events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options)
-            await store.update(c, now: now, openLifts: asksLifts ? outdoors.ski.openLifts : nil, ask: ask)
+            await store.update(c, now: now, openLifts: openLifts, ask: ask)
             try? await Task.sleep(for: .seconds(60))
         }
     }

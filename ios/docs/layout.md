@@ -15,8 +15,12 @@ Not another maps app and not another timetable form: the app **answers first**. 
 
 ## Always there
 
-- **Three tabs** at the bottom on Liquid Glass: Now, Map (in the middle), Explore. Outline symbols, the chosen one filled, on a quiet pill with its word. A finger
-  that slides along the bar takes the pill with it. The system's `TabView` if it can look and move like this, else a bar of our own.
+- **Three tabs** at the bottom: Now, Map (in the middle), Explore. Three symbols that stand free, without a bar, an edge or a word: grey outlines, the chosen one
+  filled: the app's own house (`AppSymbol.house`, drawn by `scripts/build-symbols.mjs`; also Home wherever it shows), the map and a signpost,
+  on a soft pill (74 × 46 pt, `Palette.chosen`). The pill slides to the next tab, its front edge ahead. Under a finger that slides along the tabs it is a lens of
+  clear Liquid Glass that stretches a little and enlarges what is under it, then settles into the pill again. Held long with large text a tab shows its name.
+- **The foot of the screen blurs out** into the page's own colour, white or black, over the whole width (`FootFade`): from a little above the strip, without a line,
+  and plain under the tabs, so that no badge and no bright map shines through there. The strip is glass and floats on it.
 - **The strip** above it, as wide as the screen but for its margins: "Where to?" with the pin, and the turn arrow, which opens the timetable with both ends.
   Under way it is the trip instead: line badge, next step in a few words, grey second line, a chevron; a tap opens the guide on the map.
   It stays the same view while pages change (as the song in Apple Music does).
@@ -56,7 +60,10 @@ As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywher
 - Now, Map, Explore (large)
 - **Trips**: under way (with a dot), planned, saved; the latest five, then "All trips"
 - **More**: AR camera, Stations in 3D, Follow a train, Saved places, Piste maps (when there are any near), Add-ons
-- At the bottom, floating: **New trip** (the one filled capsule) and on one piece of glass search, light or dark (held: as the iPhone), settings
+- At the bottom, floating: **New trip** (the one filled capsule) and on one piece of glass search, light or dark, settings (a clear gear)
+
+The switch shows what a tap switches **to**: a sun while the app is dark, a moon while it is light. The symbol turns into the other, the whole app fades over and the menu
+stays open. Held: Light, Dark, Same as the iPhone. VoiceOver: "Switch to light", "Switch to dark".
 
 A tap beside it, a swipe back or choosing something closes it. VoiceOver: a page of its own with "Close"; Reduce Motion: it fades; Reduce Transparency: a plain ground.
 Right to left everything is mirrored, the swipe too.

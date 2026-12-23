@@ -6,7 +6,7 @@ import UserNotifications
 enum TrackNotifier {
     static func requestPermission() {
         #if DEBUG
-        if DebugScene.requested != nil { return } // (the question would lie over this picture and the next ones)
+        if DebugScene.requested != nil { return } // (the question would stay on the simulator, over everybody's pictures)
         #endif
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }

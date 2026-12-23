@@ -25,6 +25,31 @@ struct EdgeBlur: View {
     }
 }
 
+/// The foot of the screen under the strip and the tabs: what is there blurs and goes over into the page's own colour, which is plain
+/// from `plain` points up to the edge. (One blurred layer: it lies over the moving map.)
+struct FootFade: View {
+    let height: CGFloat
+    let plain: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+
+    var body: some View {
+        let full = 1 - plain / height
+        ZStack {
+            if !isOpaque {
+                Rectangle().fill(.ultraThinMaterial)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.6), location: full * 0.35), .init(color: .black, location: full * 0.7)],
+                                         startPoint: .top, endPoint: .bottom))
+            }
+            LinearGradient(stops: [.init(color: Palette.sheet.opacity(0), location: 0), .init(color: Palette.sheet.opacity(0.18), location: full * 0.25),
+                                   .init(color: Palette.sheet.opacity(0.62), location: full * 0.6), .init(color: Palette.sheet.opacity(0.92), location: full * 0.85),
+                                   .init(color: Palette.sheet, location: full)], startPoint: .top, endPoint: .bottom)
+        }
+        .frame(height: height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 extension View {
     /// Content that scrolls under a bar or the edge of a sheet blurs out softly. Put what stays there (a field, the main button) in
     /// a `safeAreaBar`, which gets the same.

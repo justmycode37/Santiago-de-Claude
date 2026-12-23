@@ -12,6 +12,8 @@ struct JourneyDetailScreen: View {
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
 
+    @Environment(\.page) private var page
+
     @State private var focus: StepFocus?
 
     var body: some View {
@@ -27,7 +29,7 @@ struct JourneyDetailScreen: View {
                 .sceneScroll()
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     // (pulled down to its lowest the sheet has room for its name alone)
-                    if app.detent != .peek { bar(j, t) }
+                    if !app.isPeeking { bar(j, t) }
                 }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
@@ -38,7 +40,7 @@ struct JourneyDetailScreen: View {
             }
         }
         .safeAreaBar(edge: .top, spacing: 0) {
-            JourneyHeader(title: title, onBack: { if case .journeyDetail = app.path.last { app.path.removeLast() } }) { store.end(); app.popToRoot() }
+            JourneyHeader(title: title, onBack: { if case .journeyDetail = app.path.last { app.path.removeLast() } }, onMap: page == .map ? nil : { app.showOnMap() }) { store.end(); app.popToRoot() }
         }
         .ownHeader()
         .onAppear {
@@ -95,6 +97,7 @@ struct JourneyDetailScreen: View {
     // MARK: The map
 
     private func show(_ f: StepFocus?, _ j: Journey, _ t: JourneyTimeline) {
+        guard page == .map else { return store.focusedPart = f.flatMap { t.part(ofStep: $0.step) } }
         guard let f else {
             store.focusedPart = nil
             JourneyMapLayer.fit(j, app: app)
@@ -197,7 +200,6 @@ private struct JourneyActions: View {
             if focus != nil { wholeJourney }
             FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
         }
-        .padding(.bottom, 4)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }

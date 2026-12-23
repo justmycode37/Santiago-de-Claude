@@ -1,0 +1,66 @@
+import SwiftUI
+
+/// The sheet over the map and its navigation: there while a place, a list, journeys or a guide is open. Pulled down it is the system's
+/// glass over the map; the more there is to read, the calmer its ground: at half height the map only just shines through, at full height
+/// not at all.
+struct MapSheet: View {
+    /// The height of the screen.
+    let screen: CGFloat
+
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// What was opened first: it stays to be seen while the sheet goes.
+    @State private var first: SheetRoute?
+
+    private var background: Color {
+        switch app.detent {
+        case .peek: .clear
+        case .large where !isBelowCard: Palette.sheet
+        default: Palette.sheet.opacity(0.8)
+        }
+    }
+
+    /// With the trip's card at the top the sheet stops below it; with very large text the card needs the room itself, and the
+    /// sheet goes over it.
+    private var isBelowCard: Bool { app.showsTrip && !typeSize.isAccessibilitySize }
+    /// As far up as it goes.
+    private var top: PresentationDetent { isBelowCard ? .below(card: app.topCard, screen: screen) : .large }
+
+    /// The list of places, or the wait for a tap on the map, lies under what is opened from it; else what was opened first is the ground
+    /// itself, with nothing to go back to.
+    private var hasGround: Bool { search.pickingOnMap != nil || search.list != nil }
+    private var pushed: Binding<[SheetRoute]> {
+        hasGround ? Binding { app.mapPath } set: { app.paths[.map] = $0 }
+            : Binding { Array(app.mapPath.dropFirst()) } set: { if let f = app.mapPath.first { app.paths[.map] = [f] + $0 } }
+    }
+
+    var body: some View {
+        NavigationStack(path: pushed) {
+            ground
+                .containerBackground(background, for: .navigation)
+                .navigationDestination(for: SheetRoute.self) {
+                    SheetDestination(route: $0).containerBackground(background, for: .navigation)
+                }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { app.sheetHeight = $0 }
+        .onChange(of: app.mapPath.first, initial: true) { _, now in if let now { first = now } }
+        // (the card grows and shrinks: any height but the other two is the top one)
+        .presentationDetents([.peek, .half, top], selection: Binding { app.detent == .large ? top : app.detent } set: { app.detent = $0 == .peek || $0 == .half ? $0 : .large })
+        .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? top : .half))
+        .presentationContentInteraction(.scrolls)
+        .presentationDragIndicator(.visible)
+        .sensoryFeedback(.selection, trigger: app.detent)
+        .softEdges()
+    }
+
+    @ViewBuilder private var ground: some View {
+        if let role = search.pickingOnMap {
+            Color.clear.safeAreaBar(edge: .top, spacing: 0) { MapPickHint(role: role) }.toolbar(.hidden, for: .navigationBar)
+        } else if let list = search.list {
+            PlaceListView(list: list).opacity(app.detent == .peek ? 0 : 1).toolbar(.hidden, for: .navigationBar)
+        } else if let route = app.mapPath.first ?? first {
+            SheetDestination(route: route).id(route)
+        }
+    }
+}

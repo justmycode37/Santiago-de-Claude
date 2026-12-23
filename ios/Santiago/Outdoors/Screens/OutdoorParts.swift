@@ -17,8 +17,8 @@ struct OutdoorCard<Head: View, Content: View>: View {
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .opacity(app.detent == .peek ? 0 : 1)
-        .outdoorEdges(head: head) { if let main, app.detent != .peek { OutdoorMainButton(main: main) } }
+        .opacity(app.isPeeking ? 0 : 1)
+        .outdoorEdges(head: head) { if let main, !app.isPeeking { OutdoorMainButton(main: main) } }
         .accessibilityAction(.escape, onClose)
     }
 }

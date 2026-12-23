@@ -14,7 +14,7 @@ enum ExploreScenes {
     private static func show(_ app: AppModel, _ at: String, _ on: [Addon]) {
         if let time = AppClock.parse(at) { AppClock.shared.start(at: time) }
         for a in Addon.allCases { if on.contains(a) { OutdoorScenes.addons?.install(a) } else { OutdoorScenes.addons?.remove(a) } }
-        app.detent = .large
+        app.page = .explore
     }
 }
 #endif

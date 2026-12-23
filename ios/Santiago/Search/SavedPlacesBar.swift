@@ -53,7 +53,7 @@ struct SavedPlaceChip: View {
     var body: some View {
         let d = SearchIconView.width(36, scale)
         HStack(spacing: 10) {
-            Image(systemName: icon.symbol).font(.system(size: d * 0.44)).frame(width: d, height: d).background(Palette.quiet, in: Circle()).accessibilityHidden(true)
+            Image(symbol: icon.symbol).font(.system(size: d * 0.44)).frame(width: d, height: d).background(Palette.quiet, in: Circle()).accessibilityHidden(true)
             title.font(.body.weight(.semibold)).lineLimit(1).fixedSize() // (a name is never cut; the last one runs off the edge)
         }
         .foregroundStyle(.primary)

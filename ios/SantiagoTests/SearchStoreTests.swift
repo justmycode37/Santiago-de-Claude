@@ -39,15 +39,19 @@ final class SearchStoreTests: XCTestCase {
 
     func testTheMapSaysWhatItWaitsFor() {
         store.startAssigning(.home)
-        XCTAssertEqual(app.detent, .large)
+        XCTAssertTrue(app.searching)
         store.pickOnMap(.home)
+        XCTAssertEqual(app.page, .map)
+        XCTAssertFalse(app.searching)
         XCTAssertEqual(app.detent, .peek, "the map is free")
+        XCTAssertTrue(app.sheetIsUp(store), "with the hint in it")
         XCTAssertEqual(store.pickingOnMap, .home, "the hint with its Cancel stands in place of the field, which peek shows")
         store.leavePicking()
         XCTAssertNil(store.pickingOnMap)
         XCTAssertNil(store.assigning)
         XCTAssertEqual(app.detent, .half)
         XCTAssertFalse(app.searching)
+        XCTAssertEqual(app.page, .now, "back where it was asked for")
     }
 
     func testASpotBecomesHome() async {
@@ -120,6 +124,7 @@ final class SearchStoreTests: XCTestCase {
 
     func testTheListsPinsLeaveTheMapToATrip() {
         let all = showList()
+        app.page = .map
         XCTAssertEqual(store.mapPins.map(\.id), all.map(\.id))
         store.select(all[0])
         XCTAssertEqual(store.mapPins.count, 2)

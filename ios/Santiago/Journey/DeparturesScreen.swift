@@ -139,6 +139,7 @@ struct DeparturesScreen: View {
     /// The stop is brought into view where the map shows something else.
     private func showOnMap() {
         let at = stop.coordinate
+        guard app.page == .map else { return }
         if app.map.zoom < 15 || app.map.visibleBounds?.contains(at) != true { app.map.show(at, zoom: 17) }
     }
 
