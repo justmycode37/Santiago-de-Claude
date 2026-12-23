@@ -107,6 +107,14 @@ final class DepartureBoardTests: XCTestCase {
         XCTAssertEqual(DepartureBoard.edges(of: [quay("1", "A", a), quay("2", "A", b, .edgeAtStation)], at: s), ["1": [0, 1], "2": [0, 1]])
     }
 
+    /// (the home sheet's rows too)
+    func testTwoDirectionsWithoutHeadsignsAreTwoServices() {
+        var res = Kante_V1_DeparturesResponse(), there = departure("q", 1, 5), back = departure("q", 1, 6)
+        (there.headsign, there.towards, back.headsign, back.towards) = ("", "Wabern", "", "Wankdorf")
+        res.departures = [there, back]
+        XCTAssertEqual(DepartureBoard.services(DepartureBoard.board(res), now: Date(kante: Fx.noon)).map(\.towards), ["Wabern", "Wankdorf"])
+    }
+
     func testTheServicesOfAStopOnceEach() {
         var res = Kante_V1_DeparturesResponse()
         res.departures = [departure("q", 1, -2), departure("q", 1, 5), departure("q", 1, 15), departure("q", 2, 6), departure("q", 1, 25, cancelled: true)]
