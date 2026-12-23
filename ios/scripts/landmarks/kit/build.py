@@ -516,7 +516,7 @@ class Builder:
         if b.lod == 1: b.lathe(x, y, [(r * 1.2, z0), (r, zs), (r * 0.85, zt), (r * 1.25, z1)], mat, 14, 50, tone=tone); return
         if r < 0.3:  # (a slim one: base, shaft and capital in one piece)
             b.lathe(x, y, [(r * 1.3, z0), (r * 1.3, z0 + r * 0.5), (r, z0 + r * 0.9), (r * 0.86, z1 - hc), (r * 1.3, z1 - hc * 0.45), (r * 1.3, z1), (0, z1)], mat, min(n, 10), 40, tone=tone); return
-        if hb: b.box(x - r * 1.35, y - r * 1.35, z0, x + r * 1.35, y + r * 1.35, z0 + r * 0.35, mat, tone=tone); b.lathe(x, y, [(r * 1.32, z0 + r * 0.35), (r * 1.32, z0 + r * 0.6), (r * 1.08, zs)], mat, n, 50, tone=tone)
+        if hb: b.box(x - r * 1.35, y - r * 1.35, z0, x + r * 1.35, y + r * 1.35, z0 + r * 0.35, mat, tone=tone); b.lathe(x, y, [(r * 1.32, z0 + r * 0.35), (r * 1.32, z0 + r * 0.6), (r, zs)], mat, n, 50, tone=tone)
         b.lathe(x, y, shaft, mat, n, 50, tone=tone)
         if order == 'corinthian': b.lathe(x, y, [(r * 0.85, zt), (r * 0.98, zt + 0.1 * hc), (r * 0.95, zt + hc * 0.45), (r * 1.12, zt + hc * 0.5), (r * 1.0, zt + hc * 0.6), (r * 1.3, z1 - r * 0.25)], mat, 12, 30, tone=tone)
         elif order == 'ionic':
