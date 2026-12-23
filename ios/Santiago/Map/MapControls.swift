@@ -5,6 +5,7 @@ import SwiftUI
 struct MapControls: View {
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
+    @Environment(TrackingStore.self) private var tracking
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var still
@@ -24,7 +25,7 @@ struct MapControls: View {
                 RoundGlassButton(isOpen ? "xmark" : "ellipsis", label: isOpen ? "Close" : "More") { set(open: !isOpen) }
                     .glassEffectID("more", in: glass)
                 if isOpen { fan } else {
-                    RoundGlassButton(locateSymbol, label: locateLabel, isOn: map.follow != .none, action: locate)
+                    RoundGlassButton(locateSymbol, label: locateLabel, isOn: map.follow != .none || tracking.camera.state == .on, action: locate)
                         .glassEffectID("locate", in: glass)
                         .sensoryFeedback(.selection, trigger: map.follow)
                     if MapModel.has3D {
@@ -116,6 +117,7 @@ struct MapControls: View {
     // MARK: Where you are
 
     private var locateSymbol: String {
+        if tracking.isTracking { return tracking.camera.state == .on ? "location.north.line.fill" : "location" }
         switch map.follow {
         case .none: return "location"
         case .location: return "location.fill"
@@ -124,6 +126,7 @@ struct MapControls: View {
     }
 
     private var locateLabel: LocalizedStringKey {
+        if tracking.isTracking { return "Back to where you are" }
         switch map.follow {
         case .none: return "Show where I am"
         case .location: return "Turn the map the way I face"
@@ -137,6 +140,7 @@ struct MapControls: View {
         case .denied, .restricted: asksForLocation = true
         default:
             app.location.start()
+            if tracking.isTracking { return tracking.camera.start() }
             map.cycleFollow()
         }
     }

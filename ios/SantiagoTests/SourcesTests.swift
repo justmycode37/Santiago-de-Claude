@@ -46,9 +46,7 @@ struct SourcesTests {
             "ShaderTimes.swift": ["report"],
         ]
         // still to be done: whoever rewrites one of these takes it off the list
-        let open: Set<String> = [
-            "LiveText.swift", "TripStatus.swift", "OnboardCard.swift", "TrackingScreen.swift", // Live
-        ]
+        let open: Set<String> = []
         var left = Set<String>()
         for s in Self.app {
             for (name, line, words) in Self.englishStrings(s) where known[s.name]?.contains(name) != true {

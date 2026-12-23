@@ -47,9 +47,12 @@ nonisolated enum FollowCam {
     /// Where the phone faces (deg, true north) and half the angle it may be off.
     struct Heading: Equatable, Sendable { var deg: Double; var spread: Double }
 
-    static let zoomWalkDistance = 380.0 // metres from the ground the camera looks from, on foot
-    static let zoomRideDistance = 2200.0 // …on a ride
+    static let walkZoom = 17.6, rideZoom = 14.0
     static let pitch = 45.0 // tilted: the way ahead fills the screen
+    /// How far down the free part of the map they are shown: most of it is what lies ahead.
+    static let dotAt = 0.7
+    /// How often it looks again whether to move, and how long a move takes; the first one is quicker.
+    static let everyS = 0.25, easeS = 0.9, firstS = 0.7
 
     /// Which way to turn the map while following a trip. On a ride, the way the GPS fixes go (the phone's compass says where it points,
     /// not where the vehicle goes). On foot, the compass, drawn towards the direction you walk as much as each is sure; when the two
@@ -84,13 +87,31 @@ nonisolated enum FollowCam {
         return LiveGeo.bearing(a, b)
     }
 
-    /// Whether the camera has anything to do: the point it looks at moved by more than a few pixels (about 0.4 % of the camera's
-    /// distance, 4 px at the zoom), or the map is to turn, or the distance changed. A fix that only jitters moves nothing.
-    static func shouldMove(from last: CLLocationCoordinate2D?, to centre: CLLocationCoordinate2D, distance: Double, lastDistance: Double?, turns: Bool) -> Bool {
-        guard let last, let lastDistance else { return true }
-        return turns || abs(distance - lastDistance) > 1 || LiveGeo.distM(last, centre) > distance * 0.004
+    /// How close: nearer on foot; on a short ride of up to four stops, as close as shows the whole of it. `spanM`: from boarding to getting off.
+    static func zoom(onRide: Bool, spanM: Double? = nil, stops: Int = 0, width: Double) -> Double {
+        guard onRide else { return walkZoom }
+        guard let span = spanM, stops <= 4, span >= 50, span <= 1600 else { return rideZoom }
+        return rideZoom + min(1, max(-0.55, log2(min(800, width * 2) / span)))
     }
 
-    /// The distance of the camera for the pace (on foot or on a ride) and how close you have pinched it.
-    static func distance(onRide: Bool, bias: Double = 1) -> Double { min(8000, max(120, (onRide ? zoomRideDistance : zoomWalkDistance) * bias)) }
+    /// Where the camera is and looks.
+    struct Aim: Sendable, Equatable {
+        var center: CLLocationCoordinate2D, zoom: Double, bearing: Double, pitch: Double
+        static func == (a: Aim, b: Aim) -> Bool { a.center.isSame(as: b.center) && a.zoom == b.zoom && a.bearing == b.bearing && a.pitch == b.pitch }
+    }
+
+    /// Whether it has anything to do: 4 points off, or turned, nearer or tilted otherwise. A fix that only jitters moves nothing.
+    static func shouldMove(from a: Aim?, to b: Aim) -> Bool {
+        guard let a else { return true }
+        return a.bearing != b.bearing || abs(a.zoom - b.zoom) > 0.05 || abs(a.pitch - b.pitch) > 0.5
+            || LiveGeo.distM(a.center, b.center) > 4 * MapZoom.metresPerPoint(zoom: b.zoom, latitude: b.center.latitude)
+    }
+
+    /// What the camera looks at, for `p` to be `below` points under the middle of a map `height` points high.
+    static func center(for p: CLLocationCoordinate2D, below: Double, height: Double, zoom: Double, bearing: Double, pitch: Double) -> CLLocationCoordinate2D {
+        // (tilted, a point of the screen stands for more ground the further up it is)
+        let away = height / MapZoom.viewPerDistance, tilt = pitch * LiveGeo.rad, m = MapZoom.metresPerPoint(zoom: zoom, latitude: p.latitude)
+        let ahead = m * below * away / max(1, away * cos(tilt) + below * sin(tilt))
+        return LiveGeo.offset(p, east: ahead * sin(bearing * LiveGeo.rad), north: ahead * cos(bearing * LiveGeo.rad))
+    }
 }

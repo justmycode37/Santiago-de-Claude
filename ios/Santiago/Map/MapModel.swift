@@ -194,6 +194,9 @@ final class MapModel {
     /// How far the camera is right now, metres (for a camera that follows and keeps what a pinch chose).
     var distance: Double { host?.distance ?? viewport?.distance ?? 5000 }
 
+    /// Fingers are moving the map.
+    var isTouched: Bool { host?.isTouched ?? false }
+
     // MARK: Listening
 
     /// The traveller moved the map themselves. (What follows something hears of it through `takeCamera`.)
