@@ -168,15 +168,13 @@ nonisolated final class VectorTile: Sendable {
     private static func feature(_ fp: UnsafePointer<UInt8>, _ fend: UnsafePointer<UInt8>, _ l: inout Layer) throws {
         var r = Reader(p: fp, end: fend)
         var kindRaw: UInt64 = 0
-        var shapeP: UnsafePointer<UInt8>?
-        var shapeEnd: UnsafePointer<UInt8>?
-        let tagsStart = l.tags.count, linesStart = l.lines.count
+        var tagsP: UnsafePointer<UInt8>?, tagsEnd: UnsafePointer<UInt8>?
+        var shapeP: UnsafePointer<UInt8>?, shapeEnd: UnsafePointer<UInt8>?
         while let (field, wire) = try r.tag() {
             switch (field, wire) {
             case (2, 2):
                 let (tp, tend) = try r.bytes()
-                var t = Reader(p: tp, end: tend)
-                while !t.isDone { l.tags.append(UInt32(truncatingIfNeeded: try t.number())) }
+                tagsP = tp; tagsEnd = tend
             case (3, 0):
                 kindRaw = try r.number()
             case (4, 2):
@@ -187,9 +185,9 @@ nonisolated final class VectorTile: Sendable {
             }
         }
         guard let kind = Kind(rawValue: UInt8(truncatingIfNeeded: kindRaw)), let sp = shapeP, let send = shapeEnd else {
-            l.tags.removeLast(l.tags.count - tagsStart)
             return
         }
+        let linesStart = l.lines.count
         let shapeLen = send - sp
         let minPts = Int(kind.rawValue)
         var g = Reader(p: sp, end: send)
@@ -228,9 +226,12 @@ nonisolated final class VectorTile: Sendable {
             }
         }
         if l.points.count - from >= minPts { l.lines.append(from..<l.points.count) }
-        guard l.lines.count > linesStart else {
-            l.tags.removeLast(l.tags.count - tagsStart)
-            return
+        guard l.lines.count > linesStart else { return }
+
+        let tagsStart = l.tags.count
+        if let tp = tagsP, let tend = tagsEnd {
+            var t = Reader(p: tp, end: tend)
+            while !t.isDone { l.tags.append(UInt32(truncatingIfNeeded: try t.number())) }
         }
         l.features.append(Feature(kind: kind, tags: tagsStart..<l.tags.count, lines: linesStart..<l.lines.count, low: SIMD2(minX, minY), high: SIMD2(maxX, maxY)))
     }
