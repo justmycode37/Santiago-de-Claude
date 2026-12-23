@@ -36,7 +36,7 @@ struct TripQuestions: View {
                 let to = JourneyEnd.shown(k.journey.to.title), from = k.journey.from
                 if tracking.isGone {
                     AskCard(title: Text("Your journey to \(to) was not found again"),
-                            detail: !reminders.isDenied && reminders.rules.hasStopAhead(now: tracking.now) ? Text("Only the alarm before your stop is left.") : nil,
+                            detail: !reminders.isDenied && reminders.rules.hasStopAhead(now: tracking.now) ? Text("You will still be told before your stop.") : nil,
                             yes: Text("Search again"), no: Text("End"), answer: answer)
                 } else {
                     AskCard(title: Text("Go on with your journey to \(to)?"), detail: from.isSenders ? Text("The app was closed on the way.") : Text("The app was closed on the way. The journey starts again from \(JourneyEnd.shown(from.title))."),

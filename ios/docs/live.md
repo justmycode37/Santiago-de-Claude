@@ -53,7 +53,7 @@ In the background the app gets time only through location updates, so whatever h
 
 What is booked is kept on the device. If the app was ended on the way, it offers to go on with the journey when it is opened (`KeptTrip`): "Go on" finds
 it again by its rides (or one with others before or after them), from the stop of its first ride, and the card says from where; "End" takes the alarms back, as does starting another one,
-and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they are all that is left.
+and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they will still come.
 A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
 "Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
