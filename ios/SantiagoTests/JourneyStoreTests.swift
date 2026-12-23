@@ -230,6 +230,51 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(store.timeline?.via)
     }
 
+    // MARK: Joining a friend
+
+    /// Without a position the app asks for a start.
+    private func join() async {
+        answer(Fx.direct("b", dep: 40))
+        await plan()
+        store.joinTrip()
+        await store.settled()
+    }
+
+    func testAnotherStartKeepsTheFriendsTrip() async {
+        await join()
+        XCTAssertEqual(store.join?.needsStart, true)
+        app.from = bern
+        await plan()
+        XCTAssertEqual(store.join?.needsStart, false)
+        app.from = AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .pin)
+        await plan()
+        XCTAssertNotNil(store.join)
+        // to somewhere else it is a trip of one's own
+        app.to = AppPlace(id: "t", name: "Thun", coordinate: .init(latitude: 46.75, longitude: 7.63), kind: .pin)
+        await plan()
+        XCTAssertNil(store.join)
+    }
+
+    func testYourLocationIsAStartForTheFriendsTrip() async {
+        await join()
+        app.from = nil
+        store.startPicked()
+        XCTAssertEqual(store.join?.needsStart, false)
+    }
+
+    // MARK: Departures
+
+    func testAPlatformsBoardLeadsToTheWholeStop() async {
+        var place = AppPlace(id: "stop:8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)
+        place.info = ["platform": "7"]
+        let model = DeparturesModel(stop: nil, board: [])
+        await model.open(place, stops: nil)
+        XCTAssertEqual(model.edge?.key, "7")
+        model.choose(nil)
+        await model.open(place, stops: nil)
+        XCTAssertNil(model.edge)
+    }
+
     // MARK: Links and saved journeys
 
     private func link(_ j: Kante_V1_Journey) -> SharedJourney {
@@ -256,6 +301,9 @@ final class JourneyStoreTests: XCTestCase {
         await store.settled()
         XCTAssertTrue(long)
         XCTAssertTrue(store.isSharedMissing)
+        let again = await store.shareShared()
+        XCTAssertEqual(again?.url.absoluteString, "https://kante.omniroute.app/s/Ab3dE6fG9h")
+        XCTAssertEqual(again?.text.hasPrefix("Home to Work: "), true)
         XCTAssertEqual(app.path, [.journeys])
         let none = await store.open(link: URL(string: "https://example.org/")!)
         XCTAssertFalse(none)

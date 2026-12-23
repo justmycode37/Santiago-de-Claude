@@ -2,14 +2,16 @@ import CoreLocation
 import Foundation
 
 /// The web map's zoom (MapLibre: Web Mercator, 512-point tiles), so that every zoom threshold of the web app is used as it
-/// is, and how it goes together with the distance of MapKit's camera.
+/// is, and how it goes together with how far the camera is from the ground, for what follows something.
 nonisolated enum MapZoom {
     /// Metres round the equator, as Web Mercator counts them.
     static let equatorM = 40_075_016.686
     static let tile = 512.0
     /// The web map's limits.
     static let min = 6.0, max = 20.0
-    /// What MapKit's camera sees of the map's height: 30°, so a point of the screen is `distance · viewPerDistance / height` metres.
+    /// The most the map tilts, degrees.
+    static let pitch = 60.0
+    /// The camera is taken to see 30° of the map's height, so a point of the screen is `distance · viewPerDistance / height` metres.
     static let viewPerDistance = 2 * tan(15 * Double.pi / 180)
 
     /// Metres a point of the screen stands for.

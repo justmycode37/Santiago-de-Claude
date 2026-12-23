@@ -1,5 +1,4 @@
 import CoreLocation
-import MapKit
 import UIKit
 
 /// How the map looks now, for what is drawn on it.
@@ -48,7 +47,7 @@ extension MapLayer {
 final class MapSurface {
     unowned let host: MapHost
     weak var layer: MapLayer?
-    var markers: [String: MarkerAnnotation] = [:]
+    var markers: [String: PlacedMarker] = [:]
     var shapes: [String: PlacedShape] = [:]
     private var watches: [ObservationLoop] = []
 
@@ -63,8 +62,8 @@ final class MapSurface {
     /// nil until the map has come to rest once. Not observed: `cameraSettled` says when it is another.
     var viewport: MapViewport? { host.viewport }
     var camera: MapCameraFrame { host.frame }
-    func point(for c: CLLocationCoordinate2D) -> CGPoint { host.view.convert(c, toPointTo: host.view) }
-    func coordinate(at p: CGPoint) -> CLLocationCoordinate2D { host.view.convert(p, toCoordinateFrom: host.view) }
+    func point(for c: CLLocationCoordinate2D) -> CGPoint { host.view.point(for: c) }
+    func coordinate(at p: CGPoint) -> CLLocationCoordinate2D { host.view.coordinate(at: p) }
 
     // MARK: What the layer draws
 
@@ -91,9 +90,6 @@ final class MapSurface {
 
     // MARK: What makes room for the layer
 
-    /// Apple's map is greyer while this layer shows something that matters more, as the journey does.
-    func setQuiet(_ quiet: Bool) { host.setQuiet(quiet, by: self) }
-
     /// The stops are gone while this layer shows something else to look at: from near only their edges with the numbers are
     /// left (`.edges`), or nothing (`.none`). Of several layers that ask the one that leaves less counts; nil takes it back.
     func setStops(_ left: MapStops?) { host.setStops(left, by: self) }
@@ -110,7 +106,6 @@ final class MapSurface {
         watches = []
         setMarkers([])
         setShapes([])
-        setQuiet(false)
         setStops(nil)
     }
 }

@@ -11,7 +11,7 @@ nonisolated struct SiteFiles: Sendable {
 
     static let live = SiteFiles.site(folder: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("outdoors", isDirectory: true)) { request in
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        guard response.isOK else { throw URLError(.badServerResponse) }
         return data
     }
 
@@ -35,6 +35,11 @@ nonisolated struct SiteFiles: Sendable {
         }
         return try? Data(contentsOf: saved)
     }
+}
+
+nonisolated extension URLResponse {
+    /// Any 2xx: swisstopo sends its heights as 203.
+    var isOK: Bool { (self as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } == true }
 }
 
 /// How a store asks a service, as a value to hand to another thread; the tests answer in its place.

@@ -1,97 +1,67 @@
 #if DEBUG
 import CoreLocation
-import MapLibre
+import QuartzCore
 import SwiftUI
 
-/// `dev.sh shot "world:46.9489,7.4391,16.2,60,20" out.png`: the world alone on a plain map, at a camera
-/// (latitude, longitude, zoom, tilt, direction). `world-grid` has the test grid in it.
+/// The world in the app's own map, for `dev.sh shot`: `world:46.5935,7.9091,14.2,60,180` (latitude, longitude, zoom, tilt, direction),
+/// `world-meter:…` turns the map round once from there in 8 s and says what the frames took (take the picture after 25 s).
 enum WorldScenes {
     static let all: [String: DebugScene.Run] = [
-        "world": { _, camera in show(camera) { WorldParts.add(to: $0) } },
-        "world-grid": { _, camera in show(camera) { r in r.add(GridPart(place(camera).0)) } },
+        "world": { app, at in await show(app, at) },
+        "world-meter": { app, at in
+            await show(app, at)
+            try? await Task.sleep(for: .seconds(6))
+            guard let r = renderer(app) else { return }
+            r.numbers.on = true
+            let c = camera(at)
+            for i in 1...4 {
+                app.map.move(center: nil, zoom: nil, heading: c.heading + Double(i) * 90, pitch: nil, duration: 2, curve: .linear)
+                try? await Task.sleep(for: .seconds(2))
+            }
+            let n = r.numbers
+            r.numbers.on = false
+            func ms(_ v: [Double], _ p: Double) -> String { String(format: "%.1f", WorldNumbers.share(v, p) * 1000) }
+            let late = n.intervals.count { $0 > 1.5 / 60 }
+            note.text = "\(n.cpu.count) frames, \(String(format: "%.1f", Double(late) / Double(max(1, n.intervals.count)) * 100)) % late\ninterval \(ms(n.intervals, 0.5)) / \(ms(n.intervals, 0.95)) / \(ms(n.intervals, 0.99)) ms"
+                + "\nmain \(ms(n.cpu, 0.5)) / \(ms(n.cpu, 0.95)) / \(ms(n.cpu, 0.99)) ms\ngpu, map and world \(ms(n.gpu, 0.5)) / \(ms(n.gpu, 0.95)) ms"
+            clock?.invalidate()
+        },
     ]
 
-    private static func place(_ s: String) -> (CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double) {
+    private static func camera(_ s: String) -> (center: CLLocationCoordinate2D, zoom: Double, pitch: Double, heading: Double, height: Double) {
         let n = s.split(separator: ",").compactMap { Double($0) }
         func at(_ i: Int, _ other: Double) -> Double { n.indices.contains(i) ? n[i] : other }
-        return (CLLocationCoordinate2D(latitude: at(0, 46.9489), longitude: at(1, 7.4391)), at(2, 16), at(3, 60), at(4, 0))
+        return (CLLocationCoordinate2D(latitude: at(0, 46.5935), longitude: at(1, 7.9091)), at(2, 14.2), at(3, 60), at(4, 180), at(5, 800))
     }
 
-    private static func show(_ camera: String, _ parts: @escaping (WorldRenderer) -> Void) {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        var top = scene?.keyWindow?.rootViewController
-        while let next = top?.presentedViewController { top = next }
-        let stage = WorldStage(place(camera), parts)
-        stage.modalPresentationStyle = .fullScreen
-        top?.present(stage, animated: false)
-    }
-}
+    private static func renderer(_ app: AppModel) -> WorldRenderer? { (app.map.host?.world as? WorldMap)?.renderer }
 
-/// A plain map with the world in it, without the app round it.
-final class WorldStage: UIViewController, MLNMapViewDelegate {
-    private let start: (CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double), parts: (WorldRenderer) -> Void
-    private(set) var map: MLNMapView?
-    private let words = UILabel()
-    private var clock: Timer?
+    private static let note = UILabel()
+    private static var clock: Timer?
 
-    init(_ start: (CLLocationCoordinate2D, zoom: Double, pitch: Double, bearing: Double), _ parts: @escaping (WorldRenderer) -> Void) {
-        (self.start, self.parts) = (start, parts)
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { nil }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        let dark = traitCollection.userInterfaceStyle == .dark
-        let map = MLNMapView(frame: view.bounds, styleURL: URL(string: "https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/style.json"))
-        map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        map.delegate = self
-        map.logoView.isHidden = true
-        map.attributionButton.isHidden = true
-        map.compassView.isHidden = true
-        map.preferredFramesPerSecond = .maximum
-        view.addSubview(map)
-        let size = view.bounds.size, away = Double(size.height) / 2 / tan(18.43494882 * .pi / 180) / MapCamera.pointsPerMetre(start.0.latitude, start.zoom)
-        // (MapLibre's own zoom and tilt, not Apple's height)
-        map.setCenter(start.0, zoomLevel: start.zoom, direction: start.bearing, animated: false)
-        let c = map.camera
-        c.pitch = start.pitch
-        c.viewingDistance = away
-        map.setCamera(c, animated: false)
-        self.map = map
-        if let device = map.backendResource().device, let r = WorldRenderer(device: device, feed: TileFeed()) {
-            r.context.look = dark ? .dark : .light
-            parts(r)
-            WorldLayer.renderer = r
-        }
-        words.frame = CGRect(x: 12, y: view.bounds.height - 70, width: view.bounds.width - 24, height: 40)
-        words.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        words.numberOfLines = 2
-        view.addSubview(words)
-        clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.note() } }
-    }
-
-    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
-        // (names lie among the areas too: over the last layer that is none)
-        let layer = WorldLayer(identifier: "world"), last = style.layers.last { !($0 is MLNSymbolStyleLayer) }
-        if let last { style.insertLayer(layer, above: last) } else { style.addLayer(layer) }
-        for l in style.layers where l is MLNSymbolStyleLayer { l.isVisible = false }
-    }
-
-    /// What the world says of itself, for the pictures.
-    private func note() {
-        guard let r = WorldLayer.renderer else { return }
-        words.text = String(format: "blend %.2f  z %.2f  %.0f°  shift %.0f  raised %.0f\n%d k triangles  cpu %.2f  gpu %.1f ms  step %d  lost %d", r.blend, r.frame?.zoom ?? 0, r.frame?.pitch ?? 0,
-                            r.frame?.shift ?? 0, r.raised, r.context.triangles / 1000, r.cpu * 1000, r.gpu.ring.gpuTime * 1000, r.budget.step, r.gpu.ring.failures)
-    }
-
-    func mapView(_ mapView: MLNMapView, regionDidChangeWith reason: MLNCameraChangeReason, animated: Bool) { settle() }
-
-    /// The land in the middle of the screen becomes the map's middle.
-    private func settle() {
-        guard let r = WorldLayer.renderer, let map, let c = r.camera, let rest = r.rest(c) else { return }
-        map.maximumPitch = r.highest(c)
-        map.setCenter(rest.middle, zoomLevel: rest.zoom, direction: map.direction, animated: false)
+    private static func show(_ app: AppModel, _ at: String) async {
+        app.detent = .peek
+        app.settings.settings.liveVehicles = false
+        app.map.style = .standard
+        guard let host = app.map.host else { return }
+        // latitude, longitude, zoom, tilt, direction, height of the test grid
+        let c = camera(at)
+        GridPart.site = (c.center, c.height)
+        if host.world == nil { host.world = WorldMap(host, device: MTLCreateSystemDefaultDevice()) }
+        app.map.move(center: c.center, zoom: c.zoom, heading: c.heading, pitch: 0, duration: 0)
+        try? await Task.sleep(for: .seconds(1.5))
+        app.map.move(center: nil, zoom: nil, heading: nil, pitch: c.pitch, duration: 0.8)
+        note.frame = CGRect(x: 12, y: 60, width: 340, height: 66)
+        note.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        note.numberOfLines = 0
+        note.textColor = .label
+        host.view.addSubview(note)
+        clock = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated {
+            guard let r = renderer(app), let f = r.frame else { note.text = "no frame"; return }
+            note.text = String(format: "blend %.2f  z %.2f  %.0f°  plane %.0f m  raised %.0f\n%d k triangles  main %.2f ms  gpu %.1f ms\nstep %d  lost %d  tiles %d + %d", r.blend, f.zoom, f.pitch, f.shift, r.raised,
+                               r.context.triangles / 1000, r.cpu * 1000, r.gpu.ring.gpuTime * 1000, r.budget.step, r.gpu.ring.failures, r.context.feed.counts.disk, r.context.feed.counts.network)
+                + r.troubles.map { "\n" + $0.prefix(200) }.joined()
+        } }
     }
 }
 #endif

@@ -6,7 +6,7 @@ struct SheetDestination: View {
 
     var body: some View {
         switch route {
-        case .place(let place): PlaceSheet(place: place)
+        case .place(let place): PlaceSheet(place: place).id(place.id) // (another place is another card, with nothing of the last one)
         case .journeys: JourneysScreen()
         case .journeyDetail(let id): JourneyDetailScreen(journeyID: id)
         case .tracking(let id): TrackingScreen(journeyID: id)
@@ -18,6 +18,7 @@ struct SheetDestination: View {
         case .station3DWalk(let request): Station3DScreen(request: request)
         case .addons: AddonsScreen()
         case .vehicle(let key): VehicleCardScreen(key: key)
+        case .outdoor(let route): OutdoorDestination(route: route)
         }
     }
 }

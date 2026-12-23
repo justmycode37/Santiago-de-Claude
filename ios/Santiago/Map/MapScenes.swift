@@ -1,6 +1,5 @@
 #if DEBUG
 import CoreLocation
-import MapKit
 
 /// The map's scenes for `scripts/dev.sh shot` (App/DebugScene.swift).
 enum MapScenes {
@@ -43,6 +42,16 @@ enum MapScenes {
             app.map.add(TilesLayer())
             go(app, at, or: CLLocationCoordinate2D(latitude: 46.6240, longitude: 8.0414), zoom: 13)
         },
+        // a journey from near: map-journey:Zürich, ETH>Bern@47.3765,8.5480,16
+        "map-journey": { app, trip in
+            let parts = trip.split(separator: "@").map(String.init)
+            await DebugScene.plan(app, parts.first ?? "")
+            app.open(.journeys)
+            for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            app.detent = .peek
+            try? await Task.sleep(for: .seconds(1))
+            go(app, parts.count > 1 ? parts[1] : "", or: zurich, zoom: 16.5)
+        },
         // vehicles on discs of the ground while the camera moves: do they stay together?
         "map-drift": { app, _ in
             app.detent = .peek
@@ -51,10 +60,12 @@ enum MapScenes {
             try? await Task.sleep(for: .seconds(2))
             await MapDrift(app.map, round: zurich).run()
         },
-        // the frames' times with 200 vehicles while the map moves (12 s; take the picture after 25)
-        "map-meter": { app, _ in
+        // the frames' times with 200 vehicles while the map moves (16 s; take the picture after 25); map-meter:bare, :vehicles, :markers: with nothing else on it
+        "map-meter": { app, only in
             app.map.style = .standard
-            await MapMeter(app.map, fleet(app, 200)).run(round: zurich)
+            fleet(app, 200)
+            for l in app.map.layers where only == "bare" || only == "vehicles" && !(l is VehicleLayer) || only == "markers" && l is VehicleLayer { app.map.remove(l) }
+            await MapMeter(app.map).run(round: zurich)
         },
     ]
 

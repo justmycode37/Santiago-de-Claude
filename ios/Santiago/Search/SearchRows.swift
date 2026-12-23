@@ -6,8 +6,10 @@ struct SearchIconView: View {
     var size: CGFloat = 30
     @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
+    static func width(_ size: CGFloat, _ scale: CGFloat) -> CGFloat { size * min(max(scale, 1), 1.5) }
+
     var body: some View {
-        let d = size * min(max(scale, 1), 1.5)
+        let d = Self.width(size, scale)
         Image(systemName: icon.symbol)
             .font(.system(size: d * 0.6))
             .foregroundStyle(.primary)
@@ -86,7 +88,7 @@ struct RowIconButton: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(tint)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 36, height: 44)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -114,11 +116,13 @@ struct FoundRow: View {
             HStack(spacing: 0) {
                 Button { search.pick(result) } label: { RowLabel(result) }
                     .buttonStyle(.row)
+                    .accessibilityValue(role.map { Text($0.word) } ?? Text(verbatim: ""))
                     .accessibilityActions { if !isPlain { PlaceActions(place: place, fill: { search.fill(result) }) } }
                 if !isPlain, !typeSize.isAccessibilitySize {
                     Group {
                         StarButton(place: place, role: role)
-                        RowIconButton(symbol: "arrow.up.left", label: Text("Fill in the search box")) { search.fill(result) }
+                        // (a photo or a logo needs the room: its menu has it too)
+                        if result.photo == nil { RowIconButton(symbol: "arrow.up.left", label: Text("Fill in the search box")) { search.fill(result) } }
                     }
                     .accessibilityHidden(true) // (they are actions of the row)
                 }
@@ -126,7 +130,7 @@ struct FoundRow: View {
             if !isPlain, isStop {
                 Button("Departures", systemImage: "clock") { search.openDepartures(place) }
                     .buttonStyle(.chip())
-                    .padding(.leading, 36 * min(max(scale, 1), 1.5) + 12) // (in line with the name, beside the icon)
+                    .padding(.leading, SearchIconView.width(36, scale) + 12) // (in line with the name, beside the icon)
                     .padding(.bottom, 10)
                     .accessibilityHidden(true)
             }

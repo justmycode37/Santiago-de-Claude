@@ -14,7 +14,16 @@ nonisolated enum SearchWords {
 
     /// A grey line of parts ("Pharmacy · 120 m · Neuengasse 15"): each part that is one of the app's words in its language, the
     /// names and numbers between them as they are.
-    static func line(_ s: String) -> String { s.components(separatedBy: " · ").map(part).joined(separator: " · ") }
+    static func line(_ s: String) -> String { join(parts(s)) }
+
+    /// The parts of such a line in the app's language. The one text with a " · " of its own stays whole.
+    static func parts(_ s: String) -> [String] {
+        let holiday = "Public holiday · hours may differ", held = "\u{1}"
+        return s.replacingOccurrences(of: holiday, with: held).components(separatedBy: " · ").map { $0 == held ? string(holiday) : part($0) }
+    }
+
+    /// A line breaks before a "·", never after it.
+    static func join(_ parts: [String]) -> String { parts.joined(separator: " ·\u{A0}") }
 
     /// One part: "Closed", "Pharmacy", "Tram, Bus", "Restaurant, Italian", "Closes 18:30", "Opens Mon 08:00".
     static func part(_ s: String) -> String {
@@ -37,11 +46,10 @@ struct OpenText: View {
     let isOpen: Bool?
 
     static func text(_ text: String, isOpen: Bool?) -> Text {
-        let parts = text.components(separatedBy: " · ")
-        let state = Text(verbatim: SearchWords.string(parts[0])).fontWeight(.semibold)
-            .foregroundStyle(isOpen.map { $0 ? AnyShapeStyle(Palette.live) : AnyShapeStyle(Palette.alert) } ?? AnyShapeStyle(.secondary))
-        let rest = parts.dropFirst().map(SearchWords.part)
-        return rest.isEmpty ? state : Text("\(state)\(Text(verbatim: " · " + rest.joined(separator: " · ")))")
+        let parts = SearchWords.parts(text)
+        let state = Text(verbatim: parts[0]).fontWeight(.semibold)
+            .foregroundStyle(isOpen.map { $0 ? AnyShapeStyle(Palette.live) : AnyShapeStyle(Palette.alert) } ?? AnyShapeStyle(Color(uiColor: .label)))
+        return parts.count == 1 ? state : Text("\(state)\(Text(verbatim: SearchWords.join([""] + parts.dropFirst())))")
     }
 
     var body: some View { Self.text(text, isOpen: isOpen) }

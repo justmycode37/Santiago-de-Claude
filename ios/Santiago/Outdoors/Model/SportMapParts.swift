@@ -1,0 +1,178 @@
+import CoreLocation
+import Foundation
+
+/// A colour of the add-ons' maps, on a light ground and on a dark one (the dark map, satellite pictures).
+nonisolated struct SportInk: Hashable, Sendable {
+    var light: UInt32
+    var dark: UInt32
+    init(_ light: UInt32, dark: UInt32? = nil) { self.light = light; self.dark = dark ?? light }
+
+    /// Lifts.
+    static let lift = SportInk(0x2C2C2E, dark: 0xD1D1D6)
+    static let walk = SportInk(0x8E8E93)
+}
+
+nonisolated extension Sport {
+    /// The colour of a run or trail: the signs' own.
+    func ink(_ grade: Int?) -> SportInk {
+        guard self == .ski else {
+            switch grade {
+            case 0: return SportInk(0x1F8A3A)
+            case 1: return SportInk(0x2A6FDB)
+            case 2: return SportInk(0xD8312B)
+            case 3, 5: return SportInk(0x111111, dark: 0xEEEEEE)
+            case 4: return SportInk(0x6B21A8, dark: 0xC99BF5)
+            default: return SportInk(0x9A9AA0, dark: 0x7A7A80)
+            }
+        }
+        switch grade.flatMap(SkiGrade.init(rawValue:)) {
+        case .novice, .easy: return SportInk(0x2A6FDB)
+        case .intermediate: return SportInk(0xD8312B)
+        case .advanced, .expert: return SportInk(0x111111, dark: 0xEEEEEE)
+        case .freeride: return SportInk(0xE8A200)
+        case nil: return SportInk(0x7A7A80, dark: 0x9A9A9F)
+        }
+    }
+
+    /// The hardest trails are dashed: colour alone does not tell them from S3 and S1.
+    func isDashed(_ grade: Int?) -> Bool { self == .mtb && (grade ?? 0) >= 4 }
+
+    /// SF Symbol of a place of the area.
+    func placeSymbol(_ kind: String) -> String {
+        switch kind {
+        case "restaurant": return "fork.knife"
+        case "cafe": return "cup.and.saucer.fill"
+        case "bar", "pub": return "wineglass.fill"
+        case "alpine_hut": return "house.lodge.fill"
+        case "bicycle", "bicycle_rental": return "bicycle"
+        case "bicycle_repair_station": return "wrench.adjustable.fill"
+        default: return "takeoutbag.and.cup.and.straw.fill"
+        }
+    }
+}
+
+/// What the map draws of an area: its runs or trails gathered by difficulty, a few shapes instead of hundreds, and where the names
+/// of them and of the lifts stand.
+nonisolated struct SportMapParts: Sendable {
+    struct Lines: Sendable {
+        var grade: Int?
+        var lines: [[CLLocationCoordinate2D]]
+    }
+    struct Name: Hashable, Sendable {
+        var text: String
+        var at: SportPoint
+        /// How long its line is (m): the longer one's name goes first.
+        var metres: Double
+    }
+
+    /// Unrated first, then the easiest: the harder one lies on top.
+    var ways: [Lines]
+    var names: [Name]
+
+    /// A line's name is not written again nearer than this to the same one (m): long runs come in pieces.
+    static let apart = 700.0
+
+    init(_ area: SportArea) {
+        ways = Dictionary(grouping: area.ways) { $0.grade ?? -1 }.sorted { $0.key < $1.key }
+            .map { g, w in Lines(grade: g < 0 ? nil : g, lines: w.map { $0.path.map(\.coordinate) }) }
+        let all = (area.ways.map { ($0.label, $0.path) } + area.lifts.map { ($0.name ?? "", $0.path) })
+            .filter { !$0.0.isEmpty && $0.1.count > 1 }
+            .map { Name(text: $0.0, at: SportGeo.middle($0.1), metres: SportGeo.lengthM($0.1)) }
+            .sorted { ($1.metres, $0.text) < ($0.metres, $1.text) }
+        var kept: [String: [SportPoint]] = [:]
+        names = all.filter { n in
+            guard kept[n.text]?.contains(where: { SportGeo.distM($0, n.at) < Self.apart }) != true else { return false }
+            kept[n.text, default: []].append(n.at)
+            return true
+        }
+    }
+}
+
+nonisolated extension SportGeo {
+    /// The point half way along a line.
+    static func middle(_ c: [SportPoint]) -> SportPoint {
+        guard c.count > 1 else { return c[0] }
+        var left = lengthM(c) / 2
+        for i in 1..<c.count {
+            let d = distM(c[i - 1], c[i])
+            if d >= left, d > 0 { return point(c, i, left / d) }
+            left -= d
+        }
+        return c[c.count - 1]
+    }
+}
+
+nonisolated extension SportBox {
+    init(_ b: GeoBox) { self.init(b.west, b.south, b.east, b.north) }
+    var center: SportPoint { SportPoint((west + east) / 2, (south + north) / 2) }
+    var geoBox: GeoBox { GeoBox(west: west, south: south, east: east, north: north) }
+}
+
+nonisolated extension SportAreas {
+    /// The areas that get a sign on a map this far out: the larger first, none nearer than `gap` points to one before. For all of the
+    /// country at once, so that none comes or goes while the map is only moved.
+    static func signs(_ areas: [SportAreaInfo], zoom: Double, gap: Double = 58) -> [SportAreaInfo] {
+        let points = MapZoom.tile * pow(2, zoom)
+        var taken: [(x: Double, y: Double)] = []
+        return areas.sorted { ($1.box.size, $0.id) < ($0.box.size, $1.id) }.filter { a in
+            let c = a.box.center, x = c.lon / 360 * points, y = MapFit.mercatorY(c.lat) * points
+            guard !taken.contains(where: { hypot($0.x - x, $0.y - y) < gap }) else { return false }
+            taken.append((x, y))
+            return true
+        }
+    }
+}
+
+/// An area in figures, for its card.
+nonisolated struct SportAreaFigures: Hashable, Sendable {
+    struct Row: Hashable, Sendable, Identifiable {
+        /// "Red run", "S2 trail", "Trail".
+        var name: String
+        var grade: Int?
+        var km: Double
+        var id: String { name }
+    }
+    /// The easiest first, unrated last. Runs of one name are one row, as on the signs: both black ones.
+    var rows: [Row]
+    var km: Double
+
+    init(_ area: SportArea, _ sport: Sport) {
+        var rows: [Row] = []
+        for w in area.ways.sorted(by: { ($0.grade ?? .max) < ($1.grade ?? .max) }) {
+            let name = sport.wayName(w.grade), km = SportGeo.lengthM(w.path) / 1000
+            if let i = rows.firstIndex(where: { $0.name == name }) {
+                rows[i].km += km
+            } else {
+                rows.append(Row(name: name, grade: w.grade, km: km))
+            }
+        }
+        self.rows = rows
+        km = rows.reduce(0) { $0 + $1.km }
+    }
+}
+
+nonisolated extension SportText {
+    /// "Under 1 km", "12 km".
+    static func kilometres(_ km: Double) -> String { km < 1 ? String(localized: "Under 1 km") : "\(Int(km.rounded())) km" }
+}
+
+/// The lifts of an area as its card lists them: by name, a lift in pieces once.
+nonisolated struct SportLiftRow: Hashable, Sendable, Identifiable {
+    /// Its place in the area's `lifts`.
+    var index: Int
+    var name: String
+    /// "Gondola"; nil where that is its name already.
+    var kind: String?
+    var id: Int { index }
+
+    static func rows(_ area: SportArea, _ sport: Sport) -> [SportLiftRow] {
+        area.lifts.enumerated().compactMap { i, l in
+            l.goesOn && l.name != nil && area.lifts[..<i].contains { $0.name == l.name } ? nil
+                : SportLiftRow(index: i, name: l.name ?? sport.liftName(l.kind), kind: l.name == nil ? nil : sport.liftName(l.kind))
+        }
+        // (those without a name last)
+        .sorted { a, b in
+            (a.kind == nil) != (b.kind == nil) ? a.kind != nil : a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+    }
+}

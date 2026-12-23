@@ -169,7 +169,7 @@
 			mainGroup = F4F7E617F0D9D4752887845F;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				8CAE369EECF3EC6EB936B4AE /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */,
+				001862B18168785CD3062CD0 /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */,
 				3A5110E4BE69D3A0C9AC96CC /* XCRemoteSwiftPackageReference "swift-protobuf" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -470,20 +470,20 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		001862B18168785CD3062CD0 /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/maplibre/maplibre-gl-native-distribution.git";
+			requirement = {
+				kind = exactVersion;
+				version = 7.1.0;
+			};
+		};
 		3A5110E4BE69D3A0C9AC96CC /* XCRemoteSwiftPackageReference "swift-protobuf" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/apple/swift-protobuf.git";
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 1.42.0;
-			};
-		};
-		8CAE369EECF3EC6EB936B4AE /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/maplibre/maplibre-gl-native-distribution";
-			requirement = {
-				kind = exactVersion;
-				version = 7.1.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -496,7 +496,7 @@
 		};
 		1A7FBA33995D1F1CF0AD1F52 /* MapLibre */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 8CAE369EECF3EC6EB936B4AE /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */;
+			package = 001862B18168785CD3062CD0 /* XCRemoteSwiftPackageReference "maplibre-gl-native-distribution" */;
 			productName = MapLibre;
 		};
 /* End XCSwiftPackageProductDependency section */

@@ -11,8 +11,8 @@ packages:
   SwiftProtobuf:
     url: https://github.com/apple/swift-protobuf.git
     from: "1.42.0"
-  MapLibre:
-    url: https://github.com/maplibre/maplibre-gl-native-distribution
+  MapLibre: # (the map's engine, BSD-2: docs/map.md)
+    url: https://github.com/maplibre/maplibre-gl-native-distribution.git
     exactVersion: "7.1.0"
 settings:
   base:
