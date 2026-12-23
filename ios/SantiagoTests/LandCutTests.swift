@@ -7,7 +7,7 @@ import Testing
 
 /// The land lowered or raised for a landmark: only inside its polygon, with a sharp edge, and never a hole.
 @MainActor struct LandCutTests {
-    private static let key = LandGrid.key(16, CLLocationCoordinate2D(latitude: 46.5475, longitude: 7.985))
+    private nonisolated static let key = LandGrid.key(16, CLLocationCoordinate2D(latitude: 46.5475, longitude: 7.985))
     /// Of a tile: 0…1 from the west and the north, to longitude and latitude.
     private static func place(_ x: Double, _ y: Double, of k: TileKey = key) -> [Double] {
         let r = LandGrid.rect(k), f = LocalFrame(CLLocationCoordinate2D(latitude: 0, longitude: -180))

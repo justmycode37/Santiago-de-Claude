@@ -7,10 +7,10 @@ import Testing
 
 /// The landmarks in the app: every file opens, is whole, stands where the list says, and a damaged one is refused.
 struct LandmarkFileTests {
-    private static let folder = (ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(fileURLWithPath: $0) }
+    private nonisolated static let folder = (ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"].map { URL(fileURLWithPath: $0) }
         ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../Santiago/Resources/Data")).appending(path: "../Landmarks").standardizedFileURL
-    private static let index = try? LandmarkIndex(Data(contentsOf: folder.appending(path: "landmarks.json")))
-    private static let ids = index?.landmarks.map(\.id) ?? []
+    private nonisolated static let index = try? LandmarkIndex(Data(contentsOf: folder.appending(path: "landmarks.json")))
+    private nonisolated static let ids = index?.landmarks.map(\.id) ?? []
 
     private func file(_ id: String) throws -> Data { try Data(contentsOf: Self.folder.appending(path: "\(id).slm")) }
 

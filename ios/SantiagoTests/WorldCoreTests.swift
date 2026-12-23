@@ -329,6 +329,20 @@ struct WorldTileTests {
         #expect(now == [.init(source: 0, key: key(3))])
     }
 
+    /// The network was away for minutes: the gap in the picture closes half a minute later at most.
+    @Test func whatKeepsFailingIsTriedEveryHalfMinute() {
+        var q = TileQueue(), now = 0.0
+        let k = TileKey(16, 1, 1)
+        q.want(0, [.init(key: k, rank: 1)])
+        for _ in 0..<12 {
+            #expect(q.start(now: now).count == 1)
+            _ = q.finish(.init(source: 0, key: k), .failed, now: now)
+            let next = q.nextTry ?? .infinity
+            #expect(next > now && next <= now + 30)
+            now = next
+        }
+    }
+
     private struct Numbers: TileSource {
         let name = "numbers", version = 1
         func url(_ k: TileKey) async throws -> URL? { URL(string: "test:/\(k.x)") }
