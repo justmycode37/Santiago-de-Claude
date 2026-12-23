@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// What floats over the map at the top of the screen (Santiago's layout, docs/design.md): the trip's card while journeys or a
-/// journey are open, and beside it the round buttons. The sheet stops below the card.
-struct TopBar: View {
+/// What stands over the map at the top of the screen: the trip's card while journeys or a journey are open, under way the bar of the
+/// trip, and at the end the map's round buttons. The sheet stops below the card.
+struct MapTopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @Environment(\.accessibilityReduceMotion) private var still
@@ -11,7 +11,7 @@ struct TopBar: View {
     @State private var pill: CGFloat = 0
 
     private var following: (plan: TripPlan, line: TripLine)? {
-        guard case .tracking = app.path.last, let plan = tracking.plan, let line = TripLine(plan) else { return nil }
+        guard case .tracking = app.mapPath.last, let plan = tracking.plan, let line = TripLine(plan) else { return nil }
         return (plan, line)
     }
 
@@ -21,12 +21,10 @@ struct TopBar: View {
             ZStack(alignment: .top) {
                 if app.showsTrip {
                     TripCard()
-                        .opacity(app.menuOpen ? 0.2 : 1) // (glass on glass is not readable)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { card = $0 }
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 } else if let following {
                     FollowedTrip(plan: following.plan, line: following.line)
-                        .opacity(app.menuOpen ? 0.2 : 1)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pill = $0 }
                         .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
                 } else {
@@ -34,22 +32,10 @@ struct TopBar: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            // (the fan is wider than its buttons: it goes over what is beside it)
-            MapControls().fixedSize().frame(width: RoundGlassButton.size, alignment: .topTrailing)
+            MapControls()
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .animation(.smooth(duration: 0.35), value: app.path.last)
+        .animation(.smooth(duration: 0.35), value: app.mapPath.last)
         .onChange(of: app.showsTrip ? card : following != nil ? pill : 0, initial: true) { _, edge in app.topCard = edge }
-        .background { if app.menuOpen { closer } }
-    }
-
-    /// While the fan is open a tap beside it closes it.
-    private var closer: some View {
-        Color.clear.contentShape(Rectangle())
-            .frame(width: 4000, height: 4000)
-            .onTapGesture { withAnimation(still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05)) { app.menuOpen = false } }
-            .accessibilityHidden(true)
     }
 }
 
@@ -63,7 +49,7 @@ private struct FollowedTrip: View {
 
     var body: some View {
         JourneyPill(line: line, at: TripLine.time(of: tracking.place, on: plan, now: tracking.now)) {
-            if case .tracking = app.path.last { app.path.removeLast() }
+            if case .tracking = app.mapPath.last { app.paths[.map].removeLast() }
         }
     }
 }
