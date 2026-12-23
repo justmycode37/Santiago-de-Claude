@@ -32,7 +32,7 @@ final class StopsMapLayer: MapLayer {
 
     private func draw() {
         guard let surface, let view = surface.viewport, let index = store.index else { return }
-        let z = view.zoom, box = view.bounds.padded(0.15), near = z >= StopIndex.edgeZoom
+        let z = view.zoom, box = view.bounds.padded(0.15), near = z >= StopIndex.edgeZoom - 0.01 // (where `fit` stops)
         guard !journeyShown || near else { surface.setMarkers([]); return }
         let shown = index.select(in: box, zoom: z), perMetre = 1 / MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
         var out: [MapMarker] = []
@@ -45,7 +45,6 @@ final class StopsMapLayer: MapLayer {
             var signShown = true
             if near {
                 // each edge with its number; the stop's own sign only where it stands clear of them
-                let alpha = min(1, max(0, (z - StopIndex.edgeZoom) / StopIndex.edgeFade))
                 let radius = { (ref: String) -> CGFloat in
                     let r = ZoomCurve([(17, ref.isEmpty ? 4 : 7), (19, ref.isEmpty ? 6 : 11)]).value(at: z)
                     return CGFloat((r * 2).rounded() / 2)
@@ -57,7 +56,6 @@ final class StopsMapLayer: MapLayer {
                     var m = MapMarker(id: "\(id)#\(k)", coordinate: edge.coordinate, icon: .edge(edge.ref, radius: radius(edge.ref)))
                     m.band = .stops
                     m.order = 0.3
-                    m.alpha = max(alpha, 0.05)
                     m.rank = .stop
                     m.spoken = edge.ref.isEmpty ? stop.name : "\(stop.name), \(e.mode.noun) \(edge.ref)"
                     if !signShown, k == closest, let name = named {

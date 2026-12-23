@@ -74,6 +74,7 @@ final class PlacedShape {
     private(set) var shape: MapShape
     let renderer: MKOverlayRenderer
     private var drawnWidth = 0.0
+    private var ink: UIColor?
 
     init(_ shape: MapShape, surface: MapSurface, theme: MapTheme, zoom: Double) {
         self.shape = shape
@@ -98,7 +99,7 @@ final class PlacedShape {
     func style(theme: MapTheme, zoom: Double) {
         renderer.alpha = shape.alpha
         guard let r = renderer as? MKOverlayPathRenderer else { return }
-        r.strokeColor = shape.stroke?.resolvedColor(with: theme.traits)
+        ink = shape.stroke?.resolvedColor(with: theme.traits)
         r.fillColor = shape.fill?.resolvedColor(with: theme.traits)
         r.lineCap = shape.cap
         r.lineJoin = .round
@@ -109,13 +110,15 @@ final class PlacedShape {
     func zoomed(_ zoom: Double) {
         guard let r = renderer as? MKOverlayPathRenderer else { return }
         let w = shape.width.value(at: zoom)
-        if abs(w - drawnWidth) >= 0.2 { setWidth(w, r) }
+        if abs(w - drawnWidth) >= 0.2 || (w > 0) != (drawnWidth > 0) { setWidth(w, r) }
     }
 
     private func setWidth(_ w: Double, _ r: MKOverlayPathRenderer) {
         drawnWidth = w
+        // (to MapKit a width of 0 means "as wide as the road")
+        r.strokeColor = w > 0 ? ink : nil
         r.lineWidth = w
-        r.lineDashPattern = shape.dash?.map { NSNumber(value: $0 * w) }
+        r.lineDashPattern = w > 0 ? shape.dash?.map { NSNumber(value: $0 * w) } : nil
         r.setNeedsDisplay()
     }
 
