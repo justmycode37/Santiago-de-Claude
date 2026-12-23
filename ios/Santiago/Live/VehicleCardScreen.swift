@@ -95,7 +95,7 @@ struct VehicleCardScreen: View {
                     // (while a trip is followed the map follows you)
                     Button { vehicles.follow(key) } label: { Label("Follow", systemImage: "location.viewfinder") }
                         .buttonStyle(.bordered)
-                        .disabled(vehicle == nil || vehicles.cameraTaken)
+                        .disabled(vehicle == nil)
                 }
                 // on it already: the journey from on board it, to the destination chosen
                 if onboard.available {

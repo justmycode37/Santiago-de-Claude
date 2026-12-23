@@ -81,14 +81,13 @@ final class EventsStore {
     }
 
     /// Chooses the venues to draw for what the map shows.
-    func update(region: MKCoordinateRegion?, settings: Settings, enabled: Bool, now: Date = Date()) {
+    func update(region: MKCoordinateRegion?, zoom: Double, settings: Settings, enabled: Bool, now: Date = Date()) {
         guard enabled, let region, !settings.mapHidden.contains(MapGroup.events.rawValue),
-              PlaceLayout.shows(longitudeDelta: region.span.longitudeDelta) else {
+              zoom >= PlaceLayout.minZoom else {
             if !venues.isEmpty { venues = [] }
             return
         }
         let box = GeoBox(center: region.center, latitudeDelta: region.span.latitudeDelta, longitudeDelta: region.span.longitudeDelta)
-        let zoom = PlaceLayout.zoom(longitudeDelta: region.span.longitudeDelta)
         let list = visible(for: settings, now: now)
         venues = Self.venues(of: list, in: box, zoom: zoom)
         self.zoom = zoom

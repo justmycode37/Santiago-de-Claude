@@ -25,7 +25,7 @@ struct LiveStores: ViewModifier {
     }
 
     private var wanted: Wanted {
-        Wanted(region: app.visibleRegion.map(RegionKey.init), on: app.settings.settings.liveVehicles)
+        Wanted(region: app.map.region.map { RegionKey($0) }, on: app.settings.settings.liveVehicles)
     }
 
     func body(content: Content) -> some View {
