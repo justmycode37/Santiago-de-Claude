@@ -96,6 +96,7 @@ def verdict(res, mod, l, d):
     elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
     for i in getattr(mod, 'IGNORE', []): say(isinstance(i[-1], str) and i[-1], f'IGNORE {i[:4]} has no reason')
     p = d / 'make.json'; m = json.loads(p.read_text()) if p.exists() else None; say(m, 'make.py has not run')
+    if m and m.get('file') != fr.digest(l['id']): bad.append('make.json is not about this .slm (built elsewhere since, or by an older kit): run make.py, then check.py at once'); m = None
     if m:
         for k in range(len(m['behind'])):
             say(m['behind'][k] <= L['behind'][k], f"level {k}: {m['behind'][k]} m² of faces seen from behind, at most {L['behind'][k]}"); say(m['flicker'][k] <= L['flicker'][k], f"level {k}: {m['flicker'][k]} m² of flicker, at most {L['flicker'][k]}")

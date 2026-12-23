@@ -85,6 +85,8 @@ Metres; x to the east, y to the north (of the building's own frame), z in metres
 | Ornament | `column` (doric, ionic, corinthian), `statue`, `urn`, `finial`, `cross`, `clock`, `flag` |
 
 - **Let solids run into each other** instead of cutting them to fit: faces nobody can see are taken out. But never two faces in the same plane: 5 cm apart or they flicker.
+- Bent walls: use `bow`. It is built of flat strips and shaded as one wall; corners on the true arc would leave dark wedges round the windows.
+- `check.py` accepts only the notes of the last `make.py` of this very file: run both in one go, under one hold of the lock.
 - Close what is open: soffits under eaves, ends of walls, the back of a parapet, the roof up to the tower beside it.
 - Three levels: `b.lod` 0 near, 1 middle, 2 far. Most methods leave out by themselves what is too small; own small things go under `if b.lod == 0`. Level 2 is the outline: what is
   recognised from 1 km. Its walls get the tone of their windows by themselves.
