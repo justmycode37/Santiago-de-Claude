@@ -4,7 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// The picture tiles of a web map, kept on the phone: one once seen is there without a connection. One older than
-/// `freshFor` is shown at once and fetched again behind it.
+/// `freshFor` is shown at once and fetched again behind it. Only what is a whole picture is kept and shown.
 actor TileStore {
     nonisolated struct Key: Hashable, Sendable {
         var z: Int, x: Int, y: Int
@@ -14,18 +14,20 @@ actor TileStore {
 
     typealias Fetch = @Sendable (URL) async throws -> (Data, Int)
 
-    private let directory: URL, template: String, freshFor: TimeInterval, limit: Int
+    private let directory: URL, template: String, freshFor: TimeInterval, emptyFor: TimeInterval, limit: Int
     private let fetch: Fetch
     private var running: [Key: Task<Data?, Never>] = [:]
     private var written = 0, tidied = false
 
     /// - Parameters:
     ///   - template: the address with `{z}`, `{x}` and `{y}`
+    ///   - emptyFor: how long "there is no such tile" is believed: a service sometimes says so in passing
     ///   - limit: bytes kept on the phone; those fetched longest ago go first
-    init(name: String, template: String, freshFor: TimeInterval = 30 * 86400, limit: Int = 80_000_000, in caches: URL? = nil, fetch: @escaping Fetch = TileStore.web) {
+    init(name: String, template: String, freshFor: TimeInterval = 30 * 86400, emptyFor: TimeInterval = 86400, limit: Int = 80_000_000, in caches: URL? = nil, fetch: @escaping Fetch = TileStore.web) {
         directory = (caches ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]).appending(path: "Tiles/\(name)", directoryHint: .isDirectory)
         self.template = template
         self.freshFor = freshFor
+        self.emptyFor = emptyFor
         self.limit = limit
         self.fetch = fetch
     }
@@ -42,8 +44,13 @@ actor TileStore {
         let file = file(k)
         if let kept = try? Data(contentsOf: file) {
             let at = (try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date) ?? .distantPast
-            if Date().timeIntervalSince(at) > freshFor { _ = load(k) }
-            return kept
+            let age = Date().timeIntervalSince(at)
+            if kept.isEmpty { return age <= emptyFor ? kept : await load(k).value ?? kept }
+            if Self.isPicture(kept) {
+                if age > freshFor { _ = load(k) }
+                return kept
+            }
+            try? FileManager.default.removeItem(at: file) // (damaged)
         }
         return await load(k).value
     }
@@ -54,8 +61,12 @@ actor TileStore {
             defer { running[k] = nil }
             guard let url = URL(string: url(k)), let (data, status) = try? await fetch(url) else { return nil }
             switch status {
-            case 200 where !data.isEmpty: keep(data, k); return data
-            case 204, 400, 404: keep(Data(), k); return Data()
+            case 200 where Self.isPicture(data): keep(data, k); return data
+            case 204, 400, 404:
+                // (one that was there is not given up for that)
+                if let kept = try? Data(contentsOf: file(k)), !kept.isEmpty { return kept }
+                keep(Data(), k)
+                return Data()
             default: return nil
             }
         }
@@ -93,6 +104,12 @@ actor TileStore {
     }
 
     // MARK: Pictures
+
+    /// A whole picture: not a page that says "try later", not the first half of one.
+    nonisolated static func isPicture(_ data: Data) -> Bool {
+        guard !data.isEmpty, let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else { return false }
+        return CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete && CGImageSourceCreateImageAtIndex(source, 0, nil) != nil
+    }
 
     /// The part of a tile that tile `k`, `up` levels further in, shows: enlarged to a whole one.
     nonisolated static func part(of data: Data, for k: Key, up: Int) -> Data? {
