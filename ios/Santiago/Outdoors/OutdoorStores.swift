@@ -38,6 +38,13 @@ final class Outdoors {
 
     /// Around a trail or an area on the map: clear of the map's buttons.
     static let mapPadding: CGFloat = 64
+
+    /// The add-ons' layers, under the journey (MapScreen).
+    func addLayers(_ app: AppModel) {
+        app.map.add(HikeMapLayer(app: app, store: hikes))
+        for s in [ski, bike] { app.map.add(SportMapLayer(app: app, store: s)) }
+        for s in [ski, bike] { app.map.add(SportWayLayer(app: app, store: s)) }
+    }
 }
 
 /// Puts the outdoor stores into the environment and tells them where you are, what the map shows, which add-ons are on and what
