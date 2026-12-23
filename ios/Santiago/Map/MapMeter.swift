@@ -125,7 +125,7 @@ final class MapMeter: NSObject {
     static func show(_ text: String, on map: MapModel) {
         Logger(subsystem: "app.omniroute.santiago", category: "Meter").notice("\(text, privacy: .public)")
         map.hostView().view.viewWithTag(shown)?.removeFromSuperview()
-        let label = UILabel(frame: CGRect(x: 10, y: 60, width: 320, height: 90)), view = map.hostView().view
+        let label = UILabel(frame: CGRect(x: 10, y: 60, width: 380, height: 120)), view = map.hostView().view
         label.numberOfLines = 0
         label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         label.backgroundColor = UIColor(white: 0, alpha: 0.8)
