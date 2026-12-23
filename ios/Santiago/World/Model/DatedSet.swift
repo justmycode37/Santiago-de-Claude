@@ -60,7 +60,7 @@ nonisolated final class DatedSet: Sendable {
     }
 
     /// The folder does not answer any more: finds out where the tiles are now.
-    func lost() { Task.detached(priority: .utility) { await self.ask(TileFeed.web) } }
+    func lost(_ fetch: @escaping TileFeed.Fetch) { Task.detached(priority: .utility) { await self.ask(fetch) } }
 
     /// The day an address begins with: "20250101/…".
     static func day(_ path: Substring) -> Int? {

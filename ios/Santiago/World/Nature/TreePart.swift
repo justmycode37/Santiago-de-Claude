@@ -294,11 +294,11 @@ final class TreePart: WorldPart {
 
 /// swisstopo's vegetation: every tree of Switzerland, from its laser scan.
 nonisolated struct TreeSource: TileSource {
-    var dated = DatedSet.trees
+    var dated = DatedSet.trees, web = TileFeed.web
     let name = "trees", limit = 60_000_000
     var version: Int { dated.start.day * 100 + 1 }
     func proof(_ key: TileKey) -> URL? { dated.proof }
-    func refused(_ key: TileKey) { dated.lost() }
+    func refused(_ key: TileKey) { dated.lost(web) }
     func url(_ k: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/\(dated.now.day)/10/\(k.x)/\(k.y).i3dm") }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try TreeFile(data, key).blob() }
 }

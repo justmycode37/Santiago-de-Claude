@@ -129,13 +129,13 @@ final class LandStore {
 
 /// swisstopo's terrain: swissALTI3D as tiles of irregular meshes.
 nonisolated struct LandSource: TileSource {
-    var dated = DatedSet.land
+    var dated = DatedSet.land, web = TileFeed.web
     let name = "land", limit = 250_000_000
     var version: Int { dated.start.day * 100 + LandMesh.version }
     /// (its heights are looked up in the tile itself for as long as it stands)
     var isMapped: Bool { true }
     func proof(_ key: TileKey) -> URL? { dated.proof }
-    func refused(_ key: TileKey) { dated.lost() }
+    func refused(_ key: TileKey) { dated.lost(web) }
     func url(_ k: TileKey) -> URL? {
         let at = dated.now
         return LandGrid.exists(k) ? URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/\(at.day)/\(k.level)/\(k.x)/\(k.y).terrain?v=\(at.version)") : nil

@@ -73,10 +73,12 @@ import Testing
     /// The whole way of a tile through the feed: 403 is only "nothing there" while the service has the file that is always there; else the tile fails, is not kept as nothing, and comes later.
     @Test func aPassingNoIsNotKept() async throws {
         let place = CLLocationCoordinate2D(latitude: 46.9, longitude: 7.4), old = 2025_01_01
-        for (name, source) in [("land", LandSource(dated: .land(Self.defaults())) as any TileSource), ("map", VectorSource(name: "base")), ("trees", TreeSource(dated: .trees(Self.defaults())))] {
+        for name in ["land", "map", "trees"] {
+            let service = Service(days: [old, 2025_07_28], names: old)
+            let source: any TileSource = name == "land" ? LandSource(dated: .land(Self.defaults()), web: service.fetch) : name == "map" ? VectorSource(name: "base") : TreeSource(dated: .trees(Self.defaults()), web: service.fetch)
             let folder = FileManager.default.temporaryDirectory.appending(path: "dated-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
-            let service = Service(days: [old, 2025_07_28], names: old), feed = TileFeed(folder: folder, fetch: service.fetch), key = name == "trees" ? TileKey(14, 14, 14) : LandGrid.key(14, place)
+            let feed = TileFeed(folder: folder, fetch: service.fetch), key = name == "trees" ? TileKey(14, 14, 14) : LandGrid.key(14, place)
             service.state.withLock { $0.isBlocked = true }
             var got: [TileBlob?] = []
             let n = feed.add(source) { got.append($1) }
@@ -87,5 +89,13 @@ import Testing
             let kept = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))?.flatMap { (try? FileManager.default.contentsOfDirectory(atPath: $0.path)) ?? [] } ?? []
             #expect(kept.isEmpty, "\(name)")
         }
+    }
+
+    /// A tile is refused as the whole folder is gone: the next one comes from the new folder.
+    @Test func aRefusedTileFindsTheNewDay() async throws {
+        let set = DatedSet.land(Self.defaults()), service = Service(days: [2027_01_01], names: 2027_01_01), source = LandSource(dated: set, web: service.fetch)
+        source.refused(TileKey(12, 0, 0))
+        for _ in 0..<400 where set.now.day != 2027_01_01 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(set.now.day == 2027_01_01)
     }
 }
