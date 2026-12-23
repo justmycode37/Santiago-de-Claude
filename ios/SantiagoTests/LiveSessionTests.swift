@@ -13,7 +13,10 @@ final class LiveSessionTests: XCTestCase {
         private(set) var pending: [String: UNNotificationRequest] = [:]
         weak var delegate: UNUserNotificationCenterDelegate?
         func attach(_ d: UNUserNotificationCenterDelegate, categories: Set<UNNotificationCategory>) { (attached, delegate) = (attached + 1, d) }
-        func isDenied() async -> Bool { false }
+        var denied = false
+        func isDenied() async -> Bool { denied }
+        private(set) var buttons: [String] = []
+        func name(_ categories: Set<UNNotificationCategory>) { buttons = categories.flatMap { $0.actions.map(\.title) } }
         func authorize() async -> Bool { true }
         func add(_ r: UNNotificationRequest) { pending[r.identifier] = r }
         func remove(_ ids: [String]) { for id in ids { pending[id] = nil } }
@@ -43,6 +46,8 @@ final class LiveSessionTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
+        // (the simulator's own position, where it may tell it, is none of the trip's)
+        app.location.pretend(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -3600)))
         (notices, rides) = (Notices(), Rides())
         restart()
     }
@@ -54,17 +59,30 @@ final class LiveSessionTests: XCTestCase {
     }
 
     /// The app as it starts, with what was kept.
-    private func restart() {
+    /// - Parameter reopen: what comes of looking for the kept journey
+    private func restart(reopen: ((SharedJourney) async -> JourneyStore.Reopened)? = nil) {
         let rides = rides!, clock = EngineClock()
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         let engine = JourneyEngine(known: { nil }, ready: { nil }, plan: { _ in throw KanteError(reason: .down) }, walk: { _ in throw KanteError(reason: .down) },
                                    trip: { await rides.trip($0) }, saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
-        tracking = TrackingStore(app: app, live: LiveVehiclesStore(app: app, clock: clock), reminders: reminders, clock: clock, engine: engine, defaults: defaults)
+        tracking = TrackingStore(app: app, live: LiveVehiclesStore(app: app, clock: clock), reminders: reminders, clock: clock, engine: engine, defaults: defaults, reopen: reopen)
     }
-    /// A train in `minutes`, half an hour long, on the list as journey `id`.
-    private func list(_ id: String, in minutes: Double) {
+    /// The app was ended while the train `id` was followed, and is started again.
+    private func leaveOff(_ id: String = "old", in minutes: Double = 5, reopen: @escaping (SharedJourney) async -> JourneyStore.Reopened) async {
+        list(id, in: minutes)
+        tracking.start(journeyID: id)
+        await until("its alarm is booked") { notices.stops.count == 1 }
+        restart(reopen: reopen)
+        tracking.lookBack()
+        XCTAssertNotNil(tracking.leftOff)
+    }
+    /// Lets what waits for the main actor run.
+    private func turns() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(50)) }
+    /// A train in `minutes`, half an hour long, on the list as journey `id`; with `walk` metres to its stop before it.
+    private func list(_ id: String, in minutes: Double, walk: Double? = nil) {
         let t = now + minutes * 60, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
-        app.journeys.showOnboard(.init(journey: Journey(Fx.journey(id, [Town.ride(id, a, b, category: "IC", mode: .rail)])), via: nil))
+        let there = walk.map { Town.walk(.access, [Town.at(-$0, 0), Town.at(0, 0)], dep: t - $0, seconds: $0, to: a) }
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey(id, [there, Town.ride(id, a, b, category: "IC", mode: .rail)].compactMap { $0 })), via: nil))
     }
     /// Until `is` holds, a few seconds at most.
     private func until(_ what: String, _ holds: () async -> Bool) async {
@@ -127,6 +145,211 @@ final class LiveSessionTests: XCTestCase {
         restart()
         tracking.lookBack()
         XCTAssertNil(tracking.leftOff)
+    }
+
+    func testAJourneyNotFoundAgainKeepsItsAlarm() async throws {
+        await leaveOff { _ in .gone }
+        tracking.resume()
+        await until("it says so") { tracking.isGone }
+        XCTAssertNotNil(tracking.leftOff)
+        XCTAssertNotNil(KeptTrip(defaults))
+        XCTAssertEqual(notices.stops.count, 1)
+        XCTAssertTrue(reminders.rules.hasStopAhead(now: now))
+        // still so when the app comes back to the front, and after another start
+        tracking.lookBack()
+        XCTAssertTrue(tracking.isGone)
+        restart { _ in .gone }
+        tracking.lookBack()
+        XCTAssertNotNil(tracking.leftOff)
+        XCTAssertEqual(notices.stops.count, 1)
+        // another journey is started: its alarms alone
+        let old = notices.stops[0]
+        list("new", in: 10)
+        tracking.start(journeyID: "new")
+        XCTAssertNil(tracking.leftOff)
+        XCTAssertFalse(tracking.isGone)
+        await until("only the new one's is left") { notices.stops.count == 1 && notices.stops[0] != old }
+    }
+
+    func testAJourneyThatIsOverIsNotOffered() async throws {
+        var asked = 0
+        await leaveOff { _ in asked += 1; return .unanswered }
+        // (the app stays open until long after it)
+        var k = try XCTUnwrap(KeptTrip(defaults))
+        k.end = now - 60
+        k.keep(defaults)
+        restart { _ in asked += 1; return .unanswered }
+        tracking.resume()
+        await turns()
+        XCTAssertEqual(asked, 0)
+        XCTAssertNil(KeptTrip(defaults))
+        XCTAssertEqual(notices.stops, [])
+    }
+
+    func testTheQuestionGoesWhenTheJourneyIsOverMeanwhile() async throws {
+        await leaveOff { _ in .unanswered }
+        EngineClock.ahead = 3600
+        defer { EngineClock.ahead = 0 }
+        tracking.lookBack() // (it is back in front)
+        XCTAssertNil(tracking.leftOff)
+        XCTAssertNil(KeptTrip(defaults))
+        XCTAssertEqual(notices.stops, [])
+    }
+
+    func testTheQuestionStaysAwayWhileItIsAnswered() async throws {
+        let gate = Rides()
+        var asked = 0
+        await leaveOff { _ in asked += 1; _ = await gate.trip(.with { $0.id = "wait" }); return .gone }
+        tracking.resume()
+        await until("it is looked for") { await !gate.asked.isEmpty }
+        tracking.lookBack()
+        XCTAssertNil(tracking.leftOff)
+        tracking.resume()
+        // ended meanwhile (on the lock screen, say)
+        tracking.forget()
+        await gate.open()
+        await turns()
+        XCTAssertEqual(asked, 1)
+        XCTAssertNil(tracking.leftOff)
+        XCTAssertFalse(tracking.isGone)
+        XCTAssertNil(KeptTrip(defaults))
+        XCTAssertEqual(notices.stops, [])
+        XCTAssertFalse(app.path.contains(.tracking("old")))
+    }
+
+    func testAnotherWayIsLookedForOnceItIsFollowedAgain() async throws {
+        let app = app!
+        await leaveOff { _ in app.journeys.journey(id: "old").map { .found($0) } ?? .gone }
+        tracking.resume(findsAnotherWay: true)
+        await until("it is opened") { app.path.last == .tracking("old") }
+        XCTAssertFalse(tracking.isReplanning)
+        tracking.start(journeyID: "old") // (as its screen does)
+        XCTAssertTrue(tracking.isTracking)
+        // (without permission there is no position to wait for)
+        XCTAssertEqual(tracking.isReplanning, tracking.gpsOff)
+        app.location.onFix?(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+        // (there is no engine here: the search is over at once, and what stays of it is its word)
+        await until("another way was looked for from where they are") { app.journeys.notice?.text == JourneyTrip.Message.stays }
+        await until("it is over") { !tracking.isReplanning }
+        let said = app.journeys.notice?.id
+        // "Go on" alone only goes on; nor is it for another journey
+        tracking.stop()
+        list("old", in: 5)
+        tracking.start(journeyID: "old")
+        app.location.onFix?(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now))
+        try await Task.sleep(for: .seconds(1.5)) // (it would begin with the next second)
+        XCTAssertFalse(tracking.isReplanning)
+        XCTAssertEqual(app.journeys.notice?.id, said)
+    }
+
+    /// Setting: a train in the tunnel, no position, the app on screen.
+    func testTheAlarmToGetOffIsHeardOnScreen() async throws {
+        list("a", in: -27)
+        tracking.start(journeyID: "a")
+        await until("its alarm is booked") { notices.stops.count == 1 }
+        let id = notices.stops[0]
+        XCTAssertEqual(reminders.shown(id, TripNotice.Kind.stop.rawValue), [.banner, .sound])
+        XCTAssertEqual(reminders.shown(TripReminders.changeID, TripNotice.Kind.change.rawValue), [], "the page says it")
+        XCTAssertEqual(reminders.shown(TripReminders.leaveID, TripNotice.Kind.leave.rawValue), [.banner, .sound, .list])
+        tracking.stop()
+        XCTAssertEqual(reminders.shown(id, TripNotice.Kind.stop.rawValue), [], "over")
+        // the app was ended and is open again, unanswered: heard as well
+        await leaveOff("b", in: -27) { _ in .gone }
+        XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound])
+    }
+
+    /// In a pocket and without an answer of the engine: the train has gone by its timetable, and they are still far from it on the way there.
+    /// (At the stop itself it may just be late: there only a measured departure counts, `testWhenABusHasGoneWithoutThem`.)
+    func testAMissedRideIsSaidWithoutTheEngine() async throws {
+        list("a", in: -9, walk: 400)
+        tracking.start(journeyID: "a")
+        tracking.setHidden(true)
+        XCTAssertNil(notices.pending[TripReminders.missedID])
+        for s in 0..<8 {
+            app.location.onFix?(CLLocation(coordinate: Town.at(-400, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: AppClock.now.addingTimeInterval(Double(s) - 8)))
+        }
+        await until("it is said") { notices.pending[TripReminders.missedID] != nil }
+    }
+
+    func testTheLiveActivityLeadsBackToTheJourney() async throws {
+        await leaveOff { _ in .gone }
+        let live = LiveServices(app: app, notices: notices, defaults: defaults)
+        app.showSettings = true
+        live.openTracking()
+        XCTAssertFalse(app.showSettings, "it is not left behind another screen")
+        XCTAssertNil(live.tracking.leftOff, "it is looked for")
+        live.appeared()
+        XCTAssertNil(live.tracking.leftOff)
+        // (the app has no engine here)
+        await until("it is offered again") { live.tracking.leftOff != nil }
+        XCTAssertFalse(live.tracking.isGone)
+    }
+
+    func testTheButtonsSpeakTheNewLanguage() throws {
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        let words = ReminderCenter.words
+        let german = try XCTUnwrap(AppLanguage.of("de"))
+        AppText.shared.table = .init(language: german, bundle: LanguageFiles.standard.bundle(german))
+        XCTAssertNotEqual(ReminderCenter.words, words)
+        tracking.relabel()
+        XCTAssertEqual(Set(notices.buttons), Set(ReminderCenter.words))
+    }
+
+    func testNothingOfAVehicleGoesOnInTheBackground() {
+        let vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil))
+        vehicles.open("trip|2026-12-08")
+        vehicles.follow("trip|2026-12-08")
+        XCTAssertTrue(vehicles.isBusy)
+        vehicles.setActive(false)
+        XCTAssertFalse(vehicles.isBusy)
+        XCTAssertEqual(vehicles.followedKey, "trip|2026-12-08")
+        vehicles.setActive(true)
+        XCTAssertTrue(vehicles.isBusy)
+        vehicles.setActive(false)
+        vehicles.close("trip|2026-12-08")
+    }
+
+    func testWhatComesOfBeingOnAVehicleIsSaid() async {
+        let onboard = OnboardStore(app: app), key = "trip|2026-12-08"
+        async let choice: Void = onboard.choose(vehicle: key)
+        await until("it is waited for") { onboard.asked == key }
+        await choice
+        XCTAssertEqual(onboard.state.said, "Live vehicles unavailable right now")
+        onboard.leave(vehicle: "another")
+        XCTAssertEqual(onboard.asked, key)
+        onboard.leave(vehicle: key)
+        XCTAssertNil(onboard.asked)
+        XCTAssertNil(onboard.state.said)
+    }
+
+    /// "Remind me" for the way home, set while the way to work is followed.
+    func testTheReminderForAnotherTripStays() async throws {
+        list("home", in: 300)
+        let home = try XCTUnwrap(app.journeys.timelines["home"])
+        list("work", in: 5)
+        tracking.start(journeyID: "work")
+        let isSet = await reminders.toggleLeave(home, journey: nil)
+        XCTAssertTrue(isSet)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertTrue(reminders.rules.isLeaveSet(home))
+        XCTAssertTrue(tracking.holdsTrip)
+        tracking.stop()
+        XCTAssertFalse(tracking.holdsTrip)
+        XCTAssertNotNil(notices.pending[TripReminders.leaveID])
+    }
+
+    func testASnoozedReminderIsKnownAfterARestart() async throws {
+        list("a", in: 4)
+        let t = try XCTUnwrap(app.journeys.timelines["a"])
+        _ = await reminders.toggleLeave(t, journey: app.journeys.keepable(t))
+        let content = try XCTUnwrap(notices.pending[TripReminders.leaveID]).content
+        reminders.answer(content, ReminderCenter.Action.snooze.rawValue)
+        XCTAssertEqual(try XCTUnwrap(reminders.rules.leave).at, AppClock.now.timeIntervalSince1970 + 300, accuracy: 3)
+        restart()
+        XCTAssertTrue(reminders.rules.isLeaveSet(t))
+        reminders.planned(to: nil)
+        XCTAssertNil(notices.pending[TripReminders.leaveID])
     }
 
     func testATimeToLeaveBringsItsJourneyAlong() async throws {

@@ -72,6 +72,22 @@ struct LanguageTests {
         #expect(m.text == masked && m.held == held)
     }
 
+    /// A text alone that the translator takes for something else is asked in clearer words; what is filled in stays in its place.
+    @Test(arguments: [
+        ("Board %@", "Ride departs at {1}"), ("Bay %@", "Bus platform {1}"), ("Platform %@", "Train platform {1}"), ("From other platforms:", "From other train platforms:"),
+        ("Walk to tram platform B", "Walk to tram platform B"), ("Platform changed: %@ instead of %@", "Train platform changed: {1} instead of {2}"),
+        ("Change at the same bay", "Change at the same bus platform"), ("Coaches of the train", "Carriages of the train"), ("Leave now", "Leave now"),
+        ("Coach order is published about 3 hours before the train starts", "The positions of the train carriages are published about {1} hours before the train starts"),
+    ])
+    func asksInClearerWords(_ text: String, _ asked: String) { #expect(TranslationText.mask(text).text == asked) }
+
+    @Test func clearerWordsKeepThePlaces() {
+        func places(_ s: String) -> [String] { s.matches(of: #/\{\d\}/#).map { String($0.0) }.sorted() }
+        for (text, asked) in ClearerEnglish.texts { #expect(places(text) == places(asked) && TranslationText.isWorth(asked) && text != asked, "\(text)") }
+        let m = TranslationText.mask("Board %@")
+        #expect(TranslationText.unmask("تغادر الرحلة في الساعة {1}", m) == "تغادر الرحلة في الساعة %1$@")
+    }
+
     @Test func putsBack() {
         let m = TranslationText.mask("%lld of %@ is 50%%")
         #expect(TranslationText.unmask("{3}% ist {1} von {2}", m) == "50%% ist %1$lld von %2$@")

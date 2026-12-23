@@ -118,12 +118,19 @@ struct RoundButton: View {
 
 /// What a screen says when it has nothing to show, or could not load it, with what to do next.
 struct SheetNote<Action: View>: View {
-    let title: LocalizedStringKey
+    let title: Text
     var detail: Text?
     let symbol: String
     @ViewBuilder var action: () -> Action
 
     init(_ title: LocalizedStringKey, detail: Text? = nil, symbol: String, @ViewBuilder action: @escaping () -> Action) {
+        self.init(Text(title), detail: detail, symbol: symbol, action: action)
+    }
+    /// A text that is in the traveller's language already: shown as it is ("50 %", "*" and "_" in it say nothing).
+    init(verbatim title: String, detail: Text? = nil, symbol: String, @ViewBuilder action: @escaping () -> Action) {
+        self.init(Text(verbatim: title), detail: detail, symbol: symbol, action: action)
+    }
+    private init(_ title: Text, detail: Text?, symbol: String, @ViewBuilder action: @escaping () -> Action) {
         self.title = title
         self.detail = detail
         self.symbol = symbol
@@ -133,7 +140,7 @@ struct SheetNote<Action: View>: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(.secondary).accessibilityHidden(true).padding(.bottom, 2)
-            Text(title).font(.headline)
+            title.font(.headline)
             if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }
             action().padding(.top, 6)
         }
@@ -146,4 +153,5 @@ struct SheetNote<Action: View>: View {
 
 extension SheetNote where Action == EmptyView {
     init(_ title: LocalizedStringKey, detail: Text? = nil, symbol: String) { self.init(title, detail: detail, symbol: symbol) { EmptyView() } }
+    init(verbatim title: String, detail: Text? = nil, symbol: String) { self.init(verbatim: title, detail: detail, symbol: symbol) { EmptyView() } }
 }

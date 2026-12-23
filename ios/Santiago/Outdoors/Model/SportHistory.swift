@@ -114,7 +114,7 @@ nonisolated struct SportHistory: Hashable, Sendable {
 
     var data: Data? { try? JSONEncoder().encode(days) }
 
-    /// The history as kept; days and sums that are none are left out.
+    /// The history as kept; days and sums that are none, or that no day has, are left out.
     init(_ sport: Sport, data: Data) {
         let raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         var days: [String: Day] = [:]
@@ -122,7 +122,7 @@ nonisolated struct SportHistory: Hashable, Sendable {
             for (key, value) in kinds as? [String: Any] ?? [:] where Self.isKey(key, sport) {
                 func number(_ k: String) -> Double? { ((value as? [String: Any])?[k] as? NSNumber)?.doubleValue }
                 guard let s = number("s"), let m = number("m"), let top = number("top"), let dz = sport == .ski ? 0 : number("dz"),
-                      s > 0, s.isFinite, m.isFinite, sport == .ski ? m >= 0 : m > 0, dz.isFinite, top >= 0, top.isFinite else { continue }
+                      (0.01...1e6).contains(s), sport == .ski ? m >= 0 : m > 0, m <= 1e8, abs(dz) <= 1e7, (0...1000).contains(top) else { continue }
                 days[day, default: [:]][key] = SportTally(s: s, m: m, dz: dz, top: top)
             }
         }

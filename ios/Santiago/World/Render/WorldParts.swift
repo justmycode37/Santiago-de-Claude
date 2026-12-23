@@ -6,6 +6,7 @@ enum WorldParts {
         r.add(LandmarkPart())
         r.add(BridgePart())
         r.add(StationPart())
+        r.add(StationPart.stops())
         r.add(BuildingPart(stations: BuildingPart.bundled))
         // (after the others: the trees take what triangles they leave)
         r.add(TreePart())

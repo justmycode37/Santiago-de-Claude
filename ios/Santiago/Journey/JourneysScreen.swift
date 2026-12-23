@@ -25,13 +25,14 @@ struct JourneysScreen: View {
     private var hasBack: Bool { (app.path.firstIndex(of: .journeys) ?? 0) > 0 }
 
     /// What decides that the journeys are planned again: the two ends, as chosen.
-    private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)" }
+    private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)|\(app.isStartRough)" }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if store.join != nil { joining }
                 if !isOnboardIdle { OnboardCard().padding(.vertical, 10) }
+                if app.isStartRough, store.join?.needsStart != true { RoughStartNote() }
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -51,6 +52,7 @@ struct JourneysScreen: View {
         }
         .sharesJourney($share)
         .task(id: tripKey) { store.planIfNeeded() }
+        .onChange(of: app.location.location, initial: true) { store.positionCame() }
         .onAppear {
             onFoot = store.selected?.isWalkOnly == true
             if isNew { (isNew, store.fitted) = (false, nil) }
@@ -76,10 +78,10 @@ struct JourneysScreen: View {
             if let copy = store.copy { JourneyCopyCard(copy: copy) }
             JourneySkeleton()
         case .noRoute:
-            SheetNote(LocalizedStringKey(JourneyTrip.Message.noWay), symbol: "point.topleft.down.to.point.bottomright.curvepath") { leaveNow }
+            SheetNote(verbatim: JourneyTrip.Message.noWay, symbol: "point.topleft.down.to.point.bottomright.curvepath") { leaveNow }
             onboardHere
         case .failed(let message):
-            SheetNote(LocalizedStringKey(message), symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+            SheetNote(verbatim: message, symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
                 if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
             }
             if !store.canRetry { onboardHere }

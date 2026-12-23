@@ -88,13 +88,13 @@ def index():
 def make(id, quick=False, parts=False):
     t0 = time.time(); l = fr.landmark(id); t = Truth(id); land = t.land() if t.ground else None; levels, near = [], None; most = GREAT if l.get('great') else BUDGET
     for lod in ((0,) if quick else (0, 1, 2)):
-        b = builder(id, lod); near = near or b
+        b = builder(id, lod); near = near or b; foot = float(np.nanmin(t.height(*near.M[:2, 3]))) if t.ground else None
         if quick: T, N, M, S, Q = b.triangles(); L = dict(tris=T, normals=N, mat=M, tone=S, part=Q, shade=np.ones((len(T), 3)))
-        else: L = slm.level(b, land, cull=True)
+        else: L = slm.level(b, land, cull=True, foot=foot)
         if parts: n, c = np.unique([q.split('/')[0] for q in L['part']], return_counts=True); print('  ' + ', '.join(f'{a or "-"} {k}' for a, k in sorted(zip(n, c), key=lambda x: -x[1])))
         levels.append(L); made = sum(len(p[1]) for p in b.parts); print(f"  level {lod}: {len(L['tris']):6d} triangles ({made} before hidden ones went){'   OVER THE BUDGET of ' + str(most[lod]) if len(L['tris']) > most[lod] * 1.05 else ''}")
     ax = l.get('axis') or [0, 0, 0]; c_, s_ = np.cos(np.radians(ax[2])), np.sin(np.radians(ax[2])); mine = lambda p: np.array([(p[0] - ax[0]) * c_ + (p[1] - ax[1]) * s_, -(p[0] - ax[0]) * s_ + (p[1] - ax[1]) * c_, p[2]])
-    foot = float(np.nanmin(t.height(*near.M[:2, 3])) if t.ground else levels[0]['tris'][..., 2].min())
+    if foot is None: foot = float(levels[0]['tris'][..., 2].min())
     if quick: return levels[0]
     n, size = slm.write(fr.OUT / f'{id}.slm', l, levels, foot); index(); print(f'  {size / 1000:.0f} kB ({", ".join(f"{z / 1000:.0f}" for _, _, z in n)}), {time.time() - t0:.0f} s')
     bad = dict(budget=list(most), behind=[], flicker=[], triangles=[len(L['tris']) for L in levels])

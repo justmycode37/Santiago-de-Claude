@@ -170,6 +170,6 @@ extension Outdoors {
 
     /// A piste map: the picture over everything, or the lift company's page in the browser.
     func open(_ map: PisteMap, of area: SportAreaInfo, _ openURL: OpenURLAction) {
-        if map.isPicture { openMap = OpenMap(area: area, map: map) } else { openURL(map.url) }
+        if map.isPicture { show(OpenMap(area: area, map: map)) } else { openURL(map.url) }
     }
 }

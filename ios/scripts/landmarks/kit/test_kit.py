@@ -136,6 +136,16 @@ class Kit(unittest.TestCase):
         l = dict(id='eth', replaces=['ch.1'])
         with tempfile.TemporaryDirectory() as d: self.assertTrue([q for q in check.verdict(dict(out=[0.0, 9.7]), None, l, Path(d)) if 'beyond level 0' in q]); self.assertFalse([q for q in check.verdict(dict(out=[0.17, 0.0]), None, l, Path(d)) if 'beyond level 0' in q])
 
+    def test_a_roof_over_a_court_keeps_its_underside(self):
+        b = build.Builder(0)  # (four high walls round a court, a floor on one of them: only who stands in the court sees it from below)
+        for x0, y0, x1, y1 in ((-10, -10, 10, -9), (-10, 9, 10, 10), (-10, -9, -9, 9), (9, -9, 10, 9)): b.box(x0, y0, 0, x1, y1, 20, 'plaster', bottom=False)
+        b.box(-4, 5, 8, 4, 9.1, 8.3, 'wood', bottom=True); under = lambda L: ((L['tris'][..., 2].max(1) < 8.1) & (L['tris'][..., 2].min(1) > 7.9)).sum()
+        import make; self.assertEqual(under(slm.level(b, cull=True, foot=0.0)), 2); self.assertLess(make.inside_out(slm.level(b, cull=True, foot=0.0), 0.0)[0], 0.01)
+
+    def test_the_drawn_light_tones_are_the_houses_neutral_white(self):
+        for m in materials.MATERIALS:
+            r, g, b = materials.rgb(m.light); accent = m.name in ('glass', 'glass-green', 'glass-roof', 'dark', 'black', 'door'); self.assertLessEqual(max(r, g, b) - min(r, g, b), 3 if accent else 0, m.name)
+
     def test_a_front_of_glass_all_over_is_one_plain_wall(self):
         for lod in (0, 1, 2):
             b = build.Builder(lod); b.curtain((0, 0), (20, 0), 0, 30, 9, 2.0); T, N, M, S, Q = b.triangles(); self.assertEqual(len(T), 2); self.assertEqual({materials.MATERIALS[int(m)].name for m in M}, {'glass-wall'})

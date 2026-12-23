@@ -6,6 +6,7 @@ struct SportWayScreen: View {
     let sport: Sport
     @Environment(AppModel.self) private var app
     @Environment(Outdoors.self) private var outdoors
+    @ScaledMetric(relativeTo: .body) private var dot = 22.0
 
     var body: some View {
         let store = outdoors.store(sport), way = store.way
@@ -57,9 +58,10 @@ struct SportWayScreen: View {
     /// `isOn` nil: the only one.
     private func option(_ r: SportRoute, isOn: Bool?) -> some View {
         HStack(spacing: 12) {
-            GradeDot(ink: r.usesWays ? sport.ink(r.hardest) : r.liftCount > 0 ? .lift : .walk)
+            // (where the dots of the steps are)
+            GradeDot(ink: r.usesWays ? sport.ink(r.hardest) : r.liftCount > 0 ? .lift : .walk).frame(width: dot)
             VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: SportText.minutes(r.seconds)).font(.headline).monospacedDigit().contentTransition(.numericText())
+                Text(verbatim: SportText.minutes(r.seconds)).font(isOn == nil ? .title2.bold() : .headline).monospacedDigit().contentTransition(.numericText())
                 Text(verbatim: SportText.label(r, sport)).font(.subheadline).foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
