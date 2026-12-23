@@ -60,8 +60,8 @@ final class MapSurface {
     // MARK: What the map shows
 
     var theme: MapTheme { host.theme }
-    /// nil until the map has come to rest once.
-    var viewport: MapViewport? { host.model.viewport }
+    /// nil until the map has come to rest once. Not observed: `cameraSettled` says when it is another.
+    var viewport: MapViewport? { host.viewport }
     var camera: MapCameraFrame { host.frame }
     func point(for c: CLLocationCoordinate2D) -> CGPoint { host.view.convert(c, toPointTo: host.view) }
     func coordinate(at p: CGPoint) -> CLLocationCoordinate2D { host.view.convert(p, toCoordinateFrom: host.view) }

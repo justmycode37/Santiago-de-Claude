@@ -19,7 +19,7 @@ enum MapFollow: Equatable {
 }
 
 /// What the traveller did to the map with their fingers.
-enum MapGesture { case pan, zoom, rotate, pitch }
+nonisolated enum MapGesture: Sendable { case pan, zoom, rotate, pitch }
 
 /// What the map shows once it has come to rest.
 struct MapViewport {
@@ -97,7 +97,7 @@ final class MapModel {
     var follow: MapFollow = .none {
         didSet {
             guard follow != oldValue else { return }
-            if follow != .none { viewChosen = true }
+            if follow != .none { viewChosen = true; endFollowing() }
             host?.followChanged()
         }
     }
@@ -115,6 +115,29 @@ final class MapModel {
 
     enum Curve { case smooth, linear }
 
+    @ObservationIgnored private var owner: (object: Weak, losesTo: Set<MapGesture>, onLost: () -> Void)?
+    private struct Weak { weak var object: AnyObject? }
+
+    /// For a camera that follows something (a trip, a vehicle): from now on it alone moves the map, with
+    /// `setCamera(…, by: self)`. It loses the camera, and `onLost` is called, once anything else moves the map: a gesture in
+    /// `losesTo`, the buttons on the map, another follower, a search that shows its places.
+    func takeCamera(_ owner: AnyObject, losesTo: Set<MapGesture> = [.pan], onLost: @escaping () -> Void) {
+        if self.owner?.object.object !== owner { endFollowing() }
+        self.owner = (Weak(object: owner), losesTo, onLost)
+        if follow != .none { follow = .none }
+    }
+
+    /// It follows nothing any more, by its own will: `onLost` is not called.
+    func releaseCamera(_ owner: AnyObject) { if self.owner?.object.object === owner { self.owner = nil } }
+
+    func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
+
+    private func endFollowing() {
+        guard let was = owner else { return }
+        owner = nil
+        was.onLost()
+    }
+
     /// Brings a place to the middle.
     func show(_ c: CLLocationCoordinate2D, zoom: Double = 16, animated: Bool = true) {
         setCamera(center: c, zoom: zoom, heading: 0, pitch: 0, duration: animated ? 0.6 : 0)
@@ -128,6 +151,7 @@ final class MapModel {
 
     func fit(_ box: GeoBox, maxZoom: Double = 17, padding: CGFloat = 36, animated: Bool = true) {
         viewChosen = true
+        endFollowing()
         run { $0.fit(box, maxZoom: maxZoom, padding: padding, duration: animated ? 0.6 : 0) }
     }
 
@@ -135,8 +159,10 @@ final class MapModel {
     /// `duration: 1, curve: .linear`, so that it glides from one place to the next. Ends `follow`.
     /// - Parameters:
     ///   - zoom: the web's zoom; or `distance`: metres from the camera to the middle
+    ///   - by: who follows something with it (`takeCamera`); without the camera it moves nothing
     func setCamera(center: CLLocationCoordinate2D? = nil, zoom: Double? = nil, distance: Double? = nil, heading: Double? = nil,
-                   pitch: Double? = nil, duration: TimeInterval = 0.6, curve: Curve = .smooth) {
+                   pitch: Double? = nil, duration: TimeInterval = 0.6, curve: Curve = .smooth, by follower: AnyObject? = nil) {
+        if let follower { guard hasCamera(follower) else { return } } else { endFollowing() }
         viewChosen = true
         run { $0.move(center: center, zoom: zoom, distance: distance, heading: heading, pitch: pitch, duration: duration, curve: curve) }
     }
@@ -153,7 +179,7 @@ final class MapModel {
 
     // MARK: Listening
 
-    /// The traveller moved the map themselves: whatever moves the camera for them stops (a pan), or keeps the new zoom.
+    /// The traveller moved the map themselves. (What follows something hears of it through `takeCamera`.)
     /// The listener is forgotten with its owner.
     func onUserGesture(_ owner: AnyObject, _ then: @escaping (MapGesture) -> Void) { gestureListeners.add(owner, then) }
 
@@ -257,6 +283,7 @@ final class MapModel {
 
     func gesture(_ g: MapGesture) {
         viewChosen = true
+        if owner?.losesTo.contains(g) == true { endFollowing() }
         gestureListeners.send(g)
     }
 }

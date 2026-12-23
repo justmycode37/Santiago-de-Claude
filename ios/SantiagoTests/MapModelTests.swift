@@ -61,6 +61,18 @@ struct MapTapTests {
         #expect(MapTapPicker.pick([hit(.pin, 12), hit(.stop, 6)])?.target == "pin12")
         #expect(MapTapPicker.pick([hit(.pin, 23)]) == nil)
     }
+    @Test func anAreaIsMeantOnlyWhereNothingElseIs() {
+        #expect(MapTapPicker.pick([hit(.area, 0), hit(.stop, 3)])?.target == "stop3")
+        #expect(MapTapPicker.pick([hit(.area, 0), hit(.line, 20)])?.target == "line20")
+        #expect(MapTapPicker.pick([hit(.area, 0), hit(.stop, 30)])?.target == "area0")
+    }
+    @Test func ofTwoAlikeTheUpperThenTheNearer() {
+        func place(_ name: String, z: Double, centre: Double) -> MapHit<String> { MapHit(rank: .place, distance: 0, target: name, z: z, centre: centre) }
+        for list in [[place("a", z: 1, centre: 2), place("b", z: 2, centre: 9), place("c", z: 2, centre: 4)]] {
+            #expect(MapTapPicker.pick(list)?.target == "c")
+            #expect(MapTapPicker.pick(list.reversed())?.target == "c")
+        }
+    }
     @Test func distances() {
         let r = CGRect(x: 10, y: 10, width: 10, height: 10)
         #expect(MapTapPicker.distance(CGPoint(x: 15, y: 15), to: r) == 0)
@@ -85,8 +97,10 @@ struct MapLabelLayoutTests {
         #expect(out[1] != 0)
     }
     @Test func theOpenOneAlways() {
-        let out = MapLabelLayout.place([item(1, x: 0), item(2, x: 4, always: true)])
-        #expect(out[1] != nil)
+        // between two others there is no room for its name
+        func names(always: Bool) -> [Int?] { MapLabelLayout.place([item(1, x: 0), item(2, x: 60), item(3, x: 30, always: always)]) }
+        #expect(names(always: false)[2] == nil)
+        #expect(names(always: true)[2] != nil)
     }
 }
 

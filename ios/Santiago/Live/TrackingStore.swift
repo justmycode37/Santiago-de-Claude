@@ -98,15 +98,8 @@ final class TrackingStore {
         position = nil
         lastCameraHeading = nil
         lastCamera = nil
-        live.stopFollowing() // (one thing follows at a time)
-        live.cameraTaken = true
+        takeCamera()
         TrackNotifier.requestPermission()
-        // the traveller moves the map themselves: it is theirs until "Back to where you are"
-        app.map.onUserGesture(self) { [weak self] _ in
-            guard let self, isTracking, following else { return }
-            following = false
-            live.cameraTaken = false
-        }
         app.location.onFix = { [weak self] l in self?.noteFix(l) }
         app.location.start()
         loop = Task { [weak self] in
@@ -136,13 +129,12 @@ final class TrackingStore {
         rerouted = [:]
         trips = [:]
         // the map the traveller gets back is north-up and flat again (where it follows them, tilted and turned)
-        if following { app.map.setCamera(heading: 0, pitch: 0, duration: 0.8) }
+        if following { app.map.releaseCamera(self); app.map.setCamera(heading: 0, pitch: 0, duration: 0.8) }
         keepAwake(false)
         TrackNotifier.clear()
         app.location.onFix = nil
         live.watch(trips: nil)
         live.mineKey = nil
-        live.cameraTaken = false
         tracker.reset()
     }
 
@@ -154,12 +146,16 @@ final class TrackingStore {
         app.location.setTracking(on)
     }
 
+    /// The map is the traveller's as soon as they move it themselves or show something else on it, until "Back to where you are".
+    private func takeCamera() {
+        app.map.takeCamera(self, losesTo: [.pan, .zoom, .rotate, .pitch]) { [weak self] in self?.following = false }
+    }
+
     /// Takes the camera back (the traveller moved the map; "Back to where you are").
     func follow() {
         following = true
         lastCamera = nil
-        live.stopFollowing()
-        live.cameraTaken = true
+        takeCamera()
         lastCameraHeading = nil
         lastCameraMove = .distantPast
         moveCamera(animated: true)
@@ -424,6 +420,6 @@ final class TrackingStore {
         guard FollowCam.shouldMove(from: lastCamera?.centre, to: c, distance: distance, lastDistance: lastCamera?.distance, turns: turns) else { return }
         lastCameraHeading = turn
         lastCamera = (c, distance)
-        app.map.setCamera(center: c, distance: distance, heading: turn, pitch: FollowCam.pitch, duration: animated ? 1 : 0, curve: .linear)
+        app.map.setCamera(center: c, distance: distance, heading: turn, pitch: FollowCam.pitch, duration: animated ? 1 : 0, curve: .linear, by: self)
     }
 }

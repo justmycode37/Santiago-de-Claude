@@ -53,19 +53,25 @@ final class MapHost: NSObject {
     /// The part of the map nothing covers.
     var freeRect: CGRect { view.bounds.inset(by: view.layoutMargins) }
     private var middle: CGPoint { CGPoint(x: freeRect.midX, y: freeRect.midY) }
-    /// Metres from the camera to the middle, now.
-    var distance: Double { MapZoom.distance(zoom: frame.zoom, latitude: frame.center.latitude, height: view.bounds.height) }
+    /// Metres from the camera to the middle; on the way somewhere, those it will end at. (Not worked out from what a point
+    /// of the screen measures: tilted, that differs from place to place.)
+    var distance: Double { view.camera.centerCoordinateDistance }
 
     private var laidSize = CGSize.zero
 
     private func laidOut() {
         guard view.bounds.height > 0, view.bounds.size != laidSize else { return }
         let first = !isReady
-        let keep = first ? model.start.center : frame.center, zoom = first ? model.start.zoom : frame.zoom
+        let keep = first ? model.start.center : viewport?.center ?? frame.center, zoom = first ? model.start.zoom : viewport?.zoom ?? frame.zoom
         laidSize = view.bounds.size
         let far = MapZoom.distance(zoom: MapZoom.min, latitude: 47, height: laidSize.height)
         view.cameraZoomRange = MKMapView.CameraZoomRange(maxCenterCoordinateDistance: far)
-        guard first else { place(camera(center: keep, zoom: zoom)); return }
+        guard first else { // the phone was turned
+            if model.follow != .none { applyFollow(animated: false); return }
+            if let move, move.end > CACurrentMediaTime() { perform(move.make, duration: move.end - CACurrentMediaTime(), curve: move.curve); return }
+            place(camera(center: keep, zoom: zoom, heading: view.camera.heading, pitch: view.camera.pitch))
+            return
+        }
         refreshTheme()
         place(camera(center: keep, zoom: zoom))
         isReady = true
@@ -84,7 +90,7 @@ final class MapHost: NSObject {
         if model.follow != .none { return } // (MapKit keeps the dot in the middle by itself)
         // What was in the middle stays there: with the finger on the sheet at once, else as smoothly as the sheet.
         let jump = abs(model.insets.bottom - was.bottom) + abs(model.insets.top - was.top)
-        let to = camera(center: keep, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch)
+        let to = MKMapCamera(lookingAtCenter: keep, fromDistance: distance, pitch: view.camera.pitch, heading: view.camera.heading)
         if jump > 40, !UIAccessibility.isReduceMotionEnabled {
             UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.view.camera = to }
         } else {
@@ -113,7 +119,12 @@ final class MapHost: NSObject {
         perform(make, duration: duration, curve: curve)
     }
 
+    /// Fingers move the map now.
+    private var isHeld: Bool { [pan, pinch, turn].contains { $0.state == .began || $0.state == .changed } }
+
     private func perform(_ make: @escaping () -> MKMapCamera, duration: TimeInterval, curve: MapModel.Curve) {
+        // What follows something waits while the traveller zooms: the next second it goes on from there.
+        if curve == .linear, isHeld { return }
         let to = make()
         guard duration > 0, !UIAccessibility.isReduceMotionEnabled || curve == .linear else { move = nil; place(to); return }
         move = Move(make: make, end: CACurrentMediaTime() + duration, curve: curve)
@@ -132,9 +143,9 @@ final class MapHost: NSObject {
     /// The camera for what a caller gave, the rest as it is now.
     func move(center: CLLocationCoordinate2D?, zoom: Double?, distance: Double?, heading: Double?, pitch: Double?,
               duration: TimeInterval, curve: MapModel.Curve) {
-        let c = center ?? frame.center, h = heading ?? frame.heading, p = pitch ?? frame.pitch
-        let height = view.bounds.height
-        let z = zoom ?? distance.map { MapZoom.zoom(distance: $0, latitude: c.latitude, height: height) } ?? frame.zoom
+        let c = center ?? frame.center, h = heading ?? view.camera.heading, p = pitch ?? view.camera.pitch
+        let height = view.bounds.height, from = distance ?? self.distance
+        let z = zoom ?? MapZoom.zoom(distance: from, latitude: c.latitude, height: height)
         go(duration: duration, curve: curve) { [unowned self] in camera(center: c, zoom: min(max(z, MapZoom.min), MapZoom.max), heading: h, pitch: p) }
     }
 
@@ -149,11 +160,13 @@ final class MapHost: NSObject {
     // MARK: Following
 
     func followChanged() {
-        let mode: MKUserTrackingMode = switch model.follow { case .none: .none; case .location: .follow; case .heading: .followWithHeading }
-        guard view.userTrackingMode != mode else { return }
+        guard view.userTrackingMode != followMode else { return }
         move = nil
-        view.setUserTrackingMode(mode, animated: true)
+        applyFollow(animated: true)
     }
+
+    private var followMode: MKUserTrackingMode { switch model.follow { case .none: .none; case .location: .follow; case .heading: .followWithHeading } }
+    private func applyFollow(animated: Bool) { view.setUserTrackingMode(followMode, animated: animated) }
 
     func userChanged() { view.showsUserLocation = model.showsUser }
 
@@ -321,7 +334,7 @@ final class MapHost: NSObject {
         var gone = Set(s.shapes.keys)
         for shape in list {
             gone.remove(shape.id)
-            let old = s.shapes[shape.id]
+            var old = s.shapes[shape.id]
             if let p = old {
                 if p.shape == shape { continue }
                 if p.shape.band == shape.band, p.shape.order == shape.order, p.shape.aboveLabels == shape.aboveLabels, p.shape.sameWay(as: shape) {
@@ -329,6 +342,7 @@ final class MapHost: NSObject {
                     continue
                 }
             }
+            if case .tiles(let t) = shape.geometry, let was = old, was.overlay === t { lift(was); old = nil } // (MapKit has an overlay once)
             let p = PlacedShape(shape, surface: s, theme: theme, zoom: frame.zoom)
             s.shapes[shape.id] = p
             byOverlay[ObjectIdentifier(p.overlay)] = p
@@ -351,6 +365,8 @@ final class MapHost: NSObject {
     // MARK: The camera moves and comes to rest
 
     private var settling: Task<Void, Never>?
+    /// What the map showed when it last came to rest.
+    private(set) var viewport: MapViewport?
 
     /// Where the camera is this moment (MapKit's `camera` already says where an animation will end).
     private func readFrame() {
@@ -364,7 +380,11 @@ final class MapHost: NSObject {
         let mpp = points * MKMetersPerMapPointAtLatitude(c.latitude) / (2 * half)
         var heading = atan2(b.y - a.y, b.x - a.x) * 180 / .pi
         if heading < -0.05 { heading += 360 } else if heading < 0 { heading = 0 }
-        frame = MapCameraFrame(center: c, zoom: MapZoom.zoom(metresPerPoint: mpp, latitude: c.latitude), heading: heading, pitch: view.camera.pitch, metresPerPoint: mpp)
+        // (seen from above a point is as large everywhere, and says the zoom also half-way through a move; tilted, only
+        // the camera's distance does)
+        let pitch = view.camera.pitch
+        let zoom = pitch < 1 ? MapZoom.zoom(metresPerPoint: mpp, latitude: c.latitude) : MapZoom.zoom(distance: distance, latitude: c.latitude, height: view.bounds.height)
+        frame = MapCameraFrame(center: c, zoom: zoom, heading: heading, pitch: pitch, metresPerPoint: mpp)
     }
 
     private func moved() {
@@ -393,10 +413,17 @@ final class MapHost: NSObject {
         guard isReady else { return }
         if let move, move.end <= CACurrentMediaTime() { self.move = nil }
         readFrame()
-        let r = view.visibleMapRect
+        // (MapKit's own rectangle leaves out what the margins cover)
+        var r = view.visibleMapRect
+        let b = view.bounds
+        for corner in [CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.minX, y: b.maxY), CGPoint(x: b.maxX, y: b.maxY)] {
+            let c = view.convert(corner, toCoordinateFrom: view)
+            if CLLocationCoordinate2DIsValid(c) { r = r.union(MKMapRect(origin: MKMapPoint(c), size: MKMapSize(width: 0, height: 0))) } // (not the sky)
+        }
         let nw = MKMapPoint(x: r.minX, y: r.minY).coordinate, se = MKMapPoint(x: r.maxX, y: r.maxY).coordinate
         let v = MapViewport(center: frame.center, region: view.region, bounds: GeoBox(west: nw.longitude, south: se.latitude, east: se.longitude, north: nw.latitude),
                             zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch, distance: distance, size: view.bounds.size)
+        viewport = v
         model.settled(v)
         for s in surfaces { s.layer?.cameraSettled(v) }
         placeNames()
@@ -414,6 +441,7 @@ final class MapHost: NSObject {
         twice.numberOfTapsRequired = 2
         press.minimumPressDuration = 0.5
         press.allowableMovement = 12
+        tap.require(toFail: press) // (a press that dropped a pin is not a tap on it too)
         for (g, action) in [(tap, #selector(tapped)), (twice, #selector(tappedTwice)), (press, #selector(pressed)), (pan, #selector(panned)),
                             (pinch, #selector(pinched)), (turn, #selector(turned))] as [(UIGestureRecognizer, Selector)] {
             g.addTarget(self, action: action)
@@ -491,14 +519,15 @@ final class MapHost: NSObject {
                     let r = MarkerAnnotation.nameRect(a.marker.nameStyle.sides[side], icon: icon, size: a.marker.nameStyle.image(name, theme).size)
                     d = min(d, MapTapPicker.distance(p, to: r))
                 }
-                hits.append(MapHit(rank: rank, distance: d, target: Target(surface: s, id: a.marker.id)))
+                hits.append(MapHit(rank: rank, distance: d, target: Target(surface: s, id: a.marker.id),
+                                   z: Double(a.marker.band.zPriority(order: a.marker.selected ? 1 : a.marker.order * 0.9)), centre: hypot(p.x - icon.midX, p.y - icon.midY)))
             }
             for shape in s.shapes.values {
                 guard let rank = shape.shape.rank else { continue }
                 let d = shape.distance(to: ground) / max(perPoint, 1e-9) - shape.shape.width.value(at: frame.zoom) / 2
-                hits.append(MapHit(rank: rank, distance: max(0, d), target: Target(surface: s, id: shape.shape.id)))
+                hits.append(MapHit(rank: rank, distance: max(0, d), target: Target(surface: s, id: shape.shape.id), z: key(shape.shape), centre: max(0, d)))
             }
-            for h in s.layer?.hits(at: p) ?? [] { hits.append(MapHit(rank: h.rank, distance: h.distance, target: Target(surface: s, id: h.target))) }
+            for h in s.layer?.hits(at: p) ?? [] { hits.append(MapHit(rank: h.rank, distance: h.distance, target: Target(surface: s, id: h.target), z: h.z, centre: h.centre)) }
         }
         return MapTapPicker.pick(hits)
     }

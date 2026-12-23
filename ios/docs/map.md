@@ -22,7 +22,7 @@ Updated when the map has come to rest, and observable:
 ```swift
 app.map.center          // the middle of the free part (between the top of the screen and the sheet)
 app.map.region          // the free part; nil before the map was first drawn
-app.map.visibleBounds   // everything drawn, also under the sheet: load for this
+app.map.visibleBounds   // the whole screen, also what lies under the sheet: load for this
 app.map.zoom            // the web app's zoom (MapLibre, 512-point tiles): use its thresholds as they are
 app.map.heading, .pitch, .is3D, .distance
 ```
@@ -53,11 +53,16 @@ app.map.follow = .location                     // .none, .location, .heading
 - Any move ends `follow`. A pan by the traveller ends it too.
 - With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do).
 
-A camera that follows something stops when the traveller takes the map:
+A camera that follows something has the map for itself, until anything else moves it: the traveller's finger, the locate and
+3D buttons, another follower, a search that shows its places. Then it stops:
 
 ```swift
-app.map.onUserGesture(self) { gesture in if gesture == .pan { self.stopFollowing() } }   // .pan .zoom .rotate .pitch
+app.map.takeCamera(self, losesTo: [.pan]) { [weak self] in self?.following = false }   // a pinch keeps following, nearer
+app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear, by: self)     // once a second; nothing without the camera
+app.map.releaseCamera(self)                                                            // when it stops by itself
 ```
+
+`onUserGesture(self) { gesture in … }` tells of every gesture (`.pan .zoom .rotate .pitch`).
 
 Touches: `onLongPress`, `onEmptyTap`, and `pickPoint`, which while set gets every tap ("Pick a spot on the map").
 
@@ -124,8 +129,9 @@ Shapes always lie under markers: that is MapKit's.
 
 ### Taps
 
-One recognizer for the whole map. What is under the finger goes first, by `MapTapRank` (vehicle, pin, place, stop, line,
-area); else the nearest within 22 points, so everything has a reach of 44. A layer that draws without markers answers
+One recognizer for the whole map. What is under the finger goes first, by `MapTapRank` (vehicle, pin, place, stop, line);
+else the nearest within 22 points, so a small thing on its own has a reach of 44. An area is meant only where nothing else
+is that near. Of two alike the upper one, then the one whose middle is nearer. A layer that draws without markers answers
 `hits(at:)`.
 
 ## Stops
