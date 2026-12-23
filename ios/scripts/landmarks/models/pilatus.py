@@ -156,7 +156,7 @@ def terraces(b):
         for p, q in zip(k[1:], k[2:] + k[:1]): b.wall(p, q, 2054.5, D - 0.02, GREY)
         a, c = TS[0], TS[1]; P, l = b.on_wall(a, c)                                    # the glazed front under it
         b.wall(P(0, 0, 0.1), P(l, 0, 0.1), 2054.5, 2058.5, 'rubble'); b.face([P(0, 2058.5, 0), P(0, 2058.5, 0.1), P(l, 2058.5, 0.1), P(l, 2058.5, 0)], GREY)
-        b.curtain(a, c, 2058.4, 2063.3, 1, l / 20, band=0.3, slab=GREY, fin=0.16, fin_w=0.12, fin_mat='steel')
+        b.curtain(a, c, 2058.4, 2063.3, 1, l / 20, band=0.3, slab=GREY, fin=0.16, fin_w=0.14, fin_mat=GREY)
         if b.lod < 2: b._block(P, -0.1, l, 2063.2, D + 0.02, 0.22, GREY)
         else: b.face([P(0, 2063.2), P(l, 2063.2), P(l, D), P(0, D)], GREY)
         a, c = (-72.27, -7.9), TS[0]; b.wall(a, c, 2054.5, D, GREY)
@@ -273,13 +273,13 @@ def bellevue(b):
     with b.part('round hotel'):
         prof = [(12.35, 2069.68), (12.8, 2069.68), (12.8, 2071.25), (12.35, 2071.25)], [(12.35, 2072.39), (12.8, 2072.39), (12.8, 2074.02), (12.35, 2074.02)], [(12.35, 2075.14), (12.8, 2075.14), (12.8, 2076.41), (13.02, 2076.41), (13.02, 2077.35), (13.35, 2077.35), (13.35, 2078.24), (13.05, 2078.24), (13.05, 2078.05)]
         if b.lod == 2:
-            b.lathe(*M, [(12.4, 2066.8), (12.4, 2069.68)], 'glass', 48, phase=0); b.lathe(*M, [(12.8, 2069.68), (12.8, 2076.41), (13.2, 2077.0), (13.2, 2078.2), (0, 2078.2)], ZINC, 48, phase=0); return
+            b.lathe(*M, [(12.4, 2066.8), (12.4, 2069.68)], 'glass-wall', 48, phase=0); b.lathe(*M, [(12.8, 2069.68), (12.8, 2076.41), (13.2, 2077.0), (13.2, 2078.2), (0, 2078.2)], ZINC, 48, phase=0); return
         for p in prof: b.lathe(*M, p, ZINC, n, 30, phase=0)
         b.lathe(*M, [(13.1, 2078.1), (0, 2078.1)], 'gravel', n, phase=0)
         l = math.tau * 12.4; g = lambda deg: math.radians(deg % 360) * 12.4
         ws = lambda z, h: [O(g(138 + 22.5 * k + s * 2.45), z, 0.88, h, depth=0.12, bars=None) for k in range(16) for s in (-1, 1)]
         for z0, z1 in ((2071.2, 2072.45), (2073.97, 2075.2)): b.bow(*M, 12.4, 0, 360, z0, z1, 'white-metal', ws(z0 + 0.12, z1 - z0 - 0.24), step=l / 64)
-        b.lathe(*M, [(12.4, RING + 0.55), (12.4, 2069.75)], 'glass', n, 30, phase=0); b.lathe(*M, [(12.5, RING - 0.1), (12.5, RING + 0.55), (12.3, RING + 0.55)], ZINC, n, 30, phase=0)
+        b.lathe(*M, [(12.4, RING + 0.55), (12.4, 2069.75)], 'glass-wall', n, 30, phase=0); b.lathe(*M, [(12.5, RING - 0.1), (12.5, RING + 0.55), (12.3, RING + 0.55)], ZINC, n, 30, phase=0)
         if b.lod == 0:
             for k in range(64):
                 a = math.radians(360 * (k + 0.5) / 64); e = (math.cos(a), math.sin(a))
@@ -306,14 +306,14 @@ def cable(b):
             for i in range(4): j = (i + 1) % 4; b.face([h[i], d[i], d[j], h[j]][::-1], 'dark')
         b.face([(0, 0, low(0)), (0, I, low(I)), (L, I, low(I)), (L, 0, low(0))], 'white-metal')
         if b.lod == 2:
-            for a, c in (((0.35, 13), (0.35, 0.35)), ((0.35, 0.35), (L, 0.35)), ((L, 0.35), (L, 13))): b.wall(a, c, 2066, 2069.4, 'glass')
+            for a, c in (((0.35, 13), (0.35, 0.35)), ((0.35, 0.35), (L, 0.35)), ((L, 0.35), (L, 13))): b.wall(a, c, 2066, 2069.4, 'glass-wall')
             b.prism([(-1.5, 13), (L, 13), (L, 17.6), (-1.5, 17.6)], 2050, 2068.9, GREY); return
         g = 0.35; b.wall((L - g, 14.6), (g, 14.6), 2052, 2069.4, 'dark'); q = [((g, 14.6), (g, g)), ((g, g), (L - g, g)), ((L - g, g), (L - g, 14.6))]   # glass below the hall
         for a, c in q:
-            b.wall(a, c, 2066.0, 2069.35, 'glass')
+            b.wall(a, c, 2066.0, 2069.35, 'glass-wall')
             if b.lod == 0:
                 P, l = b.on_wall(a, c); k = round(l / 2.0)
-                for i in range(k + 1): b._fin(P, min(max(l * i / k, 0.07), l - 0.07), 0.13, RING - 0.1, 2069.2, 0.12, 'steel', None)
+                for i in range(k + 1): b._fin(P, min(max(l * i / k, 0.07), l - 0.07), 0.13, RING - 0.1, 2069.2, 0.12, 'white-metal', None)
         b.prism([(5.9, 13.0), (8.6, 13.0), (8.6, 17.6), (5.9, 17.6)], 2050, 2068.9, GREY); b.wall((8.6, 0), (8.6, 13.0), 2050, RING, GREY)                                                                 # its concrete shafts, the car's bay between them
         b.prism([(-1.6, 14.7), (1.0, 14.7), (1.0, 18.2), (0.2, 18.9), (-1.6, 18.9)], 2061.35, SILL + 0.2, GREY, bottom=True); b.box(-0.9, 16.0, 2050, -0.2, 16.8, 2061.4, GREY); b.box(1.0, 14.0, 2050, 5.9, 18.4, 2058.6, GREY)
 
