@@ -124,8 +124,6 @@ struct WorldLook: Equatable {
     var wall: SIMD3<Float>, roof: SIMD3<Float>, edge: SIMD3<Float>
     /// How dark shade is.
     var shade: Float
-    /// Metres round the edge of a house in which the light goes over from one side to the other.
-    var soft: Float = 0.3
 
     static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
 

@@ -57,7 +57,7 @@ nonisolated struct BuildingMesh: Sendable {
     var keys: [UInt64] = [], middles: [SIMD2<Float>] = []
 
     /// A new number makes the phone decode its tiles again.
-    static let version = 12
+    static let version = 13
     static let foot = 0.3
     /// Walls go on this far under the ground, metres: the land is drawn a little higher or lower than it is.
     static let below = 12.0

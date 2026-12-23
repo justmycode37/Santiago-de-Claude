@@ -95,11 +95,11 @@ enum StationShader {
     /// Roofs and walls as the houses, platforms and furniture half of it; what is painted on the ground, signs and letters stay sharp.
     inline float softness(int tone) { return tone == 6 || tone == 7 ? 1 : tone == kTrack || tone == kKerb || tone == kStreet || tone == kSign || tone == kInk || tone == kFace || tone == 4 ? 0 : 0.5; }
 
-    fragment float4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return softly(w, stationColour(in, w), softness(in.tone)); }
+    fragment float4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return softly(stationColour(in, w), softness(in.tone)); }
 
     fragment float4 stationFading(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
-        return softly(w, stationColour(in, w), softness(in.tone));
+        return softly(stationColour(in, w), softness(in.tone));
     }
 
     /// The end of a track: thinner and thinner, over the lines of the ground.

@@ -12,6 +12,18 @@ the photo: land, roofs, walls, bridges and vehicles are in the palette's neutral
 calm tone, and light alone gives them their form. The map opens in 3D (about 45° at home
 from zoom 14, one button for 2D and 3D), so the budgets hold for the normal case and not for a special one.
 
+### Soft, as if cast in plaster
+The whole world has one look: every shape, height and place is true, and every edge a little rounded. There is one strength and no switch for it (`WorldShaders.soft`).
+
+- **The light goes over an edge within 0.6 m**, from a wall to the roof, from one wall to the next. It is done once, as the finished picture is put into the map (`WorldShaders.compose`):
+  a pixel near an edge takes the mean of the tones on the thing itself within a ball of that size, which is what a rounded edge would show. No triangles, no other shapes; an outline
+  stays where it is, and as sharp.
+- **A shader says how much of it a thing gets**: `softly(colour, share)` in place of `float4(colour, 1)`. Houses 1, landmarks 0.4 (their ornaments are finer than a wall), a station's walls and
+  roofs 1, sheets of glass 0.6. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
+- **Vehicles are really rounded** (roof edge and nose), from zoom 16.
+- **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls.
+- Tried and left out: shade drawn from the depth picture (a rim round every outline) and corners cut off the houses themselves (many triangles, hardly to be seen).
+
 ## One map, two pictures
 
 | | Flat (pitch 0) | Tilted |
@@ -167,7 +179,7 @@ Names are ours too in the world ([below](#names)).
 - That made the towns cheaper too: without the pass for the lines and the hidden walls Bern by the station has 148,000 triangles instead of 203,000,
   the old town at zoom 17 173,000 instead of 305,000, 2.2 ms instead of 3.6 on the graphics chip of a Mac.
 - Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station's walls
-  have a trace of petrol, its roofs are like everybody's: a tinted flat roof looks like water. Roofs without walls (`Offenes Gebaeude`, `Flugdach`: the Baldachin in Bern) are a
+  have a breath of petrol, its roofs are like everybody's: a tinted flat roof looks like water. Roofs without walls (`Offenes Gebaeude`, `Flugdach`: the Baldachin in Bern) are a
   sheet of light grey one sees a quarter through (one of the four samples of a pixel stays open, so nothing has to be sorted), with a soft shadow on the ground. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in the photo (the Prime Tower's roof lies 14 m beside
   its foot) and get their mean colour.
 - A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 96 MB are kept.

@@ -20,8 +20,6 @@ struct WorldUniforms {
     var shade: Float = 0
     /// How far the heights have grown, 0…1.
     var rise: Float = 0
-    /// Metres round an edge in which the light goes over from one side to the other: of a house; others have a share of it (`softly`).
-    var soft: Float = 0
 }
 
 /// What the picture is put into the map with (`WorldShaders.compose`): `Soft` there.
@@ -31,7 +29,7 @@ struct WorldSoftness {
     /// The picture's pixels.
     var size = SIMD2<Float>()
     var near: Float = 0, focal: Float = 0, blend: Float = 0
-    /// How many places round a pixel are looked at. 0: every edge stays hard.
+    /// How many places round a pixel are looked at.
     var taps: Int32 = 0
 
     init() {}
@@ -48,6 +46,9 @@ struct WorldSoftness {
 /// The shaders are text in the app, made into programs in the background as it starts: that takes no Metal toolchain to
 /// build the app (Xcode 26 has it as a download of its own), and the system keeps them from then on. `WorldRenderTests` makes all of them.
 enum WorldShaders {
+    /// Metres round the edge of a house in which the light goes over from one side to the other: the style of the whole world. Others have a share of it (`softly`).
+    nonisolated static let soft: Float = 0.6
+
     /// Before the source of each part.
     static let common = """
     #include <metal_stdlib>
@@ -57,7 +58,7 @@ enum WorldShaders {
         float4x4 clip;
         float4 sun, sky, haze, wall, roof, edge;
         float2 pixels;
-        float time, eyeHeight, focal, dark, satellite, shade, rise, soft;
+        float time, eyeHeight, focal, dark, satellite, shade, rise;
     };
 
     /// `WorldPlace`: how a tile's own metres get to the eye.
@@ -81,7 +82,8 @@ enum WorldShaders {
 
     /// A colour, and how much of a house's softness the edges of this thing get: the picture's alpha is 1 less the metres
     /// (1 stays as sharp as it is drawn: the ground, tracks, letters, whatever does not ask for it).
-    inline float4 softly(constant World& w, float3 colour, float share) { return float4(colour, 1 - saturate(w.soft * share)); }
+    constant float kSoft = \(soft);
+    inline float4 softly(float3 colour, float share) { return float4(colour, 1 - saturate(kSoft * share)); }
 
     /// Far things take the colour of the air.
     inline float3 hazed(constant World& w, float3 colour, float3 p) {
@@ -105,7 +107,7 @@ enum WorldShaders {
     struct Sheet { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
     inline Sheet sheetOf(constant World& w, float3 n, float3 p) {
         float3 c = (w.dark > 0 ? float3(0.235, 0.24, 0.245) : float3(0.875, 0.885, 0.89)) * (1 - w.sun.w * (1 - (0.5 + 0.5 * dot(n, w.sun.xyz))));
-        return { softly(w, hazed(w, c, p), 0.6), n.z > 0.25 ? 0b0111u : 0b1111u };
+        return { softly(hazed(w, c, p), 0.6), n.z > 0.25 ? 0b0111u : 0b1111u };
     }
 
     """
@@ -128,7 +130,7 @@ enum WorldShaders {
 
     fragment float4 composeFragment(Out in [[stage_in]], texture2d<float> picture [[texture(0)]], depth2d<float> depth [[texture(1)]], constant Soft& s [[buffer(0)]]) {
         float4 c = picture.sample(even, in.uv);
-        float ball = 1 - c.a, z = ball > 0.02 && s.taps > 0 ? depth.sample(one, in.uv) : 0;
+        float ball = 1 - c.a, z = ball > 0.02 ? depth.sample(one, in.uv) : 0;
         if (z <= 0) return float4(c.rgb, 1) * s.blend;
         float2 pixel = 1 / s.size;
         float away = s.near / z, metre = away / s.focal, wide = clamp(ball / metre, 1.2, 24.0);
