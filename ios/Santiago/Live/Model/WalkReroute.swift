@@ -318,6 +318,29 @@ nonisolated extension TripFollower {
         for a in answers where trip.steps[a.step].reroute != nil { rerouteTimes(a.step, now: now) }
         trip.applyLiveTimes(at: track?.snap.place, now: now)
     }
+    /// What the 3D station's model is asked for walk `i`, as it is now; nil: none is, or the walk is one from where they are.
+    func stationAsk(_ i: Int, prefs: (_ day: String?) -> StationRouter.Prefs) -> StationAsk? {
+        JourneyStations(trip, destination: destination).ask(forStep: i, options: options.plan, prefs: prefs)
+    }
+    /// The stations' own ways for walks of the trip (`refineStep` of src/app/routing.ts): found only after the start, or anew for a platform
+    /// that has moved. A walk that is another one since it was asked for keeps what it has. Returns those that took theirs.
+    @discardableResult
+    mutating func took(_ ways: [(step: Int, ask: StationAsk, way: StationWay)], prefs: (_ day: String?) -> StationRouter.Prefs, watch: inout WalkWatch, now: Double) -> Set<Int> {
+        let still = ways.filter { stationAsk($0.step, prefs: prefs) == $0.ask }
+        guard !still.isEmpty else { return [] }
+        for w in still { trip.takeStationWay(w.way, for: w.step, speed: options.paceMps) }
+        relaid()
+        trip.applyLiveTimes(at: track?.snap.place, now: now)
+        for w in still { watch.took(w.step, in: trip) }
+        return Set(still.map(\.step))
+    }
+    /// Walk `i` is still the one it was in `before`: an answer asked for then is for it.
+    func isSameWalk(_ i: Int, as before: TripFollower) -> Bool {
+        guard trip.steps.indices.contains(i), before.trip.steps.indices.contains(i) else { return false }
+        let a = trip.steps[i], b = before.trip.steps[i]
+        return (a.reroute == nil) == (b.reroute == nil) && a.isStations == b.isStations
+            && a.lines.elementsEqual(b.lines) { $0.count == $1.count && zip($0, $1).allSatisfy { $0.isSame(as: $1) } }
+    }
     /// The requests for the walks that a moved platform or a change of the times makes different.
     func walkRequests(_ due: [Int], now: Double) -> [(step: Int, request: Kante_V1_WalkRequest)] {
         due.compactMap { i in

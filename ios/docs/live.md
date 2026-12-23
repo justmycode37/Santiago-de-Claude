@@ -18,6 +18,13 @@ thresholds, named alike in the Swift tuning enums.
 `LiveStores` makes the stores and connects them. `.tracking(id)` stays valid when following goes on with another journey (`tracking.follows(id)`):
 after "Replan" with the new best one, after "Looks like you're on …" with the one from that vehicle.
 
+## Its walks
+
+The planner puts the 3D stations' own ways on a journey's walks beside the list ([journeys.md](journeys.md)). A trip followed before they were there asks for them
+itself, and again where a platform moves (`TrackingStore.goThroughStations`, `TripFollower.took`): the way, its time and so the time to leave are the
+station's from then on; where it has none the engine's walk stands. A walk rerouted from where they are stays that one, and so does any that has
+changed since it was asked for.
+
 ## On the screen
 
 The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
