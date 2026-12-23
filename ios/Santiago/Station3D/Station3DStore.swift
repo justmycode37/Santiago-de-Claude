@@ -37,6 +37,8 @@ final class Station3DStore {
     @ObservationIgnored private var asked = 0
     private struct Doors: Equatable { var from: StationRouter.StopRef?; var to: StationRouter.StopRef? }
     @ObservationIgnored private var aimed: Doors?
+    /// Where the walk that was asked for ends, at the platform: the nearest door is looked for from there, whatever way is shown meanwhile.
+    @ObservationIgnored private var platformEnd: Station3D.XY?
 
     // Find your way
     private(set) var choices: StationChoices?
@@ -99,6 +101,7 @@ final class Station3DStore {
             try Task.checkCancellation()
             if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: model.levels.floor(of: level)) }
             (self.model, controller, route, state) = (model, c, first, c.state)
+            platformEnd = first?.points.last?.xy
             // (light turned to dark meanwhile)
             await c.setLook(self.look)
             if model.layout == nil { choices = await Self.choices(model, day: request.day) }
@@ -251,8 +254,8 @@ final class Station3DStore {
     /// The nearest door, where no coach of your class was found; then all is drawn again.
     private func door(of role: StationTrain.Role) async {
         if let r = ride(role), r.wantsNearestDoor, let shown = r.shown {
-            let ask = asked, end = route?.points.last?.xy
-            let p = await planner.nearestDoor(r.train, plan, sectors: shown.sectors, around: end, coaches: shown.coaches, missing: r.plan?.missing)
+            let ask = asked
+            let p = await planner.nearestDoor(r.train, plan, sectors: shown.sectors, around: platformEnd, coaches: shown.coaches, missing: r.plan?.missing)
             guard ask == asked, !Task.isCancelled else { return }
             if let p { update(role) { ($0.nearestWhy, $0.plan) = (r.plan?.missing, p) } }
         }
