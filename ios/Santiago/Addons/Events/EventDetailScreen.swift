@@ -64,7 +64,7 @@ struct EventDetailScreen: View {
         return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", isBusy: finding != nil) { showJourney(event) } others: {
             if !over, event.start != nil { RoundGlassButton("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
             if let url = event.link {
-                ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(EventDates.text(event.when, locale: AppText.locale))")) {
+                ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(event.whenLine)")) {
                     RoundGlassLabel("square.and.arrow.up")
                 }
                 .buttonStyle(.plain)

@@ -172,7 +172,10 @@ struct EventsScreen: View {
 
 extension CommunityEvent {
     /// When it is, in the app's language; word joiners keep a line from breaking inside "11:30–12:30".
-    var whenLine: String { EventDates.text(when, locale: AppText.locale).replacing("–", with: "\u{2060}–\u{2060}") }
+    var whenLine: String {
+        let words = EventDates.text(when, locale: AppText.locale)
+        return (start == nil ? EventPhrases.rhythm(words, locale: AppText.locale) : words).replacing("–", with: "\u{2060}–\u{2060}")
+    }
 }
 
 /// An event in a list: its picture, name, when (and how many dates follow), and where.

@@ -58,6 +58,19 @@ struct EventRulesTests {
         #expect(EventDates.text("Tuesdays, 09:30–11:30", locale: Locale(identifier: "de"), now: now) == "Tuesdays, 09:30–11:30")
     }
 
+    @Test func theRhythmInTheLanguageOfTheApp() {
+        let german = Locale(identifier: "de")
+        for (words, day) in [("Tuesdays in even-numbered weeks, 11:30–12:30", "Dienstag"), ("Every other Monday 18:00–20:00", "Montag"),
+                             ("Mon 11:45–13:00 or Wed 12:05–13:15", "Montag 11:45–13:00"), ("Mon, Wed & Thu 09:00–12:00", "Montag, Mittwoch"),
+                             ("Second and fourth Tuesday 18:00–20:00", "Dienstag"), ("Tuesdays 14:00–16:00 outside school holidays", "Dienstag 14:00–16:00")] {
+            let text = EventPhrases.rhythm(words, locale: german)
+            #expect(text.contains(day) && text != words)
+        }
+        #expect(EventPhrases.rhythm("Tuesdays, 09:30–11:30", locale: Locale(identifier: "fr")) == "Mardi, 09:30–11:30")
+        #expect(EventPhrases.rhythm("Mondays 09:00–11:00", locale: Locale(identifier: "en")) == "Mondays 09:00–11:00")
+        for own in ["Mi. 17.30-19.00", "Lundi et jeudi de 9h30 à 11h30", "Montag und Mittwoch, 18.30–20.30 Uhr"] { #expect(EventPhrases.rhythm(own, locale: german) == own) }
+    }
+
     @Test func theLinkOpensTheEventInTheWebApp() {
         #expect(event("speak-out-dinner").link?.absoluteString == "https://justmycode37.github.io/Santiago-de-Claude/#event/speak-out-dinner")
     }

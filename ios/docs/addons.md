@@ -19,6 +19,8 @@ app already, so adding downloads nothing: the web's "Downloading…", "Try again
 `community-programmes.js`, `swiss-workshops.js` and the listings in `events/index.ts`: run it when those change.
 
 - `Model/EventDates.swift` reads the dates out of the listings' words: when one starts and when it is over.
+- `Model/EventPhrases.swift`: our own words about price, registration, who may come and the rhythm ("Tuesdays in even-numbered weeks") in
+  the app's languages. What the organiser wrote stays as it is, with "Translate" on the event's page.
 - `EventFilter.visible`: events with any tag of "Events for you"; with none chosen all of them, except language courses and the others for
   newcomers, which need "New to Switzerland".
 - `EventsScreen`: the list, nearest or soonest first, by date and search. The dates of a series (same name, same pin) are one row, at the next of them: "+4 dates". `EventsScreen(topic: .language)` is the search's "Language courses"
