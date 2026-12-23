@@ -13,7 +13,7 @@ from kit.station import sbb
 R, T, S, C = 'zinc', 'wood', 'steel', 'concrete'; FOOT, DECK = 540.6, 547.7
 IGNORE = [([(-126, -52), (112, -52), (112, 52), (-126, 52)], 541.0, 544.7, 'wires and trains under the roofs')] + [([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z, 600, why) for x0, y0, x1, y1, z, why in (
     (-47, -50, -39, 50, 547, 'masts of the overhead line'), (-6, -50, 1, 50, 547, 'masts of the overhead line'), (35, -50, 41, 50, 547.2, 'masts of the overhead line'), (60, 30.5, 63, 37, 546.2, 'a lamp'),
-    (74.5, 35.5, 77.5, 39, 547.3, 'masts of the overhead line'), (76, -34, 79.5, -12, 547.3, 'masts of the overhead line'), (111.8, -38, 117, -32, 549.4, 'a lamp at the street'), (90, 46, 93, 49.5, 552.3, 'a lamp at the street'),
+    (74.5, 35.5, 77.5, 39, 547.3, 'masts of the overhead line'), (76, -34, 79.5, -10.5, 547.3, 'masts of the overhead line'), (111.8, -38, 117, -32, 549.4, 'a lamp at the street'), (90, 46, 93, 49.5, 552.3, 'a lamp at the street'),
     (84, -58, 118, -48.9, 548.5, 'a tall building in the south'))]
 # each roof from south to north: its upper side (x, z); its edges (x, y south, y north)
 RIBS = {
@@ -147,7 +147,7 @@ def bridge(b):
             stairs(b, y, 2.6, X0, 78.6)
             if b.lod == 0:
                 for s in (-1.37, 1.37): balustrade(b, (X0, y + s), (78.8, y + s), DECK, FOOT + 0.1); n != 'F' and balustrade(b, (X1, y + s), (113.6, y + s), DECK, FOOT + 0.1)
-                for x in (91.0, 101.3): b.box(x - 0.15, YS + 1 if n == 'F' else y - 3.1, FOOT, x + 0.15, (YS + 1.3) if n == 'F' else y - 2.8, DECK - 0.7, C, top=False)
+                for x in (91.0, 101.3): b.box(x - 0.15, YS + 1 if n == 'F' else y - 3.1, FOOT, x + 0.15, (YS + 1.3) if n == 'F' else y - 2.8, DECK - 0.35, C, top=False)
         for x, both in ((X0 + 0.06, True), (X1 - 0.06, False)):  # glass along the bridge, open at the stairs
             y = -35.4 if not both else YS + 0.1; at = [mid(n) for n in 'FEDCBA' if both or n != 'F']
             for m in at + [None]:
