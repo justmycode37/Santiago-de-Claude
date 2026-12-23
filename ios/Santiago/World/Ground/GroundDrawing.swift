@@ -1,0 +1,142 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import simd
+
+/// Draws a page of the ground, away from the main thread.
+actor GroundDrawing {
+    /// A tile read, and which of its areas and lines each layer of the style takes.
+    private final class Read {
+        let tile: VectorTile
+        var takes: [Int: [Int32]] = [:], used = 0
+        init(_ t: VectorTile) { tile = t }
+    }
+    private struct Name: Hashable { var key: TileKey, relief: Bool }
+
+    private var styles: [Bool: GroundStyle] = [:]
+    private var read: [Name: Read] = [:]
+    private var count = 0
+
+    /// Pixels of a page for a point of the flat map, and how much the map's zoom is below the page's level: a page is seen where one of its pixels covers one or two of
+    /// the screen's, this is between the two.
+    static let points = 1.5 * 2.0.squareRoot(), below = log2(points)
+
+    private static func style(dark: Bool) -> GroundStyle? {
+        guard let url = Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json", subdirectory: "Data/Map")
+            ?? Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json") ?? folder?.appending(path: dark ? "ground-dark.json" : "ground-light.json"),
+            let data = try? Data(contentsOf: url) else { return nil }
+        return try? GroundStyle(data)
+    }
+    /// Where the styles are when there is no app round this: tests and tools.
+    nonisolated(unsafe) static var folder: URL?
+
+    func map(_ page: TileKey, dark: Bool, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) {
+        if styles[dark] == nil { styles[dark] = Self.style(dark: dark); read = [:] }
+        guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return }
+        count += 1
+        let up = max(0, Int(page.level) - 14), key = GroundPages.parent(page, up: up)
+        func open(_ blob: TileBlob?, _ isRelief: Bool) -> Read? {
+            guard let blob else { return nil }
+            let name = Name(key: key, relief: isRelief)
+            if read[name] == nil { read[name] = VectorSource.tile(blob, names: style.names).map(Read.init) }
+            read[name]?.used = count
+            return read[name]
+        }
+        let tiles = ["base": open(base, false), "relief": open(relief, true)]
+        while read.count > 8, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
+        Self.draw(page, up: up, style, memory.to) { tiles[$0] ?? nil }
+    }
+
+    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
+        let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below, space = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+        func colour(_ v: SIMD4<Float>) -> CGColor { CGColor(colorSpace: space, components: [CGFloat(v.x), CGFloat(v.y), CGFloat(v.z), CGFloat(v.w)])! }
+        c.setFillColor(colour(style.ground))
+        c.fill(CGRect(x: 0, y: 0, width: n, height: n))
+        // From the north-west down, as the tiles count.
+        c.translateBy(x: 0, y: CGFloat(n))
+        c.scaleBy(x: 1, y: -1)
+        let times = Double(1 << up), corner = SIMD2(Double(Int(page.x) & (1 << up - 1)), Double(Int(page.y) & (1 << up - 1))) * side - Double(GroundPages.margin)
+
+        for (i, l) in style.layers.enumerated() where zoom >= l.least && zoom < l.most {
+            guard let read = tile(l.source), let layer = read.tile.layers[l.from] else { continue }
+            let takes = read.takes[i] ?? {
+                let list = layer.features.indices.compactMap { k -> Int32? in
+                    let f = layer.features[k]
+                    if l.isArea, f.kind != .area { return nil }
+                    return l.filter.map { $0.value(GroundStyle.Scene(zoom: zoom, layer: layer, feature: f)).isTrue } ?? true ? Int32(k) : nil
+                }
+                read.takes[i] = list
+                return list
+            }()
+            guard !takes.isEmpty else { continue }
+            let scale = side * times / Double(layer.extent)
+            func at(_ p: SIMD2<Int32>) -> CGPoint { CGPoint(x: Double(p.x) * scale - corner.x, y: Double(p.y) * scale - corner.y) }
+            if !l.isArea {
+                c.setLineCap(l.cap == "round" ? .round : l.cap == "square" ? .square : .butt)
+                c.setLineJoin(l.join == "round" ? .round : l.join == "bevel" ? .bevel : .miter)
+                c.setMiterLimit(2)
+            }
+            for k in takes {
+                let f = layer.features[Int(k)], low = at(f.low), high = at(f.high), room = 40.0
+                guard high.x > -room, high.y > -room, low.x < Double(n) + room, low.y < Double(n) + room else { continue }
+                let scene = GroundStyle.Scene(zoom: zoom, layer: layer, feature: f)
+                guard case var .colour(v) = l.colour.value(scene) else { continue }
+                v.w *= Float(l.opacity.value(scene).number ?? 1)
+                var width = 0.0
+                if !l.isArea {
+                    width = (l.width.value(scene).number ?? 0) * points
+                    // (a soft line is as much lighter as it is wider)
+                    let blur = (l.blur.value(scene).number ?? 0) * points
+                    if blur > 1.5 { v.w *= Float(width / (width + blur)) }
+                    guard width > 0.05 else { continue }
+                }
+                guard v.w > 0.01 else { continue }
+                c.beginPath()
+                for r in f.lines {
+                    let points = layer.lines[r]
+                    c.move(to: at(layer.points[points.lowerBound]))
+                    // (what is nearer than a third of a pixel is the same point)
+                    var last = layer.points[points.lowerBound]
+                    for j in points.dropFirst() {
+                        let p = layer.points[j], d = p &- last
+                        if j < points.upperBound - 1, Double(max(abs(d.x), abs(d.y))) * scale < 0.35 { continue }
+                        c.addLine(to: at(p))
+                        last = p
+                    }
+                    if f.kind == .area { c.closePath() }
+                }
+                if l.isArea {
+                    c.setFillColor(colour(v))
+                    c.fillPath()
+                } else {
+                    c.setStrokeColor(colour(v))
+                    c.setLineWidth(width)
+                    if case let .list(d)? = l.dash?.value(scene) { c.setLineDash(phase: 0, lengths: d.compactMap(\.number).map { max(0.1, $0 * width) }) } else { c.setLineDash(phase: 0, lengths: []) }
+                    c.strokePath()
+                }
+            }
+        }
+    }
+
+    @concurrent nonisolated static func photos(_ parts: [(blob: TileBlob, x: Int, y: Int)], _ memory: GroundMaker.Memory) async {
+        let n = GroundPages.full, m = GroundPages.margin, side = GroundPages.side / 2, to = memory.to
+        memset(to, 0xF4, n * n * 4)
+        guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+        c.interpolationQuality = .none
+        c.setBlendMode(.copy)
+        func draw(_ p: (blob: TileBlob, x: Int, y: Int)) {
+            let data = p.blob.read(0, as: UInt8.self) { Data($0) }
+            guard let s = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(s, 0, nil) else { return }
+            c.draw(image, in: CGRect(x: m + p.x * side, y: n - m - (p.y + 1) * side, width: side, height: side))
+        }
+        for p in parts where (0...1).contains(p.x) && (0...1).contains(p.y) { draw(p) }
+        // The margin: the page's own edge drawn out, and over it the neighbours that are there.
+        let px = to.bindMemory(to: UInt32.self, capacity: n * n)
+        for y in m..<n - m { for x in 0..<m { px[y * n + x] = px[y * n + m]; px[y * n + n - 1 - x] = px[y * n + n - 1 - m] } }
+        for y in 0..<m { memcpy(px + y * n, px + m * n, n * 4); memcpy(px + (n - 1 - y) * n, px + (n - 1 - m) * n, n * 4) }
+        for p in parts where !(0...1).contains(p.x) || !(0...1).contains(p.y) { draw(p) }
+    }
+}

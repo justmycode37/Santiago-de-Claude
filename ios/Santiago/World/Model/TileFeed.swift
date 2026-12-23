@@ -13,6 +13,8 @@ nonisolated protocol TileSource: Sendable {
     /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
     /// while this one is to be had.
     func proof(_ key: TileKey) -> URL?
+    /// What the service would send, from the app itself: then nothing is asked of the network.
+    func inside(_ key: TileKey) -> Data?
     /// nil: there is no such tile.
     func url(_ key: TileKey) async throws -> URL?
     /// Runs on a thread of its own. nil: there is nothing in it.
@@ -23,6 +25,7 @@ nonisolated extension TileSource {
     var limit: Int { 200_000_000 }
     var empty: Set<Int> { [204, 403, 404] }
     func proof(_ key: TileKey) -> URL? { nil }
+    func inside(_ key: TileKey) -> Data? { nil }
 }
 
 /// Loads the tiles of all parts of the world, the nearest first: from the disk, or from the network, decoded and kept.
@@ -41,7 +44,7 @@ final class TileFeed {
     private var queue = TileQueue()
     private var tasks: [TileQueue.Job: Task<Void, Never>] = [:]
     private var ready: [(job: TileQueue.Job, blob: TileBlob?)] = []
-    private var retry: Task<Void, Never>?
+    private var retry: Task<Void, Never>?, isPumping = false
     private let network = TileGate(6), decoders = TileGate(2), proofs = TileProofs()
     private(set) var counts = Counts()
     /// Something is ready: the world wants a frame.
@@ -82,7 +85,10 @@ final class TileFeed {
             tasks.removeValue(forKey: job)?.cancel()
             queue.cancelled(job)
         }
-        pump()
+        // (after the frame, once for all parts)
+        guard !isPumping else { return }
+        isPumping = true
+        Task { isPumping = false; pump() }
     }
 
     /// Hands over what is ready, in a frame. - Returns: whether there is more
@@ -149,6 +155,11 @@ final class TileFeed {
         case nil: break
         }
         do {
+            if let data = source.inside(key) {
+                let blob = try await decoders.run { try source.decode(data, key) }
+                shelf.write(key, blob)
+                return blob.map { .tile($0, decoded: true) } ?? .empty
+            }
             guard let url = try await source.url(key) else { return .empty }
             let (data, status) = try await network.run { try await fetch(url) }
             if source.empty.contains(status) {
@@ -215,10 +226,13 @@ nonisolated final class TileShelf: Sendable {
     init(folder: URL, name: String, version: Int, limit: Int) {
         self.folder = folder.appending(path: "\(name)-\(version)", directoryHint: .isDirectory)
         self.limit = limit
-        // (what an older version of the app wrote)
-        for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-            where old.lastPathComponent.hasPrefix(name + "-") && old.lastPathComponent != self.folder.lastPathComponent && Int(old.lastPathComponent.dropFirst(name.count + 1)) != nil {
-            try? FileManager.default.removeItem(at: old)
+        // (what an older version of the app wrote goes, not in the frame that asks for this)
+        let mine = self.folder.lastPathComponent
+        Task.detached(priority: .utility) {
+            for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+                where old.lastPathComponent.hasPrefix(name + "-") && old.lastPathComponent != mine && Int(old.lastPathComponent.dropFirst(name.count + 1)) != nil {
+                try? FileManager.default.removeItem(at: old)
+            }
         }
     }
 

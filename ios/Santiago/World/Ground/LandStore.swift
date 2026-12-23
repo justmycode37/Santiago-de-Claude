@@ -52,7 +52,7 @@ final class LandStore {
         }
     }
 
-    private struct Memory: @unchecked Sendable { let vertices: UnsafeMutablePointer<LandVertex>, triangles: UnsafeMutableRawPointer }
+    private nonisolated struct Memory: @unchecked Sendable { let vertices: UnsafeMutablePointer<LandVertex>, triangles: UnsafeMutableRawPointer }
     @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> LandSheet? { LandSheet(key, blob) }
     @concurrent private nonisolated static func copy(_ sheet: LandSheet, _ above: LandSheet?, _ to: Memory) async -> LandSheet.Steps {
         sheet.blob.read(3, as: UInt8.self) { to.triangles.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
@@ -101,8 +101,11 @@ final class LandStore {
 nonisolated struct LandSource: TileSource {
     let name = "land", version = LandMesh.version
     let limit = 250_000_000
+    /// (a file that is always there: 403 means "no such tile" as well as "not now")
+    func proof(_ key: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/layer.json") }
     func url(_ k: TileKey) -> URL? {
         LandGrid.exists(k) ? URL(string: "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/20250101/\(k.level)/\(k.x)/\(k.y).terrain?v=1.43646.0") : nil
     }
+    func inside(_ k: TileKey) -> Data? { k.level > 9 ? nil : LandOverview.app?.tile(k) }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try LandMesh(QuantizedMesh(data), key).blob() }
 }

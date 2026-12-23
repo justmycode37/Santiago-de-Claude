@@ -1,0 +1,70 @@
+// LOGIC_TEST
+import Foundation
+import Testing
+@testable import Santiago
+
+/// The flat map's style and swisstopo's vector tiles, as the ground of the world reads them.
+@MainActor struct GroundStyleTests {
+    /// A tile with one layer "transportation" of one line and one area, in the format of vector tiles.
+    static func tile() -> Data {
+        func number(_ v: UInt64) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7 } while v > 0; return out }
+        func field(_ n: UInt64, _ b: [UInt8]) -> [UInt8] { number(n << 3 | 2) + number(UInt64(b.count)) + b }
+        func zig(_ v: Int) -> [UInt8] { number(UInt64(bitPattern: Int64(v << 1 ^ v >> 63))) }
+        let line = field(2, [0, 0, 1, 1]) + [0x18, 2] + field(4, number(9) + zig(10) + zig(20) + number(2 << 3 | 2) + zig(5) + zig(0) + zig(-3) + zig(7))
+        let area = field(2, [0, 2]) + [0x18, 3] + field(4, number(9) + zig(0) + zig(0) + number(3 << 3 | 2) + zig(8) + zig(0) + zig(0) + zig(8) + zig(-8) + zig(0) + number(15))
+        let point = [0x18, 1] + field(4, number(9) + zig(1) + zig(1))
+        let layer = field(1, Array("transportation".utf8)) + field(2, line) + field(2, area) + field(2, point) + field(3, Array("class".utf8)) + field(3, Array("layer".utf8))
+            + field(4, field(1, Array("motorway".utf8))) + field(4, [0x20, 1]) + field(4, field(1, Array("path".utf8))) + [0x28] + number(4096) + [0x78, 2]
+        return Data(field(3, layer))
+    }
+
+    static func rule(_ json: String) throws -> GroundStyle.Rule {
+        let s = try GroundStyle(Data(#"{"layers":[{"id":"a","type":"line","source":"base","source-layer":"transportation","paint":{"line-width":\#(json)}}]}"#.utf8))
+        return try #require(s.layers.first, "\(s.left)").width
+    }
+    static func value(_ json: String, zoom: Double = 12, feature: Int = 0) throws -> MapValue {
+        let l = try #require(VectorTile(tile()).layers["transportation"])
+        return try rule(json).value(GroundStyle.Scene(zoom: zoom, layer: l, feature: l.features[feature]))
+    }
+
+    @Test func aVectorTileIsRead() throws {
+        let l = try #require(VectorTile(Self.tile()).layers["transportation"])
+        #expect(l.features.count == 2 && l.extent == 4096)
+        #expect(l.points[l.lines[0]].map { [$0.x, $0.y] } == [[10, 20], [15, 20], [12, 27]])
+        #expect(l.features[1].kind == .area && l.features[1].high == SIMD2(8, 8))
+        #expect(l.value(l.features[0], "class") == .text("motorway") && l.value(l.features[0], "layer") == .number(1))
+        #expect(l.value(l.features[1], "class") == .text("path") && l.value(l.features[1], "layer") == .none)
+        #expect(try VectorTile(Self.tile(), names: ["water"]).layers.isEmpty)
+    }
+
+    /// Cut off or with a byte wrong it is refused or read, never a crash.
+    @Test func brokenVectorTilesDoNotCrash() {
+        let good = Self.tile()
+        for n in 0..<good.count { _ = try? VectorTile(good.prefix(n)) }
+        for i in 0..<good.count { for x: UInt8 in [0x80, 0x7f, 0x01] { var d = good; d[i] ^= x; _ = try? VectorTile(d) } }
+    }
+
+    @Test func rulesAreMapLibres() throws {
+        #expect(try Self.value(#"["interpolate",["linear"],["zoom"],10,1,14,3]"#) == .number(2))
+        #expect(try Self.value(#"["interpolate",["exponential",2],["zoom"],11,0,13,3]"#) == .number(1))
+        #expect(try Self.value(#"{"base":1,"stops":[[10,0],[14,8]]}"#) == .number(4))
+        #expect(try Self.value(#"["match",["get","class"],["trunk","motorway"],5,"path",2,1]"#) == .number(5))
+        #expect(try Self.value(#"["match",["get","class"],["trunk","motorway"],5,"path",2,1]"#, feature: 1) == .number(2))
+        #expect(try Self.value(#"["case",["has","layer"],[">",["get","layer"],0],false]"#) == .flag(true))
+        #expect(try Self.value(#"["step",["zoom"],1,12,2,14,3]"#) == .number(2))
+        #expect(try Self.value(#"["match",["%",["to-number",["get","layer"]],100],1,7,0]"#) == .number(7))
+        #expect(try Self.value(#"["match",["to-string",["get","layer"]],["1"],7,0]"#) == .number(7))
+        #expect(try Self.value(#"["==",["typeof",["get","class"]],"string"]"#) == .flag(true))
+        // Old filters: the first word is a property, and one that is missing is not equal to anything.
+        #expect(try Self.value(#"["all",["in","class","motorway","trunk"],["==","$type","LineString"],["!in","layer",2,3]]"#) == .flag(true))
+        #expect(try Self.value(#"["!=","layer",1]"#, feature: 1) == .flag(true))
+        #expect(try Self.value(#"[">","layer",0]"#, feature: 1) == .flag(false))
+    }
+
+    /// What it does not know is left out and said, the rest is drawn.
+    @Test func unknownRulesAreSaid() throws {
+        let s = try GroundStyle(Data(##"{"layers":[{"id":"g","type":"background","paint":{"background-color":"#F8F8F8"}},{"id":"a","type":"fill","source":"base","source-layer":"x","paint":{"fill-color":["magic",1]}},{"id":"b","type":"fill","source":"base","source-layer":"y","paint":{"fill-color":"rgba(255,0,0,0.5)"}}]}"##.utf8))
+        #expect(s.layers.map(\.name) == ["b"] && s.left.count == 1)
+        #expect(abs(s.ground.x - 248 / 255) < 0.001)
+    }
+}
