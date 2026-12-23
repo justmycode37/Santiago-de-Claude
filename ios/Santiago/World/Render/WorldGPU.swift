@@ -34,8 +34,11 @@ final class WorldGPU {
 
     enum Blend { case none, over, most }
 
-    /// A program for the world's pass.
-    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
+    /// What is drawn into: the world's own picture, or the map's, after the world has been put into it (`WorldPart.over`).
+    enum Picture { case world, map }
+
+    /// A program for one of those passes.
+    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, into: Picture = .world, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor()
         d.label = fragment
         d.vertexFunction = try values.map { try library.makeFunction(name: vertex, constantValues: $0) } ?? library.makeFunction(name: vertex)
@@ -44,6 +47,7 @@ final class WorldGPU {
         d.colorAttachments[0].pixelFormat = Self.colour
         d.depthAttachmentPixelFormat = Self.depth
         d.rasterSampleCount = Self.samples
+        if into == .map { (d.depthAttachmentPixelFormat, d.stencilAttachmentPixelFormat, d.rasterSampleCount) = (.depth32Float_stencil8, .depth32Float_stencil8, 1) }
         if blend != .none {
             let c = d.colorAttachments[0]!
             c.isBlendingEnabled = true

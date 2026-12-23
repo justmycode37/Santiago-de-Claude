@@ -28,6 +28,9 @@ protocol WorldPart: AnyObject {
     /// Draws. `WorldUniforms` is bound at buffer 0 of both stages, the ground's pictures at
     /// `WorldGround.bind`'s places; buffers from 2 and textures from 4 are the part's own.
     func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext)
+    /// Draws over the finished picture, into the map's own: at full sharpness, whatever the world is drawn at. `WorldUniforms` is bound at buffer 0 of
+    /// the vertices, but for `pixels`; there is no depth to test.
+    func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver)
     /// The system is short of memory, or the map is flat for a while: give back what can be had again.
     func shrink()
 }
@@ -35,8 +38,12 @@ protocol WorldPart: AnyObject {
 extension WorldPart {
     func build(_ gpu: WorldGPU) async throws {}
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
+    func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver) {}
     func shrink() {}
 }
+
+/// The map's picture, as what is drawn over the world needs it: pixels, pixels a point, and how far the world is there, 0…1.
+struct WorldOver { var pixels: SIMD2<Float>, scale: Float, blend: Float }
 
 /// The land, for the other parts.
 protocol WorldGround: AnyObject {
@@ -44,6 +51,8 @@ protocol WorldGround: AnyObject {
     func height(at p: CLLocationCoordinate2D) -> Double?
     /// Another number whenever a height may have become another.
     var version: Int { get }
+    /// The same heights as they are now, to look at many of them away from the main thread.
+    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { get }
     /// How far off that height may still be, metres: finer land may be on its way. nil: it is not known at all.
     func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
@@ -53,6 +62,7 @@ protocol WorldGround: AnyObject {
 }
 
 extension WorldGround {
+    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { { _ in nil } }
     func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
 }
 

@@ -30,6 +30,8 @@ final class WorldRenderer {
     /// The share of the targets this frame is drawn into.
     private var part = SIMD2<Float>(1, 1)
     private var drawn = false
+    /// Where this frame's `WorldUniforms` are.
+    private var known = 0
     /// Heights are drawn differently from the frame before: markers go along.
     var heightsMoved: () -> Void = {}
     /// Finer land has come under a map that stands still: its middle is no longer on it (`rest`).
@@ -172,6 +174,7 @@ final class WorldRenderer {
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
         guard let uniforms = gpu.ring.write(uniforms(frame, used)) else { follow(true); return }
+        known = uniforms
         let d = MTLRenderPassDescriptor(), a = d.colorAttachments[0]!, sky = context.look.sky
         a.texture = targets.colour
         a.resolveTexture = targets.picture
@@ -222,6 +225,9 @@ final class WorldRenderer {
         e.setFragmentTexture(targets.picture, index: 0)
         e.setFragmentTexture(targets.away, index: 1)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        e.setVertexBuffer(gpu.ring.buffer, offset: known, index: 0)
+        let map = WorldOver(pixels: size, scale: Float(frame.scale), blend: Float(blend))
+        for p in parts { p.over(e, frame, context, map) }
     }
 
     /// The next frame: at once, or when the slowest of what moves is worth it.

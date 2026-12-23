@@ -14,6 +14,7 @@ final class GridPart: WorldPart, WorldGround {
 
     func height(at p: CLLocationCoordinate2D) -> Double? { level }
     var version: Int { 0 }
+    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { { [level] _ in level } }
     func bind(_ encoder: any MTLRenderCommandEncoder) {}
 
     func build(_ gpu: WorldGPU) async throws {
