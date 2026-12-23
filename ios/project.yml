@@ -63,5 +63,8 @@ schemes:
         Santiago: all
         SantiagoTests: [test]
     test:
+      # (in English; what the last run saved on the simulator, scripts/dev.sh takes away)
+      commandLineArguments:
+        "-AppleLanguages (en)": true
       targets:
         - SantiagoTests

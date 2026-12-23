@@ -208,7 +208,7 @@ private struct LiftSign: View {
         .glassEffect(.regular, in: Capsule())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Lift")
-        .accessibilityValue("\(lift.now), to \(lift.to)")
+        .accessibilityValue("now at \(lift.now), to \(lift.to)")
     }
 }
 

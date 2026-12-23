@@ -27,15 +27,16 @@ extension AppModel {
 
 /// "3D view" under a walk or a change of the chosen journey; nothing where the station cannot be shown.
 struct StationStepButton: View {
-    /// The part of the journey: a walk, or the ride a change without a walk leads to.
-    let part: Int
+    /// The step of `JourneyStore.timeline`.
+    let step: Int
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
 
     var body: some View {
-        if addons.isEnabled(.station3D), let t = app.journeys.timeline, let i = JourneyStations.step(ofPart: part, in: t), let r = app.stationViews.request(forStep: i) {
+        if addons.isEnabled(.station3D), let r = app.stationViews.request(forStep: step) {
             Button { app.open(.station3DWalk(r)) } label: { Label("3D view", systemImage: "cube.transparent") }
                 .buttonStyle(.chip())
+                .padding(.vertical, 3)
                 .accessibilityLabel("Show this walk in 3D, inside the station")
         }
     }

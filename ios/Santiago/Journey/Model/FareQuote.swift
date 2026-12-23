@@ -65,9 +65,12 @@ nonisolated struct FareQuote: Hashable, Sendable {
     /// "CHF 12.40", "Half Fare · 2nd class"; nil where that fare is not known.
     func text(halfFare reduced: Bool) -> (price: String, rate: String)? {
         (reduced ? halfFare : full).map { a in
-            (a == a.rounded() ? "CHF \(Int(a))" : String(format: "CHF %.2f", a), "\(reduced ? "Half Fare" : "Full fare") · 2nd class")
+            (Self.money(a), reduced ? String(localized: "Half Fare · 2nd class") : String(localized: "Full fare · 2nd class"))
         }
     }
+
+    /// "CHF 12", "CHF 12.40".
+    static func money(_ a: Double) -> String { a == a.rounded() ? "CHF \(Int(a))" : String(format: "CHF %.2f", a) }
 
     /// Asks for the fare; nil whenever it is not certain. `fetch` answers a request with its data where it went well.
     @concurrent static func ask(_ j: Journey, fetch: @Sendable (URLRequest) async throws -> Data?) async -> FareQuote? {

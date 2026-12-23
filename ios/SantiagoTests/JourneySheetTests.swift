@@ -50,6 +50,19 @@ final class JourneySheetTests: XCTestCase {
 
     // MARK: The sheet
 
+    /// An add-on's way before the journey: the trip starts with it, in the row, the head and what to do first.
+    func testATripThatStartsWithAnAddonsPart() {
+        var c = ctx(0)
+        c.span = TripSpan(start: Double(Fx.at(-20)), end: Double(Fx.at(90)))
+        let t = timeline()
+        XCTAssertEqual([t.head(c).times, t.head(c).summary], ["11:40 – 13:30", "1 h 50 min · 1 change"])
+        XCTAssertEqual([t.row(c).title, t.row(c).arrive, t.row(c).duration], ["Left 20 min ago", "13:30", "1 h 50 min"])
+        XCTAssertEqual(t.firstAction(c).state, .gone)
+        XCTAssertFalse(t.hasEnded(now: Double(Fx.at(80)), c.span))
+        XCTAssertTrue(t.hasEnded(now: Double(Fx.at(80))))
+        XCTAssertEqual(JourneyListModel.rows([t], spans: [t.journey.id: c.span], ctx(0)).rows[0].arrive, "13:30")
+    }
+
     func testTheSheetFromTopToBottom() {
         XCTAssertEqual(names(timeline().items(ctx(0))), ["from 12:04 Your location", "Walk to Platform 7", "IC 8", "Change to Platform 7", "S3", "Walk to Home", "to 13:13 Home"])
         XCTAssertEqual(timeline().head(ctx(0)).times, "12:04 – 13:13")
@@ -98,6 +111,7 @@ final class JourneySheetTests: XCTestCase {
         let change = walk(timeline(), 1, ctx(0))
         XCTAssertEqual(change.meta.last, "5 min to spare")
         XCTAssertNil(change.spare)
+        XCTAssertTrue(change.spoken.hasSuffix(", 5 min to spare"), change.spoken)
         let tight = walk(timeline(extraMin: 8), 1, ctx(0))
         XCTAssertEqual([tight.spare?.text, tight.spare?.note], ["5 min to spare", "less than your 8 min extra change time"])
         let missed = walk(timeline { $0.legs[3].ride.from.dep = Fx.at(43) }, 1, ctx(0))
@@ -116,6 +130,16 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertTrue(w.samePlatform)
         XCTAssertEqual([w.lead, w.spare?.text], ["Change at the same platform", "5 min to spare"])
         XCTAssertEqual(names(l.items(ctx(0))), ["IC 8", "Change at the same platform ", "S3"], "no walk to or from it: no places")
+    }
+
+    func testAChangeWithoutAWalkSaysBothPlatforms() {
+        let l = JourneyTimeline(Journey(Fx.journey("across", [
+            Fx.ride("a", line: Fx.ic, headsign: "x", from: Fx.call(1, "Bern", id: bern, label: "3", dep: Fx.at(0)), to: Fx.call(2, "Olten", id: olten, label: "4", arr: Fx.at(20), pos: north(0))),
+            Fx.ride("b", line: Fx.s3, headsign: "y", from: Fx.call(1, "Olten", id: olten, label: "5", dep: Fx.at(25), pos: north(0)), to: Fx.call(2, "Aarau", arr: Fx.at(40))),
+        ])), destination: "Aarau")
+        let w = walk(l, 0, ctx(0))
+        XCTAssertEqual(w.meta.first, "Platform 4 → 5")
+        XCTAssertTrue(w.spoken.contains(", Platform 4 to Platform 5"), w.spoken)
     }
 
     func testTheViaHasItsOwnRow() {

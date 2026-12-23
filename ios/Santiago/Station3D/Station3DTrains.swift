@@ -45,7 +45,7 @@ private struct RideCard: View {
                     if let label = say.showIt { Button("Show it") { store.bringOut(ride.id) }.buttonStyle(.chip()).accessibilityLabel(label) }
                 }
             }
-            if ride.train.isTrain, !ride.cars.isEmpty { CoachStrip(ride: ride).padding(.horizontal, -20) }
+            if ride.train.isTrain, !ride.cars.isEmpty { CoachStrip(cars: ride.cars, isBoarding: ride.isBoarding, margin: 20).padding(.horizontal, -20) }
             VStack(alignment: .leading, spacing: 2) {
                 if let l = say.lead { Text(l).font(.subheadline.weight(.semibold)) }
                 if !say.text.isEmpty { Text(say.text).font(.subheadline).foregroundStyle(.secondary) }
@@ -94,12 +94,13 @@ private struct RideCard: View {
 }
 
 /// The coaches in a row from sector A on, yours filled.
-private struct CoachStrip: View {
-    let ride: StationRide
+struct CoachStrip: View {
+    let cars: [StationRide.Car]
+    var isBoarding = true
+    var margin: CGFloat = 0
     @ScaledMetric(relativeTo: .footnote) private var unit: CGFloat = 1
 
     var body: some View {
-        let cars = ride.cars
         ScrollViewReader { scroll in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 3) {
@@ -109,12 +110,12 @@ private struct CoachStrip: View {
                             Text(car.startsSector ? car.sector : " ").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(ride.spoken(car))
+                        .accessibilityLabel(StationRide.spoken(car, isBoarding: isBoarding))
                         .id(car.id)
                     }
                 }
             }
-            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .contentMargins(.horizontal, margin, for: .scrollContent)
             .scrollEdgeEffectStyle(.soft, for: .horizontal)
             .task(id: cars) {
                 guard let i = cars.first(where: \.mine)?.id else { return }

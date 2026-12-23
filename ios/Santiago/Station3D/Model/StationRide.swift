@@ -97,8 +97,7 @@ nonisolated struct StationRide: Identifiable, Sendable {
         }
         let names = layout?.sectors.map(\.name) ?? []
         if names.count > 1, names[0] > names[names.count - 1] { out.reverse() }
-        var last = ""
-        for i in out.indices { out[i].startsSector = !out[i].sector.isEmpty && out[i].sector != last; last = out[i].sector }
+        Self.markSectors(&out)
         return out
     }
     /// The coaches are known, but not where they stand here.
@@ -118,8 +117,21 @@ nonisolated struct StationRide: Identifiable, Sendable {
             }
         }
     }
+    /// Coaches of which only the order is known, from sector A on.
+    static func row(_ coaches: [TrainCoach]) -> [Car] {
+        var out = coaches.enumerated().map { Car(id: $0, coach: $1, sector: $1.sectors.first ?? "", mine: false) }
+        let known = out.map(\.sector).filter { !$0.isEmpty }
+        if let a = known.first, let z = known.last, a > z { out.reverse() }
+        markSectors(&out)
+        return out
+    }
+    private static func markSectors(_ cars: inout [Car]) {
+        var last = ""
+        for i in cars.indices { cars[i].startsSector = !cars[i].sector.isEmpty && cars[i].sector != last; last = cars[i].sector }
+    }
     /// A coach in words.
-    func spoken(_ car: Car) -> String {
+    func spoken(_ car: Car) -> String { Self.spoken(car, isBoarding: isBoarding) }
+    static func spoken(_ car: Car, isBoarding: Bool) -> String {
         var out: [String] = []
         if let c = car.coach {
             out.append(Self.coachName(c))

@@ -1,0 +1,197 @@
+import SwiftUI
+
+// The small pieces the journey screens share: a line that wraps, a journey's chain of badges, a platform's sign, a delay.
+
+/// Puts its views side by side and goes on in the next line where one is full, as words do.
+struct WrapLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    private func lines(_ width: CGFloat, _ subviews: Subviews) -> [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] {
+        var out: [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] = []
+        for i in subviews.indices {
+            var size = subviews[i].sizeThatFits(.unspecified)
+            if size.width > width { size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+            if let last = out.last, last.width + spacing + size.width <= width {
+                out[out.count - 1].items.append((i, size))
+                out[out.count - 1].width += spacing + size.width
+                out[out.count - 1].height = max(last.height, size.height)
+            } else {
+                out.append(([(i, size)], size.width, size.height))
+            }
+        }
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let all = lines(proposal.width ?? .infinity, subviews)
+        return CGSize(width: all.map(\.width).max() ?? 0, height: all.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(0, all.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for line in lines(bounds.width, subviews) {
+            var x = bounds.minX
+            for item in line.items {
+                subviews[item.index].place(at: CGPoint(x: x, y: y + (line.height - item.size.height) / 2), proposal: ProposedViewSize(item.size))
+                x += item.size.width + spacing
+            }
+            y += line.height + lineSpacing
+        }
+    }
+}
+
+/// A journey's lines, its longer walks and its via, one after the other.
+struct JourneyChainView: View {
+    let chain: JourneyChain
+
+    var body: some View {
+        WrapLayout(spacing: 4, lineSpacing: 5) {
+            ForEach(Array(chain.items.enumerated()), id: \.offset) { n, item in
+                HStack(spacing: 4) {
+                    if n > 0 { Image(systemName: "chevron.compact.right").font(.caption).foregroundStyle(.tertiary) }
+                    part(item)
+                }
+            }
+            if chain.more > 0 { Text(verbatim: "+\(chain.more)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: chain.spoken))
+    }
+
+    @ViewBuilder private func part(_ item: JourneyChain.Item) -> some View {
+        switch item {
+        case .ride(let line): LineBadge(line)
+        case .walk(let minutes, let over):
+            HStack(spacing: 1) {
+                Image(systemName: "figure.walk")
+                Text(verbatim: "\(minutes)").monospacedDigit()
+            }
+            .font(.subheadline.weight(over ? .semibold : .regular))
+            .foregroundStyle(over ? Palette.warn : .secondary)
+        case .via(let name, let seated):
+            Label { Text(verbatim: name).lineLimit(1) } icon: { Image(systemName: seated ? "smallcircle.filled.circle" : "mappin.and.ellipse") }
+                .labelStyle(TightLabel())
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Icon and words closer together than the system's label.
+struct TightLabel: LabelStyle {
+    var spacing: CGFloat = 4
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: spacing) { configuration.icon.imageScale(.small); configuration.title }
+    }
+}
+
+/// The platform, bay or pier as a small sign: "Pl. 7", "Bay B"; with a warning where it is another one than planned.
+struct PlatformSign: View {
+    let platform: QuayInfo
+    /// "Platform 7 A–D" rather than "Pl. 7".
+    var full = false
+
+    var body: some View {
+        if !platform.label.isEmpty {
+            HStack(spacing: 4) {
+                if platform.planned != nil { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
+                Text(verbatim: "\(full ? platform.word : platform.short) \(platform.label)" + (full && !platform.sectors.isEmpty ? " \(platform.sectors)" : ""))
+            }
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(platform.planned == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.alert))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(platform.planned == nil ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(Palette.rose.opacity(0.16)), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: platform.spoken ?? ""))
+        }
+    }
+}
+
+/// "+3 min" in rose, or "−1 min" quietly.
+struct DelayText: View {
+    let minutes: Int
+
+    var body: some View {
+        if minutes != 0 {
+            Text(verbatim: "\(minutes > 0 ? "+" : "−")\(abs(minutes)) min")
+                .fontWeight(.semibold)
+                .monospacedDigit()
+                .foregroundStyle(minutes > 0 ? Palette.alert : .secondary)
+                .accessibilityLabel(Text(verbatim: SheetTime.spoken(late: minutes) ?? ""))
+        }
+    }
+}
+
+/// "less exposure to the weather", "3 min to spare", a warning: an icon and a line that may wrap.
+struct QuietLine: View {
+    let text: Text
+    var symbol: String?
+    var color: Color?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let symbol { Image(systemName: symbol).imageScale(.small).frame(minWidth: 16).accessibilityHidden(true) }
+            text.fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline)
+        .foregroundStyle(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+    }
+}
+
+extension ChangeSpare.Level {
+    var color: Color? { self == .missed ? Palette.alert : self == .tight ? Palette.warn : nil }
+}
+
+extension StepNote.Icon {
+    var symbol: String {
+        switch self {
+        case .alert: return "exclamationmark.triangle.fill"
+        case .info: return "info.circle"
+        case .clock: return "clock"
+        case .shelter: return "umbrella"
+        case .temperature: return "thermometer.medium"
+        case .stay: return "mappin.and.ellipse"
+        case .join: return "person.2.fill"
+        }
+    }
+}
+
+/// A note under a step, with the badge, name and time that belong to it.
+struct StepNoteView: View {
+    let note: StepNote
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let icon = note.icon { Image(systemName: icon.symbol).imageScale(.small).frame(minWidth: 16).accessibilityHidden(true) }
+            WrapLayout(spacing: 5, lineSpacing: 2) {
+                Text(verbatim: note.text).fixedSize(horizontal: false, vertical: true)
+                if let line = note.line { LineBadge(line, compact: true) }
+                if let name = note.name { Text(verbatim: name).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true) }
+                if let time = note.time { Text(verbatim: time).monospacedDigit() }
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(note.warning ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The time to spare at a change, or that it is missed.
+struct SpareLineView: View {
+    let spare: SpareLine
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: spare.level == .ok ? "checkmark.circle" : "exclamationmark.triangle.fill").imageScale(.small).frame(minWidth: 16).accessibilityHidden(true)
+            Text("\(Text(verbatim: spare.text).fontWeight(.semibold))\(spare.note.map { " — \($0)" } ?? "")")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.subheadline)
+        .foregroundStyle(spare.level.color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+        .accessibilityElement(children: .combine)
+    }
+}

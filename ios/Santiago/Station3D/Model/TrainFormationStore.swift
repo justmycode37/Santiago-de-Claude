@@ -241,6 +241,27 @@ nonisolated final class TrainFormationStore: Sendable {
         return c.first == nil && c.second == nil ? nil : c
     }
 
+    // MARK: - Without a ride to show (the coaches under a departure or a journey's step)
+
+    private static func train(_ number: String, at uic: String = "") -> StationTrain {
+        var t = StationTrain(id: "", mode: .train, role: .board, board: .init(uic: uic, ref: ""), alight: .init(uic: "", ref: ""))
+        t.number = number
+        return t
+    }
+    /// The engine's formation of a train on an operating day.
+    func formation(operatorName: String, number: String, day: String) async -> Got {
+        var t = Self.train(number)
+        (t.operatorName, t.day) = (operatorName, day)
+        return await formation(of: t)
+    }
+    /// How full train `number` will be from `uic` on; throws where the station board could not be read.
+    func crowd(uic: String, number: String, departure: Date) async throws -> TrainCrowd? {
+        guard (Int(number) ?? 0) > 0 else { return nil }
+        var t = Self.train(number, at: uic)
+        t.departure = departure.timeIntervalSince1970
+        return try await crowd(of: t)
+    }
+
     /// Everything there is to show of a train.
     func load(_ t: StationTrain, fresh: Bool = false) async -> TrainShown {
         async let gotten = t.isTrain ? formation(of: t, fresh: fresh) : Got(missing: .operatorUnknown)
