@@ -208,6 +208,7 @@ list until it passes again. Commit the `.slm`, its `passed/<id>.txt` and the lis
 | `jungfraujoch` | Jungfraujoch, Sphinx, Fieschertal | the Sphinx on its rock; the research station below stays swisstopo's |
 | `schilthorn` | Schilthorn, Piz Gloria, Mürren | the revolving restaurant |
 | `oberhofen` | Schloss Oberhofen, Oberhofen | castle in the lake |
+| `chillon` | 0.06 / 0.45 m (scan of 2024) | 0.20 m | 15,499 / 3,030 / 506 | 141 kB | swisstopo; photos in `views/chillon.json`, others named in the model | passed; the court side of the northern wings is in no photo, and the outer wall between the northern and the middle tower stands behind trees; spikes and the flagpole on the roofs are from photos |
 
 **Group 5: central Switzerland and Ticino**
 
@@ -313,7 +314,7 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `heiliggeistkirche` | 0.05 / 0.29 m (scan of 2023) | 0.10 m to the scan (`outline`; 0.40 m to the survey) | 19,893 / 2,925 / 507 | 129 kB | swisstopo; photos in `views/heiliggeistkirche.json` | passed; behind the upper gables a narrow gap under the cornice, seen only from above |
 | `kirchenfeldbruecke` | 0.04 / 0.14 m (scan of 2023, without the tram on it) | not surveyed as a building | 19,818 / 3,068 / 502 | 80 kB | swisstopo; photos in `views/kirchenfeldbruecke.json`, others named in the model | passed; lattice, columns and bracing are read from photos and set on the measured ribs; safety nets and the tram's wire left out |
 | `schloss-thun` | 0.06 / 0.30 m (scan of 2023) | 0.22 m | 5,149 / 1,983 / 498 | 55 kB | swisstopo; photos in `views/schloss-thun.json` | passed; the vanes over the poles are from photos of 2014, the scan did not catch them |
-| `jungfraujoch` | 0.06 / 0.66 m (scan of 2022) | 0.10 m against the scan, 0.67 m against the survey | 6,588 / 1,266 / 437 | 46 kB | swisstopo; photos in `views/jungfraujoch.json` | passed; the surveyed building is too small, so the outline is measured against the scan; the ropes over the terrace are left out, what stands under the terraces is not seen in any photo |
+| `jungfraujoch` | 0.06 / 0.67 m (scan of 2022) | 0.10 m against the scan, 0.67 m against the survey | 6,038 / 1,132 / 434 | 43 kB | swisstopo; photos in `views/jungfraujoch.json` | passed; the surveyed building is too small, so the outline is measured against the scan; the ropes over the terrace are left out, what stands under the terraces is not seen in any photo |
 | `schilthorn` | none | none | none | none | swisstopo (scan of 2022, survey of 2021, both before the rebuilding) | left out on 23 December 2026: station and lower half were rebuilt until 2026. Rendering, engineer's model and a photo of the building site were solved against the round roof and the west terrace, which still stand: they agree on the station's height to 0.4 m, but its front comes out 2 to 3 m apart. The app shows swisstopo's own building, which is the old state. Look again in autumn 2027, or when swisstopo has flown it again |
 | `oberhofen` | 0.07 / 0.41 m (scan of 2022, without the scaffold on the north-east tower) | 0.28 m | 7,212 / 2,360 / 492 | 76 kB | swisstopo; photos in `views/oberhofen.json` | passed; the north side of the north-east tower is from photos, it stood in a scaffold; the lake wing's south front below its dormer and the north-east terrace are in no photo |
 
