@@ -29,6 +29,7 @@ struct VehicleCardScreen: View {
             stops
         }
         .listStyle(.plain)
+        .softEdges()
         .navigationTitle(Text("Vehicle"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { vehicles.selectedKey = key }

@@ -117,6 +117,7 @@ struct DeparturesScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
+        .softEdges()
         .navigationTitle(Text("Departures"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }

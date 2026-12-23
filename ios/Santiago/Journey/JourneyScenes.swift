@@ -2,7 +2,7 @@ import CoreLocation
 import SwiftUI
 
 extension View {
-    /// Where a scene looks at the end of a screen (`-santiago.scene-scroll bottom`).
+    /// Where a scene looks further down a screen (`-santiago.scene-scroll 0.5`).
     @ViewBuilder func sceneScroll() -> some View {
         #if DEBUG
         if let anchor = JourneyScenes.anchor { defaultScrollAnchor(anchor) } else { self }

@@ -24,8 +24,6 @@ enum SheetRoute: Hashable {
     case outdoor(OutdoorRoute)
     /// The lists of Explore.
     case explore(ExploreList)
-    /// All the trips that are saved.
-    case trips
     /// The stations that can be looked at in 3D.
     case stations3D
 
