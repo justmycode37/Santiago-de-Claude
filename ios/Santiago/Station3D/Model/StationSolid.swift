@@ -1,0 +1,187 @@
+import Foundation
+
+nonisolated extension Station3D {
+    /// The companion for the 3D view (`stations3d/<key>.solid.js`): the station as one building at true heights —
+    /// floor slabs with the wells cut out, walls, rooms, shop pins, stairs, escalators and lifts. Every `z` is metres
+    /// above level 0 (not a level number).
+    struct Solid: Sendable {
+        /// rings[0] is the outline, the others are holes (wells, pillars).
+        struct Slab: Sendable { var level: Double; var z: Double; var rings: [[XY]] }
+
+        /// "wall": an indoor wall; "edge": the kerb at the edge of a floor; "rail": the railing round a well.
+        struct Wall: Sendable { var level: Double; var z: Double; var line: [XY]; var kind: String }
+
+        struct Room: Sendable { var level: Double; var z: Double; var ring: [XY]; var name: String; var kind: String; var height: Double }
+
+        struct Pin: Sendable { var level: Double; var z: Double; var x: Double; var y: Double; var name: String; var kind: String }
+
+        /// Stairs, escalators and ramps (`pts`: x, y and height in metres), lifts (`xy`, `zs`: the floors' heights).
+        struct Connector: Sendable {
+            var kind: String
+            var pts: [SIMD3<Double>] = []
+            var width: Double = 1.5
+            var dir: String?
+            var levels: [Double] = []
+            var steep = false
+            var steps: Int?
+            var xy: XY?
+            var zs: [Double] = []
+        }
+
+        /// `z`: the height of the track bed.
+        struct Track: Sendable { var z: Double; var line: [XY]; var kind: String? }
+
+        /// "platform", "place", "sector", "entrance", "room".
+        struct Label: Sendable { var kind: String; var text: String; var x: Double; var y: Double; var z: Double; var ref: String? }
+
+        /// Massing for context; base / top in metres.
+        struct Shell: Sendable { var kind: String; var ring: [XY]; var holes: [[XY]] = []; var base: Double; var top: Double; var name: String }
+
+        /// What the walk-through needs besides: the walls of the halls and passages, the ground between them that is
+        /// solid, pillars and the roofs over the platforms.
+        struct Inside: Sendable {
+            struct Wall: Sendable { var level: Double; var line: [XY] }
+            struct Block: Sendable { var level: Double; var ring: [XY]; var top: Double? }
+            var walls: [Wall] = []
+            var fills: [Block] = []
+            var pillars: [Block] = []
+            var canopies: [Block] = []
+        }
+
+        var key: String
+        var name: String
+        var levels: [Level]
+        var slabs: [Slab] = []
+        var walls: [Wall] = []
+        var rooms: [Room] = []
+        var pins: [Pin] = []
+        var connectors: [Connector] = []
+        var tracks: [Track] = []
+        /// How deep the track bed lies below the platforms of a level, where it is not 1.1 m.
+        var trackBedDepths: [Int: Double] = [:]
+        var labels: [Label] = []
+        var shell: [Shell] = []
+        var inside: Inside?
+        var attribution: [String] = []
+    }
+}
+
+// MARK: - Decoding
+
+private nonisolated extension KeyedDecodingContainer {
+    func number(_ key: Key, _ other: Double = 0) -> Double { (try? decodeIfPresent(Double.self, forKey: key)) ?? other }
+    func text(_ key: Key, _ other: String = "") -> String { (try? decodeIfPresent(LooseString.self, forKey: key))?.value ?? other }
+    func list<T: Decodable>(_ key: Key, _ type: T.Type = T.self) -> [T] { (try? decodeIfPresent([T].self, forKey: key)) ?? [] }
+    func rings(_ key: Key) -> [[Station3D.XY]] {
+        (try? decodeIfPresent([[[Double]]].self, forKey: key))?.map { $0.compactMap(Station3D.XY.from) } ?? []
+    }
+}
+
+private nonisolated enum Keys: String, CodingKey {
+    case key, name, levels, slabs, walls, rooms, pins, connectors, tracks, trackBedDepths, labels, shell, av, attribution
+    case level, z, rings, line, kind, ring, height, x, y, pts, width, dir, steep, steps, xy, zs, text, ref, holes, base, top
+    case fills, pillars, canopies
+}
+
+nonisolated extension Station3D.Solid.Slab: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(level: c.number(.level), z: c.number(.z), rings: c.rings(.rings))
+    }
+}
+
+nonisolated extension Station3D.Solid.Wall: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(level: c.number(.level), z: c.number(.z), line: try c.decodeXYs(.line) ?? [], kind: c.text(.kind, "wall"))
+    }
+}
+
+nonisolated extension Station3D.Solid.Room: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(level: c.number(.level), z: c.number(.z), ring: try c.decodeXYs(.ring) ?? [], name: c.text(.name), kind: c.text(.kind, "room"),
+                  height: c.number(.height, 2.6))
+    }
+}
+
+nonisolated extension Station3D.Solid.Pin: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(level: c.number(.level), z: c.number(.z), x: c.number(.x), y: c.number(.y), name: c.text(.name), kind: c.text(.kind, "shop"))
+    }
+}
+
+nonisolated extension Station3D.Solid.Connector: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(kind: c.text(.kind))
+        pts = c.list(.pts, [Double].self).compactMap { $0.count >= 3 ? SIMD3($0[0], $0[1], $0[2]) : nil }
+        width = c.number(.width, 1.5)
+        dir = try? c.decodeIfPresent(String.self, forKey: .dir)
+        levels = c.list(.levels)
+        steep = (try? c.decodeIfPresent(Bool.self, forKey: .steep)) ?? false
+        steps = try? c.decodeIfPresent(Int.self, forKey: .steps)
+        xy = (try? c.decodeIfPresent([Double].self, forKey: .xy)).flatMap(Station3D.XY.from)
+        zs = c.list(.zs)
+    }
+}
+
+nonisolated extension Station3D.Solid.Track: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(z: c.number(.z), line: try c.decodeXYs(.line) ?? [], kind: try? c.decodeIfPresent(String.self, forKey: .kind))
+    }
+}
+
+nonisolated extension Station3D.Solid.Label: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(kind: c.text(.kind, "place"), text: c.text(.text), x: c.number(.x), y: c.number(.y), z: c.number(.z),
+                  ref: (try? c.decodeIfPresent(LooseString.self, forKey: .ref))?.value)
+    }
+}
+
+nonisolated extension Station3D.Solid.Shell: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(kind: c.text(.kind, "building"), ring: try c.decodeXYs(.ring) ?? [], holes: c.rings(.holes), base: c.number(.base),
+                  top: c.number(.top, 10), name: c.text(.name))
+    }
+}
+
+nonisolated extension Station3D.Solid.Inside.Wall: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(level: c.number(.level), line: try c.decodeXYs(.line) ?? [])
+    }
+}
+
+nonisolated extension Station3D.Solid.Inside.Block: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(level: c.number(.level), ring: try c.decodeXYs(.ring) ?? [], top: try? c.decodeIfPresent(Double.self, forKey: .top))
+    }
+}
+
+nonisolated extension Station3D.Solid.Inside: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(walls: c.list(.walls), fills: c.list(.fills), pillars: c.list(.pillars), canopies: c.list(.canopies))
+    }
+}
+
+nonisolated extension Station3D.Solid: Decodable {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        let key = try c.decode(String.self, forKey: .key)
+        self.init(key: key, name: c.text(.name, key), levels: c.list(.levels, Station3D.Level.self).sorted { $0.id < $1.id })
+        slabs = c.list(.slabs); walls = c.list(.walls); rooms = c.list(.rooms); pins = c.list(.pins)
+        connectors = c.list(.connectors); tracks = c.list(.tracks); labels = c.list(.labels); shell = c.list(.shell)
+        inside = try? c.decodeIfPresent(Inside.self, forKey: .av)
+        attribution = c.list(.attribution)
+        for (level, depth) in (try? c.decodeIfPresent([String: Double].self, forKey: .trackBedDepths)) ?? [:] {
+            if let l = Int(level) { trackBedDepths[l] = depth }
+        }
+    }
+}
