@@ -33,9 +33,9 @@ import Testing
         #expect(throws: StationFile.Failure.self) { try StationFile(Data(repeating: 7, count: 400)) }
         let file = try #require(try Self.file)
         var r = StationReader(bytes: [200, 200, 200], step: 0.02)
-        #expect(throws: StationFile.Failure.self) { try StationPlan(&r) }
+        #expect(throws: StationFile.Failure.self) { try WorldStationPlan(&r) }
         r = StationReader(bytes: [1, 65, 90], step: 0.02)
-        #expect(throws: StationFile.Failure.self) { try StationPlan(&r) }
+        #expect(throws: StationFile.Failure.self) { try WorldStationPlan(&r) }
     }
 
     @Test func aStationHasLessFromAfar() {
