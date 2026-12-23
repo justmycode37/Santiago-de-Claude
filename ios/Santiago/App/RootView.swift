@@ -17,7 +17,7 @@ struct RootView: View {
             .overlay(alignment: .top) { EdgeBlur().frame(height: 112).ignoresSafeArea(edges: .top) }
             .overlay(alignment: .top) {
                 VStack(spacing: 8) {
-                    TopBar()
+                    if !app.askingLocation { TopBar() } // (the first question has the screen to itself)
                     SimulatedTime()
                     LocationCard()
                 }
@@ -51,12 +51,18 @@ struct RootView: View {
     }
 }
 
-/// The sheet and its navigation. It has no background of its own, so it is the system's glass while the map shows
-/// behind it; at its full height, where the system fills it, it has the app's.
+/// The sheet and its navigation. Pulled down it is the system's glass over the map; the more there is to read, the calmer its
+/// ground: at half height the map only just shines through, at full height not at all.
 struct MainSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var typeSize
-    private var background: Color { app.detent == .large && highest == .large ? Palette.sheet : .clear }
+    private var background: Color {
+        switch app.detent {
+        case .peek where !isFollowing: .clear
+        case .large where highest == .large: Palette.sheet
+        default: Palette.sheet.opacity(0.8)
+        }
+    }
 
     /// With the trip's card at the top the sheet stops below it; with very large text the card needs the room itself, and the
     /// sheet goes over it. While a journey is followed the lowest height has room for what to do now, and the highest leaves its bar over the map.
