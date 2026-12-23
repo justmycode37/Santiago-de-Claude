@@ -149,7 +149,7 @@ final class JourneyMapLayer: MapLayer {
         if z >= 13 {
             for s in parts.signs where !s.label.isEmpty && box.contains(s.coordinate) {
                 var m = MapMarker(id: "sign\(s.step)", coordinate: s.coordinate, icon: .board(s.label, noun: s.noun))
-                m.band = .stops
+                m.band = .pins // (no café covers it, and vehicles make room)
                 m.order = 1
                 m.alpha = strength(s.step)
                 m.spoken = "\(s.noun) \(s.label)"
