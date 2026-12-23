@@ -17,7 +17,7 @@ struct RootView: View {
             .overlay(alignment: .top) { EdgeBlur().frame(height: 112).ignoresSafeArea(edges: .top) }
             .overlay(alignment: .top) {
                 VStack(spacing: 8) {
-                    TopBar()
+                    if !app.askingLocation { TopBar() } // (the first start's card about the location lies there)
                     SimulatedTime()
                     LocationCard()
                 }

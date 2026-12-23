@@ -176,7 +176,7 @@ struct OnboardingScreen: View {
             }
             content()
         }
-        .contentMargins(.top, 56, for: .scrollContent)
+        .contentMargins(.top, 68, for: .scrollContent)
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
         .background(Palette.page.ignoresSafeArea())

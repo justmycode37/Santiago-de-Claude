@@ -34,6 +34,7 @@ struct EventsScreen: View {
                     Button { app.openSettings(at: .addon(.events)) } label: { Text("Add-ons").foregroundStyle(Palette.accentInk) }
                 }
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             if !list.isEmpty {
                 Section {
@@ -172,6 +173,7 @@ struct EventRow: View {
         HStack(spacing: 12) {
             if !typeSize.isAccessibilitySize {
                 EventPicture(event: event).frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5) } // (a logo on white)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)

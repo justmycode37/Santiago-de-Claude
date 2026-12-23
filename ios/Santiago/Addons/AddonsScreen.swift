@@ -16,7 +16,7 @@ struct AddonsScreen: View {
                             .swipeActions { Button("Remove", role: .destructive) { removing = addon }.tint(.red) }
                             .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { removing = addon } }
                     }
-                } header: { Text("Installed") } footer: { Text("Removing an add-on keeps its saved data on this device.") }
+                } header: { Text("Installed") }
             }
             if !addons.available.isEmpty {
                 Section {
