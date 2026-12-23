@@ -11,6 +11,8 @@ nonisolated struct SearchCategory: Identifiable, Hashable, Sendable {
     var newcomer = false
     /// The community events instead of places (language courses).
     var opensEvents = false
+    /// The hikes, while the hiking add-on is on.
+    var opensHikes = false
     var subtitle: String?
     /// Typed words that pick it besides its name.
     var words: [String] = []
@@ -42,10 +44,14 @@ nonisolated enum SearchCategories {
         .init(key: "offices", label: "Town halls & migration", icon: SearchKind.building.icon, query: "immigration office", newcomer: true),
     ]
 
+    /// The hiking add-on's (src/extensions/hiking/index.ts).
+    static let hikes = SearchCategory(key: "hikes", label: "Hikes", icon: .init(symbol: "figure.hiking"), opensHikes: true, subtitle: "Hiking routes and your GPX tracks",
+                                      words: ["hike", "hikes", "hiking", "wandern", "wanderung", "wanderweg", "randonnée", "escursione", "trail", "gpx"])
+
     /// `events`: the add-on "Community events" is on; the language courses are its category.
     static func all(events: Bool = true) -> [SearchCategory] { newcomer.filter { events || !$0.opensEvents } + core }
 
-    static func byKey(_ key: String, events: Bool = true) -> SearchCategory? { all(events: events).first { $0.key == key } }
+    static func byKey(_ key: String, events: Bool = true) -> SearchCategory? { (all(events: events) + [hikes]).first { $0.key == key } }
 
     /// What people look for at this time of day (Swiss hour).
     static func order(hour h: Int) -> [String] {
@@ -56,18 +62,18 @@ nonisolated enum SearchCategories {
     }
 
     /// "For you": the newcomer categories when that is switched on, then what people look for at this time of day.
-    static func forYou(newcomer wantsNewcomer: Bool, events: Bool = true, at date: Date = AppClock.now) -> (newcomer: [SearchCategory], nearby: [SearchCategory]) {
+    static func forYou(newcomer wantsNewcomer: Bool, events: Bool = true, hiking: Bool = false, at date: Date = AppClock.now) -> (newcomer: [SearchCategory], nearby: [SearchCategory]) {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = SwissTime.zone
         let hour = cal.component(.hour, from: date)
-        return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], order(hour: hour).compactMap { byKey($0) })
+        return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], order(hour: hour).compactMap { byKey($0) } + (hiking ? [hikes] : []))
     }
 
     /// What was typed, as a category: ours by name or word, else any kind of place the place search knows ("dentist").
-    static func forText(_ text: String, events: Bool = true) -> SearchCategory? {
+    static func forText(_ text: String, events: Bool = true, hiking: Bool = false) -> SearchCategory? {
         let q = PlaceCategory.strippingNearPhrase(Folding.fold(text))
         if q.utf16.count < 3 { return nil }
-        for c in all(events: events) where Folding.fold(c.label) == q || c.words.contains(where: { Folding.fold($0) == q || (q.utf16.count >= 5 && Folding.fold($0).hasPrefix(q)) }) { return c }
+        for c in all(events: events) + (hiking ? [hikes] : []) where Folding.fold(c.label) == q || c.words.contains(where: { Folding.fold($0) == q || (q.utf16.count >= 5 && Folding.fold($0).hasPrefix(q)) }) { return c }
         guard let matched = PlaceCategory.match(text) else { return nil }
         if let ours = all().first(where: { $0.query.flatMap { PlaceCategory.match($0) }?.label == matched.label }) { return ours }
         return SearchCategory(key: "q:" + Folding.fold(matched.label), label: matched.label, icon: SearchKind.other.icon,

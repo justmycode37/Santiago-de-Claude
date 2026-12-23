@@ -77,6 +77,7 @@ private struct PlaceCardActions: View {
     let place: AppPlace
     let details: PlaceDetails
     @Environment(SearchStore.self) private var search
+    @Environment(PlaceAddons.self) private var placeAddons: PlaceAddons?
     @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .caption) private var width = 62.0
 
@@ -96,6 +97,7 @@ private struct PlaceCardActions: View {
             if place.kind == .stop { CardAction("Departures", symbol: "clock.fill") { search.openDepartures(place) } }
             CardAction("Start here", symbol: "location.fill") { search.startHere(place) }
             SavePlaceMenu(place: place)
+            ForEach(placeAddons?.actions(for: place) ?? []) { CardAction($0.title, symbol: $0.symbol, action: $0.run) }
             if let tel = ContactText.telURL(details.phone) { CardAction("Call", symbol: "phone.fill") { openURL(tel) } }
             if let web = ContactText.webURL(details.website) { CardAction("Website", symbol: "safari.fill") { openURL(web) } }
         }
