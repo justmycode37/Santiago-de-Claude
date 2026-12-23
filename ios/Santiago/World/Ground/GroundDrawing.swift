@@ -65,6 +65,8 @@ actor GroundDrawing {
         c.scaleBy(x: 1, y: -1)
         let times = Double(1 << up), corner = SIMD2(Double(Int(page.x) & (1 << up - 1)), Double(Int(page.y) & (1 << up - 1))) * side - Double(GroundPages.margin)
 
+        // (metres of a pixel of this page)
+        let metres = GroundPages.rect(page).width / side * LocalFrame.equatorM / cosh(.pi * (1 - 2 * (Double(page.y) + 0.5) / Double(1 << Int(page.level))))
         for (i, l) in style.layers.enumerated() where zoom >= l.least && zoom < l.most {
             if Task.isCancelled { return }
             guard let read = tile(l.source), let layer = read.tile.layers[l.from] else { continue }
@@ -94,6 +96,8 @@ actor GroundDrawing {
                 var width = 0.0
                 if !l.isArea {
                     width = (l.width.value(scene).number ?? 0) * points
+                    // (never thinner for it than a line that is still seen: from afar it stays as the flat map has it)
+                    if let widest = l.widest { width = min(width, max(widest / metres, 1.8)) }
                     // (a soft line is as much lighter as it is wider)
                     let blur = (l.blur.value(scene).number ?? 0) * points
                     if blur > 1.5 { v.w *= Float(width / (width + blur)) }
