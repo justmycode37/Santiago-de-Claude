@@ -27,6 +27,8 @@ enum MapStyle: String {
 
     /// The place in the file between the ground and its names: the layers' lines and areas lie right under it.
     static let shapes = "slot-shapes"
+    /// A layer that begins at this zoom is never drawn.
+    static let never: Float = 30
 
     /// The tiles seen lately stay on the phone, up to this much.
     static let kept: UInt = 300_000_000

@@ -8,22 +8,11 @@ final class TripPhaseTests: XCTestCase {
     private func at(_ km: Double) -> CLLocationCoordinate2D { .init(latitude: 46.9 + km / 111.195, longitude: 7.4) }
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func stop(_ km: Double) -> TripStop {
-        TripStop(name: "S\(km)", station: "st:\(km)", km: km, arr: t0.timeIntervalSince1970 + km * 120, live: false, platform: "", position: at(km))
-    }
-
     /// A walk, a ride of four stops, a change, a second ride, the last walk.
-    private var plan: TripPlan {
-        var ride = TripStep(index: 1, kind: .ride, line: LiveLine([at(0), at(3)]))
-        (ride.t0, ride.t1) = (t0.timeIntervalSince1970, t0.timeIntervalSince1970 + 360)
-        ride.stops = [stop(0), stop(1), stop(2), stop(3)]
-        ride.trips = ["A|D"]
-        var second = TripStep(index: 3, kind: .ride, line: LiveLine([at(3), at(5)]))
-        second.trips = ["B|D"]
-        var last = TripStep(index: 4, kind: .walk, line: LiveLine([at(5), at(5.2)]))
-        last.isFinal = true
-        return TripPlan(steps: [TripStep(index: 0, kind: .walk, line: LiveLine([at(-0.2), at(0)])), ride,
-                                TripStep(index: 2, kind: .change, line: LiveLine([at(3), at(3)])), second, last], destination: at(5.2), destinationName: "Z")
+    private var plan: TrackedPlan {
+        let t = t0.timeIntervalSince1970
+        return TrackedPlan(steps: [.init(), .init(isRide: true, trips: ["A|D"], boardedKm: 0.3, stops: [0, 1, 2, 3], departs: t, arrives: t + 360),
+                                   .init(), .init(isRide: true, trips: ["B|D"], boardedKm: 0.3), .init(isFinal: true)], end: t + 1200)
     }
 
     private func ride(_ trip: String) -> ARGuidanceContext.Ride {
@@ -40,7 +29,7 @@ final class TripPhaseTests: XCTestCase {
         (t.missed, t.arrived) = (missed, arrived)
         return t
     }
-    private func phase(_ t: TrackState?, place: TripPlace? = nil, following: String? = "J", at s: Double = 0, waiting: Int? = nil) -> TrackedTrip? {
+    private func phase(_ t: TrackState?, place: StepPlace? = nil, following: String? = "J", at s: Double = 0, waiting: Int? = nil) -> TrackedTrip? {
         TrackedTrip(context, following: following, plan: plan, track: t, place: place, now: t0.timeIntervalSince1970 + s, waiting: waiting)
     }
 
@@ -53,6 +42,7 @@ final class TripPhaseTests: XCTestCase {
         XCTAssertEqual(phase(track(4, 0.2, arrived: true))?.phase, .arrived)
         XCTAssertEqual(phase(track(1, 0.02, missed: 1))?.phase, .board(0), "it left without you: its stop stays")
         XCTAssertNil(phase(nil))
+        XCTAssertEqual(phase(track(1, 0.25))?.phase, .board(0), "a train may stop far along its platform")
         var other = context
         other.rides = [ride("C")]
         XCTAssertNil(TrackedTrip(other, following: "J", plan: plan, track: track(1, 0.9), place: nil, now: 0), "a ride the context does not have")
@@ -64,20 +54,20 @@ final class TripPhaseTests: XCTestCase {
             XCTAssertNil(phase(t, following: "other"), "step \(t.i), arrived \(t.arrived)")
             XCTAssertNil(phase(t, following: nil))
         }
-        XCTAssertNil(phase(nil, place: TripPlace(i: 4, kmIn: 0.2, ended: true), following: "other"))
+        XCTAssertNil(phase(nil, place: StepPlace(i: 4, kmIn: 0.2), following: "other", at: 9000))
         var unnamed = context
         unnamed.journeyID = nil
         XCTAssertNil(TrackedTrip(unnamed, following: nil, plan: plan, track: track(4, 0.05), place: nil, now: 0), "no journey is not the same journey")
     }
 
     func testWithoutGPSTheLiveTimesDecide() {
-        let on = TripPlace(i: 1, kmIn: 0.4)
+        let on = StepPlace(i: 1, kmIn: 0.4)
         XCTAssertEqual(phase(nil, place: on, at: 100)?.phase, .board(0), "two minutes' grace on the platform")
         XCTAssertEqual(phase(nil, place: on, at: 130)?.phase, .ride(0))
         XCTAssertEqual(phase(nil, place: on, at: 130, waiting: 0)?.phase, .board(0), "the board has it coming still")
         XCTAssertEqual(phase(track(1, 0.9), waiting: 0)?.phase, .board(0))
-        XCTAssertEqual(phase(nil, place: TripPlace(i: 4, kmIn: 0.2, ended: true), at: 9000)?.phase, .walk)
-        XCTAssertEqual(phase(nil, place: TripPlace(i: 4, kmIn: 0.2, ended: true), at: 9000, waiting: 1)?.phase, .board(1), "not over while the ride has not come")
+        XCTAssertEqual(phase(nil, place: StepPlace(i: 4, kmIn: 0.2), at: 9000)?.phase, .walk)
+        XCTAssertEqual(phase(nil, place: StepPlace(i: 4, kmIn: 0.2), at: 9000, waiting: 1)?.phase, .board(1), "not over while the ride has not come")
     }
 
     // MARK: The live board

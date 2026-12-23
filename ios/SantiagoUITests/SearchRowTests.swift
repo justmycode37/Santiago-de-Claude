@@ -26,19 +26,24 @@ final class SearchRowTests: XCTestCase {
         row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: y)).withOffset(CGVector(dx: x, dy: 0)).tap()
     }
 
+    /// (the journeys have a head of their own in place of the navigation bar)
+    @MainActor private func opensJourneys() -> Bool {
+        app.buttons["Close journey"].waitForExistence(timeout: 10) && app.staticTexts["Journeys"].exists
+    }
+
     @MainActor func testATapOnTheNamePlansTheTrip() throws {
         tap(try typed(), x: 80, y: 0.3)
-        XCTAssertTrue(app.navigationBars["Journeys"].waitForExistence(timeout: 10))
+        XCTAssertTrue(opensJourneys())
     }
 
     @MainActor func testATapOnTheSymbolPlansTheTrip() throws {
         tap(try typed(), x: 14, y: 0.5)
-        XCTAssertTrue(app.navigationBars["Journeys"].waitForExistence(timeout: 10))
+        XCTAssertTrue(opensJourneys())
     }
 
     @MainActor func testATapOnTheGreyLinePlansTheTrip() throws {
         tap(try typed(), x: 60, y: 0.7)
-        XCTAssertTrue(app.navigationBars["Journeys"].waitForExistence(timeout: 10))
+        XCTAssertTrue(opensJourneys())
     }
 
     @MainActor func testDeparturesInTheGreyLineOpensTheBoard() throws {

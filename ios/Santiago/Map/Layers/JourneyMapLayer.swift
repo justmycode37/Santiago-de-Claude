@@ -35,15 +35,18 @@ final class JourneyMapLayer: MapLayer {
     func detach() { surface = nil }
     func cameraSettled(_ viewport: MapViewport) { drawMarkers() }
 
+    /// The chosen journey while the sheet shows journeys; the followed one over its own screen, and whatever else the sheet shows.
     private var shown: Journey? {
         let open = app.mapPath.contains { route in
             switch route {
-            case .journeys, .journeyDetail, .tracking: return true
+            case .journeys, .journeyDetail: return true
             default: return false
             }
         }
         // (under way its line stays on the map, whatever else is open)
-        return open ? app.journeys.selected : tracking.journey
+        var isFollowing = false
+        if case .tracking? = app.mapPath.last { isFollowing = true }
+        return open && !isFollowing ? app.journeys.selected : tracking.trip?.journey ?? (isFollowing ? app.journeys.selected : nil)
     }
 
     private var position: CLLocationCoordinate2D?
@@ -52,19 +55,16 @@ final class JourneyMapLayer: MapLayer {
     private func read() {
         let journey = shown
         focus = app.journeys.focusedPart
-        endName = app.journeys.plannedTo?.shownName ?? String(localized: "Destination")
+        let isFollowed = journey != nil && journey?.id == tracking.trip?.journey.id
+        endName = (isFollowed ? tracking.trip?.destination : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
         via = journey == nil ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
         friend = journey == nil ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
-            if tracking.journeyID == journey.id {
-                // (in steps of 10 m: the line behind you need not be drawn anew for less)
-                progress = tracking.place.map { .init(step: $0.i, km: ($0.kmIn * 100).rounded() / 100) }
-                rerouted = tracking.rerouted
-            }
+            if isFollowed { (progress, rerouted) = (tracking.drawing.progress, tracking.drawing.ways) }
             let parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
             self.parts = parts
-            if tracking.journeyID == journey.id {
+            if isFollowed {
                 app.map.keeper.journey(journey.id) {
                     MapKept.journey(rides: parts.lines.filter { $0.kind == .ride }.map(\.coordinates), walks: parts.lines.filter { $0.kind != .ride }.map(\.coordinates),
                                     stops: parts.stops.filter(\.end).map(\.coordinate))
