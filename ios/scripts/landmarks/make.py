@@ -45,13 +45,13 @@ def floating(b, ground):
     return [(Q[t[0]], len(t), np.round(T[t].reshape(-1, 3).min(0), 1).tolist(), np.round(T[t].reshape(-1, 3).max(0), 1).tolist()) for t in lost.values()]
 
 
-def inside_out(L, ground=None):
+def inside_out(L, foot):
     """Faces whose back can be seen from outside, in square metres by part (wound the wrong way round, or a gap)."""
     from kit.render import Camera
     T = L['tris'].astype(np.float64); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); s = Scene(T); lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0); c = (lo + hi) / 2; size = float(np.linalg.norm(hi - lo)); N = 260; X, Y = np.meshgrid(np.arange(N) + .5, np.arange(N) + .5); out = {}
     for az in range(0, 360, 40):
         for el in (4, 40, 80):
-            a, e = np.radians(az + el), np.radians(el); cam = Camera(c + size * np.array([np.sin(a) * np.cos(e), np.cos(a) * np.cos(e), np.sin(e)]), c, level=size); o, d = cam.rays(X.ravel(), Y.ravel(), N, N); p, t, _, _ = s.hit(o, d); k = np.nonzero(p >= 0)[0]; k = k[(n[p[k]] * d[k]).sum(1) > 0]
+            a, e = np.radians(az + el), np.radians(el); cam = Camera(c + size * np.array([np.sin(a) * np.cos(e), np.cos(a) * np.cos(e), np.sin(e)]), c, level=size); o, d = cam.rays(X.ravel(), Y.ravel(), N, N); p, t, _, _ = s.hit(o, d); k = np.nonzero(p >= 0)[0]; k = k[((n[p[k]] * d[k]).sum(1) > 0) & (o[k, 2] + d[k, 2] * t[k] > foot)]
             for i in k: q = out.setdefault(f"{L['part'][p[i]]}:{MATERIALS[L['mat'][p[i]]].name}", [0, None]); q[0] += (size / N) ** 2 / 27; q[1] = np.round(o[i] + d[i] * t[i], 1).tolist()
     return {a: v for a, v in sorted(out.items(), key=lambda x: -x[1][0]) if v[0] > 0.03}
 
@@ -82,7 +82,7 @@ def make(id, quick=False, parts=False):
     for lod, L in enumerate(levels[:2]):
         f = flicker(L)
         for (a, c), (m2, at) in list(f.items())[:12]: print(f'  FLICKER level {lod}: {a} | {c}: {m2:.2f} m² near {mine(at)}')
-        for a, (m2, at) in list(inside_out(L).items())[:8]: print(f'  INSIDE OUT level {lod}: {a}: {m2:.2f} m² near {mine(at)}')
+        for a, (m2, at) in list(inside_out(L, foot).items())[:8]: print(f'  INSIDE OUT level {lod}: {a}: {m2:.2f} m² near {mine(at)}')
     for q in floating(near, land)[:12]: print('  FLOATS: %s, %d triangles, %s – %s' % (q[0], q[1], mine(q[2]), mine(q[3])))
     return levels[0]
 

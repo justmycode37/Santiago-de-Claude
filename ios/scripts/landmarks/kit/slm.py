@@ -12,8 +12,8 @@ ERRORS = (0.03, 0.35, 1.5)
 def visible(T, tick=None):
     """Which triangles can be seen from anywhere above or level with them."""
     s = Scene(T); n = len(T); nr = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); area = np.linalg.norm(nr, axis=1); nr /= area[:, None]; out = np.zeros(n, bool); rng = np.random.default_rng(3)
-    D = sphere(200); D = D[D[:, 2] > -0.45]
-    for k, dirs in ((3, 14), (6, 30), (14, 70)):
+    D = sphere(200); D = D[D[:, 2] > -0.8]
+    for k, dirs in ((3, 14), (6, 30), (16, 90)):
         left = np.nonzero(~out)[0]
         if not len(left): break
         r1, r2 = np.sqrt(rng.random((len(left), k))) * 0.96 + 0.02, rng.random((len(left), k)) * 0.96 + 0.02; A = T[left]

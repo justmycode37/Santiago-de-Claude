@@ -99,7 +99,7 @@ def portico(b):
         for s in (1, -1):
             x0, x1 = sorted((s * 11.55, s * X)); b.box(x0, 21.5, 549.9, x1, YP, 563.4, R, top=False); b.lod == 2 or b.box(x0 - 0.12, 21.6, 551.2, x1 + 0.12, YP + 0.12, 551.75, W, bottom=True)
             if b.lod == 2: continue
-            b.box(x0 - 0.1, YR, 561.35, x1 + 0.1, YP + 0.14, 562.95, W, bottom=True, tone=6); b.box(x0 - 0.22, YR, 562.75, x1 + 0.22, YP + 0.27, 563.05, W, bottom=True)
+            b.box(x0 - 0.1, YR - 0.15, 561.35, x1 + 0.1, YP + 0.14, 562.95, W, bottom=True, tone=6); b.box(x0 - 0.22, YR - 0.15, 562.75, x1 + 0.22, YP + 0.27, 563.05, W, bottom=True)
         for x in (8.15, 2.72, -2.72, -8.15):
             b.lod == 2 or b.box(x - 0.85, YR - 0.1, 550.1, x + 0.85, 27.15, 552.1, W); b.column(x, 26.4, 552.1, 563.05, 0.62, W, 'corinthian')
         # entablature and pediment
@@ -200,13 +200,13 @@ def drum(b):
             if l < 5: b.wall(a, c, 574.6, 584.2, R, [O(l / 2, 580.6, 1.3, 1.3, 'round', 0.12, 'bern', tone=-20)]); continue
             m = l / 2; g = 2.0; b.wall(a, c, 574.6, 584.2, W, [O(m + g * k, 577.0, 1.28, 4.5, 'arch', 0.55, 'glass', frame=(0.2, 0.08), bars=(1, (0.62,))) for k in (-2, -1, 0, 1, 2)])
             for k in (-1.5, -0.5, 0.5, 1.5):
-                P, _ = b.on_wall(a, c); q = P(m + g * k, 0, 0.12); b.column(q[0], q[1], 577.0, 580.6, 0.24, PALE, 'ionic', 10) if b.lod == 0 else None
+                P, _ = b.on_wall(a, c); q = P(m + g * k, 0, 0.14); b.column(q[0], q[1], 577.0, 580.6, 0.24, PALE, 'ionic', 10) if b.lod == 0 else None
             for u0, u1 in ((0.0, 1.75), (l - 1.75, l)): b.block(a, c, u0, u1, 575.9, 582.9, 0.14, R)
         b.band(p, 582.75, 583.1, 0.14, W)
         b.cornice(p, 584.92, 0.98, 1.25, W, dentils=0.62)
         # behind the segmental pediments the drum goes on up to the dome's foot
         b.prism(chamfered(9.75, 8.75, 2.3), 584.8, 587.35, W, top='zinc'); b.sweep(chamfered(9.75, 8.75, 2.3)[1:] + chamfered(9.75, 8.75, 2.3)[:1], [(-0.05, 586.7), (0.25, 586.8), (0.3, 587.3), (-0.05, 587.4)], W)
-        for turn, half, dist in ((0, 10.8, 9.85), (90, 9.7, 11.0), (180, 10.8, 9.85), (270, 9.7, 11.0)):
+        for turn, half, dist in ((0, 9.0, 9.85), (90, 7.9, 11.0), (180, 9.0, 9.85), (270, 7.9, 11.0)):
             with b.at(turn=turn):
                 n = b.pick(16, 8, 4); arc = [(half * -math.cos(math.pi * i / n), 584.95 + 2.45 * math.sin(math.pi * i / n) ** 1.3) for i in range(n + 1)]
                 front, back = -dist, -dist + 1.9
@@ -217,7 +217,7 @@ def drum(b):
                 b.face([(x, front + 0.85, z - 0.1) for x, z in arc][::-1], W, tone=-8)
                 if b.lod < 2: b.box(-half, front + 0.02, 584.8, -half + 0.3, back + 1, 585.0, W); b.box(half - 0.3, front + 0.02, 584.8, half, back + 1, 585.0, W)
                 if b.lod == 0:  # the reliefs, as low masses
-                    for x, r in ((-4.6, .5), (-3.2, .7), (-1.7, .8), (0, 1.0), (1.7, .8), (3.2, .7), (4.6, .5)): b.lathe(x, front + 0.75, [(r * 0.8, 584.95), (r * 0.75, 584.95 + r * 0.9), (r * 0.3, 584.95 + r * 1.4), (0, 584.95 + r * 1.75)], W, 7, 50)
+                    for x, r in ((-4.4, .45), (-3.1, .65), (-1.7, .8), (0, 1.0), (1.7, .8), (3.1, .65), (4.4, .45)): b.lathe(x, front + 0.75, [(r * 0.8, 584.95), (r * 0.75, 584.95 + r * 0.9), (r * 0.3, 584.95 + r * 1.4), (0, 584.95 + r * 1.75)], W, 7, 50)
 
 
 def vault(b):
@@ -369,7 +369,7 @@ def links(b, west):
         inner = lambda k, z0, z1: b.prism([back(a, k), back(a, k + 0.02), back(c, k + 0.02), back(c, k)], z0, z1, W)
         for k, f in ((0.55, 1), (d - 0.55, -1)):  # the walls' inner faces
             p, q = back(a, k), back(c, k); p, q = (p, q) if f > 0 else (q, p)
-            b.wall(p, q, 541.4, 549.6, W, [O(v, 541.4, 3.02, 5.61, 'arch', 0.01, None) for v in spread(n, 0.3, l - 0.3)], tone=-8); b.wall(p, q, 550.0, 555.7, W, [O(v, 551.14, 1.37, 3.92, 'arch', 0.01, None) for v in spread(m, 0.7, l - 0.7)], tone=-8)
+            b.wall(p, q, 541.4, 549.6, W, [O(v, 541.4, 3.0, 5.6, 'arch', 0, None) for v in spread(n, 0.3, l - 0.3)], tone=-8); b.wall(p, q, 550.0, 555.7, W, [O(v, 551.15, 1.35, 3.9, 'arch', 0, None) for v in spread(m, 0.7, l - 0.7)], tone=-8)
         for p, k in ((c, 0), (c, d - 0.55)): q0, q1 = back(p, k), back(p, k + 0.55); b.wall(q1, q0, 541.4, 555.7, W)
         deck = [back(a, 0.1), back(a, d - 0.1), back(c, d - 0.1), back(c, 0.1)]; b.prism(deck, 549.5, 550.0, W, bottom=True); b.prism(deck, 555.6, 556.12, W, top='gravel', bottom=True)
         for k in (0.35, d - 0.35): b.balustrade([back(a, k)[:2], back(c, k)[:2]], 556.1, 1.0, W, closed=False, posts=2.6)
@@ -379,9 +379,9 @@ def links(b, west):
         for a, c, y in (((26.0, ya), (x2, ya), ya), ((x2, yb), (26.0, yb), yb)):
             l2 = x2 - 26.0; mid = 34.6 - 26.0 if y == ya else x2 - 34.6
             b.wall(a, c, f0, 549.7, R, [arch(mid)]); b.wall(a, c, 549.7, 555.8, W, [O(v, 551.15, 1.05, 2.9, 'arch', 0.25, frame=(0.14, 0.05), bars=(2, (0.62,))) for v in spread(7, 0.4, l2 - 0.4)]); b.band([a, c], 549.55, 550.0, 0.24, W, closed=False); b.cornice([a, c], 556.1, 0.6, 0.7, W, closed=False, dentils=0.55)
-        for s in (-1, 1): q = [(34.6 + s * 2.2, ya + 0.3, f0), (34.6 + s * 2.2, yb - 0.3, f0), (34.6 + s * 2.2, yb - 0.3, 546.4), (34.6 + s * 2.2, ya + 0.3, 546.4)]; b.face(q if s < 0 else q[::-1], R, tone=-12)
+        for s in (-1, 1): q = [(34.6 + s * 2.2, ya + 0.6, f0), (34.6 + s * 2.2, yb - 0.6, f0), (34.6 + s * 2.2, yb - 0.6, 546.4), (34.6 + s * 2.2, ya + 0.6, 546.4)]; b.face(q if s < 0 else q[::-1], R, tone=-12)
         vault = [(34.6 + 2.2 * math.cos(math.pi * i / 8), 546.4 + 2.2 * math.sin(math.pi * i / 8)) for i in range(9)]
-        for (p, z), (q, z1) in zip(vault, vault[1:]): b.face([(p, ya + 0.3, z), (q, ya + 0.3, z1), (q, yb - 0.3, z1), (p, yb - 0.3, z)], W, tone=-12)
+        for (p, z), (q, z1) in zip(vault, vault[1:]): b.face([(p, ya + 0.6, z), (q, ya + 0.6, z1), (q, yb - 0.6, z1), (p, yb - 0.6, z)], W, tone=-12)
         b.wall((x2, ya), (x2, yb), f0, 555.8, R)
         b.box(26.0, ya + 0.1, 555.7, x2 - 0.05, yb - 0.1, 557.05, W, top=False)
         b.roof(rect(26.0, ya - 0.05, x2, yb + 0.05), 557.05, [22.5, 90, 22.5, 90], 'slate')

@@ -417,7 +417,7 @@ class Builder:
             put(Polygon(ring), mat, 0, tone)
             for q in ops:
                 for p in (q.lights or [q]):
-                    if q.glass and p.w * p.h > 0.5: b.face([P(s, z, 0.07) for s, z in p.outline(n=4)], q.glass, tone=b._pane(q))
+                    if q.glass and p.w * p.h > 0.5: b.face([P(s, z, 0.07 + (p.w * p.w / 200 if strips else 0)) for s, z in p.outline(n=4)], q.glass, tone=b._pane(q))
             return
         put(Polygon(ring).difference(unary_union([Polygon(q.outline()) for q in ops])), mat, 0, tone)
         for q in ops: b._opening(q, P, mat, z0, tone)
@@ -430,6 +430,7 @@ class Builder:
         at_foot = lambda i: q.shape != 'round' and i == 0
         for i in range(n):  # the reveals, seen from inside the hole
             if at_foot(i) and foot and q.glass is None: continue
+            if q.depth <= 0 and not proud: continue
             (s, z), (s2, z2) = out[i], out[(i + 1) % n]; p = 0 if at_foot(i) and not (q.frame and not foot) else proud
             b.add([P(s, z, p), P(s, z, -q.depth), P(s2, z2, -q.depth), P(s2, z2, p)], [(0, 2, 1), (0, 3, 2)], fm if pw else mat, tone=tone)
         if q.glass: b.face([P(s, z, -q.depth) for s, z in out], q.glass, tone=b._pane(q))

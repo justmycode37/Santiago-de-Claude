@@ -1,10 +1,10 @@
 {"version": 1,
 "materials": [
 {"name": "plaster", "light": "#EFEDE7", "dark": "#6C6D6D", "satellite": "#DDD9CF", "gloss": 0.0, "course": 0},
-{"name": "bern", "light": "#C9CBBE", "dark": "#5C615A", "satellite": "#A9AC9B", "gloss": 0.0, "course": 0},
-{"name": "bern-rustic", "light": "#BFC1B4", "dark": "#555A53", "satellite": "#9DA08F", "gloss": 0.0, "course": 0.62},
-{"name": "molasse", "light": "#D3CCBC", "dark": "#66625A", "satellite": "#B9B09C", "gloss": 0.0, "course": 0},
-{"name": "molasse-rustic", "light": "#C8C1B0", "dark": "#5E5B53", "satellite": "#ACA38F", "gloss": 0.0, "course": 0.62},
+{"name": "bern", "light": "#D5D3C2", "dark": "#63665B", "satellite": "#B3B29D", "gloss": 0.0, "course": 0},
+{"name": "bern-rustic", "light": "#CECBB9", "dark": "#5C5F54", "satellite": "#A9A793", "gloss": 0.0, "course": 0.62},
+{"name": "molasse", "light": "#DCD4C2", "dark": "#66625A", "satellite": "#B9B09C", "gloss": 0.0, "course": 0},
+{"name": "molasse-rustic", "light": "#D4CBB8", "dark": "#5E5B53", "satellite": "#ACA38F", "gloss": 0.0, "course": 0.62},
 {"name": "limestone", "light": "#E3DDCF", "dark": "#6F6B62", "satellite": "#CFC6B2", "gloss": 0.0, "course": 0},
 {"name": "limestone-rustic", "light": "#D8D2C3", "dark": "#67635B", "satellite": "#C1B8A4", "gloss": 0.0, "course": 0.62},
 {"name": "red-stone", "light": "#C99A8B", "dark": "#6B4A42", "satellite": "#AD7264", "gloss": 0.0, "course": 0},
@@ -40,5 +40,5 @@
 {"name": "black", "light": "#4A4C4F", "dark": "#1F2123", "satellite": "#2E3033", "gloss": 0.1, "course": 0}
 ],
 "landmarks": [
-{"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "foot": 542.86, "top": 606.2, "reach": 49.7, "bytes": 330184, "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896"]}
+{"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "foot": 542.86, "top": 606.2, "reach": 49.7, "bytes": 331164, "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896"]}
 ]}
