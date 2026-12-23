@@ -9,7 +9,7 @@ final class StationPart: WorldPart {
         let row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head
         var fades: [StationFade], aways: [Double], away = Double.infinity, isUp = false, wanted = 0.0, began = 0.0
         /// How much higher it counts as being than the land that hides it: more while the land there is only roughly known.
-        var before: Float = 0.7
+        var before = Float(StationPart.before)
         init(row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head) {
             (self.row, self.frame, self.level, self.slice, self.mesh) = (row, frame, level, slice, mesh)
             fades = mesh.pieces.map { _ in StationFade() }
@@ -46,6 +46,9 @@ final class StationPart: WorldPart {
     private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
     private(set) var bytes = 0
     static let limit = 28 << 20
+    /// How much higher than it is a station counts for what hides what (`forward` in the shader), at least: the land's mesh has the platforms
+    /// in it, one slope with the tracks beside them, so it lies up to a platform's height over the ballast. What drives on the tracks takes the same.
+    static let before = 1.25
 
     init(file: StationFile? = .bundled(), apart: Set<UInt64> = StationPart.landmarks()) {
         (self.file, self.apart) = (file, apart)
@@ -109,7 +112,7 @@ final class StationPart: WorldPart {
                 if changes, let l = f.before { add(l, t - 1) }
             }
             guard isSeen else { continue }
-            if let place = file?.rows[s.row].place { s.before = Float(min(5, max(0.7, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
+            if let place = file?.rows[s.row].place { s.before = Float(min(5, max(Self.before, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
             if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
