@@ -71,3 +71,51 @@ def sheet(b, faces, t, mat, under=None):
         for p, q in zip(f, [*f[1:], f[0]]): E[r(p), r(q)] = (p, q)
     for (p, q), (P, Q) in E.items():
         if (q, p) not in E: b.face([(*P[:2], P[2] - t), (*Q[:2], Q[2] - t), Q, P], mat)
+
+
+def across(outer, inner, W, prof):
+    """The ring of points of a wall's section at each point of its path: prof is [(share of the way from the outer to the inner line, height over the walkway or None, 'foot' or a height)]."""
+    return [[(o[0] + (i[0] - o[0]) * t, o[1] + (i[1] - o[1]) * t, z(k) if callable(z) else W[k] + z) for t, z in prof] for k, (o, i) in enumerate(zip(outer, inner))]
+
+
+def walkway(b, outer, width, walk, foot, mat, sill=0.95, thick=0.55, over=None, back=False, inner=True, caps=(True, True), closed=False):
+    """A wall with a walkway behind a parapet, along its outer edge (x, y), outside on the right. walk: height of the walkway at each point (or one);
+    sill: the parapet over it; over: (how far the parapet stands out over the wall below, how far under the walkway that begins); back: a parapet
+    on the inner side too; inner=False leaves the inner face to a wall with openings."""
+    from kit.build import offset
+    n = len(outer); W = list(walk) if isinstance(walk, (list, tuple)) else [walk] * n; F = list(foot) if isinstance(foot, (list, tuple)) else [foot] * n
+    if b.lod == 2 and not closed: k = bends([(*outer[i], W[i]) for i in range(n)], 0.8); outer, W, F = ([q[i] for i in k] for q in (outer, W, F)); n = len(k)
+    I = offset(outer, -width) if closed else offset(outer, [-width] * n, closed=False); t = thick / width; f = lambda k: F[k]
+    if b.lod == 2: p = [(0, f), (0, sill + 0.5), (t, sill + 0.5), (1, 0), (1, f)]
+    else:
+        p = [(0, f)] if not over else [(over[0] / width, f), (over[0] / width, -over[1]), (0, -over[1])]
+        p += [(0, sill), (t, sill), (t, 0)] + ([(1 - t, 0), (1 - t, sill), (1, sill)] if back else [(1, 0)]) + ([(1, f)] if inner else [])
+    R = across(outer, I, W, p); R += R[:1] if closed else []
+    for p, q in zip(R, R[1:]):
+        for j in range(len(p) - 1): b.add([p[j], q[j], q[j + 1], p[j + 1]], [(0, 1, 2), (0, 2, 3)], mat)
+    if closed: return I
+    if caps[0]: b.face(R[0] + ([] if inner else [(*I[0], F[0])]), mat)
+    if caps[1]: b.face((R[-1] + ([] if inner else [(*I[-1], F[-1])]))[::-1], mat)
+    return I
+
+
+def corbels(b, path, walk, over, pitch, mat, drop=0.95, w=0.3, first=0.4, closed=False):
+    """The stones that carry a parapet standing out: one every `pitch` metres, seen from near only."""
+    if b.lod: return
+    out, under = over; p = [*path, path[0]] if closed else path; L = lengths(p); W = [*walk, walk[0]] if closed and isinstance(walk, (list, tuple)) else walk if isinstance(walk, (list, tuple)) else [walk] * len(p)
+    k = max(1, round((L[-1] - 2 * first) / pitch)); h = [(-out, 0), (-0.04, 0), (-0.04, -0.3 * drop), (-0.45 * out, -0.68 * drop), (-out, -drop)]
+    for m in range(k + 1):
+        s = first + (L[-1] - 2 * first) * m / k; i = max(j for j in range(len(L) - 1) if L[j] <= s + 1e-6); P, l = b.on_wall(p[i], p[i + 1]); u = s - L[i]; z = W[i] + (W[i + 1] - W[i]) * u / l - under
+        A, C = ([P(u + e * w / 2, z + q, d) for d, q in h] for e in (-1, 1)); b.face(A[::-1], mat); b.face(C, mat)
+        for j in range(1, 4): b.face([A[j], A[j + 1], C[j + 1], C[j]], mat)
+
+
+def terrace(b, q, walk, foot, mat, sill=0.95, thick=0.55, over=None, n=3, w=1.2, h=1.45, tail=True, pitch=0.8):
+    """A tower open on top: walls round the corners q (counter-clockwise), the floor, a parapet and n merlons on each side (or [n, …])."""
+    I = walkway(b, q, thick * 1.02, walk, foot, mat, sill, thick, over if b.lod < 2 else None, closed=True) if b.lod < 2 else None
+    if b.lod == 2: b.prism(q, foot, walk + sill, mat); return
+    b.face([(*p, walk) for p in I], mat)
+    for i in range(len(q)):
+        a, c = q[i], q[(i + 1) % len(q)]; l = math.dist(a, c); k = n[i] if isinstance(n, (list, tuple)) else n
+        if k: merlons(b, [a, c], walk + sill, [l * (j + 0.5) / k if k < 2 else 0.62 * w + (l - 1.24 * w) * j / (k - 1) for j in range(k)], w, h, thick, mat, tail)
+    if over: corbels(b, q, walk, over, pitch, mat, closed=True)
