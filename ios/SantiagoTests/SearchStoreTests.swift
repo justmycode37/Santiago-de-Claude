@@ -256,6 +256,22 @@ final class SearchStoreTests: XCTestCase {
         }
     }
 
+    /// A place on the map without a name has what it is as its title, in every language.
+    func testAPlaceWithoutANameIsCalledWhatItIs() {
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        let kind = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+        func name(_ own: String?) -> String {
+            MapPlace(tile: "t", index: 0, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: own, details: nil), category: kind).appPlace(sources: []).name
+        }
+        for (code, words) in [("de", "Öffentliches WC"), ("fr", "Toilettes publiques"), ("it", "WC pubblico")] {
+            let language = AppLanguage.of(code)!
+            AppText.shared.table = .init(language: language, bundle: LanguageFiles.standard.bundle(language))
+            XCTAssertEqual(name(nil), words)
+            XCTAssertEqual(name("Bahnhof WC"), "Bahnhof WC")
+        }
+    }
+
     func testTheFactsOfAPlaceOnTheMapInOneLine() {
         XCTAssertEqual(SearchWords.facts(["Fee CHF 1.00", "Wheelchair toilet", "Eurokey"]), "Fee CHF 1.00\u{A0}· Wheelchair toilet\u{A0}· Eurokey")
         XCTAssertEqual(SearchWords.facts(["Fee"]), "Fee")
