@@ -6,11 +6,12 @@ swissBUILDINGS3D 3.0, SWISSIMAGE 2025. Read off photos (views/prime-tower.json h
 the north-west and south-east, the foot of the wedge, the dark band at the top, the doors. The glass is flush and its joints are left out: they would be drawn lines.
 Frame: north up. Ground 404.45, parapet 529.9."""
 import math
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import nearest_points
 from shapely.geometry.polygon import orient
 from kit.build import Opening as O, offset
 
-GLASS, METAL = 'glass-green', 'black'
+GLASS, METAL = 'glass-wall', 'steel'
 N, NW, W, SW, S, E, IN, NE = (-0.59, 32.33), (-13.96, 12.01), (-12.68, -9.48), (-18.0, -26.12), (3.02, -32.61), (16.25, -12.5), (14.91, 5.12), (18.59, 20.26)
 RING = [N, NW, W, SW, S, E, IN, NE]                              # the outline at the top; side i goes from corner i to the next
 SIDES = dict(nw=0, w=1, wsw=2, ssw=3, se=4, e=5, ene=6, ne=7)
@@ -102,4 +103,4 @@ def roof(b):
         if b.lod == 0:
             b.beam((-0.8, -13.9, 530.42), (3.4, -14.9, 530.42), 0.9, 0.95, 'aluminium'); b.beam((3.3, -15.3, 530.4), (3.3, -10.2, 530.4), 0.9, 0.95, 'aluminium')
             for x, y in MASTS: t = 535.05 if (x, y) == min(MASTS, key=lambda m: math.dist(m, (2.7, 27.7))) else 534.0; b.lathe(x, y, [(0.07, ROOF), (0.05, t - 0.1), (0.12, t - 0.05), (0.12, t + 0.15), (0, t + 0.2)], 'steel', 6)
-            for x, y, t in ((10.6, -21.1, 533.0), (-6.6, -30.1, 531.35)): b.beam((x, y, ROOF), (x, y, t), 0.09, 0.09, 'steel')
+            b.beam((10.6, -21.1, ROOF), (10.6, -21.1, 533.0), 0.09, 0.09, 'steel'); x, y = nearest_points(Polygon(offset(top, -0.2)).exterior, Point(-6.6, -30.1))[0].coords[0]; b.beam((x, y, TOP - 0.1), (x, y, 531.35), 0.09, 0.09, 'steel')
