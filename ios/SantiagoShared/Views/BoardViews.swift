@@ -50,10 +50,16 @@ struct BoardBadge: View {
 private struct BoardNews: View {
     let departure: OutsideDeparture
     let words: OutsideWords
+    @Environment(\.widgetRenderingMode) private var mode
     var body: some View {
-        if departure.cancelled { Text(verbatim: words.cancelled).foregroundStyle(Palette.alert) }
-        else if departure.late > 0 { Text(verbatim: "+\(departure.late)").monospacedDigit().foregroundStyle(Palette.alert) }
+        if departure.cancelled { Text(verbatim: words.cancelled).foregroundStyle(mode.alert) }
+        else if departure.late > 0 { Text(verbatim: "+\(departure.late)").monospacedDigit().foregroundStyle(mode.alert) }
     }
+}
+
+private extension WidgetRenderingMode {
+    /// Red, where the widget has colours.
+    var alert: AnyShapeStyle { self == .fullColor ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.primary) }
 }
 
 /// The platform in a grey field; one that has changed in red with a sign.
@@ -69,7 +75,7 @@ private struct BoardPlatform: View {
                 Text(verbatim: p).monospacedDigit().lineLimit(1)
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(isNew ? AnyShapeStyle(Palette.alert) : AnyShapeStyle(.primary))
+            .foregroundStyle(isNew ? mode.alert : AnyShapeStyle(.primary))
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
             .background(isNew && isFull ? AnyShapeStyle(Palette.alert.opacity(0.12)) : AnyShapeStyle(.primary.opacity(isFull ? 0.08 : 0.16)), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -82,12 +88,14 @@ private struct BoardPlatform: View {
 struct BoardRow: View {
     let departure: OutsideDeparture
     let words: OutsideWords
+    /// ("IC 61" fits, so that the destinations stand below each other)
+    @ScaledMetric(relativeTo: .caption) private var badge = 42.0
 
     var body: some View {
         let d = departure
         HStack(spacing: 8) {
             Text(verbatim: d.time).font(.subheadline.weight(.semibold).monospacedDigit()).strikethrough(d.cancelled)
-            BoardBadge(line: d.line).frame(minWidth: 38, alignment: .leading)
+            BoardBadge(line: d.line).frame(minWidth: badge, alignment: .leading)
             Text(verbatim: d.to).font(.subheadline).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             BoardNews(departure: d, words: words).font(.caption.weight(.semibold)).lineLimit(1).fixedSize()
             BoardPlatform(departure: d)
@@ -102,6 +110,7 @@ struct BoardRow: View {
 private struct BoardShortRow: View {
     let departure: OutsideDeparture
     let words: OutsideWords
+    @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
         let d = departure
@@ -120,7 +129,7 @@ private struct BoardShortRow: View {
                         if d.planned != nil { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
                         Text(verbatim: p).monospacedDigit().fontWeight(.semibold)
                     }
-                    .foregroundStyle(d.planned == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.alert))
+                    .foregroundStyle(d.planned == nil ? AnyShapeStyle(.primary) : mode.alert)
                     .fixedSize()
                 }
             }
