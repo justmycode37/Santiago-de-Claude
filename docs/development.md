@@ -342,7 +342,8 @@ Those two cannot be done without, so the page says so instead of showing a searc
   Reload button. Only a `SyntaxError` counts, not a Content-Security-Policy that forbids `new Function`. The build
   writes `start-guard.ts` in ES2015, so that those browsers read it.
 - **No WebGL 2** (MapLibre throws as the map is made: a blocklisted GPU, hardware acceleration off): checked
-  next (the probe's context is given back at once). The same kind of message, that the browser cannot draw the map,
+  next (the probe's context is given back at once), or, where a picture of the map is kept (`map-picture`: this phone has
+  drawn one), only if the page does not start, as the check holds back the first frame. The same kind of message, that the browser cannot draw the map,
   with what to try. For both, `early.ts` then starts nothing (no location prompt, no map
   files fetched ahead), and the message stays whatever `main.ts` throws after it.
 - **The page's script did not finish its start-up**: `main.ts` sets `data-started` on `<html>` as the last step of
@@ -390,7 +391,8 @@ files (a later visit); only the tiles of sources a shown layer draws (the dark m
 in, and only when the first tiles were among them (not on an iPhone or in Safari, in the satellite view, from a link
 or the introduction, or with the service worker), it starts the platforms' download too, which the page takes over
 later (`EARLY_PLATFORMS`, see [stop-positions.md](stop-positions.md)). `tools/perf/benches.mjs map-load`
-measures how long the first map takes to be drawn (see its header).
+measures how long the first map takes to be drawn (see its header). `tools/perf/phone-map.mjs` measures
+the map and a planned route as on a phone, on first and later visits ([map-performance.md](map-performance.md)).
 
 When the style's early request fails, `src/app/overlays.ts` asks again at once. If that fails too, it says "Map could not
 be loaded" and goes on asking after 2 s, 4 s and so on up to a minute apart, and as soon as the phone is back online,
@@ -398,7 +400,7 @@ until a map is drawn; the overlays then come back with it. A view picked meanwhi
 arriving for 20 s counts as failed (`src/steady-fetch.ts`).
 
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
-cuts into zoom 15–16 tiles itself (its `zoomLevelsToOverscale`, 4 by default) and scales beyond that. The normal
+scales beyond that (`zoomLevelsToOverscale: undefined`, `src/app/map.ts`: by default it cuts them into zoom 15–16 tiles, reading the whole tile again for each). The normal
 and the satellite style are fetched with their tile sets written in (`src/tilejson.ts`), so both ask for the same
 tile addresses. The map does not check its styles against the style spec (`validateStyle`, `src/app/map.ts`):
 it saves ~80 ms of the first view at 4x CPU slowdown. So on the site a mistake in a layer the app puts into the

@@ -158,6 +158,10 @@
       overscroll-behavior: none;
     }
     #map { position: fixed; inset: 0; }
+    /* The map as last seen here until it is drawn (src/inline/map-picture.ts), and a journey's line until MapLibre has it (src/app/quick-line.ts) */
+    #mapPicture { position: fixed; top: 0; left: 0; max-width: none; pointer-events: none; will-change: transform; }
+    #map #mapPicture, .quick-line { position: absolute; top: 0; left: 0; pointer-events: none; }
+    .quick-line { width: 100%; height: 100%; }
     /* Keep labels and route colours readable while the imagery is on its way. */
     #map.satellite-loading::after {
       content: ""; position: absolute; inset: var(--margin, 0px); z-index: 6; pointer-events: none;
@@ -2445,6 +2449,7 @@
     <button class="j-time" id="jArrBtn" type="button"><span class="sr-only">Arrival </span><b id="jArr">--:--</b></button>
   </div>
   <div id="map"></div>
+  <!-- build: src/inline/map-picture.ts -->
   <div class="edge-top" aria-hidden="true"></div>
   <div class="edge-shade" aria-hidden="true"></div>
 

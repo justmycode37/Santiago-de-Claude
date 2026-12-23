@@ -1,5 +1,6 @@
 import { trainSplit } from '../train-split.ts';
 import { userLngLat } from './location.ts';
+import { lineDrawn } from './quick-line.ts';
 import { stopName, stopUic, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { platformOf } from './live-vehicles.ts';
 import { dateValue } from './trip-ends.ts';
@@ -78,7 +79,8 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
   return key && from && to ? { key, from, to } : null;
 }
 export const s3Prefs = (st: JourneyStep | null | undefined) => ({ ...SETTINGS.journey(), date: st?.t0 ? dateValue(st.t0) : undefined });
-export function warmStations(points: LngLat[], date?: string) {
+/** The models are fetched at once, but worked through only after `planned` and its line: each holds the page up for some 100 ms. */
+export function warmStations(points: LngLat[], date?: string, planned: Promise<unknown> = Promise.resolve()) {
   const index = window.STATION3D_INDEX, net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (!index || !Station3D || (net && (net.saveData || /^(slow-2g|2g|3g)$/.test(net.effectiveType || '')))) return;
   void startPlatforms().then(() => {
@@ -86,6 +88,12 @@ export function warmStations(points: LngLat[], date?: string) {
     const idle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 200));
     for (const [uic, key] of Object.entries(index))
       if (!keys.has(key) && PLATFORMS.get(uic)?.edges.some((e) => points.some((p) => distKm(p, e.ll) <= S3_NEAR_KM))) keys.add(key);
-    for (const key of keys) Station3D.loadData(key, true).then((m) => m && idle(() => { try { stationRouter()?.warm(m, prefs); } catch { /* route time fallback */ } }));
+    for (const key of keys) Station3D.loadData(key, true).then(async (m) => {
+      if (!m) return;
+      await planned.catch(() => {});
+      await new Promise((done) => setTimeout(done, 0)); // (the line is drawn as the plan arrives)
+      await lineDrawn();
+      idle(() => { try { stationRouter()?.warm(m, prefs); } catch { /* route time fallback */ } });
+    });
   });
 }

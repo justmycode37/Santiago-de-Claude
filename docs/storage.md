@@ -51,6 +51,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `app-translations` | `translate.ts` | Translations fetched, of one language |
 | `onboarding` | `onboarding.ts` | Tour completion and migration of add-on defaults for returning users |
 | `lastLocation` | `app/map.ts` | `[lng, lat]` where you were, to open the map there |
+| `map-picture` | `src/app/map-picture.ts` | A picture of the map where the app opens (some 130 kB) and where it belongs, shown at the next start until the map is drawn ([map-performance.md](map-performance.md)) |
 | `mapView` | `src/app/overlays.ts` | `map` or `satellite` |
 | `eventsOn` | `app/overlays.ts` | `1` while the events and places button is on |
 | `followFlat` | `app/follow-cam.ts` | `1`: following you on a flat map |

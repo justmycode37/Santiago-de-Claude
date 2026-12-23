@@ -11,7 +11,9 @@ import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from 
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, fixTime, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep } from './journey-steps.ts';
+import { buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
+import { currentTheme } from '../theme.ts';
+import { painted, quickLine } from './quick-line.ts';
 import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
@@ -447,19 +449,46 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
   }
 }
 export function mapPadding() {
-  if (bodyCls.contains('home-open')) return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
+  if (bodyCls.contains('home-open') && !bodyCls.contains('journey-mode')) return { top: 0, bottom: 0, left: 0, right: 0, ...map.getPadding() };
   const hgt = window.innerHeight, top = Math.max(56, topUiBottom()) + 40;
   const covered = bodyCls.contains('journey-mode') ? Math.max(0, hgt - sheet.y) : placeView.covered;
   const bottom = Math.max(40, Math.min(covered + 64, hgt - top - 76)), side = window.innerWidth >= 700 && (covered || placeView.side) ? 444 : 48;
   return { top, bottom: Math.max(side > 48 ? 40 : bottom, mapBarSpace() + 12), left: side, right: 48 };
 }
+const FLIGHT_ZOOMS = 3, LOOK_THERE_MS = 500, NEAR_PX = 28;
+const boundsOf = (coords: LngLat[]) => coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
+const fitOptions = (maxZoom: number) => ({ padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: 0 });
 export function fitCoords(coords: LngLat[], maxZoom = 17) {
-  if (coords.length) map.fitBounds(coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0])),
-    { padding: mapPadding(), absolutePadding: true, maxZoom, bearing: 0, pitch: 0, duration: 700 });
+  if (!coords.length) return;
+  const box = boundsOf(coords), options = fitOptions(maxZoom), zoom = map.cameraForBounds?.(box, options)?.zoom ?? map.getZoom();
+  // Far out or in it cuts: a flight asks for the tiles of every zoom it passes, megabytes nobody gets to see, before those it ends at
+  map.fitBounds(box, { ...options, duration: Math.abs(zoom - map.getZoom()) > FLIGHT_ZOOMS ? 0 : 700 });
+}
+type Aim = { center?: maplibregl.LngLatLike; zoom?: number };
+/** Where the camera went as this journey was asked for: both its ends in view, whose tiles then come while the engine plans. */
+let aimed: { req: number; at: Aim } | null = null;
+function fitEnds(from: LngLat, to: LngLat) {
+  const at = map.cameraForBounds?.(boundsOf([from, to]), fitOptions(15.5));
+  aimed = at ? { req: journey.req, at } : null;
+  fitCoords([from, to], 15.5);
+}
+/** Whether that camera shows all of `coords`, about as large as it could: no second flight then. */
+function inAim(coords: LngLat[], maxZoom: number): boolean {
+  const at = aimed?.req === journey.req && coords.length ? aimed.at : null;
+  aimed = null;
+  const box = at && boundsOf(coords), want = box && map.cameraForBounds(box, fitOptions(maxZoom));
+  if (!at || !box || !want || want.zoom! - at.zoom! > 0.6) return false;
+  const middle = map.project(at.center!), scale = 2 ** (at.zoom! - map.getZoom()), away = (p: maplibregl.LngLatLike) => map.project(p).sub(middle).mult(scale);
+  if (!map.isMoving() && (Math.abs(map.getZoom() - at.zoom!) > 0.05 || away(map.getCenter()).mag() > 4)) return false; // moved by hand meanwhile
+  const p = mapPadding(), w = (innerWidth - p.left - p.right) / 2 + NEAR_PX, h = (innerHeight - p.top - p.bottom) / 2 + NEAR_PX;
+  return [box.getNorthWest(), box.getSouthEast()].map(away).every((q) => Math.abs(q.x) <= w && Math.abs(q.y) <= h);
 }
 export function fitJourney() {
   const steps = journey.steps, all = [...steps.flatMap(stepCoords), ...(journey.list ? friendPaths().flat() : [])];
-  requestAnimationFrame(() => { if (journey.steps === steps && journey.overview && !sheet.focus) fitCoords(all, steps.some((st) => st.type === 'ride') ? 15.5 : 17); });
+  requestAnimationFrame(() => {
+    const zoom = steps.some((st) => st.type === 'ride') ? 15.5 : 17;
+    if (journey.steps === steps && journey.overview && !sheet.focus && !inAim(all, zoom)) fitCoords(all, zoom);
+  });
 }
 export const fitStep = (i: number) => ((st) => st && fitCoords(stepCoords(st), st.type === 'ride' ? 15.5 : 17))(journey.steps[i]);
 function timetableMessage(meta: Meta | null) {
@@ -511,7 +540,8 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   else if (showResults && sheetDetent === 'low') placeSheet('mid', true);
   [vehMarker, nowMarker].forEach((m) => m.remove());
   setRoute([]);
-  if (!keepQuery) flyTo(r.lngLat, 14);
+  // To the destination only while the start is not known: from the plan on, both are in view
+  if (!keepQuery && !journey.origin) waitFix ? setTimeout(() => !stale() && !journey.origin && flyTo(r.lngLat, 14), LOOK_THERE_MS) : flyTo(r.lngLat, 14);
   [journey.progressTimer, journey.liveTimer].forEach(clearInterval);
   Object.assign(journey, { progressTimer: setInterval(tick, 5000), liveTimer: setInterval(livePoll, 30000) });
   vehStop();
@@ -527,6 +557,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     if (journey.origin) {
       planOpened();
       setMsg('Finding a connection…');
+      if (sheetDetent === 'low' && !restore && !following && innerHeight >= 520) placeSheet('mid', true); // as with a start known at once
     }
   }
   if (!journey.origin) {
@@ -549,6 +580,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     return;
   }
   askedStartFor = null;
+  if (!keepQuery && !following) fitEnds(journey.origin.ll, r.lngLat);
   const join = journey.join;
   if (join) joinPlanned();
   const from = journey.origin.ll, asked = journey.origin.query || journey.query, via0 = journey.via;
@@ -565,7 +597,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   try {
     startPlatforms();
     const planned = early && via === via0 && (KANTE.has('via_place') || !KANTE.ok()) ? early : planVia(via);
-    warmStations(via ? [from, via.lngLat, r.lngLat] : [from, r.lngLat], asked.date);
+    warmStations(via ? [from, via.lngLat, r.lngLat] : [from, r.lngLat], asked.date, planned);
     let opts = await planned;
     if (stale()) return;
     if (shared && !opts?.shared) {
@@ -603,12 +635,17 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
       const outOfRange = !!(meta && ((meta.validFrom && day < meta.validFrom) || (meta.validTo && day > meta.validTo)));
       return showPlanFail(outOfRange ? timetableMessage(meta) : 'No public transport connection found for this trip.', false, restore);
     }
+    const found = !!(shared && opts.shared), selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
+    if (selected) { // its line first: the list and MapLibre's own line take far longer
+      try { quickLine(stepFeatures(buildSteps(selected, r.title), false), currentTheme() === 'dark'); } catch (e) { console.warn(e); }
+      await painted();
+      if (stale()) return;
+    }
     journey.options = opts;
     if (join) {
       journey.query = opts.request.body.arriveBy ? join.query : { mode: 'dep', date: '', time: '' };
       updateWhenChip();
     }
-    const found = !!(shared && opts.shared), selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
     if (!selected) return setMsg('The shared connection is no longer offered.');
     const nowFollowing = bodyCls.contains('following');
     Object.assign(journey, { tab: selected === opts.walk ? 'walk' : 'pt', list: !found && !(shared && !restore) && (optionCount() > 1 || !!join) && !nowFollowing });
