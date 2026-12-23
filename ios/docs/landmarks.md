@@ -5,7 +5,8 @@
 **The style comes first.** Shapes as close to reality as possible, colours as in our drawn map: whitish in light mode, grey-black in dark mode. No green
 domes, no gold, no coloured shields. A building is recognised by its outline, by depth and by light: the recess of a window, the shade
 under a cornice, an arch, a column. What it is made of (copper, sandstone, tile) shows on the satellite map only. The materials do this by themselves
-(`kit/materials.py`): **always give the true material**, never one because its grey looks nicer.
+(`kit/materials.py`): **always give the true material**, never one because its grey looks nicer. In dark mode walls and roofs are
+at least as light as those of the ordinary neighbours; glass is darker than the wall but clearly lighter than the ground.
 
 Close up a landmark must be clearly better than swisstopo's own model of it, also while it is unfinished. If it is not, leave it out.
 
