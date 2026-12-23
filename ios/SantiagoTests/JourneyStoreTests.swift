@@ -63,9 +63,10 @@ final class JourneyStoreTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    private func newStore() -> JourneyStore {
+    /// No station has a model, unless a test gives one.
+    private func newStore(stations: @escaping @Sendable (String) async throws -> Station3D.Model = { _ in throw KanteError(reason: .off) }) -> JourneyStore {
         let engine = engine!
-        return JourneyStore(app: app, shelter: .empty, engine: engine.engine, defaults: defaults, now: { engine.now }, online: { engine.isOnline },
+        return JourneyStore(app: app, shelter: .empty, engine: engine.engine, stations: StationWalks(load: stations), defaults: defaults, now: { engine.now }, online: { engine.isOnline },
                             fetch: { _ in engine.fetched += 1; return nil })
     }
     private func paged(_ j: Kante_V1_Journey) -> Kante_V1_PlanResponse { .with { $0.journeys = [j]; $0.later = "p" } }
@@ -93,6 +94,32 @@ final class JourneyStoreTests: XCTestCase {
         await store.refresh()
         XCTAssertEqual(store.selected?.id, "b2")
         XCTAssertEqual(store.journey(id: "b")?.id, "b2")
+    }
+
+    /// The way through a 3D station comes beside the list, onto the journey the map and the followed trip take, and is there at once after a new plan.
+    func testAWalkThroughA3DStation() async throws {
+        let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), gate = Gate()
+        store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
+        answer(Fx.journey("a", [
+            Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), from: .init(latitude: 46.9461, longitude: 7.4391), to: bern),
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
+                    to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60))),
+        ]))
+        await plan()
+        XCTAssertEqual(store.phase, .loaded, "the list does not wait")
+        XCTAssertEqual(store.timeline?.steps[0].isStations, false)
+        XCTAssertEqual(store.timeline?.steps[0].minutes, 9)
+        await gate.open()
+        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
+        let step = try XCTUnwrap(store.timeline?.steps[0]), seconds = try XCTUnwrap(step.walkS)
+        XCTAssertTrue(step.isStations)
+        XCTAssertEqual(Int32(seconds), store.journey(id: "a")?.parts[0].walk?.durationS)
+        XCTAssertGreaterThan(seconds, 240, "the street's four minutes, and the way inside")
+        let walks = engine.walks
+        await store.refresh()
+        XCTAssertEqual(store.timeline?.steps[0].isStations, true)
+        XCTAssertEqual(store.timeline?.steps[0].walkS, seconds)
+        XCTAssertEqual(engine.walks, walks)
     }
 
     func testAnswersThatHaveNoJourney() async {

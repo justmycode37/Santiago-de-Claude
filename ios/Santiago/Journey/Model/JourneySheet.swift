@@ -234,7 +234,10 @@ nonisolated extension JourneyTimeline {
     func walkClimb(_ i: Int) -> Int { (steps[i].parts?.climb ?? 0) >= 10 ? Int((Double(steps[i].parts!.climb) / 5).rounded()) * 5 : 0 }
     private func features(_ i: Int, _ c: SheetContext) -> (text: [String], stepFree: Bool) {
         guard let p = steps[i].parts else { return ([], false) }
-        return WalkParts.features([p.facts], unchecked: p.isUnchecked, stepFreeAsked: c.stepFree)
+        var f = WalkParts.features([p.facts], unchecked: p.isUnchecked, stepFreeAsked: c.stepFree)
+        // (a station's model has stairs, not how many steps)
+        if steps[i].isStations, p.directions.contains(where: { $0.connector == "stairs" }), p.facts.stairsUp + p.facts.stairsDown == 0 { f.text.insert(String(localized: "stairs"), at: 0) }
+        return f
     }
 
     /// Where a walk goes: "Platform 7" (said), or a place by its name.
@@ -285,6 +288,7 @@ nonisolated extension JourneyTimeline {
             let early = JourneyNotes.earlyText(walkArrival: UInt32(max(0, t1)), rideDeparture: UInt32(dep))
             if !early.isEmpty { out.append(StepNote(text: String(localized: "Leave by \(clock(t0)) \(early)"))) }
         }
+        if let notice = st.notice { out.append(StepNote(icon: .alert, warning: true, text: notice)) }
         let said = st.walks.flatMap { JourneyNotes.walkAlerts(journey, $0) }
         out += said.map { a in
             let serious = a.severity.rawValue > Kante_V1_AlertSeverity.info.rawValue

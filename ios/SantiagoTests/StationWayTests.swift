@@ -1,0 +1,100 @@
+// LOGIC_TEST
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+/// A journey's walks through a station with a 3D model: the model's way inside, the engine's street up to it (`routeStationWalk` and
+/// `timeWalk` of src/app/routing.ts).
+final class StationWayTests: XCTestCase {
+    /// The made-up station as Bern: its square is 34 m south of the middle, platform 1 up some stairs.
+    static func madeUp(_ key: String) throws -> Station3D.Model {
+        try StationScriptPayload.decode(Station3D.Model.self, from: Data(Station3DFixture.script.replacingOccurrences(of: "0000001", with: "8507000").utf8))
+    }
+    private let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
+    private let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391)
+    private func south(_ m: Double) -> CLLocationCoordinate2D { .init(latitude: bern.latitude - m / 111_195, longitude: bern.longitude) }
+    private var options: Kante_V1_PlanOptions { .with { $0.walkSpeed = 1.3 } }
+
+    /// Ten minutes on foot to Bern platform 1, from 300 m south, and a train at 12:10.
+    private func timeline() -> JourneyTimeline {
+        JourneyTimeline(Journey(Fx.journey("a", [
+            Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), metres: 340, geometry: Polyline.encode([south(300), bern]), from: south(300), to: bern),
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
+                    to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60), pos: south(-90_000))),
+        ])), destination: "Work")
+    }
+    private func ask(_ t: JourneyTimeline) throws -> StationAsk {
+        try XCTUnwrap(JourneyStations(t).ask(forStep: 0, options: options) { .init(walkKmh: 4.7, day: $0) })
+    }
+    private actor Street {
+        var asked: [Kante_V1_WalkRequest] = []
+        func walk(_ r: Kante_V1_WalkRequest, approximate: Bool) -> Kante_V1_Walk {
+            asked.append(r)
+            return .with { $0.durationS = 200; $0.distanceM = 260; $0.stairsUp = 4; $0.approximate = approximate
+                $0.geometry = Polyline.encode([r.from.pos.coordinate, r.to.pos.coordinate])
+                $0.steps = [.with { $0.kind = .depart; $0.text = "Walk 260 m"; $0.to = 1 }, .with { $0.kind = .arrive; $0.from = 1; $0.to = 1 }] }
+        }
+    }
+    private func way(_ t: JourneyTimeline, approximate: Bool = false, _ street: Street = Street()) async throws -> StationWay? {
+        await StationWay.find(try ask(t), stations: stations) { await street.walk($0, approximate: approximate) }
+    }
+
+    func testTheStreetToTheStationAndTheWayInside() async throws {
+        let t = timeline(), street = Street(), found = try await way(t, street), way = try XCTUnwrap(found)
+        let asked = await street.asked
+        XCTAssertEqual(asked.count, 1, "the platform is the model's")
+        XCTAssertTrue(asked[0].to.exact)
+        XCTAssertFalse(asked[0].to.hasQuay)
+        XCTAssertLessThan(OutsideModel.distanceM(asked[0].from.pos.coordinate, south(300)), 0.1)
+        XCTAssertNil(way.after)
+
+        let old = try XCTUnwrap(t.steps[0].walks.last), w = way.walk(for: old), parts = try XCTUnwrap(WalkParts(w))
+        XCTAssertEqual(Int(w.durationS), 200 + way.inside.seconds)
+        XCTAssertEqual([w.arr, w.dep], [old.arr, old.arr - UInt32(w.durationS)], "there in time, so off later or earlier")
+        XCTAssertEqual(w.levels.count, parts.coordinates.count)
+        XCTAssertEqual(parts.floors.map(\.to), way.inside.floors.map(\.to))
+        XCTAssertFalse(parts.floors.isEmpty)
+        XCTAssertEqual(parts.directions.map(\.text), ["Walk 260 m"] + way.inside.directions.map(\.text))
+        for (a, b) in zip(parts.directions.dropFirst(), way.inside.directions) {
+            XCTAssertEqual(a.coordinates.count, b.coordinates.count, b.text)
+            if let x = a.coordinates.first, let y = b.coordinates.first { XCTAssertLessThan(OutsideModel.distanceM(x, y), 0.1, b.text) }
+        }
+        XCTAssertFalse(parts.isUnchecked)
+        XCTAssertFalse(w.stepFree)
+    }
+
+    func testTheJourneyTakesIt() async throws {
+        var t = timeline()
+        let found = try await way(t), way = try XCTUnwrap(found), before = OutsideModel.outside(of: t.journey, shelter: .empty)
+        t.takeStationWay(way, for: 0, speed: 1.3)
+        t.applyLiveTimes(now: Double(Fx.noon))
+        let seconds = Double(200 + way.inside.seconds)
+        XCTAssertTrue(t.steps[0].isStations)
+        XCTAssertEqual(t.steps[0].walkS, seconds)
+        XCTAssertEqual(t.steps[0].t1, Double(Fx.at(9)))
+        XCTAssertEqual(t.start, Double(Fx.at(9)) - seconds, "the list says when to leave by it")
+        XCTAssertEqual(TripPlan(journey: t.journey, destinationName: "Work").steps[0].walkS, seconds, "so does the trip that is followed")
+        XCTAssertGreaterThan(Polyline.decode(try XCTUnwrap(t.journey.parts[0].walk).geometry).count, 3, "the map draws it")
+        XCTAssertEqual(OutsideModel.outside(of: t.journey, shelter: .empty).minutes, before.minutes, "the time outside is the plan's")
+        XCTAssertNil(try XCTUnwrap(JourneyStations(t).ask(forStep: 0, options: options) { .init(day: $0) }).whole.limitS.nonZero)
+    }
+
+    /// With no answer for the street the engine's own walk is the better one; a street without a way is a guess, the station is not.
+    func testTheStreet() async throws {
+        let t = timeline(), none = await StationWay.find(try ask(t), stations: stations) { _ in throw KanteError(reason: .down) }
+        XCTAssertNil(none)
+        let found = try await way(t, approximate: true), parts = try XCTUnwrap(WalkParts(try XCTUnwrap(found).walk(for: t.steps[0].walks[0])))
+        XCTAssertEqual(parts.approxTo, 1)
+        XCTAssertFalse(parts.approximate)
+        XCTAssertFalse(parts.floors.isEmpty)
+    }
+
+    func testAStationWithoutAModel() async throws {
+        let t = timeline(), off = StationWalks(load: { _ in throw KanteError(reason: .down) })
+        let none = await StationWay.find(try ask(t), stations: off) { _ in .init() }
+        XCTAssertNil(none)
+        XCTAssertNil(JourneyStations(t).ask(forStep: 1, options: options) { .init(day: $0) }, "a ride")
+    }
+}
+
+private extension Float { var nonZero: Float? { self == 0 ? nil : self } }

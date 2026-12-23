@@ -31,7 +31,7 @@ final class OutdoorsDetourTests: XCTestCase {
         let engine = Engine()
         self.engine = engine
         engine.plan = { _ in .with { $0.journeys = [Fx.direct("a", dep: 30), Fx.direct("b", dep: 60)] } }
-        store = JourneyStore(app: app, shelter: .empty, engine: engine.engine, defaults: defaults, now: { engine.now }, online: { true }, fetch: { _ in nil })
+        store = JourneyStore(app: app, shelter: .empty, engine: engine.engine, stations: StationWalks(load: { _ in throw KanteError(reason: .off) }), defaults: defaults, now: { engine.now }, online: { true }, fetch: { _ in nil })
         app.from = place("Top", top)
         app.to = place("Bern", away)
     }

@@ -211,7 +211,7 @@ nonisolated enum OutsideModel {
         var t: Double?
         var riskS = 0.0, riskCost = 0.0
         var rideIndex = -1
-        for part in j.parts {
+        for part in j.plannedParts {
             switch part {
             case .walk(let w):
                 spans.append(contentsOf: walkSpans(w))

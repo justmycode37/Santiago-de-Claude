@@ -137,6 +137,9 @@ nonisolated struct JourneyStations: Sendable {
 
     // MARK: - The two ends of a walk
 
+    /// The model and both ends of a walk or a change, as the journey has it: what `StationWalks` is asked for it.
+    func ends(ofWalk i: Int) -> (key: String, from: Point, to: Point)? { core(i, planned: true).map { ($0.key, $0.from, $0.to) } }
+
     private struct Core { var key: String; var from: Point; var to: Point }
 
     private func at(_ c: CLLocationCoordinate2D, _ label: String?) -> Point { .coordinate(latitude: c.latitude, longitude: c.longitude, label: label) }
