@@ -36,8 +36,10 @@ import Testing
             let k = TreeGrid.key(CLLocationCoordinate2D(latitude: p.0, longitude: p.1))
             return ("/\(k.level)/\(k.x)/\(k.y).i3dm", TreeFileTests.both([TreeFileTests.file([(p.0, p.1, 540, 20), (p.0 + 0.0002, p.1, 543, 12)])]))
         })
+        let second = TreeGrid.key(CLLocationCoordinate2D(latitude: places[1].0, longitude: places[1].1)), comes = OSAllocatedUnfairLock(initialState: false)
         let feed = TileFeed(folder: folder) { url in
             if url.path.hasSuffix(".terrain") { throw URLError(.notConnectedToInternet) }
+            if url.path.hasSuffix("/\(second.level)/\(second.x)/\(second.y).i3dm") { while !comes.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) } }
             if url.path.hasSuffix(".i3dm") { return files.first { url.path.hasSuffix($0.key) }.map { ($0.value, 200) } ?? (Data(), 403) }
             return (Data(), 200)
         }
@@ -56,6 +58,9 @@ import Testing
         }
         try await look(0) { isHeld }
         trees.limit = 1
+        // (a tile seen in the last 8 frames is not given up: the second one comes when the first is out of sight for longer)
+        for _ in 0..<20 { await p.draw(p.camera(places[1].0, places[1].1, 16.5, 55)) }
+        comes.withLock { $0 = true }
         try await look(1) { trees.numbers.placed == 1 }
         #expect(trees.numbers.tiles == 1)
         let one = trees.numbers.bytes
