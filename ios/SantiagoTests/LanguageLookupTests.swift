@@ -38,10 +38,7 @@ import Testing
         for l in ["de", "fr", "it"] {
             let bundle = try #require(Bundle.main.url(forResource: l, withExtension: "lproj").flatMap(Bundle.init(url:)))
             let gaps = keys.filter { bundle.localizedString(forKey: $0, value: "\u{1}", table: nil) == "\u{1}" }
-            // (the texts of the screens being rewritten are translated at the end; fails here once nothing is missing: then drop this)
-            withKnownIssue("Not translated yet") {
-                #expect(gaps.isEmpty, "\(gaps.count) of \(keys.count) texts have no \(l):\n\(gaps.joined(separator: "\n"))")
-            }
+            #expect(gaps.isEmpty, "\(gaps.count) of \(keys.count) texts have no \(l):\n\(gaps.joined(separator: "\n"))")
         }
     }
 
