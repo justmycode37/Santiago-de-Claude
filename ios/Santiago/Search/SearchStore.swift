@@ -338,6 +338,13 @@ final class SearchStore {
     @discardableResult
     func fill(from: AppPlace, to: AppPlace) -> Bool { filled(ends?.fill(from: from, to: to)) }
 
+    /// The way back, on the trip's card; nil, and said so, where both ends would be one spot.
+    func swapEnds() -> TripEnds.Swapped? {
+        guard let swapped = ends?.swap(here: app?.location.location.map { .currentLocation($0.coordinate) }) else { return nil }
+        if swapped == .sameSpot { flash(Self.sameEnds); return nil }
+        return swapped
+    }
+
     private func filled(_ isTrip: Bool?) -> Bool {
         if isTrip == false { flash(Self.sameEnds) }
         return isTrip == true
