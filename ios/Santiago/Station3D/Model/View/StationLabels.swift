@@ -31,9 +31,6 @@ nonisolated enum StationLabels {
     typealias XY = Station3D.XY
     typealias Step = StationRouter.Step
 
-    static func symbol(_ k: StationRouter.StepKind) -> String {
-        switch k { case .stairs, .escalator: "figure.stairs"; case .elevator: "arrow.up.arrow.down.square"; case .ramp: "figure.roll"; default: "figure.walk" }
-    }
     static func name(_ k: StationRouter.StepKind) -> String {
         switch k {
         case .escalator: String(localized: "Escalator")
@@ -130,7 +127,7 @@ nonisolated enum StationLabels {
             guard i == next || changesFloor(s) else { return nil }
             let p = route.points[s.from], z = plan.z(p.level), room = plan.firstPerson ? plan.room(at: p.xy, plan.level(ofHeight: z)) : nil
             func label(_ style: StationLabel.Style, _ text: String, _ up: Float, _ priority: Int) -> StationLabel {
-                StationLabel(style: style, text: text, symbol: symbol(s.kind), at: plan.scene(p.xy, z, lift: up), priority: priority, z: z, room: room)
+                StationLabel(style: style, text: text, symbol: StationGlyph.symbol(s.kind, down: s.dir == "down"), at: plan.scene(p.xy, z, lift: up), priority: priority, z: z, room: room)
             }
             guard i == next, let step else { return label(.step, "\(name(s.kind)) \(arrow(s)) \(signed(s.toLevel))", 3, 80) }
             var l = label(.next, "\(name(s.kind)) \(arrow(s))".trimmingCharacters(in: .whitespaces), 3.4, 99)
@@ -148,16 +145,19 @@ nonisolated enum StationLabels {
     static func limits(hasRoute: Bool, focused: Bool, stepping: Bool) -> (most: Int, least: Int) {
         !hasRoute ? (12, 0) : focused ? (4, 80) : stepping ? (6, 56) : (8, 41)
     }
-    /// Which labels are shown, the most important first: none over another (only what is said now stays in any case).
+    /// Which labels are shown, the most important first: none over another. What is said now stays in any
+    /// case, and moves up over what is there already.
     /// `seen`: where a label's foot is in the view, nil when it is out of it or hidden.
     static func place(_ labels: [StationLabel], most: Int, least: Int, _ seen: (Int) -> Seen?) -> [Int: Seen] {
         var out: [Int: Seen] = [:], boxes: [SIMD4<Float>] = []
         for i in labels.indices.sorted(by: { (labels[$0].priority, $1) > (labels[$1].priority, $0) }) where labels[i].priority >= least {
             let must = labels[i].priority >= 99
             if boxes.count >= most && !must { continue }
-            guard let s = seen(i) else { continue }
-            let b = SIMD4(s.x - s.width / 2 - 4, s.y - s.height - 3, s.x + s.width / 2 + 4, s.y + 3)
-            if !must && boxes.contains(where: { b.x < $0.z && b.z > $0.x && b.y < $0.w && b.w > $0.y }) { continue }
+            guard var s = seen(i) else { continue }
+            func box() -> SIMD4<Float> { SIMD4(s.x - s.width / 2 - 4, s.y - s.height - 3, s.x + s.width / 2 + 4, s.y + 3) }
+            var b = box()
+            func under() -> SIMD4<Float>? { boxes.first { b.x < $0.z && b.z > $0.x && b.y < $0.w && b.w > $0.y } }
+            if must { for _ in 0..<4 { if let o = under() { s.y = o.y - 3.5; b = box() } } } else if under() != nil { continue }
             boxes.append(b)
             out[i] = s
         }

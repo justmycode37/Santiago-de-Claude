@@ -54,8 +54,10 @@ extension StationSceneController {
     func next() { go(to: (step ?? -1) + 1) }
     func previous() {
         guard let step else { return }
-        if firstPerson { if step > 0 { go(to: step - 1) } else { Task { await setFirstPerson(false) } } } else { go(to: step - 1) }
+        if firstPerson { if step > 0 { go(to: step - 1) } else { Task { await setFirstPerson(false) } } } else if step > 0 { go(to: step - 1) } else { showWhole() }
     }
+    /// Back to what is shown, when the camera was moved away from it; else all of it.
+    func recentre() { if moved { reset() } else { showWhole() } }
     func showWhole() { leaveEyeHeight { $0.whole() } }
     func showFloor(_ id: Double?) { leaveEyeHeight { c in if let id { c.show(floor: id) } else { c.whole() } } }
     private func leaveEyeHeight(_ then: @escaping (StationSceneController) -> Void) {

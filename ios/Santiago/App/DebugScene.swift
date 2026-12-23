@@ -32,7 +32,7 @@ enum DebugScene {
             for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
         },
-    ].merging(MapScenes.all) { a, _ in a }
+    ].merging(MapScenes.all) { a, _ in a }.merging(StationScenes.all) { a, _ in a }
 
     static func run(_ app: AppModel) async {
         guard let requested else { return }

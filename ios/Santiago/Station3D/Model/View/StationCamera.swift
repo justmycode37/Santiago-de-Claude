@@ -14,8 +14,12 @@ nonisolated struct StationCamera: Hashable, Sendable {
     /// What the view covers, in points; `top` and `bottom` are hidden by the controls and the card.
     struct Viewport: Hashable, Sendable {
         var width: Float = 1, height: Float = 1, top: Float = 0, bottom: Float = 0
+        /// What the buttons at the right cover.
+        var right: Float = 0
         /// How many points the picture's middle lies above the view's.
         var shift: Float { ((min(bottom, height * 0.7) - min(top, height * 0.4)) / 2).rounded() }
+        /// How many points it lies to the left of the view's.
+        var aside: Float { right / 2 }
         var aspect: Float { width / max(1, height) }
     }
 
@@ -40,7 +44,7 @@ nonisolated struct StationCamera: Hashable, Sendable {
         let d = last - first, e = elev * .pi / 180
         let az = azimuth.map { $0 * .pi / 180 } ?? (hypot(d.x, d.z) > 2 ? atan2(d.x, d.z) + .pi / 2 : .pi / 4)
         let back = V3(cos(e) * sin(az), sin(e), cos(e) * cos(az)), right = V3(cos(az), 0, -sin(az)), up = cross(back, right)
-        let seen = max(0.3, (v.height - v.top - v.bottom) / max(1, v.height)), ty = tan(fieldOfView * .pi / 360), tx = ty * v.aspect * 0.9 / pad
+        let seen = max(0.3, (v.height - v.top - v.bottom) / max(1, v.height)), ty = tan(fieldOfView * .pi / 360), tx = ty * v.aspect * 0.9 / pad * (1 - v.right / max(1, v.width))
         let all = pts.map { V3(dot($0, right), dot($0, up), dot($0, back)) }
         // the two planes on each side that touch the points meet where the eye must be
         func fit(_ k: Int, _ t: Float) -> (centre: Float, eye: Float) {
@@ -85,14 +89,14 @@ nonisolated struct StationCamera: Hashable, Sendable {
         let f = 1 / tan(fov * .pi / 360)
         var m = simd_float4x4(0)
         m[0][0] = f / v.aspect; m[1][1] = f
-        m[2] = SIMD4(0, shifted ? -2 * v.shift / max(1, v.height) : 0, -(far + near) / (far - near), -1)
+        m[2] = SIMD4(shifted ? 2 * v.aside / max(1, v.width) : 0, shifted ? -2 * v.shift / max(1, v.height) : 0, -(far + near) / (far - near), -1)
         m[3][2] = -2 * far * near / (far - near)
         return m
     }
 
     /// A ray through a point of the view.
     func ray(_ x: Float, _ y: Float, in v: Viewport, fov: Float = fieldOfView) -> V3 {
-        let t = tan(fov * .pi / 360), nx = (2 * x / v.width - 1) * t * v.aspect, ny = (1 - 2 * y / v.height - 2 * v.shift / v.height) * t, m = transform
+        let t = tan(fov * .pi / 360), nx = (2 * x / v.width - 1 + 2 * v.aside / v.width) * t * v.aspect, ny = (1 - 2 * y / v.height - 2 * v.shift / v.height) * t, m = transform
         return simd_normalize(simd_make_float3(m[0]) * nx + simd_make_float3(m[1]) * ny - simd_make_float3(m[2]))
     }
     /// Where that ray meets the plane at the target's height; nil above the horizon.

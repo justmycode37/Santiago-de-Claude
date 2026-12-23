@@ -33,6 +33,15 @@ nonisolated enum StationPictures {
         return (l, w, a, d)
     }
     static func symbol(_ name: String, _ size: CGFloat, _ colour: CGColor, scale: CGFloat) -> CGImage? {
+        if StationGlyph.isDrawn(name) {
+            let s = size * scale * 1.15, n = Int(s.rounded(.up))
+            return image(n, n) { c in
+                c.translateBy(x: 0, y: CGFloat(n)); c.scaleBy(x: 1, y: -1)
+                c.addPath(StationGlyph.escalator(down: name == StationGlyph.escalatorDown, side: s))
+                c.setStrokeColor(colour); c.setLineWidth(s * 0.1); c.setLineCap(.round); c.setLineJoin(.round)
+                c.strokePath()
+            }
+        }
         #if canImport(UIKit)
         let c = UIImage.SymbolConfiguration(pointSize: size * scale, weight: .semibold)
         guard let i = UIImage(systemName: name, withConfiguration: c)?.withTintColor(UIColor(cgColor: colour), renderingMode: .alwaysOriginal) else { return nil }

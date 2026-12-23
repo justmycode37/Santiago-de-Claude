@@ -254,6 +254,8 @@ final class ARGuidanceStore {
             refreshOverlays(now)
             return
         }
+        // (a sign of a station says where in it you are: Station3D/IndoorNavigator.swift)
+        if !texts.isEmpty { IndoorNavigator.shared.sign(texts.map(\.text).joined(separator: "\n")) }
         let signLines = readSign(lines, frame: frame, now: now)
         let vehicles = DisplayRegions.vehicles(texts) { t in signLines.contains { $0.box.iou(t.box) > 0.5 } }
         if let session {

@@ -128,6 +128,9 @@ struct DeparturesScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                StationPlaceButton(stationID: stop.kanteID ?? stop.id, name: stop.name, platform: platform ?? "", coordinate: stop.coordinate, style: .automatic)
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     app.to = stop
                     app.open(.journeys)

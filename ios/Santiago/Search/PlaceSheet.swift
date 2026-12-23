@@ -94,6 +94,8 @@ struct PlaceSheet: View {
                 if current.kind == .stop {
                     Button { app.open(.departures(current)) } label: { Label("Departures", systemImage: "clock.fill") }
                         .buttonStyle(.bordered)
+                    StationPlaceButton(stationID: current.kanteID ?? current.id, name: current.name, platform: current.info?["platform"] ?? "",
+                                       coordinate: current.coordinate, style: .bordered)
                 }
                 saveMenu
             }

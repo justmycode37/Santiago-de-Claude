@@ -68,7 +68,7 @@ nonisolated enum Station3D {
         private enum CodingKeys: String, CodingKey { case text, from, until }
     }
 
-    struct Level: Decodable, Hashable, Sendable {
+    struct Level: Decodable, Hashable, Sendable, Identifiable {
         var id: Double
         var z: Double
         var name: String

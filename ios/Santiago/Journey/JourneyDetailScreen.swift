@@ -164,7 +164,7 @@ struct JourneyDetailScreen: View {
     private func stations3D(_ j: Journey) -> [(uic: String, name: String)] {
         var seen = Set<String>(), out: [(uic: String, name: String)] = []
         for r in j.rides {
-            for c in [r.from, r.to] where StationModels.model(for: c) != nil && !seen.contains(c.uic) {
+            for c in [r.from, r.to] where addons.offersStation3D(c.uic) && StationModels.model(for: c) != nil && !seen.contains(c.uic) {
                 seen.insert(c.uic)
                 out.append((c.uic, c.stopName))
             }
@@ -438,6 +438,7 @@ private struct ChangeNote: View {
                 Label("Change at \(station) · \(JourneyNotes.spareText(s))", systemImage: "arrow.triangle.swap")
                     .font(.subheadline)
                     .foregroundStyle(s < 0 ? Palette.alert : (s < 120 || (extraChangeMin > 0 && s < extraChangeMin * 60)) ? Palette.warn : .secondary)
+                StationStepButton(part: index)
             }
             .padding(.vertical, 6)
         }
@@ -471,6 +472,7 @@ private struct WalkStep: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(s < 0 ? Palette.alert : tight ? Palette.warn : .secondary)
                     }
+                    StationStepButton(part: index)
                     ForEach(extraNotes, id: \.self) { Text($0).font(.caption).foregroundStyle(Palette.warn) }
                     ForEach(Array(JourneyNotes.walkAlerts(journey, walk).enumerated()), id: \.offset) { _, a in
                         Text(a.text).font(.caption).foregroundStyle(Palette.warn)

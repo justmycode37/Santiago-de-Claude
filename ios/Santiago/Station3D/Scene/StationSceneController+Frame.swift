@@ -8,6 +8,8 @@ final class LabelNode {
     var wanted = false
     /// Points to the side, so that all of it is in the view.
     var aside: Float = 0
+    /// Points up, over another one; it goes there softly.
+    var raise: Float = 0, raised: Float = 0
     init(_ g: SCNGeometry, order: Int) { node = SCNNode(geometry: g); node.renderingOrder = order; node.opacity = 0 }
 }
 
@@ -108,7 +110,7 @@ extension StationSceneController {
         if labelsMoved {
             labelsMoved = false
             let eye = firstPerson, floor = camera.eye.y - Self.eyeHeight, dist = camera.distance, here = plan.place(camera.eye), level = eye ? plan.level(atSceneY: floor) : 0
-            var aside: [Int: Float] = [:]
+            var aside: [Int: Float] = [:], foot: [Int: Float] = [:]
             let limits = StationLabels.limits(hasRoute: route != nil, focused: playing || eye, stepping: step != nil)
             let shown = !car.node.isHidden ? [:] : StationLabels.place(labels, most: limits.most, least: limits.least) { i in
                 let l = labels[i]
@@ -122,7 +124,7 @@ extension StationSceneController {
                 if eye, l.priority < 99, plan.wallBetween(here, plan.place(l.at), level: level, room: l.room) { return nil }
                 let p = picture(l)
                 let half = p.width / 2 + 8, inside = half * 2 > w ? w / 2 : min(w - half, max(half, x))
-                aside[i] = inside - x
+                aside[i] = inside - x; foot[i] = y
                 return .init(x: inside, y: y, width: p.width, height: p.height)
             }
             for n in labelNodes.values { n.wanted = false }
@@ -133,9 +135,11 @@ extension StationSceneController {
                     n.node.simdPosition = l.at
                     signs.addChildNode(n.node)
                     labelNodes[l] = n
+                    n.raised = foot[i]! - shown[i]!.y
                 }
                 labelNodes[l]!.wanted = true
                 labelNodes[l]!.aside = aside[i] ?? 0
+                labelNodes[l]!.raise = foot[i]! - shown[i]!.y
             }
         }
         // each faces the eye, at the size of a label on the screen, its foot on its place
@@ -149,8 +153,9 @@ extension StationSceneController {
                 fading = true
                 if n.alpha == 0 { n.node.removeFromParentNode(); labelNodes[l] = nil; continue }
             }
+            if abs(n.raise - n.raised) > 0.5 { n.raised += (n.raise - n.raised) * (still ? 1 : min(1, dt * 14)); fading = true }
             let depth = max(0.2, dot(camera.eye - l.at, back)), k = depth * unit, half = picture(l).height / 2 * k
-            n.node.simdTransform = simd_float4x4(columns: (SIMD4(right * k, 0), SIMD4(up * k, 0), SIMD4(back * k, 0), SIMD4(l.at + up * half + right * (n.aside * k), 1)))
+            n.node.simdTransform = simd_float4x4(columns: (SIMD4(right * k, 0), SIMD4(up * k, 0), SIMD4(back * k, 0), SIMD4(l.at + up * (half + n.raised * k) + right * (n.aside * k), 1)))
         }
         return fading
     }
@@ -160,6 +165,8 @@ extension StationSceneController {
     /// The traveller takes over: whatever moved by itself stops.
     func touched() {
         follower.manualAt = now
+        touchedAt = now
+        moved = true
         flight = nil; glide = nil
         if isPlaying { pause() }
         if following { setFollowing(false) }
@@ -191,6 +198,7 @@ extension StationSceneController {
         var c = camera
         c.zoom(k, at: SIMD2(Float(p.x), Float(p.y)), in: viewport)
         fly(to: c, seconds: 0.35)
+        moved = true
     }
     func turn(_ a: CGFloat, about p: CGPoint) {
         guard !firstPerson else { return }

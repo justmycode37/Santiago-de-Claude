@@ -44,7 +44,7 @@ nonisolated struct Station3DPoint: Hashable, Sendable {
 }
 
 /// What the journey screens hand the 3D station view: the station, the walk's two ends (both optional) and the trains.
-nonisolated struct Station3DRequest: Hashable, Sendable {
+nonisolated struct Station3DRequest: Hashable, Sendable, Identifiable {
     /// The engine's station id, a UIC number, a model's key or a name.
     var stationID: String
     var title: String?
@@ -61,10 +61,13 @@ nonisolated struct Station3DRequest: Hashable, Sendable {
     var explore: Bool
     /// "YYYY-MM-DD", the day closures count for; nil: today.
     var day: String?
+    /// The step of the journey it was opened from: "Done" goes on to the next one.
+    var step: Int?
+    var id: Int { hashValue }
 
     init(stationID: String, title: String? = nil, from: Station3DPoint? = nil, to: Station3DPoint? = nil, board: StationTrain? = nil,
-         alight: StationTrain? = nil, walk: StationJourneyWalk? = nil, walkFrom: Station3DPoint? = nil, explore: Bool = false, day: String? = nil) {
+         alight: StationTrain? = nil, walk: StationJourneyWalk? = nil, walkFrom: Station3DPoint? = nil, explore: Bool = false, day: String? = nil, step: Int? = nil) {
         self.stationID = stationID; self.title = title; self.from = from; self.to = to; self.board = board; self.alight = alight
-        self.walk = walk; self.walkFrom = walkFrom; self.explore = explore; self.day = day
+        self.walk = walk; self.walkFrom = walkFrom; self.explore = explore; self.day = day; self.step = step
     }
 }

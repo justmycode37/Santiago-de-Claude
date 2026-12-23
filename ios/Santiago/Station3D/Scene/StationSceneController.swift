@@ -55,7 +55,11 @@ final class StationSceneController {
 
     // the camera
     var camera = StationCamera(eye: V3(0, 200, 200), target: .zero)
-    var viewport = StationCamera.Viewport() { didSet { if viewport != oldValue { labelsMoved = true; wake?() } } }
+    var viewport = StationCamera.Viewport() { didSet { if viewport != oldValue { fitted(from: oldValue) } } }
+    /// The traveller moved the camera away from what was shown.
+    var moved = false
+    private var shownAt = 0.0
+    var touchedAt = -Double.infinity
     var flight: (from: StationCamera, to: StationCamera, start: Double, length: Double)?
     var glide: (velocity: SIMD2<Float>, at: SIMD2<Float>, last: Double)?
     var fieldOfView = StationCamera.fieldOfView
@@ -238,16 +242,28 @@ final class StationSceneController {
 
     func fly(to c: StationCamera, seconds: Double = 0.65) {
         glide = nil
+        moved = false
         if still || lastTick == 0 { camera = c; flight = nil } else { flight = (camera, c, now, seconds) }
         labelsMoved = true
         wake?()
+    }
+    /// The screen turned, or the card came up while the view opened: what is shown is framed anew, at once.
+    private func fitted(from old: StationCamera.Viewport) {
+        labelsMoved = true
+        wake?()
+        if old.width <= 1 { shownAt = now }
+        guard old.width != viewport.width || (now - shownAt < 1.5 && touchedAt < shownAt), !isPlaying, !firstPerson, !following else { return }
+        reframe()
+        if let f = flight { camera = f.to; flight = nil }
     }
     /// Where the camera is going.
     var pendingCamera: StationCamera? { flight?.to }
     private var trainPoints: [V3] {
         trains.flatMap { t in
-            let on = t.layout.cars.filter { t.targets.contains($0.idx) }
-            return (on.isEmpty ? t.layout.cars : on).flatMap { c in [plan.scene(c.a, plan.z(t.layout.level), lift: 4.6), plan.scene(c.b, plan.z(t.layout.level))] }
+            let on = t.layout.cars.filter { t.targets.contains($0.idx) }, end = t.role == .board ? route?.points.last : route?.points.first
+            // (which coach is not known: the part of it next to the way, not all of a train of 400 m)
+            let near = end.map { e in t.layout.cars.sorted { Plane.length(($0.a + $0.b) / 2, e.xy) < Plane.length(($1.a + $1.b) / 2, e.xy) }.prefix(2) }
+            return (on.isEmpty ? near.map(Array.init) ?? t.layout.cars : on).flatMap { c in [plan.scene(c.a, plan.z(t.layout.level), lift: 4.6), plan.scene(c.b, plan.z(t.layout.level))] }
         }
     }
 
