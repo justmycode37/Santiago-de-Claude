@@ -82,8 +82,8 @@ final class NamePart: WorldPart {
 
     /// Every name there is room for is there and has come in. (For pictures and tests.)
     var isSettled: Bool { !isBusy && coming == nil && drawn != nil }
-    /// How many there are.
-    var count: Int { drawn?.batch.names.count ?? 0 }
+    /// How many there are, without those that go.
+    var count: Int { drawn?.batch.names.count { $0.left == NameShader.Name.stays } ?? 0 }
 
     /// The map has laid out its own signs, or vehicles have moved. - Returns: whether that is another picture
     func stand(beside signs: [WorldSign], labels: [CGRect]) -> Bool {

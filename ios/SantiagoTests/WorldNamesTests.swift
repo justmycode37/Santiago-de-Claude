@@ -355,8 +355,7 @@ struct WorldNamesTests {
             $0.add(part)
         }
         let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
-        #expect(await p.rest(camera) { Self.letters(p, at: 0) > 0.4 })
-        #expect(part.count == 1)
+        #expect(await p.rest(camera) { Self.letters(p, at: 0) > 0.4 && part.count == 1 })
         p.renderer.context.look = .dark
         #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 }, "the change is not forgotten")
         p.renderer.shrink()
