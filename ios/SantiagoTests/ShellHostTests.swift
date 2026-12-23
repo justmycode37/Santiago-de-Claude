@@ -28,4 +28,16 @@ final class ShellHostTests: XCTestCase {
         outdoors.openNextMap()
         XCTAssertNil(outdoors.openMap, "only once")
     }
+
+    /// (what the app says for a moment stands over the strip, wherever that is there)
+    func testTheStripIsOnAnOpenedPageOnlyUnderWay() {
+        let app = AppModel()
+        app.page = .now
+        XCTAssertTrue(app.showsStrip(isUnderWay: false))
+        app.open(.events)
+        XCTAssertFalse(app.showsStrip(isUnderWay: false))
+        XCTAssertTrue(app.showsStrip(isUnderWay: true))
+        app.searching = true
+        XCTAssertTrue(app.showsStrip(isUnderWay: false), "it is the field of the search")
+    }
 }

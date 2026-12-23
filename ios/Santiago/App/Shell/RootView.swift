@@ -62,6 +62,9 @@ extension AppModel {
     func sheetIsUp(_ search: SearchStore) -> Bool {
         page == .map && !searching && (!mapPath.isEmpty || search.list != nil || search.pickingOnMap != nil)
     }
+
+    /// The strip stands over the tabs. (A page that was opened has its own content there; the trip under way is on every one.)
+    func showsStrip(isUnderWay: Bool) -> Bool { searching || path.isEmpty || isUnderWay }
 }
 
 /// How large the things are that are always there, in points from the foot of the screen up.
@@ -82,8 +85,7 @@ struct ShellFoot: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(TrackingStore.self) private var tracking
 
-    /// (a page that was opened has its own content there; the trip under way is on every one)
-    private var showsStrip: Bool { app.searching || app.path.isEmpty || tracking.isTracking }
+    private var showsStrip: Bool { app.showsStrip(isUnderWay: tracking.isTracking) }
 
     var body: some View {
         VStack(spacing: ShellSize.gap) {
@@ -155,9 +157,11 @@ private struct MenuButton: View {
 private struct ShellNotices: ViewModifier {
     let isOn: Bool
     @Environment(AppModel.self) private var app
+    @Environment(TrackingStore.self) private var tracking
 
     func body(content: Content) -> some View {
-        let foot = app.searching ? app.stripHeight + 16 : ShellSize.tabs + ShellSize.gap + (app.path.isEmpty ? app.stripHeight : 0) + 10 - app.footInset
+        let strip = app.showsStrip(isUnderWay: tracking.isTracking) ? app.stripHeight : 0
+        let foot = app.searching ? strip + 16 : ShellSize.tabs + ShellSize.gap + strip + 10 - app.footInset
         content.searchNotices(isOn: isOn, foot: foot).journeyNotices(isOn: isOn, foot: foot)
     }
 }
