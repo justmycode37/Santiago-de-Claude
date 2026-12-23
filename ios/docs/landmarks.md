@@ -6,7 +6,8 @@
 domes, no gold, no coloured shields. A building is recognised by its outline, by depth and by light: the recess of a window, the shade
 under a cornice, an arch, a column. What it is made of (copper, sandstone, tile) shows on the satellite map only. The materials do this by themselves
 (`kit/materials.py`): **always give the true material**, never one because its grey looks nicer. In dark mode walls and roofs are
-at least as light as those of the ordinary neighbours; glass is darker than the wall but clearly lighter than the ground.
+at least as light as those of the ordinary neighbours; glass (#323335) lies half-way between the wall
+and the ground: a tower's bands and windows must be seen without hunting for them, and the glass must not sink into the ground.
 
 **No drawn lines, calm surfaces.** Real depth is welcome: windows, cornices, columns, arches, the ribs along the edges of a dome. Lines that only look
 drawn are not: joints between stones, seams between roof sheets, panel joints, flat mullions, boards. The kit leaves them out by itself (`course` is 0 in every
