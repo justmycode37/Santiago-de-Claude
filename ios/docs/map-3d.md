@@ -82,7 +82,7 @@ World/
 - **`Budget`** (Model): what a frame may cost, see below.
 
 ### The land
-A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 600,000 triangles
+A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 380,000 triangles
 of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lauterbrunnen, level 13, worst percent: 9 m off, an even grid of 129 × 129 points 91 m).
 
 - **A missing child leaves only its quarter to its parent**, cut out with two clip planes. The other three show at once, and there is never a hole. (At first
@@ -92,7 +92,9 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - Each vertex carries its parent's height and slope there. Between levels they are blended **by distance**; a tile that has just come in also starts on its parent and
   leaves it **within 0.25 s**. By distance alone, a tile that arrives late would jump.
 - Within a level the edges fit (≤ 0.12 m); between levels there are steps of up to 27 m, so skirts are as deep as the measured step.
-- The shade's normals are evened out on walls steeper than some 60°, where swisstopo's points alternate between the upper and the lower edge. The shape is left alone.
+- **On walls steeper than 50° the shade comes from the heights, smoothed over some 8 m**, not from the mesh: there swisstopo's points alternate between the upper and the lower edge, each
+  looks another way, and a cliff was a comb. swissALTI3D (2 m grid, Lauterbrunnen's western wall) has no such teeth. The shape is left alone. The picture of the ground is taken
+  up to 24 times softer there, or every line of the flat rock drawing would be a stripe from the top of the wall to its foot.
 
 Out to the horizon; over the last 22 km before the data ends the land goes over into haze. From afar slopes are shaded as if they were steeper (up to 2.6 times from 90 km), as on maps
 of small scale. An overview of all of Switzerland (levels 6 to 9, 202 tiles, 2.2 MB, `ios/scripts/make-land-overview.py`) is in the app: the first tilt shows mountains at once, and
@@ -135,8 +137,9 @@ The buildings people know, modelled by hand in code, each replacing the ids it s
 in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error.
 
 ### Nature, traffic, names
-Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km; round or pointed. A tree grows out of the ground at a distance of its own as one
-comes nearer, so none ever appears, and at most 160,000 triangles are spent on them. With satellite pictures it has the colour the photo has at its place. Vehicles instanced on rails and roads at the
+Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km; balls and cones, as a model maker has them, the more cones the higher up. A tree grows out of the ground at a distance of its own as one
+comes nearer, so none ever appears, and they take the triangles that land and buildings leave (60,000 to 260,000), from nearer when that is not enough. Where only some are left the crowns are wider, so a wood stays closed.
+A ball is a lid of 9 to 14 triangles that always looks at the eye; only the nearest have a stem. With satellite pictures it has the colour the photo has at its place. Vehicles instanced on rails and roads at the
 land's height, over bridges, under tunnels. The journey's line as a ribbon on the land, seen through what hides it. Names, stops and signs
 stand upright at the land's height, faded behind mountains, placed by the same rules as on the flat map.
 

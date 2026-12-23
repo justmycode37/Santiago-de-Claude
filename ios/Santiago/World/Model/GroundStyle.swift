@@ -74,8 +74,8 @@ nonisolated struct GroundStyle: Sendable {
         let more = [
             area("world-scree", "scree", true, nil, grey(224, 40), .choice([(.greater(.get("weight"), .value(.number(12))), curve([(10, 0.3), (13, 0.55)]))], curve([(10, 0.15), (13, 0.3)]))),
             area("world-wood", "landcover", false, wood, hex(0xE4EBE0, 0x1B221C), curve([(6, 0.6), (10, 0.8), (16, 0.7)])),
-            area("world-ice", "landcover", false, ice, hex(0xF6FBFD, 0x2C393F), curve([(6, 0.9), (16, 0.9)])),
-            area("world-rock", "hachure", true, nil, grey(138, 84), curve([(9, 0.2), (12, 0.32), (15, 0.4)])),
+            area("world-ice", "landcover", false, ice, hex(0xF6FBFD, 0x25292B), curve([(6, 0.9), (16, 0.9)])),
+            area("world-rock", "hachure", true, nil, grey(138, 84), curve([(10, 0.05), (12, 0.12), (13.5, 0.2), (15, 0.38)])),
         ]
         let at = (s.layers.firstIndex { $0.name == "landcover" } ?? -1) + 1
         s.layers.insert(contentsOf: more, at: at)

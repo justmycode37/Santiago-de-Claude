@@ -16,6 +16,14 @@ struct WorldRenderTests {
         try await picture(try #require(p))
     }
 
+    /// A mistake in a shader shows here, not on a phone: every part of the app's world is built.
+    @Test func everyPartIsBuilt() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { WorldParts.add(to: $0) }
+        let p = try #require(made)
+        #expect(p.renderer.isBuilt && p.renderer.troubles == [])
+    }
+
     /// The numbers in the shaders' own structures lie where Swift puts them.
     @Test func bothSidesAgreeOnTheLayout() async throws {
         let device = try #require(MTLCreateSystemDefaultDevice())

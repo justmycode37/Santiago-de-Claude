@@ -4,22 +4,14 @@ import Metal
 import MetalKit
 import simd
 
-/// The world as a layer of the map: the one place where it touches MapLibre. It draws on the main thread, as MapLibre does.
+/// The world as a layer of the map: the one place where the drawing touches MapLibre. It draws on the main thread, as MapLibre does.
 final class WorldLayer: MLNCustomStyleLayer {
-    /// Kept outside: a style that is loaded again gets a new layer, and the world stays.
-    @MainActor static var renderer: WorldRenderer?
-
-    nonisolated override func didMove(to mapView: MLNMapView) {
-        super.didMove(to: mapView)
-        MainActor.assumeIsolated { Self.renderer?.wantsFrame = { [weak self] in
-            // (not from within a frame: the map would take it as part of this one)
-            DispatchQueue.main.async { self?.setNeedsDisplay() }
-        } }
-    }
+    /// Kept outside: a change of style takes the layer with it, and the world stays.
+    weak var renderer: WorldRenderer?
 
     nonisolated override func preDraw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
         MainActor.assumeIsolated {
-            guard let renderer = Self.renderer, let commands = self.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
+            guard let renderer, let commands = self.commandBuffer, let size = mapView.backendResource().mtkView?.drawableSize else { return }
             let m = context.projectionMatrix
             let camera = MapCamera(
                 middle: context.centerCoordinate, zoom: context.zoomLevel, pitch: context.pitch, bearing: context.direction, fieldOfView: context.fieldOfView, size: context.size,
@@ -30,6 +22,83 @@ final class WorldLayer: MLNCustomStyleLayer {
     }
 
     nonisolated override func draw(in mapView: MLNMapView, with context: MLNStyleLayerDrawingContext) {
-        MainActor.assumeIsolated { if let e = self.renderEncoder { Self.renderer?.compose(e) } }
+        MainActor.assumeIsolated { if let e = self.renderEncoder { renderer?.compose(e) } }
     }
+}
+
+/// The world in the app's map: what `MapHost` asks of it.
+final class WorldMap: MapWorld {
+    let renderer: WorldRenderer
+    let identifier = "world"
+    private weak var host: MapHost?
+    private weak var layerNow: WorldLayer?
+    private var watching: [any NSObjectProtocol] = []
+
+    init?(_ host: MapHost, device: (any MTLDevice)?) {
+        guard let device, let r = WorldRenderer(device: device, feed: TileFeed()) else { return nil }
+        (self.host, renderer) = (host, r)
+        themeChanged(host.theme)
+        r.wantsFrame = { [weak self] in
+            // (not from within a frame: the map would take it as part of this one)
+            DispatchQueue.main.async { self?.layerNow?.setNeedsDisplay() }
+        }
+        r.covering = { [weak host] all in host?.showsFlat = !all }
+        r.heightsMoved = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
+        let center = NotificationCenter.default
+        watching = [
+            center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.shrink() } },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.shrink() } },
+            center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
+            center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
+        ]
+        strain()
+        WorldParts.add(to: r)
+        // (for the next start; not while the map is still being drawn for the first time)
+        Task(priority: .background) {
+            try? await Task.sleep(for: .seconds(20))
+            await BuildingSets.ask(TileFeed.web)
+        }
+    }
+
+    isolated deinit { watching.forEach(NotificationCenter.default.removeObserver) }
+
+    private func strain() {
+        let p = ProcessInfo.processInfo
+        renderer.strain(p.thermalState == .critical ? .much : p.thermalState == .serious || p.isLowPowerModeEnabled ? .some : .none)
+    }
+
+    func layer() -> MLNStyleLayer {
+        let l = WorldLayer(identifier: identifier)
+        l.renderer = renderer
+        layerNow = l
+        return l
+    }
+
+    func height(at c: CLLocationCoordinate2D) -> Double {
+        guard renderer.blend > 0, let f = renderer.frame, let h = renderer.context.height(at: c) else { return 0 }
+        return f.up(h)
+    }
+
+    func place(under p: CGPoint) -> CLLocationCoordinate2D? {
+        guard renderer.blend > 0, let f = renderer.frame else { return nil }
+        return f.meet(p) { renderer.context.height(at: $0) }?.place
+    }
+
+    func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? {
+        guard renderer.blend == 1, let c = renderer.camera, let r = renderer.rest(c) else { return nil }
+        return (r.middle, r.zoom)
+    }
+
+    func fly(to c: CLLocationCoordinate2D, takes: Double) { renderer.fly(to: c, takes: takes) }
+
+    var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
+
+    func themeChanged(_ t: MapTheme) {
+        var look = t.dark ? WorldLook.dark : .light
+        look.satellite = t.satellite
+        renderer.context.look = look
+    }
+
+    /// (the journey's line and what else lies on the map: the world's own ribbon, not yet there)
+    func shapesChanged() {}
 }

@@ -123,7 +123,10 @@ struct WorldFrameTests {
         // Beyond it, the eye is not in the rock either.
         c = camera(pitch: 60, bearing: 0)
         let f = a.frame(for: c, scale: 3, time: 0, step: 0, land: rock).0
-        #expect(f.eye.z >= f.up(1100) + WorldAnchor.clearance - 0.01)
+        #expect(f.eye.z > f.up(1100) + 1)
+        for i in 1...60 { _ = a.frame(for: c, scale: 3, time: Double(i) / 60, step: 1 / 60, land: rock) }
+        let last = a.frame(for: c, scale: 3, time: 1, step: 1 / 60, land: rock)
+        #expect(last.settled && last.0.eye.z > last.0.up(1100) + WorldAnchor.clearance - 0.1)
     }
 
     @Test func aFlightTakesOneCurve() {
@@ -132,7 +135,8 @@ struct WorldFrameTests {
         a.fly(to: 900, at: 0, takes: 2)
         for i in 1...20 {
             c.middle = LocalFrame(zurich).place(SIMD2(0, Double(i) * 50))
-            let (f, settled) = a.frame(for: c, scale: 3, time: Double(i) / 10, step: 0.1) { _ in 4000 }
+            // (land far from the curve, and below the eye: that one would be lifted out of it)
+            let (f, settled) = a.frame(for: c, scale: 3, time: Double(i) / 10, step: 0.1) { _ in 100 }
             #expect(f.shift >= last && settled == (i == 20))
             last = f.shift
         }

@@ -70,10 +70,19 @@ import Testing
         for s in [LandShader.source, TreeShader.source] { _ = try await gpu.library(GroundShader.source + s) }
     }
 
-    @Test(arguments: [(7, 4), (4, 2)]) func aCrownIsClosed(_ sides: Int, _ rings: Int) {
-        let s = TreeShader.shapes(sides: sides, rings: rings)
-        var edges: [SIMD2<UInt16>: Int] = [:]
-        for t in stride(from: 0, to: s.triangles.count, by: 3) { for i in 0..<3 { edges[SIMD2(s.triangles[t + i], s.triangles[t + (i + 1) % 3]), default: 0] += 1 } }
-        #expect(edges.allSatisfy { $0.value == 1 && edges[SIMD2($0.key.y, $0.key.x)] == 1 })
+    /// The lid a crown is made of: each corner of it is there, all of it is turned the same way, and nothing of it is twice.
+    @Test(arguments: [(18, true), (14, false), (9, false)]) func aCrownIsWhole(_ sides: Int, _ isNear: Bool) {
+        let s = TreeShader.shape(sides: sides, isNear: isNear)
+        #expect(s.triangles.count == (isNear ? sides * 3 + 8 : sides) * 3 && s.triangles.allSatisfy { Int($0) < s.points.count })
+        var area: Float = 0
+        for t in stride(from: 0, to: s.triangles.count, by: 3) {
+            let p = (0..<3).map { s.points[Int(s.triangles[t + $0])] }
+            guard p[0].w == 0 else { continue }
+            let q = p.map { SIMD2($0.x, $0.y) * $0.z }, a = ((q[1].x - q[0].x) * (q[2].y - q[0].y) - (q[2].x - q[0].x) * (q[1].y - q[0].y)) / 2
+            #expect(a > 0)
+            area += a
+        }
+        // (as large as the circle)
+        #expect(abs(area - .pi) < 0.02)
     }
 }

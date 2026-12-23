@@ -185,7 +185,7 @@ nonisolated struct WorldPlace {
 /// moves the map the plane stands still, or the land would slip away under it. `rest` puts it right after that.
 nonisolated struct WorldAnchor: Sendable {
     private(set) var frame: LocalFrame?
-    private(set) var shift = 0.0
+    private(set) var shift = 0.0, raised = 0.0
     private var known = false, place = CLLocationCoordinate2D()
     private var flight: (from: Double, to: Double, began: Double, takes: Double)?
     private var due: Rest?
@@ -222,8 +222,11 @@ nonisolated struct WorldAnchor: Sendable {
             if t >= 1 { flight = nil }
         } else if isFlat || leapt || !known, let h = land(camera.middle) { (shift, known) = (h, true) }
         place = camera.middle
-        let raised = Self.under(WorldFrame(camera, anchor: at, shift: shift), land: land)
-        return (WorldFrame(camera, anchor: at, shift: shift, raised: raised, scale: scale, time: time, step: step), flight == nil)
+        // The last resort, softly: out of the way of land that comes near, and back down more slowly; never inside it.
+        let under = Self.under(WorldFrame(camera, anchor: at, shift: shift), land: land), room = Self.clearance * 0.8
+        raised = max(under - room, raised + (under - raised) * (1 - exp(-min(step, 0.1) / (under > raised ? 0.08 : 0.4))))
+        if under == 0, raised < 0.05 { raised = 0 }
+        return (WorldFrame(camera, anchor: at, shift: shift, raised: raised, scale: scale, time: time, step: step), flight == nil && abs(raised - under) < 0.05)
     }
 
     /// How far the eye would be inside the land with some room: only where `highest(…)` was not enough.

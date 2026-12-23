@@ -36,7 +36,8 @@ final class LandPart: WorldPart, WorldGround {
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
             }
         }
-        tree.choose(frame, error: finest * world.quality.error / 2, count: gpu.ring.frame, slots: &store.slots, empty: store.empty)
+        tree.choose(frame, error: finest * world.quality.error / 2, slots: store.slots, empty: store.empty)
+        store.used(tree.visited, gpu.ring.frame)
         // (what is wanted changes slowly: asked ten times a second, or when something came; never left out at the end)
         let due = frame.time - asked > 0.1 || seen != store.version
         if let source, due {

@@ -15,6 +15,10 @@ final class WorldRenderer {
     private var anchor = WorldAnchor()
     private(set) var budget = Budget()
     private(set) var frame: WorldFrame?
+    /// The map's of the last frame.
+    private(set) var camera: MapCamera?
+    /// How far the eye is lifted out of the way of the land, metres.
+    var raised: Double { anchor.raised }
     private var last = 0.0
     private var compose: (any MTLRenderPipelineState)?
     /// Every part has its programs, or was given up.
@@ -26,6 +30,14 @@ final class WorldRenderer {
     /// The share of the targets this frame is drawn into.
     private var part = SIMD2<Float>(1, 1)
     private var drawn = false
+    /// Heights are drawn differently from the frame before: markers go along.
+    var heightsMoved: () -> Void = {}
+    private var lastHeights = SIMD2<Double>()
+    /// The world covers the whole map (true), or the flat one is needed again (false): never called from within a frame.
+    var covering: (Bool) -> Void = { _ in }
+    private var covers = false
+    /// Frames the flat map has to come back in before the world fades.
+    private var wait = 0
     /// Off for pictures and with nothing moving: the world is there at once.
     var fades = true
     private let signposts = OSSignposter(subsystem: "app.omniroute.santiago", category: "World")
@@ -34,7 +46,7 @@ final class WorldRenderer {
     /// Seconds the last frame took of the main thread.
     private(set) var cpu = 0.0
     /// All of the last frames', for the measuring scene.
-    private(set) var numbers = WorldNumbers()
+    var numbers = WorldNumbers()
 
     private struct Targets { var colour: any MTLTexture, depth: any MTLTexture, picture: any MTLTexture, isStored: Bool }
 
@@ -69,7 +81,14 @@ final class WorldRenderer {
             (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
             compose = try await gpu.device.makeRenderPipelineState(descriptor: d)
             await buildParts()
-        } catch { Logger(subsystem: "app.omniroute.santiago", category: "World").error("no world: \(error)") }
+        } catch { giveUp("no world: \(error)") }
+    }
+
+    /// What could not be built, for the tests: on a phone the rest goes on without it.
+    private(set) var troubles: [String] = []
+    private func giveUp(_ why: String) {
+        troubles.append(why)
+        Logger(subsystem: "app.omniroute.santiago", category: "World").error("\(why, privacy: .public)")
     }
 
     private func buildParts() async {
@@ -81,7 +100,7 @@ final class WorldRenderer {
                 try await part.build(gpu)
                 parts.append(part)
                 wantsFrame()
-            } catch { Logger(subsystem: "app.omniroute.santiago", category: "World").error("without \(String(describing: type(of: part))): \(error)") }
+            } catch { giveUp("without \(type(of: part)): \(error)") }
         }
     }
 
@@ -92,6 +111,7 @@ final class WorldRenderer {
     ///   - due: seconds between two frames of the screen
     func prepare(_ camera: MapCamera, _ commands: any MTLCommandBuffer, pixels: SIMD2<Int>, due: Double = 1 / 60) {
         drawn = false
+        self.camera = camera
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
         let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else { last = 0; return }
@@ -109,13 +129,16 @@ final class WorldRenderer {
         let scale = Double(pixels.x) / Double(camera.size.width)
         let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step) { self.context.height(at: $0) }
         self.frame = frame
+        if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
         let isShown = wanted && context.ground?.isThere == true, goal = isShown ? 1.0 : 0.0
-        if blend != goal {
+        if goal == 0, covers { wait = 3; cover(false) }
+        if wait > 0 { wait -= 1; again = true } else if blend != goal {
             let by = fades ? min(step, 0.05) / Self.fade : 1
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
             again = again || blend != goal
         }
+        if blend == 1, goal == 1, !covers { cover(true) }
         guard blend > 0, let targets = targets(pixels) else { if again || !settled { wantsFrame() }; return }
 
         for p in parts { p.before(commands, frame, context) }
@@ -148,6 +171,11 @@ final class WorldRenderer {
         if again || !settled { wantsFrame() }
         cpu = CACurrentMediaTime() - began
         numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
+    }
+
+    private func cover(_ all: Bool) {
+        covers = all
+        DispatchQueue.main.async { [covering] in covering(all) }
     }
 
     /// Into the map's own pass.

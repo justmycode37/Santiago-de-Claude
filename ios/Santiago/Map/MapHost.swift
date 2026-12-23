@@ -42,7 +42,7 @@ final class MapHost: NSObject {
         map.contentInset = model.insets
         map.minimumZoomLevel = MapZoom.min
         map.maximumZoomLevel = MapZoom.max
-        map.maximumPitch = 70
+        map.maximumPitch = MapZoom.pitch
         // Switzerland and round it, wide enough for a journey from abroad
         map.maximumScreenBounds = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: 40, longitude: 0), ne: CLLocationCoordinate2D(latitude: 53, longitude: 17))
         map.preferredFramesPerSecond = .maximum
@@ -158,6 +158,7 @@ final class MapHost: NSObject {
         // Far away: a flight, out and in again.
         let flying = curve == .smooth && (screens > 3 || abs(to.zoom - frame.zoom) > 4), time = flying ? max(duration, 1.2) : duration
         move = Move(make: make, end: CACurrentMediaTime() + time, curve: curve)
+        if flying, to.pitch > 0 { world?.fly(to: to.center, takes: time) }
         send(to, duration: time, curve: curve, flying: flying)
         settleSoon()
     }
@@ -243,6 +244,7 @@ final class MapHost: NSObject {
         placeCredit()
         guard now != theme else { return }
         theme = now
+        world?.themeChanged(now)
         if MapStyle(now) != ground {
             ground = MapStyle(now)
             view.cover(nil)
@@ -265,27 +267,32 @@ final class MapHost: NSObject {
 
     private func styleLoaded(_ s: MLNStyle) {
         style = s
+        hidden = []
         for p in shapes { enter(p) }
         if let world { s.addLayer(world.layer()) }
-        showsFlat ? () : hideFlat()
+        if !showsFlat { hideFlat() }
     }
 
     /// The world in 3D, once there is one.
-    weak var world: MapWorld? { didSet { if let style, let world, world !== oldValue { style.addLayer(world.layer()) } } }
+    var world: MapWorld? { didSet { if let style, let world, world !== oldValue { style.addLayer(world.layer()) } } }
 
     /// Whether the flat map and the layers' shapes are drawn: the world hides them where it covers them.
     var showsFlat = true { didSet { if showsFlat != oldValue { hideFlat() } } }
-    private var hidden: [MLNStyleLayer] = []
+    private var hidden: [(layer: MLNStyleLayer, from: Float)] = []
 
+    /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again)
     private func hideFlat() {
+        for p in shapes { p.isHidden = !showsFlat }
         guard let style else { return }
         if showsFlat {
-            hidden.forEach { $0.isVisible = true }
+            for h in hidden { h.layer.minimumZoomLevel = h.from }
             hidden = []
         } else {
-            let own = world?.layer().identifier
-            hidden = style.layers.filter { $0.isVisible && $0.identifier != own }
-            hidden.forEach { $0.isVisible = false }
+            let ours = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [world?.identifier].compactMap(\.self))
+            for l in style.layers where !ours.contains(l.identifier) {
+                hidden.append((l, l.minimumZoomLevel))
+                l.minimumZoomLevel = MapStyle.never
+            }
         }
     }
 
@@ -549,13 +556,12 @@ final class MapHost: NSObject {
         guard let style, p.layers.isEmpty, let k = shapes.firstIndex(where: { $0 === p }) else { return }
         let next = shapes[(k + 1)...].first { $0.shape.aboveLabels == p.shape.aboveLabels && !$0.layers.isEmpty }?.layers.first
             ?? (p.shape.aboveLabels ? nil : style.layer(withIdentifier: MapStyle.shapes))
+        p.isHidden = !showsFlat
         p.enter(style, theme: theme) { l in if let next { style.insertLayer(l, below: next) } else { style.addLayer(l) } }
-        if !showsFlat { for l in p.layers { l.isVisible = false; hidden.append(l) } }
     }
 
     private func lift(_ p: PlacedShape) {
         shapes.removeAll { $0 === p }
-        hidden.removeAll { h in p.layers.contains { $0 === h } }
         p.leave(style)
     }
 
@@ -601,6 +607,7 @@ final class MapHost: NSObject {
         let before = frame
         isMoving = true
         MapCost.time("frame") { readFrame() }
+        if world != nil { tiltLimit() }
         if !glides.isEmpty { advance(CACurrentMediaTime()) }
         if abs(frame.zoom - before.zoom) > 0.0005 { MapCost.time("zoom") { zoomed() } }
         if abs(frame.heading - before.heading) > 0.05 {
@@ -613,6 +620,12 @@ final class MapHost: NSObject {
         MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
+    }
+
+    /// The camera stays above the land: softly down, at once up again.
+    private func tiltLimit() {
+        let most = min(MapZoom.pitch, world?.highestPitch ?? MapZoom.pitch), now = map.maximumPitch
+        if abs(most - now) > 0.1 { map.maximumPitch = most > now ? most : max(most, min(now, frame.pitch) - 1.5) }
     }
 
     /// The world's ground has another height now: what stands on it goes along.
@@ -647,6 +660,10 @@ final class MapHost: NSObject {
         if let move, move.end <= CACurrentMediaTime() { self.move = nil }
         isMoving = false
         readFrame()
+        if frame.pitch > 0, model.follow == .none, move == nil, let r = world?.rest() {
+            send(Camera(center: r.center, zoom: r.zoom, heading: frame.heading, pitch: frame.pitch))
+            readFrame()
+        }
         let all = box(of: view.bounds), free = box(of: freeRect)
         let region = MKCoordinateRegion(center: free.center, span: MKCoordinateSpan(latitudeDelta: free.north - free.south, longitudeDelta: free.east - free.west))
         let v = MapViewport(center: frame.center, region: region, bounds: all, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch, distance: distance, size: view.bounds.size)

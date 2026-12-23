@@ -12,7 +12,7 @@ nonisolated protocol TileSource: Sendable {
     var empty: Set<Int> { get }
     /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
     /// while this one is to be had.
-    var proof: URL? { get }
+    func proof(_ key: TileKey) -> URL?
     /// What the service would send, from the app itself: then nothing is asked of the network.
     func inside(_ key: TileKey) -> Data?
     /// nil: there is no such tile.
@@ -24,7 +24,7 @@ nonisolated protocol TileSource: Sendable {
 nonisolated extension TileSource {
     var limit: Int { 200_000_000 }
     var empty: Set<Int> { [204, 403, 404] }
-    var proof: URL? { nil }
+    func proof(_ key: TileKey) -> URL? { nil }
     func inside(_ key: TileKey) -> Data? { nil }
 }
 
@@ -163,7 +163,7 @@ final class TileFeed {
             guard let url = try await source.url(key) else { return .empty }
             let (data, status) = try await network.run { try await fetch(url) }
             if source.empty.contains(status) {
-                guard await proofs.holds(source.proof, fetch) else { return .failed }
+                guard await proofs.holds(source.proof(key), fetch) else { return .failed }
                 shelf.write(key, nil)
                 return .empty
             }

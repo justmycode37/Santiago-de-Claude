@@ -65,8 +65,10 @@ nonisolated enum GroundShader {
     }
 
     // The ground's picture at a point, metres round the eye; w: how much of it is water. Only in a fragment shader.
-    inline float4 groundPicture(const device Ground& g, texture2d_array<float> pages, float3 p) {
+    // soft: 1, or how many times as much of the picture goes into a pixel: on a wall every line of it would be a stripe from the top to the bottom.
+    inline float4 groundPicture(const device Ground& g, texture2d_array<float> pages, float3 p, float soft = 1) {
         float2 dx = dfdx(p.xy), dy = dfdy(p.xy);
+        if (soft > 1) { float d = max(length(dx), length(dy)) * soft; dx = float2(d, 0); dy = float2(0, d); }
         uint e; int l; int2 cell;
         float4 plain = float4(g.plain.rgb, 0);
         if (!groundLook(g, p, e, l, cell)) return plain;
