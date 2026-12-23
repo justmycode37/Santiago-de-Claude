@@ -18,7 +18,7 @@ import Testing
     @MainActor private static var feed: TileFeed { TileFeed(folder: URL.cachesDirectory.appending(path: "santiago-stations/world")) }
 
     @Test func everyStationCanBeRead() throws {
-        guard let file = try Self.file else { return }
+        let file = try #require(try Self.file)
         #expect(!file.rows.isEmpty && zip(file.own, file.own.dropFirst()).allSatisfy { $0.key < $1.key })
         for i in file.rows.indices {
             let p = try file.plan(i), r = file.rows[i]
@@ -31,7 +31,7 @@ import Testing
     @Test func damagedOnesAreNoticed() throws {
         #expect(throws: StationFile.Failure.self) { try StationFile(Data("SST".utf8)) }
         #expect(throws: StationFile.Failure.self) { try StationFile(Data(repeating: 7, count: 400)) }
-        guard let file = try Self.file, file.rows.count > 0 else { return }
+        let file = try #require(try Self.file)
         var r = StationReader(bytes: [200, 200, 200], step: 0.02)
         #expect(throws: StationFile.Failure.self) { try StationPlan(&r) }
         r = StationReader(bytes: [1, 65, 90], step: 0.02)

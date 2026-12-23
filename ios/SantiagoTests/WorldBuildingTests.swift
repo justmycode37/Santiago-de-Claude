@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreLocation
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import Santiago
@@ -12,7 +13,7 @@ import Testing
     private static func tile() throws -> Data { try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm")) }
 
     @Test func aTileBecomesBuildings() throws {
-        let file = try BuildingFile(Self.tile()), made = BuildingMesh(file, origin: Self.cell.middle)
+        let file = try BuildingFile(Self.tile()), made = try BuildingMesh(file, origin: Self.cell.middle)
         let m = try #require(made)
         #expect(!m.infos.isEmpty && m.infos.count == m.keys.count && m.infos.count == m.middles.count)
         #expect(m.keys.allSatisfy { $0 != 0 })
@@ -54,8 +55,92 @@ import Testing
             for _ in 0..<Int.random(in: 0...6, using: &random) where !bad.isEmpty {
                 bad[Int.random(in: bad.indices, using: &random)] = UInt8.random(in: 0...255, using: &random)
             }
-            _ = (try? BuildingFile(Data(bad))).flatMap { BuildingMesh($0, origin: Self.cell.middle) }.flatMap { try? $0.blob() }
+            _ = (try? BuildingFile(Data(bad))).flatMap { try? BuildingMesh($0, origin: Self.cell.middle) }.flatMap { try? $0.blob() }
         }
+    }
+
+    /// A corner a thousand kilometres away is a broken number: the tile is left out, not measured.
+    @Test func aTileWithCornersFarAwayIsRefused() throws {
+        var bad = try Self.tile()
+        let at = try #require(bad.range(of: Data("RTC_CENTER".utf8))?.upperBound), digit = try #require(bad[at...].firstIndex { (0x30...0x39).contains($0) })
+        bad[digit] = bad[digit] == 0x39 ? 0x31 : 0x39
+        let file = try BuildingFile(bad)
+        #expect(throws: BuildingFile.Failure.self) { try BuildingMesh(file, origin: Self.cell.middle) }
+    }
+
+    /// Numbers far too large where the file has its measures: no whole number is made of them.
+    @Test(arguments: 0..<4) func hugeNumbersDoNoHarm(_ part: Int) throws {
+        let good = try [UInt8](Self.tile())
+        var random = SplitMix(state: UInt64(part) &+ 70)
+        for _ in 0..<120 {
+            var bad = good
+            let i = Int.random(in: 0..<bad.count - 4, using: &random)
+            for (k, b) in withUnsafeBytes(of: [Float.infinity, .greatestFiniteMagnitude, .nan, 3e9][part].bitPattern.littleEndian, Array.init).enumerated() { bad[i + k] = b }
+            _ = (try? BuildingFile(Data(bad))).flatMap { try? BuildingMesh($0, origin: Self.cell.middle) }.flatMap { try? $0.blob() }
+        }
+    }
+
+    /// Nodes that name each other would be gone through some 10^16 times.
+    @Test func aRingOfNodesIsRefused() throws {
+        let nodes = (0..<8).map { _ in #"{"children":[0,1,2,3,4,5,6,7]}"# }.joined(separator: ","), text = #"{"scenes":[{"nodes":[0]}],"nodes":[\#(nodes)]}"#
+        let json = Data(text.utf8)
+        func words(_ v: [Int]) -> Data { v.reduce(into: Data()) { d, n in withUnsafeBytes(of: UInt32(n).littleEndian) { d.append(contentsOf: $0) } } }
+        let file = Data("b3dm".utf8) + words([1, 28 + 28 + json.count, 0, 0, 0, 0]) + Data("glTF".utf8) + words([2, 28 + json.count, json.count]) + Data("JSON".utf8) + json + words([0, 0x004e_4942])
+        #expect(throws: BuildingFile.Failure.damaged) { try BuildingFile(file) }
+    }
+
+    // MARK: Made anew
+
+    private static func list(_ sets: [String]) -> Data {
+        Data(#"{"root":{"children":[\#(sets.map { #"{"content":{"uri":"20270131/\#($0)/tileset.json"}}"# }.joined(separator: ","))]}}"#.utf8)
+    }
+
+    @Test func onlyAnAnswerWithBothSetsIsKept() async throws {
+        let name = "santiago-\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        func ask(_ sets: [String]) async -> BuildingSets? {
+            await BuildingSets.ask({ url in
+                if url.absoluteString == BuildingSet.root { return (Self.list(sets), 200) }
+                return (Data(#"{"root":{"boundingVolume":{"region":[0.11,0.79,0.16,0.83,100,3000]}}}"#.utf8), 200)
+            }, { UserDefaults(suiteName: name)! })
+        }
+        let half = await ask(["sb3_0"])
+        #expect(half == nil && BuildingSets.last(UserDefaults(suiteName: name)!) == .built)
+        let whole = try #require(await ask(["sb2_0", "sb3_0"]))
+        #expect(whole.isWhole && whole.sets[0].name == "sb3_0" && whole.sets[0].base.contains("20270131") && BuildingSets.last(UserDefaults(suiteName: name)!) == whole)
+        #expect(!whole.hasGrid(of: .built) && whole.hasGrid(of: whole))
+        // The version is of both days: a new one of either is another.
+        var other = BuildingSets.built
+        other.sets[1].base = other.sets[1].base.replacing("20261116", with: "20261201")
+        #expect(other.day != BuildingSets.built.day && BuildingSource(sets: other).version != BuildingSource(sets: .built).version && other.hasGrid(of: .built))
+    }
+
+    /// Something of ours stands there: the plain one goes by its number, and by its place where the survey numbers it anew.
+    @MainActor @Test func whatIsReplacedIsHidden() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        let made = try #require(try BuildingMesh(BuildingFile(Self.tile()), origin: Self.cell.middle)), store = BuildingStore(sets: .built), key = TileKey(Self.cell.level, Int(Self.cell.key.x), Int(Self.cell.key.y))
+        #expect(try store.put(key, made.blob(), gpu, now: 0))
+        let c = try #require(store.cells[key]), frame = LocalFrame(Self.cell.middle)
+        func hidden() -> [Int] {
+            let list = (c.slice.buffer.contents() + c.infos).assumingMemoryBound(to: BuildingInfo.self)
+            return c.keys.indices.filter { list[$0].flags & BuildingInfo.hidden != 0 }
+        }
+        let m = SIMD2<Double>(c.middles[0]), a = m - 1.5, b = m + 1.5
+        let place = try #require(Footprint(frame, [(a, SIMD2(b.x, a.y), b), (a, b, SIMD2(a.x, b.y))])), mine = c.keys.indices.filter { place.contains(frame.place(SIMD2<Double>(c.middles[$0]))) }
+        #expect(mine.contains(0))
+        store.replacing = ["a": Replacing(keys: [c.keys[1]], place: place)]
+        #expect(hidden() == c.keys.indices.filter { c.keys[$0] == c.keys[1] }, "its number is there: nothing else goes")
+        store.replacing = ["a": Replacing(keys: [42], place: place)]
+        #expect(hidden() == mine)
+        store.replacing = [:]
+        #expect(hidden().isEmpty)
+    }
+
+    @Test func aFootprintHasItsShape() throws {
+        let f = LocalFrame(Self.cell.middle), p = try #require(Footprint(f, [(SIMD2(0, 0), SIMD2(20, 0), SIMD2(0, 20))]))
+        #expect(p.contains(f.place(SIMD2(5, 5))) && !p.contains(f.place(SIMD2(15, 15))) && !p.contains(f.place(SIMD2(-3, 5))) && !p.contains(CLLocationCoordinate2D(latitude: 0, longitude: 0)))
+        #expect(p.isNear(f.place(SIMD2(30, 0)), SIMD2(12, 1)) && !p.isNear(f.place(SIMD2(30, 0)), SIMD2(5, 5)))
+        #expect(Footprint(f, []) == nil && Footprint(f, [(SIMD2(.nan, 0), SIMD2(1, 0), SIMD2(0, 1))]) == nil)
     }
 
     private struct SplitMix: RandomNumberGenerator {

@@ -6,7 +6,7 @@ import simd
 final class BuildingPart: WorldPart {
     let store: BuildingStore
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, canopy: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
-    private var source: Int?, gpu: WorldGPU?
+    private var source: Int?, gpu: WorldGPU?, replacings = 0, asked = -Double.infinity
 
     init(sets: BuildingSets = .last(), stations: StationBuildings? = nil) {
         store = BuildingStore(sets: sets)
@@ -32,22 +32,24 @@ final class BuildingPart: WorldPart {
 
     /// The camera the choice was last made for, and when. New tiles: it is made again.
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
-    private var quality = Budget.Quality()
+    private var quality = Budget.Quality(), moved: Int?
     private var tight = 1.0, full = -Double.infinity
     private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float }
     private var draws: [Draw] = []
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         let now = frame.time, feed = world.feed, gpu = world.gpu
+        if let old = moved { feed.want(old, []); moved = nil }
         if source == nil {
-            source = feed.add(BuildingSource(sets: store.sets)) { [weak self] key, blob in
-                guard let self else { return }
+            let sets = store.sets, fetch = feed.fetch
+            source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self] key, blob in
+                guard let self, store.sets == sets else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 if !store.put(key, blob, gpu, now: now) { full = now }
                 isStale = true
             }
         }
-        if store.replaced != world.replaced { store.replaced = world.replaced }
+        if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
         let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
@@ -70,6 +72,17 @@ final class BuildingPart: WorldPart {
         // (a level that was due during another change comes after it)
         if moving { isStale = true }
         return moving || waits
+    }
+
+    /// The folder with the tiles is gone: swisstopo has made its buildings anew. They are taken from where they are now, at once.
+    private func lost(_ sets: BuildingSets, _ fetch: TileFeed.Fetch) async {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard sets == store.sets, now - asked > 60 else { return }
+        asked = now
+        guard let new = await BuildingSets.ask(fetch), new != store.sets, let gpu else { return }
+        if let source { moved = source }
+        (source, isStale) = (nil, true)
+        store.move(to: new, gpu)
     }
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
@@ -104,9 +117,12 @@ final class BuildingPart: WorldPart {
         guard isOn, now - full > 2 else { world.feed.want(source, []); return }
         let land = world.height(at: frame.middle) ?? frame.shift, corners = BuildingChoice.seen(frame, reach: reach, low: 150)
         var wishes: [TileQueue.Wish] = []
-        func wish(_ c: BuildingCell, _ much: Float) {
-            let key = TileKey(c.level, Int(c.key.x), Int(c.key.y))
+        // (a thousand cells are seen, and nearly all of them are there: so first whether it is known, then all the rest)
+        func wish(_ s: BuildingSet, _ x: Int, _ y: Int, _ much: Float, within: Double? = nil) {
+            let key = TileKey(s.level, x, y)
             guard !store.isKnown(key) else { return }
+            let c = BuildingCell(s, x, y)
+            if let within, c.distance(to: frame.middle) > within { return }
             let low = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.south, longitude: c.west)), high = frame.anchor.metres(CLLocationCoordinate2D(latitude: c.north, longitude: c.east))
             let near = simd_clamp(SIMD2(frame.eye.x, frame.eye.y), low, high), ground = frame.up(world.height(at: c.middle) ?? land)
             let away = simd_length(SIMD3(near.x, near.y, ground) - frame.eye)
@@ -114,8 +130,8 @@ final class BuildingPart: WorldPart {
         }
         for s in store.sets.sets {
             // (what is just beside the picture comes after what is in it: the map may turn. Of two wishes for one the later counts)
-            for c in s.cells(round: frame.middle, radius: BuildingChoice.round) { wish(c, 4) }
-            for c in s.cells(in: corners) { wish(c, 1) }
+            s.each(round: frame.middle, radius: BuildingChoice.round) { wish(s, $0, $1, 4, within: BuildingChoice.round) }
+            s.each(in: corners) { wish(s, $0, $1, 1) }
         }
         world.feed.want(source, Array(wishes.sorted { $0.rank < $1.rank }.prefix(limits.most)))
     }

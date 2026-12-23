@@ -2,6 +2,7 @@
 import CoreGraphics
 import CoreLocation
 import Foundation
+import os
 import simd
 import Testing
 @testable import Santiago
@@ -365,5 +366,36 @@ struct WorldTileTests {
             #expect(got.count == 4 && got[2] == .some(nil) && got[3] == .some(Array("/3".utf8)))
             #expect(round == 0 ? feed.counts.network == 3 && feed.counts.disk == 0 : feed.counts.disk == 3 && feed.counts.failed == 0)
         }
+    }
+
+    /// One that cannot be read is left out for a day, not loaded again every half minute; and a service that does not answer is told of.
+    @Test func whatCannotBeReadIsNotLoadedOverAndOver() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), asked = OSAllocatedUnfairLock(initialState: 0), refused = OSAllocatedUnfairLock(initialState: 0)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for _ in 0..<2 {
+            let feed = TileFeed(folder: folder, fetch: { url in
+                if url.path == "/proof" { return (Data(), 403) }
+                asked.withLock { $0 += 1 }
+                return url.path == "/1" ? (Data(), 403) : (Data("no".utf8), 200)
+            })
+            var got: [Int32] = []
+            let n = feed.add(Unreadable(refused: refused)) { k, blob in #expect(blob == nil); got.append(k.x) }
+            feed.want(n, [.init(key: TileKey(0, 0, 0), rank: 0)])
+            for _ in 0..<400 where got.isEmpty { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+            #expect(got == [0])
+            #expect(asked.withLock { $0 } == 1)
+        }
+        let feed = TileFeed(folder: folder, fetch: { _ in (Data(), 403) }), n = feed.add(Unreadable(refused: refused)) { _, _ in Issue.record("it is not known whether it is there") }
+        feed.want(n, [.init(key: TileKey(0, 1, 0), rank: 0)])
+        for _ in 0..<400 where refused.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(refused.withLock { $0 } == 1)
+    }
+
+    private struct Unreadable: TileSource {
+        let name = "unreadable", version = 1, refused: OSAllocatedUnfairLock<Int>
+        func url(_ k: TileKey) async throws -> URL? { URL(string: "test:/\(k.x)") }
+        func proof(_ k: TileKey) -> URL? { URL(string: "test:/proof") }
+        func refused(_ k: TileKey) { refused.withLock { $0 += 1 } }
+        func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? { throw BuildingFile.Failure.damaged }
     }
 }

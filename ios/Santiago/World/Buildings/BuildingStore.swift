@@ -11,9 +11,11 @@ final class StandingCell {
     let triangles: SIMD4<Int32>
     /// The number of each building.
     let keys: [UInt64]
+    /// Where it is, metres from the cell's middle.
+    let middles: [SIMD2<Float>]
     /// Which of its parts have roofs without walls.
     let canopies: [Bool]
-    var fade = BuildingFade()
+    var fade = BuildingFade(), hides = false
     /// Metres from the eye, and when it was last wanted.
     var away = 0.0, wanted = 0.0
 
@@ -29,7 +31,8 @@ final class StandingCell {
         }) else { return nil }
         (self.cell, self.key, self.head, self.parts, self.slice) = (cell, key, head, parts, slice)
         keys = blob.array(B.keys.rawValue)
-        guard keys.count == no else { return nil }
+        middles = blob.array(B.middles.rawValue)
+        guard keys.count == no, middles.count == no else { return nil }
         let infos = blob.array(B.infos.rawValue, as: BuildingInfo.self)
         canopies = parts.map { infos[$0.infos.range].contains { $0.flags & BuildingInfo.canopy != 0 } }
         frame = LocalFrame(cell.middle)
@@ -50,10 +53,11 @@ final class StandingCell {
     }
 
     /// Sets one of `BuildingInfo`'s flags for the buildings it holds for.
-    func mark(_ flag: UInt32, _ holds: (UInt64) -> Bool) {
+    func mark(_ flag: UInt32, _ holds: (UInt64) -> Bool) { mark(flag) { holds(keys[$0]) } }
+    func mark(_ flag: UInt32, one holds: (Int) -> Bool) {
         let list = (slice.buffer.contents() + infos).assumingMemoryBound(to: BuildingInfo.self)
-        for (i, k) in keys.enumerated() {
-            let isOne = holds(k)
+        for i in keys.indices {
+            let isOne = holds(i)
             if isOne != (list[i].flags & flag != 0) { list[i].flags ^= flag }
         }
     }
@@ -61,19 +65,40 @@ final class StandingCell {
 
 /// The cells that are there, those with nothing in them, and the memory they take.
 final class BuildingStore {
-    let sets: BuildingSets
+    private(set) var sets: BuildingSets
     private(set) var cells: [TileKey: StandingCell] = [:]
     /// Nothing is in them, or another set has their buildings.
     private(set) var empty: Set<TileKey> = []
     private(set) var bytes = 0
     var limit = 96 << 20
     var stations: StationBuildings?
-    /// The buildings landmarks stand for.
-    var replaced: Set<UInt64> = [] {
+    /// What stands in the place of some of them.
+    var replacing: [String: Replacing] = [:] {
         didSet {
-            let changed = replaced.symmetricDifference(oldValue)
-            for c in cells.values where c.keys.contains(where: changed.contains) { c.mark(BuildingInfo.hidden, replaced.contains) }
+            replaced = replacing.values.reduce(into: []) { $0.formUnion($1.keys) }
+            hide()
         }
+    }
+    private var replaced: Set<UInt64> = [], renewed: [Footprint] = []
+    /// How often each number is there.
+    private var there: [UInt64: Int] = [:]
+
+    /// Leaves out what something else stands for: by its number, and where not all of the numbers are to be found (the survey may have been
+    /// made anew since, with others) by its place, too.
+    private func hide() {
+        renewed = replacing.values.compactMap { r in r.keys.allSatisfy { there[$0] != nil } ? nil : r.place }
+        for c in cells.values { hide(c) }
+    }
+    private func hide(_ c: StandingCell) {
+        let near = renewed.filter { $0.isNear(c.cell.middle, SIMD2<Double>(c.head.reach)) }
+        // (most cells have nothing of it, now and before)
+        guard c.hides || !near.isEmpty || !replaced.isDisjoint(with: c.keys) else { return }
+        c.hides = false
+        c.mark(BuildingInfo.hidden, one: { i in
+            let isGone = replaced.contains(c.keys[i]) || !near.isEmpty && { let p = c.frame.place(SIMD2<Double>(c.middles[i])); return near.contains { $0.contains(p) } }()
+            if isGone { c.hides = true }
+            return isGone
+        })
     }
 
     init(sets: BuildingSets) { self.sets = sets }
@@ -90,9 +115,11 @@ final class BuildingStore {
         guard let slice else { return false }
         guard let c = StandingCell(cell, key, blob, slice) else { gpu.arena.give(slice, after: gpu.ring.frame); nothing(at: key); return true }
         if let stations { c.mark(BuildingInfo.station, stations.contains) }
-        if !replaced.isEmpty { c.mark(BuildingInfo.hidden, replaced.contains) }
         c.wanted = now
         cells[key] = c
+        for k in c.keys { there[k, default: 0] += 1 }
+        // (one of the numbers somebody waits for is here: that may put others right)
+        if !replacing.isEmpty { if replaced.isDisjoint(with: c.keys) { hide(c) } else { hide() } }
         bytes += slice.bytes
         // The other set has nothing where these stand: that need not be asked for.
         for middle in blob.array(BuildingMesh.Block.middles.rawValue, as: SIMD2<Float>.self) {
@@ -111,10 +138,21 @@ final class BuildingStore {
     /// Lets the cell go that nobody has wanted for longest. - Returns: false: all are being drawn
     private func drop(_ gpu: WorldGPU, now: Double) -> Bool {
         guard let c = cells.values.filter({ $0.fade.isGone(now) }).min(by: { $0.wanted < $1.wanted }) else { return false }
+        take(c, gpu)
+        return true
+    }
+
+    private func take(_ c: StandingCell, _ gpu: WorldGPU) {
         cells[c.key] = nil
+        for k in c.keys { if let n = there[k], n > 1 { there[k] = n - 1 } else { there[k] = nil } }
         bytes -= c.slice.bytes
         gpu.arena.give(c.slice, after: gpu.ring.frame)
-        return true
+    }
+
+    /// The tiles come from another folder from now on. What stands goes on standing where the cells are the same.
+    func move(to new: BuildingSets, _ gpu: WorldGPU) {
+        if !new.hasGrid(of: sets) { for c in Array(cells.values) { take(c, gpu) } }
+        (sets, empty) = (new, [])
     }
 
     /// All that is not drawn.

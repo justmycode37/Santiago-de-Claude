@@ -10,6 +10,8 @@ final class StationPart: WorldPart {
         var fades: [StationFade], aways: [Double], away = Double.infinity, isUp = false, wanted = 0.0, began = 0.0
         /// How much higher it counts as being than the land that hides it: more while the land there is only roughly known.
         var before = Float(StationPart.before)
+        /// Where its own houses and roofs are.
+        var place: Footprint?
         init(row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head) {
             (self.row, self.frame, self.level, self.slice, self.mesh) = (row, frame, level, slice, mesh)
             fades = mesh.pieces.map { _ in StationFade() }
@@ -161,7 +163,7 @@ final class StationPart: WorldPart {
                 let l = stands ? StationDetail.level(away: min(s.aways[i], most * 0.9), focal: frame.focal, tight: tight, now: s.fades[i].level) ?? .far : nil
                 if stands != s.isUp { s.fades[i] = StationFade(at: l) } else { s.fades[i].go(to: l, at: now) }
             }
-            if stands != s.isUp { s.isUp = stands; world.replace(station: keys[s.row] ?? [], stands) }
+            if stands != s.isUp { s.isUp = stands; world.replace(station: s.row, keys[s.row] ?? [], stands, by: s.place) }
             if s.away < most * 1.1 { s.wanted = now }
         }
         guard coming.count < 3 else { return }
@@ -184,7 +186,7 @@ final class StationPart: WorldPart {
 
     private func fetch(_ row: Int, _ file: StationFile, _ gpu: WorldGPU) async {
         defer { coming.remove(row); isStale = true }
-        guard let mesh = await Self.make(row, file, letters?.letters ?? [:], apart) else { broken.insert(row); return }
+        guard let (mesh, place) = await Self.make(row, file, letters?.letters ?? [:], apart) else { broken.insert(row); return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
         while bytes + head.bytes > Self.limit { guard drop(gpu, now: now) else { return } }
         var slice = gpu.arena.take(head.bytes)
@@ -193,15 +195,21 @@ final class StationPart: WorldPart {
         bytes += slice.bytes
         await Self.copy(mesh, head, Place(to: slice.contents))
         let s = Standing(row: row, frame: file.rows[row].frame, level: file.rows[row].level, slice: slice, mesh: head)
-        (s.wanted, s.began) = (now, now)
+        (s.wanted, s.began, s.place) = (now, now, place)
         standing[row] = s
     }
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> WorldStationMesh? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> (WorldStationMesh, Footprint?)? {
         guard let plan = try? file.plan(row) else { return nil }
-        return WorldStationMesh(plan, reach: Float(file.rows[row].reach), letters: letters, apart: apart)
+        // (what it has of its own of the surveyed buildings)
+        let own = plan.bodies.filter { $0.key != 0 && !apart.contains($0.key) && [.roof, .hall, .house].contains($0.kind) }
+        let place = Footprint(file.rows[row].frame, own.lazy.flatMap { b in stride(from: 0, to: b.corners.count - 2, by: 3).map { k in
+            func at(_ i: Int) -> SIMD2<Double> { let p = b.points[Int(b.corners[i])]; return SIMD2(Double(p.x), Double(p.y)) }
+            return (at(k), at(k + 1), at(k + 2))
+        } })
+        return (WorldStationMesh(plan, reach: Float(file.rows[row].reach), letters: letters, apart: apart), place)
     }
 
     @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {
