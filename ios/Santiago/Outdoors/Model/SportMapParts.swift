@@ -9,6 +9,8 @@ nonisolated struct SportInk: Hashable, Sendable {
 
     /// Lifts: grey, as black is a run.
     static let lift = SportInk(0x767676, dark: 0x8E8E8E)
+    /// Runs without a grade: a lighter grey than the lifts' (a darker one on the dark map).
+    static let ungraded = SportInk(0xA6A6AB, dark: 0x6E6E73)
     /// The names of runs and lifts.
     static let name = SportInk(0x2C2C2E, dark: 0xD1D1D6)
     /// On foot, as dots: as on the map of a journey (`Palette.walk`).
@@ -33,12 +35,12 @@ nonisolated extension Sport {
         case .intermediate: return SportInk(0xD8312B)
         case .advanced, .expert: return SportInk(0x111111, dark: 0xEEEEEE)
         case .freeride: return SportInk(0xE8A200)
-        case nil: return SportInk(0x7A7A80, dark: 0x9A9A9F)
+        case nil: return .ungraded
         }
     }
 
-    /// The hardest trails are dashed: colour alone does not tell them from S3 and S1. So are runs without a grade, grey as the lifts.
-    func isDashed(_ grade: Int?) -> Bool { self == .mtb ? (grade ?? 0) >= 4 : grade == nil }
+    /// The hardest trails are dashed: colour alone does not tell them from S3 and S1.
+    func isDashed(_ grade: Int?) -> Bool { self == .mtb && (grade ?? 0) >= 4 }
 
     /// SF Symbol of a place of the area.
     func placeSymbol(_ kind: String) -> String {

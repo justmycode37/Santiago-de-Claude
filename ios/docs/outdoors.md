@@ -40,10 +40,11 @@ symbols on a card's ground, as places are; the open one is in the accent.
 ## The map
 
 - `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another: `SportAreas.signs`), from zoom 10 its
-  runs by difficulty, one shape a colour (`SportMapParts`), the lifts in grey (black is a run), ski runs without a grade in grey dashes, from
+  runs by difficulty, one shape a colour (`SportMapParts`), the lifts in grey (black is a run), runs without a grade in a lighter one, from
   zoom 13.2 a sign for each place, then the names. Tapped: an area, a lift, a place. Held: "Ski here" and "Ski from here" on the card of
   the pin.
-- `SportWayLayer`: the way chosen, with the others faint: a lift is a whole line, a walk dots, a run or trail without a grade dashes.
+- `SportWayLayer`: the way chosen, with the others faint: a lift is a whole grey line, a run or
+  trail without a grade a lighter one, a walk dots. (MapKit draws dashed lines and dots two to three times as wide as asked for.)
 - `HikeMapLayer`: the network of signed routes while the list is open (its switch is in the list), a hike's trail, its start and end, and
   the point under the finger on the height profile. That point alone moves (`moveMarkers`), nothing else is drawn again.
 

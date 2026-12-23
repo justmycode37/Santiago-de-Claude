@@ -138,11 +138,11 @@ private struct HikeProfileCurve: View {
         let heights = profile.heightsShown, ink = Palette.accent
         Chart {
             ForEach(all, id: \.offset) { _, s in
-                AreaMark(x: .value("Distance", s.at.km), yStart: .value("Lowest", heights.lowerBound), yEnd: .value("Height", s.at.height), series: .value("Part", s.part))
+                AreaMark(x: .value("Distance", s.at.km), yStart: .value("Lowest", heights.lowerBound), yEnd: .value("Height", s.at.height), series: .value(Text(verbatim: ""), s.part))
                     .foregroundStyle(LinearGradient(colors: [ink.opacity(0.32), ink.opacity(0.06)], startPoint: .top, endPoint: .bottom))
             }
             ForEach(all, id: \.offset) { _, s in
-                LineMark(x: .value("Distance", s.at.km), y: .value("Height", s.at.height), series: .value("Part", s.part))
+                LineMark(x: .value("Distance", s.at.km), y: .value("Height", s.at.height), series: .value(Text(verbatim: ""), s.part))
                     .foregroundStyle(ink)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
