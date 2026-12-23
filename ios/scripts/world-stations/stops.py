@@ -64,6 +64,19 @@ def number(v, other):
     except ValueError: return other
 
 
+def whole(edges, way, far, most=17.):
+    """A kerb goes on where only a short straight piece of it has no street or track of its own in the map: `most` metres."""
+    n, out = len(edges), edges.copy(); turn = np.abs((np.diff(np.unwrap(np.arctan2(way[:, 1], way[:, 0])), append=0) + np.pi) % (2 * np.pi) - np.pi); last = np.arctan2(way[0, 1], way[0, 0]) - np.arctan2(way[-1, 1], way[-1, 0]); turn[-1] = abs((last + np.pi) % (2 * np.pi) - np.pi)
+    for i in np.flatnonzero(edges & ~np.roll(edges, -1)):
+        run, k, l = [], i, 0.
+        while turn[k] < .45:
+            k = (k + 1) % n
+            if edges[k]: out[run] = True; break
+            run.append(k); l += far[k]
+            if l > most or len(run) >= n: break
+    return out
+
+
 def things_of(d):
     """({platforms}, {roofs}, {things}, {decks}) of the whole country, LV95, heights over the land."""
     from catalogue import stations
@@ -111,6 +124,7 @@ def things_of(d):
             for k in tree.query(g, predicate='dwithin', distance=8.):
                 l = line[k]; a = l.project(g); at = np.array(l.interpolate(a).coords[0]); u = np.array(l.interpolate(min(l.length, a + 2)).coords[0]) - np.array(l.interpolate(max(0, a - 2)).coords[0]); u /= max(1e-6, np.hypot(*u))
                 if abs(way[i] / far[i] @ u) > .9 and np.hypot(*(mid[i] - at)) < half[k] + 2.2 and not shapely.LineString([at, mid[i]]).crosses(q): edges[i] = True; break
+        edges = whole(edges, way, far)
         # (the white line along the kerb: on tram platforms, and where there is one for the blind)
         mark = tram or t.get('tactile_paving') == 'yes'
         P.append(dict(poly=q, rings=rings, edges=[edges & mark] + [np.zeros(len(r), bool) for r in rings[1:]], over=h, deep=h + (1.6 if boat else .06)))
