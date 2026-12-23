@@ -7,10 +7,10 @@ extension LineColor {
     /// A line or bar in the colour (a ride on the map, the bar beside it in the timeline), moved off the background
     /// where the two would run together.
     var stroke: Color { Color(light: line, dark: darkLine) }
-    /// An outline for a badge whose colour is the page's.
+    /// An outline for a badge whose colour is the page's, on the theme where it is (black on dark, white on light).
     var outline: Color? {
-        guard let edge, let darkEdge else { return nil }
-        return Color(light: edge, dark: darkEdge)
+        guard edge != nil || darkEdge != nil else { return nil }
+        return Color(light: edge ?? bg, dark: darkEdge ?? bg)
     }
 }
 

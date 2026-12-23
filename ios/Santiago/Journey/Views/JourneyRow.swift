@@ -53,6 +53,7 @@ struct JourneyRow: View {
                     .labelStyle(TightLabel()).font(.subheadline).foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(row.gone ? 0.55 : 1)
         .padding(.vertical, 12)
         .background { if isSelected { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accent.opacity(0.12)).padding(.horizontal, -10).padding(.vertical, 2) } }

@@ -108,6 +108,39 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.phase, .failed("Start and destination can't be the same"))
     }
 
+    /// A day outside the timetable is refused with OUT_OF_RANGE: said with the days there are, and not asked again.
+    /// Any other refusal is a trip without a journey.
+    func testADayOutsideTheTimetable() async {
+        engine.plan = { _ in throw KanteError(reason: .refused, code: KanteError.outOfRange, message: "no timetable for 2026-12-18") }
+        store.query.date = Date(kante: Fx.noon + 10 * 86400)
+        await plan()
+        XCTAssertEqual(store.phase, .failed("The timetable for Fri 18 Dec isn't available yet — it covers trips until Sat 12 Dec."))
+        XCTAssertEqual(engine.plans.count, 1)
+        engine.plan = { _ in throw KanteError(reason: .refused, code: KanteError.invalidArgument, message: "coordinate outside the supported area") }
+        store.query.date = nil
+        await plan()
+        XCTAssertEqual(store.phase, .noRoute)
+    }
+
+    /// Past the timetable's edge a page is empty and has no other after it; one that is refused can be asked for again.
+    func testPagesAtTheEdgeOfTheTimetable() async {
+        engine.meta?.validTo = "2026-12-08"
+        let first = paged(Fx.direct("a", dep: 10))
+        engine.plan = { _ in first }
+        await plan()
+        XCTAssertTrue(store.canLater)
+        engine.plan = { _ in throw KanteError(reason: .refused, code: KanteError.outOfRange) }
+        await store.loadMore(earlier: false)
+        XCTAssertEqual(store.journeys.count, 1)
+        XCTAssertTrue(store.canLater)
+        XCTAssertNil(store.timetableEnd)
+        engine.plan = { _ in .init() }
+        await store.loadMore(earlier: false)
+        XCTAssertEqual(store.journeys.count, 1)
+        XCTAssertFalse(store.canLater)
+        XCTAssertEqual(store.timetableEnd, "No later journeys: the timetable ends on today.")
+    }
+
     func testAPageForTheTripBeforeIsNotPutOnTheNewOne() async {
         let pages = paged(Fx.direct("old", dep: 10))
         engine.plan = { _ in pages }

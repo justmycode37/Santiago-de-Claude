@@ -16,6 +16,13 @@ struct JourneyTimeSheet: View {
     @State private var date = AppClock.now
     @State private var isTouched = false
 
+    /// The app's language with a day of 24 hours, as every other time in the app is written.
+    private static var locale: Locale {
+        var parts = Locale.Components(locale: AppText.locale)
+        parts.hourCycle = .zeroToTwentyThree
+        return Locale(components: parts)
+    }
+
     private var covered: ClosedRange<Date> {
         meta.flatMap { JourneyTimeQuery.covered(validFrom: $0.validFrom, validTo: $0.validTo) } ?? Date.distantPast...Date.distantFuture
     }
@@ -37,6 +44,7 @@ struct JourneyTimeSheet: View {
                     DatePicker("Time", selection: picked, displayedComponents: .hourAndMinute)
                 }
                 .environment(\.timeZone, SwissTime.zone)
+                .environment(\.locale, Self.locale)
                 Section {
                     Button("Leave now") { onSearch(.init()); dismiss() }.disabled(query.isNow && !isTouched)
                 }
