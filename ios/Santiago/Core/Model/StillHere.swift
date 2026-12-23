@@ -12,11 +12,12 @@ nonisolated struct StillHere: Sendable {
     }
 
     /// Good enough to say what leaves from there and when to go (`LocationService.goodFix`).
-    static func isGood(_ fix: Fix, now: Double) -> Bool { fix.accuracy >= 0 && fix.accuracy < 500 && abs(now - fix.at) < 120 }
+    static func isGood(_ fix: Fix, now: Double) -> Bool { (0..<StartPosition.roughM).contains(fix.accuracy) && abs(now - fix.at) < StartPosition.freshS }
 
     enum Step: Equatable, Sendable {
         case rest
-        /// The exact position is wanted; `anew`: iOS is told to begin again, as it may have paused.
+        /// The exact position is wanted; `anew`: iOS is made to begin again (`LocationService.renew`), as it gives a phone
+        /// that has not moved a new one only then.
         case ask(anew: Bool)
     }
 
@@ -24,7 +25,7 @@ nonisolated struct StillHere: Sendable {
     static let renewS = 60.0
     /// A better fix than this is not waited for; a worse one is taken after `waitS`.
     static let exactM = 30.0, waitS = 10.0
-    /// Without any: told anew after `anewS`, and after `mostS` a rest as long (in a cellar none will come).
+    /// Without any: asked anew after `anewS`, and after `mostS` a rest as long (in a cellar none will come).
     static let anewS = 15.0, mostS = 30.0
 
     private var since: Double?, begun = 0.0, gaveUp: Double?

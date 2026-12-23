@@ -230,14 +230,13 @@ final class NowStoreTests: XCTestCase {
     // MARK: Where you are
 
     func testAGoodFixIsRecentAndClose() {
-        func fix(_ accuracy: Double, _ age: Double) -> Bool {
-            let t = Date(timeIntervalSince1970: 1_000_000)
-            return LocationService.isGood(.init(coordinate: .init(latitude: 46.95, longitude: 7.44), altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
-                                                timestamp: t.addingTimeInterval(-age)), now: t)
+        func isGood(_ accuracy: Double, _ age: Double) -> Bool {
+            fix(46.95, 7.44, accuracy: accuracy, age: age)
+            return app.location.goodFix != nil
         }
-        XCTAssertTrue(fix(80, 100))
-        XCTAssertFalse(fix(80, 121))
-        XCTAssertFalse(fix(1400, 1), "the phone mast's place")
-        XCTAssertFalse(fix(-1, 1), "not a place at all")
+        XCTAssertTrue(isGood(80, 100))
+        XCTAssertFalse(isGood(80, 121))
+        XCTAssertFalse(isGood(1400, 1), "the phone mast's place")
+        XCTAssertFalse(isGood(-1, 1), "not a place at all")
     }
 }
