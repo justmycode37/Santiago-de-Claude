@@ -46,9 +46,27 @@ nonisolated struct HikeRow: Identifiable, Hashable, Sendable {
             guard t[i] == "(", depth == 0 else { continue }
             let name = t[..<i].trimmingCharacters(in: .whitespacesAndNewlines), inside = t[t.index(after: i)...].dropLast()
             guard !name.isEmpty, inside.firstMatch(of: #/\s-\s/#) != nil else { return (t, "") }
-            return (name, String(inside).replacing(#/\s+-\s+/#, with: " – "))
+            return (name, dashed(inside))
         }
         return (t, "")
+    }
+
+    /// "A  -  B" → "A – B", in one pass: a name comes from a file, and may be long.
+    private static func dashed(_ s: Substring) -> String {
+        var out = "", part = "", i = s.startIndex
+        while i < s.endIndex {
+            let next = s.index(after: i)
+            if s[i] == "-", part.last?.isWhitespace == true, next < s.endIndex, s[next].isWhitespace {
+                while part.last?.isWhitespace == true { part.removeLast() }
+                out += part + " – "
+                part = ""
+                i = s[next...].firstIndex { !$0.isWhitespace } ?? s.endIndex
+            } else {
+                part.append(s[i])
+                i = next
+            }
+        }
+        return out + part
     }
 }
 
@@ -219,12 +237,14 @@ nonisolated extension Hike: Codable {
     }
 
     /// Kept hikes; one that is damaged is left out.
-    static func list(_ data: Data) -> [Hike] {
+    static func list(_ data: Data) -> (hikes: [Hike], isWhole: Bool) {
         struct Lossy: Decodable {
             var hike: Hike?
             init(from decoder: Decoder) throws { hike = try? Hike(from: decoder) }
         }
-        return (try? JSONDecoder().decode([Lossy].self, from: data))?.compactMap(\.hike) ?? []
+        guard let all = try? JSONDecoder().decode([Lossy].self, from: data) else { return ([], false) }
+        let hikes = all.compactMap(\.hike)
+        return (hikes, hikes.count == all.count)
     }
 
     /// A GPX file as a hike to keep: thinned, its positions to a decimetre. `fileName` names it where the file does not.

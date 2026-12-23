@@ -53,15 +53,34 @@ final class HikeStore {
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var measuring: Task<Void, Never>?
     @ObservationIgnored private var unsaved: Set<String> = []
+    /// Yours could not be read: nothing is written over them.
+    @ObservationIgnored private var isUnread = false
     private let file: URL
+    /// Where the system puts copies of files other apps hand over.
+    private let inbox: URL
     private let fetch: ServiceCall<URLRequest>
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    init(folder: URL = OutdoorFiles.folder, fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
+    init(folder: URL = OutdoorFiles.folder, inbox: URL = .documentsDirectory.appending(path: "Inbox"), fetch: @escaping @Sendable (URLRequest) async throws -> Data = HikeStore.ask) {
         file = folder.appendingPathComponent("hikes.json")
+        self.inbox = inbox
         self.fetch = ServiceCall(ask: fetch)
-        mine = (try? Data(contentsOf: file)).map(Hike.list) ?? []
+        readMine()
+    }
+
+    /// A damaged file is set aside before anything is written, so what is in it is not lost.
+    private func readMine() {
+        isUnread = false
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        guard let data = try? Data(contentsOf: file) else { isUnread = true; return }
+        let (hikes, isWhole) = Hike.list(data)
+        if !isWhole {
+            let aside = file.deletingLastPathComponent().appendingPathComponent("hikes-damaged-\(UUID().uuidString.prefix(8)).json")
+            do { try FileManager.default.copyItem(at: file, to: aside) } catch { isUnread = true }
+        }
+        mine += hikes.filter { h in !mine.contains { $0.id == h.id } }
+        if !isWhole, !isUnread { _ = save(mine) }
     }
 
     nonisolated static func ask(_ request: URLRequest) async throws -> Data {
@@ -205,6 +224,7 @@ final class HikeStore {
     }
 
     private func save(_ list: [Hike]) -> Bool {
+        guard !isUnread else { return false }
         guard let data = try? JSONEncoder().encode(list.filter { !unsaved.contains($0.id) }) else { return false }
         return OutdoorFiles.write(data, to: file)
     }
@@ -227,7 +247,8 @@ final class HikeStore {
 
     /// Reads a GPX file, keeps the hike and opens it.
     func importFile(_ url: URL) async {
-        switch await Self.read(url) {
+        if isUnread { readMine() }
+        switch await Self.read(url, inbox: inbox) {
         case .hike(let hike): keep(hike)
         case .failed(let text): message = text
         }
@@ -236,7 +257,7 @@ final class HikeStore {
     private enum Reading: Sendable { case hike(Hike), failed(String) }
 
     @concurrent
-    private static func read(_ url: URL) async -> Reading {
+    private static func read(_ url: URL, inbox: URL) async -> Reading {
         let mayRead = url.startAccessingSecurityScopedResource()
         defer { if mayRead { url.stopAccessingSecurityScopedResource() } }
         // (a file still in iCloud is fetched first)
@@ -249,8 +270,8 @@ final class HikeStore {
                 result = .hike(hike)
             }
         }
-        // (what another app hands over is a copy in Documents/Inbox: read, it can go)
-        if url.deletingLastPathComponent().lastPathComponent == "Inbox" { try? FileManager.default.removeItem(at: url) }
+        // (a copy the system made for us can go; any other file is the traveller's own, opened where it is)
+        if url.resolvingSymlinksInPath().deletingLastPathComponent().path == inbox.resolvingSymlinksInPath().path { try? FileManager.default.removeItem(at: url) }
         return result
     }
 

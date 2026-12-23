@@ -217,10 +217,65 @@ nonisolated struct Gpx: Sendable {
                 i += 1
             }
         }
-        let text = String(decoding: part[..<end], as: UTF8.self)
-            .replacing(#/<(author|link|extensions|copyright)(?=[\s\/>])(?:[^<>]*\/>|[\s\S]*?<\/\1\s*>)/#, with: "")
-        guard let raw = text.firstMatch(of: #/<name(?=[\s\/>])[^<>]*>([\s\S]*?)<\/name\s*>/#)?.output.1 else { return "" }
-        return unescaped(String(raw)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let own = without(["author", "link", "extensions", "copyright"], Array(part[..<end]))
+        var i = 0
+        while let tag = opening("name", own, from: i) {
+            if let gt = bracket(own, from: tag.upperBound), own[gt] == Self.gt {
+                // (an end missing here is missing further on too)
+                guard let close = closing("name", own, from: gt + 1) else { return "" }
+                return unescaped(String(decoding: own[(gt + 1)..<close.lowerBound], as: UTF8.self)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            i = tag.upperBound
+        }
+        return ""
+    }
+
+    /// Without these elements, whole or empty; one that never ends stays. Each byte is looked at a few times at most, whatever the file.
+    private static func without(_ names: [StaticString], _ x: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = [], i = 0, endless = Set<Int>()
+        out.reserveCapacity(x.count)
+        while i < x.count {
+            if x[i] == lt, let n = names.indices.first(where: { opens(names[$0], x, at: i) }) {
+                let after = i + 1 + names[n].utf8CodeUnitCount
+                if let end = bracket(x, from: after), x[end] == gt, x[end - 1] == slash { i = end + 1; continue }
+                if !endless.contains(n) {
+                    if let close = closing(names[n], x, from: after) { i = close.upperBound; continue }
+                    endless.insert(n)
+                }
+            }
+            out.append(x[i])
+            i += 1
+        }
+        return out
+    }
+
+    /// "<name", with the element's name ending there.
+    private static func opens(_ name: StaticString, _ x: [UInt8], at i: Int) -> Bool {
+        let after = i + 1 + name.utf8CodeUnitCount
+        return has(x, name, at: i + 1) && after < x.count && (isSpace(x[after]) || x[after] == slash || x[after] == gt)
+    }
+    private static func opening(_ name: StaticString, _ x: [UInt8], from start: Int) -> Range<Int>? {
+        var i = start
+        while i < x.count {
+            if x[i] == lt, opens(name, x, at: i) { return i..<(i + 1 + name.utf8CodeUnitCount) }
+            i += 1
+        }
+        return nil
+    }
+    /// The next "<" or ">".
+    private static func bracket(_ x: [UInt8], from i: Int) -> Int? { x[i...].firstIndex { $0 == lt || $0 == gt } }
+    /// "</name >"
+    private static func closing(_ name: StaticString, _ x: [UInt8], from start: Int) -> Range<Int>? {
+        var i = start
+        while i + 1 < x.count {
+            if x[i] == lt, x[i + 1] == slash, has(x, name, at: i + 2) {
+                var end = i + 2 + name.utf8CodeUnitCount
+                while end < x.count, isSpace(x[end]) { end += 1 }
+                if end < x.count, x[end] == gt { return i..<(end + 1) }
+            }
+            i += 1
+        }
+        return nil
     }
 
     private static func unescaped(_ s: String) -> String {

@@ -7,6 +7,19 @@ final class OutdoorsGpxTests: XCTestCase {
     private let two = #"<trkpt lat="47" lon="8"/><trkpt lat="47.01" lon="8.01"/>"#
     private func gpx(_ body: String) -> Gpx? { Gpx(text: "<gpx>\(body)</gpx>") }
 
+    func testANameThatNeverEndsIsQuick() {
+        let two = #"<trkpt lat="47" lon="8"/><trkpt lat="47.1" lon="8.1"/>"#
+        let started = Date()
+        for piece in ["<name>", "<link ", "<link>", "<author><name>", "</link ", "<name ", "&#", "(", " - ", " "] {
+            let many = String(repeating: piece, count: 20_000 / piece.count)
+            _ = Gpx(text: "<gpx><trk>\(many)<trkseg>\(two)</trkseg></trk></gpx>")
+            _ = HikeRow.split("A (b - c\(many)d)")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+        XCTAssertEqual(Gpx(text: "<gpx><trk><link href=\"x\"><text>no</text></link ><author/><extensions><name>no</name></extensions><name>Yes</name ><trkseg>\(two)</trkseg></trk></gpx>")?.name, "Yes")
+        XCTAssertEqual(HikeRow.split("N (A  -  B - C-D - )").stretch, "A – B – C-D – ")
+    }
+
     func testTracksAndRoutes() throws {
         let t = try XCTUnwrap(Gpx(text: "<?xml version=\"1.0\"?><gpx><metadata><name>File</name></metadata><trk><name>Gurten &amp; back</name>"
             + "<trkseg><trkpt lat=\"46.919\" lon=\"7.439\"><ele>560.5</ele></trkpt><trkpt lon='7.440' lat='46.920'/></trkseg>"
@@ -184,10 +197,11 @@ final class OutdoorsHikeTests: XCTestCase {
         XCTAssertEqual(h.reversed.stretch, "Napf – Trub")
         XCTAssertEqual(h.reversed.points.first?.at.lat, 47.03)
         XCTAssertEqual(Hike(gpx: Data(xml.replacingOccurrences(of: "Napf (Trub - Napf)", with: "").utf8), fileName: "Sunday.GPX", id: "1")?.name, "Sunday")
-        XCTAssertEqual(Hike.list(try JSONEncoder().encode([h])), [h])
+        XCTAssertEqual(Hike.list(try JSONEncoder().encode([h])).hikes, [h])
         let damaged = #"[{"id":"g:1","name":"A","stretch":"","points":[[8,47],[8,47.1,500]]},{"id":"s:1","name":"A","stretch":"","points":[[8,47],[8,47.1]]},{"id":"g:2","name":"A","stretch":"","points":[[8,97],[8,47.1]]},5]"#
-        XCTAssertEqual(Hike.list(Data(damaged.utf8)).map(\.id), ["g:1"])
-        XCTAssertEqual(Hike.list(Data("{}".utf8)), [])
+        XCTAssertEqual(Hike.list(Data(damaged.utf8)).hikes.map(\.id), ["g:1"])
+        XCTAssertFalse(Hike.list(Data(damaged.utf8)).isWhole)
+        XCTAssertEqual(Hike.list(Data("{}".utf8)).hikes, [])
     }
 
     func testSwisstopo() throws {
