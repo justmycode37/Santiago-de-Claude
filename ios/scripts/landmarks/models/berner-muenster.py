@@ -26,6 +26,11 @@ def build(b):
 
 # --- small Gothic pieces
 
+def band(b, *a, **k):
+    """A plinth or a string; from far it is left out (15 to 25 cm)."""
+    if b.lod < 2: b.band(*a, **k)
+
+
 def pinnacle(b, x, y, z0, z1, w, knobs=0, far=False, share=0.5):
     """A shaft with gablets and a spirelet; z1 is the measured top. knobs: rows of crockets, with a flower on top; 0 for the small ones."""
     if b.lod == 2 and not far: return
@@ -98,7 +103,7 @@ def window(u, z, w, h, depth=0.5, rise=None, shape='pointed', glass='glass'):
 def gothic(b, a, c, z0, z1, mat, wins, tone=None, **k):
     """A wall with traceried windows: [(Opening, number of lights, eyes, transoms)]."""
     b.wall(a, c, z0, z1, mat, [w[0] for w in wins], tone=tone); P, _ = b.on_wall(a, c)
-    for w in wins: tracery(b, P, w[0], w[1], eyes=w[2], transom=w[3] if len(w) > 3 else None)
+    for w in wins: w[1] and tracery(b, P, w[0], w[1], eyes=w[2], transom=w[3] if len(w) > 3 else None)
 
 
 def hut(b, x, y, face, z, w, h, back, pitch):
@@ -115,7 +120,7 @@ def nave(b):
     with b.part('nave'):
         for s in (-1, 1):
             a, c = ((6.0, -6.4), (61.0, -6.4)) if s < 0 else ((61.0, 6.4), (6.0, 6.4)); u = (lambda x: x - 6.0) if s < 0 else (lambda x: 61.0 - x)
-            mids = [11.3, 20.0, 27.7, 35.5, 43.2, 50.4, 57.0]; gothic(b, a, c, 546.4 if b.lod else 547.2, b.pick(555.5, 555.5, 556.5), W, [(window(u(x), 550.75, 2.85 if x < 48 else 2.4, 3.95, 0.5), 3, 1) for x in mids])
+            mids = [11.3, 20.0, 27.7, 35.5, 43.2, 50.4, 57.0]; gothic(b, a, c, 546.4 if b.lod else 547.2, b.pick(555.5, 555.5, 556.5), W, [(window(u(x), 550.2, 3.4 if x < 48 else 3.15, 4.35, 0.5), 3, 1) for x in mids])
         line = [(6.0, -6.4), *APSE[1:-1], (6.0, 6.4)]
         b.sweep(line, [(-0.05, 555.2), (0.12, 555.3), (0.5, 555.75), (0.52, 556.15), (-0.7, 556.3)], W, closed=False)
         pierced(b, offset(line, 0.32, False), 556.1, 557.2, 0.24, step=0.95)
@@ -142,14 +147,15 @@ def choir(b):
         for i in range(1, 4):  # the three tall windows of the apse
             a, c = APSE[i], APSE[i + 1]; l = math.dist(a, c); gothic(b, a, c, 532.8, T, W, [(window(l / 2, 539.0, 2.95, 14.0, 0.75), 4, 3, (545.0,))])
         b.wall((61, -6.4), (69.9, -6.4), 532.8, T, W, [window(1.75, 548.6, 1.6, 4.6), window(6.2, 548.6, 2.2, 4.8)]); gothic(b, (69.9, 6.4), (61, 6.4), 532.8, T, W, [(window(2.75, 539.0, 2.7, 14.0, 0.75), 4, 3, (545.0,))])
-        line = [(61.0, -6.4), *APSE[1:-1], (61.0, 6.4)]; b.band(line, 532.8, 535.0, 0.22, R, closed=False); b.sweep(line, [(-0.05, 538.0), (0.25, 538.1), (0.22, 538.35), (-0.05, 538.7)], W, closed=False)
+        line = [(61.0, -6.4), *APSE[1:-1], (61.0, 6.4)]; band(b, line, 532.8, 535.0, 0.22, R, closed=False); b.sweep(line, [(-0.05, 538.0), (0.25, 538.1), (0.22, 538.35), (-0.05, 538.7)], W, closed=False)
         for x, y, t in ((64.72, -6.4, 0), (69.85, -6.35, 22.5), (73.3, -2.5, 67.5), (73.3, 2.5, 112.5), (69.85, 6.35, 157.5), (64.72, 6.4, 180)): buttress_choir(b, x, y, t)
     with b.part('sacristy'):  # the low chapel at the south of the choir
         p = [(61.0, -13.2), (68.0, -13.2), (70.6, -10.9), (70.6, -7.8), (68.0, -5.4), (61.0, -5.4)]; q = [*p[:5]]
+        if b.lod == 2: p = [(61.0, -13.2), (69.7, -13.2), (69.7, -5.4), (61.0, -5.4)]; q = p[:3]
         for a, c in zip(q, q[1:]):
             l = math.dist(a, c); b.wall(a, c, 532.8, b.pick(543.4, 543.4, 543.6), W, [window(u, 536.8, 0.95, 2.6, 0.35, 0.7) for u in ((1.7, 5.2) if l > 6 else (l / 2,))] + ([window(u, 540.6, 0.6, 1.4, 0.3, 0.4) for u in (1.7, 5.2)] if l > 6 else []))
-        b.sweep(q, [(-0.05, 542.9), (0.25, 543.2), (0.3, 543.55), (-0.05, 543.7)], W, closed=False); b.roof(p, 543.6, [43, 43, 43, 43, 43, 90], ROOF)
-        b.band(q, 532.8, 535.2, 0.12, R, closed=False)
+        b.sweep(q, [(-0.05, 542.9), (0.25, 543.2), (0.3, 543.55), (-0.05, 543.7)], W, closed=False); b.roof(p, 543.6, [43] * (len(p) - 1) + [90], ROOF)
+        band(b, q, 532.8, 535.2, 0.12, R, closed=False)
         for x, y, t in ((64.5, -13.2, 0), (68.25, -13.1, 20), (70.6, -10.8, 70)):
             if b.lod < 2:
                 with b.at(x, y, turn=t): steps(b, -0.4, 0.4, 0.1, 532.8, [(-0.75, 541.3, 542.2)])
@@ -176,15 +182,14 @@ def slab(b, x0, x1, y0, y1, f, mat):
 def aisle(b, north):
     with b.part('aisle'):
         # the wall of the nave's five bays, that of the choir's two, that beside the tower
-        A = 16.55; big = [(window(x - 5.5, 537.75, 3.7, 5.55, 0.65), 5, 3) for x in (20.0, 27.7, 35.5, 43.2)]
+        A = 16.55; big = [(window(x - 5.5, 537.3, 4.4, 6.2, 0.65), 5, 3) for x in (20.0, 27.7, 35.5, 43.2)]
         first = [(window(8.0, 537.75, 2.6, 4.8, 0.65), 3, 1), (O(3.2, 534.0, 1.5, 3.6, 'pointed', 0.5, 'wood-dark', rise=1.0), 0, 0)]
         b.wall((5.5, -A), (48.5, -A), 532.6, 544.25, W, [w[0] for w in big + first]); P, _ = b.on_wall((5.5, -A), (48.5, -A)); [tracery(b, P, w[0], w[1], eyes=w[2]) for w in big + first[:1]]
-        gothic(b, (48.5, -13.5), (61.0, -13.5), 532.6, 545.86, W, [(window(2.4, 538.9, 2.6, 5.4, 0.6), 4, 3), (window(8.9, 537.9, 2.8, 6.2, 0.6), 4, 3)]); b.wall((48.5, -A), (48.5, -13.4), 532.6, 544.25, W, gable=[(A - 13.4, lean(-13.4) - 0.03)])
-        if not north and b.lod < 2: P, _ = b.on_wall((48.5, -13.5), (61, -13.5)); o = O(2.4, 534.2, 1.45, 3.4, 'pointed', 0, 'wood-dark', rise=1.0); b.face([P(s, z, 0.04) for s, z in o.outline()], 'wood-dark')
+        gothic(b, (48.5, -13.5), (61.0, -13.5), 532.6, 545.86, W, [(window(2.5, 538.6, 3.3, 6.0, 0.6), 4, 3), (window(9.1, 537.3, 3.6, 7.3, 0.6), 4, 3)] + ([(O(2.75, 534.4, 1.55, 3.2, 'pointed', 0.45, 'wood-dark', rise=1.0), 0, 0)] if not north and b.lod < 2 else [])); b.wall((48.5, -A), (48.5, -13.4), 532.6, 544.25, W, gable=[(A - 13.4, lean(-13.4) - 0.03)])
         gothic(b, (-9.9, -16.6), (5.6, -16.6), 532.6, 547.55, W, [(window(2.2, 538.6, 1.5, 5.2, 0.5), 2, 1), (window(9.6, 537.9, 3.2, 5.6, 0.65), 4, 3)])
-        for q, z in (([(5.5, -A), (48.5, -A), (48.5, -13.5)], 544.1), ([(48.5, -13.5), (61.0, -13.5), (61.0, -13.2)], 545.7), ([(-9.9, -16.6), (5.6, -16.6), (5.6, -16.3)], 547.2)): b.sweep(q, [(-0.05, z - 0.75), (0.1, z - 0.65), (0.42, z - 0.25), (0.45, z), (-0.35, z + 0.08)], W, closed=False)
-        b.band([(-9.9, -16.6), (5.6, -16.6)], 536.9, 537.25, 0.15, W, closed=False); b.band([(5.5, -A), (48.5, -A)], 536.9, 537.25, 0.15, W, closed=False); b.band([(48.2, -13.5), (61, -13.5)], 536.9, 537.25, 0.15, W, closed=False)
-        b.band([(-9.9, -16.6), (5.6, -16.6)], 532.6, 535.9, 0.14, R, closed=False); b.band([(5.5, -A), (48.5, -A)], 532.6, 535.6, 0.2, R, closed=False); b.band([(48.2, -13.5), (61, -13.5)], 532.6, 535.4, 0.2, R, closed=False)
+        for q, z in (([(5.5, -A), (48.5, -A), (48.5, -13.5)], 544.1), ([(48.5, -13.5), (61.0, -13.5), (61.0, -13.2)], 545.7), ([(-9.9, -16.6), (5.6, -16.6), (5.6, -16.3)], 547.2)): b.lod == 2 or b.sweep(q, [(-0.05, z - 0.75), (0.1, z - 0.65), (0.42, z - 0.25), (0.45, z), (-0.35, z + 0.08)], W, closed=False)
+        band(b, [(-9.9, -16.6), (5.6, -16.6)], 536.9, 537.25, 0.15, W, closed=False); band(b, [(5.5, -A), (48.5, -A)], 536.9, 537.25, 0.15, W, closed=False); band(b, [(48.2 if north else 53.45, -13.5), (61, -13.5)], 536.9, 537.25, 0.15, W, closed=False)
+        band(b, [(-9.9, -16.6), (5.6, -16.6)], 532.6, 535.9, 0.14, R, closed=False); band(b, [(5.5, -A), (48.7, -A)], 532.6, 534.4, 0.2, R, closed=False); band(b, [(48.2, -13.5), (61, -13.5)], 532.6, 534.35, 0.2, R, closed=False)
         pierced(b, [(5.6, -16.82), (48.3, -16.82)], 544.05, 545.2); pierced(b, [(48.4, -13.75), (60.8, -13.75)], 545.65, 546.85); pierced(b, [(-9.4, -16.85), (5.5, -16.85)], 547.15, 548.45)
         k = 0.05 if b.lod == 2 else 0.25; slab(b, 5.6, 61.0, -13.5 - k, -6.3, lean, ROOF); slab(b, 5.6, 48.45, -16.5 - k, -13.5 - k, lean, ROOF); slab(b, -7.1, 5.6, -16.55 - k, -6.4, lean_w, ROOF)
         if b.lod < 2: None
@@ -223,7 +228,7 @@ def prow(b, x, y, z0, stages):
 def pier(b, x, top):
     """One of the great buttresses: the flyer, the pier over the aisle with its pinnacles, the prow at the wall."""
     k = 0.66
-    if b.lod == 2: steps(b, x - 0.8, x + 0.8, -12.4, 532.6, [(-17.5, 544.6, 551.4)], 546.0); pinnacle(b, x, -13.75, 551.0, top, 1.05, far=True); return
+    if b.lod == 2: steps(b, x - 0.8, x + 0.8, -12.4, 532.6, [(-17.5, 544.6, 551.4)]); pinnacle(b, x, -13.75, 551.0, top, 1.05, far=True); return
     flyer(b, x, -12.45, 549.35, -6.45, 554.1)
     b.box(x - k, -15.0, 544.0, x + k, -12.4, 551.4, W); b.lod or b.box(x - k + 0.06, -16.6, 543.5, x + k - 0.06, -14.9, 549.0, W); pinnacle(b, x, -13.75, 551.3, top, 1.05, 2, far=True, share=0.62)
     pinnacle(b, x, -14.95, 550.0, 555.2, 0.62, 1); b.lod or pinnacle(b, x, -15.8, 548.0, 552.3, 0.55)

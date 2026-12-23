@@ -2,7 +2,7 @@
 
 A model's frame is metres east, north and up from its origin (latitude/longitude in landmarks.json). East and north are true
 metres on the ground, up is the height above sea (LN02) itself, so a corner at z = 541.2 is 541.2 m above sea."""
-import json, math, os
+import hashlib, json, math, os
 from pathlib import Path
 import numpy as np
 
@@ -29,12 +29,42 @@ def folder(id):
     return d
 
 
+PASSED = HERE / 'passed'  # one file for each landmark whose .slm passed check.py, with that file's sha256: only these are in the app's list
+
+
+def digest(id):
+    p = OUT / f'{id}.slm'; return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
+
+
+def passed(id):
+    """Whether the .slm that lies there now is the one that passed check.py."""
+    p = PASSED / f'{id}.txt'; return p.exists() and p.read_text().strip() == digest(id)
+
+
+def note(id, ok):
+    p = PASSED / f'{id}.txt'
+    if ok: PASSED.mkdir(exist_ok=True); p.write_text(digest(id) + '\n')
+    else: p.unlink(missing_ok=True)
+
+
 FILES = {'points': 'points.npz', 'surface': 'surface.npz', 'ground': 'ground.npz', 'above': 'above.json', 'buildings': 'buildings.npz'}
 
 
 def origin(l):
     """What a file in the shared folder must have been cropped for: it keeps this, so that a moved landmark is noticed."""
     return [round(l['lat'], 7), round(l['lon'], 7), float(l['radius'])]
+
+
+def lowered_land(l):
+    """`ground` in landmarks.json, where the drawn land pokes into a hollow building: {"max": metres above sea, "polygon": [[east, north], …] (metres
+    from the landmark's origin), "why": …}: inside the polygon the land is never higher than max. Returns it (or None) and what is wrong with it."""
+    g = l.get('ground')
+    if g is None: return None, []
+    g = g if isinstance(g, dict) else {}; number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e5; p = g.get('polygon'); bad = []
+    if not number(g.get('max')): bad.append('`ground` in landmarks.json has no height (`max`)')
+    if not (isinstance(p, list) and len(p) > 2 and all(isinstance(q, list) and len(q) == 2 and all(map(number, q)) for q in p)): bad.append('`ground` in landmarks.json has no `polygon`: [[east, north], …], at least three corners')
+    if not (isinstance(g.get('why'), str) and g['why'].strip()): bad.append('`ground` in landmarks.json has no reason (`why`)')
+    return (None if bad else g), bad
 
 
 def stale(l, missing=False):
