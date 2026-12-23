@@ -48,7 +48,6 @@ struct SourcesTests {
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = [
-            "LiveText.swift", "TripStatus.swift", "OnboardCard.swift", "TrackingScreen.swift", // Live
         ]
         var left = Set<String>()
         for s in Self.app {
@@ -63,8 +62,8 @@ struct SourcesTests {
     /// What is felt is said by its meaning: `.haptic(_:trigger:)` and `Haptics.play(_:)`. docs/design.md, "Haptics".
     @Test func hapticsAreSaidByTheirMeaning() throws {
         try #require(Self.app.count > 100)
-        // still to be done, with the trip under way (docs/design.md): whoever rewrites it takes it off the list
-        let open: Set<String> = ["TrackNotifier.swift"]
+        // still to be done, with the trip under way (docs/design.md): whoever rewrites one of these takes it off the list
+        let open: Set<String> = ["LeaveBell.swift", "TrackingStore.swift", "VehicleCardScreen.swift"]
         var left = Set<String>()
         for s in Self.app where s.name != "Haptics.swift" {
             for (i, line) in s.lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {

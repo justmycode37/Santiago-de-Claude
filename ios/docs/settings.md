@@ -22,7 +22,7 @@ sets the clock, adds dummy trips. What they report stays in English.
 
 Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
 address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in
-3D when tilted" is gone too: MapKit's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its layers button).
+3D when tilted" is gone too: the journey's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its layers button).
 
 ## The clock
 

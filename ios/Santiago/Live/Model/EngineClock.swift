@@ -14,6 +14,13 @@ nonisolated final class EngineClock: @unchecked Sendable {
 
     init() {}
 
+    #if DEBUG
+    /// For the scenes: a trip is looked at as if it were this much later (s).
+    nonisolated(unsafe) static var ahead = 0.0
+    #else
+    private static let ahead = 0.0
+    #endif
+
     /// An answer said it was `engine` (unix s) when the device's clock said `device`.
     func note(engine: Double, device: Double) {
         if era != AppClock.shared.era { era = AppClock.shared.era; last = 0 }
@@ -24,7 +31,7 @@ nonisolated final class EngineClock: @unchecked Sendable {
     /// The engine's clock now (unix s) for the device's `device`; never earlier than it has been.
     func now(device: Double = AppClock.now.timeIntervalSince1970) -> Double {
         if era != AppClock.shared.era { era = AppClock.shared.era; offset = 0; last = 0; corrected = AppClock.shared.offset }
-        last = max(last, device + offset - (AppClock.shared.offset - corrected))
+        last = max(last, device + offset - (AppClock.shared.offset - corrected) + Self.ahead)
         return last
     }
 }

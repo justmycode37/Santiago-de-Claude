@@ -28,7 +28,7 @@ struct Acknowledgement: Identifiable {
 
 /// A licence whose text the app has with it, as its publisher wrote it.
 enum LicenceText: String, CaseIterable {
-    case apache = "apache-2.0", odbl = "odbl-1.0"
+    case apache = "apache-2.0", odbl = "odbl-1.0", maplibre = "maplibre-bsd-2"
 
     struct Paragraph: Equatable {
         var text: String
@@ -67,7 +67,7 @@ extension Acknowledgement {
               notice: "Source: opentransportdata.swiss",
               pages: [page("opentransportdata.swiss", "https://opentransportdata.swiss/en/terms-of-use/")]),
         .init(name: "swisstopo",
-              use: "Addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and buildings of stations in 3D.",
+              use: "The map and its satellite pictures, addresses and building entrances (Amtliches Gebäudeadressverzeichnis), names of towns, mountains and lakes, heights, and buildings of stations in 3D.",
               notice: "© swisstopo",
               pages: [page("swisstopo.admin.ch", "https://www.swisstopo.admin.ch/"),
                       page("geo.admin.ch", "https://www.geo.admin.ch/en/general-terms-of-use-fsdi")]),
@@ -110,6 +110,10 @@ extension Acknowledgement {
               change: "The model’s weights were converted to Core ML and made smaller, and a step that shortens its result was added.",
               notice: "Copyright (c) Meta Platforms, Inc. and affiliates.", licence: "Apache License 2.0", text: .apache,
               pages: [page("github.com/facebookresearch/dinov2", "https://github.com/facebookresearch/dinov2")]),
+        .init(name: "MapLibre Native",
+              use: "Draws the map.",
+              notice: "Copyright (c) 2021 MapLibre contributors\nCopyright (c) 2018-2021 MapTiler.com\nCopyright (c) 2014-2020 Mapbox", licence: "BSD 2-Clause License", text: .maplibre,
+              pages: [page("maplibre.org", "https://maplibre.org/")]),
         .init(name: "SwiftProtobuf",
               use: "Reads and writes the messages to and from our server.",
               notice: "Copyright (c) 2014 - 2016 Apple Inc. and the project authors", licence: "Apache License 2.0 with Runtime Library Exception", text: .apache,
