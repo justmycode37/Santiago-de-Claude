@@ -1,5 +1,5 @@
 """python -m unittest kit.test_kit (from ios/scripts/landmarks): roofs close, solids look outwards, a file reads back as it was written."""
-import json, tempfile, unittest
+import io, json, sys, tempfile, unittest, urllib.error
 from unittest import mock
 from pathlib import Path
 import numpy as np
@@ -57,6 +57,14 @@ class Kit(unittest.TestCase):
             f = Path(d) / 'a'; f.mkdir(); np.savez(f / 'points.npz', xyz=np.zeros((1, 3)), origin=frame.origin(l)); np.savez(f / 'ground.npz', z=np.zeros(1)); (f / 'above.json').write_text(json.dumps({'origin': frame.origin(l)}))
             self.assertEqual(frame.stale(l), ['ground']); self.assertEqual(frame.stale(l, missing=True), ['surface', 'ground', 'buildings'])
             for change in (dict(lat=47.12346), dict(radius=60)): self.assertEqual(frame.stale({**l, **change}), ['points', 'ground', 'above'])
+
+    def test_photos_wait_when_turned_away(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent)); import photos
+        self.assertEqual([photos.ready(w) for w in (100, 1280, 1600, 9000)], [250, 1280, 1920, 3840])
+        no = urllib.error.HTTPError('u', 429, 'too many', {'Retry-After': '7'}, None); waits = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'SHARED', Path(d)), mock.patch.object(photos.time, 'sleep', waits.append), mock.patch.object(photos.urllib.request, 'urlopen', side_effect=[no, io.BytesIO(b'picture')]):
+            self.assertEqual(photos.ask('https://example.org/a', 1), b'picture')
+        self.assertEqual(waits, [7, 1, 1])
 
 
 if __name__ == '__main__': unittest.main()
