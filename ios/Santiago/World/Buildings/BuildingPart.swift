@@ -35,15 +35,17 @@ final class BuildingPart: WorldPart {
 
     // MARK: Which
 
-    /// Cached anchor-relative bounds per cell in a flat array, so frames never walk `store.cells` hash buckets.
-    private struct CellEntry {
-        let cell: StandingCell
-        let rx: Double, ry: Double, lowH: Double, highH: Double
-        let hasCanopy: Bool
-        var cx: Double = 0, cy: Double = 0
-    }
+    /// The camera the choice was last made for, and when. New tiles: it is made again.
+    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
+    private var quality = Budget.Quality(), moved: Int?
+    private var tight = 1.0, full = -Double.infinity
+    /// Farther away nothing is drawn when indirect draws are unavailable and too many cells are in view. And whether the choice made is still to be asked for.
+    private var crowd = Double.infinity, isWishing = false
     private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float, uniformOffset: Int, away: Double }
-    /// Compact canopy-only index ranges built lazily per canopy cell so `canopy` and 4× `canopyShadow` never submit non-canopy buildings.
+    private var solidDraws: [Draw] = [], fadingDraws: [Draw] = [], canopyDraws: [Draw] = []
+    private var icbRanges = (solid: 0..<0, fading: 0..<0, canopy: 0..<0, shadow: 0..<0)
+
+    /// Compact canopy-only index ranges keyed by live `StandingCell` identity (pruned when cells leave `store.cells`).
     private struct CanopyMesh {
         struct PartSpan { var partIndex: Int; var spans: (Range<Int>, Range<Int>, Range<Int>, Range<Int>) }
         var slice: WorldArena.Slice?
@@ -52,19 +54,11 @@ final class BuildingPart: WorldPart {
             switch l { case .near: p.spans.0; case .middle: p.spans.1; case .far: p.spans.2; case .block: p.spans.3 }
         }
     }
-
-    /// The camera the choice was last made for, and when. New tiles: it is made again.
-    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
-    private var quality = Budget.Quality(), moved: Int?
-    private var tight = 1.0, full = -Double.infinity
-    /// Farther away nothing is drawn when indirect draws are unavailable and too many cells are in view.
-    private var crowd = Double.infinity, isWishing = false
-    private var cells: [CellEntry] = [], cellsDirty = true, cachedAnchor: LocalFrame?
     private var canopyCache: [ObjectIdentifier: CanopyMesh] = [:]
-    private var solidDraws: [Draw] = [], fadingDraws: [Draw] = [], canopyDraws: [Draw] = []
-    private var icbRanges = (solid: 0..<0, fading: 0..<0, canopy: 0..<0, shadow: 0..<0)
 
-    private func buildCanopyMesh(_ c: StandingCell, _ gpu: WorldGPU) -> CanopyMesh {
+    private func canopyMesh(for c: StandingCell, _ gpu: WorldGPU) -> CanopyMesh {
+        let id = ObjectIdentifier(c)
+        if let existing = canopyCache[id] { return existing }
         let base = c.slice.buffer.contents()
         let vStride = MemoryLayout<BuildingVertex>.stride, iStride = MemoryLayout<BuildingInfo>.stride
         var packed: [UInt16] = [], partSpans: [CanopyMesh.PartSpan] = []
@@ -89,9 +83,12 @@ final class BuildingPart: WorldPart {
             let r = (filter(p.near), filter(p.middle), filter(p.far), filter(p.block))
             if !r.0.isEmpty || !r.1.isEmpty || !r.2.isEmpty || !r.3.isEmpty { partSpans.append(.init(partIndex: pi, spans: r)) }
         }
-        guard !packed.isEmpty, let slice = gpu.arena.take(packed.count * 2) else { return CanopyMesh(slice: nil, parts: partSpans) }
-        packed.withUnsafeBytes { if let src = $0.baseAddress { slice.contents.copyMemory(from: src, byteCount: $0.count) } }
-        return CanopyMesh(slice: slice, parts: partSpans)
+        let mesh = (!packed.isEmpty ? gpu.arena.take(packed.count * 2) : nil).map { slice -> CanopyMesh in
+            packed.withUnsafeBytes { if let src = $0.baseAddress { slice.contents.copyMemory(from: src, byteCount: $0.count) } }
+            return CanopyMesh(slice: slice, parts: partSpans)
+        } ?? CanopyMesh(slice: nil, parts: partSpans)
+        canopyCache[id] = mesh
+        return mesh
     }
 
     private func pruneCanopyCache(_ gpu: WorldGPU) {
@@ -100,31 +97,6 @@ final class BuildingPart: WorldPart {
         for (id, cm) in canopyCache where !live.contains(id) {
             if let slice = cm.slice { gpu.arena.give(slice, after: gpu.ring.frame) }
             canopyCache.removeValue(forKey: id)
-        }
-    }
-
-    private func syncCells(_ frame: WorldFrame, _ gpu: WorldGPU) {
-        if cellsDirty || cells.count != store.cells.count {
-            cells.removeAll(keepingCapacity: true)
-            cells.reserveCapacity(store.cells.count)
-            for c in store.cells.values {
-                let hasC = c.canopies.contains(true)
-                cells.append(CellEntry(cell: c, rx: Double(c.head.reach.x), ry: Double(c.head.reach.y),
-                                       lowH: c.head.level + Double(c.head.low), highH: c.head.level + Double(c.head.high), hasCanopy: hasC))
-                if hasC, canopyCache[ObjectIdentifier(c)] == nil { canopyCache[ObjectIdentifier(c)] = buildCanopyMesh(c, gpu) }
-            }
-            pruneCanopyCache(gpu)
-            cellsDirty = false
-            cachedAnchor = nil
-        }
-        if cachedAnchor != frame.anchor {
-            cachedAnchor = frame.anchor
-            let ax = frame.anchor.x, ay = frame.anchor.y, invM = 1.0 / frame.anchor.metre
-            for i in cells.indices {
-                let f = cells[i].cell.frame
-                cells[i].cx = (f.x - ax) * invM
-                cells[i].cy = (ay - f.y) * invM
-            }
         }
     }
 
@@ -137,13 +109,11 @@ final class BuildingPart: WorldPart {
                 guard let self, store.sets == sets else { return }
                 let now = ProcessInfo.processInfo.systemUptime
                 if !store.put(key, blob, gpu, now: now) { full = now; world?.soon(2.1) }
-                cellsDirty = true
+                pruneCanopyCache(gpu)
                 isStale = true
             }
         }
         if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
-        syncCells(frame, gpu)
-
         let has = chosen.map { simd_distance_squared($0.eye, frame.eye) > 4 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
@@ -156,29 +126,27 @@ final class BuildingPart: WorldPart {
         fadingDraws.removeAll(keepingCapacity: true)
         canopyDraws.removeAll(keepingCapacity: true)
         var moving = false, triangles = 0, calls = 0
-        let shift = frame.shift, rise = frame.rise
-        for e in cells {
-            let c = e.cell
+        for c in store.cells.values {
             if c.fade.isGone(now) { continue }
             let changes = c.fade.isMoving(now)
             moving = moving || changes
-            let low = SIMD3(e.cx - e.rx, e.cy - e.ry, (e.lowH - shift) * rise)
-            let high = SIMD3(e.cx + e.rx, e.cy + e.ry, (e.highH - shift) * rise)
-            guard frame.sees(low: low, high: high) else { continue }
+            let box = c.box(frame)
+            guard frame.sees(low: box.low, high: box.high) else { continue }
             let t = Float(c.fade.share(now))
-            let each = e.hasCanopy ? c.canopies.reduce(c.parts.count) { $0 + ($1 ? 2 : 0) } : c.parts.count
+            let hasCanopy = c.canopies.contains(true)
+            let each = hasCanopy ? c.canopies.reduce(c.parts.count) { $0 + ($1 ? 2 : 0) } : c.parts.count
             if let l = c.fade.level {
                 let shown: Float = changes ? t : 1
                 let d = Draw(cell: c, level: l, shown: shown, uniformOffset: 0, away: c.away)
                 if shown == 1 { solidDraws.append(d) } else { fadingDraws.append(d) }
-                if e.hasCanopy { canopyDraws.append(d) }
+                if hasCanopy { canopyDraws.append(d) }
                 triangles += Int(c.triangles[l.rawValue])
                 calls += each
             }
             if changes, let l = c.fade.before {
                 let d = Draw(cell: c, level: l, shown: t - 1, uniformOffset: 0, away: c.away)
                 fadingDraws.append(d)
-                if e.hasCanopy { canopyDraws.append(d) }
+                if hasCanopy { canopyDraws.append(d) }
                 triangles += Int(c.triangles[l.rawValue])
                 calls += each
             }
@@ -227,8 +195,9 @@ final class BuildingPart: WorldPart {
         asked = now
         guard let new = await BuildingSets.ask(fetch), new != store.sets, let gpu else { return }
         if let source { moved = source }
-        (source, isStale, cellsDirty) = (nil, true, true)
+        (source, isStale) = (nil, true)
         store.move(to: new, gpu)
+        pruneCanopyCache(gpu)
     }
 
     /// What the trees need of the draws, who come after.
@@ -240,16 +209,14 @@ final class BuildingPart: WorldPart {
         isStale = false
         quality = world.quality
         let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
-        let reach = limits.reach * world.quality.radius, isLoading = world.feed.isBusy
-        let shift = frame.shift, rise = frame.rise, eye = frame.eye
+        let reach = limits.reach * world.quality.radius
+        let isLoading = world.feed.isBusy
         var seen: [(away: Double, triangles: SIMD4<Int32>)] = [], near: [Double] = []
-        seen.reserveCapacity(cells.count)
-        for e in cells {
-            let c = e.cell
-            let low = SIMD3(e.cx - e.rx, e.cy - e.ry, (e.lowH - shift) * rise)
-            let high = SIMD3(e.cx + e.rx, e.cy + e.ry, (e.highH - shift) * rise)
-            c.away = simd_distance(simd_clamp(eye, low, high), eye)
-            guard frame.sees(low: low, high: high) else { continue }
+        for c in store.cells.values {
+            let box = c.box(frame)
+            c.away = simd_distance(simd_clamp(frame.eye, box.low, box.high), frame.eye)
+            // (also those that are left out for being too many: there may be room for them again)
+            guard frame.sees(low: box.low, high: box.high) else { continue }
             if c.away <= reach { near.append(c.away) }
             if !c.fade.isGone(now) { seen.append((c.away, c.triangles)) }
         }
@@ -259,8 +226,8 @@ final class BuildingPart: WorldPart {
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
-        for e in cells {
-            let c = e.cell, stands = c.fade.level != nil
+        for c in store.cells.values {
+            let stands = c.fade.level != nil
             // (what is there stays a little longer than what is not there comes)
             var isNear = isOn && c.away <= min(reach * (stands ? 1.1 : 1), crowd)
             // (sharp houses on land that is still coarse would stand in it or over it: they come once it is right to some points)
@@ -313,7 +280,8 @@ final class BuildingPart: WorldPart {
             let start = icb.count
             for d in canopyDraws {
                 let c = d.cell, bufAddr = c.slice.buffer.gpuAddress, placeAddr = ringBase + UInt64(d.uniformOffset)
-                if let cm = canopyCache[ObjectIdentifier(c)], let cSlice = cm.slice {
+                let cm = canopyMesh(for: c, world.gpu)
+                if let cSlice = cm.slice {
                     let cIdxBase = cSlice.buffer.gpuAddress + UInt64(cSlice.offset)
                     for ps in cm.parts {
                         let r = cm.span(ps, d.level)
@@ -410,7 +378,7 @@ final class BuildingPart: WorldPart {
         }
     }
 
-    /// Only the roofs without walls: few cells have any. Uses compact canopy-only index buffers so non-canopy buildings are never submitted.
+    /// Only the roofs without walls: few cells have any.
     private func canopies(_ e: any MTLRenderCommandEncoder, _ world: WorldContext, _ pipeline: any MTLRenderPipelineState, copies: Int) {
         e.setRenderPipelineState(pipeline)
         let ringBuf = world.gpu.ring.buffer
@@ -419,7 +387,8 @@ final class BuildingPart: WorldPart {
         var lastBuf: ObjectIdentifier?
         for d in canopyDraws {
             let c = d.cell, buf = c.slice.buffer, id = ObjectIdentifier(buf)
-            if let cm = canopyCache[ObjectIdentifier(c)], let cSlice = cm.slice {
+            let cm = canopyMesh(for: c, world.gpu)
+            if let cSlice = cm.slice {
                 var bound = false
                 for ps in cm.parts {
                     let r = cm.span(ps, d.level)
@@ -469,7 +438,6 @@ final class BuildingPart: WorldPart {
     func shrink() {
         if let gpu {
             store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime)
-            cellsDirty = true
             pruneCanopyCache(gpu)
         }
     }

@@ -34,8 +34,7 @@ final class TreePart: WorldPart {
     /// The least of these distances, as a share: only then are trees seen from less far. And the most, where few trees are in view.
     static let coarsest = 0.35, finest = 2.0
 
-    private struct GroveEntry { var grove: Grove, west: Double, north: Double, w: Double, h: Double, low: Double, high: Double }
-    private var groves: [TileKey: Grove] = [:], groveList: [GroveEntry] = [], grovesDirty = true, cachedAnchor: LocalFrame?
+    private var groves: [TileKey: Grove] = [:]
     private var lastWishEye = SIMD3<Double>(repeating: .nan), lastWishLook = SIMD3<Double>.zero, lastWishAt = -Double.infinity
     private var bytes = 0
     private var nothing: Set<TileKey> = []
@@ -172,42 +171,20 @@ final class TreePart: WorldPart {
         return moving
     }
 
-    private func syncGroves(_ frame: WorldFrame) {
-        if grovesDirty {
-            groveList.removeAll(keepingCapacity: true)
-            groveList.reserveCapacity(groves.count)
-            for g in groves.values {
-                groveList.append(GroveEntry(grove: g, west: 0, north: 0, w: 0, h: 0, low: Double(g.low), high: Double(g.low + g.range + g.tallest)))
-            }
-            grovesDirty = false
-            cachedAnchor = nil
-        }
-        if cachedAnchor != frame.anchor {
-            cachedAnchor = frame.anchor
-            let ax = frame.anchor.x, ay = frame.anchor.y, invM = 1.0 / frame.anchor.metre
-            for i in groveList.indices {
-                let r = groveList[i].grove.rect
-                groveList[i].west = (r.west - ax) * invM
-                groveList[i].north = (ay - r.north) * invM
-                groveList[i].w = r.width * invM
-                groveList[i].h = r.height * invM
-            }
-        }
-    }
-
-    /// The tiles within `reach` that may be on the screen: loaded groves from a flat array every frame; missing-tile grid scan throttled.
+    /// The tiles within `reach` that may be on the screen: loaded groves checked every frame; missing-tile grid scan throttled.
     private func look(_ frame: WorldFrame, _ ground: Double, _ reach: Double, _ count: Int) {
-        syncGroves(frame)
-        let eye = frame.eye, shift = frame.shift, rise = frame.rise, reachSq = reach * reach
-        for e in groveList {
-            let dx = max(0, e.west - eye.x, eye.x - e.west - e.w)
-            let dy = max(0, e.north - e.h - eye.y, eye.y - e.north)
+        let eye = frame.eye, anchor = frame.anchor, shift = frame.shift, rise = frame.rise, reachSq = reach * reach
+        let ax = anchor.x, ay = anchor.y, invM = 1.0 / anchor.metre
+        for g in groves.values {
+            let r = g.rect, west = (r.west - ax) * invM, north = (ay - r.north) * invM, w = r.width * invM, h = r.height * invM
+            let dx = max(0, west - eye.x, eye.x - west - w)
+            let dy = max(0, north - h - eye.y, eye.y - north)
             guard dx * dx + dy * dy < reachSq else { continue }
-            let a = SIMD3(e.west, e.north - e.h, (e.low - shift) * rise), b = SIMD3(e.west + e.w, e.north, (e.high - shift) * rise)
+            let a = SIMD3(west, north - h, (Double(g.low) - shift) * rise), b = SIMD3(west + w, north, (Double(g.low + g.range + g.tallest) - shift) * rise)
             let away = simd_length(simd_max(simd_max(a - eye, eye - b), .zero))
             guard away < reach, frame.sees(low: a, high: b) else { continue }
-            e.grove.used = count
-            seen.append(Seen(grove: e.grove, away: away, place: SIMD4(Float(e.west - eye.x), Float(e.north - eye.y), Float(e.w), Float(e.h))))
+            g.used = count
+            seen.append(Seen(grove: g, away: away, place: SIMD4(Float(west - eye.x), Float(north - eye.y), Float(w), Float(h))))
         }
 
         // Only scan the 2D `TreeGrid` for missing tiles when the camera moved or periodically (avoids ~350 hash + trig lookups per frame).
@@ -393,14 +370,12 @@ final class TreePart: WorldPart {
         guard groves[key] == nil, head.count == 4, !trees.isEmpty else { nothing.insert(key); return }
         while bytes + trees.count * MemoryLayout<TreeStand>.stride > limit, let old = groves.min(by: { $0.value.used < $1.value.used }), old.value.used < gpu.ring.frame - 8 { drop(old.key, gpu) }
         groves[key] = Grove(trees, head, TreeGrid.rect(key), used: gpu.ring.frame, asked: ProcessInfo.processInfo.systemUptime)
-        grovesDirty = true
         if groves.count > 700 { shrink() }
         if houses.count > 60 { houses.removeAll() }
     }
 
     private func drop(_ key: TileKey, _ gpu: WorldGPU) {
         guard let g = groves.removeValue(forKey: key), let s = g.slice else { return }
-        grovesDirty = true
         gpu.arena.give(s, after: gpu.ring.frame)
         bytes -= s.bytes
         g.slice = nil

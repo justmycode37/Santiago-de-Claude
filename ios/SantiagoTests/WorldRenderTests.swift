@@ -113,9 +113,19 @@ import Testing
             Waypoint(lat: 47.3755, lon: 8.5445, zoom: 16.4, pitch: 58, bearing: 185),
         ]),
         Flight(name: "zurich-z14", points: [
-            Waypoint(lat: 47.3779, lon: 8.5360, zoom: 14.0, pitch: 60, bearing: 115),
-            Waypoint(lat: 47.3765, lon: 8.5402, zoom: 14.0, pitch: 60, bearing: 140),
-            Waypoint(lat: 47.3745, lon: 8.5440, zoom: 14.0, pitch: 60, bearing: 165),
+            Waypoint(lat: 47.3770, lon: 8.5400, zoom: 14.0, pitch: 58, bearing: 0),
+            Waypoint(lat: 47.3770, lon: 8.5400, zoom: 14.0, pitch: 58, bearing: 180),
+            Waypoint(lat: 47.3770, lon: 8.5400, zoom: 14.0, pitch: 58, bearing: 360),
+        ]),
+        Flight(name: "bern-street", points: [
+            Waypoint(lat: 46.9490, lon: 7.4385, zoom: 16.8, pitch: 60, bearing: 70),
+            Waypoint(lat: 46.9486, lon: 7.4420, zoom: 16.8, pitch: 60, bearing: 95),
+            Waypoint(lat: 46.9482, lon: 7.4455, zoom: 16.8, pitch: 60, bearing: 120),
+        ]),
+        Flight(name: "cold-pan", points: [
+            Waypoint(lat: 47.0502, lon: 8.3093, zoom: 15.2, pitch: 60, bearing: 45),
+            Waypoint(lat: 47.0520, lon: 8.3160, zoom: 15.2, pitch: 60, bearing: 90),
+            Waypoint(lat: 47.0540, lon: 8.3220, zoom: 15.2, pitch: 60, bearing: 135),
         ]),
         Flight(name: "jungfrau", points: [
             Waypoint(lat: 46.9000, lon: 7.4800, zoom: 12.6, pitch: 60, bearing: 142),
@@ -133,7 +143,8 @@ import Testing
         ("bern-station", Waypoint(lat: 46.9489, lon: 7.4391, zoom: 16.2, pitch: 60, bearing: 85)),
         ("bern-oldtown", Waypoint(lat: 46.9478, lon: 7.4468, zoom: 16.5, pitch: 58, bearing: 105)),
         ("zurich-hb", Waypoint(lat: 47.3779, lon: 8.5402, zoom: 16.0, pitch: 60, bearing: 135)),
-        ("zurich-z14", Waypoint(lat: 47.3779, lon: 8.5402, zoom: 14.0, pitch: 60, bearing: 135)),
+        ("zurich-z14", Waypoint(lat: 47.3770, lon: 8.5400, zoom: 14.0, pitch: 58, bearing: 0)),
+        ("bern-street", Waypoint(lat: 46.9490, lon: 7.4385, zoom: 16.8, pitch: 60, bearing: 85)),
         ("bern-jungfrau", Waypoint(lat: 46.7600, lon: 7.6800, zoom: 13.0, pitch: 60, bearing: 144)),
         ("lauterbrunnen", Waypoint(lat: 46.5935, lon: 7.9091, zoom: 14.6, pitch: 60, bearing: 182)),
     ].flatMap { [ViewSpec(name: "\($0.0)-light", dark: false, at: $0.1), ViewSpec(name: "\($0.0)-dark", dark: true, at: $0.1)] }
@@ -226,13 +237,16 @@ import Testing
         if let bench = bench ?? (fetch ? "all" : nil) {
             let chosen = bench == "all" || bench == "1" ? Self.flights : Self.flights.filter { bench.split(separator: ",").map(String.init).contains($0.name) }
             for flight in chosen {
-                let (p, partNames) = try await Self.makeWorld(cache: cache, fetch: fetch, only: only)
+                let isCold = flight.name == "cold-pan"
+                let flightCache = isCold ? FileManager.default.temporaryDirectory.appending(path: "santiago-cold-\(UUID().uuidString)") : cache
+                defer { if isCold { try? FileManager.default.removeItem(at: flightCache) } }
+                let (p, partNames) = try await Self.makeWorld(cache: flightCache, fetch: fetch && !isCold, only: only)
                 p.renderer.profileParts = profile
                 let warmCams = stride(from: 0, through: 10, by: 1).map { i -> MapCamera in
                     let w = Self.point(along: flight, t: Double(i) / 10.0)
                     return p.camera(w.lat, w.lon, w.zoom, w.pitch, w.bearing)
                 }
-                var simTime = await Self.settle(p, warmCams, fetch: fetch, from: ProcessInfo.processInfo.systemUptime + 10.0)
+                var simTime = isCold ? (ProcessInfo.processInfo.systemUptime + 10.0) : await Self.settle(p, warmCams, fetch: fetch, from: ProcessInfo.processInfo.systemUptime + 10.0)
                 if fetch {
                     print("FETCH \(flight.name): counts=\(p.renderer.context.feed.counts)")
                 }
@@ -274,7 +288,7 @@ import Testing
                     func fmt(_ v: [Double]) -> String {
                         String(format: "%.3f/%.3f/%.3f/%.3f", Self.pct(v, 0.5), Self.pct(v, 0.95), Self.pct(v, 0.99), v.last ?? 0)
                     }
-                    let line = "BENCH \(flight.name) run=\(run): prep=\(fmt(prep))ms enc=\(fmt(enc))ms gpu=\(fmt(gpu))ms Minstr=\(fmt(instr)) draws=\(Int(Self.pct(draws, 0.5)))/\(Int(Self.pct(draws, 0.95)))/\(Int(draws.last ?? 0)) tris=\(Int(Self.pct(tris, 0.5)))/\(Int(Self.pct(tris, 0.95)))/\(Int(tris.last ?? 0))"
+                    let line = "BENCH \(flight.name) icb=\(p.renderer.gpu.icb != nil ? 1 : 0) run=\(run): prep=\(fmt(prep))ms enc=\(fmt(enc))ms gpu=\(fmt(gpu))ms Minstr=\(fmt(instr)) draws=\(Int(Self.pct(draws, 0.5)))/\(Int(Self.pct(draws, 0.95)))/\(Int(draws.last ?? 0)) tris=\(Int(Self.pct(tris, 0.5)))/\(Int(Self.pct(tris, 0.95)))/\(Int(tris.last ?? 0))"
                     print(line)
                     if Self.pct(gpu, 0.5) < bestGpu50 {
                         bestGpu50 = Self.pct(gpu, 0.5)
@@ -338,9 +352,19 @@ struct WorldFrameBenchTests {
             Waypoint(lat: 47.3755, lon: 8.5445, zoom: 16.4, pitch: 58, bearing: 185),
         ]),
         Flight(name: "zurich-z14", points: [
-            Waypoint(lat: 47.3779, lon: 8.5360, zoom: 14.0, pitch: 60, bearing: 115),
-            Waypoint(lat: 47.3765, lon: 8.5402, zoom: 14.0, pitch: 60, bearing: 140),
-            Waypoint(lat: 47.3745, lon: 8.5440, zoom: 14.0, pitch: 60, bearing: 165),
+            Waypoint(lat: 47.3770, lon: 8.5400, zoom: 14.0, pitch: 58, bearing: 0),
+            Waypoint(lat: 47.3770, lon: 8.5400, zoom: 14.0, pitch: 58, bearing: 180),
+            Waypoint(lat: 47.3770, lon: 8.5400, zoom: 14.0, pitch: 58, bearing: 360),
+        ]),
+        Flight(name: "bern-street", points: [
+            Waypoint(lat: 46.9490, lon: 7.4385, zoom: 16.8, pitch: 60, bearing: 70),
+            Waypoint(lat: 46.9486, lon: 7.4420, zoom: 16.8, pitch: 60, bearing: 95),
+            Waypoint(lat: 46.9482, lon: 7.4455, zoom: 16.8, pitch: 60, bearing: 120),
+        ]),
+        Flight(name: "cold-pan", points: [
+            Waypoint(lat: 47.0502, lon: 8.3093, zoom: 15.2, pitch: 60, bearing: 45),
+            Waypoint(lat: 47.0520, lon: 8.3160, zoom: 15.2, pitch: 60, bearing: 90),
+            Waypoint(lat: 47.0540, lon: 8.3220, zoom: 15.2, pitch: 60, bearing: 135),
         ]),
         Flight(name: "jungfrau", points: [
             Waypoint(lat: 46.9000, lon: 7.4800, zoom: 12.6, pitch: 60, bearing: 142),
