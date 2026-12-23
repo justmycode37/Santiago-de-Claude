@@ -18,7 +18,7 @@ struct SearchHistoryScreen: View {
             }
             if !entries.isEmpty {
                 Section {
-                    ForEach(entries) { HistoryRow(entry: $0) }
+                    ForEach(entries) { HistoryRow(entry: $0).groupedRow() }
                 } header: {
                     Text("Recent")
                 }
@@ -26,6 +26,7 @@ struct SearchHistoryScreen: View {
             if search.history.count > 0 {
                 Section {
                     Button("Clear search history", role: .destructive) { confirmClear = true }
+                        .foregroundStyle(Palette.alert)
                         .confirmationDialog(Text("Clear your recent and frequent searches on this device? Your saved places stay."),
                                             isPresented: $confirmClear, titleVisibility: .visible) {
                             Button("Clear search history", role: .destructive) {

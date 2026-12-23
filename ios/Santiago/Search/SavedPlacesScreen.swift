@@ -4,16 +4,17 @@ import SwiftUI
 /// (src/app/saved-places-ui.ts, "Saved places" in Settings). What is removed can be brought back for a few seconds.
 struct SavedPlacesScreen: View {
     @Environment(SearchStore.self) private var search
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var edited: SavedPlace?
 
     var body: some View {
         let favs = search.saved.favs, trips = search.savedTrips?.list() ?? []
         List {
             Section {
-                ForEach([SavedRole.home, .work], id: \.self) { role($0) }
+                ForEach([SavedRole.home, .work], id: \.self) { role($0).groupedRow() }
             }
             Section {
-                ForEach(favs) { fav($0) }
+                ForEach(favs) { fav($0).groupedRow() }
                     .onDelete { at in at.map { favs[$0] }.forEach(search.removeSaved) }
                     .onMove { from, to in
                         var ids = favs.map(\.id)
@@ -35,6 +36,7 @@ struct SavedPlacesScreen: View {
                             RowLabel(title: Text(verbatim: t.title), subtitle: t.subtitle, icon: SearchIcon(symbol: "bookmark.fill", tint: .rose))
                         }
                         .buttonStyle(.row)
+                        .groupedRow()
                     }
                     .onDelete { at in at.map { trips[$0] }.forEach(search.removeTrip) }
                 } header: {
@@ -50,20 +52,22 @@ struct SavedPlacesScreen: View {
     }
 
     @ViewBuilder private func role(_ role: SavedRole) -> some View {
+        // (large text needs the whole width: its button goes below)
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         if let s = search.saved.get(role) {
-            HStack(spacing: 12) {
+            row {
                 RowLabel(title: Text(role.word), subtitle: s.p.title, icon: role.icon)
                 Button("Change") { search.assignFromPage(role) }
                     .buttonStyle(.borderless).foregroundStyle(Palette.accentInk)
                     .accessibilityLabel(role == .home ? Text("Change home") : Text("Change work"))
             }
-            .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) } }
+            .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }.tint(Palette.rose) }
             .contextMenu {
                 Button("Change", systemImage: "pencil") { search.assignFromPage(role) }
                 Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }
             }
         } else {
-            HStack(spacing: 12) {
+            row {
                 RowLabel(title: Text(role.word), subtitle: "Not set", icon: role.icon)
                 Button("Set") { search.assignFromPage(role) }
                     .buttonStyle(.borderless).foregroundStyle(Palette.accentInk)
@@ -125,7 +129,7 @@ struct SavedPlaceEditor: View {
                     Text("Symbol")
                 }
                 Section {
-                    Button("Remove", role: .destructive) { dismiss(); search.removeSaved(place) }
+                    Button("Remove", role: .destructive) { dismiss(); search.removeSaved(place) }.foregroundStyle(Palette.alert)
                 }
             }
             .navigationTitle(Text("Saved place"))

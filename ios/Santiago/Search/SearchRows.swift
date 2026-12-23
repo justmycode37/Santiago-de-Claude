@@ -39,6 +39,9 @@ extension View {
             .listRowSeparator(separator)
     }
 
+    /// A row of a grouped list: a `RowLabel` brings its own space above and below.
+    func groupedRow() -> some View { listRowInsets(EdgeInsets(top: 1, leading: 16, bottom: 1, trailing: 16)) }
+
     /// A list in the sheet: plain, on the sheet's own glass.
     func sheetList() -> some View {
         listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(.bottom, 24, for: .scrollContent)
@@ -113,6 +116,8 @@ struct FoundRow: View {
     @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
+
     private var place: AppPlace { result.appPlace }
     private var isStop: Bool { place.kind == .stop }
     /// While Home or Work is being set a row only sets it.
@@ -136,7 +141,7 @@ struct FoundRow: View {
             if !isPlain, isStop {
                 Button("Departures", systemImage: "clock") { search.openDepartures(place) }
                     .buttonStyle(.chip())
-                    .padding(.leading, 48)
+                    .padding(.leading, 36 * min(max(scale, 1), 1.5) + 12) // (in line with the name, beside the icon)
                     .padding(.bottom, 10)
                     .accessibilityHidden(true)
             }
