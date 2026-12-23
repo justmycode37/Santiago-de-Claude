@@ -17,8 +17,24 @@ final class LiveVehiclesStore {
     let layout = VehicleLayout()
     /// The vehicle whose card is open (`tripID|serviceDate`).
     var selectedKey: String?
+    /// The one tapped on the map, whose card does not follow it until asked to.
+    private(set) var tappedKey: String?
     /// The vehicle the camera follows.
-    private(set) var followedKey: String?
+    private(set) var followedKey: String? { didSet { if followedKey != oldValue { update() } } }
+    /// The line whose vehicles alone are shown, at any zoom, within the part of the map it was found in.
+    private(set) var line: LineSearch.Group?
+    /// The trip of the vehicle whose card is open, or that is followed.
+    private(set) var trip: Trip?
+
+    /// What `GetTrip` says of a vehicle, asked again every 30 s.
+    struct Trip {
+        let key: String
+        var trip: Kante_V1_Trip?
+        /// On the engine's clock.
+        var at = 0.0
+        var failure: VehicleStatus.Failure?
+        fileprivate let opened = ContinuousClock.now
+    }
     /// The vehicle you are on while a trip is followed: ringed like the followed one, without moving the camera.
     var mineKey: String?
     /// How many vehicles are known (for the card's "not on the map").
@@ -53,7 +69,11 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var lastFollowMove = Date.distantPast
+    @ObservationIgnored private var cam = VehicleCam()
+    @ObservationIgnored private var camTask: Task<Void, Never>?
+    /// The place the map has been taken to for a vehicle that is nowhere.
+    @ObservationIgnored private var stillAt: CLLocationCoordinate2D?
+    @ObservationIgnored private var tripTask: Task<Void, Never>?
     @ObservationIgnored private var active = true
     @ObservationIgnored private let makes = VehicleMakes()
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
@@ -69,7 +89,7 @@ final class LiveVehiclesStore {
     /// Whether the map shows them now: Settings has them on and the map is close enough, or a journey's rides are watched.
     private var wanted: Bool {
         guard active else { return false }
-        if watched != nil { return true }
+        if watched != nil || line != nil || followedKey != nil { return true }
         return app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.zoom >= Self.minZoom
     }
 
@@ -80,15 +100,15 @@ final class LiveVehiclesStore {
             if box != nil || !vehicles.isEmpty { stop() }
             return
         }
-        let trips = watched, view: LiveBox
-        if let trips, !trips.isEmpty, let v = watchedView { view = v } else if let r = app.map.region {
+        let trips = line == nil ? watched : nil, view: LiveBox
+        if let b = line?.box { view = LiveBox(south: b.south, west: b.west, north: b.north, east: b.east) } else if let trips, !trips.isEmpty, let v = watchedView { view = v } else if let r = app.map.region {
             view = LiveBox(LiveRegion(latitude: r.center.latitude, longitude: r.center.longitude, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta))
         } else { return }
-        let mode = trips.map { "trips:" + $0.sorted().joined(separator: ",") } ?? "map"
+        let mode = line.map { "line:\($0.id)" } ?? trips.map { "trips:" + $0.sorted().joined(separator: ",") } ?? (app.settings.settings.liveVehicles ? "map" : "one:\(followedKey ?? "")")
         if mode == self.mode, let box, box.contains(view) { return } // still covered: the stream or poll goes on as it is
         if mode != self.mode { stop() } else { cancelFetching() }
         self.mode = mode
-        let padded = VehicleMotion.pad(view, trips != nil ? 0.3 : 0.35)
+        let padded = VehicleMotion.pad(view, line != nil ? 0 : trips != nil ? 0.3 : 0.35)
         guard padded.isAskable else { box = nil; return }
         box = padded
         generation += 1
@@ -100,7 +120,7 @@ final class LiveVehiclesStore {
     /// The app goes to the background (no point in moving vehicles nobody sees) or comes back.
     func setActive(_ on: Bool) {
         active = on
-        if on { update() } else { stop() }
+        if on { cam.resume(); update() } else { stop() }
     }
 
     /// Only the vehicles of these trips (`tripID|serviceDate`), at any zoom, in or around `view`; nil: the map's again.
@@ -108,9 +128,20 @@ final class LiveVehiclesStore {
         guard watched != trips || watchedView != view else { return }
         watched = trips
         watchedView = view
+        if line != nil { return }
         if trips == nil { mode = ""; stop() }
         update()
     }
+
+    /// Shows a line's vehicles alone ("Tram 6" in the search); nil: the map's again.
+    func show(line group: LineSearch.Group?) {
+        guard line?.id != group?.id else { return }
+        line = group
+        stop()
+        update()
+    }
+    /// Those of the line shown: as last heard, else as they were found.
+    var lineVehicles: [Kante_V1_Vehicle] { lastAnswer == nil || line == nil ? line?.vehicles ?? [] : vehicles.compactMap { answers[$0.id] } }
 
     private func cancelFetching() {
         streamTask?.cancel()
@@ -197,7 +228,11 @@ final class LiveVehiclesStore {
         lastAnswer = now
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
-        var list = answer.vehicles.filter { watched == nil || watched!.contains($0.tripKey) }
+        var list = answer.vehicles.filter { v in
+            if v.tripKey == followedKey { return true }
+            if let line { return v.hasLine && LineSearch.key(v.line) == line.id }
+            return watched?.contains(v.tripKey) ?? app.settings.settings.liveVehicles
+        }
         // the nearest the view's middle first, as many as a phone draws smoothly (the one followed is never left out)
         if list.count > Self.cap, let c = app.map.region?.center {
             let kx = cos(c.latitude * .pi / 180)
@@ -249,7 +284,6 @@ final class LiveVehiclesStore {
         if age > VehicleLook.dropAfter { clear(); return }
         if isStale != (age > VehicleLook.dimAfter) { isStale.toggle() }
         layout.step(vehicles, at: engineNow(), clock: CACurrentMediaTime()) { _ in false } // (the map does the rest)
-        followCamera()
     }
 
     // MARK: A vehicle
@@ -260,33 +294,91 @@ final class LiveVehiclesStore {
     /// Where it is shown now.
     func coordinate(of key: String) -> CLLocationCoordinate2D? { layout.shown[key]?.coordinate }
 
-    /// Follows a vehicle with the camera ("Follow" on its card) until `stopFollowing()` or the traveller moves the map.
+    /// Its card opens: its trip is asked for now and every 30 s, until `close(_:)`.
+    func open(_ key: String) {
+        selectedKey = key
+        guard trip?.key != key else { return }
+        trip = Trip(key: key)
+        tripTask?.cancel()
+        let parts = key.split(separator: "|", maxSplits: 1).map(String.init), kante = kante
+        guard parts.count == 2 else { return }
+        tripTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let t = try await kante.trip(.with { $0.id = parts[0]; $0.date = parts[1] })
+                    guard let self, !Task.isCancelled, trip?.key == key else { return }
+                    (trip!.trip, trip!.at, trip!.failure) = (t, engineNow(), nil)
+                } catch {
+                    guard let self, !Task.isCancelled, trip?.key == key else { return }
+                    let why = (error as? KanteError)?.reason
+                    trip!.failure = why == .refused ? .refused : why == .off ? .off : .down
+                }
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+    func close(_ key: String) {
+        if tappedKey == key { tappedKey = nil }
+        guard selectedKey == key else { return }
+        selectedKey = nil
+        if followedKey == key { stopFollowing() }
+        tripTask?.cancel()
+        (tripTask, trip) = (nil, nil)
+    }
+
+    /// What its card says of it now, and where it is by its times where the live map does not have it. `board`: the stop it is looked at from.
+    func status(of key: String, board: UInt32?) -> VehicleStatus.Said {
+        let t = trip?.key == key ? trip : nil, v = coordinate(of: key) == nil ? nil : answers[key]
+        let known = VehicleStatus.Known(vehicle: v, age: isStale ? 1 : 0, trip: t?.trip, tripAt: t?.at ?? 0, failure: t?.failure, board: board,
+                                        isNew: t.map { ContinuousClock.now - $0.opened < .seconds(1.5) } ?? true)
+        return VehicleStatus.said(known, now: engineNow())
+    }
+
+    /// Follows a vehicle with the camera until `stopFollowing()` or the traveller moves or turns the map; a pinch or a tilt keeps it.
     func follow(_ key: String) {
-        lastFollowMove = .distantPast
-        // the traveller pans the map: the camera is theirs again (a pinch keeps the vehicle, nearer or further)
-        app.map.takeCamera(self) { [weak self] in self?.followedKey = nil }
+        app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.endFollowing() }
         followedKey = key
-        // it may be outside the box the map asks for: it is asked for too, as it stands
-        followCamera()
+        (cam, stillAt) = (VehicleCam(), nil)
+        camTask?.cancel()
+        camTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.followCamera()
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
     }
 
     func stopFollowing() {
-        followedKey = nil
+        endFollowing()
         app.map.releaseCamera(self)
+    }
+    private func endFollowing() {
+        camTask?.cancel()
+        (camTask, followedKey) = (nil, nil)
     }
 
     private func followCamera() {
-        guard let key = followedKey else { return }
-        guard let c = coordinate(of: key), AppClock.now.timeIntervalSince(lastFollowMove) > 0.9 else { return }
-        lastFollowMove = AppClock.now
-        app.map.setCamera(center: c, distance: min(max(600, app.map.distance), 4000), heading: 0, pitch: 0, duration: 1, curve: .linear, by: self)
+        guard active, let key = followedKey, !app.map.isTouched else { return }
+        let time = CACurrentMediaTime()
+        if let p = coordinate(of: key) ?? status(of: key, board: nil).place {
+            stillAt = nil
+            guard let to = cam.follow(p, at: time) else { return }
+            app.map.setCamera(center: to.center, zoom: to.isFirst ? max(app.map.zoom, VehicleCam.zoom) : nil, duration: to.isFirst ? VehicleCam.firstS : VehicleCam.glideS,
+                              curve: to.isFirst ? .smooth : .linear, by: self)
+        } else if let t = trip?.trip, let end = t.position.state == .ended ? t.calls.last : t.calls.first(where: { !$0.skipped }) {
+            // (not on its way, or over: where it starts or ended)
+            let at = end.quay.pos.coordinate
+            guard stillAt?.isSame(as: at) != true else { return }
+            stillAt = at
+            app.map.setCamera(center: at, zoom: VehicleCam.zoom, duration: VehicleCam.firstS, by: self)
+        }
     }
 }
 
 extension LiveVehiclesStore: VehicleSource {
     var focusedVehicle: String? { followedKey ?? mineKey }
     var openVehicle: String? { selectedKey }
-    var showsAtAnyZoom: Bool { watched != nil }
+    var showsAtAnyZoom: Bool { watched != nil || line != nil || followedKey != nil }
 
     /// The map's own knowledge, once it is read: where the trams halt, and the tunnels.
     func know(_ stops: StopIndex?, _ tunnels: RailTunnels?) {
@@ -307,7 +399,7 @@ extension LiveVehiclesStore: VehicleSource {
     }
 
     func vehicleTapped(_ id: String) {
-        selectedKey = id
+        (selectedKey, tappedKey) = (id, id)
         if case .vehicle? = app.path.last { app.path.removeLast() }
         app.open(.vehicle(id))
     }

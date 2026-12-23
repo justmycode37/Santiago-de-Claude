@@ -1,81 +1,77 @@
 import SwiftUI
 
-/// A vehicle tapped on the map (src/app/live-vehicles.ts popup, vehicle-follow.ts): its line and where it goes, how late it
-/// is and how sure that is, and the stops it still has to call at (`GetTrip`, asked again every 30 s). "Follow" puts the
-/// camera on it.
+/// A vehicle (src/app/live-vehicles.ts popup, vehicle-follow.ts): its line and where it goes, what is known of where it is, how late and
+/// how full it is, and the stops it still calls at. The camera follows it at once where it was chosen in a list, from a tap on the map
+/// with "Follow".
 struct VehicleCardScreen: View {
     let key: String
 
     @Environment(AppModel.self) private var app
     @Environment(LiveVehiclesStore.self) private var vehicles
     @Environment(OnboardStore.self) private var onboard
-
-    @State private var trip: Kante_V1_Trip?
-    @State private var failed = false
+    @Environment(TrackingStore.self) private var tracking
 
     private var vehicle: Kante_V1_Vehicle? { vehicles.vehicle(key) }
-    private var line: Kante_V1_Line? { vehicle?.line ?? trip?.line }
+    private var trip: Kante_V1_Trip? { vehicles.trip.flatMap { $0.key == key ? $0.trip : nil } }
 
     var body: some View {
-        List {
-            if let line {
-                Section {
-                    header(line)
-                    status
-                }
-                .listRowSeparator(.hidden)
-            }
-            actions
-            stops
+        ScrollView {
+            // (what is said of it moves on by the clock)
+            TimelineView(.periodic(from: .now, by: 1)) { _ in content }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
         }
-        .listStyle(.plain)
-        .navigationTitle(Text("Vehicle"))
+        .sceneScroll()
+        .safeAreaBar(edge: .bottom, spacing: 0) { actions }
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { vehicles.selectedKey = key }
-        .onDisappear {
-            if vehicles.selectedKey == key { vehicles.selectedKey = nil }
-            if vehicles.followedKey == key { vehicles.stopFollowing() }
+        .onAppear {
+            vehicles.open(key)
+            if vehicles.tappedKey != key, vehicles.followedKey != key { vehicles.follow(key) }
         }
-        .task(id: key) { await load() }
+        .onDisappear { if !app.path.contains(.vehicle(key)) { vehicles.close(key) } }
+        .sensoryFeedback(.selection, trigger: vehicles.followedKey)
     }
 
-    // MARK: Header
+    private var content: some View {
+        let said = vehicles.status(of: key, board: board), next = nextCall
+        return VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)).font(.title3) }
+                    if !headsign.isEmpty { Text(verbatim: headsign).font(.largeTitle.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2).fixedSize(horizontal: false, vertical: true) }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Text(verbatim: said.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+                if vehicle?.extra == true { Text("Extra journey, not in the timetable").foregroundStyle(.secondary) }
+                lateness(next)
+                if let o = trip.flatMap({ VehicleStatus.occupancy($0, from: next?.seq ?? 0) }) { crowding(o) }
+            }
+            stops(next)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-    private func header(_ line: Kante_V1_Line) -> some View {
-        let headsign = vehicle?.headsign ?? trip?.headsign ?? ""
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            LineBadge(line, headsign: headsign)
-            Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
-            Text(headsign.isEmpty ? "—" : headsign).font(.title3.weight(.semibold)).lineLimit(2)
+    private var headsign: String { vehicle?.headsign ?? trip?.headsign ?? "" }
+
+    @ViewBuilder private func lateness(_ next: Kante_V1_StopCall?) -> some View {
+        if trip?.cancelled == true {
+            Text("Cancelled today").foregroundStyle(Palette.alert).fontWeight(.semibold)
+        } else if let next, LiveText.isLive(trip?.liveInfo ?? vehicle?.liveInfo) {
+            let late = next.delayMinutes
+            if late == 0 { Text("On time").fontWeight(.semibold) } else {
+                Text(late > 0 ? "\(late) min late" : "\(-late) min early").foregroundStyle(late > 0 ? Palette.alert : .primary).fontWeight(.semibold)
+            }
         }
     }
 
-    /// How late, and how sure the engine is of where it is.
-    @ViewBuilder private var status: some View {
-        let info = trip?.liveInfo ?? vehicle?.liveInfo
-        let honest = LiveText.honesty(info, LiveText.Context(basis: vehicle?.basis ?? .unspecified), detailed: true)
-        VStack(alignment: .leading, spacing: 4) {
-            if let next = nextCall, next.delayMinutes != 0 {
-                Label(next.delayMinutes > 0 ? "\(next.delayMinutes) min late" : "\(-next.delayMinutes) min early",
-                      systemImage: next.delayMinutes > 0 ? "clock.badge.exclamationmark" : "clock")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(next.delayMinutes > 0 ? Palette.alert : .primary)
-            } else if info != nil, LiveText.isLive(info) {
-                Label("On time", systemImage: "checkmark.circle").font(.subheadline.weight(.semibold))
-            }
-            if trip?.cancelled == true {
-                Label("Cancelled", systemImage: "xmark.octagon").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
-            }
-            if vehicle?.extra == true {
-                Text("Extra journey, not in the timetable").font(.footnote).foregroundStyle(.secondary)
-            }
-            if !honest.text.isEmpty {
-                Text(honest.text).font(.footnote).foregroundStyle(.secondary)
-            }
-            if vehicle == nil, trip != nil {
-                Text("Not on the map right now").font(.footnote).foregroundStyle(.secondary)
-            }
+    private func crowding(_ o: Kante_V1_Occupancy) -> some View {
+        WrapLayout(spacing: 8, lineSpacing: 3) {
+            Text("Expected crowding").foregroundStyle(.secondary)
+            if let n = Crowding.level(o.first) { CrowdWord(name: String(localized: "1st", comment: "1st class"), level: n) }
+            if let n = Crowding.level(o.second) { CrowdWord(name: String(localized: "2nd", comment: "2nd class"), level: n) }
         }
+        .accessibilityElement(children: .combine)
     }
 
     /// The stop it is heading for (or standing at).
@@ -86,84 +82,61 @@ struct VehicleCardScreen: View {
         return trip.calls.first { $0.seq == (p.hasNextSeq ? p.nextSeq : p.seq) } ?? trip.calls.first
     }
 
+    /// The stop it is looked at from: the board it was tapped on, or where the journey's ride is boarded.
+    private var board: UInt32? {
+        guard let trip, let i = app.path.lastIndex(of: .vehicle(key)), i > 0 else { return nil }
+        switch app.path[i - 1] {
+        case .departures(let stop): return trip.calls.first { $0.quay.stationID == stop.kanteID }?.seq
+        case .journeyDetail, .tracking:
+            let t = tracking.trip ?? app.journeys.timeline
+            return t?.rides.first { $0.legs.contains { "\($0.tripID)|\($0.serviceDate)" == key } }?.from.seq
+        default: return nil
+        }
+    }
+
     // MARK: Actions
 
-    @ViewBuilder private var actions: some View {
-        Section {
-            HStack(spacing: 8) {
-                if vehicles.followedKey == key {
-                    Button { vehicles.stopFollowing() } label: { Label("Stop following", systemImage: "location.slash") }
-                        .buttonStyle(.bordered)
-                } else {
-                    // (while a trip is followed the map follows you)
-                    Button { vehicles.follow(key) } label: { Label("Follow", systemImage: "location.viewfinder") }
-                        .buttonStyle(.bordered)
-                        .disabled(vehicle == nil)
-                }
-                // on it already: the journey from on board it, to the destination chosen
-                if onboard.available {
-                    Button { Task { await onboard.choose(vehicle: key) } } label: { Label("I'm on this", systemImage: "figure.wave") }
-                        .buttonStyle(.bordered)
-                }
-            }
+    /// They float at the foot of the sheet: following it, and the journey from on board it to the destination chosen.
+    private var actions: some View {
+        let isFollowed = vehicles.followedKey == key, isMine = onboard.available && !tracking.isTracking
+        return FootBar(title: isFollowed ? nil : "Follow") { vehicles.follow(key) } others: {
+            if isFollowed { word(Text("Stop following")) { vehicles.stopFollowing() } }
+            if isMine { word(Text("I’m on this")) { Task { await onboard.choose(vehicle: key) } } }
+            if isFollowed { Spacer(minLength: 0) }
         }
-        .listRowSeparator(.hidden)
+    }
+
+    private func word(_ title: Text, action: @escaping () -> Void) -> some View {
+        Button(action: action) { title.fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 6) }.floating()
     }
 
     // MARK: Stops
 
-    @ViewBuilder private var stops: some View {
+    @ViewBuilder private func stops(_ next: Kante_V1_StopCall?) -> some View {
         if let trip {
-            let from = vehicle?.nextSeq ?? (trip.position.hasNextSeq ? trip.position.nextSeq : trip.position.seq)
-            let rows = trip.calls(from: from)
-            if !rows.isEmpty {
-                Section("Next stops") {
-                    ForEach(rows.prefix(8), id: \.seq) { c in
-                        HStack(spacing: 10) {
-                            StopTimeView(expected: c.liveArr, aimed: c.hasAimedArr ? c.aimedArr : c.hasAimedDep ? c.aimedDep : nil,
-                                         late: max(0, c.delayMinutes), stacked: true)
-                                .frame(width: 56, alignment: .leading)
-                            Text(c.stopName).font(.body)
-                            Spacer()
-                            if c.platform != "–" {
-                                Text(c.platform).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            if c.hasPlannedLabel {
-                                Image(systemName: "arrow.triangle.swap").foregroundStyle(Palette.warn).accessibilityLabel("Platform changed")
+            let rows = trip.calls(from: next?.seq ?? 0), color = Rail.line(LineColors.color(for: ShownLine(trip.line, to: trip.headsign)).stroke)
+            if !rows.isEmpty, !trip.cancelled {
+                VStack(alignment: .leading, spacing: 0) {
+                    SheetHeading("Next stops")
+                    ForEach(Array(rows.enumerated()), id: \.element.seq) { n, c in
+                        let isLast = n == rows.count - 1
+                        RailRow(above: n == 0 && vehicle == nil ? nil : color, below: isLast ? nil : color, padding: 6) {
+                            RailTime(SheetTime(c, arrival: isLast), strong: n == 0 || isLast)
+                        } mark: {
+                            Circle().fill(.background).overlay { Circle().strokeBorder(.primary, lineWidth: isLast || n == 0 ? 3 : 1.5) }
+                                .frame(width: isLast || n == 0 ? 16 : 11, height: isLast || n == 0 ? 16 : 11)
+                        } content: {
+                            WrapLayout(spacing: 8, lineSpacing: 3) {
+                                Text(verbatim: c.stopName).fontWeight(n == 0 || isLast ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
+                                PlatformSign(platform: QuayInfo(c, line: ShownLine(trip.line, to: trip.headsign)))
                             }
                         }
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
-        } else if failed {
-            Section {
-                Label("The stops can't be loaded right now.", systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
-                Button("Try again") { Task { await load(once: true) } }
-            }
-        } else {
-            Section { ProgressView().frame(maxWidth: .infinity) }.listRowSeparator(.hidden)
+        } else if vehicles.trip?.failure == nil {
+            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 20)
         }
-    }
-
-    // MARK: Loading
-
-    private func load(once: Bool = false) async {
-        let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
-        guard parts.count == 2 else { return }
-        repeat {
-            var request = Kante_V1_TripRequest()
-            request.id = parts[0]
-            request.date = parts[1]
-            do {
-                trip = try await app.kante.trip(request)
-                failed = false
-            } catch is CancellationError {
-                return
-            } catch {
-                if trip == nil { failed = true }
-            }
-            if once { return }
-            try? await Task.sleep(for: .seconds(30))
-        } while !Task.isCancelled
     }
 }

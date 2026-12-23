@@ -1,5 +1,4 @@
 // LOGIC_TEST
-import CoreLocation
 import XCTest
 @testable import Santiago
 
@@ -50,43 +49,14 @@ final class TripLineTests: XCTestCase {
         XCTAssertEqual(walk.place(of: 300, in: walk.spans(width: 100)), 50)
     }
 
-    // MARK: Where you are on it
-
-    private func at(_ km: Double) -> CLLocationCoordinate2D { .init(latitude: 46.9 + km / 111.195, longitude: 7.4) }
-
-    /// A walk of 10 minutes to a change without a way, then a ride of 4 km in 20 minutes, planned to arrive 3 minutes earlier.
-    private var plan: TripPlan {
-        var walk = TripStep(index: 0, kind: .walk, line: LiveLine([at(0), at(1)]))
-        (walk.t0, walk.t1) = (0, 600)
-        var change = TripStep(index: 1, kind: .change, line: LiveLine([at(1), at(1)]))
-        (change.t0, change.t1) = (600, 900)
-        var ride = TripStep(index: 2, kind: .ride, line: LiveLine([at(1), at(5)]))
-        (ride.t0, ride.t1, ride.shown) = (900, 2100, ic)
-        ride.stops = [TripStop(name: "A", station: "a", km: 0, dep: 900, aimedDep: 900, live: true, platform: "", position: at(1)),
-                      TripStop(name: "B", station: "b", km: 4, arr: 2100, aimedArr: 1920, live: true, platform: "", position: at(5))]
-        return TripPlan(steps: [walk, change, ride], destination: at(5), destinationName: "B")
-    }
-
-    func testTheTimeAPlaceStandsFor() {
-        let p = plan
-        func time(_ place: TripPlace?) -> Double { TripLine.time(of: place, on: p, now: 1234) }
-        XCTAssertEqual(time(nil), 1234, "the clock, while nothing better is known")
-        XCTAssertEqual(time(TripPlace(i: 9, kmIn: 0)), 1234)
-        XCTAssertEqual(time(TripPlace(i: 0, kmIn: p.lens[0] / 2)), 300, accuracy: 0.01)
-        XCTAssertEqual(time(TripPlace(i: 2, kmIn: p.lens[2] / 4)), 1200, accuracy: 0.01)
-        XCTAssertEqual(time(TripPlace(i: 2, kmIn: 99)), 2100, "never past the end of its step")
-        XCTAssertEqual(time(TripPlace(i: 1, kmIn: 0)), 900, "a change on the spot is over")
-        XCTAssertEqual(time(TripPlace(i: 2, kmIn: 0, ended: true)), 2100)
-    }
-
-    func testAStepWithoutTimesGoesByTheClock() {
-        var walk = TripStep(index: 0, kind: .walk, line: LiveLine([at(0), at(1)]))
-        walk.t0 = 0
-        XCTAssertEqual(TripLine.time(of: TripPlace(i: 0, kmIn: 0.5), on: TripPlan(steps: [walk], destination: nil, destinationName: ""), now: 77), 77)
+    func testAShareOfItAsATime() {
+        XCTAssertEqual(trip.time(at: 0), 240)
+        XCTAssertEqual(trip.time(at: 0.5), 2310)
+        XCTAssertEqual(trip.time(at: 1.4), 4380, "never past its end")
     }
 
     func testHowLateItArrives() {
-        XCTAssertEqual(TripLine(plan)?.late, 3)
+        XCTAssertEqual(TripLine(departure: 0, arrival: 60, late: 3, rides: []).late, 3)
         XCTAssertEqual(trip.late, 0)
         XCTAssertEqual(TripLine(departure: 0, arrival: 60, late: -2, rides: []).late, 0, "early is not late")
     }

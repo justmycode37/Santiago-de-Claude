@@ -119,7 +119,7 @@ final class OutdoorsDetourTests: XCTestCase {
         for _ in 0..<200 where app.location.location == nil { await Task.yield() }
         XCTAssertNotNil(app.location.location)
         engine.plan = { _ in throw KanteError(reason: .down) }
-        store.replan(try XCTUnwrap(store.selected).id, part: 1, kmIn: 0, here: SportPoint(7.8, 46.3).coordinate)
+        store.replan(try XCTUnwrap(store.selected).id, place: StepPlace(i: 1, kmIn: 0), here: SportPoint(7.8, 46.3).coordinate)
         XCTAssertEqual(store.detour, down)
         await store.settled()
         XCTAssertEqual(store.phase, .loaded)
@@ -133,7 +133,7 @@ final class OutdoorsDetourTests: XCTestCase {
         engine.plan = { _ in .with { $0.journeys = [Fx.direct("c", dep: 90)] } }
         // (the simulator may report a position of its own meanwhile)
         let here = try XCTUnwrap(app.location.location).coordinate
-        store.replan(try XCTUnwrap(store.selected).id, part: 1, kmIn: 0, here: here)
+        store.replan(try XCTUnwrap(store.selected).id, place: StepPlace(i: 1, kmIn: 0), here: here)
         await store.settled()
         XCTAssertNil(store.detour)
         XCTAssertNil(app.from)
