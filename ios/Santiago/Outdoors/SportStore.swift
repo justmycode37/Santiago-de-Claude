@@ -31,7 +31,7 @@ final class SportStore {
     /// Further out than this the map shows no runs and trails.
     static let minZoom = 9.5
 
-    @ObservationIgnored private var maps: [String: [PisteMap]] = [:]
+    private var maps: [String: [PisteMap]] = [:]
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var loading: [String: Task<SportArea?, Never>] = [:]
     /// Areas asked for because you are there: once, and again when the app is started anew.
@@ -47,7 +47,7 @@ final class SportStore {
     /// Where you are, or were not long ago.
     private let you: () -> SportPoint?
 
-    init(_ sport: Sport, recorder: SportRecorder? = nil, lifts: LiftStates? = nil, files: SiteFiles = .live, now: @escaping () -> Date = { Date() }, you: @escaping () -> SportPoint?) {
+    init(_ sport: Sport, recorder: SportRecorder? = nil, lifts: LiftStates? = nil, files: SiteFiles = .live, now: @escaping () -> Date = { AppClock.now }, you: @escaping () -> SportPoint?) {
         self.sport = sport
         self.recorder = recorder ?? SportRecorder(sport)
         self.lifts = sport == .ski ? lifts ?? LiftStates() : nil
@@ -149,8 +149,12 @@ final class SportStore {
         if let lifts { for a in have { Task { await lifts.status(of: a) } } }
     }
 
+    /// The lift company's piste maps of an area.
+    func pisteMaps(_ area: String) -> [PisteMap] { maps[area] ?? [] }
+
     // MARK: Where you are
 
+    var position: SportPoint? { you() }
     var isPositionKnown: Bool { you() != nil }
 
     /// Every fix, as it comes.
@@ -357,7 +361,7 @@ final class SportStore {
 
     /// "Lifts are usually closed now.", under a way on skis asked for now.
     var closedNote: String? {
-        sport == .ski && way?.trip == nil && way?.route != nil && !SportTrip.areLiftHours(now()) ? "Lifts are usually closed now." : nil
+        sport == .ski && way?.trip == nil && way?.route != nil && !SportTrip.areLiftHours(now()) ? String(localized: "Lifts are usually closed now.") : nil
     }
 
     // MARK: On the map

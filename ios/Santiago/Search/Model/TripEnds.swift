@@ -36,6 +36,17 @@ struct TripEnds {
         return true
     }
 
+    /// A place picked as where the trip starts. With a destination it is a trip, which is remembered with the place.
+    func start(at place: AppPlace) -> Bool {
+        if place.isSameEnd(as: trip.to) { return false }
+        trip.from = place
+        if let to = trip.to {
+            remember(place)
+            rememberTrip(from: place, to: to)
+        }
+        return true
+    }
+
     /// Opened from outside (a shortcut, a shared place): from where you are, now, whatever was planned before.
     func startAfresh() {
         trip.from = nil

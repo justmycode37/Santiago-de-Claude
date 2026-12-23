@@ -231,10 +231,11 @@ nonisolated struct JourneyMapParts: Sendable {
         return to.hasPrefix(town) && name.hasPrefix(town) ? String(name.dropFirst(town.count)) : name
     }
 
-    /// The outline of a ride's line, on the light and on the dark map: the map's own ground, or its opposite for a colour
-    /// that would not stand out on it.
-    static func edge(_ color: UInt32, dark: Bool) -> UInt32 {
-        dark ? (LineColors.contrast(color, 0x10151E) >= 3 ? 0x10151E : 0xF5F7FC) : (LineColors.contrast(color, 0xFFFFFF) >= 3 ? 0xFFFFFF : 0x151C26)
+    /// The outline of a ride's line, on the light and on the dark map: a deeper (dark: lighter) tone of a colour that would not
+    /// stand out on it, else none.
+    static func edge(_ color: UInt32, dark: Bool) -> UInt32? {
+        let ground: UInt32 = dark ? 0x151515 : 0xFFFFFF
+        return LineColors.contrast(color, ground) >= (dark ? 2 : 3) ? nil : VehicleLook.shade(color, dark ? 1.45 : 0.72)
     }
 
     /// How strongly a part is drawn: what is behind the traveller faint, and the other steps than the one looked at fainter.

@@ -6,6 +6,7 @@ import SwiftUI
 struct MapControls: View {
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
+    @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var glass
@@ -51,6 +52,10 @@ struct MapControls: View {
             FanButton("mappin.and.ellipse", "Events and places", isOn: app.overlaysOn, id: "places", in: glass) { app.overlaysOn.toggle() }
                 .accessibilityAddTraits(app.overlaysOn ? .isSelected : [])
                 .sensoryFeedback(.selection, trigger: app.overlaysOn)
+        }
+        if let here = outdoors.mapHere { // (of the slopes you are on)
+            FanButton("map", "Piste map", id: "piste", in: glass) { set(open: false); outdoors.open(here.map, of: here.area, openURL) }
+                .accessibilityHint(here.map.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
         }
         if addons.isEnabled(.ar) {
             FanButton("camera.viewfinder", "AR camera", id: "ar", in: glass) { set(open: false); app.arContext = nil; app.showAR = true }

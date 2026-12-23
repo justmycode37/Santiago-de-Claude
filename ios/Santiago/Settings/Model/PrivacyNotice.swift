@@ -27,6 +27,7 @@ enum PrivacyNotice {
         .init(name: "swisstopo", domains: ["api3.geo.admin.ch", "wmts.geo.admin.ch"],
               gets: "Only with the Hiking add-on: the part of the map you look at and the hikes you search for, and the path of a hike you open, one of your own too, for its height profile."),
         .init(name: "LiftRadar", domains: ["liftradar.eu"], gets: "Only while Lift busyness is on: the ski areas you look at or have on your way."),
+        .init(name: "Lift companies", domains: [], gets: "Only when you open a ski area’s piste map: the website of its lift company, or the one that holds its pictures, gets which map you open."),
     ]
 
     /// Asked only for what the server does not offer, or cannot answer in time.

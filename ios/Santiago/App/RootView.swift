@@ -82,5 +82,6 @@ struct MainSheet: View {
         .sensoryFeedback(.selection, trigger: app.detent)
         .softEdges()
         .searchNotices()
+        .outdoorNotices()
     }
 }

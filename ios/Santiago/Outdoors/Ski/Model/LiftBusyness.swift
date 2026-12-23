@@ -200,13 +200,14 @@ nonisolated enum LiftRadar {
     // MARK: Words
 
     /// Under a route while the add-on's "Lift busyness" is on.
-    static let note = "Lift waits are estimates. Lifts infosnow says are closed are left out."
+    static var note: String { String(localized: "Lift waits are estimates. Lifts infosnow says are closed are left out.") }
 
     /// "Open · about 6 min wait (estimate)", "Closed", "Outside the usual opening hours"; and where it is from.
     static func line(_ l: SportLift, open: Bool?, updated: Date?, now: Date) -> (text: String, source: String?) {
         let m = wait(l.kind, at: now)
-        let detail = l.goesOn ? "no second wait: it goes on from the piece below" : m > 0 ? "about \(m) min wait (estimate)" : open == true ? "" : "outside the usual opening hours"
-        let text = open == false ? "Closed" : [open == true ? "Open" : "", detail].filter { !$0.isEmpty }.joined(separator: " · ")
+        let detail = l.goesOn ? String(localized: "no second wait: it goes on from the piece below")
+            : m > 0 ? String(localized: "about \(m) min wait (estimate)") : open == true ? "" : String(localized: "outside the usual opening hours")
+        let text = open == false ? String(localized: "Closed") : [open == true ? String(localized: "Open") : "", detail].filter { !$0.isEmpty }.joined(separator: " · ")
         let source = open != nil ? updated.map { "infosnow via LiftRadar · \(asOf($0, now: now))" } : nil
         return (text.prefix(1).uppercased() + text.dropFirst(), source)
     }

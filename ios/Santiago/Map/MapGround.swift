@@ -6,7 +6,7 @@ import UIKit
 /// hangs on one annotation in the middle of the screen, so MapKit moves it with the ground and it lies between the bands
 /// like any marker; what is on it is placed from `origin`.
 final class MapGround {
-    let content = CALayer()
+    let content = StillLayer()
     /// What VoiceOver finds on it, inside the view it is given.
     var elements: ((UIView) -> [UIAccessibilityElement])?
     private let annotation: GroundAnnotation
@@ -45,6 +45,12 @@ final class MapGround {
         content.sublayers = nil
         host.view.removeAnnotation(annotation)
     }
+}
+
+/// A layer that is where it was put at once. (Without a transaction of its own to say so: that would send all that is on
+/// it to the screen apart from the map, and make the frame wait for it.)
+final class StillLayer: CALayer {
+    override func action(forKey event: String) -> CAAction? { nil }
 }
 
 final class GroundAnnotation: NSObject, MKAnnotation {

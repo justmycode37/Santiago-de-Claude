@@ -1,7 +1,7 @@
 import CoreLocation
 import SwiftUI
 
-/// What the Places and Community events add-ons put on the map: toilets, drinking water, help, health … as small coloured
+/// What the Places and Community events add-ons put on the map: toilets, drinking water, help, health … as small quiet
 /// icons (the groups switched on under Settings › Events and places), and the venues of community events. A tap opens the
 /// place's card or the event's page. `AddonStores` chooses what is drawn for the part of the map in view.
 final class PlacesMapLayer: MapLayer {
@@ -27,9 +27,7 @@ final class PlacesMapLayer: MapLayer {
             guard let self, let surface else { return }
             let open = openID, named = places.zoom >= PlaceLayout.labelZoom
             var out = places.shown.enumerated().map { n, p in
-                let color = p.group.color
-                var m = MapMarker(id: p.id, coordinate: p.coordinate,
-                                  icon: .place(symbol: PlaceGlyph.symbol(p.category.glyph), fill: UIColor(color.fill), ink: UIColor(color.ink), key: color.rawValue))
+                var m = MapMarker(id: p.id, coordinate: p.coordinate, icon: .place(symbol: PlaceGlyph.symbol(p.category.glyph), selected: open == p.id))
                 m.selected = open == p.id
                 m.name = named || m.selected ? p.title : nil
                 m.spoken = p.title
@@ -41,10 +39,9 @@ final class PlacesMapLayer: MapLayer {
                 return m
             }
             for (n, v) in events.venues.enumerated() {
-                let kind = v.first.cat
-                var m = MapMarker(id: "event:" + v.id, coordinate: v.coordinate,
-                                  icon: .pin(symbol: kind.symbol, fill: UIColor(Palette.marker), ink: UIColor(Palette.onAccent), key: "event", count: v.events.count))
-                m.selected = open == "event:" + v.first.id
+                let isOpen = open == "event:" + v.first.id
+                var m = MapMarker(id: "event:" + v.id, coordinate: v.coordinate, icon: .place(symbol: v.first.cat.symbol, count: v.events.count, selected: isOpen))
+                m.selected = isOpen
                 m.name = events.zoom >= 15 || m.selected ? v.first.title : nil
                 m.nameStyle = MapNameStyle(maxWidth: 130, lines: 2)
                 m.spoken = v.first.title

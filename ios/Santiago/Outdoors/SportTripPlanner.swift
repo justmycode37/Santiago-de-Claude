@@ -63,7 +63,7 @@ final class SportTripPlanner: TripAddon {
     private let onDetour: (Journey) -> (start: Date, end: Date)?
     private let now: () -> Date
 
-    init(store: SportStore, now: @escaping () -> Date = { Date() }, plan: @escaping Plan, onDetour: @escaping (Journey) -> (start: Date, end: Date)?,
+    init(store: SportStore, now: @escaping () -> Date = { AppClock.now }, plan: @escaping Plan, onDetour: @escaping (Journey) -> (start: Date, end: Date)?,
          take: @escaping (TripDetour?) -> Void) {
         self.store = store
         self.now = now
@@ -150,13 +150,13 @@ final class SportTripPlanner: TripAddon {
     private func downOffer(_ trip: Trip, now: Date) -> TripOffer? {
         guard let down, sport == .mtb || SportTrip.areLiftHours(SportTrip.askedAt(trip.query, now: now)),
               let first = SportTrip.first(down.plans, at: SportTrip.downAt(trip.query, now: now, seconds: down.seconds), where: { SportTrip.suits($0, sport) }) else { return nil }
-        return TripOffer(id: "\(sport.rawValue)-down", title: "\(sport.verb) down to \(down.valley.title)", symbol: sport.symbol,
-                         before: "About \(SportText.minutes(down.ride)) \(sport.byMode), then ", lines: first.journey.rides.map(\.line),
+        return TripOffer(id: "\(sport.rawValue)-down", title: sport.downTo(down.valley.title), symbol: sport.symbol,
+                         before: sport.aboutThen(SportText.minutes(down.ride)), lines: first.journey.rides.map(\.line),
                          after: arrival(first.arrival, first.journey)) { [weak self] in self?.takeDown(down, trip) }
     }
 
     private func arrival(_ t: Date, _ j: Journey) -> String {
-        " · arrive \(SwissTime.clock(SportTrip.upMinute(t)))" + (sport == .mtb && SportTrip.needsBikeReservation(j) ? " · bike reservation needed" : "")
+        String(localized: " · arrive \(SwissTime.clock(SportTrip.upMinute(t)))") + (sport == .mtb && SportTrip.needsBikeReservation(j) ? " · " + String(localized: "bike reservation needed") : "")
     }
 
     private func takeDown(_ d: Down, _ trip: Trip) {
@@ -234,9 +234,9 @@ final class SportTripPlanner: TripAddon {
         }
         guard let best else { return nil }
         if let direct = SportTrip.first(trip.plans, at: at, where: { SportTrip.suits($0, sport) }), direct.arrival.timeIntervalSince(best.arrival) < SportTrip.worthS { return nil }
-        return TripOffer(id: "\(sport.rawValue)-there", title: "\(sport.verb) there from \(best.there.stop.title)", symbol: sport.symbol,
+        return TripOffer(id: "\(sport.rawValue)-there", title: sport.thereFrom(best.there.stop.title), symbol: sport.symbol,
                          before: "", lines: best.journey.rides.map(\.line),
-                         after: ", then about \(SportText.minutes(best.there.ride)) \(sport.byMode)" + arrival(best.arrival, best.journey)) { [weak self] in
+                         after: sport.thenAbout(SportText.minutes(best.there.ride)) + arrival(best.arrival, best.journey)) { [weak self] in
             self?.takeThere(best.there, trip)
         }
     }
@@ -264,9 +264,9 @@ final class SportTripPlanner: TripAddon {
         guard let taken, taken.side == side, let way = store.way, way.trip == side, onDetour(journey) != nil else { return nil }
         let id = "\(sport.rawValue)-\(side)", open = { [store] in store.isShown = true }
         guard let route = way.route, let time = time(side, of: journey) else {
-            return way.message.map { TripPart(id: id, symbol: sport.symbol, title: "No way \(sport.byMode) right now", detail: $0, open: open) }
+            return way.message.map { TripPart(id: id, symbol: sport.symbol, title: sport.noWayNow, detail: $0, open: open) }
         }
-        return TripPart(id: id, symbol: sport.symbol, title: "\(sport.verb) \(side == .start ? "down " : "")to \(way.to.title)", detail: SportText.label(route, sport),
+        return TripPart(id: id, symbol: sport.symbol, title: side == .start ? sport.downTo(way.to.title) : sport.to(way.to.title), detail: SportText.label(route, sport),
                         duration: SportText.minutes(route.seconds), note: sport == .mtb ? SportTrip.bikeNotes(journey) : nil, steps: SportText.steps(route, sport),
                         place: (time, side == .start ? taken.from : way.to.title), open: open)
     }

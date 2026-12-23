@@ -114,7 +114,7 @@ final class JourneyScreensTests: XCTestCase {
         change(&res)
         return DepartureBoard.board(res, stop: BoardStop(edges: [.init(key: "7", coordinate: north(0)), .init(key: "8", coordinate: north(30))]))
     }
-    private func list(_ b: [BoardDeparture], edge: (index: Int, key: String)? = nil, limit: Int = 6) -> DepartureList { DepartureList(b, edge: edge, now: Date(kante: Fx.at(0)), limit: limit) }
+    private func list(_ b: [BoardDeparture], edge: DepartureList.Edge? = nil, limit: Int = 6) -> DepartureList { DepartureList(b, edge: edge, now: Date(kante: Fx.at(0)), limit: limit) }
 
     func testAWholeStopSaysEachPlatform() {
         let all = list(board(), limit: 2)
@@ -127,17 +127,32 @@ final class JourneyScreensTests: XCTestCase {
     }
 
     func testAPlatformListsItsOwnAndThoseMovedAway() {
-        let seven = list(board(), edge: (0, "7"))
+        let seven = list(board(), edge: .init(key: "7", points: [0]))
         XCTAssertEqual(seven.rows.map(\.departure.api.tripID), ["one", "three"])
         XCTAssertEqual(seven.rows.map(\.platform), [nil, nil])
-        let moved = list(board { $0.departures[2].plannedLabel = "7" }, edge: (0, "7"))
+        let moved = list(board { $0.departures[2].plannedLabel = "7" }, edge: .init(key: "7", points: [0]))
         XCTAssertEqual(moved.rows.map(\.departure.api.tripID), ["one", "two", "three"])
         XCTAssertEqual(moved.rows[1].platform, "8")
         XCTAssertEqual(moved.rows[1].insteadOf, "7")
     }
 
+    func testTwoPointsOfOneName() {
+        func edge(_ key: String, _ m: Double) -> PlatformEdge {
+            PlatformEdge(ref: key, key: key, bearing: nil, recordedBearing: false, level: nil, longitude: north(m).longitude, latitude: north(m).latitude)
+        }
+        let all = [edge("A", 0), edge("B", 20), edge("A", 60)]
+        // the chip means both, a point tapped on the map only that one
+        XCTAssertEqual(DepartureList.Edge("A", of: all).points, [0, 2])
+        XCTAssertEqual(DepartureList.Edge("A", of: all, near: north(55)).points, [2])
+        XCTAssertEqual(DepartureList.Edge("Gleis 9", of: all), .init(key: "9", points: []))
+        var two = board()
+        for i in two.indices { two[i].edges = i % 2 == 0 ? [0] : [2] }
+        XCTAssertEqual(list(two, edge: .init(key: "A", points: [0, 2])).rows.count, 3)
+        XCTAssertEqual(list(two, edge: .init(key: "A", points: [2])).rows.map(\.departure.api.tripID), ["one", "three"])
+    }
+
     func testAPlatformWithoutDeparturesShowsTheOthers() {
-        let none = list(board { $0.departures.removeAll { $0.quayID == "a" } }, edge: (0, "7"))
+        let none = list(board { $0.departures.removeAll { $0.quayID == "a" } }, edge: .init(key: "7", points: [0]))
         XCTAssertEqual(none.note, "From other platforms:")
         XCTAssertEqual(none.rows.map(\.platform), ["8"])
         let empty = list([])

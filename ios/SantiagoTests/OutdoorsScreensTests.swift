@@ -1,0 +1,143 @@
+// LOGIC_TEST
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+/// What the outdoor screens and their map layers show: figures, names, signs, files.
+final class OutdoorsScreensTests: XCTestCase {
+    private let a = Out.p(8, 46), b = Out.p(8, 46.01), c = Out.p(8, 46.02)
+
+    func testTheMiddleOfALine() {
+        // a kilometre and a bit up, then as far again: half way is the bend
+        XCTAssertEqual(SportGeo.middle([a, b, c]).lat, 46.01, accuracy: 1e-6)
+        XCTAssertEqual(SportGeo.middle([a, c]).lat, 46.01, accuracy: 1e-6)
+        XCTAssertEqual(SportGeo.middle([a]), a)
+        XCTAssertEqual(SportGeo.middle([a, a]).lat, 46, accuracy: 1e-9)
+    }
+
+    func testRunsAreGatheredByDifficulty() {
+        let area = Out.area(ways: [Out.run("Black", .advanced, [a, b]), Out.run(nil, nil, [a, b]), Out.run("Blue", .easy, [a, b]), Out.run("Blue 2", .easy, [b, c])])
+        let parts = SportMapParts(area)
+        XCTAssertEqual(parts.ways.map(\.grade), [nil, SkiGrade.easy.rawValue, SkiGrade.advanced.rawValue], "the harder one on top")
+        XCTAssertEqual(parts.ways.map(\.lines.count), [1, 2, 1])
+    }
+
+    func testANameIsNotWrittenTwiceSideBySide() {
+        let near = [Out.p(8.001, 46), Out.p(8.001, 46.009)], far = [Out.p(8, 46.1), Out.p(8, 46.11)]
+        let area = Out.area(lifts: [Out.lift("Furi", "gondola", [a, c]), Out.lift(nil, "t-bar", [a, b])],
+                            ways: [Out.run("7", .easy, [a, b]), Out.run("7", .easy, near), Out.run("7", .easy, far)])
+        let names = SportMapParts(area).names
+        XCTAssertEqual(names.map(\.text).filter { $0 == "7" }.count, 2)
+        XCTAssertEqual(names.first?.text, "Furi", "the longest first")
+        XCTAssertEqual(names.count, 3, "nothing without a name")
+    }
+
+    func testSignsKeepTheirDistance() {
+        func info(_ id: String, _ lon: Double, _ size: Double) -> SportAreaInfo { SportAreaInfo(id: id, name: id, box: SportBox(lon - size, 46 - size, lon + size, 46 + size)) }
+        let areas = [info("small", 8.02, 0.01), info("large", 8, 0.05), info("away", 9, 0.01)]
+        XCTAssertEqual(SportAreas.signs(areas, zoom: 8).map(\.id), ["large", "away"])
+        XCTAssertEqual(Set(SportAreas.signs(areas, zoom: 13).map(\.id)), ["large", "small", "away"])
+        XCTAssertEqual(SportAreas.signs(areas.reversed(), zoom: 8).map(\.id), ["large", "away"], "in any order")
+    }
+
+    func testAnAreaInFigures() {
+        let area = Out.area(ways: [Out.run(nil, nil, [a, b]), Out.run("1", .advanced, [a, b]), Out.run("2", .expert, [a, b]), Out.run("3", .easy, [a, c])])
+        let f = SportAreaFigures(area, .ski)
+        XCTAssertEqual(f.rows.map(\.name), ["Blue run", "Black run", "Run"])
+        XCTAssertEqual(f.rows[1].km, 2.22, accuracy: 0.02)
+        XCTAssertEqual(f.km, 5.56, accuracy: 0.03)
+        XCTAssertEqual(SportText.kilometres(0.4), "Under 1 km")
+        XCTAssertEqual(SportText.kilometres(f.km), "6 km")
+        XCTAssertTrue(SportAreaFigures(Out.area(), .mtb).rows.isEmpty)
+    }
+
+    func testTheLiftsAreListedOnceAndByName() {
+        let area = Out.area(lifts: [Out.lift("Sektion 10", "chair_lift", [a, b]), Out.lift("Sektion 2", "gondola", [a, b]), Out.lift(nil, "t-bar", [a, b]),
+                                    Out.lift("Sektion 2", "gondola", [b, c], goesOn: true)])
+        let rows = SportLiftRow.rows(area, .ski)
+        XCTAssertEqual(rows.map(\.name), ["Sektion 2", "Sektion 10", "T-bar"])
+        XCTAssertEqual(rows.map(\.index), [1, 0, 2])
+        XCTAssertEqual(rows.map(\.kind), ["Gondola", "Chair lift", nil])
+    }
+
+    func testTheSeason() throws {
+        func at(_ s: String) throws -> Date { try Date(s, strategy: .iso8601) }
+        XCTAssertEqual(SportText.season(try at("2026-12-08T11:00:00Z")), "Lifts usually run until 16:30.")
+        XCTAssertEqual(SportText.season(try at("2026-12-08T18:00:00Z")), "Lifts are usually closed now. They run from 08:30 to 16:30.")
+        XCTAssertEqual(SportText.season(try at("2026-07-08T11:00:00Z")), "The ski season is usually from December to April.")
+    }
+
+    // MARK: Lift states
+
+    @MainActor func testHowManyLiftsAreOpen() async throws {
+        let suite = "outdoor-screens-tests", defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let answers = [
+            "json/index.json": #"{"resorts":[{"id":"r1","country":"ch","location":{"lat":46.01,"lon":8.0}}]}"#,
+            "json/ch/r1.json": #"{"details":"details/r1.json"}"#,
+            "details/r1.json": #"{"updated_at":"2026-12-08T10:00:00Z","lifts":[{"name":"Furi","type":"gondola","status":"closed"},{"name":"Gant","type":"gondola","status":"open"}]}"#,
+        ]
+        let noon = try Date("2026-12-08T11:00:00Z", strategy: .iso8601)
+        let states = LiftStates(defaults: defaults, now: { noon }) { url in
+            Data(try XCTUnwrap(answers[String(url.absoluteString.dropFirst(LiftRadar.home.absoluteString.count))]).utf8)
+        }
+        let area = Out.area(lifts: [Out.lift("Furi", "gondola", [a, b]), Out.lift("Gant", "gondola", [b, c]), Out.lift("Other", "chair_lift", [a, c])])
+        XCTAssertNil(states.summary(area), "off: nothing is said")
+        states.isOn = true
+        XCTAssertFalse(states.answered.contains(area.id))
+        await states.status(of: area)
+        XCTAssertTrue(states.answered.contains(area.id))
+        XCTAssertEqual(states.summary(area)?.text, "1 of 2 lifts open")
+        XCTAssertEqual(states.isOpen(area.id, 0), false)
+        XCTAssertEqual(states.isOpen(area.id, 1), true)
+        XCTAssertNil(states.isOpen(area.id, 2))
+        states.isOn = false
+        XCTAssertTrue(states.answered.isEmpty)
+    }
+
+    // MARK: GPX export
+
+    func testAHikeGoesOutAndComesBack() throws {
+        let hike = Hike(id: "g:1", name: "Weg <3> & mehr", stretch: "Trub – Napf", points: [HikePoint(8, 46.5, 800), HikePoint(8.01, 46.51, 912.26), HikePoint(8.02, 46.52, nil)])
+        let file = GpxFile(hike)
+        XCTAssertTrue(file.text.hasPrefix("<?xml"))
+        XCTAssertTrue(file.text.contains("Weg &lt;3&gt; &amp; mehr (Trub - Napf)"))
+        let back = try XCTUnwrap(Hike(gpx: Data(file.text.utf8), fileName: file.name, id: "2"))
+        XCTAssertEqual(back.name, hike.name)
+        XCTAssertEqual(back.points.map(\.at), hike.points.map(\.at))
+        XCTAssertEqual(back.points.map(\.height), [800, 912.3, nil])
+    }
+
+    func testNoControlCharacterBreaksTheFile() {
+        XCTAssertEqual(GpxFile.escaped("a\u{0}\u{8}b\nc"), "abc")
+    }
+
+    func testAFileName() {
+        XCTAssertEqual(GpxFile.fileName("Weg 3: Bern/Thun"), "Weg 3 Bern Thun.gpx")
+        XCTAssertFalse(GpxFile.fileName("../../etc").contains("/"))
+        XCTAssertFalse(GpxFile.fileName("..").hasPrefix("."))
+        XCTAssertEqual(GpxFile.fileName("???"), "Hike.gpx")
+        XCTAssertLessThanOrEqual(GpxFile.fileName(String(repeating: "x", count: 500)).count, 64)
+    }
+
+    // MARK: Services
+
+    func testAnyAnswerThatIsNoFailureCounts() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org"))
+        func isOK(_ code: Int) -> Bool { HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)?.isOK == true }
+        XCTAssertTrue(isOK(200))
+        XCTAssertTrue(isOK(203), "swisstopo's heights")
+        for code in [304, 404, 500] { XCTAssertFalse(isOK(code)) }
+        XCTAssertFalse(URLResponse(url: url, mimeType: nil, expectedContentLength: 0, textEncodingName: nil).isOK)
+    }
+
+    // MARK: Search
+
+    func testHikesAreACategoryWhileTheAddonIsOn() {
+        XCTAssertEqual(SearchCategories.forText("wandern", hiking: true)?.key, "hikes")
+        XCTAssertNotEqual(SearchCategories.forText("wandern")?.key, "hikes")
+        XCTAssertTrue(SearchCategories.forYou(newcomer: false, hiking: true).nearby.contains { $0.opensHikes })
+        XCTAssertFalse(SearchCategories.forYou(newcomer: false).nearby.contains { $0.opensHikes })
+    }
+}
