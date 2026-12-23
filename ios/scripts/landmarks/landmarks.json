@@ -45,7 +45,7 @@
 {"id": "bellinzona-montebello", "name": "Castello di Montebello", "place": "Bellinzona", "lat": 46.1912, "lon": 9.02556, "radius": 90, "group": 5, "replaces": []},
 {"id": "bellinzona-sasso-corbaro", "name": "Castello di Sasso Corbaro", "place": "Bellinzona", "lat": 46.18849, "lon": 9.02992, "radius": 70, "group": 5, "replaces": []},
 {"id": "hofkirche", "name": "Hofkirche St. Leodegar", "place": "Luzern", "lat": 47.0556, "lon": 8.31408, "radius": 61, "group": 5, "replaces": ["ID_577F342A-144C-4C04-9227-B9CEAEDEFAFC", "ID_2B23D6ED-94DA-4CB5-9300-299E759792E9"]},
-{"id": "jesuitenkirche", "name": "Jesuitenkirche", "place": "Luzern", "lat": 47.05044, "lon": 8.30514, "radius": 52, "group": 5, "replaces": []},
+{"id": "jesuitenkirche", "name": "Jesuitenkirche", "place": "Luzern", "lat": 47.05044, "lon": 8.30514, "radius": 52, "group": 5, "axis": [0.94, 4.4, 13.5], "replaces": ["ID_6ACA2768-309B-46B1-AC50-3F254473355E"]},
 {"id": "pilatus", "name": "Pilatus Kulm", "place": "Pilatus", "lat": 46.97949, "lon": 8.25464, "radius": 145, "group": 5, "replaces": ["ID_9FB80E78-7D5D-4515-81DE-937B9C5875B3", "ID_477F577E-BEAE-42A3-AA15-50A7F2A14BAF"]},
 {"id": "verzasca", "name": "Staumauer Contra (Verzasca)", "place": "Gordola", "lat": 46.1967, "lon": 8.8487, "radius": 210, "group": 5, "unsurveyed": "a dam: not among the surveyed buildings", "replaces": []},
 {"id": "chillon", "name": "Château de Chillon", "place": "Veytaux", "lat": 46.41419, "lon": 6.9276, "radius": 75, "group": 6, "replaces": ["ID_CAE5DE97-6637-41D3-A3FE-D9193F554E75", "ID_4DB60778-D4D2-41BB-B061-39C98D420E89", "ID_F0B77758-D088-4F5E-B865-AB34E6FD2D4C"]},
