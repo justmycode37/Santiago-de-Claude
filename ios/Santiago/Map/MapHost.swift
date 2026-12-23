@@ -158,6 +158,7 @@ final class MapHost: NSObject {
         // Far away: a flight, out and in again.
         let flying = curve == .smooth && (screens > 3 || abs(to.zoom - frame.zoom) > 4), time = flying ? max(duration, 1.2) : duration
         move = Move(make: make, end: CACurrentMediaTime() + time, curve: curve)
+        if flying, to.pitch > 0 { world?.fly(to: to.center, takes: time) }
         send(to, duration: time, curve: curve, flying: flying)
         settleSoon()
     }
@@ -269,7 +270,7 @@ final class MapHost: NSObject {
         hidden = []
         for p in shapes { enter(p) }
         if let world { s.addLayer(world.layer()) }
-        showsFlat ? () : hideFlat()
+        if !showsFlat { hideFlat() }
     }
 
     /// The world in 3D, once there is one.
@@ -281,17 +282,18 @@ final class MapHost: NSObject {
 
     /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again)
     private func hideFlat() {
+        for p in shapes { p.isHidden = !showsFlat }
         guard let style else { return }
         if showsFlat {
             for h in hidden { h.layer.minimumZoomLevel = h.from }
             hidden = []
         } else {
-            for l in style.layers where l.identifier != world?.identifier { hide(l) }
+            let ours = Set(shapes.flatMap { $0.layers.map(\.identifier) } + [world?.identifier].compactMap(\.self))
+            for l in style.layers where !ours.contains(l.identifier) {
+                hidden.append((l, l.minimumZoomLevel))
+                l.minimumZoomLevel = MapStyle.never
+            }
         }
-    }
-    private func hide(_ l: MLNStyleLayer) {
-        hidden.append((l, l.minimumZoomLevel))
-        l.minimumZoomLevel = 30
     }
 
     func setStops(_ left: MapStops?, by surface: MapSurface) {
@@ -554,13 +556,12 @@ final class MapHost: NSObject {
         guard let style, p.layers.isEmpty, let k = shapes.firstIndex(where: { $0 === p }) else { return }
         let next = shapes[(k + 1)...].first { $0.shape.aboveLabels == p.shape.aboveLabels && !$0.layers.isEmpty }?.layers.first
             ?? (p.shape.aboveLabels ? nil : style.layer(withIdentifier: MapStyle.shapes))
+        p.isHidden = !showsFlat
         p.enter(style, theme: theme) { l in if let next { style.insertLayer(l, below: next) } else { style.addLayer(l) } }
-        if !showsFlat { p.layers.forEach(hide) }
     }
 
     private func lift(_ p: PlacedShape) {
         shapes.removeAll { $0 === p }
-        hidden.removeAll { h in p.layers.contains { $0 === h.layer } }
         p.leave(style)
     }
 

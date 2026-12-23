@@ -15,6 +15,8 @@ protocol MapWorld: AnyObject {
     /// The map stands still: where its middle has to be, and its zoom, for the middle of the screen to lie on the land. The picture
     /// is the same from there, so the map goes there at once. nil: it is right as it is.
     func rest() -> (center: CLLocationCoordinate2D, zoom: Double)?
+    /// The camera is on its way there, for so many seconds.
+    func fly(to c: CLLocationCoordinate2D, takes: Double)
     /// The most the map may tilt now: with more, the camera would be inside a mountain.
     var highestPitch: Double { get }
     /// The colours have changed, or pictures from above are on.

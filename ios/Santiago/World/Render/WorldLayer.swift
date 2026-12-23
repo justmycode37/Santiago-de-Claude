@@ -84,6 +84,8 @@ final class WorldMap: MapWorld {
         return (r.middle, r.zoom)
     }
 
+    func fly(to c: CLLocationCoordinate2D, takes: Double) { renderer.fly(to: c, takes: takes) }
+
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
 
     func themeChanged(_ t: MapTheme) {
