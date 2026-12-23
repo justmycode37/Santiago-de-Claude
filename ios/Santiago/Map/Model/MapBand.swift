@@ -104,6 +104,10 @@ nonisolated enum MapLabelLayout {
         var isFirst = false
         /// Its name is seen already.
         var isShown = false
+        /// Its icon is there only with the name: neither takes room without the other.
+        var isOne = false
+        /// The place it is at and keeps while it is free, so that it does not hop.
+        var stays: Int?
     }
 
     /// Between a name that comes and a vehicle's label: vehicles move, and a name must not come and go at every step.
@@ -131,12 +135,15 @@ nonisolated enum MapLabelLayout {
             let q = item.isShown ? r : r.insetBy(dx: -spare.width, dy: -spare.height)
             return !taken.contains { $0.intersects(q) }
         }
-        for (i, item) in items.enumerated() { add(item.icon, i) }
+        for (i, item) in items.enumerated() where !item.isOne { add(item.icon, i) }
         for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) }) {
             let places = items[i].places
-            guard let k = places.indices.first(where: { free(places[$0], i) && clear(places[$0], items[i]) }) ?? (items[i].always && !places.isEmpty ? 0 : nil) else { continue }
+            func fits(_ k: Int) -> Bool { free(places[k], i) && clear(places[k], items[i]) && (!items[i].isOne || free(items[i].icon, i)) }
+            let kept = items[i].stays.flatMap { places.indices.contains($0) && fits($0) ? $0 : nil }
+            guard let k = kept ?? places.indices.first(where: fits) ?? (items[i].always && !places.isEmpty ? 0 : nil) else { continue }
             out[i] = k
             add(places[k], i)
+            if items[i].isOne { add(items[i].icon, i) }
         }
         return out
     }

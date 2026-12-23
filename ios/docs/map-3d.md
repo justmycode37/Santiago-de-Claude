@@ -205,6 +205,8 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
   the spot. Drawn on a background thread, each once. The typeface is not in the app: it is fetched and kept like a tile.
 - **On the map** they are markers of the lowest rank (`Map/Layers/WorldNamesLayer.swift`). So they share one layout with the stops' names (`MapLabelLayout`: stops first, then by the
   order of the style's layers), fade as those do, and cost a frame no more than being moved.
+- **Room**: a name without room takes its spot or line with it. Those that stand somewhere in the middle of a quarter, a wood or a lake may go 13 points up or down for a stop's dot,
+  and keep that place while it is free.
 - **Vehicles go first**: the world decides which of their badges and signs are seen and says where (`MapWorld.labels`, `MapHost.labelsMoved`), names give way to those, and one that has gone comes
   back only with 8 points to spare. What is chosen and the traveller's own signs go before the vehicles (`MapHost.firstLabels`).
 - **Streets and rivers** have their name once, upright, at the middle of the longest line, streets from zoom 15 where the street is about as long as its name. Summits

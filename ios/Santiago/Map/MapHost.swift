@@ -673,10 +673,12 @@ final class MapHost: NSObject {
                     }
                     guard let size = known else { later = true; continue }
                     places = m.nameRects(icon: icon, size: size)
+                    // (a written one's halo may lie over another's, as on the flat map)
+                    if let edge = m.writing?.edge { places = places.map { $0.insetBy(dx: edge, dy: edge) } }
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
                 items.append(.init(priority: priority, icon: icon, places: places, always: m.selected,
-                                   isFirst: m.selected || m.band > .vehicles, isShown: a.nameSide != nil))
+                                   isFirst: m.selected || m.band > .vehicles, isShown: a.nameSide != nil, isOne: m.writing != nil, stays: m.writing == nil ? nil : a.nameSide))
                 owners.append(a)
             }
         }

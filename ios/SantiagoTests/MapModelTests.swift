@@ -116,6 +116,23 @@ struct MapLabelLayoutTests {
         #expect(side(40) == nil && side(40, shown: true) == nil && side(40, first: true) == 0)
         #expect(side(66) == nil && side(66, shown: true) == 0 && side(75) == 0)
     }
+    /// One that has found room stays there, also when its best place is free again.
+    @Test func aNameDoesNotHop() {
+        var i = item(1, x: 0)
+        i.stays = 1
+        #expect(MapLabelLayout.place([i]) == [1])
+        #expect(MapLabelLayout.place([i, item(0, x: 20)])[0] != 1, "taken by another")
+    }
+    /// A summit's line without its name is not there, and takes no room.
+    @Test func anIconThatGoesWithItsName() {
+        var peak = item(2, x: 30), wall = item(1, x: 30, always: true)
+        (peak.isOne, peak.places) = (true, [CGRect(x: 20, y: 12, width: 50, height: 12)])
+        wall.places = [peak.places[0]]
+        wall.icon = CGRect(x: 200, y: 0, width: 1, height: 1)
+        var other = item(3, x: 300)
+        other.places = [peak.icon]
+        #expect(MapLabelLayout.place([peak, wall, other]) == [nil, 0, 0])
+    }
     @Test func theOpenOneAlways() {
         // between two others there is no room for its name
         func names(always: Bool) -> [Int?] { MapLabelLayout.place([item(1, x: 0), item(2, x: 60), item(3, x: 30, always: always)]) }

@@ -65,11 +65,13 @@ struct MapMarker: Identifiable, Equatable {
     }
 }
 
-/// The picture of a name, and where its upper left corner is from the marker's place.
+/// The picture of a name, and where its upper left corner can be from the marker's place, the best first. Its icon is there only with the name.
 struct MapWriting: Equatable {
     var image: UIImage
-    var origin: CGPoint
-    static func == (a: Self, b: Self) -> Bool { a.image === b.image && a.origin == b.origin }
+    var origins: [CGPoint]
+    /// The part of the picture on each side that is only halo.
+    var edge: Double
+    static func == (a: Self, b: Self) -> Bool { a.image === b.image && a.origins == b.origins }
 }
 
 extension MapMarker {
@@ -79,7 +81,7 @@ extension MapMarker {
 
     /// Where its name can go beside the icon, the best place first.
     func nameRects(icon: CGRect, size: CGSize) -> [CGRect] {
-        if let w = writing { return [CGRect(origin: CGPoint(x: icon.minX + self.icon.anchor.x * icon.width + w.origin.x, y: icon.minY + self.icon.anchor.y * icon.height + w.origin.y), size: size)] }
+        if let w = writing { return w.origins.map { CGRect(origin: CGPoint(x: icon.minX + self.icon.anchor.x * icon.width + $0.x, y: icon.minY + self.icon.anchor.y * icon.height + $0.y), size: size) } }
         return nameStyle.sides.map { PlacedMarker.nameRect($0, icon: icon, size: size) }
     }
 
@@ -323,15 +325,16 @@ final class MarkerView: UIView {
         guard let a = marked else { return }
         let m = a.marker
         var show = false
-        if let side = a.nameSide, side < (m.writing == nil ? m.nameStyle.sides.count : 1), let image = m.nameImage(theme) {
+        if let side = a.nameSide, side < (m.writing?.origins.count ?? m.nameStyle.sides.count), let image = m.nameImage(theme) {
             show = true
             nameView.image = image
             let icon = a.iconRect(at: CGPoint(x: m.icon.anchor.x * m.icon.size.width, y: m.icon.anchor.y * m.icon.size.height))
             nameView.frame = m.nameRects(icon: icon, size: image.size)[side]
         }
-        let to: CGFloat = show ? 1 : 0
-        guard nameView.alpha != to else { return }
-        if animated { UIView.animate(withDuration: 0.18, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.nameView.alpha = to } } else { nameView.alpha = to }
+        let to: CGFloat = show ? 1 : 0, icon: CGFloat = m.writing == nil ? 1 : to
+        guard nameView.alpha != to || iconView.alpha != icon else { return }
+        func fade() { (nameView.alpha, iconView.alpha) = (to, icon) }
+        if animated { UIView.animate(withDuration: 0.18, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: fade) } else { fade() }
     }
 
     override func accessibilityActivate() -> Bool {

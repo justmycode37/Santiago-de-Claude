@@ -45,8 +45,10 @@ final class WorldNamesLayer: MapLayer {
         } else if let spot = stand.spot.flatMap({ MapPictures.spot($0, line: ink) }) {
             icon = spot
         }
+        // (a quarter's name stands somewhere in its middle: a little higher or lower it still does, and a stop's dot has room)
+        let mayMove = stand.spot == nil && [.place, .area, .water, .street].contains(n.name.kind), origins = (mayMove ? [0, -13, 13] : [0]).map { CGPoint(x: at.x, y: at.y + $0) }
         var m = MapMarker(id: n.name.id, coordinate: n.name.at, icon: icon)
-        (m.name, m.writing, m.importance, m.band) = (n.name.text, MapWriting(image: image, origin: at), n.name.importance, .base)
+        (m.name, m.writing, m.importance, m.band) = (n.name.text, MapWriting(image: image, origins: origins, edge: edge), n.name.importance, .base)
         return m
     }
 
