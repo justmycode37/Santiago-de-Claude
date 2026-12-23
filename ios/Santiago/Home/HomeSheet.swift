@@ -52,6 +52,7 @@ struct HomeSheet: View {
         }
         .onChange(of: search.assigning) { _, role in if role != nil { focused = true } }
         .onChange(of: search.pickingOnMap) { _, role in if role != nil { focused = false } }
+        .onChange(of: search.wantsField) { _, _ in focused = true }
         .onChange(of: app.detent) { _, detent in
             if detent != .large, focused { focused = false }
         }

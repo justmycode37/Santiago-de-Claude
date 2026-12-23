@@ -2,8 +2,11 @@ import SwiftUI
 
 @main
 struct SantiagoApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var app = AppModel()
     @State private var search = SearchStore()
+
+    init() { OutsideActions.open = { AppRouter.shared.open(.go($0)) } }
 
     var body: some Scene {
         WindowGroup {
