@@ -27,7 +27,7 @@ struct JourneyDetailScreen: View {
                 .sceneScroll()
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     // (pulled down to its lowest the sheet has room for its name alone)
-                    if app.detent != .peek { bar(j, t, context(j)) }
+                    if app.detent != .peek { bar(j, t) }
                 }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
@@ -84,8 +84,12 @@ struct JourneyDetailScreen: View {
         store.journey(id: journeyID).flatMap { store.timelines[$0.id] }.map { Text(verbatim: $0.destination) } ?? Text("Journey")
     }
 
-    private func bar(_ j: Journey, _ t: JourneyTimeline, _ c: SheetContext) -> some View {
-        JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span), focus: $focus)
+    /// (a journey ends, and can no longer be joined, by itself: nothing is asked of the engine by then)
+    private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
+        TimelineView(.periodic(from: .now, by: 10)) { _ in
+            let c = context(j)
+            JourneyActions(journey: j, timeline: t, canStart: !t.hasEnded(now: c.now, c.span), canJoin: store.canJoin, focus: $focus)
+        }
     }
 
     // MARK: The map
@@ -173,6 +177,7 @@ private struct JourneyActions: View {
     let journey: Journey
     let timeline: JourneyTimeline
     let canStart: Bool
+    let canJoin: Bool
     @Binding var focus: StepFocus?
 
     @Environment(AppModel.self) private var app
@@ -185,7 +190,7 @@ private struct JourneyActions: View {
     @State private var showFares = false
 
     /// A friend's trip that can be joined: that is what the journey was opened for.
-    private var joins: Bool { store.shared != nil && store.canJoin }
+    private var joins: Bool { store.shared != nil && canJoin }
 
     var body: some View {
         VStack(spacing: 2) {
@@ -193,7 +198,6 @@ private struct JourneyActions: View {
             FootBar(title: joins ? "Join this trip" : canStart ? "Start" : nil) { if joins { join() } else { start() } } others: { others }
         }
         .padding(.bottom, 4)
-        .background { EdgeBlur(edge: .bottom).padding(.top, -28).ignoresSafeArea(edges: .bottom) }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
@@ -222,7 +226,7 @@ private struct JourneyActions: View {
             if canStart { Button("Start journey", systemImage: "location") { start() } }
             JourneyKeepItems(journey: journey, share: $share)
         }
-        if store.canJoin, store.shared == nil { Button("Join this trip", systemImage: "person.2") { join() } }
+        if canJoin, store.shared == nil { Button("Join this trip", systemImage: "person.2") { join() } }
         Button("Add to calendar", systemImage: "calendar.badge.plus") { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) }
         if addons.isEnabled(.ar) {
             Button("AR camera", systemImage: "camera.viewfinder") {
