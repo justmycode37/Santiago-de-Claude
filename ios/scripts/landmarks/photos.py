@@ -18,7 +18,7 @@ def ask(url):
             with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=60) as r: return r.read()
         except urllib.error.HTTPError as e:
             if e.code not in (429, 503) or i == 4: raise
-            time.sleep(4 * 2 ** i)
+            wait = e.headers.get('Retry-After') or ''; time.sleep(min(60, int(wait) + 1) if wait.isdigit() else 4 * 2 ** i)  # (they say how long)
 
 
 def query(width, **q):
@@ -41,12 +41,12 @@ def main():
         if old and not a.file: new.append(old); continue
         m = i.get('extmetadata', {}); txt = lambda k: re.sub('<[^>]+>', '', m.get(k, {}).get('value', '')).strip(); c = (p.get('coordinates') or [{}])[0]
         n = old['n'] if old else max([k['n'] for k in known], default=0) + 1; f = f'{n:03d}.jpg'
-        im = Image.open(io.BytesIO(ask(i.get('thumburl') or i['url']))).convert('RGB'); im.save(d / f, quality=92); time.sleep(0.4)
+        im = Image.open(io.BytesIO(ask(i.get('thumburl') or i['url']))).convert('RGB'); im.save(d / f, quality=92); time.sleep(1)
         e = dict(n=n, file=f, title=p['title'], page=i['descriptionurl'], author=txt('Artist')[:80], licence=txt('LicenseShortName'), taken=txt('DateTimeOriginal')[:20], camera=[c['lat'], c['lon']] if c else None, size=im.size)
         if old: known[known.index(old)] = e
         else: known.append(e)
-        new.append(e)
-    lst.write_text(json.dumps(known, indent=1, ensure_ascii=False)); cols, W, H = 5, 380, 290
+        new.append(e); lst.write_text(json.dumps(known, indent=1, ensure_ascii=False))  # (after each, so that nothing is asked for twice)
+    cols, W, H = 5, 380, 290
     for s in range(0, len(new), 20):
         part = new[s:s + 20]; sheet = Image.new('RGB', (cols * W, -(-len(part) // cols) * H), 'white'); dr = ImageDraw.Draw(sheet)
         for k, e in enumerate(part): im = Image.open(d / e['file']); im.thumbnail((W - 8, H - 26)); x, y = k % cols * W, k // cols * H; sheet.paste(im, (x + 4, y + 20)); dr.text((x + 6, y + 5), f"{e['n']}  {e['title'][5:50]}", fill='black')
