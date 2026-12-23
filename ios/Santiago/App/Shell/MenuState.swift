@@ -9,6 +9,9 @@ final class MenuState {
     private(set) var progress: CGFloat = 0
     /// It is in, or on its way in.
     private(set) var isOpen = false
+    /// Whether it would be in if the finger let go here without a flick: flips as the finger passes that point, either way. (What is
+    /// felt there is `turn`, which does not tremble with the finger. Written only when it flips: who reads it is not drawn again at every frame.)
+    private(set) var wouldOpen = false
     @ObservationIgnored private var start: CGFloat = 0
     /// Where it would open or close: felt once each time the finger passes.
     @ObservationIgnored private var turn = HapticPoint(0.5, slack: 0.04, isPast: false)
@@ -24,6 +27,8 @@ final class MenuState {
     }
     func finger(moved: CGFloat, isRightToLeft: Bool) {
         progress = MenuProgress.at(start, moved: moved, isRightToLeft: isRightToLeft)
+        let now = MenuProgress.opens(progress, speed: 0, isRightToLeft: isRightToLeft)
+        if now != wouldOpen { wouldOpen = now }
         if turn.passes(progress) { Haptics.play(.snap) }
     }
     func fingerUp(speed: CGFloat, isRightToLeft: Bool) {
@@ -33,6 +38,7 @@ final class MenuState {
     }
 
     private func settle(_ open: Bool) {
+        if wouldOpen != open { wouldOpen = open }
         withAnimation(Self.motion) { (isOpen, progress) = (open, open ? 1 : 0) }
     }
 
@@ -48,9 +54,45 @@ struct MenuBlur: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .blur(radius: menu.progress * 16)
+            .blur(radius: MenuPart.blur.isLeftOut ? 0 : menu.progress * 16)
             .accessibilityHidden(menu.isOpen)
     }
+}
+
+/// What the menu is made of while it moves. In the scene "menu-meter" each can be left out, to see what it costs
+/// (`-- -santiago.menu-without list,foot`).
+enum MenuPart: String {
+    case blur, ground, list, foot
+
+    #if DEBUG
+    private static let without = Set((UserDefaults.standard.string(forKey: "santiago.menu-without") ?? "").split(separator: ",").map(String.init))
+    var isLeftOut: Bool { Self.without.contains(rawValue) }
+    #else
+    var isLeftOut: Bool { false }
+    #endif
+}
+
+/// A part of the menu that comes in with it: clearer the further it is in, from `from` on, and from the side when it `slides`.
+struct MenuFade: ViewModifier {
+    let menu: MenuState
+    var from: CGFloat = 0
+    var slides = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.layoutDirection) private var direction
+
+    func body(content: Content) -> some View {
+        let p = menu.progress
+        content
+            .modifier(MenuSlide(x: slides && !still ? (p - 1) * 110 * (direction == .rightToLeft ? -1 : 1) : 0).ignoredByLayout())
+            .opacity(max(0, (p - from) / (1 - from)))
+    }
+}
+
+/// Moves what it is on across without a new layout: nothing in the menu is placed again while a finger moves it.
+private struct MenuSlide: GeometryEffect {
+    var x: CGFloat
+    var animatableData: CGFloat { get { x } set { x = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: x, y: 0)) }
 }
 
 /// The finger that brings the menu in from anywhere on the page, and out again. UIKit's own recognizer: it lets lists scroll, and a row

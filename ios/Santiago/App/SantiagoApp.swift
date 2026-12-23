@@ -8,6 +8,9 @@ struct SantiagoApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                #if DEBUG
+                .frame(maxWidth: Self.width)
+                #endif
                 .environment(app)
                 .environment(app.settings)
                 .environment(app.location)
@@ -24,6 +27,11 @@ struct SantiagoApp: App {
                 #endif
         }
     }
+
+    #if DEBUG
+    /// `-santiago.width 375`: as wide as the smallest iPhone, for a picture.
+    private static let width = UserDefaults.standard.object(forKey: "santiago.width") == nil ? CGFloat.infinity : UserDefaults.standard.double(forKey: "santiago.width")
+    #endif
 
     private var colorScheme: ColorScheme? {
         switch app.settings.settings.appearance {

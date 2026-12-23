@@ -31,7 +31,7 @@ extension View {
 
     /// A list in the sheet: plain, on the sheet's own glass.
     func sheetList() -> some View {
-        listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(.bottom, 24, for: .scrollContent)
+        listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(.bottom, 24, for: .scrollContent).softEdges()
     }
 }
 

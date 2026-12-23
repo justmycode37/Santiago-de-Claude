@@ -43,6 +43,7 @@ struct PlaceSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(.smooth, value: details)
         }
+        .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) { head }
         .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.isPeeking ? 0 : 1) }
         .toolbar(.hidden, for: .navigationBar)
@@ -141,7 +142,6 @@ private struct PlaceCardActions: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
-        .background { EdgeBlur(edge: .bottom).padding(.top, -28).ignoresSafeArea(edges: .bottom) } // (no line of text shows beside or under the buttons)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // (it floats: the word has to fit beside the round ones)
     }
 }

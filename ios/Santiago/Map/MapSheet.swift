@@ -50,7 +50,6 @@ struct MapSheet: View {
         .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? top : .half))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
-        .softEdges()
     }
 
     /// The finger has let it go there.

@@ -27,6 +27,7 @@ struct JourneyDetailScreen: View {
                         .padding(.bottom, 24)
                 }
                 .sceneScroll()
+                .softEdges()
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     // (pulled down to its lowest the sheet has room for its name alone)
                     if !app.isPeeking { bar(j, t) }

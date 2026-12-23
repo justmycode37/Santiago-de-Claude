@@ -98,12 +98,6 @@ struct ShellFoot: View {
         .padding(.horizontal, ShellSize.side)
         .padding(.bottom, app.searching ? 10 : max(ShellSize.foot, 8) - foot)
         .frame(maxWidth: .infinity)
-        .background(alignment: .bottom) {
-            if !app.searching {
-                FootFade(height: ShellSize.tabs + ShellSize.gap + (showsStrip ? app.stripHeight + 56 : 40), plain: ShellSize.tabs + 4).padding(.horizontal, -ShellSize.side)
-                    .ignoresSafeArea(edges: .bottom)
-            }
-        }
         .animation(.smooth(duration: 0.28), value: showsStrip)
         .opacity(isAway || app.askingLocation ? 0 : 1)
         .offset(y: isAway ? 40 : 0)
@@ -148,6 +142,7 @@ private struct MenuButton: View {
                 Capsule().frame(width: 18, height: 2)
                 Capsule().frame(width: 12, height: 2)
             }
+            .foregroundStyle(Palette.ink)
             .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
             .contentShape(Circle())
             .glassEffect(.regular.interactive(), in: .circle)
