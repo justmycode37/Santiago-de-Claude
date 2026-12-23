@@ -9,6 +9,8 @@ nonisolated struct GroundStyle: Sendable {
         var filter: Rule?
         var colour: Rule, opacity: Rule, width: Rule, blur: Rule, dash: Rule?
         var cap: String, join: String
+        /// Metres on the ground it is drawn at most, from close by.
+        var widest: Double? = nil
     }
 
     /// What a rule may ask for.
@@ -72,6 +74,8 @@ nonisolated struct GroundStyle: Sendable {
         s.layers.removeAll { $0.name == "hachure" || $0.name == "building_casing" }
         for i in s.layers.indices where s.layers[i].name == "building" { s.layers[i].opacity = curve([(13, 0), (13.5, 1), (14.2, 1), (14.8, 0.35)]) }
         for i in s.layers.indices where s.layers[i].name.hasPrefix("boundary") { s.layers[i].width = .value(.number(1.4)) }
+        // (a width of so many points is a road's when one stands on it: paths, trails and the dashes of tunnels stay as narrow as a path is)
+        for i in s.layers.indices where s.layers[i].from == "transportation" && !s.layers[i].isArea && (s.layers[i].dash != nil || s.layers[i].name.hasSuffix("pedestrian")) { s.layers[i].widest = 1.5 }
         let ice = Rule.match(.get("class"), [.text("ice"): .value(.flag(true))], .value(.flag(false)))
         // (as faint as the flat map has them, or the ground would change its colour as the map tilts; woods and meadows are the flat map's own)
         let more = [

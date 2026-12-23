@@ -100,7 +100,7 @@ final class TreePart: WorldPart {
         wishes.removeAll(keepingCapacity: true)
         mapWishes.removeAll(keepingCapacity: true)
         triangles = 0
-        let full = Self.reach, top = world.quality.farTrees ? 1 : 0.7, land = world.ground as? LandPart
+        let full = Self.reach, top = world.quality.isLight ? 0.6 : 1, land = world.ground as? LandPart
         let ground = world.height(at: frame.middle) ?? 0
         // (from high above there is none near enough)
         if frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, ground, full, gpu.ring.frame) }
@@ -108,7 +108,7 @@ final class TreePart: WorldPart {
         if let land { for s in seen where settle(s, land.store, frame.time, gpu, feed) { moving = true } }
 
         // As far and as fine as there is room for them, a little more or less in each frame.
-        let most = min(Self.share.upperBound, max(Self.share.lowerBound, Budget.triangles.all - 20_000 - world.triangles))
+        let most = min(world.quality.isLight ? Budget.light.trees : Self.share.upperBound, max(Self.share.lowerBound, Budget.triangles.all - 20_000 - world.triangles))
         func cost(_ thin: Double, _ fine: Double) -> Int { seen.reduce(0) { let f = Self.form($1.away, fine); return $0 + Self.count($1, full * thin) * (spans[f].count / 3 + (f < Self.forms.count ? 2 : 0)) } }
         func fit(_ low: Double, _ high: Double, _ cost: (Double) -> Int) -> Double {
             if cost(high) <= most { return high }
