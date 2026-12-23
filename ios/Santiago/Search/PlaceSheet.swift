@@ -111,7 +111,7 @@ struct RoundSymbol: View {
     }
 }
 
-/// The ways on, at the bottom of the card: "Directions" filled, the others round and plain beside it.
+/// The ways on, floating at the foot of the card as on every page (`FootBar`): "Directions" filled, the others round beside it.
 private struct PlaceCardActions: View {
     let place: AppPlace
     let details: PlaceDetails
@@ -119,60 +119,25 @@ private struct PlaceCardActions: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { directions; others }
-            VStack(alignment: .leading, spacing: 10) { directions; HStack(spacing: 10) { others } }
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    if let hp = place.historyPlace, place.kind != .pin { search.history.record(place: hp) }
+                    search.plan(to: place)
+                } label: {
+                    Label("Directions", systemImage: "arrow.turn.up.right").fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+                }
+                .mainButton()
+                RoundGlassButton("location", label: "Start here") { search.startHere(place) }
+                SavePlaceMenu(place: place)
+                if place.kind == .stop { RoundGlassButton("clock", label: "Departures") { search.openDepartures(place) } }
+                if let tel = ContactText.telURL(details.phone) { RoundGlassButton("phone", label: "Call") { openURL(tel) } }
+                // (the website is a row of the card)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
+        .padding(.vertical, 8)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-    }
-
-    private var directions: some View {
-        Button {
-            if let hp = place.historyPlace, place.kind != .pin { search.history.record(place: hp) }
-            search.plan(to: place)
-        } label: {
-            Label("Directions", systemImage: "arrow.turn.up.right").font(.headline).fixedSize().padding(.horizontal, 8)
-        }
-        .mainButton()
-    }
-
-    @ViewBuilder private var others: some View {
-        CardRoundButton("Start here", symbol: "location") { search.startHere(place) }
-        SavePlaceMenu(place: place)
-        if place.kind == .stop { CardRoundButton("Departures", symbol: "clock") { search.openDepartures(place) } }
-        if let tel = ContactText.telURL(details.phone) { CardRoundButton("Call", symbol: "phone") { openURL(tel) } }
-        // (the website is a row of the card)
-    }
-}
-
-/// A round button with a symbol only; held or read out it says its word.
-private struct CardRoundButton: View {
-    let title: LocalizedStringKey
-    let symbol: String
-    let action: () -> Void
-
-    init(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) { (self.title, self.symbol, self.action) = (title, symbol, action) }
-
-    var body: some View {
-        Button(action: action) { CardRoundLabel(symbol: symbol) }
-            .buttonStyle(PressFade())
-            .accessibilityLabel(title)
-            .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
-    }
-}
-
-private struct CardRoundLabel: View {
-    let symbol: String
-    var isOn = false
-
-    var body: some View {
-        Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(isOn ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(.primary))
-            .contentTransition(.symbolEffect(.replace))
-            .frame(width: 48, height: 48).background(.fill.tertiary, in: Circle()).contentShape(Circle())
     }
 }
 
@@ -185,10 +150,10 @@ private struct SavePlaceMenu: View {
         let saved = place.historyPlace.flatMap { search.saved.find($0) }
         Group {
             if saved == nil || saved?.role == .fav {
-                Menu { choices(saved) } label: { CardRoundLabel(symbol: saved == nil ? "star" : "star.fill", isOn: saved != nil) } primaryAction: { search.toggleStar(place) }
+                Menu { choices(saved) } label: { RoundGlassLabel(saved == nil ? "star" : "star.fill", isOn: saved != nil) } primaryAction: { search.toggleStar(place) }
             } else {
                 // (Home and Work are changed in the menu: a tap opens it)
-                Menu { choices(saved) } label: { CardRoundLabel(symbol: saved?.role == .home ? "house.fill" : "briefcase.fill", isOn: true) }
+                Menu { choices(saved) } label: { RoundGlassLabel(saved?.role == .home ? "house.fill" : "briefcase.fill", isOn: true) }
             }
         }
         .buttonStyle(PressFade())
