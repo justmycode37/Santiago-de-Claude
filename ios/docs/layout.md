@@ -1,7 +1,7 @@
 # The base layout
 
 Decided by the user on 23 December 2026, from sketches (`images/layout-sketch.png`: the measure for places, sizes and what is on a page; the
-look itself is in [design.md](design.md)). It replaces the map with a sheet that is always there, the ••• fan and the settings button.
+look itself is in [design.md](design.md)). It replaced the map with a sheet that is always there, the ••• fan and the settings button.
 
 Not another maps app and not another timetable form: the app **answers first**. What people open it for, and where the answer is:
 
@@ -45,7 +45,7 @@ from every page, as their list is one with it.
 
 The map as it is, 3D included, all the way to the edges, with nothing on it but the two round buttons, the strip and the tabs. **Where to? from the map** is the same search;
 places and ways are shown on the map with the sheet (trip card at the top, connections below), as today. Views (normal, satellite, 3D), events and places on the map
-and the piste map: a small sheet behind **holding or tapping a layers button** that stands under the location button.
+and the piste map: a small sheet behind the **layers button** under the location button.
 
 ## Explore
 
@@ -77,5 +77,12 @@ Right to left everything is mirrored, the swipe too.
   `Explore/ExplorePage.swift`; each stays alive while another is on show, and the map rests while it is covered.
 - Now and Explore have a `NavigationStack` of their own (`app.paths[.now]`), the map's is the sheet's. `app.open(_:)` is still the only way to open something: a route that needs the
   map (`SheetRoute.needsMap`: a guide, a vehicle, slopes, a hike's way) goes to the Map page and its sheet, any other opens on the page that is on show.
+- The tabs are a bar of our own, not the system's `TabView`: its bar is a glass capsule with a word under each symbol, and it takes the pages that are not on show out of
+  the window, the Metal map too, which then has to begin again.
+- The map's sheet is `Map/MapSheet.swift`; what opens over everything (settings, the AR camera, 3D stations, the tour, the trip's small sheets) is presented by the page or by
+  that sheet, whichever is on top, one after the other (`App/Shell/Covers.swift`).
+- The search (`Strip`, `SearchPageView`) has its field at the foot, on the keyboard: it is where the strip was and where the thumb is.
 - The strip asks `StripContent` (search or trip) and knows nothing of tracking itself.
-- Scenes for pictures: `now`, `now-first`, `timetable`, `map`, `explore`, `side-menu`, `side-menu:0.5` (half way), `strip-trip`.
+- Scenes for pictures: `now`, `now-first`, `timetable`, `map`, `explore`, `side-menu`, `side-menu:0.5` (half way),
+  `side-menu-map`, `search-from:explore/Bern`, `strip-trip`, `strip-trip:map`, `map-layers`, `trips`, `stations`; `menu-meter` measures the menu's frames. `dev.sh shot … --calm` has
+  Reduce Motion and Reduce Transparency on, `-- -santiago.width 375` is as narrow as the smallest iPhone.
