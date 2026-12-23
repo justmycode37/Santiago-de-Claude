@@ -1,9 +1,11 @@
+import Compression
 import CoreGraphics
 import Foundation
 import Metal
 import simd
 
-/// Makes the pages of the ground's picture in the background, two at a time: from swisstopo's aerial pictures, or drawn from its vector tiles in the flat map's own style.
+/// Makes the pages of the ground's picture in the background: from swisstopo's aerial pictures, from a disk cache of
+/// already-rendered pages (LZ4-compressed), or drawn in parallel from swisstopo's vector tiles in the flat map's own style.
 final class GroundMaker {
     enum Kind: Equatable {
         case photo, map(dark: Bool)
@@ -23,21 +25,30 @@ final class GroundMaker {
     private var kind: Kind?
     private var wanted: Set<TileQueue.Job> = [], told = 0.0
     private var asked = 0.0, version = 0, seen = -1
-    /// What a frame does at most one of: begin a page, find out which tiles are missing, ask for them.
+    /// What a frame does at most one of in legacy mode: begin a page, find out which tiles are missing, ask for them.
     private enum Step { case make, look, ask }
     private var step = Step.make, missing: [TileQueue.Job: Float] = [:]
     private var free: [any MTLBuffer] = [], leaving: [(buffer: any MTLBuffer, frame: Int)] = []
-    private var ready: [(key: TileKey, buffer: any MTLBuffer)] = []
+    private var ready: [(key: TileKey, buffer: any MTLBuffer, rank: Float)] = []
     private var making: [TileKey: Task<Void, Never>] = [:]
     /// Grows when all becomes something else: what is still on its way then is of no use.
     private var turn = 0
-    private let drawing = GroundDrawing()
+    /// Parallel drawing workers: each holds its own parsed `VectorTile` cache so four pages rasterize simultaneously.
+    private let drawings = (0..<4).map { _ in GroundDrawing() }
+    private var workerLoad = [0, 0, 0, 0]
+    /// Disk caches of LZ4-compressed rendered map pages (light and dark, 20 MB each; stays within base map's 120 MB total).
+    private var lightPages: TileShelf?, darkPages: TileShelf?
     /// Seconds of a processor each page took, for the numbers.
     private(set) var took: [Double] = []
+    var isBusy: Bool { !making.isEmpty || !ready.isEmpty || step != .make }
+
+    private static let pageCacheVersion = 1
+    private static let rawPageBytes = GroundPages.full * GroundPages.full * 4
 
     func build(_ gpu: WorldGPU) -> Bool {
-        free = (0..<3).compactMap { _ in gpu.device.makeBuffer(length: GroundPages.full * GroundPages.full * 4, options: .storageModeShared) }
-        return free.count == 3
+        let count = WorldLoadMode.legacy ? 3 : 6
+        free = (0..<count).compactMap { _ in gpu.device.makeBuffer(length: Self.rawPageBytes, options: .storageModeShared) }
+        return free.count == count
     }
 
     func clear() {
@@ -45,11 +56,21 @@ final class GroundMaker {
         ready = []
         making.values.forEach { $0.cancel() }
         making = [:]
+        workerLoad = [0, 0, 0, 0]
         tiles = [:]
         turn += 1
         seen = -1
         (wanted, missing, step) = ([], [:], .make)
         told = 0
+    }
+
+    private func pageShelf(for kind: Kind) -> TileShelf? {
+        guard !WorldLoadMode.legacy else { return nil }
+        switch kind {
+        case .photo: return nil
+        case .map(dark: false): return lightPages
+        case .map(dark: true): return darkPages
+        }
     }
 
     /// The tiles a page is made of: four photos, or one of the map and one of its relief.
@@ -63,6 +84,10 @@ final class GroundMaker {
     func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool) -> Bool {
         let feed = world.feed, count = world.gpu.ring.frame
         if sources.isEmpty {
+            if lightPages == nil {
+                lightPages = TileShelf(folder: feed.folderURL, name: "ground-page-light", version: Self.pageCacheVersion, limit: 20_000_000)
+                darkPages = TileShelf(folder: feed.folderURL, name: "ground-page-dark", version: Self.pageCacheVersion, limit: 20_000_000)
+            }
             func add(_ s: any TileSource, _ i: Int) {
                 sources.append(feed.add(s) { [weak self] key, blob in
                     guard let self else { return }
@@ -84,38 +109,90 @@ final class GroundMaker {
 
         // (what nobody wants any more is given up)
         for (k, t) in making where !wishes.contains(where: { $0.key == k }) { t.cancel() }
-        // One thing in a frame, and none in one in which the land asks for its tiles: together they were the longest frames there are.
-        let due = step != .make || frame.time - asked > 0.1 || seen != version
-        if due, !isBusy { switch step {
-        case .make:
-            var began = false
-            if !free.isEmpty, making.count < 2, let w = wishes.prefix(24).first(where: { w in making[w.key] == nil && !ready.contains { $0.key == w.key } && needs(kind, w.key).allSatisfy { tiles[$0] != nil || nothing.contains($0) } }) {
-                make(kind, w.key, free.removeLast(), feed)
-                began = true
+
+        if WorldLoadMode.legacy {
+            // One thing in a frame, and none in one in which the land asks for its tiles: together they were the longest frames there are.
+            let due = step != .make || frame.time - asked > 0.1 || seen != version
+            if due, !isBusy { switch step {
+            case .make:
+                var began = false
+                if !free.isEmpty, making.count < 2, let w = wishes.prefix(24).first(where: { w in making[w.key] == nil && !ready.contains { $0.key == w.key } && needs(kind, w.key).allSatisfy { tiles[$0] != nil || nothing.contains($0) } }) {
+                    make(kind, w.key, w.rank, free.removeLast(), feed, worker: 0, pageShelf: nil)
+                    began = true
+                }
+                // (perhaps there is another one to begin)
+                if !began || free.isEmpty || making.count >= 2 { step = .look } else { seen = -1 }
+            case .look:
+                (asked, seen, step) = (frame.time, version, .ask)
+                missing.removeAll(keepingCapacity: true)
+                for w in wishes.prefix(48) { for j in needs(kind, w.key) {
+                    if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
+                } }
+            case .ask:
+                step = .make
+                // (what is wanted often stays the same for a while)
+                let keys = Set(missing.keys)
+                if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
+                    feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
+                } }
+                if tiles.count > 400 { for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used }).prefix(tiles.count - 300) { tiles[k] = nil } }
+            } }
+            return step != .make || !wishes.isEmpty && (isBusy || !due) || !ready.isEmpty
+        }
+
+        // Fast path: start up to 4 concurrent pages (cached pages first, without waiting for vector tiles) and request missing vector tiles in the same frame.
+        let shelf = pageShelf(for: kind)
+        let maxWorkers = 4
+        if !free.isEmpty, making.count < maxWorkers {
+            for w in wishes.prefix(32) {
+                if free.isEmpty || making.count >= maxWorkers { break }
+                if making[w.key] != nil || ready.contains(where: { $0.key == w.key }) { continue }
+                if let shelf, shelf.isOnDisk(w.key) == true {
+                    makeFromCache(kind, w.key, w.rank, free.removeLast(), shelf, feed)
+                    continue
+                }
+                if needs(kind, w.key).allSatisfy({ tiles[$0] != nil || nothing.contains($0) }) {
+                    let worker = pickWorker(for: w.key)
+                    make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: shelf)
+                }
             }
-            // (perhaps there is another one to begin)
-            if !began || free.isEmpty || making.count >= 2 { step = .look } else { seen = -1 }
-        case .look:
-            (asked, seen, step) = (frame.time, version, .ask)
+        }
+
+        let due = frame.time - asked > 0.08 || seen != version || (wanted.isEmpty && !wishes.isEmpty)
+        if due {
+            (asked, seen) = (frame.time, version)
             missing.removeAll(keepingCapacity: true)
-            for w in wishes.prefix(48) { for j in needs(kind, w.key) {
-                if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
-            } }
-        case .ask:
-            step = .make
-            // (what is wanted often stays the same for a while)
+            for w in wishes.prefix(48) {
+                if let shelf, shelf.isOnDisk(w.key) == true { continue }
+                for j in needs(kind, w.key) {
+                    if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
+                }
+            }
             let keys = Set(missing.keys)
-            if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
-                feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
-            } }
+            if keys != wanted || frame.time - told > 1 {
+                (wanted, told) = (keys, frame.time)
+                for s in kind == .photo ? sources.prefix(1) : sources.suffix(2) {
+                    feed.want(s, missing.compactMap { $0.key.source == s ? TileQueue.Wish(key: $0.key.key, rank: $0.value) : nil })
+                }
+            }
             if tiles.count > 400 { for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used }).prefix(tiles.count - 300) { tiles[k] = nil } }
-        } }
-        return step != .make || !wishes.isEmpty && (isBusy || !due) || !ready.isEmpty
+        }
+        return !ready.isEmpty || !making.isEmpty || (!wishes.isEmpty && !due)
+    }
+
+    private func pickWorker(for key: TileKey) -> Int {
+        let k = key.level > 14 ? GroundPages.parent(key, up: Int(key.level) - 14) : key
+        let preferred = Int(UInt(bitPattern: Int(k.x) &* 73856093 ^ Int(k.y) &* 19349663) % UInt(drawings.count))
+        if workerLoad[preferred] == 0 { return preferred }
+        return workerLoad.indices.min { workerLoad[$0] < workerLoad[$1] } ?? preferred
     }
 
     /// Gives the next page that is ready and still wanted to `take`, which says whether it had room for it.
     func hand(_ wishes: [GroundPages.Wish], _ ring: WorldRing, _ take: (TileKey, any MTLBuffer) -> Bool) {
-        while let (key, buffer) = ready.first {
+        if !WorldLoadMode.legacy, ready.count > 1 {
+            ready.sort { $0.rank < $1.rank }
+        }
+        while let (key, buffer, _) = ready.first {
             guard wishes.contains(where: { $0.key == key }) else { ready.removeFirst(); free.append(buffer); continue }
             if take(key, buffer) { ready.removeFirst(); leaving.append((buffer, ring.frame)) }
             return
@@ -124,8 +201,30 @@ final class GroundMaker {
 
     nonisolated struct Memory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    private func make(_ kind: Kind, _ key: TileKey, _ buffer: any MTLBuffer, _ feed: TileFeed) {
-        let to = Memory(to: buffer.contents()), turn = turn, drawing = drawing
+    private func makeFromCache(_ kind: Kind, _ key: TileKey, _ rank: Float, _ buffer: any MTLBuffer, _ shelf: TileShelf, _ feed: TileFeed) {
+        let to = Memory(to: buffer.contents()), turn = turn
+        making[key] = Task {
+            let (ok, seconds) = await Self.unpackPage(shelf, key, to)
+            let isWhole = !Task.isCancelled
+            if turn == self.turn { making[key] = nil }
+            seen = -1
+            if turn == self.turn, isWhole, ok {
+                if took.count < 1000 { took.append(seconds) }
+                ready.append((key, buffer, rank))
+                feed.arrived()
+                return
+            }
+            free.append(buffer)
+            if turn == self.turn, isWhole, !ok {
+                version += 1
+                feed.arrived()
+            }
+        }
+    }
+
+    private func make(_ kind: Kind, _ key: TileKey, _ rank: Float, _ buffer: any MTLBuffer, _ feed: TileFeed, worker: Int, pageShelf: TileShelf?) {
+        let to = Memory(to: buffer.contents()), turn = turn, drawing = drawings[worker]
+        workerLoad[worker] += 1
         var photos: [(blob: TileBlob, x: Int, y: Int)] = [], needed: [TileBlob?] = []
         if kind == .photo {
             for y in -1...2 { for x in -1...2 {
@@ -134,6 +233,7 @@ final class GroundMaker {
                 if let t = tiles[TileQueue.Job(source: sources[0], key: TileKey(Int(key.level) + 1, Int(key.x) * 2 + x, Int(key.y) * 2 + y))] { photos.append((t.blob, x, y)) }
             } }
         } else { needed = needs(kind, key).map { tiles[$0]?.blob } }
+        let cacheable = pageShelf != nil && needed.allSatisfy { $0 != nil }
         making[key] = Task {
             let seconds: Double
             switch kind {
@@ -141,12 +241,45 @@ final class GroundMaker {
             case let .map(dark): seconds = await drawing.map(key, dark: dark, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
             }
             let isWhole = !Task.isCancelled
+            if isWhole, cacheable, let pageShelf {
+                let copy = Data(bytes: to.to, count: Self.rawPageBytes)
+                Task.detached(priority: .utility) { Self.packPage(copy, into: pageShelf, key: key) }
+            }
             if isWhole, took.count < 1000 { took.append(seconds) }
-            if turn == self.turn { making[key] = nil }
+            if turn == self.turn {
+                making[key] = nil
+                workerLoad[worker] = max(0, workerLoad[worker] - 1)
+            }
             seen = -1 // (there is room for the next one)
-            if turn == self.turn, isWhole { ready.append((key, buffer)) } else { free.append(buffer) }
+            if turn == self.turn, isWhole { ready.append((key, buffer, rank)) } else { free.append(buffer) }
             feed.arrived()
         }
+    }
+
+    @concurrent private nonisolated static func unpackPage(_ shelf: TileShelf, _ key: TileKey, _ memory: Memory) async -> (Bool, Double) {
+        let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        guard case let .tile(blob) = shelf.read(key) else { return (false, 0) }
+        let ok = blob.read(0, as: UInt8.self) { src -> Bool in
+            guard let base = src.baseAddress, !src.isEmpty else { return false }
+            let n = compression_decode_buffer(memory.to.assumingMemoryBound(to: UInt8.self), Self.rawPageBytes, base, src.count, nil, COMPRESSION_LZ4)
+            return n == Self.rawPageBytes
+        }
+        return (ok, Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9)
+    }
+
+    private nonisolated static func packPage(_ raw: Data, into shelf: TileShelf, key: TileKey) {
+        let capacity = raw.count + 65536
+        var dst = [UInt8](repeating: 0, count: capacity)
+        let n = raw.withUnsafeBytes { src in
+            dst.withUnsafeMutableBufferPointer { out in
+                guard let s = src.baseAddress, let d = out.baseAddress else { return 0 }
+                return compression_encode_buffer(d, capacity, s.assumingMemoryBound(to: UInt8.self), src.count, nil, COMPRESSION_LZ4)
+            }
+        }
+        guard n > 0 else { return }
+        var w = TileBlob.Writer()
+        w.add(Array(dst.prefix(n)))
+        if let blob = try? w.blob() { shelf.writeAsync(key, blob) }
     }
 }
 
@@ -154,6 +287,7 @@ final class GroundMaker {
 nonisolated struct PhotoSource: TileSource {
     let name = "photo", version = 1
     let limit = 200_000_000
+    var countsTowardUpload: Bool { false }
     /// (400: outside Switzerland)
     let empty: Set<Int> = [204, 400, 403, 404]
     func proof(_ key: TileKey) -> URL? { url(TileKey(7, 66, 45)) }
@@ -169,7 +303,9 @@ nonisolated struct PhotoSource: TileSource {
 /// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What the ground does not draw of them (names, their own shading) is left out, the rest kept packed.
 nonisolated struct VectorSource: TileSource {
     let name: String, version = 2
-    let limit = 120_000_000
+    /// 80 MB vector tiles + 40 MB rendered light/dark ground page caches in `GroundMaker` = 120 MB base map disk budget.
+    let limit = 80_000_000
+    var countsTowardUpload: Bool { false }
     private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree"]
     func url(_ k: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/\(k.level)/\(k.x)/\(k.y).pbf") }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
