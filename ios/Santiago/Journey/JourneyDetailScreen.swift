@@ -15,16 +15,26 @@ struct JourneyDetailScreen: View {
     @Environment(\.page) private var page
 
     @State private var focus: StepFocus?
+    /// The step the list goes to: the map opened at it, and half a sheet would show the first ones.
+    @State private var sought: Int?
 
     var body: some View {
         Group {
             if let j = store.journey(id: journeyID), let t = store.timelines[j.id] {
-                ScrollView {
-                    // (the minutes to the departure count down by themselves; the times are the store's)
-                    TimelineView(.periodic(from: .now, by: 10)) { _ in content(j, t, context(j)) }
-                        .padding(.horizontal, 20)
-                        .padding(.top, 2)
-                        .padding(.bottom, 24)
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        // (the minutes to the departure count down by themselves; the times are the store's)
+                        TimelineView(.periodic(from: .now, by: 10)) { _ in content(j, t, context(j)) }
+                            .padding(.horizontal, 20)
+                            .padding(.top, 2)
+                            .padding(.bottom, 24)
+                    }
+                    .task(id: sought) {
+                        // (once the sheet has its height)
+                        guard let step = sought, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+                        withAnimation(.snappy) { scroll.scrollTo(StepAnchor(step: step), anchor: .top) }
+                        sought = nil
+                    }
                 }
                 .sceneScroll()
                 .softEdges()
@@ -70,7 +80,7 @@ struct JourneyDetailScreen: View {
     private func takeStep() {
         guard !isPage, let step = store.stepWanted else { return }
         store.stepWanted = nil
-        focus = step
+        (focus, sought) = (step, step.step)
     }
 
     // MARK: Content
@@ -129,7 +139,7 @@ struct JourneyDetailScreen: View {
             return
         }
         store.focusedPart = t.part(ofStep: f.step)
-        if app.detent == .large { app.detent = .half }
+        if app.detent == .large { (app.detent, sought) = (.half, f.step) }
         if let n = f.direction, case let all = t.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
             app.map.fit(all[n].coordinates, maxZoom: 18.5)
         } else if f.platform, let at = t.steps[f.step].depAt?.coordinate {

@@ -8,6 +8,9 @@ struct StepFocus: Equatable {
     var platform = false
 }
 
+/// Where a list goes to show a step.
+nonisolated struct StepAnchor: Hashable { var step: Int }
+
 /// The journey from top to bottom (`buildBody` of src/app/sheet-content.ts): places, walks, changes and rides on one rail, with their
 /// live times and platforms. What is long is folded.
 struct JourneyStepsView: View {
@@ -50,11 +53,18 @@ struct JourneyStepsView: View {
                     }
                 }
                 .opacity(isAside(item) ? 0.5 : 1)
+                .background(alignment: .top) { if let a = anchor(n, in: items) { Color.clear.frame(height: 1).id(a) } } // (behind it: an id of its own would make the row anew)
                 .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
             }
             if let after { TripPartRows(part: after, side: .end) }
         }
         .animation(.snappy(duration: 0.25), value: open)
+    }
+
+    /// The first row of a step is where the list goes for it.
+    private func anchor(_ n: Int, in items: [SheetItem]) -> StepAnchor? {
+        guard let s = step(items[n]), items.firstIndex(where: { step($0) == s }) == n else { return nil }
+        return StepAnchor(step: s)
     }
 
     private func isAside(_ item: SheetItem) -> Bool {
