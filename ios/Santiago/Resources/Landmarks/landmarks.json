@@ -46,6 +46,7 @@
 {"id": "bundeshaus-ost", "name": "Bundeshaus Ost", "place": "Bern", "lat": 46.9465, "lon": 7.4456, "foot": 541.07, "top": 579.05, "reach": 70.4, "bytes": 59927, "replaces": ["ID_51EFD8B0-EEB6-40A7-A362-FCB38EBB325E"]},
 {"id": "eth", "name": "ETH Hauptgebäude", "place": "Zürich", "lat": 47.3764, "lon": 8.548, "foot": 450.9, "top": 500.55, "reach": 99.5, "bytes": 221192, "replaces": ["ID_3D4CB4D4-73E1-4122-A9D2-A0166479C78A"]},
 {"id": "andreasturm", "name": "Andreasturm", "place": "Zürich", "lat": 47.41308, "lon": 8.5472, "foot": 438.66, "top": 518.79, "reach": 32.7, "bytes": 21899, "replaces": ["ID_098EBA2D-8CA6-40AA-86F7-3B936FB961C4"]},
+{"id": "fraumuenster", "name": "Fraumünster", "place": "Zürich", "lat": 47.36971, "lon": 8.5412, "foot": 408.14, "top": 488.05, "reach": 32.6, "bytes": 97186, "replaces": ["ID_13544A1E-8F9D-4201-9DE5-1099793C62AB"]},
 {"id": "zytglogge", "name": "Zytglogge", "place": "Bern", "lat": 46.94795, "lon": 7.4478, "foot": 540.54, "top": 591.62, "reach": 10.7, "bytes": 36790, "replaces": ["ID_E51680BB-59CC-42CE-8FDE-15527D99BCC8"]},
 {"id": "kaefigturm", "name": "Käfigturm", "place": "Bern", "lat": 46.94815, "lon": 7.44399, "foot": 541.92, "top": 590.95, "reach": 12.7, "bytes": 43789, "replaces": ["ID_15F1FCA2-DEE2-49E2-8FAD-973F2320D33A"]},
 {"id": "heiliggeistkirche", "name": "Heiliggeistkirche", "place": "Bern", "lat": 46.94803, "lon": 7.44073, "foot": 542.08, "top": 601.1, "reach": 24.7, "bytes": 129133, "replaces": ["ID_A982228A-39BF-448D-ADC7-DD2EDBF51371"]},
