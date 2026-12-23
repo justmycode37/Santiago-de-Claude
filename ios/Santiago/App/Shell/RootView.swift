@@ -11,9 +11,13 @@ struct RootView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            pages.ignoresSafeArea(.keyboard)
+            // (what is typed in is the strip's field, or one of an opened page: then the page ends at the keyboard, which covers strip and tabs)
+            pages.ignoresSafeArea(app.searching || app.page == .map || app.path.isEmpty ? .keyboard : [])
             if app.searching { SearchPageView().transition(.opacity).zIndex(1) }
-            ShellFoot(foot: app.footInset, isAway: sheetIsUp).zIndex(2)
+            ShellFoot(foot: app.footInset, isAway: sheetIsUp)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(app.searching ? [] : .keyboard)
+                .zIndex(2)
         }
         .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).ignoresSafeArea(.keyboard) } }
         .animation(.smooth(duration: 0.32), value: app.searching)
@@ -22,7 +26,10 @@ struct RootView: View {
         .modifier(UnderMenu(menu: app.menu))
         .overlay { SideMenu(menu: app.menu) }
         .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
-        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { if $0 < 60 { app.footInset = $0 } } // (more is the keyboard)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { // (more is the keyboard)
+            if $0 < 60 { app.footInset = $0 }
+            if app.hasKeyboard != ($0 >= 60) { app.hasKeyboard = $0 >= 60 }
+        }
         .modifier(MapSheetHost(isWanted: sheetIsUp))
         .stationsAhead(app)
         .outdoorNotices()
@@ -31,6 +38,8 @@ struct RootView: View {
             search.hasEvents = { [addons] in addons.isEnabled(.events) }
             app.started()
         }
+        // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
+        .onChange(of: app.page) { _, _ in Task { AccessibilityNotification.LayoutChanged().post() } }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in app.clockChanged() }
         .onChange(of: AppText.bundle) { _, _ in search.languageChanged() }
         .journeyLinks()
@@ -53,7 +62,7 @@ struct RootView: View {
         return content()
             .opacity(isShown ? 1 : 0)
             .allowsHitTesting(isShown && !app.searching)
-            .accessibilityHidden(!isShown || app.searching)
+            .accessibilityHidden(app.isBehind(p)) // (and within the page: OutOfReach, MapCanvas)
             .animation(.easeOut(duration: 0.16), value: isShown)
     }
 }
@@ -63,6 +72,9 @@ extension AppModel {
     func sheetIsUp(_ search: SearchStore) -> Bool {
         page == .map && !searching && (!mapPath.isEmpty || search.list != nil || search.pickingOnMap != nil)
     }
+
+    /// The strip stands over the tabs. (A page that was opened has its own content there; the trip under way is on every one.)
+    func showsStrip(isUnderWay: Bool) -> Bool { searching || path.isEmpty || isUnderWay }
 }
 
 /// How large the things are that are always there, in points from the foot of the screen up.
@@ -83,13 +95,12 @@ struct ShellFoot: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(TrackingStore.self) private var tracking
 
-    /// (a page that was opened has its own content there; the trip under way is on every one)
-    private var showsStrip: Bool { app.searching || app.path.isEmpty || tracking.isTracking }
+    private var showsStrip: Bool { app.showsStrip(isUnderWay: tracking.isTracking) }
 
     var body: some View {
         VStack(spacing: ShellSize.gap) {
             if showsStrip {
-                Strip()
+                Strip(isAway: isAway)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.stripHeight = $0 }
                     .transition(still ? .opacity : .opacity.combined(with: .offset(y: 24)))
             }
@@ -124,8 +135,8 @@ struct ShellTop: View {
                     }
                 }
             }
-            // (on the map they stand under the trip's bar: MapTopBar)
-            if app.page != .map { TripQuestions() }
+            // (on the map they stand under the trip's bar, MapTopBar, and on a page that was opened over its own bar, PageStack)
+            if app.page != .map, app.path.isEmpty { TripQuestions() }
             SimulatedTime()
             LocationCard()
         }
@@ -137,6 +148,7 @@ struct ShellTop: View {
 /// The two lines that open the side menu.
 private struct MenuButton: View {
     @Environment(AppModel.self) private var app
+    @AccessibilityFocusState private var isFocused: Bool
 
     var body: some View {
         Button { app.menu.open() } label: {
@@ -151,6 +163,8 @@ private struct MenuButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Menu")
+        .accessibilityFocused($isFocused)
+        .onChange(of: app.menu.isOpen) { _, isOpen in if !isOpen { Task { isFocused = true } } } // (once the page is there for VoiceOver again)
     }
 }
 
@@ -158,9 +172,11 @@ private struct MenuButton: View {
 private struct ShellNotices: ViewModifier {
     let isOn: Bool
     @Environment(AppModel.self) private var app
+    @Environment(TrackingStore.self) private var tracking
 
     func body(content: Content) -> some View {
-        let foot = app.searching ? app.stripHeight + 16 : ShellSize.tabs + ShellSize.gap + (app.path.isEmpty ? app.stripHeight : 0) + 10 - app.footInset
+        let strip = app.showsStrip(isUnderWay: tracking.isTracking) ? app.stripHeight : 0
+        let foot = app.searching ? strip + 16 : ShellSize.tabs + ShellSize.gap + strip + 10 - app.footInset
         content.searchNotices(isOn: isOn, foot: foot).journeyNotices(isOn: isOn, foot: foot)
     }
 }
