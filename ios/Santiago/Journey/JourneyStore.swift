@@ -63,7 +63,9 @@ final class JourneyStore {
     var via: JourneyVia?
     /// A part of the chosen journey the traveller is looking at (its index in `Journey.parts`); the map keeps its
     /// colour and fades the rest. nil: the whole journey.
-    var focusedPart: Int?
+    var focusedPart: Int? { didSet { if focusedPart != nil { fitted = nil } } }
+    /// What the map was last fitted to (`JourneyFit`); nil once a step had the camera.
+    @ObservationIgnored var fitted: String?
     /// More journeys before and after these can be asked for.
     var canEarlier: Bool { result?.earlier != nil }
     var canLater: Bool { result?.later != nil }
@@ -80,6 +82,8 @@ final class JourneyStore {
     private var plannedOwn: (from: AppPlace, to: AppPlace)?
     /// Counts the plans answered: the journeys on screen are new (what add-ons offer for them is worked out anew).
     private(set) var answers = 0
+    /// What the engine can do ("via", and "via_place": any place as one), once it has said so.
+    private(set) var features: Set<String> = []
     /// Another start or end for the plan while an add-on covers part of the trip (Journey/TripAddons.swift).
     private(set) var detour: TripDetour?
 
@@ -784,7 +788,11 @@ final class JourneyStore {
         plan()
     }
     func showAllMeetings() { join?.all = true }
-    /// The traveller has picked where they start, "Your location" (`app.from` is nil) as well: `plan()` no longer waits for it.
+    /// Asks the engine what it can do.
+    func askFeatures() async {
+        if features.isEmpty, let meta = await app.kante.ready() { features = Set(meta.features) }
+    }
+
     /// Whether the search for a start opens by itself now.
     func asksForStart() -> Bool {
         guard let j = join, j.needsStart, !j.askedForStart else { return false }
@@ -792,6 +800,7 @@ final class JourneyStore {
         return true
     }
 
+    /// The traveller has picked where they start, "Your location" (`app.from` is nil) as well: `plan()` no longer waits for it.
     func startPicked() {
         guard join?.needsStart == true else { return }
         join?.needsStart = false

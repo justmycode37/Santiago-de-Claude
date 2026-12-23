@@ -6,7 +6,7 @@ thresholds, named alike in the Swift tuning enums.
 
 | Where | What |
 | --- | --- |
-| `Live/Model/` | Pure and tested. `TripFollower` (where they are on the trip), `Guidance` (what to do now, in words), `GpsMode`, `TripReminders`, `WalkReroute`, `RideWatch` (on another vehicle?), `FollowCam`, `TripBar`, `NearVehicles`, `VehicleStatus`, `OnboardModel`, `TripNowMaker` (the Live Activity's words) |
+| `Live/Model/` | Pure and tested. `TripFollower` (where they are on the trip), `Guidance` (what to do now, in words), `GpsMode`, `TripReminders`, `WalkReroute`, `RideWatch` (on another vehicle?), `FollowCam`, `NearVehicles`, `VehicleStatus`, `OnboardModel`, `TripNowMaker` (the Live Activity's words) |
 | `TrackingStore` | One followed journey: fixes and a tick a second go into the `TripFollower`, its `Guidance` goes to the screens, the reminders and the Live Activity |
 | `FollowCamera`, `ReminderCenter`, `LiveActivityTeller` | The map's camera, iOS's notifications, ActivityKit |
 | `LiveVehiclesStore`, `OnboardStore` | The vehicles for the map ([map.md](map.md)), a vehicle's or a line's card; "Already on board?" |

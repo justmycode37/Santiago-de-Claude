@@ -26,7 +26,7 @@ enum JourneyScenes {
     static var step: StepFocus?
     /// An add-on that offers a way and covers the start, for the scenes "journeys-offer" and "journey-offer".
     static var addons: [any TripAddon] { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"]?.contains("-offer") == true ? [SceneAddon()] : [] }
-    enum Sheet: Equatable { case time, pick(TripEnd, String) }
+    enum Sheet: Equatable { case time, options, pick(TripEnd, String) }
 
     static let all: [String: DebugScene.Run] = [
         // the list
@@ -51,6 +51,7 @@ enum JourneyScenes {
         "journeys-none": { app, trip in await pretend(app, trip, .noRoute) },
         "journeys-busy": { app, trip in await pretend(app, trip, .failed("The journey engine can't be reached right now.")) },
         "journeys-time": { app, trip in sheet = .time; await list(app, trip) },
+        "journeys-options": { app, trip in sheet = .options; await all["journeys-via"]!(app, trip) },
         "journeys-pick": { app, text in sheet = .pick(.to, text); await list(app, "") },
         "journeys-pick-from": { app, text in sheet = .pick(.from, text); await list(app, "") },
         "journeys-saved": { app, trip in
@@ -89,6 +90,10 @@ enum JourneyScenes {
             await shared(app, trip)
             await ready(app)
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
+        },
+        "journey-track": { app, trip in
+            await one(app, trip)
+            if let j = app.journeys.selected { app.open(.tracking(j.id)); app.detent = .half }
         },
         "journey-gone": { app, _ in app.open(.journeyDetail("nothing")) },
         // departures: a stop's number, and a platform after a slash

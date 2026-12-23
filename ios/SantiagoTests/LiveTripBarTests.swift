@@ -5,14 +5,6 @@ import XCTest
 
 /// The trip on one line, how closely GPS is asked for, and what the map draws of the followed journey.
 final class LiveTripBarTests: XCTestCase {
-    func testWidthsAreSharedByTimeWithNoneTooNarrow() {
-        XCTAssertEqual(TripBar.share(100, [1, 1], [10, 10]), [50, 50])
-        XCTAssertEqual(TripBar.share(100, [1, 99], [16, 26]), [16, 84])
-        XCTAssertEqual(TripBar.share(20, [1, 99], [16, 24]), [8, 12]) // (they do not fit: all narrower alike)
-        XCTAssertEqual(TripBar.share(100, [0, 0], [10, 10]), [50, 50])
-        XCTAssertEqual(TripBar.share(0, [1], [10]), [0])
-    }
-
     private typealias T = Town
     private let start = Town.noon
     /// 300 m to the bus, 4 km with it in 400 s, 200 m on foot.
@@ -22,16 +14,12 @@ final class LiveTripBarTests: XCTestCase {
                           T.walk(.egress, [T.at(4300, 0), T.at(4300, 200)], dep: start + 760, seconds: 154, from: r)], to: "Home", pin: T.at(4300, 200))
     }
 
-    func testTheBarHasTheRidesInOrderAndFindsATimeOnIt() throws {
-        let bar = TripBar(traveller().f.trip, width: 300)
-        XCTAssertEqual(bar.parts.map { $0.line?.label }, [nil, "10", nil])
-        XCTAssertEqual(bar.parts.first?.x0, TripBar.pad)
-        XCTAssertEqual(try XCTUnwrap(bar.parts.last).x1, 300 - TripBar.pad, accuracy: 0.001)
-        for (a, b) in zip(bar.parts, bar.parts.dropFirst()) { XCTAssertEqual(a.x1, b.x0, accuracy: 0.001); XCTAssertEqual(a.to, b.from) }
-        XCTAssertEqual(bar.x(at: 0), TripBar.pad)
-        XCTAssertEqual(bar.x(at: 1), 300 - TripBar.pad, accuracy: 0.001)
-        let ride = bar.parts[1], middle = ((ride.from + ride.to) / 2 - bar.start) / (bar.end - bar.start)
-        XCTAssertEqual(bar.x(at: middle), (ride.x0 + ride.x1) / 2, accuracy: 0.001)
+    func testTheBarHasTheRidesInOrderAndFindsATimeOnIt() {
+        let trip = traveller().f.trip, line = TripLine(trip), spans = line.spans(width: 300)
+        XCTAssertEqual(line.parts.map { $0.line?.label }, [nil, "10", nil])
+        XCTAssertEqual([line.departure, line.arrival], [trip.start, trip.end])
+        let ride = line.parts[1], middle = ((ride.start + ride.end) / 2 - trip.start) / (trip.end - trip.start)
+        XCTAssertEqual(Double(line.place(of: line.time(at: middle), in: spans)), Double(spans[1].from + spans[1].to) / 2, accuracy: 0.001)
     }
 
     func testGPSIsAskedForAsCloselyAsTheStepNeeds() {
