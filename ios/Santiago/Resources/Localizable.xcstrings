@@ -908,7 +908,6 @@
     },
     "%@ · %@": {},
     "%@%@": {},
-    "%@%@%@": {},
     "%@, %lld km/h measured": {
       "localizations": {
         "de": {
@@ -7962,6 +7961,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cioccolateria"
+          }
+        }
+      }
+    },
+    "Choose where the trip starts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startort wählen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir le point de départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli dove inizia il viaggio"
           }
         }
       }

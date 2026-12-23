@@ -35,6 +35,20 @@
                ReferencedContainer = "container:Santiago.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "3D2927EBE8D74AFB26FFA9FD"
+               BuildableName = "SantiagoUITests.xctest"
+               BlueprintName = "SantiagoUITests"
+               ReferencedContainer = "container:Santiago.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -61,6 +75,17 @@
                BlueprintIdentifier = "BF327AE5789328A96B9BDB6E"
                BuildableName = "SantiagoTests.xctest"
                BlueprintName = "SantiagoTests"
+               ReferencedContainer = "container:Santiago.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "3D2927EBE8D74AFB26FFA9FD"
+               BuildableName = "SantiagoUITests.xctest"
+               BlueprintName = "SantiagoUITests"
                ReferencedContainer = "container:Santiago.xcodeproj">
             </BuildableReference>
          </TestableReference>

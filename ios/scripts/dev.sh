@@ -8,6 +8,7 @@
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
 #   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
 #   scripts/dev.sh gen                         the Xcode project again from project.yml
+#   scripts/dev.sh reboot                      restarts the simulators (a system prompt left open lies over every picture)
 #
 # Never run lldb or `sample`: macOS asks for a password first, and until somebody answers no simulator on the Mac starts an app.
 #
@@ -65,6 +66,12 @@ defaults_again() { # the settings the last scene left in simulator $1 (another l
 cmd="${1:-}"; shift || true
 case "$cmd" in
 gen) cd "$here" && xcodegen --quiet ;;
+reboot) # both simulators, each when nobody uses it: takes away a system prompt that lies over every picture
+  for s in A B; do
+    until mkdir "$locks/sim-$s" 2>/dev/null; do sleep 2; done
+    echo $$ > "$locks/sim-$s/pid"; trap 'rm -rf "$locks/sim-'$s'"' EXIT
+    id=$(device $s); xcrun simctl shutdown "$id" 2>/dev/null; up "$id"; rm -rf "$locks/sim-$s"
+  done ;;
 build) xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "$@" build | summary ;;
 archive)
   out="${1:-$dd/Santiago.xcarchive}"
