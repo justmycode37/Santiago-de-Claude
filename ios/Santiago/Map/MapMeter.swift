@@ -50,7 +50,7 @@ final class VehicleFleet: VehicleSource {
             hop.behind = hops[0].way
             hop.lineName = name
             return MapVehicle(id: "fleet\(n)", hop: hop, make: .of(mode: mode, category: category, operator: owner, name: name),
-                              line: ShownLine(line, to: "Zürich"), headsign: "Zürich, Bahnhof", live: n % 9 != 0, extra: n % 23 == 0)
+                              line: ShownLine(line, to: "Zürich"), headsign: "Zürich, Bahnhof", live: n % 9 != 0)
         }
         layout.bodies.stopMark = { quay, _ in LiveGeo.offset(quay, east: 2, north: 2) }
         Task { [layout] in layout.tunnels = await RailTunnels.load() }

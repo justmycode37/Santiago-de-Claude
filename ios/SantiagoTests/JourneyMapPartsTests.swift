@@ -31,9 +31,12 @@ struct JourneyMapPartsTests {
 
     @Test func theOutlineStandsOutFromTheLine() {
         #expect(JourneyMapParts.edge(0x344D77, dark: false) == 0xFFFFFF)
-        #expect(JourneyMapParts.edge(0xFDC300, dark: false) == 0x151C26)
-        #expect(JourneyMapParts.edge(0xFDC300, dark: true) == 0x10151E)
-        #expect(JourneyMapParts.edge(0x1A1A1A, dark: true) == 0xF5F7FC)
+        #expect(JourneyMapParts.edge(0xFDC300, dark: true) == 0x151515)
+        // a colour near the ground's has a deeper tone of itself round it, or a lighter one
+        for (color, ground, dark) in [(0xFDC300, 0xFFFFFF, false), (0x1A1A1A, 0x151515, true)] as [(UInt32, UInt32, Bool)] {
+            let edge = JourneyMapParts.edge(color, dark: dark)
+            #expect(edge != ground && LineColors.contrast(edge, ground) > LineColors.contrast(color, ground))
+        }
     }
 
     @Test func whatIsNotLookedAtFades() {
@@ -63,20 +66,6 @@ struct JourneyMapPartsTests {
         #expect(ahead.allSatisfy { $0.passed == 0 } && past.allSatisfy { $0.passed == 1 })
         // 10 m into a walk whose first piece is 7.6 m long
         #expect(on[0].passed == 1 && on[1].passed > 0 && on[1].passed < 1 && on[2].passed == 0)
-    }
-
-    @Test func arrowsPointAlongTheWalk() {
-        let line = [c(7.44, 46.95), c(7.45, 46.95)] // about 760 m due east
-        let box = GeoBox(west: 7, south: 46, east: 8, north: 47)
-        let arrows = JourneyMapParts.arrows(line, every: 100, in: box)
-        #expect(arrows.count == 8)
-        #expect(arrows.allSatisfy { abs($0.bearing - 90) < 0.1 })
-        #expect(arrows.map(\.n) == Array(0..<8))
-        // the same ones keep their number when the first are out of sight
-        let east = JourneyMapParts.arrows(line, every: 100, in: GeoBox(west: 7.445, south: 46, east: 8, north: 47))
-        #expect(east.map(\.n) == Array(4..<8) && east.allSatisfy { $0.share > 0.5 && $0.share < 1 })
-        #expect(JourneyMapParts.arrows(line, every: 1, in: box, limit: 20).count == 20)
-        #expect(JourneyMapParts.arrows(line, every: 100, in: GeoBox(west: 8, south: 46, east: 9, north: 47)).isEmpty)
     }
 
     private func walk(progress: JourneyMapParts.Progress? = nil, _ change: (inout Kante_V1_Walk) -> Void) -> JourneyMapParts {

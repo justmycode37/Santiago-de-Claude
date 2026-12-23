@@ -98,7 +98,7 @@ struct VehicleLayerTests {
         var level = [content]
         for _ in 0..<2 { level = level.flatMap { (l: CALayer) -> [CALayer] in l.sublayers ?? [] } }
         level = level.compactMap(\.sublayers?.last).flatMap { $0.sublayers ?? [] }
-        return level.filter { !$0.isHidden && $0.contents != nil }.map(\.frame)
+        return level.filter { !$0.isHidden && $0.contents != nil }.map { content.convert($0.bounds, from: $0) }
     }
 
     // MARK: Come and go

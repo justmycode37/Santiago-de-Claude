@@ -212,7 +212,7 @@ final class LiveVehiclesStore {
         vehicles = MapVehicle.merge(vehicles, list.map { v in
             MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
                        line: ShownLine(v.line, to: v.headsign), headsign: v.headsign,
-                       live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable, extra: v.extra)
+                       live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable)
         })
         let keys = Set(vehicles.map(\.id))
         answers = answers.filter { keys.contains($0.key) }

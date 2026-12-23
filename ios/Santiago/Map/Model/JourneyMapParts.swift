@@ -231,39 +231,15 @@ nonisolated struct JourneyMapParts: Sendable {
         return to.hasPrefix(town) && name.hasPrefix(town) ? String(name.dropFirst(town.count)) : name
     }
 
-    /// The outline of a ride's line, on the light and on the dark map: the map's own ground, or its opposite for a colour
-    /// that would not stand out on it.
+    /// The outline of a ride's line, on the light and on the dark map: the map's own ground, or a deeper (dark: lighter) tone
+    /// of a colour that would not stand out on it.
     static func edge(_ color: UInt32, dark: Bool) -> UInt32 {
-        dark ? (LineColors.contrast(color, 0x10151E) >= 3 ? 0x10151E : 0xF5F7FC) : (LineColors.contrast(color, 0xFFFFFF) >= 3 ? 0xFFFFFF : 0x151C26)
+        let ground: UInt32 = dark ? 0x151515 : 0xFFFFFF
+        return LineColors.contrast(color, ground) >= (dark ? 2 : 3) ? ground : VehicleLook.shade(color, dark ? 1.45 : 0.72)
     }
 
     /// How strongly a part is drawn: what is behind the traveller faint, and the other steps than the one looked at fainter.
     static func strength(done: Bool, step: Int, focus: Int?, dim: Double = 0.4, on: Double = 1) -> Double {
         (done ? 0.27 : 1) * (focus == nil || focus == step ? on : dim)
-    }
-
-    /// An arrow along a walk.
-    struct Arrow {
-        /// Its number along the line, whether or not those before it are in sight.
-        var n: Int
-        var coordinate: CLLocationCoordinate2D
-        var bearing: Double
-        /// How far along the line it is (0…1).
-        var share: Double
-    }
-
-    /// The arrows along a walk: points `every` metres apart with the direction there.
-    static func arrows(_ c: [CLLocationCoordinate2D], every: Double, in box: GeoBox, limit: Int = 60) -> [Arrow] {
-        let cum = LiveGeo.cumKm(c)
-        guard let km = cum.last, every > 0 else { return [] }
-        var out: [Arrow] = [], j = 1, n = 0, at = every / 2000
-        while at < km, out.count < limit {
-            while j < cum.count - 1, cum[j] < at { j += 1 }
-            let p = LiveGeo.pointAt(c, cum, km: at)
-            if box.contains(p) { out.append(Arrow(n: n, coordinate: p, bearing: LiveGeo.bearing(c[j - 1], c[j]), share: at / km)) }
-            at += every / 1000
-            n += 1
-        }
-        return out
     }
 }

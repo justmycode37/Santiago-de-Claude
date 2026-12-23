@@ -3,7 +3,7 @@ import MapKit
 import SwiftUI
 
 /// The chosen journey on the map (src/app/journey-map.ts): rides along their rails and roads in the colour the line is
-/// known by, walks in sun, their stops, the board where each ride is boarded, a pin at the end. It is drawn while the sheet
+/// known by, walks as dots, their stops, the platform where each ride is boarded, a pin at the end. It is drawn while the sheet
 /// shows the journeys, a journey or its tracking; the step the traveller looks at keeps its colour and the others fade, and
 /// so does what lies behind them on the way.
 final class JourneyMapLayer: MapLayer {
@@ -71,23 +71,16 @@ final class JourneyMapLayer: MapLayer {
                 if l.passed > 0 { part("done", l.passed < 1 ? 0...l.passed : nil, done: true) }
                 if l.passed < 1 { part("", l.passed > 0 ? l.passed...1 : nil, done: false) }
             }
-            let ink = UIColor(hex: MapDraw.ink), sun = UIColor(hex: MapDraw.walk)
             switch l.kind {
             case .ride:
                 let bg = l.color?.bg ?? LineColors.fallbackNavy.bg
-                let edge = Self.edge(bg)
-                add("edge", edge, .init([(10, 12), (17, 13)]), dim: 0.5, order: 1)
-                add("line", UIColor(hex: bg), .init([(10, 7), (17, 8)]), order: 2)
-            case .walk:
-                add("edge", ink, .init([(10, 5), (17, 10.5)]), dim: 0.3, on: 0.75, order: 3)
-                add("line", sun, .init([(10, 3.5), (17, 8)]), order: 4)
-            case .under:
-                add("edge", ink, .init([(10, 5), (17, 10.5)]), dim: 0.3, on: 0.75, order: 3)
-                add("line", UIColor(hex: 0xFFE199), .init([(10, 3.5), (17, 8)]), order: 4, dash: [2.5, 0.85], cap: .butt)
-            case .guess:
-                add("line", sun, .init([(10, 3.5), (17, 8)]), order: 4, dash: [1, 1.2], cap: .butt)
-            case .covered:
-                add("roof", ink, .init([(14.9, 0), (15, 1.6), (17, 2.2)]), dim: 0.3, on: 0.8, order: 5, dash: [2, 2], cap: .butt)
+                add("edge", Self.edge(bg), .init([(10, 8), (17, 10)]), dim: 0.5, order: 1)
+                add("line", UIColor(hex: bg), .init([(10, 5.5), (17, 7)]), order: 2)
+            // walks are dots, fainter below ground and where the way is only a guess
+            case .walk: add("line", Self.walk, Self.dots, order: 4, dash: Self.apart)
+            case .under: add("line", Self.walk, Self.dots, on: 0.5, order: 4, dash: Self.apart)
+            case .guess: add("line", Self.walk, Self.dots, on: 0.6, order: 4, dash: Self.apart)
+            case .covered: break
             }
         }
         surface?.setShapes(shapes)
@@ -101,6 +94,7 @@ final class JourneyMapLayer: MapLayer {
         return c
     }
     private static var edges: [UInt32: UIColor] = [:]
+    private static let walk = UIColor(Palette.walk), dots = ZoomCurve([(10, 3.5), (17, 6)]), apart = [0.01, 1.75]
 
     private func drawMarkers() {
         guard let surface else { return }
@@ -110,27 +104,29 @@ final class JourneyMapLayer: MapLayer {
         func strength(_ step: Int, _ done: Bool = false, dim: Double = 0.4) -> Double { JourneyMapParts.strength(done: done, step: step, focus: focus, dim: dim) }
 
         for (n, s) in parts.stops.enumerated() where (s.next || z >= s.showAt) && box.contains(s.coordinate) {
-            let radius = (ZoomCurve(s.end ? [(9, 5), (14, 6), (17, 7)] : [(9, 2.5), (14, 4), (17, 4.5)]).value(at: z) * 2).rounded() / 2
-            var m = MapMarker(id: "stop\(n)", coordinate: s.coordinate, icon: .rideStop(s.color, radius: radius, stroke: s.end ? 3 : 2.5))
+            let radius = (ZoomCurve(s.end ? [(9, 4), (14, 5), (17, 5.5)] : [(9, 2), (14, 3), (17, 3.5)]).value(at: z) * 2).rounded() / 2
+            var m = MapMarker(id: "stop\(n)", coordinate: s.coordinate, icon: .rideStop(s.color, radius: radius, stroke: s.end ? 2.5 : 2))
             m.band = .stops
             m.order = s.end ? 0.9 : s.next ? 0.8 : 0.4
             m.alpha = strength(s.step, s.done)
             m.spoken = s.name
-            if let name = s.name, !s.done, z >= 14 || s.end || s.next {
+            // (the pin at the end has the name of the stop it stands at)
+            let hasPin = parts.end.map { LiveGeo.distM($0, s.coordinate) < 80 } ?? false
+            if let name = s.name, !hasPin, !s.done, z >= 14 || s.end || s.next {
                 m.name = name
-                m.nameStyle = MapNameStyle(size: s.end ? 15 : s.next ? 14 : 12, weight: .bold, ink: 0x121A28, maxWidth: 150, lines: 2,
+                m.nameStyle = MapNameStyle(size: s.end ? 14 : s.next ? 13 : 12, weight: s.end || s.next ? .semibold : .medium, maxWidth: 150, lines: 2,
                                            sides: s.end ? [.below, .above, .right, .left] : s.next ? [.right, .left, .above] : [.below, .above, .right, .left])
                 m.importance = -1000 + (s.end ? 0 : s.next ? 1 : 2) + (focus == nil || focus == s.step ? 0 : 3)
             }
             out.append(m)
         }
         if z >= 13 {
-            for s in parts.signs where box.contains(s.coordinate) {
+            for s in parts.signs where !s.label.isEmpty && box.contains(s.coordinate) {
                 var m = MapMarker(id: "sign\(s.step)", coordinate: s.coordinate, icon: .board(s.label, noun: s.noun))
                 m.band = .stops
                 m.order = 1
                 m.alpha = strength(s.step)
-                m.spoken = s.label.isEmpty ? nil : "\(s.noun) \(s.label)"
+                m.spoken = "\(s.noun) \(s.label)"
                 out.append(m)
             }
         }
@@ -141,18 +137,6 @@ final class JourneyMapLayer: MapLayer {
                 m.order = 0.6
                 m.alpha = strength(p.step)
                 out.append(m)
-            }
-        }
-        if z >= 14.5 {
-            let every = ZoomCurve([(14.5, 18), (18, 30)]).value(at: z) * MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
-            for l in parts.lines where l.kind == .walk || l.kind == .under {
-                for a in JourneyMapParts.arrows(l.coordinates, every: every, in: box) {
-                    var m = MapMarker(id: "arrow\(l.id).\(a.n)", coordinate: a.coordinate, icon: .arrow)
-                    m.band = .journey
-                    m.rotation = a.bearing
-                    m.alpha = strength(l.step, a.share <= l.passed)
-                    out.append(m)
-                }
             }
         }
         if z >= 15, let door = parts.door {
@@ -178,10 +162,10 @@ final class JourneyMapLayer: MapLayer {
             out.append(m)
         }
         if let end = parts.end {
-            var m = MapMarker(id: "end", coordinate: end, icon: .pin(symbol: "mappin", fill: UIColor(Palette.pin), ink: .white, key: "end"))
+            var m = MapMarker(id: "end", coordinate: end, icon: .pin(symbol: "mappin", fill: Palette.pin, key: "end"))
             m.name = endName
             m.spoken = endName
-            m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
+            m.nameStyle = MapNameStyle(size: 13, weight: .semibold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
             m.importance = -2000
             out.append(m)
         }

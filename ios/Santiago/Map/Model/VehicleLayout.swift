@@ -11,8 +11,6 @@ nonisolated struct MapVehicle: Identifiable, Sendable {
     var headsign: String
     /// Followed by live data; one known from the timetable only, or not heard of for long, is drawn faded.
     var live = true
-    /// Not in the timetable: its badge has a rim in sun.
-    var extra = false
     /// How many answers have come without it.
     var missed = 0
 
@@ -213,8 +211,8 @@ nonisolated enum VehicleLook {
     /// Faded when the live data has not come for `dimAfter` seconds, gone after `dropAfter`.
     static let dimAfter = 45.0, dropAfter = 120.0
 
-    /// The size of a badge before `bodyZoom`, of its full one.
-    static func badgeScale(_ zoom: Double) -> Double { max(0.5, 0.62 + 0.18 * (pow(1.5, zoom - minZoom) - 1) / 1.25) }
+    /// The size of a dot before `bodyZoom`, of its full one.
+    static func dotScale(_ zoom: Double) -> Double { min(1, max(0.6, 1 - 0.3 * (bodyZoom - zoom))) }
 
     /// Points across: true to size, but never too thin to see.
     static func width(_ make: VehicleMake, zoom: Double, pointsPerMetre: Double) -> Double {
