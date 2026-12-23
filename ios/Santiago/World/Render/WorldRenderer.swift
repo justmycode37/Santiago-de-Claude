@@ -212,7 +212,8 @@ final class WorldRenderer {
         u.clip = f.clip
         u.sun = SIMD4(l.sun, l.sunlight)
         u.sky = SIMD4(l.sky, 1)
-        u.haze = SIMD4(l.haze, l.hazeAway)
+        // (from high above, all of it is far away: what one looks at stays clear)
+        u.haze = SIMD4(l.haze, max(l.hazeAway, Float(simd_length(f.eye - f.middle)) * 3.5))
         (u.wall, u.roof, u.edge) = (SIMD4(l.wall, 1), SIMD4(l.roof, 1), SIMD4(l.edge, 1))
         u.pixels = pixels
         // (seconds within the hour: a phone's small numbers)

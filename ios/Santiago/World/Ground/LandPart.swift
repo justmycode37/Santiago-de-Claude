@@ -9,6 +9,8 @@ final class LandPart: WorldPart, WorldGround {
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
     private var uniforms = 0
+    /// Points the land may be off when there is room for all of it.
+    var finest = 0.5
 
     var isThere: Bool { !tree.runs.isEmpty }
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
@@ -25,7 +27,7 @@ final class LandPart: WorldPart, WorldGround {
                 if let blob { store.put(key, blob, gpu, now: { ProcessInfo.processInfo.systemUptime }) { feed.arrived() } } else { store.nothing(at: key) }
             }
         }
-        tree.choose(frame, error: world.quality.error, count: gpu.ring.frame, slots: &store.slots, empty: store.empty)
+        tree.choose(frame, error: finest * world.quality.error / 2, count: gpu.ring.frame, slots: &store.slots, empty: store.empty)
         if let source { feed.want(source, tree.wishes.filter { !store.isComing($0.key) }) }
         guard let room = gpu.ring.room(tree.places.count, of: LandPlace.self) else { return false }
         tree.places.withUnsafeBufferPointer { if let from = $0.baseAddress { room.values.update(from: from, count: $0.count) } }
