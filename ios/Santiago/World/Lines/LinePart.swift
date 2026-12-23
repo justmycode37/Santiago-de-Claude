@@ -65,8 +65,8 @@ final class LinePart: WorldPart {
     }
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
-        // (rails and bridges may come after the land)
-        let land = world.ground?.version ?? 0, over = (world.rails == nil ? 0 : 1) + (world.decks == nil ? 0 : 2), away = simd_length(frame.eye - frame.metres(frame.middle, height: frame.shift))
+        // (bridges may come after the land, and a station's rails whenever it is near enough)
+        let land = world.ground?.version ?? 0, over = 2 * (world.rails?.railsVersion ?? -1) + (world.decks == nil ? 0 : 1), away = simd_length(frame.eye - frame.metres(frame.middle, height: frame.shift))
         guard !isChoosing, coming == nil, frame.time - (made?.at ?? -1) > Self.often || made?.version != version else { return }
         if let m = made, m.version == version, m.land == land, m.ways == over {
             // (the eye in the measure of then: the anchor may be another)

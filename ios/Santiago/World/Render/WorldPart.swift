@@ -128,6 +128,8 @@ protocol WorldRails: AnyObject {
     /// Metres above the sea, and how much higher these rails count as being (`WorldContext.before`); nil beside the tracks.
     func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)?
 }
+    /// Another number whenever rails came or went: what lies on them looks again.
+    var railsVersion: Int { get }
 
 /// What carries a way above the land: bridges and viaducts.
 protocol WorldDecks: AnyObject {

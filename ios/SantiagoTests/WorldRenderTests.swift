@@ -25,6 +25,7 @@ import Testing
     /// Rails before decks, decks before the land; and a train does not climb onto a road's bridge.
     @MainActor @Test func aWayStandsOnRailsOnDecksOrOnTheLand() async throws {
         final class Over: WorldRails, WorldDecks {
+            let railsVersion = 0
             func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? { p.longitude < 7 ? (600, 2) : nil }
             func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { way == .road ? (580, 1) : nil }
         }
