@@ -9,6 +9,8 @@
 #   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
 #   scripts/dev.sh gen                         the Xcode project again from project.yml
 #
+# Never run lldb or `sample`: macOS asks for a password first, and until somebody answers no simulator on the Mac starts an app.
+#
 # `shot` uses the last build: run `build` first after a change. What follows `--` goes to the app as launch arguments
 # (UserDefaults: `-santiago.onboarded YES`).
 set -uo pipefail
@@ -42,6 +44,13 @@ in_slot() { # runs "$0 $@" with a free simulator in $SLOT
 }
 xcb() { lockf -k "$locks/build" xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -jobs 8 "$@" 2>&1; }
 
+limit() { perl -e 'alarm shift; exec @ARGV' "$@"; } # limit <seconds> command …: a hung simulator must not hold the others up
+up() { # boots simulator $1
+  xcrun simctl boot "$1" 2>/dev/null
+  limit 150 xcrun simctl bootstatus "$1" >/dev/null 2>&1 && return
+  echo "SIMULATOR DOES NOT BOOT ($1). Is a macOS password prompt open (Developer Tools Access)? It holds every simulator up." >&2; exit 3
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
 gen) cd "$here" && xcodegen --quiet ;;
@@ -54,9 +63,11 @@ archive)
   for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName ITSAppUsesNonExemptEncryption; do
     printf '%s: ' "$k"; plutil -extract "$k" raw "$a/Info.plist"; done
   du -sh "$a" ;;
-test)
-  in_slot; id=$(device $SLOT)
-  xcb -destination "id=$id" "$@" test | summary 120 ;;
+test) # built under the build lock, run outside it
+  xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary
+  in_slot; id=$(device $SLOT); up "$id"
+  limit 900 xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building 2>&1 | summary 120 ;;
 shot)
   scene="$1"; out="$2"; shift 2
   look=light wait=8 loc=46.9490,7.4390 text=large lang=en args=()
@@ -66,7 +77,7 @@ shot)
   esac; done
   [ -d "$app" ] || { echo "no build yet: scripts/dev.sh build" >&2; exit 1; }
   in_slot; id=$(device $SLOT)
-  xcrun simctl boot "$id" 2>/dev/null; xcrun simctl bootstatus "$id" >/dev/null 2>&1
+  up "$id"
   xcrun simctl ui "$id" appearance $look
   case "$text" in large) t=large ;; XL) t=extra-large ;; XXL) t=extra-extra-large ;; XXXL) t=extra-extra-extra-large ;; AX3) t=accessibility-large ;; AX5) t=accessibility-extra-extra-extra-large ;; *) t=$text ;; esac
   xcrun simctl ui "$id" content_size "$t"
@@ -91,5 +102,5 @@ for f in t["frames"][:14]: print("  ",b["usedImages"][f["imageIndex"]].get("name
   fi
   xcrun simctl io "$id" screenshot "$out" >/dev/null 2>&1 && sips -Z 1300 "$out" >/dev/null && echo "$out"
   xcrun simctl terminate "$id" $bundle 2>/dev/null; true ;;
-*) sed -n 2,17p "$0"; exit 2 ;;
+*) sed -n 2,18p "$0"; exit 2 ;;
 esac
