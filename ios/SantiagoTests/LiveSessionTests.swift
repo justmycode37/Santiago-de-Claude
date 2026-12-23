@@ -443,7 +443,7 @@ final class LiveSessionTests: XCTestCase {
         list("a", in: 60)
         let t = try XCTUnwrap(app.journeys.timelines["a"]), journey = app.journeys.keepable(t)
         _ = await live.reminders.toggleLeave(t, journey: journey)
-        app.journeys.open(kept: journey, exactly: false)
+        _ = await app.journeys.reopen(journey)
         await until("it is planned") { app.journeys.plannedTo != nil }
         try await Task.sleep(for: .milliseconds(100))
         app.journeys.close()
