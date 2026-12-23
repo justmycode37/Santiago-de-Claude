@@ -10,6 +10,7 @@ struct Station3DScreen: View {
 
     @Environment(LocationService.self) private var location
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .caption) private var textScale: CGFloat = 1
     @State private var store: Station3DStore
@@ -33,7 +34,7 @@ struct Station3DScreen: View {
         ZStack {
             Color(StationPictures.colour(StationLook(dark: scheme == .dark).sky)).ignoresSafeArea()
             if isReady, let c = store.controller {
-                StationSceneView(controller: c, top: topInset + headHeight, bottom: covered, right: 64)
+                StationSceneView(controller: c, top: topInset + headHeight, bottom: covered, right: direction == .rightToLeft ? -64 : 64)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
                     .transition(.opacity)

@@ -47,7 +47,7 @@ nonisolated enum StationLabels {
     }
     static func levelName(_ l: Double, _ levels: [Station3D.Level]) -> String {
         guard let lv = levels.first(where: { $0.id == l }) ?? levels.first(where: { $0.id == l.rounded(.toNearestOrAwayFromZero) }) else { return signed(l) }
-        return signed(lv.id) + (lv.name.isEmpty ? "" : " " + lv.name)
+        return signed(lv.id) + (lv.name.isEmpty ? "" : " " + StationRouter.placeName(lv.name))
     }
     static func arrow(_ s: Step) -> String {
         s.dir == "up" ? "↑" : s.dir == "down" ? "↓" : s.toLevel.rounded() > s.level.rounded() ? "↑" : s.toLevel.rounded() < s.level.rounded() ? "↓" : ""
@@ -89,7 +89,7 @@ nonisolated enum StationLabels {
         if !plan.firstPerson {
             for lv in plan.levels where plan.onLevel(lv.id) {
                 guard let ring = plan.shownSlabs(at: lv.id).max(by: { $0.rings[0].count < $1.rings[0].count })?.rings[0], let c = ring.min(by: { $0.x - $0.y < $1.x - $1.y }) else { continue }
-                add(.level, "\(signed(lv.id))  \(lv.name)", c, lv.z, 60, up: 0.6)
+                add(.level, "\(signed(lv.id))  \(StationRouter.placeName(lv.name))", c, lv.z, 60, up: 0.6)
             }
         }
         for l in solid.labels {
@@ -97,7 +97,7 @@ nonisolated enum StationLabels {
             guard plan.keeps(lv, p) else { continue }
             switch l.kind {
             case "platform": add(.platform(chosen: l.text == platform), l.text, p, l.z, l.text == platform ? 95 : used.contains(lv.rounded()) ? 70 : 45)
-            case "place": add(.place, l.text, p, l.z, 55)
+            case "place": add(.place, StationRouter.placeName(l.text), p, l.z, 55)
             case "entrance": add(.entrance, l.text, p, l.z, 50)
             case "sector": add(.sector, l.text, p, l.z, 25, near: 140)
             default: break

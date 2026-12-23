@@ -162,7 +162,7 @@ private struct Station3DGuide: View {
             }
             .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
-                BarIcon("chevron.left", label: "Previous step") { store.controller?.previous() }
+                BarIcon("chevron.backward", label: "Previous step") { store.controller?.previous() }
                 if last { BarButton("Done", prominent: true, action: done) } else { BarButton("Next", prominent: true) { store.controller?.next() } }
                 if !last || store.state.playing { play }
             }

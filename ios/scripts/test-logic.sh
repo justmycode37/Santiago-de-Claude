@@ -11,7 +11,7 @@ rm -rf "$work/Sources" "$work/Tests"
 mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests"
 S="$here/Santiago"
 ln -s "$S/Kante" "$work/Sources/Santiago/Kante"
-for f in AppPlace SettingsStore; do ln -s "$S/Core/$f.swift" "$work/Sources/Santiago/$f.swift"; done
+for f in AppPlace AppText SettingsStore; do ln -s "$S/Core/$f.swift" "$work/Sources/Santiago/$f.swift"; done
 n=0
 for d in "$S"/*/Model "$S"/*/*/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
 # (stores that need neither the app's model nor a screen)

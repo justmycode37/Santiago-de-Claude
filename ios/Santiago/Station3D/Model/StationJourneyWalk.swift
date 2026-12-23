@@ -121,10 +121,10 @@ nonisolated struct StationJourneyWalk: Hashable, Sendable {
             seconds += s
             let text = direction.map { directions[$0].text } ?? ""
             steps.append(.init(kind: kind, from: from, to: i, level: level, toLevel: toLevel, dir: toLevel == level ? nil : toLevel > level ? "up" : "down",
-                               len: Int(StationRouter.jsRound(len)), seconds: Int(StationRouter.jsRound(s)), text: text.isEmpty ? "Follow the walking route" : text))
+                               len: Int(StationRouter.jsRound(len)), seconds: Int(StationRouter.jsRound(s)), text: text.isEmpty ? String(localized: "Follow the walking route") : text))
         }
         let end = points.count - 1, level = points[end].level
-        steps.append(.init(kind: .arrive, from: end, to: end, level: level, toLevel: level, dir: nil, len: 0, seconds: 0, text: "Arrive at the end of the station walk"))
+        steps.append(.init(kind: .arrive, from: end, to: end, level: level, toLevel: level, dir: nil, len: 0, seconds: 0, text: String(localized: "Arrive at the end of the station walk")))
         return .init(points: points, nodes: [], length: Int(StationRouter.jsRound(dists[end])), seconds: Int(StationRouter.jsRound(seconds)), steps: steps,
                      dists: dists, edges: path.map { _ in -1 }, fromDist: 0, toDist: 0)
     }

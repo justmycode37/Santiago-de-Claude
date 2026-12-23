@@ -15,18 +15,19 @@ nonisolated extension StationRouter {
         let toStop = stopOf(model, dc), fromStop = stopOf(model, sc)
         let same = !incomplete && segs.isEmpty
         let still = segs.isEmpty
-        var label = endLabel(model, dc) ?? "Arrive"
+        let name = endLabel(model, dc)
+        var label = name ?? String(localized: "Arrive")
         if still { pts = [pts[0], pts[0]] }
-        if incomplete { label = "As close as the route can get" }
+        if incomplete { label = String(localized: "As close as the route can get") }
         if same {
             let k1 = fromStop.map { platformKey($0.ref) } ?? "", k2 = toStop.map { platformKey($0.ref) } ?? ""
             if let toStop, fromStop == nil || k1 == k2 {
-                let noun = nounFor(toStop.mode)
-                label = !toStop.ref.isEmpty ? "Stay \(noun == "Platform" ? "on" : "at") \(noun.lowercased()) \(toStop.ref)" : "You are at \(toStop.name.isEmpty ? "the stop" : toStop.name)"
+                label = !toStop.ref.isEmpty ? Berth(toStop.mode).stay(toStop.ref)
+                    : toStop.name.isEmpty ? String(localized: "You are at the stop") : String(localized: "You are at \(toStop.name)")
             } else if let toStop {
-                label = nounFor(toStop.mode) == "Platform" ? "\(label) is across the same platform" : "\(label) is at the same stop"
+                label = Berth(toStop.mode) == .platform ? String(localized: "\(label) is across the same platform") : String(localized: "\(label) is at the same stop")
             } else {
-                label = "You are at \(label == "Arrive" ? "the destination" : label)"
+                label = name.map { String(localized: "You are at \($0)") } ?? String(localized: "You are at the destination")
             }
         }
         let steps: [Step]
@@ -75,13 +76,12 @@ nonisolated extension StationRouter {
         if S.noEsc && r.used & V_ESC != 0 { relaxed.append(.noEscalators) }
         if !relaxed.isEmpty {
             out.relaxed = relaxed
-            var what: [String] = []
-            if r.used & V_STAIRS != 0 { what.append("stairs") }
-            if r.used & V_ESC != 0 { what.append("an escalator") }
-            if r.used & V_WCF != 0 { what.append("a part marked not suitable for wheelchairs") }
-            if r.used & V_STEEP != 0 { what.append("a steep slope") }
-            let lead = S.wheel ? "No wheelchair-accessible way here" : S.stepFree ? "No step-free way here" : "No way here without escalators"
-            sentences.append("\(lead): this route has \(what.joined(separator: " and ")).")
+            var h: Hindrances = []
+            if r.used & V_STAIRS != 0 { h.insert(.stairs) }
+            if r.used & V_ESC != 0 { h.insert(.escalator) }
+            if r.used & V_WCF != 0 { h.insert(.unsuitable) }
+            if r.used & V_STEEP != 0 { h.insert(.steep) }
+            sentences.append(relaxedSentence(h, wheelchair: S.wheel, stepFree: S.stepFree))
         }
         if !pl.closures.isEmpty {
             out.closed = pl.closures
@@ -91,8 +91,8 @@ nonisolated extension StationRouter {
             var seen = Set<String>()
             let texts = said.map(closureSentence).filter { seen.insert($0).inserted }
             sentences.append(contentsOf: texts.prefix(2))
-            if incomplete { sentences.append("This route goes as close as it can.") }
-            if pl.through { sentences.append("The way out goes through the closed part.") }
+            if incomplete { sentences.append(String(localized: "This route goes as close as it can.")) }
+            if pl.through { sentences.append(String(localized: "The way out goes through the closed part.")) }
         }
         out.incomplete = incomplete
         out.throughClosed = pl.through
@@ -181,37 +181,12 @@ nonisolated extension StationRouter {
         return Plan(P: P, S: S, Q: Q, r: r, closures: closures, incomplete: incomplete, through: Q.through)
     }
 
-    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    static func fmtDay(_ s: String?) -> String {
-        guard let d = Station3D.Closure.validDay(s), let m = Int(d.dropFirst(5).prefix(2)), let day = Int(d.suffix(2)), (1...12).contains(m) else { return "" }
-        return "\(day) \(months[m - 1])"
-    }
-
-    static func closureSentence(_ o: ClosureInfo) -> String {
-        if let note = o.note?.trimmingCharacters(in: .whitespaces), !note.isEmpty {
-            return note.range(of: #"[.!?]$"#, options: .regularExpression) != nil ? note : note + "."
-        }
-        let thing = ["stairs": "the stairs", "escalator": "the escalator", "elevator": "the lift", "ramp": "the ramp"][o.kind ?? ""]
-        let what: String
-        switch o.what {
-        case "stop": what = o.ref.map { !$0.isEmpty ? "\(nounFor(o.mode)) \($0)" : "This stop" } ?? "This stop"
-        case "entrance": what = o.name.map { "The entrance \($0)" } ?? "This entrance"
-        case "area": what = o.name ?? (o.ref.map { "Platform \($0)" } ?? "Part of the station")
-        default:
-            if let thing { what = cap(thing) + (o.name.map { " \($0)" } ?? "") + (o.what == "edge" ? " on the way" : "") }
-            else { what = o.name ?? "A passage on the way" }
-        }
-        let are = o.kind == "stairs" && (o.what == "connector" || o.what == "edge") ? "are" : "is"
-        let until = o.until.map { ", reopens on \(fmtDay($0))" } ?? ""
-        return "\(what) \(are) closed\(until)."
-    }
-
     static func endLabel(_ model: Station3D.Model, _ c: End?) -> String? {
         guard let c else { return nil }
-        if let s = stopOf(model, c) { return !s.ref.isEmpty ? "\(nounFor(s.mode)) \(s.ref)" : (s.name.isEmpty ? nil : s.name) }
+        if let s = stopOf(model, c) { return !s.ref.isEmpty ? Berth(s.mode).named(s.ref) : (s.name.isEmpty ? nil : s.name) }
         var en = c.entrance.map { model.entrances[$0] }
         if en == nil, let n = c.node { en = model.entrances.first { $0.node == n } }
-        if let en { return en.name.isEmpty ? "Exit" : en.name }
+        if let en { return en.name.isEmpty ? String(localized: "Exit") : en.name }
         return nil
     }
 
@@ -233,7 +208,7 @@ nonisolated extension StationRouter {
         return d
     }
 
-    /// "from the stairs at sector B", "to the lift", "from sector A".
+    /// "from the stairs at sector B", "to the lift", "from sector A": the web's words, for the checks against it.
     static func assumed(_ P: Prepared, _ stop: Station3D.Stop, _ pt: XYL, _ segs: [Seg], atStart: Bool) -> Assumed {
         let model = P.model
         let key = platformKey(stop.ref)
@@ -260,7 +235,7 @@ nonisolated extension StationRouter {
         }
         let nouns = ["stairs": "the stairs", "escalator": "the escalator", "ramp": "the ramp", "elevator": "the lift"]
         let pre = atStart ? "from" : "to"
-        let noun = nounFor(stop.mode) == "Platform" ? "platform" : "stop"
+        let noun = Berth(stop.mode) == .platform ? "platform" : "stop"
         let text: String
         if let c = conn, let w = nouns[c] { text = "\(pre) \(w)\(sector.map { " at sector \($0)" } ?? "")" }
         else if let sector { text = "\(pre) sector \(sector)" }

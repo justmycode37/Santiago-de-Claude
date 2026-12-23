@@ -35,7 +35,7 @@ struct SourcesTests {
         let known: [String: Set<String>] = [
             "SettingsStore.swift": ["label"], "MapGroup.swift": ["label", "note"], "Addon.swift": ["name", "engineUse"],
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
-            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"],
+            "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"], "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"],
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = [
@@ -46,8 +46,6 @@ struct SourcesTests {
             // Map
             "LineSearch.swift", "OpeningHours.swift", "PlaceList.swift", "PlaceSearch.swift", "SavedPlaces.swift", "SearchSession.swift", // Search
             "Hike.swift", "HikeStore.swift", "SportAreas.swift", "SportStore.swift", "SportText.swift", "SportTripPlanner.swift", "TripAddons.swift", // Outdoors
-            "CoachStripView.swift", "Station3DCatalog.swift", "Station3DScreen.swift", "Station3DViewModel.swift", "StationRouterRoute.swift",
-            "StationRouterSteps.swift", // Station3D
         ]
         var left = Set<String>()
         for s in Self.app {

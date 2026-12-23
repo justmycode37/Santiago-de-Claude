@@ -14,7 +14,7 @@ nonisolated struct StationCamera: Hashable, Sendable {
     /// What the view covers, in points; `top` and `bottom` are hidden by the controls and the card.
     struct Viewport: Hashable, Sendable {
         var width: Float = 1, height: Float = 1, top: Float = 0, bottom: Float = 0
-        /// What the buttons at the right cover.
+        /// What the buttons at the right cover; negative: they are at the left.
         var right: Float = 0
         /// How many points the picture's middle lies above the view's.
         var shift: Float { ((min(bottom, height * 0.7) - min(top, height * 0.4)) / 2).rounded() }
@@ -44,7 +44,7 @@ nonisolated struct StationCamera: Hashable, Sendable {
         let d = last - first, e = elev * .pi / 180
         let az = azimuth.map { $0 * .pi / 180 } ?? (hypot(d.x, d.z) > 2 ? atan2(d.x, d.z) + .pi / 2 : .pi / 4)
         let back = V3(cos(e) * sin(az), sin(e), cos(e) * cos(az)), right = V3(cos(az), 0, -sin(az)), up = cross(back, right)
-        let seen = max(0.3, (v.height - v.top - v.bottom) / max(1, v.height)), ty = tan(fieldOfView * .pi / 360), tx = ty * v.aspect * 0.9 / pad * (1 - v.right / max(1, v.width))
+        let seen = max(0.3, (v.height - v.top - v.bottom) / max(1, v.height)), ty = tan(fieldOfView * .pi / 360), tx = ty * v.aspect * 0.9 / pad * (1 - abs(v.right) / max(1, v.width))
         let all = pts.map { V3(dot($0, right), dot($0, up), dot($0, back)) }
         // the two planes on each side that touch the points meet where the eye must be
         func fit(_ k: Int, _ t: Float) -> (centre: Float, eye: Float) {

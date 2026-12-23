@@ -10,7 +10,7 @@ nonisolated enum StationSay {
     /// "Level −1, Underpass".
     static func level(_ id: Double, in levels: [Station3D.Level]) -> String {
         guard let name = levels.first(where: { $0.id == id })?.name, !name.isEmpty else { return String(localized: "Level \(tag(id))") }
-        return String(localized: "Level \(tag(id)), \(name)")
+        return String(localized: "Level \(tag(id)), \(StationRouter.placeName(name))")
     }
 
     static func changesOfFloor(_ r: Route) -> [Step] {

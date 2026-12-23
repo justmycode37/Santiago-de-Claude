@@ -48,7 +48,7 @@ nonisolated final class StationWalks: Sendable {
     /// `station`: its engine id, UIC number or model key.
     func walk(at station: String, from: Station3DPoint, to: Station3DPoint, prefs: StationRouter.Prefs) async -> StationWalk? {
         guard let key = Station3DCatalog.modelKey(for: station) else { return nil }
-        let id = "\(key)|\(from.id)|\(to.id)|\(prefs.hashValue)"
+        let id = "\(key)|\(from.id)|\(to.id)|\(prefs.hashValue)|\(AppText.language.code)"
         return await answers.value(id, keep: { $0 == nil ? 5 : 3600 }) { [self] in
             guard let model = try? await load(key) else { return nil }
             return Self.walk(in: model, from: from, to: to, prefs: prefs)

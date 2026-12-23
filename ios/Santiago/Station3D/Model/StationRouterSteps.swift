@@ -1,6 +1,6 @@
 import Foundation
 
-/// The words of the station router: the names of places and the steps ("Take the escalator down to the underpass").
+/// The steps of a walk, and what each place on it is called (the sentences: StationRouterWords.swift).
 nonisolated extension StationRouter {
     static func levelShort(_ l: Double) -> String {
         let i = Int(jsRound(l))
@@ -29,7 +29,7 @@ nonisolated extension StationRouter {
         return n
     }
 
-    /// A name as it reads after "to" / "through": "Underpass" → "the underpass", "Level -3" → "level −3".
+    /// A name as it reads after "to" / .through: "Underpass" → "the underpass", "Level -3" → "level −3".
     static func articled(_ name: String) -> String {
         let parts = name.trimmingCharacters(in: .whitespaces).components(separatedBy: " and ").map { $0.trimmingCharacters(in: .whitespaces) }
         if parts.count == 1 { return articledOne(parts[0], first: true) }
@@ -38,20 +38,6 @@ nonisolated extension StationRouter {
             if i == 0 { return articledOne(p, first: true) }
             return matches(p.lowercased(), generic) ? articledOne(p, first: !firstGeneric) : articledOne(p, first: false)
         }.joined(separator: " and ")
-    }
-
-    /// The name of the nearest whole level as it reads in a sentence: "the underpass", "level −3".
-    static func levelName(_ model: Station3D.Model, _ level: Double) -> String {
-        if let l = model.levelInfo(level), !l.name.isEmpty { return articled(l.name) }
-        return "level \(levelShort(level))"
-    }
-
-    static func nounFor(_ mode: String?) -> String {
-        switch mode {
-        case "train", "cable", "cableway", "rack", "funicular": return "Platform"
-        case "boat", "ship": return "Pier"
-        default: return "Bay"
-        }
     }
 
     static func cap(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
@@ -78,10 +64,10 @@ nonisolated extension StationRouter {
         var key: String
         var kind: String
         var text: String
-        var prep: String
+        var prep: Prep
     }
 
-    private static func placeObj(_ kind: String, _ text: String, _ prep: String) -> Place {
+    private static func placeObj(_ kind: String, _ text: String, _ prep: Prep) -> Place {
         Place(key: text.isEmpty ? "" : "T" + text.lowercased(), kind: kind, text: text, prep: prep)
     }
     private static func usefulName(_ P: Prepared, _ n: String) -> Bool {
@@ -93,20 +79,20 @@ nonisolated extension StationRouter {
         let refs = platformRefs(A)
         guard !refs.isEmpty, refs.allSatisfy({ $0.allSatisfy(\.isNumber) }) else { return nil }
         let k = keys.first { !$0.isEmpty && refs.contains($0) }
-        var p = placeObj("platform", "platform \(k ?? refs.joined(separator: "/"))", "along")
+        var p = placeObj("platform", "platform \(k ?? refs.joined(separator: "/"))", .along)
         p.key = "P" + refs.joined(separator: "/")
         return p
     }
     private static func areaPlace(_ P: Prepared, _ A: Station3D.Area) -> Place? {
         guard usefulName(P, A.name) else { return nil }
-        let prep = A.kind == .plaza || isSquare(A.name) ? "across" : A.kind == .platform ? "along" : "through"
+        let prep = A.kind == .plaza || isSquare(A.name) ? Prep.across : A.kind == .platform ? .along : .through
         return placeObj(A.kind == .plaza ? "plaza" : A.kind == .platform ? "platform" : "floor", articled(A.name), prep)
     }
     private static func edgePlace(_ P: Prepared, _ e: Int) -> Place? {
         guard e >= 0 else { return nil }
         let name = P.model.graph.edges[e].name
         guard usefulName(P, name) else { return nil }
-        return placeObj("edge", articled(name), isSquare(name) ? "across" : "along")
+        return placeObj("edge", articled(name), isSquare(name) ? .across : .along)
     }
     private static func levelPlace(_ model: Station3D.Model, _ lv: Double) -> Place? {
         let lr = jsRound(lv)
@@ -114,7 +100,7 @@ nonisolated extension StationRouter {
         guard let l = model.levelInfo(lr), !l.name.isEmpty else { return nil }
         let n = l.name.trimmingCharacters(in: .whitespaces)
         if matches(n, #"^level\s*-?\d+$"#, caseInsensitive: true) || matches(n, #"^(street|ground|track|platform) level$"#, caseInsensitive: true) { return nil }
-        return placeObj("level", articled(l.name), matches(l.name, #"(deck|terrace|square|platz|plaza)$"#, caseInsensitive: true) ? "across" : "through")
+        return placeObj("level", articled(l.name), matches(l.name, #"(deck|terrace|square|platz|plaza)$"#, caseInsensitive: true) ? .across : .through)
     }
 
     /// Where a walk piece is: a platform; indoors the named area, then the edge's name; outdoors the street first.
@@ -126,7 +112,7 @@ nonisolated extension StationRouter {
         for A in list { named = areaPlace(P, A); if named != nil { break } }
         let ep = edgePlace(P, edge)
         let outdoor = edge >= 0 && P.model.graph.edges[edge].outdoor
-        return (outdoor ? ep ?? named : named ?? ep) ?? levelPlace(P.model, lv) ?? placeObj("", "", "")
+        return (outdoor ? ep ?? named : named ?? ep) ?? levelPlace(P.model, lv) ?? placeObj("", "", .through)
     }
 
     private struct WalkStart { var firstPlatform: Place?; var edgeName: Place?; var firstArea: Place? }
@@ -137,7 +123,7 @@ nonisolated extension StationRouter {
         if let pk = P.platNodes[nodeKey(pt)] {
             let sorted = pk.sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
             let k = keys.first { !$0.isEmpty && sorted.contains($0) }
-            var p = placeObj("platform", "platform \(k ?? sorted.joined(separator: "/"))", "along")
+            var p = placeObj("platform", "platform \(k ?? sorted.joined(separator: "/"))", .along)
             p.key = "P" + sorted.joined(separator: "/")
             return p
         }
@@ -145,8 +131,8 @@ nonisolated extension StationRouter {
         for A in list { if let ap = areaPlace(P, A) { return ap } }
         if list.isEmpty, let fa = next?.firstArea { return fa }
         if let en = next?.edgeName { return en }
-        if let l = P.model.levelInfo(pt.level), !l.name.isEmpty { return placeObj("level", articled(l.name), "through") }
-        return placeObj("level", "level \(levelShort(pt.level))", "through")
+        if let l = P.model.levelInfo(pt.level), !l.name.isEmpty { return placeObj("level", articled(l.name), .through) }
+        return placeObj("level", "level \(levelShort(pt.level))", .through)
     }
 
     private static func turnOf(_ deg: Double) -> Turn {
@@ -155,19 +141,6 @@ nonisolated extension StationRouter {
         if a > 150 { return .around }
         if a < 60 { return deg > 0 ? .bearLeft : .bearRight }
         return deg > 0 ? .left : .right
-    }
-    static func turnWords(_ t: Turn) -> String {
-        switch t {
-        case .left: return "Turn left"
-        case .right: return "Turn right"
-        case .bearLeft: return "Bear left"
-        case .bearRight: return "Bear right"
-        case .around: return "Turn around"
-        case .straight: return "Keep straight on"
-        }
-    }
-    static func sectorText(_ names: [String]) -> String {
-        names.count == 1 ? "sector \(names[0])" : "sectors \(names[0])–\(names[names.count - 1])"
     }
     static func sectorShort(_ names: [String]) -> String {
         names.count == 1 ? names[0] : "\(names[0])–\(names[names.count - 1])"
@@ -360,33 +333,27 @@ nonisolated extension StationRouter {
             st.turn = turn
             if r.kind == "walk" {
                 let pl = bestPlace(r)
-                var tail = ""
+                var at: (String, Prep)?
                 if let pl, !pl.text.isEmpty {
                     st.place = pl.text
                     let prevWalk = ri > 0 && runs[ri - 1].kind == "walk"
-                    if !(prevWalk && lastPlaceText == pl.text) { tail = " \(pl.prep.isEmpty ? "" : pl.prep + " ")\(pl.text)" }
+                    if !(prevWalk && lastPlaceText == pl.text) { at = (pl.text, pl.prep) }
                 }
+                var sectors: [String]?
                 if ri == lastWalk, let arriveSector, let pl, pl.kind == "platform" {
                     let s0 = pts[from]
-                    if hypot(endPt.x - s0.x, endPt.y - s0.y) > 12 { tail += " to \(sectorText(arriveSector))" }
+                    if hypot(endPt.x - s0.x, endPt.y - s0.y) > 12 { sectors = arriveSector }
                 }
-                let d = fmtDist(r.len)
-                if turn == .straight && ri > 0 && runs[ri - 1].kind == "walk" { st.text = "Keep straight on for \(d)\(tail)" }
-                else if let turn, turn != .straight { st.text = "\(turnWords(turn)) and walk \(d)\(tail)" }
-                else { st.text = "Walk \(d)\(tail)" }
+                st.text = walkText(turn, onward: ri > 0 && runs[ri - 1].kind == "walk", fmtDist(r.len), whereText(at, sectors: sectors))
                 lastPlaceText = pl.flatMap { $0.text.isEmpty ? nil : $0.text }
             } else {
-                let noun = ["stairs": "the stairs", "escalator": "the escalator", "ramp": "the ramp", "elevator": "the lift"][r.kind] ?? "the way"
-                var dest = ""
+                var dest: String?
                 if jsRound(level) != jsRound(toLevel) {
                     let ap = arrivalPlace(P, pts[to], walkStart(ri + 1 < runs.count ? runs[ri + 1] : nil), [targetKey])
-                    dest = " to \(ap.text)"
+                    dest = ap.text
                     st.place = ap.text
                 }
-                let verb = r.kind == "stairs" && jsRound(level) == jsRound(toLevel) && r.len < 6 ? "take the steps" : "take \(noun)"
-                let dir = r.dir.map { " \($0)" } ?? ""
-                let pre = turn == .left || turn == .right || turn == .around ? "\(turnWords(turn!)) and " : ""
-                st.text = cap("\(pre)\(verb)\(dir)\(dest)")
+                st.text = changeText(turn, r.kind, few: jsRound(level) == jsRound(toLevel) && r.len < 6, dir: r.dir, to: dest)
                 lastPlaceText = nil
             }
             steps.append(st)
@@ -394,7 +361,7 @@ nonisolated extension StationRouter {
         // 5. arrive
         let last = pts.count - 1
         var label = ctx.label
-        if let arriveSector { label += ", \(sectorText(arriveSector))" }
+        if let arriveSector { label = String(localized: "\(label), \(sectorText(arriveSector))") }
         var arrive = Step(kind: .arrive, from: last, to: last, level: pts[last].level, toLevel: pts[last].level, dir: nil, len: 0, seconds: 0, text: label)
         if let arriveSector { arrive.sector = sectorShort(arriveSector) }
         steps.append(arrive)
