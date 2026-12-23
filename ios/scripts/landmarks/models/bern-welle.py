@@ -8,7 +8,6 @@ flat roofs 545.25, crests 553.5 (south) to 556.95 (north). The platforms themsel
 Not known: the walls and supports of the covered way (built after 2018, no photo), the stairs on the western side."""
 import math
 from kit.build import rect
-import math
 from kit.station import sbb
 
 R, T, S, C = 'zinc', 'wood', 'steel', 'concrete'; FOOT, DECK = 540.6, 547.7
