@@ -25,7 +25,7 @@ outline symbols, one filled button at most.
 - **Top left** (`App/TopBar.swift`): while journeys or a journey are open the trip's card on glass (start, destination, swap, when, via,
   options); under way the bar with departure, line segments and arrival. What the card opens is presented by the sheet (`TripSheets`), since
   the screen itself already presents that.
-- **The sheet**: peek, half and full height; with the trip's card up to just below it (`.belowCard`), so that the trip and its route stay in
+- **The sheet**: peek, half and full height; with the trip's card up to just below it (`PresentationDetent.below(card:…)`, from the card's measured edge), so that the trip and its route stay in
   sight. It is the system's glass until it is full.
 - **Home**: a large "Where to?" with Santiago's pin and the turn arrow (which opens the trip with both ends), Home, Work and stars as chips,
   and the departures near you with large badges and minutes.

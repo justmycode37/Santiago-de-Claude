@@ -6,7 +6,7 @@
 //   list            app-strings.json (what the other languages are made from) has other texts than the catalog
 //   untranslated    a text without German, French or Italian (or without its form for one or for many)
 //   values          a value to fill in ("%@", "%lld") missing, one too many, or of another kind at its place
-//   German          says Sie, never du; Swiss spelling (ss) and the web app's words (Billett, Velo, Lift, Erweiterung …)
+//   German          says Sie, never du; Swiss spelling (ss) and the app's words (Billett, Velo, Lift, Add-on, Anlass …)
 //   French          says vous; a space before ? ! : ; and inside « »
 //   Italian         says tu: "Tocca la mappa", not "Toccare la mappa" (the directions of a walk and questions do: "Svoltare a destra")
 //
@@ -27,7 +27,7 @@ const RULES = {
     ["du", new RegExp(`${start}(?:[Gg]ib|[Pp]rüfe|[Vv]ersuche|[Ss]chliesse|[Bb]ewege|[Ss]chalte|[Tt]ippe|[Ww]ähle|[Vv]erschiebe|[Zz]oome|[Zz]eig|[Ll]ass|[Gg]ehe?|[Nn]imm|[Vv]ergleiche|[Ll]ies|[Ss]chaue?|[Ss]teige?|[Ww]arte|[Öö]ffne|[Ll]ade|[Rr]ichte|[Ss]ieh|[Ff]üge|[Dd]rücke?|[Zz]iehe?|[Ff]olge|[Aa]ktiviere|[Ee]rlaube|[Ee]ntferne|[Ss]canne|[Dd]rehe?|[Mm]elde|[Ss]peichere|[Ii]mportiere|[Ll]ösche|[Ää]ndere|[Ss]tarte|suche|halte|plane|teile|frage?|setze|stelle)(?!\\p{L})(?! ich)`, "u")],
     ["ß", /ß/],
     ["quotes", /[„“”]/],
-    ["word", word("Fahrkarten?", "Fahrscheine?", "Tickets?", "Bahnsteige?", "Fahrr[aä]d(?:er)?", "Strassenbahn(?:en)?", "Aufz[uü]ge?", "Add-ons?", "Anl[aä]ss(?:e|en)?", "Krankenh[aä]us(?:er)?", "Gehsteige?", "Stockwerke?")],
+    ["word", word("Fahrkarten?", "Fahrscheine?", "Tickets?", "Bahnsteige?", "Fahrr[aä]d(?:er)?", "Strassenbahn(?:en)?", "Aufz[uü]ge?", "Erweiterung(?:en)?", "Events?", "Krankenh[aä]us(?:er)?", "Gehsteige?", "Stockwerke?")],
   ],
   fr: [
     ["tu", word("[Tt]u", "[Tt]oi", "[Tt]on", "[Tt]es", "[Tt]a")],

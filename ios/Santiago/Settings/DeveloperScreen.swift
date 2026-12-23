@@ -108,7 +108,9 @@ private struct WalkSpeedSlider: View {
     var body: some View {
         VStack(alignment: .leading) {
             LabeledContent("Simulated walking speed") { Text(verbatim: String(format: "%.1f km/h", kmh)).monospacedDigit() }
-            Slider(value: $kmh, in: 2...8, step: 0.1) { Text("Simulated walking speed") }
+            // (no `step`: its sixty ticks would be a dotted line)
+            Slider(value: Binding(get: { kmh }, set: { kmh = ($0 * 10).rounded() / 10 }), in: 2...8) { Text("Simulated walking speed") }
+                .tint(Palette.accent)
                 .accessibilityValue(Text(verbatim: String(format: "%.1f km/h", kmh)))
         }
     }
@@ -136,10 +138,10 @@ struct DrawWalkScreen: View {
     var body: some View {
         MapReader { map in
             Map(initialPosition: app.map.region.map { .region($0) } ?? .automatic) {
-                if points.count > 1 { MapPolyline(coordinates: points).stroke(Palette.walk, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)) }
+                if points.count > 1 { MapPolyline(coordinates: points).stroke(Palette.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)) }
                 ForEach(points.indices, id: \.self) { i in
                     Annotation("", coordinate: points[i]) {
-                        Circle().fill(Palette.navy).stroke(.white, lineWidth: 2).frame(width: i == 0 || i == points.count - 1 ? 16 : 11)
+                        Circle().fill(Palette.accent).stroke(Palette.onAccent, lineWidth: 2).frame(width: i == 0 || i == points.count - 1 ? 16 : 11)
                     }
                 }
             }
@@ -162,7 +164,7 @@ struct DrawWalkScreen: View {
                         app.location.simulate(end)
                         result = "Arrived. " + log(metres)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).foregroundStyle(Palette.onAccent)
                     .disabled(points.count < 2)
                 }
                 .buttonStyle(.bordered)

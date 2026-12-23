@@ -39,5 +39,10 @@ enum PrivacyNotice {
     ]
 
     /// Websites that open only when you tap a link to them, or whoever you share a place with does.
-    static let links = ["www.sbb.ch", "www.openstreetmap.org", "maps.apple.com", "api.panoramax.xyz", "www.mapillary.com"]
+    static let links = [
+        "www.sbb.ch", "www.openstreetmap.org", "maps.apple.com", "api.panoramax.xyz", "www.mapillary.com",
+        // Settings › Acknowledgements
+        "opentransportdata.swiss", "www.swisstopo.admin.ch", "www.geo.admin.ch", "schweizmobil.ch", "opendata.swiss", "panoramax.fr", "translate.google.com",
+        "creativecommons.org", "github.com",
+    ]
 }

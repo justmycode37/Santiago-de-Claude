@@ -135,7 +135,7 @@ struct SavedPlaceEditor: View {
             .navigationTitle(Text("Saved place"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
             }
         }
@@ -144,7 +144,7 @@ struct SavedPlaceEditor: View {
 
     private func choice(_ symbol: String) -> some View {
         Button { icon = symbol } label: {
-            Image(systemName: symbol)
+            Image(systemName: SavedIcon.outline(symbol))
                 .font(.system(size: 20))
                 .foregroundStyle(symbol == icon ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(.primary))
                 .frame(width: 46, height: 46)

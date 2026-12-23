@@ -227,7 +227,8 @@ final class JourneyMapLayer: MapLayer {
     static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
         let segments = JourneyGeometry.segments(of: journey)
         let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
-        // (the whole journey clear of the buttons at the side)
-        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: 72) } else { app.map.fit(step, maxZoom: 17) }
+        // (between the trip's card and the sheet the free part is low, and nothing stands in it: the way fills it, with room for the
+        // pin and the names; without the card the whole journey stays clear of the buttons at the side)
+        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: app.showsTrip ? 38 : 72) } else { app.map.fit(step, maxZoom: 17) }
     }
 }

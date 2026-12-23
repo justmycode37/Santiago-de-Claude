@@ -50,21 +50,36 @@ are fetched when chosen. A change shows at once, without a restart.
 `node scripts/build-string-catalog.mjs` after a build takes every text of the code into the catalog, fills German, French and Italian
 from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is untranslated, `--add file.json` takes it back.
 
-German says Sie, in Swiss spelling (ss) and with the web's words: Billett, Velo, Lift, Gleis, Erweiterung, Event. French says vous and has a
-space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu ("Tocca la mappa"), also where the web has the
+German says Sie, in Swiss spelling (ss) with the web's Billett, Velo, Lift and Gleis, and with Add-on and Anlass (the web says Erweiterung
+and Event). French says vous and has a space (one that does not break the line) before ? ! : ; and inside « ». Italian says tu ("Tocca la mappa"), also where the web has the
 infinitive; the directions of a walk ("Svoltare a destra") and questions ("Eliminare …?") keep it. `scripts/check-strings.mjs` lists every text that breaks
 one of these rules, has no translation or lost a value on the way ("%@"); `scripts/test-logic.sh` fails if there is one.
 
-Where a text is also the web's, its translation is the web's, but for those that do not read right with what the app fills in or that are
-seen elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination", "End" (of a hike; the web's ends a trip),
-"%@ to %@", "%@ lifts",
-"%@ is across the road.", "You're at %@.", "You're looking at %@.", "Your %@ leaves from %@, not from this stop.", "Continue", in German
-"Restaurant", in Italian "Done", "Installed", "Available" and what is told to do.
+Where a text is also the web's, a new one takes the web's translation. These stay apart from it, as they do not read right with what the
+app fills in or stand elsewhere here: "Arrive at %@" (a place, a platform or "your destination", so "Ankunft: …"), "your destination", "End"
+(of a hike; the web's ends a trip), "%@ to %@", "%@ lifts", "%@ is across the road.", "You're at %@.", "You're looking at %@.", "Your %@
+leaves from %@, not from this stop.", "Continue", in German "Restaurant", in Italian "Done", "Available" and what is told to do.
 
 ## Privacy
 
 `PrivacyScreen` says what stays on the iPhone, what the engine gets and every other host. **A new host in the code belongs there**
 (`PrivacyNotice`): `SourcesTests` fails until it is.
+
+## Acknowledgements
+
+`AcknowledgementsScreen` lists whose data, photos, models and code the app ships or shows (`Model/Acknowledgement.swift`); **what comes new belongs
+there.** What a thing is used for is translated; names, notices and licences are not. What the licences ask for (read December 2026):
+
+| | Asked for | Done by |
+|---|---|---|
+| Apache 2.0 (YOLOX, DINOv2) | the licence's text, the notices kept, changes said; none of the projects has a NOTICE file | the text in `Resources/Data/Licences`, the copyright lines, "converted to Core ML and made smaller" |
+| Apache 2.0 with Runtime Library Exception (SwiftProtobuf) | nothing for an app that embeds it | named all the same |
+| ODbL 1.0 (OpenStreetMap) | credit with a link to openstreetmap.org/copyright, the licence for what is made from it | its page, and "© OpenStreetMap contributors" beside places |
+| CC BY 4.0, CC BY-SA 4.0 | author, licence with a link, changes said | its page; the camera's reference photo has author and licence with it |
+| opentransportdata.swiss, swisstopo | the source named | their pages |
+| Google Translate | that translations are automatic and by "Google Translate" (its exact name), with a link | the note under the languages, and its page |
+
+`dev.sh shot settings-credits:YOLOX` shows one of them.
 
 ## Tests
 
