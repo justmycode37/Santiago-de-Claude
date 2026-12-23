@@ -7,7 +7,7 @@ import Testing
 
 struct TileStoreTests {
     /// A service that counts what it is asked and answers what it is told.
-    private final class Service: @unchecked Sendable {
+    private nonisolated final class Service: @unchecked Sendable {
         private let lock = NSLock()
         private var asks: [String] = [], reply: (Data, Int)?
         init(_ data: Data?, _ status: Int = 200) { reply = data.map { ($0, status) } }
