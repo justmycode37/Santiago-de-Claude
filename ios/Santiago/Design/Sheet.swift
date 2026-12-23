@@ -1,0 +1,138 @@
+import SwiftUI
+
+/// The heights the sheet rests at, as Apple Maps': only the search field, about half the screen, all of it.
+extension PresentationDetent {
+    static let peek = PresentationDetent.height(76)
+    static let half = PresentationDetent.fraction(0.46)
+}
+
+/// A section's heading in the sheet: "Nearby departures", "Recent", with something to do at its end.
+struct SheetHeading<Trailing: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder var trailing: () -> Trailing
+
+    init(_ title: LocalizedStringKey, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.title = title
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            trailing().font(.subheadline)
+        }
+        .padding(.top, 18)
+        .padding(.bottom, 6)
+    }
+}
+
+extension SheetHeading where Trailing == EmptyView {
+    init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
+}
+
+/// The head of a card in the sheet (a place, a stop, a list): a large name, a grey line, and the buttons at its end, the
+/// last of them the close button. Cards that go deeper use the navigation bar instead.
+struct SheetHeader<Actions: View>: View {
+    let title: Text
+    var subtitle: Text?
+    var onClose: (() -> Void)?
+    @ViewBuilder var actions: () -> Actions
+
+    init(_ title: Text, subtitle: Text? = nil, onClose: (() -> Void)? = nil, @ViewBuilder actions: @escaping () -> Actions) {
+        self.title = title
+        self.subtitle = subtitle
+        self.onClose = onClose
+        self.actions = actions
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                title.font(.title2.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                if let subtitle { subtitle.font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 4)
+            actions()
+            if let onClose { CloseButton(action: onClose) }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 8)
+    }
+}
+
+extension SheetHeader where Actions == EmptyView {
+    init(_ title: Text, subtitle: Text? = nil, onClose: (() -> Void)? = nil) {
+        self.init(title, subtitle: subtitle, onClose: onClose) { EmptyView() }
+    }
+}
+
+/// The round ✕ of a card. On the sheet's glass it is a quiet disc, not glass itself.
+struct CloseButton: View {
+    var label: LocalizedStringKey = "Close"
+    let action: () -> Void
+
+    var body: some View { RoundButton("xmark", label: label, action: action) }
+}
+
+/// A small round button on a card: close, share, star.
+struct RoundButton: View {
+    let symbol: String
+    let label: LocalizedStringKey
+    let action: () -> Void
+
+    init(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.label = label
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 34, height: 34)
+                .background(.fill.tertiary, in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(-5)
+        .accessibilityLabel(label)
+    }
+}
+
+/// What a screen says when it has nothing to show, or could not load it, with what to do next.
+struct SheetNote<Action: View>: View {
+    let title: LocalizedStringKey
+    var detail: Text?
+    let symbol: String
+    @ViewBuilder var action: () -> Action
+
+    init(_ title: LocalizedStringKey, detail: Text? = nil, symbol: String, @ViewBuilder action: @escaping () -> Action) {
+        self.title = title
+        self.detail = detail
+        self.symbol = symbol
+        self.action = action
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 34)).foregroundStyle(.secondary).accessibilityHidden(true).padding(.bottom, 2)
+            Text(title).font(.headline)
+            if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }
+            action().padding(.top, 6)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
+        .padding(.horizontal, 20)
+    }
+}
+
+extension SheetNote where Action == EmptyView {
+    init(_ title: LocalizedStringKey, detail: Text? = nil, symbol: String) { self.init(title, detail: detail, symbol: symbol) { EmptyView() } }
+}

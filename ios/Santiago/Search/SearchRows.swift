@@ -105,26 +105,6 @@ extension ResultRow {
     }
 }
 
-/// A section's heading in the sheet's lists.
-struct SheetHeading<Trailing: View>: View {
-    let title: String
-    @ViewBuilder var trailing: () -> Trailing
-
-    var body: some View {
-        HStack {
-            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-            Spacer()
-            trailing()
-        }
-        .padding(.top, 14)
-        .padding(.bottom, 2)
-    }
-}
-
-extension SheetHeading where Trailing == EmptyView {
-    init(_ title: String) { self.init(title: title) { EmptyView() } }
-}
-
 /// The map's pin for a search result: a teardrop in the colour of its kind; the open one is larger.
 struct SearchPinView: View {
     let icon: SearchIcon

@@ -68,6 +68,9 @@ final class SearchStore {
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
     }
 
+    /// The trip has a start that was picked (not where you are).
+    var startIsPicked: Bool { app?.from != nil }
+
     // MARK: Where the search measures from
 
     private var here: LatLon { app.map { LatLon($0.here) } ?? LatLon(lat: 46.948, lon: 7.4474) }
@@ -192,7 +195,7 @@ final class SearchStore {
     /// destination.
     func pick(_ r: SearchResult) {
         if r.origin != .pin { history.record(place: r.historyPlace) }
-        app?.detent = .fraction(0.32)
+        app?.detent = .half
         if let role = assigning {
             assign(role, r.appPlace)
             return
@@ -357,7 +360,7 @@ final class SearchStore {
         list = l
         pins = l.places
         selectedID = nil
-        app?.detent = .fraction(0.32)
+        app?.detent = .half
         if shouldFit && !l.places.isEmpty { fit(l.places) }
     }
 
@@ -456,7 +459,7 @@ final class SearchStore {
     /// "Pick a spot on the map": the next tap on the map is Home or Work.
     func pickOnMap(_ role: SavedRole) {
         pickingOnMap = role
-        app?.detent = .fraction(0.12)
+        app?.detent = .peek
     }
 
     func mapTapped(_ c: CLLocationCoordinate2D) {
@@ -470,7 +473,7 @@ final class SearchStore {
             let named = await self?.name(at: at, client: app.kante)
             if let named { r.title = named.title; r.subtitle = named.subtitle }
             self?.assign(role, r.appPlace)
-            app.detent = .fraction(0.32)
+            app.detent = .half
         }
     }
 
