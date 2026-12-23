@@ -12,6 +12,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     /// Half the angle it may be off, for turning the map by it.
     var headingSpread: Double { headingAccuracy.map { $0 >= 0 ? max(5, $0) : 60 } ?? 25 }
     private(set) var authorization: CLAuthorizationStatus
+    /// "Precise Location" is on for the app; without it a fix is kilometres off.
+    private(set) var isPrecise: Bool
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
     @ObservationIgnored var onFix: ((CLLocation) -> Void)?
@@ -20,6 +22,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     override init() {
         authorization = manager.authorizationStatus
+        isPrecise = manager.accuracyAuthorization == .fullAccuracy
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
@@ -27,6 +30,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     var isAuthorized: Bool { authorization == .authorizedWhenInUse || authorization == .authorizedAlways }
+
+    /// Asks for the exact position until the app is left (the reason is in Info.plist).
+    func askForPrecise() { manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "FollowJourney") }
 
     func requestPermission() { manager.requestWhenInUseAuthorization() }
 
@@ -104,9 +110,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        let status = manager.authorizationStatus
+        let status = manager.authorizationStatus, isPrecise = manager.accuracyAuthorization == .fullAccuracy
         Task { @MainActor in
             self.authorization = status
+            if self.isPrecise != isPrecise { self.isPrecise = isPrecise }
             if self.isAuthorized { self.start() }
         }
     }
