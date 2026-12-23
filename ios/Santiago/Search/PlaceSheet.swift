@@ -50,9 +50,7 @@ struct PlaceSheet: View {
         }
     }
 
-    private var title: Text {
-        current.kind == .pin && current.name == SearchStore.pinName ? Text("Dropped pin") : Text(verbatim: current.name)
-    }
+    private var title: Text { Text(verbatim: current.name) }
 
     /// "Restaurant · 120 m", "Train, Bus", "3011 Bern": what it is.
     private var kindLine: Text? {
@@ -61,7 +59,7 @@ struct PlaceSheet: View {
         let kind = c ?? (isNamedPin ? SearchStore.pinName : current.subtitle.map(HistoryRules.stableSubtitle))
         let metres = app.location.location.map { LatLon($0.coordinate).metres(to: LatLon(current.coordinate)) }
         let parts = [kind.map(SearchWords.line), metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : Text(verbatim: parts.joined(separator: " · "))
+        return parts.isEmpty ? nil : Text(verbatim: SearchWords.join(parts))
     }
 
     @ViewBuilder private var attribution: some View {
@@ -83,7 +81,7 @@ private struct PlaceCardActions: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { actions.frame(minWidth: width, maxWidth: .infinity) }
+            EqualRow(spacing: 8, minWidth: width) { actions }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: width * 1.25), spacing: 8)], spacing: 8) { actions }
         }
     }
@@ -111,27 +109,35 @@ private struct SavePlaceMenu: View {
 
     var body: some View {
         let saved = place.historyPlace.flatMap { search.saved.find($0) }
-        Menu {
-            switch saved?.role {
-            case nil: Button("Save", systemImage: "star") { search.toggleStar(place) }
-            case .fav: Button("Remove from saved places", systemImage: "star.slash", role: .destructive) { search.toggleStar(place) }
-            case .home, .work: if let saved { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(saved) } }
+        Group {
+            if saved == nil || saved?.role == .fav {
+                Menu { choices(saved) } label: { label(saved?.role) } primaryAction: { search.toggleStar(place) }
+            } else {
+                Menu { choices(saved) } label: { label(saved?.role) } // (Home and Work are changed in the menu: a tap opens it)
             }
-            if saved?.role != .home { Button("Set as Home", systemImage: "house") { search.setRole(.home, place) } }
-            if saved?.role != .work { Button("Set as Work", systemImage: "briefcase") { search.setRole(.work, place) } }
-        } label: {
-            switch saved?.role {
-            case .home: CardActionLabel("Home", symbol: "house.fill")
-            case .work: CardActionLabel("Work", symbol: "briefcase.fill")
-            case .fav: CardActionLabel("Saved", symbol: "star.fill")
-            case nil: CardActionLabel("Save", symbol: "star")
-            }
-        } primaryAction: {
-            if saved == nil || saved?.role == .fav { search.toggleStar(place) }
         }
         .buttonStyle(PressFade())
         .sensoryFeedback(.selection, trigger: saved?.role)
         .accessibilityHint(saved == nil ? Text("Hold for Home and Work") : Text(verbatim: ""))
+    }
+
+    @ViewBuilder private func choices(_ saved: SavedPlace?) -> some View {
+        switch saved?.role {
+        case nil: Button("Save", systemImage: "star") { search.toggleStar(place) }
+        case .fav: Button("Remove from saved places", systemImage: "star.slash", role: .destructive) { search.toggleStar(place) }
+        case .home, .work: if let saved { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(saved) } }
+        }
+        if saved?.role != .home { Button("Set as Home", systemImage: "house") { search.setRole(.home, place) } }
+        if saved?.role != .work { Button("Set as Work", systemImage: "briefcase") { search.setRole(.work, place) } }
+    }
+
+    @ViewBuilder private func label(_ role: SavedRole?) -> some View {
+        switch role {
+        case .home: CardActionLabel("Home", symbol: "house.fill")
+        case .work: CardActionLabel("Work", symbol: "briefcase.fill")
+        case .fav: CardActionLabel("Saved", symbol: "star.fill")
+        case nil: CardActionLabel("Save", symbol: "star")
+        }
     }
 }
 
@@ -207,8 +213,13 @@ private struct PlaceCardInfo: View {
                 .padding(.leading, 38)
                 .padding(.bottom, 12)
             } label: {
+                // (whether it is open now stands under the name already)
                 rowLabel(symbol: "clock.fill", divider: false) {
-                    if let open = details.open { OpenText.text(open.text, isOpen: open.open).foregroundStyle(.primary) } else { Text("Opening hours") }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Opening hours").font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: today ?? SearchWords.line(details.open?.text ?? "")).foregroundStyle(.primary).monospacedDigit()
+                    }
+                    .padding(.vertical, 7)
                 }
             }
             .tint(.secondary)
@@ -218,11 +229,17 @@ private struct PlaceCardInfo: View {
         }
     }
 
+    /// Today's times: "08:00–18:30", "Closed".
+    private var today: String? {
+        let i = OpeningHours.todayLine(details.weekLines)
+        guard details.weekLines.indices.contains(i) else { return nil }
+        return details.weekLines[i].split(separator: ": ", maxSplits: 1).last.map { $0.components(separatedBy: ", ").map(SearchWords.string).joined(separator: ", ") }
+    }
+
+    /// Where it is, unless the line under the name says just that.
     private var address: String? {
-        if let a = place.info?[PlaceInfo.address], !a.isEmpty { return a }
-        if !details.address.isEmpty { return details.address }
-        if place.kind == .address { return place.subtitle.flatMap { $0.isEmpty ? nil : SearchWords.line($0) } }
-        return nil
+        let a = place.info?[PlaceInfo.address].flatMap { $0.isEmpty ? nil : $0 } ?? details.address
+        return a.isEmpty || place.subtitle.map(HistoryRules.stableSubtitle) == a || place.category == a ? nil : a
     }
 
     private func row(_ label: LocalizedStringKey, symbol: String, @ViewBuilder _ content: () -> some View) -> some View {

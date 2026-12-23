@@ -61,7 +61,14 @@ nonisolated struct SavedPlace: Codable, Hashable, Identifiable, Sendable {
 /// The places you keep: Home, Work and the ones you star (src/saved-places.ts). Unlike the search history they do not
 /// depend on "Remember searches": you saved them on purpose, and clearing the history leaves them.
 nonisolated struct SavedLog: Sendable {
-    var items: [SavedPlace] = []
+    var items: [SavedPlace] = [] { didSet { list = Self.listed(items) } }
+    /// Every saved place: Home, Work, then the starred ones in your order, else as you starred them.
+    private(set) var list: [SavedPlace]
+
+    init(items: [SavedPlace] = []) {
+        self.items = items
+        list = Self.listed(items)
+    }
 
     /// At most this many starred places.
     static let maxFavs = 30
@@ -69,9 +76,8 @@ nonisolated struct SavedLog: Sendable {
     /// A spot picked on the map is a place too (origin "pin"), unlike in the search history.
     static let origins = HistoryPlace.origins + ["pin"]
 
-    /// Every saved place: Home, Work, then the starred ones in your order, else as you starred them. (Two over the limit: the stars
-    /// that may come back from under Home and Work.)
-    var list: [SavedPlace] {
+    /// The entries in order, each place once. (Two over the limit: the stars that may come back from under Home and Work.)
+    private static func listed(_ items: [SavedPlace]) -> [SavedPlace] {
         var ids = Set<String>(), roles = Set<SavedRole>()
         var out: [SavedPlace] = []
         for e in items {
@@ -88,7 +94,7 @@ nonisolated struct SavedLog: Sendable {
         }.filter { e in
             if e.role != .fav { return true }
             favs += 1
-            return favs <= Self.maxFavs + 2
+            return favs <= maxFavs + 2
         }
     }
 
@@ -155,6 +161,17 @@ nonisolated struct SavedLog: Sendable {
         return true
     }
 
+    /// A place kept before its name was known (a pin just dropped) is called what stands there.
+    @discardableResult
+    mutating func retitle(_ p: HistoryPlace, _ title: String) -> Bool {
+        var all = list
+        guard let i = all.firstIndex(where: { HistoryRules.samePlace($0.p, p) }) else { return false }
+        all[i].p.title = title
+        guard all[i].sanitized != nil else { return false }
+        items = all
+        return true
+    }
+
     /// A symbol of your own for a starred place; the star takes it away.
     @discardableResult
     mutating func setIcon(_ id: String, _ icon: String) -> Bool {
@@ -195,7 +212,9 @@ nonisolated struct SavedLog: Sendable {
 final class SavedPlaces {
     static let key = "santiago.saved-places.v1"
 
-    private(set) var log: SavedLog
+    private(set) var log: SavedLog { didSet { found = [:] } }
+    /// What `find` answered since the last change: the rows ask for the same places at every letter typed.
+    @ObservationIgnored private var found: [HistoryPlace: SavedPlace?] = [:]
     /// What the app calls Home and Work in its language ("Zuhause", "Domicile"), for typed text.
     @ObservationIgnored var roleNames: () -> [SavedRole: String] = { [:] }
     @ObservationIgnored private let defaults: UserDefaults
@@ -208,7 +227,14 @@ final class SavedPlaces {
     var list: [SavedPlace] { log.list }
     var favs: [SavedPlace] { log.list.filter { $0.role == .fav } }
     func get(_ role: SavedRole) -> SavedPlace? { log.get(role) }
-    func find(_ p: HistoryPlace) -> SavedPlace? { log.find(p) }
+    func find(_ p: HistoryPlace) -> SavedPlace? {
+        let log = log // (read also when the answer is known: whoever asks is told of a change)
+        if let known = found[p] { return known }
+        if found.count > 300 { found = [:] }
+        let answer = log.find(p)
+        found[p] = .some(answer)
+        return answer
+    }
     func matching(_ typed: String, _ n: Int) -> [SavedPlace] { log.matching(typed, n, roleNames: roleNames()) }
     func notSaved() -> (HistoryEntry) -> Bool { log.notSaved() }
     var count: Int { log.list.count }
@@ -219,6 +245,8 @@ final class SavedPlaces {
     func addFav(_ p: HistoryPlace, now: Double = SearchHistory.now()) -> Bool { change { $0.addFav(p, now: now) } }
     @discardableResult
     func rename(_ id: String, _ name: String) -> Bool { change { $0.rename(id, name) } }
+    @discardableResult
+    func retitle(_ p: HistoryPlace, _ title: String) -> Bool { change { $0.retitle(p, title) } }
     @discardableResult
     func setIcon(_ id: String, _ icon: String) -> Bool { change { $0.setIcon(id, icon) } }
     func order(_ ids: [String]) { _ = change { $0.order(ids); return true } }

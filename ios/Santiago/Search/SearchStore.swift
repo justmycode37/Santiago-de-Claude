@@ -36,6 +36,9 @@ final class SearchStore {
     var pickingOnMap: SavedRole?
     /// The hiking add-on is on: "Hikes" is a category.
     var offersHikes = false
+    /// The spot was tapped, and what stands there is being looked up.
+    var isNamingSpot = false
+    @ObservationIgnored var spotTask: Task<Void, Never>?
     /// A short note over the sheet ("Home saved").
     private(set) var notice: SearchNotice?
     /// The screens opened over the search: the saved places, the search history.
@@ -64,10 +67,14 @@ final class SearchStore {
     @ObservationIgnored private var linesFor: (text: String, at: Double)?
     @ObservationIgnored private var vehicles: [GeoBox: (at: Double, all: [Kante_V1_Vehicle])] = [:]
 
-    init(history: SearchHistory = SearchHistory(), saved: SavedPlaces = SavedPlaces()) {
+    /// The place search the tests put in place of the app's.
+    @ObservationIgnored private let given: PlaceSearch?
+
+    init(history: SearchHistory = SearchHistory(), saved: SavedPlaces = SavedPlaces(), places given: PlaceSearch? = nil) {
         self.history = history
         self.saved = saved
-        let places = Self.placeSearch(engine)
+        self.given = given
+        let places = given ?? Self.placeSearch(engine)
         self.places = places
         session = SearchSession(env: .init(places: places, context: { SearchContext.bern }))
     }
@@ -84,11 +91,12 @@ final class SearchStore {
         SearchScenes.store = self
         #endif
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
+        history.whenCleared = { PlaceImages.forget() }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
         KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
         savedTrips = SavedTrips(app)
         engine = LiveSearchEngine(app.kante)
-        places = Self.placeSearch(engine)
+        places = given ?? Self.placeSearch(engine)
         if connection == nil {
             let watch = ConnectionWatch()
             watch.cameBack = { [weak self] in
@@ -286,6 +294,9 @@ final class SearchStore {
     }
 
     func pick(history e: HistoryEntry) {
+        if assigning != nil {
+            guard case .place = e.item else { return } // (a category or a trip is nobody's home)
+        }
         switch e.item {
         case .place(let p): pick(p.searchResult)
         case .category(let c):
@@ -319,8 +330,7 @@ final class SearchStore {
     /// A place is where the trip starts: planned at once when it has a destination, else that is asked for.
     func startHere(_ place: AppPlace) {
         guard let app else { return }
-        if place.isSameEnd(as: app.to) { flash(Self.sameEnds); return }
-        app.from = place
+        guard ends?.start(at: place) == true else { flash(Self.sameEnds); return }
         setQuery("")
         if app.to != nil {
             clearPins()
