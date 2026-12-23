@@ -33,6 +33,8 @@ final class VehiclePart: WorldPart {
     private struct Batch { var cars: (any MTLBuffer)?, words: (any MTLBuffer)?, solid = 0, all = 0, written = 0, origin = LocalFrame(CLLocationCoordinate2D()), height = 0.0 }
     private var batches = [Batch(), Batch(), Batch()], turn = 0
     private var batch: Batch { batches[turn] }
+    /// The badges and signs seen at the first moment and at the second.
+    private var said: (was: Set<String>, now: Set<String>) = ([], [])
     private struct Style: Equatable { var isNear: Bool, hasSigns: Bool, isDark: Bool, isTilted: Bool }
     private var style: Style?
     private var moving = VehicleShader.Moving()
@@ -77,15 +79,15 @@ final class VehiclePart: WorldPart {
         seenAt = now
         if worker == nil { wake() }
 
-        var isNew = style != now_
+        var isNew = style != now_, hasMoved = false
         if isNew, style?.isDark != now_.isDark { atlas?.clear() }
         style = now_
         if let n = next {
             next = nil
             moves.next(posed(n.list, world, now_), at: n.time, now: now)
-            isNew = true
+            (isNew, hasMoved) = (true, true)
         }
-        if isNew { fill(frame, world, now_) }
+        if isNew { fill(frame, world, now_, isNew: hasMoved) }
 
         let share = moves.share(now), pace = moves.fastest * frame.focal / max(away, 1)
         moving = VehicleShader.Moving(share: Float(share), strength: Float(strength), blend: 0, focal: Float(frame.focal), least: Float(5 + min(max((frame.zoom - Self.near) * 1.5, 0), 3)),
@@ -121,6 +123,7 @@ final class VehiclePart: WorldPart {
         worker = nil
         next = nil
         moves.clear()
+        said = ([], [])
         batches = batches.map { var b = $0; (b.solid, b.all, b.written) = (0, 0, 0); return b }
     }
 
@@ -149,7 +152,7 @@ final class VehiclePart: WorldPart {
 
     // MARK: What is drawn
 
-    private func fill(_ frame: WorldFrame, _ world: WorldContext, _ s: Style) {
+    private func fill(_ frame: WorldFrame, _ world: WorldContext, _ s: Style, isNew: Bool) {
         guard let to = moves.to, let atlas else { return }
         let origin = frame.anchor, height = frame.shift, device = world.gpu.device
         turn = (turn + 1) % batches.count
@@ -163,26 +166,31 @@ final class VehiclePart: WorldPart {
         write(cars.all, &b.cars)
         (b.solid, b.all, b.origin, b.height) = (cars.solid, cars.all.count, origin, height)
 
-        // Words: the chosen one's last, so that they lie on top. Signs only where there is room beside all badges.
-        var words: [VehicleShader.Words] = [], taken: [CGRect] = [], signs: [(CGPoint, WorldVehicle, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)] = []
+        // Words: the chosen one's last, so that they lie on top. Tilted, trains side by side stand close: no two words lie over each other.
+        struct Word { var id: String, over = "", isChosen: Bool, box: CGRect, lift: Float, isOn: Float, at: SIMD4<Float>, up: SIMD4<Float>, art: VehicleAtlas.Art, alpha: SIMD2<Float> }
+        var badges: [Word] = [], signs: [Word] = []
         func xy(_ p: CLLocationCoordinate2D) -> SIMD2<Float> { SIMD2<Float>(origin.metres(p)) }
         for (id, p) in to.all.sorted(by: { ($0.value.v.isChosen ? 1 : 0, $0.key) < ($1.value.v.isChosen ? 1 : 0, $1.key) }) {
             let a = moves.from?.all[id] ?? p, v = p.v, name = s.isNear || v.isChosen ? v.badge : v.dot
             guard !name.isEmpty, let art = atlas.find(name, dark: s.isDark, { source?.picture($0, dark: s.isDark) }) else { continue }
-            let at = SIMD4(lowHalf: xy(a.v.place), highHalf: xy(v.place)), up = SIMD4(a.up - Float(height), p.up - Float(height), Float(v.height), Float(v.width / 2))
-            let alpha = SIMD4(Float(a.v.wordsAlpha), Float(v.wordsAlpha), 0, 0), isOn: Float = s.isNear && !v.cars.isEmpty ? 0 : 1
-            words.append(VehicleShader.Words(at: at, up: up, uv: art.uv, box: SIMD4(art.size.x, art.size.y, 4 + art.size.y / 2, isOn), alpha: alpha))
-            guard s.hasSigns, v.wordsAlpha > 0, let q = frame.point(frame.metres(v.place, height: Double(p.up))) else { continue }
-            taken.append(CGRect(x: q.x - CGFloat(art.size.x) / 2, y: q.y - 8 - CGFloat(art.size.y), width: CGFloat(art.size.x), height: CGFloat(art.size.y)))
-            if !v.sign.isEmpty { signs.append((q, v, at, up, SIMD4(alpha.x, alpha.y, art.size.y, 0))) }
+            let q = frame.point(frame.metres(v.place, height: Double(p.up)))
+            func word(_ kind: String, _ art: VehicleAtlas.Art, lift: Float, isOn: Float) -> Word {
+                let box = q.map { CGRect(x: $0.x - CGFloat(art.size.x) / 2, y: $0.y - 4 - CGFloat(lift + art.size.y / 2), width: CGFloat(art.size.x), height: CGFloat(art.size.y)) }
+                return Word(id: kind + id, isChosen: v.isChosen, box: box ?? .null, lift: lift, isOn: isOn, at: SIMD4(lowHalf: xy(a.v.place), highHalf: xy(v.place)),
+                            up: SIMD4(a.up - Float(height), p.up - Float(height), Float(v.height), Float(v.width / 2)), art: art, alpha: SIMD2(Float(a.v.wordsAlpha), Float(v.wordsAlpha)))
+            }
+            badges.append(word("badge ", art, lift: 4 + art.size.y / 2, isOn: s.isNear && !v.cars.isEmpty ? 0 : 1))
+            guard s.hasSigns, v.wordsAlpha > 0, q != nil, !v.sign.isEmpty, let sign = atlas.find(v.sign, dark: s.isDark, { source?.picture($0, dark: s.isDark) }) else { continue }
+            var w = word("sign ", sign, lift: 4 + art.size.y + 2 + sign.size.y / 2, isOn: 0)
+            w.over = "badge " + id
+            signs.append(w)
         }
-        for (q, v, at, up, more) in signs.sorted(by: { ($0.1.isChosen ? 0 : 1, -$0.0.y) < ($1.1.isChosen ? 0 : 1, -$1.0.y) }) {
-            guard let art = atlas.find(v.sign, dark: s.isDark, { source?.picture($0, dark: s.isDark) }) else { continue }
-            let lift = 4 + more.z + 2 + art.size.y / 2
-            let box = CGRect(x: q.x - CGFloat(art.size.x) / 2, y: q.y - 4 - CGFloat(lift + art.size.y / 2), width: CGFloat(art.size.x), height: CGFloat(art.size.y))
-            guard v.isChosen || !taken.contains(where: { $0.intersects(box) }) else { continue }
-            taken.append(box)
-            words.append(VehicleShader.Words(at: at, up: up, uv: art.uv, box: SIMD4(art.size.x, art.size.y, lift, 0), alpha: SIMD4(more.x, more.y, 0, 0)))
+        func label(_ w: Word) -> VehicleWords.Label { .init(id: w.id, box: w.box, isFirst: w.isChosen, over: w.over) }
+        if isNew { said.was = said.now }
+        said.now = VehicleWords.free(badges.map(label), signs.map(label), shown: said.was, allBadges: !(s.isTilted && s.isNear))
+        let words = (badges + signs).filter { said.was.contains($0.id) || said.now.contains($0.id) }.map { w in
+            VehicleShader.Words(at: w.at, up: w.up, uv: w.art.uv, box: SIMD4(w.art.size.x, w.art.size.y, w.lift, w.isOn),
+                                alpha: SIMD4(said.was.contains(w.id) ? w.alpha.x : 0, said.now.contains(w.id) ? w.alpha.y : 0, 0, 0))
         }
         write(words, &b.words)
         b.written = words.count

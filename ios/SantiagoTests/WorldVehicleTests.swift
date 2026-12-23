@@ -58,6 +58,19 @@ struct WorldVehicleTests {
         #expect(VehicleMoves.eased([500], along: [0], steepest: 0) == [500])
     }
 
+    @Test func noTwoWordsLieOverEachOther() {
+        func label(_ id: String, _ x: Double, _ y: Double, first: Bool = false, over: String = "") -> VehicleWords.Label { .init(id: id, box: CGRect(x: x, y: y, width: 30, height: 18), isFirst: first, over: over) }
+        let badges = [label("a", 0, 0), label("b", 20, 8), label("c", 100, 0)], signs = [label("sign a", 0, -20, over: "a"), label("sign c", 100, -20, over: "c")]
+        #expect(VehicleWords.free(badges, signs, shown: [], allBadges: false) == ["b", "c", "sign c"], "the nearer one, and no sign without its badge")
+        #expect(VehicleWords.free(badges, signs, shown: ["a"], allBadges: false).contains("a"), "what is seen stays")
+        #expect(VehicleWords.free([label("a", 0, 0, first: true)] + badges.dropFirst(), signs, shown: ["b"], allBadges: false) == ["a", "sign a", "c", "sign c"], "the chosen one is seen")
+        #expect(VehicleWords.free(badges, signs, shown: [], allBadges: true) == ["a", "b", "c", "sign a", "sign c"])
+        // (one that comes needs more room than one that is there)
+        let close = [label("a", 0, 0), label("b", 34, 0)]
+        #expect(VehicleWords.free(close, [], shown: ["a"], allBadges: false) == ["a"])
+        #expect(VehicleWords.free(close, [], shown: ["a", "b"], allBadges: false) == ["a", "b"])
+    }
+
     @Test func aSlowMapNeedsFewPictures() {
         #expect(VehicleMoves.pause(pace: 0) == nil)
         #expect(VehicleMoves.pause(pace: 1) == 0.25)

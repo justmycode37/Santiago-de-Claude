@@ -59,7 +59,7 @@ nonisolated struct VehicleMoves {
         var body: SIMD4<Float>
         /// Its colour; how strongly it is seen at the first moment. (The second is in `more`.)
         var colour: SIMD4<Float>
-        /// y: metres it counts as higher (`forward`).
+        /// y: metres it counts as higher (`forward`); z: 1 for the chosen one.
         var more: SIMD4<Float>
     }
 
@@ -127,7 +127,7 @@ nonisolated struct VehicleMoves {
                 let s0 = Float(a.v.alpha * (p.isUnder ? 0.4 : 1)), s1 = Float(b.v.alpha * (q.isUnder ? 0.4 : 1))
                 let c = Car(rear: SIMD4(lowHalf: r0, highHalf: r1), front: SIMD4(lowHalf: f0, highHalf: f1), ups: SIMD4(lowHalf: u0, highHalf: u1),
                             body: SIMD4(Float(b.v.width / 2), Float(b.v.height), i == 0 && b.v.cabAtRear ? 1.6 : 0.12, i == n - 1 && b.v.cabAtFront ? 1.6 : 0.12),
-                            colour: SIMD4(colour, s0), more: SIMD4(s1, b.before, 0, 0))
+                            colour: SIMD4(colour, s0), more: SIMD4(s1, b.before, b.v.isChosen ? 1 : 0, 0))
                 if s0 == 1, s1 == 1 { solid.append(c) } else { glass.append(c) }
             }
         }

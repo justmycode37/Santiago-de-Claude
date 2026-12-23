@@ -67,9 +67,11 @@ enum VehicleShader {
         float4 at [[position]];
         float3 p;
         float3 line [[flat]];
-        /// Metres along it, how high 0…1.
-        float along, high;
+        /// Metres along it, how high 0…1, across −1…1.
+        float along, high, across;
         float len [[flat]], alpha [[flat]], wide [[flat]];
+        /// How much of the roof has the line's colour: 1, all of it; 0, a stripe.
+        float full [[flat]];
         float2 nose [[flat]];
     };
 
@@ -85,6 +87,7 @@ enum VehicleShader {
         Out o;
         o.along = noses[uint(s.x)];
         o.high = s.z;
+        o.across = s.y;
         o.p = mix(l.rear, l.front, o.along / l.len) + float3(l.side * s.y * l.arm * narrow, s.z * low * l.tall * place.rise);
         // (as the tracks are, and a hair before them: the world may still be flat)
         o.at = forward(clipOf(w, o.p), o.p, c.more.y);
@@ -92,6 +95,8 @@ enum VehicleShader {
         o.line = c.colour.rgb;
         o.len = l.len;
         o.wide = l.wide;
+        // (up close a stripe says which line it is; where a train is a few points wide, and for the chosen one, it is the whole roof)
+        o.full = max(c.more.z, 1 - smoothstep(1.15, 1.75, l.points));
         o.nose = c.body.zw;
         o.alpha = mix(c.colour.a, c.more.x, saturate(m.share)) * m.strength;
         return o;
@@ -113,7 +118,9 @@ enum VehicleShader {
         side = mix(side, pane, window * 0.92);
         // Far away, where it is drawn wider than it is, only the colour counts.
         side = mix(side, in.line * 0.86, smoothstep(1.3, 2.6, in.wide));
-        float3 c = mix(side, mix(in.line, float3(1), 0.08), isRoof);
+        float beside = fwidth(in.across), stripe = 1 - smoothstep(0.33 - beside / 2, 0.33 + beside / 2, abs(in.across));
+        float3 plain = min(w.roof.rgb * (w.dark > 0 ? 1.35 : 1.0), 1.0), top = mix(plain, mix(in.line, float3(1), 0.08), max(stripe, in.full));
+        float3 c = mix(side, top, isRoof);
         return hazed(w, min(c * (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (0.5 - 0.5 * w.sun.z)), 1.0), in.p);
     }
     fragment float4 vehicleFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) { return float4(vehicleColour(in, w), 1); }

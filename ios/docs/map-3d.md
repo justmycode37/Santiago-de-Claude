@@ -176,6 +176,9 @@ Drawn by the world **in both views**. As Core Animation layers of the flat map 2
 - Instanced, and moved on the graphics chip between two places with their times: the main thread only hands over what changed.
 - Flat they are the map's marks (colour of the line, its number); tilted, 3D vehicles in the neutrals with the line's colour on them, on rails and roads
   at the land's height, over bridges, under tunnels.
+- Near by the roof is as neutral as the houses, with one stripe of the line's colour a third as wide, and a band of it on the sides. Where a metre is less than about 1.5 points
+  the whole roof goes over into the colour, or a train would not be found; the chosen one has it always.
+- Badges and signs (`VehicleWords`): the destination from zoom 17, as on the web. Tilted, none lies over another: the chosen vehicle first, then what is seen already, then what is nearer.
 - So the world also draws at 0° of tilt, but there nothing except the vehicles, and no frame when none moves in view.
 - Taps on them and the chosen one's label stay with the map.
 
