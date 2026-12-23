@@ -7,8 +7,10 @@ enum MapStyle: String {
 
     init(_ theme: MapTheme) { self = theme.satellite ? .satellite : theme.dark ? .dark : .light }
 
+    var url: URL? { Bundle.main.url(forResource: "ground-\(rawValue)", withExtension: "json") }
+
     var json: String {
-        guard let url = Bundle.main.url(forResource: "ground-\(rawValue)", withExtension: "json"), let text = try? String(contentsOf: url, encoding: .utf8)
+        guard let url, let text = try? String(contentsOf: url, encoding: .utf8)
         else { return Self.empty }
         return text
     }

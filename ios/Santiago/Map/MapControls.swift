@@ -27,6 +27,11 @@ struct MapControls: View {
                     RoundGlassButton(locateSymbol, label: locateLabel, isOn: map.follow != .none, action: locate)
                         .glassEffectID("locate", in: glass)
                         .sensoryFeedback(.selection, trigger: map.follow)
+                    if MapModel.has3D {
+                        RoundGlassButton(map.is3D ? "view.2d" : "view.3d", label: map.is3D ? "Look straight down" : "Look across in 3D") { map.toggle3D() }
+                            .glassEffectID("3d", in: glass)
+                            .sensoryFeedback(.selection, trigger: map.is3D)
+                    }
                     MapCompass(map: map).frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
                 }
             }
@@ -79,8 +84,10 @@ struct MapControls: View {
         HStack(spacing: 0) {
             choice("Normal", isOn: map.style == .standard) { map.style = .standard }
             choice("Satellite", isOn: map.style == .satellite) { map.style = .satellite }
-            choice("3D", isOn: map.is3D) { map.toggle3D() }
-                .accessibilityLabel(map.is3D ? "Look straight down" : "Look across in 3D")
+            if !MapModel.has3D {
+                choice("3D", isOn: map.is3D) { map.toggle3D() }
+                    .accessibilityLabel(map.is3D ? "Look straight down" : "Look across in 3D")
+            }
         }
         .padding(.horizontal, 6)
         .frame(height: 44)
@@ -187,9 +194,18 @@ private struct MapCompass: View {
     var body: some View {
         ZStack {
             if isTurned {
-                RoundGlassButton("location.north.fill", label: "North up") { map.setCamera(heading: 0) }
-                    .rotationEffect(.degrees(-heading))
-                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                // (only the needle turns: glass that turns is drawn as large as the square round it)
+                Button { map.setCamera(heading: 0) } label: {
+                    Image(systemName: "location.north.fill")
+                        .font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary)
+                        .rotationEffect(.degrees(-heading))
+                        .frame(width: RoundGlassButton.size, height: RoundGlassButton.size)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("North up")
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
         }
         .animation(.easeOut(duration: 0.2), value: isTurned)

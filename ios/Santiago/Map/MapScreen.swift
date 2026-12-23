@@ -27,7 +27,8 @@ struct MapScreen: View {
             .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy) } }
             .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in app.map.showsUser = may }
-            .onChange(of: app.settings.settings.buildings3d, initial: true) { _, on in app.map.buildings = on }
+            .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
+            .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
             .onAppear(perform: addLayers)
     }
@@ -35,7 +36,7 @@ struct MapScreen: View {
     /// What the sheet and the top of the screen cover. Pulled all the way up the sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
-        return UIEdgeInsets(top: max(screen.top, app.showsTrip ? app.topCard + 8 : 0), left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.52) + 4, right: screen.trailing)
+        return UIEdgeInsets(top: max(screen.top, app.showsTrip ? app.topCard + 8 : 0), left: screen.leading, bottom: min(app.sheetHeight, screen.height * 0.52) + 16, right: screen.trailing)
     }
 
     /// (while the sheet is pulled down again, the map behind it moves)
