@@ -44,6 +44,7 @@ final class WorldMap: MapWorld {
         }
         r.covering = { [weak host] all in host?.showsFlat = !all }
         r.heightsMoved = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
+        r.middleMoved = { [weak host] in DispatchQueue.main.async { host?.middleMoved() } }
         let center = NotificationCenter.default
         watching = [
             center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.shrink() } },

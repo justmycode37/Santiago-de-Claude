@@ -42,10 +42,16 @@ extension WorldPart {
 protocol WorldGround: AnyObject {
     /// Metres above the sea, as finely as it is known now; nil where it is not. Called often: a look into a table.
     func height(at p: CLLocationCoordinate2D) -> Double?
+    /// How far off that height may still be, metres: finer land may be on its way. nil: it is not known at all.
+    func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
     var isThere: Bool { get }
     /// Binds the pictures of the ground and what it takes to read them: fragment textures 0–3, fragment buffer 1.
     func bind(_ encoder: any MTLRenderCommandEncoder)
+}
+
+extension WorldGround {
+    func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
 }
 
 /// What a frame's parts share.

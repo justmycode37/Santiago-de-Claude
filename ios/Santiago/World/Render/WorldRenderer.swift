@@ -32,6 +32,9 @@ final class WorldRenderer {
     private var drawn = false
     /// Heights are drawn differently from the frame before: markers go along.
     var heightsMoved: () -> Void = {}
+    /// Finer land has come under a map that stands still: its middle is no longer on it (`rest`).
+    var middleMoved: () -> Void = {}
+    private var restedAt = Double.nan
     private var lastHeights = SIMD2<Double>()
     /// The world covers the whole map (true), or the flat one is needed again (false): never called from within a frame.
     var covering: (Bool) -> Void = { _ in }
@@ -58,6 +61,10 @@ final class WorldRenderer {
         Task { await build() }
     }
 
+    /// Points the land in the middle may be off for the world to come in.
+    private static let clear = 12.0
+    /// Off for pictures: they are to show everything however slowly they are taken.
+    var keepsUp = true
     /// Seconds the flat map takes to give way, and to come back.
     private static let fade = 0.18
 
@@ -111,6 +118,7 @@ final class WorldRenderer {
     ///   - due: seconds between two frames of the screen
     func prepare(_ camera: MapCamera, _ commands: any MTLCommandBuffer, pixels: SIMD2<Int>, due: Double = 1 / 60) {
         drawn = false
+        let isStill = self.camera == camera
         self.camera = camera
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
         let wanted = camera.pitch > WorldFrame.flat && compose != nil && !parts.isEmpty && context.ground != nil
@@ -119,7 +127,7 @@ final class WorldRenderer {
         defer { signposts.endInterval("prepare", mark) }
         let step = last == 0 ? 0 : began - last
         last = began
-        if step > 0 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime) }
+        if step > 0, keepsUp { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime) }
         context.quality = budget.quality
         context.triangles = 0
 
@@ -127,11 +135,15 @@ final class WorldRenderer {
         gpu.arena.sweep(finished: gpu.ring.finished)
         var again = context.feed.deliver()
         let scale = Double(pixels.x) / Double(camera.size.width)
-        let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step) { self.context.height(at: $0) }
+        // How many points the land in the middle may still be off: what is drawn there would move that much.
+        let points = Double(camera.size.height) / 2 / tan(camera.fieldOfView * .pi / 360) / MapCamera.away(camera)
+        let isClear = context.ground?.off(at: camera.middle).map { $0 * points < Self.clear } ?? false
+        let (frame, settled) = anchor.frame(for: camera, scale: scale, time: began, step: step, isClear: isClear, isShown: blend > 0) { self.context.height(at: $0) }
         self.frame = frame
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
+        if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
-        let isShown = wanted && context.ground?.isThere == true, goal = isShown ? 1.0 : 0.0
+        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear), goal = isShown ? 1.0 : 0.0
         if goal == 0, covers { wait = 3; cover(false) }
         if wait > 0 { wait -= 1; again = true } else if blend != goal {
             let by = fades ? min(step, 0.05) / Self.fade : 1

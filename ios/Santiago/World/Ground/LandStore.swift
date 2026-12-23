@@ -85,6 +85,16 @@ final class LandStore {
         }
         return nil
     }
+
+    /// How far off that height may be, metres; 0 where no finer mesh exists, nil where there is no land yet.
+    func off(at p: CLLocationCoordinate2D) -> Double? {
+        var k = LandGrid.key(LandTree.last, p), finer: TileKey?
+        while k.level >= LandTree.first {
+            if slots[k] != nil { return finer.map { empty.contains($0) ? 0 : LandGrid.nominal(Int(k.level)) * LandTree.share } ?? 0 }
+            (finer, k) = (k, LandGrid.parent(k))
+        }
+        return nil
+    }
 }
 
 /// swisstopo's terrain: swissALTI3D as tiles of irregular meshes.

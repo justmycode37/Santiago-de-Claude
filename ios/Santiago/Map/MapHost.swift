@@ -630,6 +630,8 @@ final class MapHost: NSObject {
 
     /// The world's ground has another height now: what stands on it goes along.
     func heightsChanged() { placeMarkers() }
+    /// Finer land has come where the map's middle is.
+    func middleMoved() { if !isMoving, !isHeld { settleSoon() } }
 
     private func zoomed() {
         for p in shapes { p.zoomed(frame.zoom) }
