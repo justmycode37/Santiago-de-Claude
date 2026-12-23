@@ -300,11 +300,18 @@ nonisolated struct ExploreQuestion: Sendable {
     /// Open for an hour once one is there, by its own hours; one that does not say so for today is left out.
     private var visits: [Suggestion] {
         let far = data.trips.filter { km($0.at) >= Self.tripKm && (!isBarrierFree || $0.wheelchair == "yes") }
-        return ofTheDay(far, at: \.at) { t in
+        var seen = Set<String>(), more: [Suggestion] = []
+        let list = ofTheDay(far, at: \.at) { t in
             found(.trip, t.id, t.name, t.at, limit: 90) { arrival in
                 Visit(t.hours, from: arrival).map { .visit(kind: t.kind, from: $0.from, until: $0.until) }
             }
         }
+        // a museum, a castle and a zoo before three museums
+        return list.filter { s in
+            guard case .visit(let kind, _, _) = s.why, !seen.insert(kind).inserted, !kept.contains(s.id) else { return true }
+            more.append(s)
+            return false
+        } + more
     }
 }
 

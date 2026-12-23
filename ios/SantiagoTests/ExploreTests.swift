@@ -345,6 +345,15 @@ final class ExploreTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 4)
     }
 
+    func testTripsOfSeveralKindsFirst() {
+        let castle = ExploreData.Trip(id: "castle", kind: "castle", name: "castle", town: "", hours: "Mo-Su 10:00-17:00", website: "", wheelchair: "", at: north(15))
+        for day in 11...24 {
+            let list = question(at("2027-01-\(day)T09:00")) { $0.kinds = [.trip]; $0.data.trips = (0..<6).map { trip("m\($0)", "Mo-Su 10:00-17:00", km: 10 + Double($0)) } + [castle] }.choose()
+            XCTAssertEqual(list.count, 4)
+            XCTAssertTrue(list.prefix(2).contains { $0.id == "trip:castle" }, "\(day) Jan: \(list.map(\.id))")
+        }
+    }
+
     // MARK: The lists
 
     func testLists() async {
