@@ -1,0 +1,135 @@
+import SwiftUI
+
+/// The buttons over the map stand together on one piece of glass, as in Apple Maps.
+struct MapButtonStack<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0, content: content)
+            .frame(width: 48)
+            .glassEffect(.regular.interactive(), in: Capsule())
+    }
+}
+
+/// One button of a `MapButtonStack`, or alone on glass of its own.
+struct MapButton: View {
+    let symbol: String
+    let label: LocalizedStringKey
+    var isOn = false
+    let action: () -> Void
+
+    init(_ symbol: String, label: LocalizedStringKey, isOn: Bool = false, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.label = label
+        self.isOn = isOn
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(isOn ? Palette.accentInk : Color.primary)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// A rounded chip among the content of a sheet: filled in the accent where it is on. (On the map a chip is glass:
+/// `.buttonStyle(.glass)`.)
+struct ChipStyle: ButtonStyle {
+    var on = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(ChipLabel())
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 36)
+            .foregroundStyle(on ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+            .background(on ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: Capsule())
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+            .animation(.snappy(duration: 0.2), value: on)
+    }
+
+    private struct ChipLabel: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 6) { configuration.icon.imageScale(.small); configuration.title }
+        }
+    }
+}
+
+extension ButtonStyle where Self == ChipStyle {
+    static func chip(on: Bool = false) -> ChipStyle { ChipStyle(on: on) }
+}
+
+/// The large buttons side by side on a card (Directions, Call, Website, Save), as on an Apple Maps place card: the first is filled.
+struct CardAction: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    var prominent = false
+    let action: () -> Void
+
+    init(_ title: LocalizedStringKey, symbol: String, prominent: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.symbol = symbol
+        self.prominent = prominent
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.system(size: 18, weight: .semibold)).frame(height: 22)
+                    .contentTransition(.symbolEffect(.replace))
+                Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(Palette.accentInk))
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(prominent ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressFade())
+    }
+}
+
+/// A tap dims what is pressed, nothing else.
+struct PressFade: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// A row that is a button: lit while pressed, tappable over its whole width.
+struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .background { if configuration.isPressed { Rectangle().fill(.fill.quaternary).padding(.horizontal, -20) } }
+    }
+}
+
+extension ButtonStyle where Self == RowButtonStyle {
+    static var row: RowButtonStyle { RowButtonStyle() }
+}
+
+/// The green dot of live data: it breathes slowly, and stays still with Reduce Motion.
+struct LiveDot: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        Image(systemName: "dot.radiowaves.up.forward")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(Palette.live)
+            .symbolEffect(.variableColor.iterative, options: .repeat(.periodic(delay: 2)), isActive: !still)
+            .accessibilityLabel("Live")
+    }
+}

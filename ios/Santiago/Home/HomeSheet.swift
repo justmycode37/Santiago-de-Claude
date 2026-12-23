@@ -1,0 +1,125 @@
+import SwiftUI
+
+/// The sheet's first screen: "Where to?", your saved places and the departures near you; with the field in use, the
+/// search (Search/SearchContent.swift), and after a category or a search its places.
+struct HomeSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @FocusState private var focused: Bool
+    @State private var nearby = NearbyDepartures()
+
+    private var isSearching: Bool { app.searching || !search.query.isEmpty || search.assigning != nil || search.pickingOnMap != nil }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            field
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let notice = search.notice {
+                        Label(notice, systemImage: "checkmark.circle.fill")
+                            .font(.subheadline).foregroundStyle(Palette.accentInk).padding(.vertical, 6)
+                    }
+                    if isSearching {
+                        SearchContent()
+                    } else if let list = search.list {
+                        PlaceListView(list: list)
+                    } else {
+                        SavedPlacesBar()
+                        NearbyDeparturesView(model: nearby)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .opacity(app.detent == .peek ? 0 : 1)
+            .animation(.easeOut(duration: 0.15), value: app.detent)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .task { search.attach(app) }
+        .onChange(of: app.path) { _, path in
+            if !path.isEmpty { focused = false } // a card or the journeys opened: the keyboard goes
+        }
+        .onChange(of: focused) { _, isFocused in
+            guard isFocused else { return }
+            app.searching = true
+            app.detent = .large
+        }
+        .onChange(of: search.assigning) { _, role in if role != nil { focused = true } }
+        .onChange(of: search.pickingOnMap) { _, role in if role != nil { focused = false } }
+        .onChange(of: app.detent) { _, detent in
+            if detent != .large, focused { focused = false }
+        }
+        .sensoryFeedback(.success, trigger: search.notice) { _, new in new != nil }
+    }
+
+    // MARK: The field
+
+    private var field: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").fontWeight(.semibold).foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }),
+                          prompt: Text(placeholder).foregroundStyle(Color.primary.opacity(0.6))) { Text("Destination: search places, food, shops and addresses") }
+                    .focused($focused)
+                    .submitLabel(.search)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit { search.submitTyped(); focused = false; app.searching = false; app.detent = .half }
+                if !search.query.isEmpty {
+                    Button { search.setQuery("") } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 32, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear the destination")
+                }
+            }
+            .font(.title3)
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .frame(minHeight: 48)
+            .background(.fill.tertiary, in: Capsule())
+            .contentShape(Capsule())
+            .onTapGesture { focused = true }
+
+            if isSearching {
+                RoundButton("xmark", label: "Close the search", action: leaveSearch)
+                    .transition(.scale.combined(with: .opacity))
+            } else {
+                Button { app.showSettings = true } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 48, height: 48)
+                        .background(.fill.tertiary, in: Circle())
+                }
+                .buttonStyle(PressFade())
+                .accessibilityLabel("Settings")
+                .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: isSearching)
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private func leaveSearch() {
+        focused = false
+        search.setQuery("")
+        search.cancelAssigning()
+        app.searching = false
+        app.detent = .half
+    }
+
+    private var placeholder: LocalizedStringKey {
+        switch search.assigning {
+        case .home: return "Search for your home"
+        case .work: return "Search for your work"
+        default: return "Where to?"
+        }
+    }
+}

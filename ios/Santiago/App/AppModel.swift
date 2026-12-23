@@ -35,7 +35,13 @@ final class AppModel {
     /// The sheet's navigation stack (Apple Maps style: the map stays, the sheet changes).
     var path: [SheetRoute] = []
     /// How far the sheet is pulled up.
-    var detent: PresentationDetent = .fraction(0.32)
+    var detent: PresentationDetent = .half
+    /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
+    var sheetHeight: CGFloat = 0
+    /// Search has the sheet: the field is being typed in, or its list is open.
+    var searching = false
+    /// The stops of the timetable by place (Map/), once they are loaded.
+    var stops: StopDirectory?
     /// Full-screen pages over the map.
     var showSettings = false
     var showOnboarding = false
@@ -78,7 +84,8 @@ final class AppModel {
 
     func open(_ route: SheetRoute) {
         path.append(route)
-        if detent == .fraction(0.12) { detent = .fraction(0.32) }
+        if detent == .peek { detent = .half }
+        searching = false
     }
 
     func popToRoot() { path.removeAll() }

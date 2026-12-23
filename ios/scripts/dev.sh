@@ -66,11 +66,18 @@ shot)
   xcrun simctl install "$id" "$app" || exit 1
   xcrun simctl privacy "$id" grant location $bundle; xcrun simctl privacy "$id" grant motion $bundle 2>/dev/null
   xcrun simctl location "$id" set "$loc"
-  log="${out%.png}.log"
-  SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process --stdout="$log" --stderr="$log" "$id" $bundle \
-    -santiago.onboarded YES -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} >/dev/null || exit 1
+  pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process "$id" $bundle \
+    -santiago.onboarded YES -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
+  [ -n "$pid" ] || exit 1
   sleep "$wait"
-  if ! xcrun simctl spawn "$id" launchctl list | grep -q "$bundle"; then echo "the app is not running any more (crashed?): $log" >&2; tail -20 "$log"; fi
+  if ! kill -0 "$pid" 2>/dev/null; then # crashed: what the system says of it
+    echo "THE APP CRASHED" >&2; sleep 3
+    ips=$(ls -t ~/Library/Logs/DiagnosticReports/Santiago-*.ips 2>/dev/null | head -1)
+    [ -n "$ips" ] && python3 -c 'import json,sys
+b=json.loads(open(sys.argv[1]).read().split("\n",1)[1]); print(b.get("exception"),b.get("asi"))
+t=b["threads"][b.get("faultingThread",0)]
+for f in t["frames"][:14]: print("  ",b["usedImages"][f["imageIndex"]].get("name"),f.get("symbol"),f.get("sourceFile",""),f.get("sourceLine",""))' "$ips" >&2
+  fi
   xcrun simctl io "$id" screenshot "$out" >/dev/null 2>&1 && sips -Z 1300 "$out" >/dev/null && echo "$out"
   xcrun simctl terminate "$id" $bundle 2>/dev/null; true ;;
 *) sed -n 2,16p "$0"; exit 2 ;;
