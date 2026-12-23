@@ -144,7 +144,7 @@ def canopy(b, s, x0, x1, y1, posts):
         for x in ([x1 - 0.5] if 'e' in posts else []) + ([x0 + 0.5] if 'w' in posts else []): post(b, x, y1 - s * 0.5)
         for k in (-1, 1): post(b, m + k * 1.42, yw + s * 0.3)
         if b.lod == 0:  # the beam over the wall columns, the arch round the door
-            b.box(m - 1.8, min(yw, yw + s * 0.7), 423.58, m + 1.8, max(yw, yw + s * 0.7), 424.05, S, bottom=True); yw += s * 0.05
+            q = sorted((yw - s * 0.12, yw + s * 0.7)); b.box(m - 1.8, q[0], 423.58, m + 1.8, q[1], 424.05, S, bottom=True); yw += s * 0.05
             a, c = ((m - 1.1, yw), (m + 1.1, yw)) if s < 0 else ((m + 1.1, yw), (m - 1.1, yw)); Q, _ = b.on_wall(a, c); o = O(1.1, 420.05, 1.85, 3.0, 'arch'); i, t = o.outline()[1:], o.outline(0.26, drop=0)[1:]
             i, t = i + [o.outline()[0]], t + [o.outline(0.26, drop=0)[0]]
             for j in range(len(i) - 1): b.face([Q(*t[j], 0.1), Q(*t[j + 1], 0.1), Q(*i[j + 1], 0.1), Q(*i[j], 0.1)], S); b.face([Q(*i[j], 0.1), Q(*i[j + 1], 0.1), Q(*i[j + 1], 0), Q(*i[j], 0)], S); b.face([Q(*t[j + 1], 0.1), Q(*t[j], 0.1), Q(*t[j], 0), Q(*t[j + 1], 0)], S)
