@@ -1,6 +1,7 @@
 import CoreImage
 import ImageIO
 import SwiftUI
+import Synchronization
 
 /// A camera picture handed to the readers, upright.
 nonisolated struct CameraFrame: @unchecked Sendable {
@@ -18,6 +19,14 @@ nonisolated struct CameraFrame: @unchecked Sendable {
         self.picture = picture.extent.origin == .zero ? picture : picture.transformed(by: .init(translationX: -picture.extent.minX, y: -picture.extent.minY))
         self.at = at; self.pose = pose; self.field = field
     }
+}
+
+/// Lets one picture through at a time; those that come while it is in work are dropped, so that they do not pile up.
+nonisolated final class FrameGate: Sendable {
+    private let busy = Mutex(false)
+    /// True: go on, and `leave` when done.
+    func enter() -> Bool { busy.withLock { b in defer { b = true }; return !b } }
+    func leave() { busy.withLock { $0 = false } }
 }
 
 /// What the camera is doing, for the line at the top.

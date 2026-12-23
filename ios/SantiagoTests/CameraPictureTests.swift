@@ -21,6 +21,15 @@ final class CameraPictureTests: XCTestCase {
         XCTAssertTrue(try isRed(lying.picture, x: 195, fromTop: 50), "turned round")
     }
 
+    func testPicturesDoNotPileUp() {
+        let g = FrameGate()
+        XCTAssertTrue(g.enter())
+        XCTAssertFalse(g.enter(), "one is in work")
+        XCTAssertFalse(g.enter())
+        g.leave()
+        XCTAssertTrue(g.enter())
+    }
+
     func testTheCameraRunsOnlyWhereItIsSeen() {
         XCTAssertTrue(CameraState.runs(behindPhoto: false, .active))
         XCTAssertFalse(CameraState.runs(behindPhoto: true, .active))

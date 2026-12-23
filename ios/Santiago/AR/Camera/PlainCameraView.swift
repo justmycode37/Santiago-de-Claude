@@ -56,6 +56,7 @@ struct PlainCameraView: UIViewRepresentable {
         weak var view: UIView?
         var events: CameraEvents
         private let compass = CameraCompass()
+        private nonisolated let gate = FrameGate()
         private nonisolated let queue = DispatchQueue(label: "santiago.camera", qos: .userInitiated)
         private var device: AVCaptureDevice?
         private var field = (across: 65.0, down: 40.0)
@@ -120,12 +121,16 @@ struct PlainCameraView: UIViewRepresentable {
         }
 
         nonisolated func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
-            guard let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
+            guard let buffer = CMSampleBufferGetImageBuffer(sample), gate.enter() else { return }
             let picture = CIImage(cvPixelBuffer: buffer), at = AppClock.shared.seconds
-            Task { @MainActor [weak self] in self?.handle(picture, at: at) }
+            Task { @MainActor [weak self, gate] in
+                self?.handle(picture, at: at)
+                gate.leave()
+            }
         }
 
         private func handle(_ picture: CIImage, at: Double) {
+            guard runs else { return } // (the last one, after the camera was stopped)
             events.onState(.live)
             let orientation = CameraOrientation.of(view), portrait = orientation == .right || orientation == .left
             let look = compass.direction, pose = CameraPose(heading: look?.heading, pitch: look?.pitch ?? 0)
