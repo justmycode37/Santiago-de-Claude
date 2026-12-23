@@ -132,6 +132,7 @@ struct MapHostTests {
         func height(at c: CLLocationCoordinate2D) -> Double { 0 }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
+        var labels: [CGRect] = []
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
         func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
         func fly(to c: CLLocationCoordinate2D, takes: Double) {}
@@ -182,6 +183,24 @@ struct MapHostTests {
         #expect(await until { behind() == ["near", "far"] })
         model.setCamera(pitch: 0, duration: 0)
         #expect(await until { behind().isEmpty && markers.count == 3 })
+    }
+
+    /// The names on the map make room for a vehicle's label; the chosen one's does not, and the world is told where it is.
+    @Test func namesGiveWayToTheVehicles() async throws {
+        #expect(await until { layer.settled > 0 })
+        let other = Self.c(8.5402, 47.3760)
+        layer.surface.setMarkers([marker("stop") { ($0.name, $0.band) = ("Zürich HB", .stops) }, marker("chosen", other) { ($0.name, $0.band, $0.selected) = ("Bellevue", .stops, true) }])
+        let stop = try #require(layer.surface.markers["stop"]), chosen = try #require(layer.surface.markers["chosen"]), world = World("one")
+        host.world = world
+        #expect(await until { stop.nameSide != nil && chosen.nameSide != nil })
+        #expect(host.firstLabels.count == 2)
+        world.labels = [host.view.bounds]
+        host.labelsMoved()
+        #expect(await until { stop.nameSide == nil })
+        #expect(chosen.nameSide != nil)
+        world.labels = []
+        host.labelsMoved()
+        #expect(await until { stop.nameSide != nil })
     }
 
     @Test func aShapeLooksAsItWasAskedTo() async throws {

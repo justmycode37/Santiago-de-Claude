@@ -624,6 +624,12 @@ final class MapHost: NSObject {
     private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
 
+    /// Where the names and signs are that go before the vehicles' labels: of what is chosen, and the traveller's own. Points of the map's view, as of the last layout.
+    private(set) var firstLabels: [CGRect] = []
+
+    /// The world shows other labels of vehicles than before, or they have moved on (`MapWorld.labels`).
+    func labelsMoved() { namesSoon() }
+
     private func namesSoon() {
         guard !namesQueued else { return }
         namesQueued = true
@@ -665,11 +671,13 @@ final class MapHost: NSObject {
                     places = m.nameRects(icon: icon, size: size)
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
-                items.append(.init(priority: priority, icon: icon, places: places, always: m.selected))
+                items.append(.init(priority: priority, icon: icon, places: places, always: m.selected,
+                                   isFirst: m.selected || m.band > .vehicles, isShown: a.nameSide != nil))
                 owners.append(a)
             }
         }
-        let sides = MapLabelLayout.place(items)
+        let sides = MapLabelLayout.place(items, taken: world?.labels ?? [])
+        firstLabels = zip(items, sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] }
         for (a, side) in zip(owners, sides) where a.nameSide != side {
             if side != nil {
                 guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }

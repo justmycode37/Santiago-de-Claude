@@ -100,10 +100,18 @@ nonisolated enum MapLabelLayout {
         var places: [CGRect]
         /// The name is shown whatever it covers (the open pin's).
         var always = false
+        /// It goes before the vehicles: what is chosen, and the traveller's own signs.
+        var isFirst = false
+        /// Its name is seen already.
+        var isShown = false
     }
 
+    /// Between a name that comes and a vehicle's label: vehicles move, and a name must not come and go at every step.
+    static let spare = CGSize(width: 8, height: 4)
+
     /// For each item the index of the place its name goes to, nil where it has no room.
-    static func place(_ items: [Item], padding: CGFloat = 2) -> [Int?] {
+    /// - Parameter taken: what the vehicles' labels cover: names give way to it, except the first
+    static func place(_ items: [Item], taken: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
         var out = [Int?](repeating: nil, count: items.count)
         var grid: [Int64: [(rect: CGRect, owner: Int)]] = [:]
         let cell: CGFloat = 80
@@ -118,10 +126,15 @@ nonisolated enum MapLabelLayout {
             let q = r.insetBy(dx: -padding, dy: -padding)
             return !cells(q).contains { c in grid[c]?.contains { $0.owner != i && $0.rect.intersects(q) } ?? false }
         }
+        func clear(_ r: CGRect, _ item: Item) -> Bool {
+            guard !taken.isEmpty, !item.isFirst else { return true }
+            let q = item.isShown ? r : r.insetBy(dx: -spare.width, dy: -spare.height)
+            return !taken.contains { $0.intersects(q) }
+        }
         for (i, item) in items.enumerated() { add(item.icon, i) }
         for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) }) {
             let places = items[i].places
-            guard let k = places.indices.first(where: { free(places[$0], i) }) ?? (items[i].always && !places.isEmpty ? 0 : nil) else { continue }
+            guard let k = places.indices.first(where: { free(places[$0], i) && clear(places[$0], items[i]) }) ?? (items[i].always && !places.isEmpty ? 0 : nil) else { continue }
             out[i] = k
             add(places[k], i)
         }
