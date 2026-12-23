@@ -16,7 +16,7 @@ P0, P1, PC = 16.95, 25.15, 21.05                           # the portal
 END = 62.75
 COR, PAR, EAVE = 410.72, 411.8, 416.72
 IGNORE = [([(-120, -60), (90, -60), (90, -8.5), (-120, -8.5)], 390, 430, 'the street, its shelters and lamps'), ([(-120, 6.75), (90, 6.75), (90, 60), (-120, 60)], 390, 410.4, 'the platforms and their roofs'), ([(-120, -60), (90, -60), (90, -7.7), (-120, -7.7)], 390, 407, 'shelters, steps and people'),
-          ([(-95, -60), (-54.5, -60), (-54.5, 60), (-95, 60)], 409, 430, 'overhead lines'), ([(-34, -1), (-31, -1), (-31, 3), (-34, 3)], 414.3, 430, 'aerials'), ([(-46, 0), (-43, 0), (-43, 3), (-46, 3)], 413.8, 430, 'aerial'), ([(-37, 0), (-34, 0), (-34, 3), (-37, 3)], 413.8, 430, 'aerial'),
+          ([(-95, -60), (-54.5, -60), (-54.5, 60), (-95, 60)], 409, 430, 'overhead lines'), ([(-55, -5.6), (-53.9, -5.6), (-53.9, -4), (-55, -4)], 412.3, 430, 'a mast at the edge'), ([(-34, -1), (-31, -1), (-31, 3), (-34, 3)], 414.3, 430, 'aerials'), ([(-28, -0.5), (-27, -0.5), (-27, 1), (-28, 1)], 414.2, 430, 'aerial'), ([(41.5, 0.7), (42.6, 0.7), (42.6, 1.9), (41.5, 1.9)], 414.2, 430, 'aerial'), ([(-46.6, 0), (-43, 0), (-43, 3), (-46.6, 3)], 413.9, 430, 'aerial'), ([(-37, 0), (-34, 0), (-34, 3), (-37, 3)], 413.8, 430, 'aerial'),
           ([(-120, -60), (-80.4, -60), (-80.4, 60), (-120, 60)], 390, 430, 'the neighbour in the south'), ([(63.3, -60), (90, -60), (90, 60), (63.3, 60)], 390, 430, 'the yard in the north'), ([(-6.5, -4), (-4, -4), (-4, -1), (-6.5, -1)], 420.2, 430, 'aerial')]
 
 
@@ -58,16 +58,16 @@ def heads(b):
             b.wall(q, r, 411.75, EAVE - 0.1, W, [O(m + s * 3.2, 411.95, 1.05, 1.85, depth=0.25, bars=bars(b, 2, 3), frame=fr(b, 0.18, 0.06), frame_mat=S) for s in (-1, 0, 1)])
             d = K - F; side = lambda us: [O(u, 413.95 if not north else 411.95, 1.05, 1.3 if not north else 1.85, depth=0.25, bars=bars(b, 2, 2), frame=fr(b, 0.18, 0.06), frame_mat=S) for u in us]
             b.wall((x1, F), (x1, K), G, EAVE - 0.1, W, side((3.4, 6.8, 10.2)) if north else []); b.wall((x0, K), (x0, F), G, EAVE - 0.1, W, side((3.4,)) if not north else [])
-            if b.lod == 2: continue
-            for s in (-1, 0, 1):
-                key(b, a, c, m + s * (3.3 if north else 3.45), top, 0.22, 0.85); hood(b, a, c, m + s * 3.2, 1.05, 411.95, 413.8); hood(b, q, r, m + s * 3.2, 1.05, 411.95, 413.8)
-            if north and b.lod == 0: [hood(b, (x1, F), (x1, K), u, 1.05, 411.95, 413.8) for u in (3.4, 6.8, 10.2)]
-            for u in (0.42, l - 0.42):                                                                                   # corner pilasters above, rusticated piers below
-                for h, i in ((a, c), (q, r)): b.block(h, i, u - 0.4, u + 0.4, 411.9, 415.0, 0.1, S)
-            if b.lod == 0:
-                e = 3.3 if north else 3.45
-                for u, h in ((m - e - w / 2 - 0.62, 0.55), (m - e / 2, (e - w) / 2 - 0.03), (m + e / 2, (e - w) / 2 - 0.03), (m + e + w / 2 + 0.62, 0.55)): b.block(a, c, u - h, u + h, 407.75, 408.0, 0.2, S)
-                b.block(a, c, m - 2.9, m + 2.9, 410.98, 411.5, 0.12, S)                                                   # the railway's name
+            if b.lod < 2:
+                for s in (-1, 0, 1):
+                    key(b, a, c, m + s * (3.3 if north else 3.45), top, 0.22, 0.85); hood(b, a, c, m + s * 3.2, 1.05, 411.95, 413.8); hood(b, q, r, m + s * 3.2, 1.05, 411.95, 413.8)
+                if north and b.lod == 0: [hood(b, (x1, F), (x1, K), u, 1.05, 411.95, 413.8) for u in (3.4, 6.8, 10.2)]
+                for u in (0.42, l - 0.42):                                                                                   # corner pilasters above, rusticated piers below
+                    for h, i in ((a, c), (q, r)): b.block(h, i, u - 0.4, u + 0.4, 411.9, 415.0, 0.1, S)
+                if b.lod == 0:
+                    e = 3.3 if north else 3.45
+                    for u, h in ((m - e - w / 2 - 0.62, 0.55), (m - e / 2, (e - w) / 2 - 0.03), (m + e / 2, (e - w) / 2 - 0.03), (m + e + w / 2 + 0.62, 0.55)): b.block(a, c, u - h, u + h, 407.75, 408.0, 0.2, S)
+                    b.block(a, c, m - 2.9, m + 2.9, 410.98, 411.5, 0.12, S)                                                   # the railway's name
         with b.part(name + '-cornices'):
             p = [(x0, K), (x0, F), (x1, F), (x1, K)]
             rim(b, [(x0, F + 0.5), (x0, F), (x1, F), (x1, F + 0.5)], [(-0.05, 410.4), (0.2, 410.5), (0.42, 410.62), (0.42, COR), (0.08, 410.92), (0.08, 411.6), (0.2, 411.7), (0.2, 411.82), (-0.05, 411.92)], S) if b.lod < 2 else None
@@ -78,7 +78,7 @@ def heads(b):
                     for j in range(n): u = 0.3 + (k - 0.6) * j / (n - 1); b.block(h, i, u - 0.11, u + 0.11, 415.6, 416.45, 0.52, S)
             rim(b, p, b.pick([(-0.05, 416.35), (0.3, 416.42), (0.6, 416.52), (0.72, 416.6), (0.72, 416.7)], [(-0.05, 416.35), (0.72, 416.55), (0.72, 416.7)], [(-0.05, 416.35), (0.72, 416.6), (0.72, 416.7)]), S, True)
         with b.part(name + '-roof'):
-            e = (x0 - 0.75, F - 0.74, x1 + 0.75, K + 0.72); c0 = (x0 + x1) / 2; hip(b, [(*e, 416.66), (*e, 416.78), (c0 - 0.06, -2.75, c0 + 0.06, 1.2, 419.28)], T)
+            e = (x0 - 0.77, F - 0.77, x1 + 0.77, K + 0.77); c0 = (x0 + x1) / 2; hip(b, [(*e, 416.66), (*e, 416.78), (c0 - 0.06, -2.75, c0 + 0.06, 1.2, 419.28)], T)
 
 
 # -- the arcade on both sides of the portal
@@ -163,13 +163,13 @@ def annexe(b):
         b.wall(q, r, G, 411.55, M, [O(1.6 + 2.4 * i, 409.0, 0.95, 1.5, bars=bars(b, 2, 2), **k) for i in range(17)] if b.lod < 2 else []); b.wall(r, a, G, 411.55, M, [O(2.0 + 2.0 * i, 409.0, 0.95, 1.5, bars=bars(b, 2, 2), **k) for i in range(5)] if b.lod < 2 else [])
         if b.lod < 2:
             v = u(-40.2); b.block(a, c, v - 1.05, v + 1.05, 408.7, 411.3, 0.75, M); P, _ = b.on_wall(a, c); b.hull([P(v + s * 1.05, z, o) for s in (-1, 1) for z, o in ((407.9, 0.0), (408.72, 0.0), (408.72, 0.75))], M); dial(b, a, c, v, 410.0, 0.9, 0.85, -0.7, (4, 5))
-            sbb(b, a, c, u(-20.5), 407.75, 0.62, 0.2, 1.7, ('SBB', 'CFF', 'FFS'))
+            sbb(b, a, c, u(-20.5), 407.75, 0.62, 0.2, 1.7, ('SBB', 'CFF', 'FFS'), back=-0.06)
         if b.lod == 0:
             for x in range(4): X = -42.6 + 2.0 * x; b.box(X - 0.2, fy(X) + 0.3, 403.3, X + 0.2, fy(X) + 0.7, 406.95, M)
             for i in range(46): t = 0.45 + (l - 0.9) * i / 45; b.block(a, c, t - 0.09, t + 0.09, 411.12, 411.5, 0.5, M)
     with b.part('annexe-roof'):
         e = [(A0 - 0.55, fy(A0) - 0.72), (A1 + 0.05, fy(A1) - 0.75), (A1 + 0.05, 6.78), (A0 - 0.55, 7.0)]; g = [(-48.9, -0.65), (A1 + 0.05, -0.8), (A1 + 0.05, -0.78), (-48.9, -0.63)]
-        b.rings([[(*p, 411.5) for p in e], [(*p, 411.7) for p in e], [(*p, 413.84) for p in g]], T); b.flat(e, 411.5, M, up=False)
+        b.rings([[(*p, 411.5) for p in e], [(*p, 411.7) for p in e], [(*p, 413.84) for p in g]], T, cap1=T); b.flat(e, 411.5, M, up=False)
 
 
 def pavilion(b):
@@ -188,8 +188,8 @@ def pavilion(b):
 
 def roofs(b):
     with b.part('arcade-roof'):
-        x0, x1 = SH[1] - 0.05, NH[0] + 0.05; b.rings([[(x, y, z) for y, z in ((6.55, 410.78), (0.05, 413.93), (-0.05, 413.93), (-6.8, 410.85))] for x in (x1, x0)][::-1], T, closed=False)
-        b.rings([[(x, y, z) for y, z in ((6.55, 410.77), (6.55, 410.62), (5.95, 410.6), (5.95, 411.04))] for x in (x0, x1)][::-1], S, cap0=S, cap1=S)
+        x0, x1 = SH[1] - 0.05, NH[0] + 0.05; b.rings([[(x, y, z) for y, z in ((6.55, 410.66), (6.55, 410.78), (0.05, 413.93), (-0.05, 413.93), (-6.8, 410.85), (-6.8, 410.68))] for x in (x0, x1)], T, cap0=T, cap1=T)
+        b.rings([[(x, y, z) for y, z in ((6.5, 410.64), (6.5, 410.48), (5.95, 410.46), (5.95, 410.64))] for x in (x0, x1)][::-1], S, cap0=S, cap1=S)
 
 
 def things(b):

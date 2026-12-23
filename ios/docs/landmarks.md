@@ -326,5 +326,7 @@ The station building and a great hall that belongs to it. Platforms, tracks and 
 | `bern` | 0.05 / 0.42 m (scan of 2023) | 0.28 m | 7,863 / 1,646 / 448 | 40 kB | swisstopo; photo in `views/bern.json` | passed |
 | `arth-goldau` | 0.06 / 0.17 m (scan of 2024) | 0.00 m | 6,898 / 1,934 / 446 | 55 kB | swisstopo; photos named in the model | passed; sides of the wings above the ground floor and the back over the terrace assumed |
 | `geneve-cornavin` | 0.05 / 0.45 m (scan of 2025) | 0.20 m | 7,543 / 1,252 / 467 | 38 kB | swisstopo; photo in `views/geneve-cornavin.json` | passed; side towards the tracks and the ground floor there assumed; the long canopy, the yard roofs and the link to the platform roof are not in the survey |
+| `zuerich-stadelhofen` | 0.05 / 0.31 m (scan of 2024) | 0.14 m | 19,425 / 3,032 / 509 | 138 kB | swisstopo; photos named in the model | passed; the undersides beyond the photos assumed; the stretch of the glass roof under building work in 2024 drawn like the rest |
+| `neuchatel` | 0.07 / 0.51 m (scan of 2025) | 0.20 m | 5,972 / 1,140 / 278 | 36 kB | swisstopo; photos named in the model | passed; the walls towards the court and under the platform roof (windows assumed) assumed |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.
