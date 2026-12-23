@@ -3,6 +3,8 @@ import SwiftUI
 /// The strip over the tabs, the same view on every page: "Where to?", and under way the trip. When the search is open it is its field: it
 /// moves up with the keyboard, and the results are over it.
 struct Strip: View {
+    /// Nobody sees it: its clock stands still.
+    var isAway = false
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
 
@@ -10,12 +12,14 @@ struct Strip: View {
         ZStack {
             if !app.searching, tracking.isTracking {
                 // (its minutes run down without news as well)
-                TimelineView(.periodic(from: .now, by: 10)) { _ in if case .trip(let trip) = tracking.strip { TripStrip(trip: trip) } }.transition(.opacity)
+                Group { if isAway { trip } else { TimelineView(.periodic(from: .now, by: 10)) { _ in trip } } }.transition(.opacity)
             } else { SearchStrip().transition(.opacity) }
         }
         .frame(maxWidth: .infinity, minHeight: 54)
         .glassEffect(.regular.tint(Palette.sheet.opacity(Self.ground)).interactive(), in: .rect(cornerRadius: 27)) // (its words stay readable over a badge)
     }
+
+    @ViewBuilder private var trip: some View { if case .trip(let trip) = tracking.strip { TripStrip(trip: trip) } }
 
     /// How much of the page's colour is in its glass.
     #if DEBUG

@@ -90,7 +90,7 @@ struct ShellFoot: View {
     var body: some View {
         VStack(spacing: ShellSize.gap) {
             if showsStrip {
-                Strip()
+                Strip(isAway: isAway)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.stripHeight = $0 }
                     .transition(still ? .opacity : .opacity.combined(with: .offset(y: 24)))
             }
