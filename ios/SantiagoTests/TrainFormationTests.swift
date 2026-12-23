@@ -189,18 +189,22 @@ final class TrainFormationTests: XCTestCase {
     /// An engine that answers as told and counts the questions.
     nonisolated private final class Engine: TrainEngine, @unchecked Sendable {
         var isOff = false
-        var asked = 0
+        private let lock = NSLock() // (asked from several tasks at once)
+        private(set) var asked = 0
         var answer: Result<Kante_V1_Formation, Error> = .failure(URLError(.timedOut))
-        func formation(evu: String, day: String, train: String) async throws -> Kante_V1_Formation { asked += 1; return try answer.get() }
+        func formation(evu: String, day: String, train: String) async throws -> Kante_V1_Formation { try lock.withLock { asked += 1; return try answer.get() } }
     }
     nonisolated private final class Clock: @unchecked Sendable { var now = Date(timeIntervalSince1970: 1_797_000_000 - 3600) }
     nonisolated private final class Web: @unchecked Sendable {
-        var asked: [URL] = []
+        private let lock = NSLock()
+        private(set) var asked: [URL] = []
         var answers: [String: (String, Int)] = [:]
         func get(_ url: URL) throws -> (Data, Int) {
-            asked.append(url)
-            guard let a = answers[url.lastPathComponent] else { throw URLError(.notConnectedToInternet) }
-            return (Data(a.0.utf8), a.1)
+            try lock.withLock {
+                asked.append(url)
+                guard let a = answers[url.lastPathComponent] else { throw URLError(.notConnectedToInternet) }
+                return (Data(a.0.utf8), a.1)
+            }
         }
     }
     private let engine = Engine(), web = Web(), clock = Clock()
