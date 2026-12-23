@@ -61,8 +61,7 @@ nonisolated struct VehicleLabel: Sendable, Equatable {
     var reason: String
 }
 
-/// The limits of src/artrack.ts (`AR_LIMITS`), as numbers that can be adapted to how often boxes come (the iOS camera
-/// derives its vehicle boxes from the display text, so they come at the OCR's pace, not a detector's).
+/// The limits of src/artrack.ts (`AR_LIMITS`).
 nonisolated struct TrackLimits: Sendable {
     var iouMatch = 0.2
     var ambiguousRatio = 0.7
@@ -90,20 +89,6 @@ nonisolated struct TrackLimits: Sendable {
     var forgetFrames = 2
     var splitGap = 0.12
     var recheckS = 1.5
-
-    static let web = TrackLimits()
-
-    /// For boxes made from the display text at the OCR's pace (about 1–2 a second): a vehicle may miss a read or two
-    /// and its box changes size as words come and go.
-    static let textBoxes: TrackLimits = {
-        var l = TrackLimits()
-        l.lostS = 2.6
-        l.shownS = 1.6
-        l.historyGapS = 1.8
-        l.jumpW = l.jumpW.map { ($0.0 * 2.5, $0.1 * 1.6) }
-        l.jumpH = l.jumpH.map { ($0.0 * 2.5, $0.1 * 1.6) }
-        return l
-    }()
 }
 
 /// Which box on screen is which vehicle, which display read belongs to which vehicle, and what label each may carry:
@@ -176,7 +161,7 @@ nonisolated final class VehicleSession {
     private static var frameSeq = 0
     private static let frameLock = NSLock()
 
-    init(ride: RideToBoard, limits: TrackLimits = .web) {
+    init(ride: RideToBoard, limits: TrackLimits = TrackLimits()) {
         self.ride = ride
         self.limits = limits
     }
@@ -366,7 +351,7 @@ nonisolated final class VehicleSession {
             var read = VehicleReader.read(texts, detection: VehicleDetection(box: box, score: t.score), others: others,
                                           at: capturedAt, frameID: "\(f):\(t.id)")
             if read.raw.isEmpty && read.observed.isEmpty { continue }
-            if twoDisplays(read.observed, box, now) { read.ambiguous = true; t.twoAt = max(t.twoAt, capturedAt) }
+            if !read.ambiguous && twoDisplays(read.observed, box, now) { read.ambiguous = true; t.twoAt = max(t.twoAt, capturedAt) }
             let twinIndex = t.readings.firstIndex { abs($0.at - capturedAt) <= L.sameFrameS }
             var r = twinIndex.map { Self.join(t.readings[$0], read, "\(f):\(t.id)") } ?? read
             if twinIndex != nil && !r.ambiguous && twoDisplays(r.observed, box, now) { r.ambiguous = true; t.twoAt = max(t.twoAt, capturedAt) }
@@ -685,12 +670,13 @@ nonisolated final class VehicleSession {
         return ("\(head)\(when.isEmpty ? "" : " · " + when)\(quay)", .live)
     }
 
-    /// The next vehicle box to read closely (nil: the whole picture): vehicles whose display is not known yet first.
+    /// The next vehicle box to read closely (nil: a band across the road, every fourth time): vehicles whose display is not known
+    /// yet first.
     func readTarget(_ now: Double) -> TextBox? {
-        let shown = tracks.filter { now - $0.lastSeen <= limits.shownS }
-        let turn = readTurn
+        let shown = tracks.filter { now - $0.lastSeen <= 0.5 }
+        guard !shown.isEmpty else { return nil }
         readTurn += 1
-        if shown.isEmpty || turn % 4 == 3 { return nil }
+        if readTurn % 4 == 0 { return nil }
         func known(_ t: Track) -> Bool { t.memory != nil && t.against.isEmpty }
         let due = shown.filter { !known($0) || now - $0.lastRead >= limits.recheckS }
             .sorted { (known($0) ? 1 : 0, $0.lastRead) < (known($1) ? 1 : 0, $1.lastRead) }

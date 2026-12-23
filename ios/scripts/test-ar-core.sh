@@ -7,7 +7,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 work="${TMPDIR:-/tmp}/santiago-arcore-$(echo "$here" | shasum | cut -c1-8)"
 rm -rf "$work/Sources" "$work/Tests"
 mkdir -p "$work/Sources/Santiago" "$work/Tests/ARCoreTests"
-ln -sfn "$here/Santiago/AR/Core" "$work/Sources/Santiago/Core"
+ln -sfn "$here/Santiago/AR/Model" "$work/Sources/Santiago/Model"
 ln -sfn "$here/Santiago/Kante" "$work/Sources/Santiago/Kante"
 for f in KanteBoard JourneyContext; do ln -sfn "$here/Santiago/AR/$f.swift" "$work/Sources/Santiago/$f.swift"; done
 for f in DisplayMatcherTests DisplayBenchTests VehicleTrackerTests GuidanceMathTests SignTextTests DisplayRegionsTests JourneyContextTests; do
