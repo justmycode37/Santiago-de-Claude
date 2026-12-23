@@ -203,6 +203,7 @@ final class BuildingPart: WorldPart {
     }
 
     func shrink() { if let gpu { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) } }
+    func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu, now: ProcessInfo.processInfo.systemUptime) } }
 
     var numbers: (cells: Int, drawn: Int, bytes: Int, tight: Double) { (store.cells.count, draws.count, store.bytes, tight) }
 }

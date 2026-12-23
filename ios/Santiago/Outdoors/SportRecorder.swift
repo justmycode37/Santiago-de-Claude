@@ -12,6 +12,7 @@ final class SportRecorder {
     var isOn: Bool {
         didSet {
             tracker = SportTracker(sport)
+            if !isOn { save() }
             defaults.set(isOn, forKey: key("track"))
         }
     }
@@ -54,7 +55,7 @@ final class SportRecorder {
 
     func reset() { tracker = SportTracker(sport) }
 
-    /// Writes what was measured since the last time (also as the app goes to the background).
+    /// Writes what was measured since the last time (also as the app is left, and as the switch goes off).
     func save() {
         guard saving != nil else { return }
         saving?.cancel()

@@ -8,6 +8,8 @@ nonisolated struct NameGlyphs: Sendable {
     private(set) var glyphs: [UInt32: Glyph] = [:]
     /// The size the pictures are made for, and the margin round each.
     static let em = 24.0, margin = 3
+    /// No letter is larger, or further from its place, than this.
+    private static let most = 128
 
     init(_ data: Data) throws {
         var all = Reader(Array(data))
@@ -30,7 +32,8 @@ nonisolated struct NameGlyphs: Sendable {
                     default: try r.skip(kind)
                     }
                 }
-                guard g.bits.isEmpty || g.bits.count == (g.width + 2 * Self.margin) * (g.height + 2 * Self.margin) else { throw Failure.damaged }
+                guard g.bits.isEmpty || g.bits.count == (g.width + 2 * Self.margin) * (g.height + 2 * Self.margin),
+                      max(g.width, g.height, abs(g.left), abs(g.top), g.advance) <= Self.most else { throw Failure.damaged }
                 glyphs[id] = g
             }
         }
@@ -88,13 +91,31 @@ nonisolated struct NameWriting: Sendable {
     let edge: Double
 
     /// The pictures of letters a text needs, by their number: 256 letters each.
-    static func ranges(_ text: String) -> Set<Int> { Set(text.unicodeScalars.lazy.filter { $0 != "\n" }.map { Int($0.value >> 8) }) }
+    static func ranges(_ text: String) -> Set<Int> {
+        Set(text.precomposedStringWithCanonicalMapping.unicodeScalars.lazy.filter { $0 != "\n" }.flatMap { [$0.value, plain($0)].compactMap { $0.map { Int($0 >> 8) } } })
+    }
+
+    /// What stands for a letter the typefaces do not have. (They have all of Latin-1 and Latin Extended-A.) nil: nothing does.
+    private static func plain(_ c: Unicode.Scalar) -> UInt32? {
+        switch c.value {
+        case ..<0x180: nil
+        case 0x2010, 0x2011: 0x2d // (hyphens)
+        case 0x2002...0x200a, 0x202f: 0x20 // (narrow spaces)
+        case 0x2032: 0x27
+        case 0x2033: 0x22
+        // (without its accents)
+        default: String(c).decomposedStringWithCanonicalMapping.unicodeScalars.first.flatMap { $0 == c ? nil : $0.value }
+        }
+    }
 
     /// - Parameter glyph: nil: the typeface has no such letter
-    init(_ text: String, _ look: NameLook, glyph: (UInt32) -> NameGlyphs.Glyph?) {
+    init(_ text: String, _ look: NameLook, glyph known: (UInt32) -> NameGlyphs.Glyph?) {
         self.look = look
+        // (an accent may come as a letter of its own: the typefaces have only both in one)
+        let text = text.precomposedStringWithCanonicalMapping
+        func glyph(_ c: Unicode.Scalar) -> NameGlyphs.Glyph? { known(c.value) ?? Self.plain(c).flatMap(known) }
         let em = NameGlyphs.em, gap = look.spacing * em
-        func wide(_ s: Substring) -> Double { s.unicodeScalars.reduce(0) { $0 + Double(glyph($1.value)?.advance ?? 0) + gap } }
+        func wide(_ s: Substring) -> Double { s.unicodeScalars.reduce(0) { $0 + Double(glyph($1)?.advance ?? 0) + gap } }
         var lines: [(text: Substring, scale: Double)] = []
         for (i, part) in text.split(separator: "\n").enumerated() { lines += Self.broken(part, look.width * em, wide).map { ($0, i == 0 ? 1 : look.after) } }
         let widths = lines.map { max(0, wide($0.text) - gap) * $0.scale }, most = widths.max() ?? 0, k = look.size / em
@@ -104,7 +125,7 @@ nonisolated struct NameWriting: Sendable {
             var x = (most - w) / 2
             let high = look.line * em * l.scale
             for s in l.text.unicodeScalars {
-                guard let g = glyph(s.value) else { continue }
+                guard let g = glyph(s) else { continue }
                 // (17 of 24: how far above the middle of the line its pictures are measured from)
                 if !g.bits.isEmpty { placed.append(Placed(glyph: g, x: x + Double(g.left) * l.scale, y: y + high / 2 - (17 + Double(g.top)) * l.scale, scale: l.scale)) }
                 x += (Double(g.advance) + gap) * l.scale
@@ -141,8 +162,10 @@ nonisolated struct NameWriting: Sendable {
             let g = p.glyph, one = k * p.scale, gw = g.width + 2 * NameGlyphs.margin, gh = g.height + 2 * NameGlyphs.margin
             let left = edge * scale + p.x * k - m * one, top = edge * scale + p.y * k - m * one
             let soft = 1 + look.haloBlur * scale, grown = look.haloWidth * scale
-            for y in max(0, Int(top))..<max(0, min(h, Int((top + Double(gh) * one).rounded(.up)))) {
-                for x in max(0, Int(left))..<max(0, min(w, Int((left + Double(gw) * one).rounded(.up)))) {
+            // (one that stands beyond the picture has no pixels in it)
+            func within(_ low: Double, _ n: Int, _ all: Int) -> Range<Int> { let from = min(all, max(0, Int(low))); return from..<max(from, min(all, Int((low + Double(n) * one).rounded(.up)))) }
+            for y in within(top, gh, h) {
+                for x in within(left, gw, w) {
                     let u = min(max((Double(x) + 0.5 - left) / one - 0.5, 0), Double(gw - 1)), v = min(max((Double(y) + 0.5 - top) / one - 0.5, 0), Double(gh - 1))
                     let a = Int(u), b = Int(v), a1 = min(a + 1, gw - 1), b1 = min(b + 1, gh - 1), fu = u - Double(a), fv = v - Double(b)
                     func at(_ x: Int, _ y: Int) -> Double { Double(g.bits[y * gw + x]) }

@@ -21,7 +21,7 @@ final class MapHost: NSObject {
     }
 
     private var map: GroundMap { view.map }
-    private var surfaces: [MapSurface] = []
+    private(set) var surfaces: [MapSurface] = []
     /// All shapes, the lowest first, as they lie on the map.
     private(set) var shapes: [PlacedShape] = []
     private var stops: [ObjectIdentifier: MapStops] = [:]
@@ -196,12 +196,16 @@ final class MapHost: NSObject {
     /// Fingers move the map now.
     private var isHeld: Bool { [pan, pinch, turn].contains { $0.state == .began || $0.state == .changed } }
 
+    /// With Reduce Motion only what follows something glides, and only as far as that moves: how the map lies changes at once, or the land
+    /// would grow out of it and sink again. (Fingers that tilt the map move it themselves.)
+    nonisolated static func isCalm(_ curve: MapModel.Curve, from pitch: Double, to: Double) -> Bool { curve == .linear && abs(to - pitch) < 1 }
+
     private func perform(_ make: @escaping () -> Camera, duration: TimeInterval, curve: MapModel.Curve) {
         // What follows something waits while the traveller zooms: the next second it goes on from there.
         if curve == .linear, isHeld { return }
         let to = make()
         // (nobody sees it, or nobody wants to: MapLibre moves only what is on a screen)
-        guard duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || curve == .linear else { move = nil; place(to); return }
+        guard duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || Self.isCalm(curve, from: frame.pitch, to: to.pitch) else { move = nil; place(to); return }
         let metres = LiveGeo.distM(frame.center, to.center), screens = metres / max(frame.metresPerPoint * view.bounds.height, 1)
         // Far away: a flight, out and in again.
         let flying = curve == .smooth && (screens > 3 || abs(to.zoom - frame.zoom) > 4), time = flying ? max(duration, 1.2) : duration
@@ -642,8 +646,8 @@ final class MapHost: NSObject {
     private var namesQueued = false
     private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
-    /// Seconds from one layout to the next while the map moves. (MapLibre's own names have 0.3.)
-    private static let namesOften = 0.25
+    /// Seconds from one layout to the next while the map moves: in the world as often as the ground's names are (`NamePart`).
+    private var namesOften: Double { showsFlat ? 0 : 0.25 }
 
     /// Where the names and signs are that go before the vehicles' labels: of what is chosen, and the traveller's own. Points of the map's view, as of the last layout.
     private(set) var firstLabels: [CGRect] = []
@@ -655,7 +659,7 @@ final class MapHost: NSObject {
         guard !namesQueued else { return }
         namesQueued = true
         Task { @MainActor [weak self] in
-            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + Self.namesOften - CACurrentMediaTime()))) }
+            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + namesOften - CACurrentMediaTime()))) }
             self?.namesQueued = false
             self?.placeNames()
         }

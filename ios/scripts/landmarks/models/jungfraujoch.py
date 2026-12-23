@@ -11,7 +11,7 @@ from kit.build import Opening as O, rect, ngon
 
 IGNORE = [([(19.7, -3.6), (36, 2.4), (36, 11.2), (19.7, 9.4)], 3573.7, 3576.3, 'ropes strung from the masts to the posts of the rail, over the heads of the visitors')]
 Z = 3500
-STONE, CONC, GLASS, ALU, STEEL, FLOOR, ZINC = 'granite', 'concrete', 'glass-green', 'aluminium', 'steel', 'paving', 'zinc'
+STONE, CONC, GLASS, ALU, STEEL, FLOOR, ZINC = 'granite', 'concrete', 'glass-wall', 'aluminium', 'steel', 'paving', 'zinc'
 PAV = [(-13.3, -5.7), (1.8, -5.7), (3.3, -2.25), (3.3, 5.7), (-13.3, 5.7), (-16.6, 0)]
 S = lambda y: 0.58 * y + 77.59                                                  # the slopes of the glass roof, as the scan has them
 N = lambda y: -0.6 * y + 77.7
@@ -22,13 +22,9 @@ def build(b):
         foot(b); pavilion(b); block(b); tower(b); dome(b); roofs(b); terraces(b)
 
 
-def pane(b, a, c, z0, z1, rows, n, skip=0):
-    """A glazed wall: calm glass behind posts and transoms that stand out."""
+def pane(b, a, c, z0, z1):
+    """A glazed front: glass all over, so one plain wall."""
     P, l = b.on_wall(a, c); b.face([P(0, z0), P(l, z0), P(l, z1), P(0, z1)], GLASS)
-    if b.lod == 2: return
-    for z in rows: b._block(P, 0, l, z - 0.06, z + 0.06, 0.1, ALU)
-    if b.lod: return
-    for i in range(n + 1): s = min(max(l * i / n, 0.06), l - 0.06); b._fin(P, s, 0.1, z0, z1, 0.16, ALU, None)
 
 
 def foot(b):
@@ -45,18 +41,16 @@ def foot(b):
 
 def pavilion(b):
     with b.part('pavilion'):
-        z0, z1 = 67.6, 74.2; rows = (69.2, 70.85, 72.5); low = 70.75
+        z0, z1 = 67.6, 74.2; low = 70.75
         sw, se, ge, ne, nw, tip = PAV; b.flat(PAV, 67.4, CONC, up=False)
         # the long sides: glass down to the deck in the west, concrete under the glass towards the tower
-        for a, c, x, n0, n1 in ((sw, se, -2.9, 11, 5), (ne, nw, -2.1, 6, 12)):
+        for a, c, x in ((sw, se, -2.9), (ne, nw, -2.1)):
             m = (x, a[1]); west, east = ((a, m), (m, c)) if a[1] < 0 else ((m, c), (a, m))
-            pane(b, *west, z0, z1, rows, max(n0, n1)); pane(b, *east, 71.5, z1, (72.5,), min(n0, n1))
+            pane(b, *west, z0, z1); pane(b, *east, 71.5, z1)
             P, l = b.on_wall(*east); b.wall(*east, 67.4, low, CONC); b._block(P, 0, l, low, 71.55, 0.08, ALU) if b.lod < 2 else b.face([P(0, low), P(l, low), P(l, 71.5), P(0, 71.5)], ALU)
-        pane(b, nw, tip, z0, z1, rows, 7); pane(b, tip, sw, z0, z1, rows, 7)
+        pane(b, nw, tip, z0, z1); pane(b, tip, sw, z0, z1)
         # the slanted end beside the tower
         P, l = b.on_wall(se, ge); b.face([P(0, low), P(l, low), P(l, S(ge[1]) - 0.02), P(0, S(se[1]) - 0.02)], GLASS); b.wall(se, ge, 67.4, low, CONC)
-        if b.lod == 0:
-            for s in (0.9, 1.9, 2.9): b._fin(P, s, 0.1, low, S(se[1] + (ge[1] - se[1]) * s / l), 0.14, ALU, None)
         b.face([(3.3, 5.4, 74), (3.3, 5.84, 74), (3.3, 5.84, 74.2), (3.3, 5.4, N(5.4))], ALU)
         # the roof: panes below, sheets above
         e = 5.84; m = -3.9; zm = S(m); mn = (77.7 - zm) / 0.6; x = lambda y, z: (z - 83.24 + 0.31 * abs(y)) / 0.54 if abs(y) > 0 else (z - 83.24) / 0.54
@@ -80,7 +74,7 @@ def pavilion(b):
 def block(b):
     """The grey storey on top of the glass, with a flat roof one walks on."""
     with b.part('block'):
-        p = [(3.4, 2.55), (-11.65, 2.55), (-13.05, 0.03), (-11.65, -2.5), (3.4, -2.5)]; win = [O(u, 76.5, w, 0.62, depth=0.12, glass=GLASS) for u, w in ((0.42, 0.66), (1.36, 0.58), (2.3, 0.66))]
+        p = [(3.4, 2.55), (-11.65, 2.55), (-13.05, 0.03), (-11.65, -2.5), (3.4, -2.5)]; win = [O(u, 76.5, w, 0.62, depth=0.12, glass='glass-green') for u, w in ((0.42, 0.66), (1.36, 0.58), (2.3, 0.66))]
         for i, (a, c) in enumerate(zip(p, p[1:])): b.wall(a, c, 75.9, 77.72, ALU, win if i in (1, 2) and b.lod < 2 else [])
         b.wall((3.4, -2.5), (3.4, -2.2), 75.9, 77.72, ALU)
         o = [(3.4, 2.95), (-11.95, 2.95), (-13.35, 0.1), (-11.95, -2.75), (3.4, -2.75)]; b.prism(o, 77.7, 78.03, ALU, top='gravel', bottom=True if b.lod < 2 else None)

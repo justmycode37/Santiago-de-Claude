@@ -82,6 +82,10 @@ final class AppModel {
     var arContext: ARGuidanceContext?
     /// The station shown in 3D over everything (`open(.station3D…)` sets it).
     var station3D: Station3DRequest?
+    /// The piste map open over everything.
+    var pisteMap: Outdoors.OpenMap?
+    /// Closes a page the search has open over the sheet, and says whether there was one (SearchStore).
+    @ObservationIgnored var closeSearchPage: () -> Bool = { false }
 
     /// The trip's two ends; nil `from` = my location.
     var from: AppPlace?
@@ -91,6 +95,7 @@ final class AppModel {
         self.settings = settings
         self.location = location
         self.kante = kante
+        if !location.isAuthorized { map.forgetPlace() } // ("Allow Once" ran out, or it was taken away, while the app was closed)
     }
 
     /// Where searches and plans count as "here": the traveller's position, else the map's centre.
@@ -103,6 +108,20 @@ final class AppModel {
         if let from { return from }
         if let c = location.location?.coordinate { return .currentLocation(c) }
         return nil
+    }
+
+    /// The trip starts where the traveller is, and that is known only roughly: the way to the first stop may be another one.
+    var isStartRough: Bool { from == nil && location.location != nil && location.isRough }
+
+    /// What wants to know where the traveller is, by what is on the screen.
+    var locationNeeds: Set<LocationNeed> {
+        var needs: Set<LocationNeed> = []
+        if map.follow != .none { needs.insert(.map) }
+        if !path.isEmpty || to != nil || searching { needs.insert(.way) }
+        if showAR || station3D != nil { needs.insert(.camera) }
+        if !map.isCovered { needs.insert(.compass) }
+        if settings.settings.autoSpeed { needs.insert(.measure) }
+        return needs
     }
 
     func open(_ route: SheetRoute) {
@@ -126,6 +145,23 @@ final class AppModel {
     }
 
     func popToRoot() { path.removeAll() }
+
+    /// Takes away all that lies over the map and the sheet, for whatever opens the app from outside: a link, a notification, the Live
+    /// Activity, a file. A new page over everything is closed here too. Says whether there was anything.
+    @discardableResult
+    func uncover() -> Bool {
+        let hadPage = closeSearchPage()
+        let isCovered = hadPage || showSettings || showAR || showOnboarding || station3D != nil || pisteMap != nil || tripSheet != nil
+        (showSettings, showAR, station3D, pisteMap, tripSheet, menuOpen) = (false, false, nil, nil, nil, false)
+        if showOnboarding {
+            showOnboarding = false
+            if location.authorization == .notDetermined { askingLocation = true }
+        }
+        return isCovered
+    }
+
+    /// The same, and waits until it has gone: iOS presents the next screen, an alert or the keyboard only then.
+    func uncovered() async { if uncover() { try? await Task.sleep(for: .milliseconds(600)) } }
 
     func openSettings(at place: SettingsPlace? = nil) {
         settingsPlace = place

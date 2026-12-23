@@ -91,7 +91,7 @@ nonisolated struct JoinPlanner: Sendable {
 
     /// What the engine has for `ask` (none where it refuses it); nil where it did not answer.
     private func journeys(_ asker: JoinAsker, _ ask: Kante_V1_PlanRequest) async -> [Kante_V1_Journey]? {
-        await asker.get { try await JourneyPlanner(plan: plan).ask(ask)?.answer.journeys ?? [] }
+        await asker.get { try await JourneyPlanner(plan: plan).ask(ask)?.answer.journeys.filter(JourneyPlanning.isWhole) ?? [] }
     }
     /// The first of those with the highest `worth`.
     private static func first(_ list: [Kante_V1_Journey], by worth: (Kante_V1_Journey) -> Int) -> Kante_V1_Journey? {

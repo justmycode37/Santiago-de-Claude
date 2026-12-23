@@ -33,6 +33,13 @@ struct MapHostTests {
         screen.layoutIfNeeded()
     }
 
+    /// With Reduce Motion a camera that follows glides, but nothing of ours tilts the map slowly.
+    @Test func reducedMotionNeverLetsTheLandRise() {
+        #expect(MapHost.isCalm(.linear, from: 60, to: 60) && MapHost.isCalm(.linear, from: 0, to: 0))
+        #expect(!MapHost.isCalm(.linear, from: 0, to: 60) && !MapHost.isCalm(.linear, from: 60, to: 0))
+        #expect(!MapHost.isCalm(.smooth, from: 60, to: 60))
+    }
+
     private func until(_ what: () -> Bool) async -> Bool {
         // (many times longer than it takes: the tests run side by side on one main thread)
         for _ in 0..<1000 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
@@ -125,7 +132,8 @@ struct MapHostTests {
         #expect(drawn(both) == ["ride", "edge", "|"])
     }
 
-    private final class World: MapWorld {
+    /// A world that draws nothing.
+    final class World: MapWorld {
         let identifier: String, highestPitch: Double
         init(_ name: String, most: Double = MapZoom.pitch) { (identifier, highestPitch) = (name, most) }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }

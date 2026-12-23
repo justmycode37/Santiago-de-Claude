@@ -19,7 +19,7 @@ The whole world has one look: every shape, height and place is true, and every e
   a pixel near an edge takes the mean of the tones on the thing itself within a ball of that size, which is what a rounded edge would show. No triangles, no other shapes; an outline
   stays where it is, and as sharp.
 - **A shader says how much of it a thing gets**: `softly(colour, share)` in place of `float4(colour, 1)`. Houses 1, landmarks 0.4 (their ornaments are finer than a wall), a station's walls and
-  roofs 1, sheets of glass 0.6. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
+  roofs 1, sheets of glass 0.6, bridges 1 without what is painted on their decks. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
 - **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls.
 - Tried and left out: shade drawn from the depth picture (a rim round every outline) and corners cut off the houses themselves (many triangles, hardly to be seen).
 
@@ -60,7 +60,7 @@ The whole world has one look: every shape, height and place is true, and every e
 |---|---|---|
 | Land | swisstopo terrain, `3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1`, quantized mesh with normals, EPSG:4326 TMS, z 0–18 | heights above sea (LN02): Jungfrau 4158.4 m, Bundesplatz 539.5 m. Triangles where the land bends: 1–6 k in towns, up to 71 k in the high Alps (Matterhorn); 5–560 kB |
 | Buildings | swissBUILDINGS3D 3.0, 3D Tiles, `sb3_0` and `sb2_0`, Draco | real walls and roofs (LoD2), an id, an EGID and a class for each building; see `docs/map-terrain.md` |
-| Bridges, walls, masts | swissTLM3D, 3D Tiles `ch.swisstopo.swisstlm3d.3d` | b3dm |
+| Bridges | swissTLM3D, read once by `scripts/make-bridges.py`; how they are built from OpenStreetMap | in the app, `bridges.bin` |
 | Trees | `ch.swisstopo.vegetation.3d`, instanced (i3dm) | single trees and woods |
 | Ground, normal | swisstopo vector tiles, the flat map's own style | |
 | Ground, satellite; true roof colours | SWISSIMAGE 10 cm | |
@@ -85,7 +85,8 @@ World/
   Model/       pure Swift, tested on macOS: geometry, decoders, tile choice, budgets. No Metal, no UIKit
   Render/      Metal: device, pipelines, frame graph, buffers, shaders
   Ground/      land and what lies on it
-  Buildings/   swissBUILDINGS3D, landmarks, TLM bridges
+  Buildings/   swissBUILDINGS3D, landmarks
+  Bridges/     decks from swissTLM3D, and their height for what runs on them
   Nature/      trees, water, sky and haze
   Traffic/     vehicles, the journey's lines and signs
   Names/       the names of the flat map
@@ -131,6 +132,8 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - **Softer than the flat map** (`GroundStyle.soften`): roads and tracks bend within 12 m of a corner, streams within 10, shores and woods within 4, with round joins. The edge lines of roads are
   fine and fade away the further off a page is. From zoom 13.4 on a track is what the stations' modelled ones are, a pale bed of 3.5 m, nearer by with two rails, so there is no step where a station begins.
 - **Light rounds the edges** (`LandMesh.calm`): near by, land that is less steep than a wall takes a good half of its way up from the smoothed heights too. Ridges and the upper edges of cliffs are softer, slopes quieter; the shape is as measured.
+  Low, short slopes in otherwise even land (quays, ramps, dams of up to some 5 m; fully lit again from 10 m) take the lie of the land round them: they are a few rough triangles, and drew bright
+  streaks along the rivers and the tracks of a town. Water is lit as level.
 - Woods, meadows and rock drawing on flat ground have the flat map's own strength, so the ground keeps its colours as the map tilts.
 
 - **Cuts** (`LandCut`): where swisstopo's land is wrong under a landmark, or older than it, the landmark's list has a polygon in which the land is never higher than `max` or never lower
@@ -196,10 +199,27 @@ Names are ours too in the world ([below](#names)).
 The buildings people know, modelled by hand in code, each replacing the ids it stands for (`replaces`), at three levels of detail,
 in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error.
 
-### Bridges, walls, platforms
-Next after the buildings, from swissTLM3D: bridges, viaducts and retaining walls, then platforms and their roofs, in the same neutrals.
-A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn: the footbridge of the Welle in Bern is 13 of them, and stands in its model. The tiles hold
-every piece twice, under its UUID and under a name that begins with `kml_`. In Chur the ramp west of the post-bus deck (`F1C38591-A986-4BEB-AAC0-AB945ADC9215`) is not in the model and has to be drawn.
+### Bridges
+The terrain has no bridges: without them roads and rails dive into every valley. `scripts/make-bridges.py` reads the bridges of swissTLM3D once (60,857 pieces) and writes `Data/Map/bridges.bin` (1.3 MB, in the app, so there
+is nothing to load): the middle line of each piece with its height, its width, what runs on it, whether another piece goes on at its ends, and the first eight digits of its UUID. How it is built (arch, truss,
+ropes …) is OpenStreetMap's word, from the web's `bridges/`; where that has none, a bridge that is of stone for Wikidata (22, as Wiesen, Schmittentobel, Brusio) has arches. Nine bridges in ten have no such word and get a slab with piers. Pieces side by side at one height, two tracks or a road and its pavements, lie on one body. Where the survey has several tracks with their points in one mesh (89 times, as at the Lorraine viaduct in Bern) each track is followed for itself; 515 pieces have no readable shape and are left out. `scripts/prove-bridges.py` reads the file back, looks at
+known bridges and asks swisstopo's height service about the ends: half of them are within 7 cm of the land, 96 % within 2.5 m.
+
+- **`BridgeMesh`** builds the bridges of a square of 1.7 km away from the main thread: a slab with a round edge, piers or a wall down to the land, arches where the bridge is one of arches (20 m each under rails, as
+  viaducts of stone have them). Thickness, piers and arches are the usual ones for its kind, not measured; nothing else is made up. What hangs on ropes has no piers. No pier goes through another deck.
+- **Ends.** Where no other piece goes on, the last 9 m come to the land as it is drawn, without a step; one more than 2.5 m off the land stays at its height. Every such end is closed by a wall that goes
+  down into the land, also where that falls away beside it.
+- **The ground's picture** leaves the bridges' own roads and rails out of its pages from level 17 on (0.4 m a pixel, up to some 1.5 km away), and what is under a bridge stays. The deck has the road's or the track's
+  colours painted on it. Further out the picture has them, as the flat map does; only bridges of 45 m and more are still drawn there, up to 6 km (3.5 km with lighter land).
+- **Height for what moves**: `WorldContext.decks` (`WorldDecks.deck(at:toward:on:)`) says how high the deck is on which a train, a bus or a walker is, the ends included. The direction tells a deck from the one below it; without one there is an answer only
+  where there is no doubt. On a Mac 0.4 to 0.65 µs each.
+- **Cost**, on a Mac: 4,000 triangles at the Landwasser viaduct, 27,000 in Bern, 41,000 to 45,000 in Zürich, in at most 13 squares of one draw each and 1.4 MB. They count in the frame's triangles, so the trees make room.
+- **Not as in reality**: the Sitter viaduct's main span is a steel truss; the data says arch, so it has arches all along; Wiesen's middle arch is 55 m wide, not 20; Langwies stands on piers and not on its one great arch. The best known bridges can get models of their own, as the landmarks have.
+- A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn, nor its body: the footbridge of the Welle in Bern, whose model is not in the app yet (`bern-welle`), will be 13 of them; until then they are drawn like any other. swisstopo's tiles hold
+  each piece twice, once under its UUID and once under a "kml_…" name.
+- **Tunnels** need nothing: the land is closed over them, and the picture of the ground dashes them.
+
+Retaining walls come later, from the same data.
 
 What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it stands, never the land itself: a station's rails (`WorldRails`), else a deck
 (`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.
@@ -231,10 +251,11 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
 - **Seen through**: two draws of the same corners. The first comes with the solid things, after houses and trees and before the vehicles, and only where something is in front: about a third as strong. The
   second is the line itself, where one sees it. Nothing is read back from the depth.
 - **In a tunnel** a ride goes straight from portal to portal through the mountain, a little stronger than behind a house, with a small sign at both ends. `RailTunnels.stretches` finds where:
-  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out.
+  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out. Only the world asks for them; the flat map does nothing for it. The heights are always those of the real
+  portals, also when the line begins or ends at a train in the middle; where neither is known there is a gap.
 - **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
 - **Corners** are chosen away from the main thread by how far they are from the eye (`WorldLines`), 12 000 at most, and once more when the eye has gone a tenth of its distance. Their
-  heights are looked up for 0.1 ms in a frame; until then the old ones are drawn.
+  heights are looked up for 0.1 ms in a frame (1.5 ms for the first ones); until then, and until there is room for them in the buffers, the old ones are drawn.
 - **Width** is the flat map's in the middle of the screen, about half of it far away.
 - **Heights in tunnels** for whoever needs them, trains too: `TunnelHeights`. OpenStreetMap's pieces that meet are one tunnel; forks lie between the portals round them.
 
@@ -248,6 +269,7 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
   changes when the map tilts; far away it is a smaller one, with fewer and smaller names, and coarser tiles.
 - **How it looks**: swisstopo's own letters (`NameGlyphs`, from the font files MapLibre reads too), set by the same rules (`NameWriting`): size, colour, halo, line breaks, side of
   the spot. The spot or the summit's line is in the same picture (`NamePicture`). The typeface is not in the app: it is fetched and kept like a tile.
+  It has all of Latin-1 and Latin Extended-A; a letter it lacks is written without its accent.
 - **On the screen** all names lie in one picture (`NameAtlas`, 8 MB), and a frame draws them with one call: the shader puts each upright at its place, so nothing is done per name on the main thread.
   They are drawn into the map's own pass after the world (`WorldPart.over`): at full sharpness whatever the world is drawn at, and under the map's own signs.
 - **Which are shown** is worked out by an actor (`NameMaker`, `NameBoard`) with a copy of the camera and of the land's heights, at most four times a second and once more at the end of a move. The map tells it where
@@ -277,7 +299,7 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
-| App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 10.1: stations 5.6, overview of the land 2.2, landmarks 2.2 (another 2.5 with the stops of trams, buses and boats). Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
+| App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 14.9: stations 5.6, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
 | At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`) |
 
 When frames get late, in this order and with slow returns: world resolution 100 → 85 %, **lighter land** (below), resolution 70 %, radius of buildings, screen error of the
@@ -312,10 +334,10 @@ until then the renderer runs on macOS into a texture, with fixed cameras and sto
 
 **Threads.** The state of the world (`WorldRenderer`, the parts, their stores) lives on the main actor, as MapLibre draws there. A frame does arithmetic and writes commands, nothing else.
 Loading, reading from the disk, decoding, making the meshes and drawing the ground's pages run in the background and hand over finished bytes (`TileBlob`), at most 1 MB a frame
-(`TileFeed.deliver`): six loads and two decoders at a time. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
+(`TileFeed.deliver`): six loads and two decoders at a time; a tile that several parts want (ground, names and trees all read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
 back is handed out again only after the frame that last read it is done (`WorldArena.sweep`).
 
-**Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96 (with the grids that say how high it is; the tiles themselves are mapped from the disk), buildings 96 and trees 24 MB, and landmarks what is left. The ground's pages have 48 MB, 64 on a phone with
+**Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96 (with the grids that say how high it is; the tiles themselves are mapped from the disk), buildings 96, trees 24, stations 28 and stops 8 MB; landmarks, bridges and the lines take what they need. Together that is more than there is, so when somebody finds no room (`WorldArena.isShort`) land and buildings each give back 16 MB of what is not in the picture, every two seconds at most, and who went without asks again (`WorldPart.makeRoom`). The ground's pages have 48 MB, 64 on a phone with
 6 GB or more. The multisampled targets are memoryless. Measured on the Mac: Zürich's 8,988 buildings 57 MB, Bern's 6,429 28 MB. A part that gets no room keeps what it has and asks again later: coarser, not empty.
 On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150, base map 120, trees 60) and loses its oldest first; iOS may take all of it.
 
@@ -340,7 +362,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 3. Something is always there: coarse before fine, bundled before fetched, kept before asked again.
 4. Every failure has a picture: no buildings → the land; no fine land → the coarse; no world at all → the flat map stays, tilted, and says nothing.
 5. Every part has a scene for `dev.sh shot`, a test of its pure half, and its numbers in this file.
-6. Reduce Motion: no flights and no rising land, only fades. VoiceOver: elements at their place on the land, silent behind a mountain.
+6. Reduce Motion: no flights, and no move of ours lets the land rise or sink: the map lies as it should at once (`MapHost.isCalm`), and the world fades in over it. Two fingers that tilt the map are the person's own movement: the land goes along with them. VoiceOver: elements at their place on the land, silent behind a mountain.
 
 ## Order of work
 

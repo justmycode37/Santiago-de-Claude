@@ -100,6 +100,8 @@ final class SearchSession {
     @ObservationIgnored private var searchID = 0
     @ObservationIgnored private var typing: Task<Void, Never>?
     @ObservationIgnored private var running: (text: String, task: Task<Void, Never>)?
+    /// What the search under way asks for beside its own task: ended with it.
+    @ObservationIgnored private var parts: [Task<Void, Never>] = []
     /// The text whose sources have answered at least in part: its rows can be taken.
     @ObservationIgnored private var answeredText: String?
     /// Told when the first row stays the first, whatever comes in yet.
@@ -149,8 +151,7 @@ final class SearchSession {
 
     /// Clears the rows and forgets what is under way.
     private func reset() {
-        searchID += 1
-        running = nil
+        overtake()
         results = []
         placeCategory = nil
         message = nil
@@ -172,7 +173,7 @@ final class SearchSession {
     /// The field was left or a row taken: what comes in now is not shown.
     func stop() {
         typing?.cancel()
-        searchID += 1
+        overtake()
         typeAheadOff()
     }
 
@@ -209,8 +210,17 @@ final class SearchSession {
     /// The same text once more, where it has rows.
     func searchAgain() { if text.utf16.count >= 2, !results.isEmpty { start(text) } }
 
-    private func start(_ q: String) {
+    /// The search under way is not wanted any more: it asks for nothing new. (What it has asked for already comes in and is
+    /// kept, `AnswerMemory`: a letter deleted, and it is wanted again.)
+    private func overtake() {
         searchID += 1
+        running?.task.cancel()
+        parts.forEach { $0.cancel() }
+        (running, parts) = (nil, [])
+    }
+
+    private func start(_ q: String) {
+        overtake()
         isDone = false
         answeredText = nil
         let id = searchID
@@ -286,6 +296,7 @@ final class SearchSession {
             a.sources.online = answer
             a.onlineDone = true
         }
+        parts.append(online)
         let near = Task { await env.tiles?.load(GeoBox(around: origin, km: 2)); a.nearDone = true }
         let tiles = Task {
             async let around: Void = loadTiles(GeoBox(around: origin, km: 10))
@@ -294,14 +305,17 @@ final class SearchSession {
             a.tilesDone = true
         }
         func askSwisstopo() -> Task<Void, Never> {
-            Task {
+            let asked = Task {
                 a.sources.swisstopo = try? await SwisstopoSearch.search(remote, web: web, memory: memory)
                 a.swissDone = true
             }
+            parts.append(asked)
+            return asked
         }
         let engineNames = engine.knowsNames
         var swiss: Task<Void, Never>? = engineNames ? nil : askSwisstopo()
         let kante = await kanteRows(remote, from: origin)
+        if stale() { return }
         a.sources.kante = kante
         if engineNames {
             // the engine has the register and the names itself; swisstopo only when it did not answer
@@ -323,7 +337,7 @@ final class SearchSession {
         }
         isExpanded = false
         show(final: allIn())
-        if let kante { Task { await fillPhotos(of: kante, id: id) } }
+        if let kante { parts.append(Task { await fillPhotos(of: kante, id: id) }) }
         // what is not in yet joins the list as it comes
         let late = a.tilesDone ? nil : Task {
             if !hadNear {

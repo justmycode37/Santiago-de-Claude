@@ -28,8 +28,10 @@ final class LinePart: WorldPart {
     private var coming: (lines: WorldLines, on: [WorldWay], found: [(height: Double, before: Float)?], middle: LocalFrame, version: Int)?
     private var draws: (looks: Int, ring: any MTLBuffer)?
 
-    /// Seconds between two choices, and of the main thread for heights in a frame.
-    private static let often = 0.25, budget = 0.0001
+    /// Seconds between two choices, and of the main thread for heights in a frame: more as long as there is no line at all.
+    private static let often = 0.25, budget = 0.0001, first = 0.0015
+    /// There was no room for the coming corners: when they are tried again.
+    private var again = 0.0
 
     /// The drawn corners are those of the lines there are now.
     var isSettled: Bool { !isChoosing && coming == nil && (lines.isEmpty ? drawn == nil : made?.version == version) }
@@ -46,8 +48,9 @@ final class LinePart: WorldPart {
             (drawn, coming, made) = (nil, nil, nil)
             return false
         }
+        // (in this order: what has changed while these corners were on their way is chosen for in the same frame)
+        look(up: world, frame.time)
         choose(frame, world)
-        look(up: world)
         // (another list of lines has other looks: the corners drawn still point at the old ones for a frame or two)
         if let d = drawn, d.lines == lines.count, let room = world.gpu.ring.room(d.lines, of: LineLook.self) {
             let metre = 1 / MapCamera.pointsPerMetre(frame.middle.latitude, frame.zoom), pixels = Float(frame.scale * world.quality.resolution)
@@ -61,18 +64,21 @@ final class LinePart: WorldPart {
             world.triangles += 4 * (d.count - 1)
             world.calls += 2
         }
+        if coming != nil, again > frame.time { world.soon(again - frame.time); return isChoosing }
         return isChoosing || coming != nil
     }
 
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
-        // (rails and bridges may come after the land)
-        let land = world.ground?.version ?? 0, over = (world.rails == nil ? 0 : 1) + (world.decks == nil ? 0 : 2), away = simd_length(frame.eye - frame.metres(frame.middle, height: frame.shift))
-        guard !isChoosing, coming == nil, frame.time - (made?.at ?? -1) > Self.often || made?.version != version else { return }
+        // (bridges may come after the land, and a station's rails whenever it is near enough)
+        let land = world.ground?.version ?? 0, over = 2 * (world.rails?.railsVersion ?? -1) + (world.decks == nil ? 0 : 1), away = simd_length(frame.eye - frame.metres(frame.middle, height: frame.shift))
+        guard !isChoosing, coming == nil else { return }
         if let m = made, m.version == version, m.land == land, m.ways == over {
             // (the eye in the measure of then: the anchor may be another)
             let p = m.frame.metres(frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y)))
             guard simd_length(SIMD3(p.x, p.y, frame.eye.z) - m.eye) > away * 0.1 else { return }
         }
+        // (a map that stands still has no other frame for it)
+        if let m = made, m.version == version, frame.time - m.at <= Self.often { world.soon(Self.often - (frame.time - m.at)); return }
         let eye = frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y)), middle = LocalFrame(eye), ways = lines.map(\.way), version = version
         made = (version, land, over, SIMD3(0, 0, frame.eye.z), middle, frame.time)
         isChoosing = true
@@ -89,23 +95,23 @@ final class LinePart: WorldPart {
     @concurrent private nonisolated static func corners(_ l: [WorldLine], _ eye: CLLocationCoordinate2D, _ up: Double) async -> WorldLines { WorldLines(l, eye: eye, up: up) }
 
     /// The heights of the coming corners; with the last of them they are drawn.
-    private func look(up world: WorldContext) {
-        guard var c = coming else { return }
+    private func look(up world: WorldContext, _ now: Double) {
+        guard var c = coming, now >= again else { return }
         coming = nil
-        let all = c.lines.corners, until = CACurrentMediaTime() + Self.budget
+        let all = c.lines.corners, until = CACurrentMediaTime() + (drawn == nil ? Self.first : Self.budget)
         while c.found.count < all.count {
             for i in c.found.count..<min(all.count, c.found.count + 16) {
-                let k = all[i], p = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * k.at.y))) * 180 / .pi, longitude: k.at.x * 360 - 180)
+                let k = all[i], p = WorldLines.place(k.at)
                 // (a bridge over a tunnel is not the tunnel's)
                 c.found.append(k.tunnel == nil ? world.way(at: p, toward: c.lines.toward(i), on: c.on[k.line]) : world.height(at: p).map { ($0, world.before(at: p)) })
             }
-            // (nothing is drawn yet: all at once)
-            if drawn != nil, c.found.count < all.count, CACurrentMediaTime() > until { coming = c; return }
+            if c.found.count < all.count, CACurrentMediaTime() > until { coming = c; return }
         }
         let gpu = world.gpu, before = drawn
-        drawn = nil
-        if !all.isEmpty, let slice = gpu.arena.take(all.count * MemoryLayout<LineShader.Corner>.stride) {
-            let to = slice.contents.bindMemory(to: LineShader.Corner.self, capacity: all.count), z = c.lines.heights(c.found.map { $0?.height }), m = c.middle
+        if all.isEmpty { drawn = nil } else {
+            // (the line there is stays until there is room for the next)
+            guard let slice = gpu.arena.take(all.count * MemoryLayout<LineShader.Corner>.stride) else { (coming, again) = (c, now + Self.often); return }
+            let to = slice.contents.bindMemory(to: LineShader.Corner.self, capacity: all.count), z = c.lines.heights(c.found.map { $0?.height }) { world.height(at: $0) }, m = c.middle
             var isGap = true
             for (i, k) in all.enumerated() {
                 // (where the land is not known the line has a gap)

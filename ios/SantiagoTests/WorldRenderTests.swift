@@ -25,6 +25,7 @@ import Testing
     /// Rails before decks, decks before the land; and a train does not climb onto a road's bridge.
     @MainActor @Test func aWayStandsOnRailsOnDecksOrOnTheLand() async throws {
         final class Over: WorldRails, WorldDecks {
+            let railsVersion = 0
             func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? { p.longitude < 7 ? (600, 2) : nil }
             func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { way == .road ? (580, 1) : nil }
         }
@@ -91,6 +92,32 @@ import Testing
             // …and the world is there again in the next frame.
             #expect(await p.draw(c).error == nil)
         }
+    }
+
+    /// All of the world's memory is taken by one part that could do with less: another that finds no room is given some, soon after.
+    @MainActor @Test func whoKeepsTheMostMakesRoom() async throws {
+        final class Keeps: WorldPart {
+            var slices: [WorldArena.Slice] = [], gpu: WorldGPU?, asked = 0
+            func build(_ gpu: WorldGPU) async throws { self.gpu = gpu; while let s = gpu.arena.take(4 << 20) { slices.append(s) } }
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func makeRoom(_ bytes: Int) {
+                asked += 1
+                for s in slices.suffix(bytes / (4 << 20)) { gpu?.arena.give(s, after: gpu?.ring.frame ?? 0) }
+                slices.removeLast(bytes / (4 << 20))
+            }
+        }
+        final class Wants: WorldPart {
+            var slice: WorldArena.Slice?
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { slice = slice ?? w.gpu.arena.take(6 << 20); return false }
+        }
+        let keeps = Keeps(), wants = Wants(), at = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let p = try #require(await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(at, height: 540)); $0.add(keeps); $0.add(wants) })
+        let c = p.camera(at.latitude, at.longitude, 16, 60), arena = p.renderer.gpu.arena, all = keeps.slices.count
+        #expect(all > 40 && arena.held <= arena.limit)
+        await p.draw(c)
+        #expect(wants.slice == nil && keeps.asked == 1 && keeps.slices.count == all - 4 && p.renderer.context.pause != nil)
+        for _ in 0..<5 where wants.slice == nil { await p.draw(c) }
+        #expect(wants.slice != nil && keeps.asked == 1 && arena.held <= arena.limit)
     }
 
     /// Too much for the chip's own memory: less is drawn, for a while with a copy outside; and it is said once, not for ever.

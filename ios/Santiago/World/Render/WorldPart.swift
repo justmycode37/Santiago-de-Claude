@@ -33,6 +33,8 @@ protocol WorldPart: AnyObject {
     func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver)
     /// The system is short of memory, or the map is flat for a while: give back what can be had again.
     func shrink()
+    /// Another part found no room in `WorldArena`: give back about so many bytes of what is kept for later, nothing that is in the picture.
+    func makeRoom(_ bytes: Int)
 }
 
 extension WorldPart {
@@ -40,6 +42,7 @@ extension WorldPart {
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
     func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver) {}
     func shrink() {}
+    func makeRoom(_ bytes: Int) {}
 }
 
 /// The map's picture, as what is drawn over the world needs it: pixels, pixels a point, and how far the world is there, 0…1.
@@ -80,6 +83,9 @@ final class WorldContext {
     func soon(_ seconds: Double) { pause = min(pause ?? seconds, seconds) }
     fileprivate(set) var pause: Double?
     func begin() { (triangles, calls, pause) = (0, 0, nil) }
+
+    /// The world is in the picture, all of it or half faded. In `shrink` it says whether what was drawn last has to stay.
+    var isSeen = false
 
     /// Fewer and only the nearer tiles: the phone is asked to use little data (Low Data Mode).
     var lean = false
@@ -135,6 +141,8 @@ nonisolated enum WorldWay: Sendable { case rail, road, path }
 
 /// Where rails lie higher or lower than the drawn land.
 protocol WorldRails: AnyObject {
+    /// Another number whenever rails came or went: what lies on them looks again.
+    var railsVersion: Int { get }
     /// Metres above the sea, and how much higher these rails count as being (`WorldContext.before`); nil beside the tracks.
     func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)?
 }

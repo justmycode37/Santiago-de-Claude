@@ -6,14 +6,16 @@ import simd
 /// Makes the pages of the ground's picture in the background, two at a time: from swisstopo's aerial pictures, or drawn from its vector tiles in the flat map's own style.
 final class GroundMaker {
     enum Kind: Equatable {
-        case photo, map(dark: Bool)
+        case photo
+        /// `decks`: bridges are drawn for themselves.
+        case map(dark: Bool, decks: Bool)
         /// Where there is something, and the finest level of pages of it.
         var bounds: MercatorRect {
             self == .photo ? MercatorRect(west: LocalFrame.x(5.96), north: LocalFrame.y(47.81), east: LocalFrame.x(10.49), south: LocalFrame.y(45.82))
                 : MercatorRect(west: LocalFrame.x(4.6), north: LocalFrame.y(48.5), east: LocalFrame.x(12.2), south: LocalFrame.y(45.0))
         }
         var last: Int { GroundPages.last }
-        var look: Int { switch self { case .photo: 1; case let .map(dark): dark ? 3 : 2 } }
+        var look: Int { switch self { case .photo: 1; case let .map(dark, decks): 2 + (dark ? 1 : 0) + (decks ? 2 : 0) } }
     }
 
     private final class Tile { let blob: TileBlob; var used: Int; init(_ blob: TileBlob, _ used: Int) { (self.blob, self.used) = (blob, used) } }
@@ -152,7 +154,7 @@ final class GroundMaker {
             let seconds: Double
             switch kind {
             case .photo: seconds = await GroundDrawing.photos(photos, to)
-            case let .map(dark): seconds = await drawing.map(key, dark: dark, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+            case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
             }
             let isWhole = !Task.isCancelled
             if isWhole, took.count < 1000 { took.append(seconds) }

@@ -162,4 +162,5 @@ final class BuildingStore {
 
     /// All that is not drawn.
     func shrink(_ gpu: WorldGPU, now: Double) { drop(.max, gpu, now: now) }
+    func makeRoom(_ size: Int, _ gpu: WorldGPU, now: Double) { drop(size, gpu, now: now) }
 }
