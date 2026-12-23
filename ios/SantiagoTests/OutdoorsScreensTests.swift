@@ -43,7 +43,8 @@ final class OutdoorsScreensTests: XCTestCase {
     func testAnAreaInFigures() {
         let area = Out.area(ways: [Out.run(nil, nil, [a, b]), Out.run("1", .advanced, [a, b]), Out.run("2", .expert, [a, b]), Out.run("3", .easy, [a, c])])
         let f = SportAreaFigures(area, .ski)
-        XCTAssertEqual(f.rows.map(\.name), ["Blue run", "Black run", "Run"])
+        XCTAssertEqual(f.rows.map(\.name), ["Blue run", "Black run", "Other runs"])
+        XCTAssertEqual(SportAreaFigures(Out.area(ways: [Out.run(nil, nil, [a, b])]), .ski).rows.map(\.name), ["Run"], "on its own")
         XCTAssertEqual(f.rows[1].km, 2.22, accuracy: 0.02)
         XCTAssertEqual(f.km, 5.56, accuracy: 0.03)
         XCTAssertEqual(SportText.kilometres(0.4), "Under 1 km")

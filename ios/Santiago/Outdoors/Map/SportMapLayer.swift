@@ -60,7 +60,7 @@ final class SportMapLayer: MapLayer {
 
     // MARK: Lines
 
-    static let from = 10.0, places = 12.0, names = 14.0
+    static let from = 10.0, places = 13.2, names = 14.0
 
     private func drawLines() {
         guard let surface else { return }
@@ -85,7 +85,7 @@ final class SportMapLayer: MapLayer {
             }
             if case .lift(sport, a.id, let i) = shown.open, a.lifts.indices.contains(i) {
                 out.append(MapShape(id: "\(a.id)|open", geometry: .line(a.lifts[i].path.map(\.coordinate)), stroke: UIColor(Palette.accent),
-                                    width: .init([(10, 4), (15, 8)]), band: .lines, order: 19))
+                                    width: .init([(10, 2.5), (15, 4)]), band: .lines, order: 21))
             }
         }
         surface.setShapes(out)
@@ -114,14 +114,13 @@ final class SportMapLayer: MapLayer {
                 out.append(m)
             }
         }
-        guard z >= Self.places - 0.5 else { surface.setMarkers(out); return }
-        let named = z >= Self.names
+        let near = z >= Self.places - 0.5, named = z >= Self.names
         for a in shown.areas {
-            // (from further out a dot, from near what kind of place it is)
             for (i, p) in a.places.enumerated() where box.contains(p.point) {
                 let isOpen = shown.open == .place(sport, a.id, i)
+                guard near || isOpen else { continue }
                 var m = MapMarker(id: "place|\(a.id)|\(i)", coordinate: p.point.coordinate,
-                                  icon: z >= 13.2 || isOpen ? .sport(sport.placeSymbol(p.kind), isOpen: isOpen, size: 22) : .sportDot)
+                                  icon: .sport(sport.placeSymbol(p.kind), isOpen: isOpen, size: 22))
                 m.name = named || isOpen ? p.name : nil
                 m.spoken = p.name
                 m.importance = 200
@@ -137,7 +136,7 @@ final class SportMapLayer: MapLayer {
             for n in p.names where box.contains(n.at) {
                 var m = MapMarker(id: "name|\(a.id)|\(n.text)|\(n.at.lon),\(n.at.lat)", coordinate: n.at.coordinate, icon: .nothing)
                 m.name = n.text
-                m.nameStyle = MapNameStyle(size: 11, weight: .medium, ink: SportInk.lift.light, darkInk: SportInk.lift.dark, sides: [.above, .below, .right, .left])
+                m.nameStyle = MapNameStyle(size: 11, weight: .medium, ink: SportInk.name.light, darkInk: SportInk.name.dark, sides: [.above, .below, .right, .left])
                 m.importance = 1000 - n.metres / 100
                 m.band = .lines
                 m.zooms = .init(from: Self.names)
@@ -229,10 +228,10 @@ final class SportWayLayer: MapLayer {
                             width: .init([(10, 5.5), (15, 10)]), band: .journey, order: 11))
         let looks = Dictionary(grouping: r.legs) { l in l.kind == .walk ? "walk" : l.kind == .lift ? "lift" : "way\(l.grade ?? -1)" }
         for (look, legs) in looks.sorted(by: { $0.key < $1.key }) {
-            let first = legs[0], isLift = first.kind == .lift, dashed = isLift || (first.kind == .way && sport.isDashed(first.grade))
-            let ink = isLift ? SportInk.lift : first.kind == .walk ? .walk : sport.ink(first.grade)
+            let first = legs[0], dashed = first.kind == .way && sport.isDashed(first.grade)
+            let ink = first.kind == .lift ? SportInk.lift : first.kind == .walk ? .walk : sport.ink(first.grade)
             out.append(MapShape(id: "leg|\(look)", geometry: .lines(legs.map { $0.path.map(\.coordinate) }), stroke: .init(ink, night: night),
-                                width: .init([(10, 2.5), (15, 5)]), dash: isLift ? [1.5, 1] : dashed ? [2, 1.2] : nil, cap: dashed ? .butt : .round, band: .journey, order: 12))
+                                width: .init([(10, 2.5), (15, 5)]), dash: dashed ? [2, 1.2] : nil, cap: dashed ? .butt : .round, band: .journey, order: 12))
         }
         return out
     }
@@ -284,12 +283,6 @@ extension MapIcon {
     /// An area or one of its places: a sign like the map's other places, the open one in the accent.
     static func sport(_ symbol: String, isOpen: Bool, size: CGFloat) -> MapIcon {
         .place(symbol: symbol, selected: isOpen, size: size)
-    }
-
-    static let sportDot = MapIcon(key: "sport-dot", size: CGSize(width: 10, height: 10)) { g, r, _ in
-        let c = CGPoint(x: r.midX, y: r.midY)
-        MapDraw.disc(g, c, 5, UIColor(Palette.card))
-        MapDraw.disc(g, c, 3.5, .systemGray)
     }
 
     /// The start of a hike (a ring in the accent) and its end (the other way round).
