@@ -36,11 +36,13 @@ final class BuildingPart: WorldPart {
     // MARK: Which
 
     /// The camera the choice was last made for, and when. New tiles: it is made again.
-    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true
+    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, at: Double)?, isStale = true, arrivedNew = false
+    private var lastMotion: (x: Double, y: Double, time: Double) = (0, 0, -1), panVel = SIMD2<Double>.zero
     private var quality = Budget.Quality(), moved: Int?
     private var tight = 1.0, full = -Double.infinity
     /// Farther away nothing is drawn: there are too many cells in view to draw each. And whether the choice made is still to be asked for.
     private var crowd = Double.infinity, isWishing = false
+    private var waitingGround = 0, lastLandVersion = -1
     private struct Draw { var cell: StandingCell, level: BuildingLevel, shown: Float }
     private var draws: [Draw] = []
 
@@ -52,15 +54,32 @@ final class BuildingPart: WorldPart {
             source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self, weak world] key, blob in
                 guard let self, store.sets == sets else { return }
                 let now = ProcessInfo.processInfo.systemUptime
-                if !store.put(key, blob, gpu, now: now) { full = now; world?.soon(2.1) }
-                isStale = true
+                if WorldLoadMode.legacy {
+                    if !store.put(key, blob, gpu, now: now) { full = now; world?.soon(2.1) }
+                    isStale = true
+                } else {
+                    if !store.put(key, blob, gpu, now: now, done: { [weak self] in
+                        self?.arrivedNew = true
+                        self?.isStale = true
+                        feed.arrived()
+                    }) { full = now; world?.soon(2.1) }
+                    if blob == nil { isStale = true }
+                }
             }
         }
+        if !WorldLoadMode.legacy { updateMotion(frame) }
         if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
         let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality
         var waits = has || isStale
-        // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
-        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = true } else {
+        let landVersion = (world.ground as? LandPart)?.store.version ?? -1
+        let groundReady = waitingGround > 0 && (landVersion != lastLandVersion || !world.feed.isBusy)
+        let immediate = !WorldLoadMode.legacy && (chosen == nil || arrivedNew || groundReady)
+        // (ten times a second is often enough while moving; new arrivals are taken in at once)
+        if waits, immediate || now - (chosen?.at ?? -1) >= 0.1 {
+            lastLandVersion = landVersion
+            choose(frame, world)
+            if immediate { wish(frame, world); waits = false } else { waits = true }
+        } else {
             if isWishing { wish(frame, world) }
             if waits, !has { world.soon(0.1); waits = false }
         }
@@ -99,10 +118,22 @@ final class BuildingPart: WorldPart {
     /// What the trees need of the draws, who come after.
     private static let after = 60
 
+    private func updateMotion(_ f: WorldFrame) {
+        let x = f.anchor.x + f.eye.x * f.anchor.metre, y = f.anchor.y - f.eye.y * f.anchor.metre, dt = f.time - lastMotion.time
+        if dt > 0.25 || lastMotion.time < 0 {
+            panVel = .zero
+        } else if dt > 0.001 {
+            let v = SIMD2((x - lastMotion.x) / f.anchor.metre / dt, -(y - lastMotion.y) / f.anchor.metre / dt)
+            panVel = panVel * 0.75 + v * 0.25
+        } else { return }
+        lastMotion = (x, y, f.time)
+    }
+
     private func choose(_ frame: WorldFrame, _ world: WorldContext) {
         let now = frame.time
         chosen = (frame.eye, frame.look, now)
         isStale = false
+        arrivedNew = false
         quality = world.quality
         let isOn = frame.zoom >= BuildingChoice.zoom, limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         let reach = limits.reach * world.quality.radius
@@ -120,12 +151,13 @@ final class BuildingPart: WorldPart {
         // (the land and the landmarks are counted by now; the trees come after)
         let most = max(100_000, min(Budget.triangles.buildings, Budget.triangles.all - Budget.triangles.trees - world.triangles))
         tight = BuildingDetail.tight(seen, focal: frame.focal, most: most, now: tight)
+        waitingGround = 0
         for c in store.cells.values {
             let stands = c.fade.level != nil
             // (what is there stays a little longer than what is not there comes)
             var isNear = isOn && c.away <= min(reach * (stands ? 1.1 : 1), crowd)
             // (sharp houses on land that is still coarse would stand in it or over it: they come once it is right to some points)
-            if isNear, !stands, isLoading, (world.ground?.off(at: c.cell.middle) ?? 0) * frame.focal > 8 * max(c.away, 1) { isNear = false; isStale = true; c.wanted = now }
+            if isNear, !stands, isLoading, (world.ground?.off(at: c.cell.middle) ?? 0) * frame.focal > 8 * max(c.away, 1) { isNear = false; isStale = true; c.wanted = now; waitingGround += 1 }
             if isNear { c.wanted = now }
             c.fade.go(to: isNear ? BuildingDetail.level(away: c.away, focal: frame.focal, tight: tight, now: c.fade.level) : nil, at: now)
         }
@@ -140,7 +172,7 @@ final class BuildingPart: WorldPart {
         // No room a moment ago: nothing new until some of it is free again.
         guard frame.zoom >= BuildingChoice.zoom, frame.time - full > 2 else { world.feed.want(source, []); return }
         let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
-        world.feed.want(source, BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, isKnown: store.isKnown))
+        world.feed.want(source, BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, panVel: panVel, lean: world.lean, isKnown: store.isKnown))
     }
 
     // MARK: Drawn
@@ -205,4 +237,5 @@ final class BuildingPart: WorldPart {
     func shrink() { if let gpu { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) } }
 
     var numbers: (cells: Int, drawn: Int, bytes: Int, tight: Double) { (store.cells.count, draws.count, store.bytes, tight) }
+    var loadState: (drawn: Set<TileKey>, stale: Bool, waitingGround: Int) { (Set(draws.map(\.cell.key)), isStale || isWishing || store.hasPending, waitingGround) }
 }

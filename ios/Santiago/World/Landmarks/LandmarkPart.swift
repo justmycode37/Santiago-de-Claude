@@ -81,9 +81,9 @@ final class LandmarkPart: WorldPart {
                 if stands { leave(s, world) }
                 continue
             }
-            guard let model = s.model else { load(s, nil, world); continue }
+            guard let model = s.model else { load(s, nil, world, frame: frame); continue }
             let best = level(s, model.file, frame)
-            if model.meshes[best] == nil { load(s, best, world) }
+            if model.meshes[best] == nil { load(s, best, world, frame: frame) }
             // The wanted level, or for now the nearest to it that is there.
             guard let l = model.meshes.indices.filter({ model.meshes[$0] != nil }).min(by: { abs($0 - best) < abs($1 - best) }) else { continue }
             if !stands {
@@ -129,13 +129,14 @@ final class LandmarkPart: WorldPart {
         s.model = nil
     }
 
-    /// Unpacks a level away from the main thread; the coarsest one first, which is there at once. - Parameter l: nil: the file, too
-    private func load(_ s: Standing, _ l: Int?, _ world: WorldContext) {
+    /// Unpacks a level away from the main thread. In fast mode opens directly at the wanted level in one round-trip.
+    private func load(_ s: Standing, _ l: Int?, _ world: WorldContext, frame: WorldFrame) {
         guard !s.isLoading, ProcessInfo.processInfo.systemUptime - s.full > 2 else { return }
         s.isLoading = true
         let files: Files = files, known = s.model?.file, name = s.entry.id + ".slm"
+        let away = s.away, focal = frame.focal, direct = !WorldLoadMode.legacy
         Task { [weak self, weak world] in
-            let out = await Self.open(name, files, known, l)
+            let out = await Self.open(name, files, known, l, away: away, focal: focal, direct: direct)
             s.isLoading = false
             guard let self, let world else { return }
             guard let (file, level, vertices, indices, place) = out else { s.isBroken = true; if s.fade.level != nil { leave(s, world) }; return }
@@ -153,9 +154,21 @@ final class LandmarkPart: WorldPart {
         }
     }
 
-    @concurrent private nonisolated static func open(_ name: String, _ files: Files, _ known: LandmarkFile?, _ l: Int?) async -> (LandmarkFile, Int, [LandmarkVertex], [UInt32], Footprint?)? {
+    @concurrent private nonisolated static func open(_ name: String, _ files: Files, _ known: LandmarkFile?, _ l: Int?, away: Double, focal: Double, direct: Bool) async -> (LandmarkFile, Int, [LandmarkVertex], [UInt32], Footprint?)? {
         guard let file = known ?? files(name).flatMap({ try? LandmarkFile($0) }) else { return nil }
-        let level = l ?? min(file.levels.count, 3) - 1
+        let level: Int
+        if let l {
+            level = l
+        } else if direct {
+            let last = min(file.levels.count, 3) - 1
+            var best = 0
+            for cand in stride(from: last, to: 0, by: -1) {
+                if Double(file.levels[cand].error) * focal / away <= Self.off { best = cand; break }
+            }
+            level = best
+        } else {
+            level = min(file.levels.count, 3) - 1
+        }
         guard let (v, i) = try? file.level(level), !v.isEmpty, !i.isEmpty else { return nil }
         return (file, level, v, i, known == nil ? file.footprint(v, i) : nil)
     }
@@ -184,6 +197,10 @@ final class LandmarkPart: WorldPart {
     func shrink() {
         guard let world else { return }
         for s in list { keep(s, world) { $0 == s.fade.level?.rawValue || $0 == s.fade.before?.rawValue } }
+    }
+
+    var loadState: (loading: Int, drawn: Set<String>) {
+        (list.count { $0.isLoading }, Set(draws.map(\.it.entry.id)))
     }
 
     /// The other levels go.

@@ -40,6 +40,8 @@ nonisolated struct BuildingSet: Codable, Equatable, Sendable {
     var count: Int { 1 << level }
     var width: Double { (east - west) / Double(count) }
     var height: Double { (north - south) / Double(count) }
+    /// The 8-digit release date in `base`, e.g. 20261116.
+    var day: Int { base.split(separator: "/").compactMap { $0.count == 8 ? Int($0) : nil }.last ?? 0 }
 
     func cell(at p: CLLocationCoordinate2D) -> BuildingCell? {
         let x = Int(((p.longitude - west) / width).rounded(.down)), y = Int(((p.latitude - south) / height).rounded(.down))
@@ -149,14 +151,15 @@ nonisolated enum BuildingChoice {
 
     /// A set's cells as a frame sees them, without a projection for each: over a few kilometres degrees are metres.
     struct Ground {
-        private let corner: SIMD2<Double>, step: SIMD2<Double>, eye: SIMD2<Double>, middle: SIMD2<Double>, down: Double
+        private let corner: SIMD2<Double>, step: SIMD2<Double>, eye: SIMD2<Double>, middle: SIMD2<Double>, down: Double, groundZ: Double
 
         /// - Parameter land: the height of the land, metres above the sea: one for all, as it only says what comes first
         init(_ s: BuildingSet, _ f: WorldFrame, land: Double) {
             let p = f.middle, d = 0.01, a = f.anchor.metres(p), b = f.anchor.metres(CLLocationCoordinate2D(latitude: p.latitude + d, longitude: p.longitude + d)), degree = (b - a) / d
             step = SIMD2(s.width, s.height) * degree
             corner = a + SIMD2(s.west - p.longitude, s.south - p.latitude) * degree
-            (eye, middle, down) = (SIMD2(f.eye.x, f.eye.y), a, f.eye.z - f.up(land))
+            let z = f.up(land)
+            (eye, middle, down, groundZ) = (SIMD2(f.eye.x, f.eye.y), a, f.eye.z - z, z)
         }
 
         /// Metres to the nearest point of a cell: from the eye, and over the ground from the middle of the map.
@@ -164,29 +167,98 @@ nonisolated enum BuildingChoice {
             let low = corner + step * SIMD2(Double(x), Double(y)), high = low + step
             return ((simd_length_squared(simd_clamp(eye, low, high) - eye) + down * down).squareRoot(), simd_length(simd_clamp(middle, low, high) - middle))
         }
+
+        /// Cell midpoint in frame metres (east, north, groundZ).
+        func midpoint(_ x: Int, _ y: Int) -> SIMD3<Double> {
+            let m = corner + step * SIMD2(Double(x) + 0.5, Double(y) + 0.5)
+            return SIMD3(m.x, m.y, groundZ)
+        }
     }
 
     /// What to ask for, the nearest first: every cell that is seen and not known yet, and those round the middle.
-    static func wishes(_ f: WorldFrame, _ sets: [BuildingSet], _ limits: Limits, reach: Double, land: Double, isKnown: (TileKey) -> Bool) -> [TileQueue.Wish] {
+    static func wishes(_ f: WorldFrame, _ sets: [BuildingSet], _ limits: Limits, reach: Double, land: Double, panVel: SIMD2<Double> = .zero, lean: Bool = false, isKnown: (TileKey) -> Bool) -> [TileQueue.Wish] {
         let corners = seen(f, reach: reach, low: 150)
-        var out: [TileQueue.Wish] = []
-        for s in sets {
-            let ground = Ground(s, f, land: land)
-            // (a thousand cells are seen, and nearly all of them are there: so first whether it is known. What is just beside the picture comes
-            // after what is in it: the map may turn. Of two wishes for one the later counts)
-            s.each(round: f.middle, radius: round) { x, y in
-                let key = TileKey(s.level, x, y)
-                guard !isKnown(key) else { return }
-                let away = ground.away(x, y)
-                if away.middle <= round, away.eye <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away.eye) * 4)) }
+        if WorldLoadMode.legacy {
+            var out: [TileQueue.Wish] = []
+            for s in sets {
+                let ground = Ground(s, f, land: land)
+                s.each(round: f.middle, radius: round) { x, y in
+                    let key = TileKey(s.level, x, y)
+                    guard !isKnown(key) else { return }
+                    let away = ground.away(x, y)
+                    if away.middle <= round, away.eye <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away.eye) * 4)) }
+                }
+                s.each(in: corners) { x, y in
+                    let key = TileKey(s.level, x, y)
+                    guard !isKnown(key) else { return }
+                    let away = ground.away(x, y).eye
+                    if away <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away))) }
+                }
             }
+            guard out.count > limits.most else { return out }
+            out.sort { $0.rank < $1.rank }
+            return Array(out.prefix(limits.most))
+        }
+
+        // Fast path: filter against bundled availability bitmaps (zero 403s), deduplicate, prioritize center-of-screen & pan direction,
+        // and keep off-screen surround cells strictly behind visible cells.
+        let index = WorldIndex.app
+        let speed = simd_length(panVel)
+        let panDir = speed > 15 ? panVel / speed : SIMD2<Double>.zero
+        var aheadCorners: [CLLocationCoordinate2D]?
+        if !lean, speed > 25 {
+            let lead = panDir * min(600, speed * 1.6)
+            aheadCorners = corners.map { f.anchor.place(f.anchor.metres($0) + lead) }
+        }
+        var bestRank: [TileKey: Float] = [:]
+        bestRank.reserveCapacity(limits.most)
+
+        for s in sets {
+            let day = s.day
+            let ground = Ground(s, f, land: land)
             s.each(in: corners) { x, y in
+                if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
                 let key = TileKey(s.level, x, y)
                 guard !isKnown(key) else { return }
                 let away = ground.away(x, y).eye
-                if away <= reach { out.append(.init(key: key, rank: TileQueue.rank(away: away))) }
+                guard away <= reach else { return }
+                let mid = ground.midpoint(x, y)
+                let side: Double
+                if let p = f.point(mid) {
+                    let nx = abs(Double(p.x) / Double(f.size.width) * 2 - 1)
+                    let ny = abs(Double(p.y) / Double(f.size.height) * 2 - 1)
+                    side = min(1, max(nx, ny))
+                } else { side = 1 }
+                var ahead = 0.0
+                if speed > 15 {
+                    let to = SIMD2(mid.x - f.eye.x, mid.y - f.eye.y)
+                    let len = simd_length(to)
+                    if len > 1 { ahead = simd_dot(to / len, panDir) }
+                }
+                let r = 1200 + TileQueue.rank(away: away, side: side, ahead: ahead)
+                if let old = bestRank[key], old <= r { return }
+                bestRank[key] = r
+            }
+            if let aheadCorners {
+                s.each(in: aheadCorners) { x, y in
+                    if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
+                    let key = TileKey(s.level, x, y)
+                    guard bestRank[key] == nil, !isKnown(key) else { return }
+                    let away = ground.away(x, y).eye
+                    if away <= reach + 600 { bestRank[key] = 14_000 + Float(away) }
+                }
+            }
+            if !lean {
+                s.each(round: f.middle, radius: round) { x, y in
+                    if let index, index.hasBuilding(set: s.name, day: day, x: x, y: y) == false { return }
+                    let key = TileKey(s.level, x, y)
+                    guard bestRank[key] == nil, !isKnown(key) else { return }
+                    let away = ground.away(x, y)
+                    if away.middle <= round, away.eye <= reach { bestRank[key] = 25_000 + Float(away.eye) }
+                }
             }
         }
+        var out = bestRank.map { TileQueue.Wish(key: $0.key, rank: $0.value) }
         guard out.count > limits.most else { return out }
         out.sort { $0.rank < $1.rank }
         return Array(out.prefix(limits.most))

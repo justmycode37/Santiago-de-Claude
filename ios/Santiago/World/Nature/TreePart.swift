@@ -8,7 +8,7 @@ import simd
 /// one comes nearer, each at a distance of its own, so none ever appears.
 final class TreePart: WorldPart {
     private final class Grove {
-        let trees: [TreeFile.Tree], low: Float, range: Float, tallest: Float, rect: MercatorRect
+        let key: TileKey, trees: [TreeFile.Tree], low: Float, range: Float, tallest: Float, rect: MercatorRect
         /// Heights of the feet are written within these, metres above the sea.
         let span: (low: Double, high: Double)
         var used: Int
@@ -16,8 +16,8 @@ final class TreePart: WorldPart {
         var slice: WorldArena.Slice?, count = 0, born = 0.0, placed = 0.0
         /// What they were placed on: the version of the land, its tiles, and the houses once all of them are known.
         var version = -1, land: [TileKey] = [], houses: [TreeHouses]?, isPlacing = false, asked: Double
-        init(_ trees: [TreeFile.Tree], _ head: [Float], _ rect: MercatorRect, used: Int, asked: Double) {
-            (self.trees, low, range, tallest, self.rect, self.used, self.asked) = (trees, head[0], head[1], head[2], rect, used, asked)
+        init(_ key: TileKey, _ trees: [TreeFile.Tree], _ head: [Float], _ rect: MercatorRect, used: Int, asked: Double) {
+            (self.key, self.trees, low, range, tallest, self.rect, self.used, self.asked) = (key, trees, head[0], head[1], head[2], rect, used, asked)
             span = (Double(head[0]) - 80, Double(head[0] + head[1]) + 80)
         }
     }
@@ -37,7 +37,7 @@ final class TreePart: WorldPart {
     private var groves: [TileKey: Grove] = [:], bytes = 0
     private var nothing: Set<TileKey> = []
     /// The houses by swisstopo's map tiles; one without any: nothing there, or it could not be read.
-    private var houses: [TileKey: TreeHouses] = [:]
+    private var houses: [TileKey: TreeHouses] = [:], housesUsed: [TileKey: Int] = [:]
     private var near: (any MTLRenderPipelineState)?, far: (any MTLRenderPipelineState)?, shade: (any MTLRenderPipelineState)?
     private var shapes: (any MTLBuffer)?, corners: (any MTLBuffer)?
     /// Where each fineness has its triangles and its points.
@@ -47,6 +47,7 @@ final class TreePart: WorldPart {
     private var mapWishes: [TileKey: Float] = [:], mapWanted: Set<TileKey> = [], mapTold = 0.0
     private var seen: [Seen] = [], draws: [Draw] = []
     private var placing = 0
+    private var lastMotion: (x: Double, y: Double, time: Double) = (0, 0, -1), panDir = SIMD2<Double>.zero
     private weak var gpu: WorldGPU?
     private(set) var triangles = 0
     /// Less while there are too many trees: first they are coarser from nearer on, then they are seen from less far.
@@ -102,6 +103,7 @@ final class TreePart: WorldPart {
         triangles = 0
         let full = Self.reach, top = world.quality.isLight ? 0.6 : 1, land = world.ground as? LandPart
         let ground = world.height(at: frame.middle) ?? 0
+        if !WorldLoadMode.legacy { updateMotion(frame) }
         // (from high above there is none near enough)
         if frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, ground, full, gpu.ring.frame) }
         var moving = false
@@ -150,10 +152,27 @@ final class TreePart: WorldPart {
         return moving
     }
 
+    private func updateMotion(_ f: WorldFrame) {
+        let x = f.anchor.x + f.eye.x * f.anchor.metre, y = f.anchor.y - f.eye.y * f.anchor.metre, dt = f.time - lastMotion.time
+        if dt > 0.25 || lastMotion.time < 0 {
+            panDir = .zero
+        } else if dt > 0.001 {
+            let d = SIMD2((x - lastMotion.x) / f.anchor.metre, -(y - lastMotion.y) / f.anchor.metre)
+            let len = simd_length(d)
+            if len / dt > 15 {
+                let dir = d / max(len, 1e-6)
+                panDir = simd_length_squared(panDir) < 0.01 ? dir : simd_normalize(panDir * 0.8 + dir * 0.2)
+            } else { panDir *= 0.85 }
+        } else { return }
+        lastMotion = (x, y, f.time)
+    }
+
     /// The tiles within `reach` that may be on the screen: those that are there, and those to be loaded.
     private func look(_ frame: WorldFrame, _ ground: Double, _ reach: Double, _ count: Int) {
         let anchor = frame.anchor, eye = frame.eye, k = TreeGrid.key(anchor.place(SIMD2(eye.x, eye.y))), size = TreeGrid.rect(k)
         let across = max(1, Int((reach / (size.width / anchor.metre)).rounded(.up))), down = max(1, Int((reach / (size.height / anchor.metre)).rounded(.up)))
+        let index = WorldLoadMode.legacy ? nil : WorldIndex.app
+        let hasPan = simd_length_squared(panDir) > 0.04
         for y in Int(k.y) - down...Int(k.y) + down {
             let row = TreeGrid.rect(TileKey(TreeGrid.level, Int(k.x), y)), north = (anchor.y - row.north) / anchor.metre, h = row.height / anchor.metre
             let dy = max(0, north - h - eye.y, eye.y - north)
@@ -163,6 +182,7 @@ final class TreePart: WorldPart {
                 let key = TileKey(TreeGrid.level, x, y)
                 guard dx * dx + dy * dy < reach * reach, TreeGrid.exists(key) else { continue }
                 let g = groves[key]
+                if g == nil, let index, index.hasTree(x: x, y: y) == false { continue }
                 // (before a tile is there its height is not known: that of the land in its middle)
                 let low = g.map { Double($0.low) } ?? ground - 200, high = g.map { Double($0.low + $0.range + $0.tallest) } ?? ground + 400
                 let a = SIMD3(west, north - h, frame.up(low)), b = SIMD3(west + w, north, frame.up(high)), away = simd_length(simd_max(simd_max(a - eye, eye - b), .zero))
@@ -170,7 +190,25 @@ final class TreePart: WorldPart {
                 if let g {
                     g.used = count
                     seen.append(Seen(grove: g, away: away, place: SIMD4(Float(west - eye.x), Float(north - eye.y), Float(w), Float(h))))
-                } else if !nothing.contains(key) { wishes.append(TileQueue.Wish(key: key, rank: TileQueue.rank(away: away) * 1.5)) }
+                } else if !nothing.contains(key) {
+                    if WorldLoadMode.legacy {
+                        wishes.append(TileQueue.Wish(key: key, rank: TileQueue.rank(away: away) * 1.5))
+                    } else {
+                        let mid = (a + b) * 0.5
+                        let side: Double
+                        if let p = frame.point(mid) {
+                            let nx = abs(Double(p.x) / Double(frame.size.width) * 2 - 1)
+                            let ny = abs(Double(p.y) / Double(frame.size.height) * 2 - 1)
+                            side = min(1, max(nx, ny))
+                        } else { side = 1 }
+                        var ahead = 0.0
+                        if hasPan {
+                            let to = SIMD2(mid.x - eye.x, mid.y - eye.y), len = simd_length(to)
+                            if len > 1 { ahead = simd_dot(to / len, panDir) }
+                        }
+                        wishes.append(TileQueue.Wish(key: key, rank: 1600 + TileQueue.rank(away: away, side: side, ahead: ahead) * 1.4))
+                    }
+                }
             }
         }
     }
@@ -193,19 +231,28 @@ final class TreePart: WorldPart {
             let m = Self.maps(g.rect)
             for y in m.y { for x in m.x {
                 let k = TileKey(Self.mapLevel, x, y)
-                if let h = houses[k] { all.append(h) } else { hasAll = false; mapWishes[k] = min(mapWishes[k] ?? .infinity, TileQueue.rank(away: s.away) * 1.4) }
+                if let h = houses[k] {
+                    housesUsed[k] = gpu.ring.frame
+                    all.append(h)
+                } else {
+                    hasAll = false
+                    mapWishes[k] = min(mapWishes[k] ?? .infinity, TileQueue.rank(away: s.away) * 1.4)
+                }
             } }
             // (without a connection they come without: later is better than never)
             if !hasAll, now - g.asked < 4 || g.slice != nil && g.version == store.version { return g.slice == nil }
         }
-        guard !g.isPlacing, placing < 2 else { return true }
-        let sheets = store.sheets(in: g.rect), keys = sheets.map(\.key), version = store.version
-        guard !sheets.isEmpty else { return true }
+        // If already placed once and finer land is still cascading in rapidly, coalesce intermediate placements.
+        if !WorldLoadMode.legacy, g.slice != nil, g.houses != nil, store.hasPending, now - g.placed < 0.2 { return true }
+        let maxPlacing = WorldLoadMode.legacy ? 2 : 4
+        guard !g.isPlacing, placing < maxPlacing else { return true }
+        let slots = store.slots(in: g.rect), keys = slots.map(\.key), version = store.version
+        guard !slots.isEmpty else { return true }
         if keys == g.land, g.houses != nil || !hasAll { g.version = version; return false }
         g.isPlacing = true
         placing += 1
         Task {
-            let stands = await Self.place(g.trees, g.low, g.range, g.rect, g.span, sheets, all)
+            let stands = await Self.place(g.trees, g.low, g.range, g.rect, g.span, slots, all)
             placing -= 1
             g.isPlacing = false
             (g.version, g.land) = (version, keys)
@@ -215,8 +262,8 @@ final class TreePart: WorldPart {
         }
         return true
     }
-    @concurrent private nonisolated static func place(_ trees: [TreeFile.Tree], _ low: Float, _ range: Float, _ rect: MercatorRect, _ span: (low: Double, high: Double), _ sheets: [LandSheet], _ houses: [TreeHouses]) async -> [TreeStand] {
-        TreeStand.place(trees, low: low, range: range, rect: rect, span: span, sheets: sheets, houses: houses)
+    @concurrent private nonisolated static func place(_ trees: [TreeFile.Tree], _ low: Float, _ range: Float, _ rect: MercatorRect, _ span: (low: Double, high: Double), _ slots: [LandSlot], _ houses: [TreeHouses]) async -> [TreeStand] {
+        TreeStand.place(trees, low: low, range: range, rect: rect, span: span, sheets: slots.map(\.sheet), houses: houses)
     }
     @concurrent private nonisolated static func outlines(_ blob: TileBlob, _ key: TileKey) async -> TreeHouses {
         VectorSource.tile(blob, names: ["building", "transportation"]).map { TreeHouses($0, key) } ?? TreeHouses()
@@ -257,9 +304,14 @@ final class TreePart: WorldPart {
         let head = blob.array(0, as: Float.self), trees = blob.array(1, as: TreeFile.Tree.self)
         guard groves[key] == nil, head.count == 4, !trees.isEmpty else { nothing.insert(key); return }
         while bytes + trees.count * MemoryLayout<TreeStand>.stride > limit, let old = groves.min(by: { $0.value.used < $1.value.used }), old.value.used < gpu.ring.frame - 8 { drop(old.key, gpu) }
-        groves[key] = Grove(trees, head, TreeGrid.rect(key), used: gpu.ring.frame, asked: ProcessInfo.processInfo.systemUptime)
+        groves[key] = Grove(key, trees, head, TreeGrid.rect(key), used: gpu.ring.frame, asked: ProcessInfo.processInfo.systemUptime)
         if groves.count > 700 { shrink() }
-        if houses.count > 60 { houses.removeAll() }
+        if houses.count > 120 {
+            for (k, _) in housesUsed.sorted(by: { $0.value < $1.value }).prefix(houses.count - 80) {
+                houses[k] = nil
+                housesUsed[k] = nil
+            }
+        }
     }
 
     private func drop(_ key: TileKey, _ gpu: WorldGPU) {
@@ -272,6 +324,9 @@ final class TreePart: WorldPart {
     var numbers: (tiles: Int, seen: Int, placed: Int, houses: Int, triangles: Int, bytes: Int, fine: Double, thin: Double) {
         (groves.count, seen.count, groves.values.count { $0.slice != nil }, houses.count, triangles, bytes, fine, thin)
     }
+    var loadState: (wishes: Int, mapWishes: Int, placing: Int, drawn: Set<TileKey>, pendingSeen: Int) {
+        (wishes.count, mapWishes.count, placing, Set(draws.map(\.grove.key)), seen.count { $0.grove.slice == nil || $0.grove.houses == nil || $0.grove.isPlacing })
+    }
 
     func shrink() {
         guard let gpu else { return }
@@ -283,7 +338,15 @@ final class TreePart: WorldPart {
 nonisolated struct TreeSource: TileSource {
     let name = "trees", version = 1
     let limit = 60_000_000
-    func proof(_ key: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/tileset.json") }
-    func url(_ k: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/10/\(k.x)/\(k.y).i3dm") }
+    /// A tiny known-present tile on the same prefix (3.8 KB instead of the 1.6 MB tileset.json).
+    func proof(_ key: TileKey) -> URL? {
+        WorldLoadMode.legacy
+            ? URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/tileset.json")
+            : URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/10/243/864.i3dm")
+    }
+    func url(_ k: TileKey) -> URL? {
+        if !WorldLoadMode.legacy, WorldIndex.app?.hasTree(x: Int(k.x), y: Int(k.y)) == false { return nil }
+        return URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/20250728/10/\(k.x)/\(k.y).i3dm")
+    }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try TreeFile(data, key).blob() }
 }

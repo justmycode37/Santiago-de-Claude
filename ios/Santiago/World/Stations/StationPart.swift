@@ -94,12 +94,13 @@ final class StationPart: WorldPart {
 
     private struct Draw { var station: Standing, span: Range<Int>, shown: Float }
     private var draws: [Draw] = [], near: [(station: Standing, detail: Float, tails: Float)] = [], measured: [(away: Double, triangles: SIMD3<Int32>)] = []
-    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, tight = 1.0
+    private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, arrivedNew = false, tight = 1.0
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         let now = frame.time, has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || abs($0.sea - frame.up(0)) > 2 } ?? true
         var waits = has || isStale
-        if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = false }
+        let immediate = !WorldLoadMode.legacy && (chosen == nil || arrivedNew)
+        if waits, immediate || now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = false }
 
         draws.removeAll(keepingCapacity: true); near.removeAll(keepingCapacity: true)
         var moving = false, triangles = 0
@@ -153,6 +154,7 @@ final class StationPart: WorldPart {
         let now = frame.time
         chosen = (frame.eye, frame.look, frame.up(0), now)
         isStale = false
+        arrivedNew = false
         let k = min(1.5, frame.focal / StationDetail.focal) * world.quality.radius * (world.lean ? 0.6 : 1), most = StationDetail.reach.none * k
         // The eye on Mercator's square, for a first look over all of them.
         let ex = frame.anchor.x + frame.eye.x * frame.anchor.metre, ey = frame.anchor.y - frame.eye.y * frame.anchor.metre
@@ -179,24 +181,51 @@ final class StationPart: WorldPart {
         }
         guard coming.count < 3, now - full > 2 else { return }
         let room = Self.limit - bytes + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
-        var next: (row: Int, away: Double)?
+        if WorldLoadMode.legacy {
+            var next: (row: Int, away: Double)?
+            for (i, r) in read.file.rows.enumerated() {
+                let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
+                guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i), sizes[i] ?? 0 <= room else { continue }
+                let up = frame.up(r.level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
+                // (what lies behind comes after what is seen)
+                let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
+                let isSeen = frame.sees(low: SIMD3(c.x - r.reach, c.y - r.reach, frame.up(r.level + r.low)), high: SIMD3(c.x + r.reach, c.y + r.reach, frame.up(r.level + r.high))), rank = away * (isSeen ? 1 : 3)
+                guard away < most else { continue }
+                if next.map({ rank < $0.away }) ?? true { next = (i, rank) }
+            }
+            guard let next else { return }
+            coming.insert(next.row)
+            isStale = true
+            Task {
+                await fetch(next.row, read, gpu)
+                // (also when it did not come: another one may, on a map that stands still)
+                world.feed.arrived()
+            }
+            return
+        }
+
+        // Fast path: launch up to all 3 concurrent station builds in one pass instead of waiting 100 ms between them.
+        let slots = 3 - coming.count
+        var candidates: [(row: Int, rank: Double)] = []
         for (i, r) in read.file.rows.enumerated() {
             let d = SIMD2(r.frame.x - ex, r.frame.y - ey) / frame.anchor.metre, flat = simd_length(d) - r.reach
             guard flat < most, standing[i] == nil, !coming.contains(i), !broken.contains(i), sizes[i] ?? 0 <= room else { continue }
             let up = frame.up(r.level) - frame.eye.z, away = (max(0, flat) * max(0, flat) + up * up).squareRoot()
-            // (what lies behind comes after what is seen)
-            let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
-            let isSeen = frame.sees(low: SIMD3(c.x - r.reach, c.y - r.reach, frame.up(r.level + r.low)), high: SIMD3(c.x + r.reach, c.y + r.reach, frame.up(r.level + r.high))), rank = away * (isSeen ? 1 : 3)
             guard away < most else { continue }
-            if next.map({ rank < $0.away }) ?? true { next = (i, rank) }
+            let c = SIMD2(r.frame.x - frame.anchor.x, frame.anchor.y - r.frame.y) / frame.anchor.metre
+            let isSeen = frame.sees(low: SIMD3(c.x - r.reach, c.y - r.reach, frame.up(r.level + r.low)), high: SIMD3(c.x + r.reach, c.y + r.reach, frame.up(r.level + r.high)))
+            candidates.append((i, away * (isSeen ? 1 : 3)))
         }
-        guard let next else { return }
-        coming.insert(next.row)
-        isStale = true
-        Task {
-            await fetch(next.row, read, gpu)
-            // (also when it did not come: another one may, on a map that stands still)
-            world.feed.arrived()
+        guard !candidates.isEmpty else { return }
+        candidates.sort { $0.rank < $1.rank }
+        let feed = world.feed
+        for item in candidates.prefix(slots) {
+            coming.insert(item.row)
+            isStale = true
+            Task {
+                await fetch(item.row, read, gpu)
+                feed.arrived()
+            }
         }
     }
 
@@ -215,6 +244,7 @@ final class StationPart: WorldPart {
         let s = Standing(row: row, frame: file.rows[row].frame, level: file.rows[row].level, slice: slice, mesh: head)
         (s.wanted, s.began, s.place) = (now, now, place)
         standing[row] = s
+        arrivedNew = true
     }
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
@@ -255,6 +285,7 @@ final class StationPart: WorldPart {
         }
         return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
     }
+    var drawnRows: Set<Int> { Set(draws.map(\.station.row)) }
 
     // MARK: Drawn
 

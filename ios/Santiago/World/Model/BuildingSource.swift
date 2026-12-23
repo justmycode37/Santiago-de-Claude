@@ -36,11 +36,19 @@ nonisolated struct BuildingSets: Codable, Equatable, Sendable {
     /// one's eyes. Only an answer that names both sets counts. - Returns: nil: there was none
     @discardableResult @concurrent static func ask(_ fetch: TileFeed.Fetch, _ defaults: @Sendable () -> UserDefaults = { .standard }) async -> BuildingSets? {
         guard let root = URL(string: BuildingSet.root), let (list, status) = try? await fetch(root), status == 200 else { return nil }
-        var sets: [BuildingSet] = []
-        for (name, url) in BuildingSet.lists(list) {
-            guard let at = URL(string: url), let (own, status) = try? await fetch(at), status == 200 else { return nil }
-            if let s = BuildingSet(name: name, url: url, list: own) { sets.append(s) }
+        let listed = BuildingSet.lists(list)
+        let sets: [BuildingSet] = await withTaskGroup(of: BuildingSet?.self) { group in
+            for (name, url) in listed {
+                group.addTask {
+                    guard let at = URL(string: url), let (own, status) = try? await fetch(at), status == 200 else { return nil }
+                    return BuildingSet(name: name, url: url, list: own)
+                }
+            }
+            var out: [BuildingSet] = []
+            for await item in group { if let item { out.append(item) } }
+            return out
         }
+        guard sets.count == listed.count else { return nil }
         let found = BuildingSets(sets: sets.sorted { $0.level > $1.level })
         guard found.isWhole, let data = try? JSONEncoder().encode(found) else { return nil }
         defaults().set(data, forKey: kept)
@@ -55,7 +63,12 @@ nonisolated struct BuildingSource: TileSource {
     var lost: @Sendable () -> Void = {}
     let name = "buildings", limit = 150_000_000
     var version: Int { sets.day * 100 + BuildingMesh.version }
-    func url(_ k: TileKey) -> URL? { sets.cell(k).flatMap { URL(string: $0.url) } }
+    var isHeavyDecode: Bool { true }
+    func url(_ k: TileKey) -> URL? {
+        guard let set = sets.set(of: k) else { return nil }
+        if !WorldLoadMode.legacy, WorldIndex.app?.hasBuilding(set: set.name, day: set.day, x: Int(k.x), y: Int(k.y)) == false { return nil }
+        return URL(string: BuildingCell(set, Int(k.x), Int(k.y)).url)
+    }
     func proof(_ k: TileKey) -> URL? { sets.set(of: k).flatMap { URL(string: $0.base + "tileset.json") } }
     func refused(_ k: TileKey) { lost() }
     func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? {
