@@ -26,12 +26,14 @@ struct EdgeBlur: View {
 }
 
 /// The foot of the screen under the strip and the tabs: what is there blurs and goes over into the page's own colour, which is plain
-/// from `plain` points up to the edge. The map blurs under one layer of material; a page that scrolls has the system's own blur there
-/// (`safeAreaBar`), which does not tint it.
+/// from `plain` points up to the edge. It blurs under one layer of
+/// material, but for a plain page in the dark, where the material would show as a grey band: there the colour is enough.
 struct FootFade: View {
     let height: CGFloat
     let plain: CGFloat
-    let isBlurred: Bool
+    /// Over the map; a page blurs too, but not in the dark.
+    var isOnMap = false
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
     /// (`-santiago.no-foot-blur YES`: what the blur costs over the map, scene "map-meter")
     #if DEBUG
@@ -43,13 +45,13 @@ struct FootFade: View {
     var body: some View {
         let full = 1 - plain / height
         ZStack {
-            if isBlurred, !isOpaque, !Self.isLeftOut {
+            if isOnMap || scheme == .light, !isOpaque, !Self.isLeftOut {
                 Rectangle().fill(.ultraThinMaterial)
                     .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.6), location: full * 0.35), .init(color: .black, location: full * 0.7)],
                                          startPoint: .top, endPoint: .bottom))
             }
-            LinearGradient(stops: [.init(color: Palette.sheet.opacity(0), location: 0), .init(color: Palette.sheet.opacity(0.18), location: full * 0.25),
-                                   .init(color: Palette.sheet.opacity(0.62), location: full * 0.6), .init(color: Palette.sheet.opacity(0.92), location: full * 0.85),
+            LinearGradient(stops: [.init(color: Palette.sheet.opacity(0), location: 0), .init(color: Palette.sheet.opacity(0.3), location: full * 0.25),
+                                   .init(color: Palette.sheet.opacity(0.7), location: full * 0.5), .init(color: Palette.sheet.opacity(0.92), location: full * 0.75),
                                    .init(color: Palette.sheet, location: full)], startPoint: .top, endPoint: .bottom)
         }
         .frame(height: height)

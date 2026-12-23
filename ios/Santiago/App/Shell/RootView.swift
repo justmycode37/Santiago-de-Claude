@@ -99,8 +99,10 @@ struct ShellFoot: View {
         .padding(.bottom, app.searching ? 10 : max(ShellSize.foot, 8) - foot)
         .frame(maxWidth: .infinity)
         .background(alignment: .bottom) {
-            if !app.searching {
-                FootFade(height: ShellSize.tabs + ShellSize.gap + (showsStrip ? app.stripHeight + 56 : 40), plain: ShellSize.tabs + 4, isBlurred: app.page == .map)
+            if app.searching {
+                FootFade(height: app.stripHeight + 44, plain: 14).padding(.horizontal, -ShellSize.side)
+            } else {
+                FootFade(height: ShellSize.tabs + ShellSize.gap + (showsStrip ? app.stripHeight + 56 : 40), plain: ShellSize.tabs + 4, isOnMap: app.page == .map)
                     .padding(.horizontal, -ShellSize.side)
                     .padding(.bottom, -foot) // (down to the edge of the screen)
             }
