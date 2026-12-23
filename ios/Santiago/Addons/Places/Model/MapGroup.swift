@@ -57,15 +57,6 @@ nonisolated enum MapGroup: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var color: MapColor {
-        switch self {
-        case .events, .shops, .mobility, .culture, .stay: return .rose
-        case .toilets, .water, .help, .access, .transit, .learn, .faith, .business: return .navy
-        case .health, .food, .recycling: return .tang
-        case .money, .rest, .kids, .sport: return .sun
-        }
-    }
-
     var glyph: String {
         switch self {
         case .events: return "calendar"
@@ -91,9 +82,6 @@ nonisolated enum MapGroup: String, CaseIterable, Identifiable, Sendable {
         }
     }
 }
-
-/// One of the palette's four colours as the map layers use them (`MapColor+Palette.swift` has the colours).
-nonisolated enum MapColor: String, Sendable { case navy, rose, sun, tang }
 
 /// Glyph names of the web app's icon set (src/map-layers.ts GLYPHS) → SF Symbols.
 nonisolated enum PlaceGlyph {

@@ -1,5 +1,6 @@
 // LOGIC_TEST
 import Foundation
+import SwiftUI
 import Testing
 @testable import Santiago
 
@@ -120,6 +121,80 @@ struct SourcesTests {
     /// Whether the string is a key that is looked up, or no text at all (a symbol, a key, something compared with).
     private static func isLookedUp(_ before: String) -> Bool {
         before.contains(#/(localized: ?|AppText\.string\(|LocalizedStringKey\(|Text\(|Button\(|Label\(|case |[sS]ystemImage: ?|systemName: ?|[=!]= ?|contains\(|has(Pre|Suf)fix\(|forKey: |separator: ?|, |\[)$/#)
+    }
+
+    /// A symbol the system does not have leaves an empty place, and nothing says so.
+    @Test func everySymbolIsThere() throws {
+        try #require(Self.app.count > 100)
+        var used: [String: String] = [:], dotted: [String: String] = [:]
+        for s in Self.app where !s.name.hasSuffix(".pb.swift") {
+            for (name, line) in Self.symbols(in: s.lines) { used[name] = "\(s.name):\(line)" }
+            for (i, line) in s.lines.enumerated() where line.contains("\"") && line.contains(".") {
+                for name in Self.names(in: line[...]) where name.contains(".") { dotted[name] = "\(s.name):\(i + 1)" }
+            }
+        }
+        // elsewhere, such as in a table: what begins as a symbol does ("figure.…") and is not an address or a file
+        func root(_ s: String) -> Substring { s.prefix { $0 != "." } }
+        let roots = Set(used.keys.filter { $0.contains(".") }.map(root))
+        for (name, place) in dotted where used[name] == nil && roots.contains(root(name)) {
+            if name.wholeMatch(of: #/.*\.(com|org|net|io|app|ch|eu|fr|swiss|json|js)/#) == nil { used[name] = place }
+        }
+        try #require(used.count > 150)
+        for (name, place) in used {
+            #if canImport(UIKit)
+            let there = UIImage(systemName: name) != nil
+            #else
+            let there = NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
+            #endif
+            #expect(there, "\(place) \(name)")
+        }
+    }
+
+    @Test func symbolsAreFound() {
+        let code = """
+        Image(systemName: on ? "star.fill" : "star") // "comment"
+        need("I avoid escalators", nil, "escalator", \\.noEscalators)
+        let glyph = switch way { case .stairs: "figure.stairs"; case .lift: "lift" }
+        var symbol: String {
+            switch kind {
+            case "ramp": return "arrow.up.right"
+            }
+        }
+        let other = "word"
+        """
+        #expect(Set(Self.symbols(in: code.components(separatedBy: "\n")).map(\.name)) == ["star.fill", "star", "escalator", "figure.stairs", "lift", "arrow.up.right"])
+    }
+
+    /// The strings in a line that can be a symbol's name: small letters, digits and dots.
+    private static func names(in text: Substring) -> [String] {
+        text.components(separatedBy: "\"").enumerated().compactMap { i, s in
+            i % 2 == 1 && !s.isEmpty && s.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 46 } && !s.hasPrefix(".") && !s.hasSuffix(".") ? s : nil
+        }
+    }
+
+    /// The texts that are surely names of symbols: an argument `systemImage:`, `systemName:` or `symbol:`, one of the functions that take a
+    /// symbol, and what a `symbol` or an `icon` is worked out as.
+    private static func symbols(in lines: [String]) -> [(name: String, line: Int)] {
+        var found: [(name: String, line: Int)] = [], depth: Int?
+        func add(_ text: Substring, _ line: Int) { found += names(in: text).map { ($0, line) } }
+        let callers = ["need(", "fact(", "RoundGlassButton(", "RoundGlassLabel("]
+        for (i, whole) in lines.enumerated() {
+            // (looked at with `contains` first: the expressions are slow over the whole app)
+            let begins = depth == nil && whole.contains("{") && (whole.contains("ymbol") || whole.contains("icon") || whole.contains("Icon") || whole.contains("glyph"))
+            guard depth != nil || begins || whole.contains("\"") else { continue }
+            let line = whole.contains("//") ? whole.replacing(#/(^|\s)\/\/.*/#, with: "") : whole
+            if line.contains("system") || line.contains("symbol:") {
+                for m in line.matches(of: #/(?:systemImage|systemName|symbol):\s*((?:[^",()]*\?\s*)?"[a-z0-9.]+"(?:\s*:\s*"[a-z0-9.]+")?)/#) { add(m.1, i + 1) }
+            }
+            for name in callers { if let r = line.range(of: name) { add(line[r.upperBound...], i + 1) } }
+            if begins, line.contains(#/\b(?:(?:var|func|let) \w*(?:[sS]ymbol|[iI]con)\w*\b|let glyph\b).*(?:String|switch)/#) { depth = 0 }
+            if let d = depth {
+                if line.contains("\"") { add(line.replacing(#/\bcase [^:]*:/#, with: "").replacing(#/[=!]= *"[^"]*"/#, with: "")[...], i + 1) }
+                let now = d + line.count { $0 == "{" } - line.count { $0 == "}" }
+                depth = now > 0 ? now : nil
+            }
+        }
+        return found
     }
 
     /// Every website the code or a style of the map names is on the privacy page, or on its list of plain links.

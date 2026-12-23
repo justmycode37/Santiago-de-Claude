@@ -18,7 +18,7 @@ outline symbols, one filled button at most.
 
 ## Layout
 
-- **The map** is pale (`.muted`), without Apple's own places where they are not needed. Santiago draws stations as small squares and stops as
+- **The map** is swisstopo's in Santiago's own whites and greys ([map.md](map.md)), without shops and offices. Santiago draws stations as small squares and stops as
   small dots with their names, in the accent. Events and places are off until the ••• menu switches them on, as on the web.
 - **Top right** (`Map/MapControls.swift`): two round glass buttons. ••• fans out into Events and places, AR camera, Add-ons, Settings and
   Views (Normal, Satellite, 3D), each with its word on glass; below it the location button, and the compass while the map is turned.

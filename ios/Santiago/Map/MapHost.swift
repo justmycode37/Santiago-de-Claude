@@ -33,7 +33,10 @@ final class MapHost: NSObject {
         view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { [weak self] (_: MapCanvasView, _) in
             self?.refreshTheme()
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
+        for n in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] { NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: n, object: nil) }
+        view.handle.onZoom = { [weak self] in self?.zoom(by: $0) }
+        view.handle.onMove = { [weak self] in self?.pan($0) ?? false }
+        NotificationCenter.default.addObserver(self, selector: #selector(shortOfMemory), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         addGestures()
     }
 
@@ -106,13 +109,47 @@ final class MapHost: NSObject {
         }
         // What was in the middle stays there: with the finger on the sheet at once, else as smoothly as the sheet.
         let jump = abs(now.bottom - was.bottom) + abs(now.top - was.top)
-        map.setContentInset(now, animated: jump > 40 && view.window != nil && !UIAccessibility.isReduceMotionEnabled, completionHandler: nil)
+        let softly = jump > 40 && view.window != nil && !UIAccessibility.isReduceMotionEnabled
+        insetsEnd = softly ? CACurrentMediaTime() + 0.5 : 0
+        map.setContentInset(now, animated: softly, completionHandler: nil)
         if jump <= 40 { moved() }
         settleSoon()
     }
 
-    private func placeCredit() {
-        view.credit.frame.origin = CGPoint(x: map.contentInset.left + 16, y: view.bounds.height - map.contentInset.bottom - view.credit.bounds.height - 4)
+    /// Until when the map may be on its way to new insets.
+    private var insetsEnd: CFTimeInterval = 0
+
+    /// A finger comes down: MapLibre stops the camera where it is, whatever comes of the touch. So it is not sent on later.
+    private func touched() {
+        move = nil
+        guard insetsEnd > CACurrentMediaTime() else { return }
+        insetsEnd = 0
+        Task { [weak self] in self?.insetsAgain() } // (after MapLibre has stopped)
+    }
+
+    /// The middle the map is drawn round is half way, though its insets are said to be the new ones. The same ones again it would not take,
+    /// so they come by way of others.
+    private func insetsAgain() {
+        var near = model.insets
+        near.bottom += 0.5
+        map.setContentInset(near, animated: false, completionHandler: nil)
+        map.setContentInset(model.insets, animated: false, completionHandler: nil)
+        moved()
+        settleSoon()
+    }
+
+    /// What can really be seen of the map: the sheet may cover more than the camera keeps clear of (`MapModel.covered`).
+    private var seenRect: CGRect {
+        var i = map.contentInset
+        i.bottom = max(i.bottom, model.covered + 16)
+        return CGRect(x: i.left, y: i.top, width: max(0, view.bounds.width - i.left - i.right), height: max(0, view.bounds.height - i.top - i.bottom))
+    }
+
+    func placeCredit() {
+        let r = seenRect, size = view.credit.bounds.size
+        view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
+        view.credit.isHidden = r.height < size.height + 8
+        view.handle.frame = r
     }
 
     // MARK: Moving the camera
@@ -280,13 +317,13 @@ final class MapHost: NSObject {
         return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5))
     }
 
-    private func refreshTheme() {
-        // (in the background iOS looks at the app in light and in dark for its pictures: not worth another map each time)
-        guard UIApplication.shared.applicationState != .background else { return }
+    private func refreshTheme(comingBack: Bool = false) {
         let now = readTheme()
         view.credit.show(now)
         placeCredit()
-        guard now != theme else { return }
+        // (in the background iOS looks at the app in light and in dark for its pictures: not worth another map each time. On the way
+        // to the front the app is still said to be there)
+        guard now != theme, comingBack || UIApplication.shared.applicationState != .background else { return }
         theme = now
         world?.themeChanged(now)
         if MapStyle(now) != ground {
@@ -306,7 +343,8 @@ final class MapHost: NSObject {
     let warmUp = MapWarmUp()
     private var warmed = false
 
-    @objc private func cameBack() { refreshTheme() }
+    @objc private func shortOfMemory() { spare = [] }
+    @objc private func cameBack() { refreshTheme(comingBack: true) }
 
     func styleChanged() { refreshTheme() }
 
@@ -322,7 +360,14 @@ final class MapHost: NSObject {
     }
 
     /// The world in 3D, once there is one.
-    var world: MapWorld? { didSet { if let style, let world, world !== oldValue { style.addLayer(world.layer()) } } }
+    var world: MapWorld? {
+        didSet {
+            guard world !== oldValue else { return }
+            if let style, let old = oldValue.flatMap({ style.layer(withIdentifier: $0.identifier) }) { style.removeLayer(old) }
+            if let style, let world { style.addLayer(world.layer()) }
+            if world == nil { showsFlat = true; hideBehindLand(for: 0) }
+        }
+    }
 
     /// Whether the flat map and the layers' shapes are drawn: the world hides them where it covers them.
     var showsFlat = true { didSet { if showsFlat != oldValue { hideFlat() } } }
@@ -395,6 +440,13 @@ final class MapHost: NSObject {
             }
             let old = a.marker
             guard old != m else { continue }
+            var same = old
+            same.rotation = m.rotation
+            if same == m, old.rotation != nil, m.rotation != nil { // (the cone, with each turn of the phone)
+                a.marker = m
+                a.view?.turned(heading: frame.heading)
+                continue
+            }
             changed = true
             a.marker = m
             a.zoomed(frame.zoom)
@@ -697,16 +749,16 @@ final class MapHost: NSObject {
         if some { namesSoon() }
     }
 
-    private var restsAt: CFTimeInterval = 0
+    private var rest = MapRest(began: 0, lastMoved: 0)
 
     /// Every frame that moves the camera ends here, and so does all that asks for a layout: after the last of them the map comes
-    /// to rest once, for certain, whether MapLibre tells of it or not.
+    /// to rest once, for certain, whether MapLibre tells of it or not (`MapRest`).
     private func settleSoon() {
-        restsAt = CACurrentMediaTime() + 0.06
+        rest.lastMoved = CACurrentMediaTime()
         guard settling == nil else { return }
+        rest.began = rest.lastMoved
         settling = Task { [weak self] in
             while true {
-                // (a move to somewhere is not at rest on its way; one that follows is, now and then)
                 guard let wait = self?.untilRest() else { return }
                 if wait <= 0 { break }
                 try? await Task.sleep(for: .seconds(max(wait, 0.005)))
@@ -719,8 +771,7 @@ final class MapHost: NSObject {
 
     private func untilRest() -> Double {
         let now = CACurrentMediaTime()
-        if let move, move.curve == .smooth, move.end > now { return min(move.end - now, 0.03) }
-        return restsAt - now
+        return rest.wait(now: now, arrives: move?.curve == .smooth ? move?.end : nil, glides: move?.curve == .linear)
     }
 
     private func settle() {
@@ -749,6 +800,26 @@ final class MapHost: NSObject {
     private func box(of r: CGRect) -> GeoBox {
         let corners = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)]
         return GeoBox(corners.map(view.coordinate)) ?? GeoBox(center: frame.center, latitudeDelta: 0.01, longitudeDelta: 0.01)
+    }
+
+    // MARK: VoiceOver
+
+    /// (as a pinch does: what is followed is followed on)
+    private func zoom(by steps: Double) {
+        model.gesture(.zoom)
+        let now = frame, zoom = min(max((now.zoom + steps).rounded(), MapZoom.min), MapZoom.max)
+        perform({ [unowned self] in Camera(center: now.center, zoom: zoom, heading: now.heading, pitch: model.in3D ? lie(at: zoom) : now.pitch) }, duration: 0.3, curve: .smooth)
+    }
+
+    /// Two thirds of what is seen on, that way on the screen.
+    private func pan(_ way: CGVector) -> Bool {
+        guard isReady else { return false }
+        endFollow(.none)
+        model.gesture(.pan)
+        let r = freeRect, now = frame, to = view.coordinate(at: CGPoint(x: r.midX + way.dx * r.width * 2 / 3, y: r.midY + way.dy * r.height * 2 / 3))
+        guard CLLocationCoordinate2DIsValid(to) else { return false }
+        perform({ Camera(center: to, zoom: now.zoom, heading: now.heading, pitch: now.pitch) }, duration: 0.3, curve: .smooth)
+        return true
     }
 
     // MARK: Touches
@@ -909,6 +980,7 @@ extension MapHost: UIGestureRecognizerDelegate {
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         if touch.view is UIControl { return false } // (the map's source)
+        if g === tap { touched() }
         if g === pan, pan.numberOfTouches == 0 { tapCount = touch.tapCount }
         return true
     }
