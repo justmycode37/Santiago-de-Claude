@@ -122,6 +122,13 @@ struct SettingsScreen: View {
                           isOn: Binding(get: { fares.profile.hasHalfFare == true }, set: { fares.setHalfFare($0) }))
             SettingToggle(title: "New to Switzerland", note: "Migration offices first in the search, and language courses with the Events add-on.",
                           symbol: "globe.europe.africa.fill", color: .navy, isOn: s.newcomer)
+            NavigationLink { SavedPlacesScreen() } label: {
+                HStack {
+                    SettingLabel(title: "Saved places", note: "Home, work and starred places.", symbol: "star.fill", color: .sun)
+                    Spacer()
+                    if search.saved.count > 0 { Text("\(search.saved.count)").foregroundStyle(.secondary).monospacedDigit() }
+                }
+            }
             SettingToggle(title: "Remember searches", note: "Keep recent places and trips on this device until cleared.",
                           symbol: "clock.arrow.circlepath", color: .navy, isOn: Binding(get: { s.wrappedValue.searchHistory }, set: {
                               s.wrappedValue.searchHistory = $0

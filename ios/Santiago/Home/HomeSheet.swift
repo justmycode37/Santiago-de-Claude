@@ -14,33 +14,33 @@ struct HomeSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             field
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let notice = search.notice {
-                        Label(notice, systemImage: "checkmark.circle.fill")
-                            .font(.subheadline).foregroundStyle(Palette.accentInk).padding(.vertical, 6)
-                    }
-                    if isSearching {
-                        SearchContent()
-                    } else if let list = search.list {
-                        PlaceListView(list: list)
-                    } else {
-                        SavedPlacesBar()
-                        NearbyDeparturesView(model: nearby)
+            Group {
+                if isSearching {
+                    SearchContent()
+                } else if let list = search.list {
+                    PlaceListView(list: list)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            SavedPlacesBar().padding(.horizontal, -20)
+                            NearbyDeparturesView(model: nearby)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 24)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
             }
-            .scrollDismissesKeyboard(.immediately)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .opacity(app.detent == .peek ? 0 : 1)
             .animation(.easeOut(duration: 0.15), value: app.detent)
         }
         .toolbar(.hidden, for: .navigationBar)
         .task { search.attach(app) }
         .onChange(of: app.path) { _, path in
-            if !path.isEmpty { focused = false } // a card or the journeys opened: the keyboard goes
+            guard !path.isEmpty else { return }
+            focused = false // a card or the journeys opened: the keyboard goes, and what was open over the search
+            search.page = nil
         }
         .onChange(of: focused) { _, isFocused in
             guard isFocused else { return }
@@ -52,7 +52,18 @@ struct HomeSheet: View {
         .onChange(of: app.detent) { _, detent in
             if detent != .large, focused { focused = false }
         }
-        .sensoryFeedback(.success, trigger: search.notice) { _, new in new != nil }
+        .sheet(item: Bindable(search).page) { page in
+            NavigationStack {
+                Group {
+                    switch page {
+                    case .saved: SavedPlacesScreen()
+                    case .history: SearchHistoryScreen()
+                    }
+                }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { search.page = nil } } }
+            }
+            .presentationDragIndicator(.visible)
+        }
     }
 
     // MARK: The field
@@ -116,10 +127,6 @@ struct HomeSheet: View {
     }
 
     private var placeholder: LocalizedStringKey {
-        switch search.assigning {
-        case .home: return "Search for your home"
-        case .work: return "Search for your work"
-        default: return "Where to?"
-        }
+        search.assigning?.searchPrompt ?? "Where to?"
     }
 }

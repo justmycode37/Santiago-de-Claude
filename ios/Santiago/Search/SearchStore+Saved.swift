@@ -22,9 +22,43 @@ extension SearchStore {
         let hp = p.historyPlace, was = hp.flatMap(saved.find)?.role
         guard let hp, saved.setRole(role, hp) else { flash("\(role.name) could not be saved on this device."); return }
         if let was, was != role, was != .fav {
-            flash("\(role.name) saved. It is no longer your \(was.rawValue).")
+            flash("\(role.name) saved. It is no longer your \(was.rawValue).", .done)
         } else {
-            flash("\(role.name) saved")
+            flash("\(role.name) saved", .done)
+        }
+    }
+
+    /// Forgets a saved place, with a way back.
+    func removeSaved(_ s: SavedPlace) {
+        saved.remove(s.id)
+        flash(String(localized: "“\(s.label)” removed"), .done) { [weak self] in
+            guard let self, !saved.restore(s) else { return }
+            flash(Self.cannotChange)
+        }
+    }
+
+    func openTrip(_ t: SavedTrips.Trip) {
+        setQuery("")
+        page = nil
+        app?.showSettings = false
+        app?.searching = false
+        savedTrips?.open(t.id)
+    }
+
+    func removeTrip(_ t: SavedTrips.Trip) {
+        guard let source = savedTrips else { return }
+        let back = source.remove(t.id)
+        flash(String(localized: "“\(t.title)” removed"), .done, undo: back)
+    }
+
+    /// Sets Home or Work, or adds a favourite, from a screen over the sheet: it closes, and the search asks for the place.
+    func assignFromPage(_ role: SavedRole) {
+        page = nil
+        app?.showSettings = false
+        app?.popToRoot()
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500)) // (the keyboard comes only once the screen has gone)
+            self?.startAssigning(role)
         }
     }
 
@@ -32,6 +66,8 @@ extension SearchStore {
         assigning = role
         pickingOnMap = nil
         setQuery("")
+        app?.searching = true
+        app?.detent = .large
     }
 
     func cancelAssigning() {
@@ -39,7 +75,7 @@ extension SearchStore {
         pickingOnMap = nil
     }
 
-    /// "Pick a spot on the map": the next tap on the map is Home or Work.
+    /// "Pick a spot on the map": the next tap on the map is Home, Work or the new favourite.
     func pickOnMap(_ role: SavedRole) {
         pickingOnMap = role
         app?.detent = .peek
@@ -60,6 +96,9 @@ extension SearchStore {
     func assign(_ role: SavedRole, _ p: AppPlace) {
         assigning = nil
         setQuery("")
-        setRole(role, p)
+        app?.searching = false
+        guard role == .fav else { return setRole(role, p) }
+        if self.role(of: p) == nil { toggleStar(p) }
+        if self.role(of: p) != nil { flash(String(localized: "“\(latest(p).name)” saved"), .done) }
     }
 }

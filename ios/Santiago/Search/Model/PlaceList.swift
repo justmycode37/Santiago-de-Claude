@@ -8,13 +8,32 @@ nonisolated struct PlaceList: Equatable, Sendable {
     /// What was searched for (a category's word, or the typed text): searched again in another part of the map.
     var text: String
     var category: SearchCategory?
-    var places: [SearchResult] = []
+    /// Every place that was found; `places` are those on show.
+    private(set) var found: [SearchResult]
+    private(set) var places: [SearchResult]
     /// "Open now" was asked for: open ones first, closed ones left out.
-    var openNow = false
+    var openNow: Bool { didSet { if openNow != oldValue { places = Self.shown(found, openNow: openNow) } } }
     /// Being looked for: the places of before, if any, stay meanwhile.
-    var loading = false
+    var loading: Bool
     /// Why there are none.
     var message: String?
+
+    init(title: String, text: String, category: SearchCategory? = nil, places found: [SearchResult] = [], openNow: Bool = false, loading: Bool = false) {
+        (self.title, self.text, self.category, self.found) = (title, text, category, found)
+        places = Self.shown(found, openNow: openNow)
+        (self.openNow, self.loading) = (openNow, loading)
+    }
+
+    /// The same list with more known of its places.
+    mutating func update(_ found: [SearchResult]) {
+        self.found = found
+        places = Self.shown(found, openNow: openNow)
+    }
+
+    /// The hours of some of them are known: "Open now" can pick.
+    var knowsHours: Bool { found.contains { $0.openNow != nil } }
+    /// What stands in place of the rows when there are none.
+    var emptyText: String { message ?? (openNow ? "Nothing open found here right now." : "Nothing found here.") }
 
     /// "1 place", "12 places".
     var count: String { places.count == 1 ? "1 place" : "\(places.count) places" }

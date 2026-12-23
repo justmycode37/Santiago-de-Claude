@@ -43,6 +43,34 @@ final class PlaceListTests: XCTestCase {
         XCTAssertNil(PlaceList.rowText(results: two, category: nil, field: .via))
     }
 
+    func testOpenNowSwitchesWithoutLosingAPlace() {
+        var l = PlaceList(title: "Cafés", text: "cafe", places: [place(1), place(2, open: false), place(3, open: true)])
+        XCTAssertEqual(l.places.map(\.id), ["osm:N1", "osm:N2", "osm:N3"])
+        XCTAssertTrue(l.knowsHours)
+        l.openNow = true
+        XCTAssertEqual(l.places.map(\.id), ["osm:N3", "osm:N1"])
+        l.update([place(1, open: true), place(2, open: true), place(3, open: false)])
+        XCTAssertEqual(l.places.map(\.id), ["osm:N1", "osm:N2"])
+        l.openNow = false
+        XCTAssertEqual(l.places.count, 3)
+        l = PlaceList(title: "Cafés", text: "cafe", places: [place(2, open: false)], openNow: true)
+        XCTAssertTrue(l.places.isEmpty)
+        XCTAssertEqual(l.emptyText, "Nothing open found here right now.")
+        l.openNow = false
+        XCTAssertEqual(l.places.count, 1)
+        XCTAssertEqual(PlaceList(title: "", text: "").emptyText, "Nothing found here.")
+        XCTAssertFalse(PlaceList(title: "", text: "", places: [place(1)]).knowsHours)
+    }
+
+    func testAPlaceIsSharedAsALinkSantiagoReadsAgain() throws {
+        let url = try XCTUnwrap(PlaceLinks.share(name: "Café A+B & C", lat: 46.94881, lon: 7.4391))
+        XCTAssertEqual(url.absoluteString, "https://maps.apple.com/?ll=46.94881,7.43910&q=Caf%C3%A9%20A%2BB%20%26%20C")
+        let read = try XCTUnwrap(SharedPlace(SharedPlace.Shared(url: url.absoluteString)))
+        XCTAssertEqual(read.name, "Café A+B & C")
+        XCTAssertEqual(read.at?.lat ?? 0, 46.94881, accuracy: 1e-6)
+        XCTAssertNil(PlaceLinks.share(name: "x", lat: .nan, lon: 7))
+    }
+
     func testDetailsJoinTheRowsAndKeepWhatIsThere() {
         var own = place(1), more = place(1), other = place(2)
         own.photo = "a.jpg"

@@ -10,121 +10,201 @@ extension SearchIcon.Tint {
         }
     }
 
-    /// The glyph on it: white, but navy on sun.
-    var ink: Color { self == .sun ? Palette.navy : .white }
+    /// The glyph on it: white, but navy on sun, also in the dark.
+    var ink: Color { self == .sun ? Color(hex: 0x344D77) : .white }
 }
 
-/// The round icon of a result: a glyph on a disc of the palette.
+/// The round icon of a result: a glyph on a disc of the palette. It grows with the text, up to half as large again.
 struct SearchIconView: View {
     let icon: SearchIcon
     var size: CGFloat = 36
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
     var body: some View {
-        Circle()
-            .fill(icon.tint.color)
-            .frame(width: size, height: size)
-            .overlay {
-                Image(systemName: icon.symbol)
-                    .font(.system(size: size * 0.45, weight: .semibold))
-                    .foregroundStyle(icon.tint.ink)
-            }
+        let d = size * min(max(scale, 1), 1.5)
+        Image(systemName: icon.symbol)
+            .font(.system(size: d * 0.44, weight: .semibold))
+            .foregroundStyle(icon.tint.ink)
+            .frame(width: d, height: d)
+            .background(icon.tint.color.gradient, in: Circle())
             .accessibilityHidden(true)
     }
 }
 
-/// A place's photo (or its brand's logo) as a small square; the kind's icon while there is none.
-struct PlaceThumbnail: View {
-    let url: URL?
-    var isLogo = false
-    let icon: SearchIcon
-    var size: CGFloat = 44
+extension View {
+    /// A row of a list in the sheet: on the sheet's own glass, in line with its headings.
+    func sheetRow(separator: Visibility = .automatic, top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
+        listRowInsets(EdgeInsets(top: top, leading: 20, bottom: bottom, trailing: 20))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(separator)
+    }
 
-    var body: some View {
-        if let url {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().aspectRatio(contentMode: isLogo ? .fit : .fill).padding(isLogo ? 4 : 0)
-                default:
-                    SearchIconView(icon: icon, size: size * 0.8)
-                }
-            }
-            .frame(width: size, height: size)
-            .background(Color(.secondarySystemFill))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .accessibilityHidden(true)
-        } else {
-            SearchIconView(icon: icon, size: size * 0.8).frame(width: size, height: size)
-        }
+    /// A list in the sheet: plain, on the sheet's own glass.
+    func sheetList() -> some View {
+        listStyle(.plain).scrollContentBackground(.hidden).environment(\.defaultMinListRowHeight, 1).contentMargins(.bottom, 24, for: .scrollContent)
     }
 }
 
-/// One row of a list: icon or photo, name, grey line, and what is known of whether it is open.
-struct ResultRow: View {
-    let title: String
-    let subtitle: String
+/// What a row says: icon, name, a grey line, whether it is open, and a photo at its end.
+struct RowLabel: View {
+    let title: Text
+    var subtitle: String = ""
     let icon: SearchIcon
+    var open: (text: String, isOpen: Bool?)?
     var photo: URL?
     var photoIsLogo = false
-    var openText: String?
-    var openNow: Bool?
-    var accessory: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
-            PlaceThumbnail(url: photo, isLogo: photoIsLogo, icon: icon)
+            SearchIconView(icon: icon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
+                title.font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    Text(verbatim: SearchWords.line(subtitle)).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 }
-                if let openLine {
-                    Text(openLine).font(.caption.weight(.semibold)).foregroundStyle(openNow == false ? Palette.alert : Palette.accentInk)
-                }
+                if let open { OpenText.text(open.text, isOpen: open.isOpen).font(.subheadline).foregroundStyle(.secondary) }
             }
+            .multilineTextAlignment(.leading)
             Spacer(minLength: 0)
-            if let accessory {
-                Image(systemName: accessory).font(.footnote).foregroundStyle(.tertiary)
-            }
+            if let photo, !typeSize.isAccessibilitySize { PlaceThumbnail(url: photo, isLogo: photoIsLogo, size: 44) }
         }
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
-    }
-
-    /// The open line, unless the grey line says it already.
-    private var openLine: String? {
-        guard let t = openText, !t.isEmpty, !subtitle.contains("Open"), !subtitle.contains("Closed") else { return nil }
-        return t
+        .padding(.vertical, 9)
+        .frame(minHeight: 56)
+        .accessibilityElement(children: .combine)
     }
 }
 
-extension ResultRow {
+extension RowLabel {
     init(_ r: SearchResult) {
-        self.init(title: r.title, subtitle: r.subtitle, icon: r.icon, photo: r.photo.flatMap(URL.init(string:)), photoIsLogo: r.photoIsLogo,
-                  openText: r.openText, openNow: r.openNow)
+        // (the grey line of some places says already whether they are open)
+        let said = r.subtitle.contains("Open") || r.subtitle.contains("Closed")
+        self.init(title: Text(verbatim: r.title), subtitle: r.subtitle, icon: r.icon,
+                  open: said ? nil : r.openText.flatMap { $0.isEmpty ? nil : ($0, r.openNow) },
+                  photo: r.photo.flatMap(URL.init(string:)), photoIsLogo: r.photoIsLogo)
     }
 }
 
-/// The map's pin for a search result: a teardrop in the colour of its kind; the open one is larger.
-struct SearchPinView: View {
-    let icon: SearchIcon
-    var selected = false
+/// A small button at the end of a row: star, fill in.
+struct RowIconButton: View {
+    let symbol: String
+    let label: Text
+    var tint: AnyShapeStyle = AnyShapeStyle(.secondary)
+    let action: () -> Void
 
     var body: some View {
-        VStack(spacing: -4) {
-            Circle()
-                .fill(icon.tint.color)
-                .frame(width: 30, height: 30)
-                .overlay(Circle().strokeBorder(.white, lineWidth: 2))
-                .overlay {
-                    Image(systemName: icon.symbol).font(.system(size: 13, weight: .bold)).foregroundStyle(icon.tint.ink)
-                }
-            Image(systemName: "arrowtriangle.down.fill")
-                .font(.system(size: 9))
-                .foregroundStyle(icon.tint.color)
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(tint)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
         }
-        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-        .scaleEffect(selected ? 1.3 : 1, anchor: .bottom)
-        .animation(.spring(duration: 0.2), value: selected)
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// A row the search found for the typed text: a tap takes it; its star keeps it, its arrow puts its name into the field, and a
+/// stop has its departures. What the buttons do is also in its menu, under a swipe and among VoiceOver's actions.
+struct FoundRow: View {
+    let result: SearchResult
+    @Environment(SearchStore.self) private var search
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var place: AppPlace { result.appPlace }
+    private var isStop: Bool { place.kind == .stop }
+    /// While Home or Work is being set a row only sets it.
+    private var isPlain: Bool { search.assigning != nil }
+
+    var body: some View {
+        let role = search.role(of: place)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Button { search.pick(result) } label: { RowLabel(result) }
+                    .buttonStyle(.row)
+                    .accessibilityActions { if !isPlain { PlaceActions(place: place, fill: { search.fill(result) }) } }
+                if !isPlain, !typeSize.isAccessibilitySize {
+                    Group {
+                        StarButton(place: place, role: role)
+                        RowIconButton(symbol: "arrow.up.left", label: Text("Fill in the search box")) { search.fill(result) }
+                    }
+                    .accessibilityHidden(true) // (they are actions of the row)
+                }
+            }
+            if !isPlain, isStop {
+                Button("Departures", systemImage: "clock") { search.openDepartures(place) }
+                    .buttonStyle(.chip())
+                    .padding(.leading, 48)
+                    .padding(.bottom, 10)
+                    .accessibilityHidden(true)
+            }
+        }
+        .contextMenu { if !isPlain { PlaceActions(place: place, fill: { search.fill(result) }) } }
+        .modifier(PlaceSwipes(place: place, isOn: !isPlain))
+    }
+}
+
+/// The star of a row: filled when the place is saved; the house or the case of your home and work, which are changed elsewhere.
+struct StarButton: View {
+    let place: AppPlace
+    let role: SavedRole?
+    @Environment(SearchStore.self) private var search
+
+    var body: some View {
+        switch role {
+        case .home, .work:
+            RowIconButton(symbol: role == .home ? "house.fill" : "briefcase.fill", label: role == .home ? Text("Saved as Home") : Text("Saved as Work"),
+                          tint: AnyShapeStyle(Palette.accentInk)) {}
+                .disabled(true)
+        case .fav, nil:
+            RowIconButton(symbol: role == nil ? "star" : "star.fill", label: role == nil ? Text("Save this place") : Text("Remove from saved places"),
+                          tint: role == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accentInk)) { search.toggleStar(place) }
+                .sensoryFeedback(.selection, trigger: role)
+        }
+    }
+}
+
+/// What can be done with a place anywhere it is listed: a menu, or VoiceOver's actions.
+struct PlaceActions: View {
+    let place: AppPlace
+    var fill: (() -> Void)?
+    @Environment(SearchStore.self) private var search
+
+    var body: some View {
+        let role = search.role(of: place)
+        Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") { search.plan(to: place) }
+        Button("Start here", systemImage: "location") { search.startHere(place) }
+        if place.kind == .stop { Button("Departures", systemImage: "clock") { search.openDepartures(place) } }
+        if role == nil {
+            Button("Save", systemImage: "star") { search.toggleStar(place) }
+        } else if role == .fav {
+            Button("Remove from saved places", systemImage: "star.slash") { search.toggleStar(place) }
+        }
+        if role != .home { Button("Set as Home", systemImage: "house") { search.setRole(.home, place) } }
+        if role != .work { Button("Set as Work", systemImage: "briefcase") { search.setRole(.work, place) } }
+        if let fill { Button("Fill in the search box", systemImage: "arrow.up.left", action: fill) }
+    }
+}
+
+/// The swipes of a listed place: to the right for directions, to the left for the star.
+struct PlaceSwipes: ViewModifier {
+    let place: AppPlace
+    var isOn = true
+    @Environment(SearchStore.self) private var search
+
+    func body(content: Content) -> some View {
+        let role = search.role(of: place)
+        content
+            .swipeActions(edge: .leading) {
+                if isOn { Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill") { search.plan(to: place) }.tint(Palette.accent) }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if isOn, role == nil || role == .fav {
+                    Button(role == nil ? "Save" : "Remove", systemImage: role == nil ? "star.fill" : "star.slash.fill") { search.toggleStar(place) }
+                        .tint(role == nil ? Palette.accent : Palette.rose)
+                }
+            }
     }
 }

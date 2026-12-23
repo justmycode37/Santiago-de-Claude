@@ -189,6 +189,14 @@ final class SearchSession {
         start(text)
     }
 
+    /// "Try again" after a failure.
+    func again() {
+        guard text.utf16.count >= 2 else { return }
+        waitsForNetwork = false
+        if results.isEmpty { message = .searching }
+        start(text)
+    }
+
     private func start(_ q: String) {
         searchID += 1
         isDone = false

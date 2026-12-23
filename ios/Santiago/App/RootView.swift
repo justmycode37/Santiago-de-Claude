@@ -58,5 +58,6 @@ struct MainSheet: View {
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()
         .sensoryFeedback(.selection, trigger: app.detent)
+        .searchNotices()
     }
 }
