@@ -72,13 +72,14 @@ final class WorldMap: MapWorld {
     private let beat: WorldBeat
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
+    private let prefetch: WorldPrefetch
     private var isOffline = false
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
 
     init?(_ host: MapHost, device: (any MTLDevice)?) {
         guard let device, let r = WorldRenderer(device: device, feed: TileFeed()) else { return nil }
-        (self.host, renderer, beat) = (host, r, WorldBeat(rate: UIScreen.main.maximumFramesPerSecond))
+        (self.host, renderer, beat, prefetch) = (host, r, WorldBeat(rate: UIScreen.main.maximumFramesPerSecond), WorldPrefetch(feed: r.context.feed))
         themeChanged(host.theme)
         r.wantsFrame = { [weak self] in
             // (not from within a frame: the map would take it as part of this one)
@@ -103,6 +104,15 @@ final class WorldMap: MapWorld {
         strain()
         WorldParts.add(to: r)
         cover()
+        watchFlatRest()
+        // (saved Home and Work, once the first screen has settled; never in Low Data Mode)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard let self else { return }
+            let saved = SavedPlaces()
+            let places = [saved.get(.home), saved.get(.work)].compactMap { $0.map { CLLocationCoordinate2D(latitude: $0.p.lat, longitude: $0.p.lon) } }
+            if !places.isEmpty { self.prefetch.setSaved(places) }
+        }
         // (for the next start; not while the map is still being drawn for the first time)
         Task(priority: .background) {
             try? await Task.sleep(for: .seconds(20))
@@ -113,6 +123,7 @@ final class WorldMap: MapWorld {
     isolated deinit {
         watching.forEach(NotificationCenter.default.removeObserver)
         path.cancel()
+        prefetch.stop()
     }
 
     private func cover() {
@@ -125,8 +136,23 @@ final class WorldMap: MapWorld {
         if was, !isCovered { layerNow?.setNeedsDisplay() }
     }
 
+    private func watchFlatRest() {
+        guard let host else { return }
+        let viewport = withObservationTracking { host.model.viewport } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.watchFlatRest() }
+        }
+        if let v = viewport, !isCovered, v.pitch <= WorldFrame.flat, v.zoom >= 13.5 {
+            prefetch.setFlatRest(v.center)
+        } else {
+            prefetch.setFlatRest(nil)
+        }
+    }
+
     private func network(_ offline: Bool, _ lean: Bool) {
         renderer.context.lean = lean
+        renderer.context.feed.isConstrained = lean
+        prefetch.setNetwork(offline: offline, lean: lean)
+        if !offline, !lean, !WorldLoadMode.legacy { TileFeed.warmConnections() }
         if isOffline, !offline { renderer.context.feed.again() }
         isOffline = offline
     }
@@ -158,7 +184,10 @@ final class WorldMap: MapWorld {
         return (r.middle, r.zoom)
     }
 
-    func fly(to c: CLLocationCoordinate2D, takes: Double) { renderer.fly(to: c, takes: takes) }
+    func fly(to c: CLLocationCoordinate2D, takes: Double) {
+        prefetch.setDestination(c)
+        renderer.fly(to: c, takes: takes)
+    }
     func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
@@ -169,6 +198,16 @@ final class WorldMap: MapWorld {
         renderer.context.look = look
     }
 
-    /// (the journey's line and what else lies on the map: the world's own ribbon, not yet there)
-    func shapesChanged() {}
+    /// (the journey's line and what else lies on the map: the world's own ribbon, not yet there; meanwhile prefetch its stops)
+    func shapesChanged() {
+        guard let host else { return }
+        var stops: [CLLocationCoordinate2D] = []
+        for placed in host.shapes where placed.shape.band == .journey {
+            if case let .line(coords) = placed.shape.geometry {
+                if let first = coords.first { stops.append(first) }
+                if let last = coords.last { stops.append(last) }
+            }
+        }
+        prefetch.setJourneyStops(stops)
+    }
 }
