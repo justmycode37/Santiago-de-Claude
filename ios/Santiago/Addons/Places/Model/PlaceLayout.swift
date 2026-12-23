@@ -12,7 +12,7 @@ nonisolated enum PlaceLayout {
     /// An icon's size on screen, in points.
     static let iconSize = 26.0
     /// Names show under the icons from this zoom.
-    static let labelZoom = 17.5
+    static let labelZoom = 18.0
 
     /// The web zoom level of a map that shows `longitudeDelta` degrees across `width` points.
     static func zoom(longitudeDelta: Double, width: Double = 390) -> Double {

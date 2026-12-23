@@ -25,7 +25,7 @@ struct AddonStores: ViewModifier {
 
     private var mapState: MapState {
         let s = app.settings.settings
-        return MapState(region: app.visibleRegion.map(RegionKey.init), hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
+        return MapState(region: app.visibleRegion.map { RegionKey($0) }, hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
                         placesOn: addons.isEnabled(.places), eventsOn: addons.isEnabled(.events))
     }
 

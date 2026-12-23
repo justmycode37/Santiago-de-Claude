@@ -71,7 +71,7 @@ struct PlaceSheet: View {
                 Text(current.name).font(.title2.weight(.bold))
                 if let kind = kindLine { Text(kind).font(.subheadline).foregroundStyle(.secondary) }
                 if let open = details.open {
-                    Text(open.text).font(.subheadline.weight(.semibold)).foregroundStyle(open.open ? Palette.accentInk : Palette.alert)
+                    Text(open.text).font(.subheadline.weight(.semibold)).foregroundStyle(open.open.map { $0 ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(Palette.alert) } ?? AnyShapeStyle(.secondary))
                 }
             }
         }
