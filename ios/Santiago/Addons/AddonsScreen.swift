@@ -91,8 +91,12 @@ struct AddonsScreen: View {
                           symbol: "cube.transparent", color: .navy, isOn: $store.settings.stations3dMap)
             SettingToggle(title: "First-person walk-through", note: "The 3D station view offers a walk-through from your eye level.",
                           symbol: "eye.fill", color: .navy, isOn: $store.settings.firstPerson)
-        case .ar:
+        case .ar, .hiking:
             EmptyView()
+        case .ski:
+            OutdoorSettings(sport: .ski)
+        case .mtb:
+            OutdoorSettings(sport: .mtb)
         case .events:
             SettingToggle(title: "Community events", note: "Show events on the map.", symbol: "calendar", color: .tang,
                           isOn: layerBinding(.events))
@@ -163,7 +167,7 @@ struct AddonIcon: View {
     var body: some View {
         Image(systemName: addon.symbol)
             .font(.system(size: 18, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(addon.ink)
             .frame(width: 40, height: 40)
             .background(addon.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .accessibilityHidden(true)
