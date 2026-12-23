@@ -14,8 +14,11 @@ final class SportRecorder {
             tracker = SportTracker(sport)
             if !isOn { save() }
             defaults.set(isOn, forKey: key("track"))
+            stoppedOn = nil
         }
     }
+    /// The day it was stopped by hand ("2026-12-24"): on that day nothing is measured.
+    var stoppedOn: String? { didSet { defaults.set(stoppedOn, forKey: key("stopped")) } }
     /// The pace ways are planned with, by name; "Mine": the one measured.
     private var paceName: String { didSet { defaults.set(paceName, forKey: key("pace")) } }
 
@@ -33,6 +36,7 @@ final class SportRecorder {
         tracker = SportTracker(sport)
         history = (try? Data(contentsOf: file)).map { SportHistory(sport, data: $0) } ?? SportHistory(sport)
         isOn = defaults.bool(forKey: "santiago.\(sport.rawValue).track")
+        stoppedOn = defaults.string(forKey: "santiago.\(sport.rawValue).stopped")
         paceName = defaults.string(forKey: "santiago.\(sport.rawValue).pace") ?? ""
     }
 

@@ -71,8 +71,12 @@ symbols on a card's ground, as places are; the open one is in the accent.
   compared with the web's while porting.
 - `SportRecorder`: "Track my skiing speed". Only sums by day are kept, in a file left out of backups.
 - `SportWatch`: when that goes on with the phone locked. It begins within 1 km of an area's run, trail or lift, with the app open or a journey
-  followed (iOS lets nothing start in the background), and ends 2 km from them. After ten minutes in one place only a rough fix every 50 m is
-  asked for; after three hours with nothing measured it ends, until the app is opened. It needs "Precise Location".
+  followed (iOS lets nothing start in the background), and ends 2 km from them (and as far again as the fix may be off; one rougher than
+  500 m says nothing). After ten minutes in one place only rough fixes are asked for. With nothing measured for three hours it ends, until the
+  app is opened: after 20 minutes already before the first run or trail (many live beside one), counted from the last lift. No fix may come
+  while you stay, so `SportStore` also keeps the time. For its timer iOS must keep the app awake: hence no `distanceFilter` at rest
+  (`LocationPlan`). It needs "Precise Location". `SportMeasuringRow` says that it goes on, on an area's card and in Settings › Privacy, and
+  stops it for the day (`SportRecorder.stoppedOn`).
 - `LiftStates`: "Lift busyness", off until switched on. Only then LiftRadar is asked, about the areas in view or on the way, once
   an hour each. Requests carry nothing of the traveller.
 - `SiteFiles`: the areas come from the web app's site, one file at a time. A copy under a day old is used as it is, an older one when

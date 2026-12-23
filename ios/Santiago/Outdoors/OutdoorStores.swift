@@ -48,6 +48,13 @@ final class Outdoors {
             for s in [ski, bike] { s.position(fix, simulated: l.sourceInformation?.isSimulatedBySoftware == true) }
             location.want(locationNeeds(isPrecise: location.isPrecise), for: "outdoors")
         }
+        // (it also ends by its time, when no fix comes)
+        for s in [ski, bike] {
+            s.onWatching = { [weak self, weak location] in
+                guard let self, let location else { return }
+                location.want(locationNeeds(isPrecise: location.isPrecise), for: "outdoors")
+            }
+        }
     }
 
     /// The piste map over everything (`AppModel.uncover` closes it).

@@ -40,7 +40,8 @@ nonisolated struct LocationPlan: Equatable, Sendable {
         case .coarse where !rests: return LocationPlan(accuracy: .kilometre, filterM: 500, compass: compass)
         case .off, .coarse: break
         }
-        guard isInFront else { return rests ? LocationPlan(accuracy: .hundredMetres, filterM: 50) : LocationPlan(runs: false) }
+        // (no filter by distance: with one, no fix comes while you stay, and iOS may put the app to sleep before the day's time is up)
+        guard isInFront else { return rests ? LocationPlan(accuracy: .hundredMetres) : LocationPlan(runs: false) }
         if !isSettled || !needs.isDisjoint(with: [.map, .way, .camera, .measure]) { return LocationPlan(compass: compass) }
         return LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: compass)
     }
