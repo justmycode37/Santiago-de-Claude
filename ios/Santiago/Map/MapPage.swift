@@ -31,7 +31,6 @@ struct MapPage: View {
             .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
-            .onChange(of: app.mapPath) { old, path in search.mapReturn?.moved(from: old, to: path, willReturn: live.stopFollowing) }
             .onAppear(perform: addLayers)
     }
 
