@@ -23,6 +23,7 @@ struct WhereField: View {
     let leave: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .title2) private var scale = 1.0
     private var pin: CGFloat { 24 * min(scale, 1.4) }
 
@@ -30,7 +31,7 @@ struct WhereField: View {
         HStack(spacing: 12) {
             box
             if isSearching {
-                RoundButton("xmark", label: "Close the search", action: leave).transition(.opacity.combined(with: .move(edge: .trailing)))
+                RoundButton("xmark", label: "Close the search", action: leave).transition(still ? .opacity : .opacity.combined(with: .move(edge: .trailing)))
             }
         }
         .animation(.smooth(duration: 0.3), value: isSearching)
