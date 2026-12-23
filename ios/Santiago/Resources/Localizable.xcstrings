@@ -4179,7 +4179,6 @@
       }
     },
     "About": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -11790,28 +11789,6 @@
         }
       }
     },
-    "Day and night": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tag und Nacht"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jour et nuit"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Giorno e notte"
-          }
-        }
-      }
-    },
     "Day before a public holiday": {
       "extractionState": "manual",
       "localizations": {
@@ -12965,28 +12942,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Traccia un percorso sulla mappa e percorrilo"
-          }
-        }
-      }
-    },
-    "Draws the map of the tour, always the same square in Bern, under Apple’s own privacy policy.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeichnet die Karte der Tour, immer denselben Platz in Bern, gemäss der eigenen Datenschutzrichtlinie von Apple."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dessine la carte de la visite, toujours la même place à Berne, selon la politique de confidentialité d’Apple."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disegna la mappa del tour, sempre la stessa piazza di Berna, secondo l’informativa sulla privacy di Apple."
           }
         }
       }
@@ -14961,7 +14916,6 @@
       }
     },
     "Fee": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -15558,8 +15512,7 @@
             "value": "Piano"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Floor unknown · ±%lld m": {
       "localizations": {
@@ -17262,28 +17215,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Riceve le stazioni e gli orari di un viaggio che apri, per il prezzo del biglietto. Se il nostro server non conosce le carrozze di un treno, riceve anche quale treno guardi e il giorno. Se non sa quanto è pieno il treno, riceve la stazione di salita e l’orario di partenza."
-          }
-        }
-      }
-    },
-    "Gets the stations and times of a journey you open, for its ticket price. Where our server does not know how full the train is, it also gets your boarding station and departure time.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erhält für den Billettpreis die Bahnhöfe und Zeiten einer Verbindung, die Sie öffnen. Weiss unser Server nicht, wie voll der Zug ist, erhält es auch Ihren Einstiegsbahnhof und die Abfahrtszeit."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reçoit les gares et les heures d’un trajet que vous ouvrez, pour le prix du billet. Si notre serveur ne connaît pas l’affluence du train, il reçoit aussi votre gare de départ et l’heure de départ."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Riceve le stazioni e gli orari di un viaggio che apri, per il prezzo del biglietto. Se il nostro server non sa quanto è pieno il treno, riceve anche la stazione di salita e l’orario di partenza."
           }
         }
       }
@@ -25377,7 +25308,8 @@
             "value": "Partenze nelle vicinanze"
           }
         }
-      }
+      },
+      "extractionState": "manual"
     },
     "Nearby · ahead": {
       "localizations": {
@@ -27248,28 +27180,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna fermata vicino a te"
-          }
-        }
-      }
-    },
-    "No stops nearby. Move the map or search for a stop.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Haltestellen in der Nähe. Karte verschieben oder eine Haltestelle suchen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun arrêt à proximité. Déplacez la carte ou recherchez un arrêt."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nessuna fermata nelle vicinanze. Sposta la mappa o cerca una fermata."
           }
         }
       }
@@ -32905,6 +32815,29 @@
         }
       }
     },
+    "Public toilet": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffentliches WC"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toilettes publiques"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WC pubblico"
+          }
+        }
+      }
+    },
     "Public toilets (with fees, wheelchair access and Eurokey), drinking water, pharmacies, help and advice, benches and more across Switzerland, as icons on the map with a card each. Pick which kinds under Map layers. The search finds places without it.": {
       "localizations": {
         "de": {
@@ -34637,7 +34570,6 @@
       }
     },
     "Run by": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -50168,28 +50100,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mentre si segue un viaggio: di nuovo la posizione esatta quando si lascia il percorso a piedi."
-          }
-        }
-      }
-    },
-    "While you follow a trip, the Lock Screen and the Dynamic Island show its next step, and notifications tell you when to get off and if a platform changes or a ride is cancelled.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Während Sie eine Reise mitverfolgen, zeigen der Sperrbildschirm und die Dynamic Island den nächsten Schritt, und Mitteilungen sagen, wann Sie aussteigen und ob ein Gleis ändert oder eine Fahrt ausfällt."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pendant que vous suivez un trajet, l’écran verrouillé et la Dynamic Island affichent l’étape suivante, et des notifications vous indiquent quand descendre et si une voie change ou une course est supprimée."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mentre si segue un viaggio, la schermata di blocco e la Dynamic Island mostrano il prossimo passo, e delle notifiche avvisano quando scendere e se un binario cambia o una corsa è soppressa."
           }
         }
       }
