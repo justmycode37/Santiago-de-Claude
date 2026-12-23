@@ -59,6 +59,16 @@ struct SourcesTests {
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
     }
 
+    /// What is felt is said by its meaning: `.haptic(_:trigger:)` and `Haptics.play(_:)`. docs/design.md, "Haptics".
+    @Test func hapticsAreSaidByTheirMeaning() throws {
+        try #require(Self.app.count > 100)
+        for s in Self.app where s.name != "Haptics.swift" {
+            for (i, line) in s.lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                #expect(!line.contains("sensoryFeedback") && !line.contains("FeedbackGenerator") && !line.contains("CHHapticEngine"), "\(s.name):\(i + 1)")
+            }
+        }
+    }
+
     @Test func englishStringsAreFound() {
         func found(_ code: String) -> [String] { Self.englishStrings(Source(name: "x", lines: code.components(separatedBy: "\n"))).map(\.words) }
         #expect(found(#"var a: String { "Not now" }"#) == ["Not now"])

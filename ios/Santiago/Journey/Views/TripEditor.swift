@@ -36,7 +36,6 @@ struct TripEditor: View {
                 if was != settings.settings.planOptions, app.to != nil { app.planTripAgain() }
             }
         }
-        .sensoryFeedback(.selection, trigger: store.query)
     }
 
     // MARK: The ends
@@ -56,7 +55,7 @@ struct TripEditor: View {
             row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.origin == nil)
             line
             if let via = store.via {
-                row(.via, name: via.place.title, isPlaceholder: false, clear: { store.via = nil; app.planTripAgain() })
+                row(.via, name: via.place.title, isPlaceholder: false, clear: { Haptics.play(.select); store.via = nil; app.planTripAgain() })
                 line
             }
             row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil, clear: app.to == nil ? nil : { clear() })
@@ -126,6 +125,7 @@ struct TripEditor: View {
     }
 
     private func swap() {
+        Haptics.play(.swap)
         let start = app.origin
         // (where the traveller was when it became the destination is not where they start from now)
         app.from = app.to?.kind == .currentLocation && app.location.location != nil ? nil : app.to
@@ -226,7 +226,7 @@ struct TripSheets: ViewModifier {
                 case .end(let end):
                     PlacePicker(end: end, stationsOnly: end == .via && !store.features.contains("via_place"), asksForStart: store.join?.needsStart == true) { pick(end, $0) }
                 case .time:
-                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { store.query = $0; app.planTripAgain() }
+                    JourneyTimeSheet(query: store.query, meta: app.kante.knownMeta, journey: store.timeline) { Haptics.play(.select); store.query = $0; app.planTripAgain() }
                 case .options:
                     TripOptionsSheet { wantsSettings = true; app.tripSheet = nil }
                 }
@@ -234,6 +234,7 @@ struct TripSheets: ViewModifier {
     }
 
     private func pick(_ end: TripEnd, _ place: AppPlace?) {
+        Haptics.play(.select)
         switch end {
         case .from:
             app.from = place
@@ -259,7 +260,7 @@ private struct TripOptionsSheet: View {
             GroupedList {
                 if let via = store.via {
                     Section {
-                        Picker("Minimum stay at the via stop", selection: Binding(get: { store.via?.stayS ?? 0 }, set: { store.via?.stayS = $0; app.planTripAgain() })) {
+                        Picker("Minimum stay at the via stop", selection: Binding(get: { store.via?.stayS ?? 0 }, set: { Haptics.play(.select); store.via?.stayS = $0; app.planTripAgain() })) {
                             ForEach(JourneyVia.stays(with: via.stayS), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
                         }
                     } header: { Text(verbatim: via.place.title).textCase(nil) }

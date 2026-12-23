@@ -31,7 +31,7 @@ struct JourneyTimeSheet: View {
         NavigationStack {
             GroupedList {
                 Section {
-                    Picker("Time", selection: $arriveBy) {
+                    Picker("Time", selection: Binding(get: { arriveBy }, set: { Haptics.play(.select); arriveBy = $0 })) {
                         Text("Depart at").tag(false)
                         Text("Arrive by").tag(true)
                     }

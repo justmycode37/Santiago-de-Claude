@@ -26,6 +26,7 @@ struct SantiagoApp: App {
                 .liveStores(live)
                 .modifier(AppLanguageRoot(settings: app.settings))
                 .preferredColorScheme(colorScheme)
+                .onChange(of: app.settings.settings.haptics, initial: true) { Haptics.isOn = $1 }
                 #if DEBUG
                 .task { await DebugScene.run(app) }
                 #endif

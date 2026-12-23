@@ -210,11 +210,11 @@ struct DeparturesScreen: View {
             }
             .padding(.horizontal, -20)
             .padding(.bottom, 8)
-            .sensoryFeedback(.selection, trigger: model.edge?.key)
         }
     }
 
     private func pick(_ p: String?) {
+        if model.edge?.key != p { Haptics.play(.select) }
         model.choose(p)
         limit = DepartureBoard.few
         if let at = point?.coordinate { app.map.show(at, zoom: max(17, app.map.zoom)) }
@@ -247,7 +247,7 @@ struct DeparturesScreen: View {
                 }
                 if board.hasMore {
                     Divider()
-                    Button { withAnimation(.snappy) { limit += DepartureBoard.few } } label: {
+                    Button { Haptics.play(.select); withAnimation(.snappy) { limit += DepartureBoard.few } } label: {
                         Label("Later departures", systemImage: "chevron.down").labelStyle(TightLabel(spacing: 6)).font(.subheadline.weight(.semibold))
                             .foregroundStyle(Palette.accentInk).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }

@@ -297,6 +297,7 @@ final class SearchStore {
     func pick(_ r: SearchResult) {
         app?.detent = .half
         if let role = assigning { assign(role, r.appPlace); return }
+        Haptics.play(.select)
         setQuery("")
         if r.isPlace { select(r) } else { plan(to: r.appPlace) }
     }
@@ -305,6 +306,7 @@ final class SearchStore {
         if assigning != nil {
             guard case .place = e.item else { return } // (a category or a trip is nobody's home)
         }
+        if case .place = e.item {} else { Haptics.play(.select) }
         switch e.item {
         case .place(let p): pick(p.searchResult)
         case .category(let c):
@@ -318,7 +320,7 @@ final class SearchStore {
         if let role = assigning { assign(role, r.appPlace); return }
         setQuery("")
         // Home and Work are planned at once, a starred place as picking it in the list would
-        if s.role == .fav { pick(r) } else { plan(to: r.appPlace) }
+        if s.role == .fav { pick(r) } else { Haptics.play(.select); plan(to: r.appPlace) }
     }
 
     private var ends: TripEnds? { app.map { TripEnds(trip: $0, history: history) } }
@@ -346,7 +348,7 @@ final class SearchStore {
         } else {
             app.popToRoot()
             app.searching = true
-            flash(String(localized: "Your trip starts at \(place.name). Where to?"))
+            flash(String(localized: "Your trip starts at \(place.name). Where to?"), .hint)
         }
     }
 
@@ -431,7 +433,11 @@ final class SearchStore {
 
 /// What `SearchStore.flash` says.
 struct SearchNotice: Identifiable {
-    enum Kind { case info, done }
+    /// Something is in the way; it is done; what to do next, or what the app found by itself.
+    enum Kind {
+        case info, done, hint
+        var haptic: Haptic? { switch self { case .info: .warning; case .done: .success; case .hint: nil } }
+    }
     var id: Int
     var text: String
     var kind: Kind

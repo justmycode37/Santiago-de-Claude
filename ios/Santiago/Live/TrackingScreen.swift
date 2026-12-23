@@ -155,7 +155,7 @@ private struct TripButtons: View {
             if !tracking.isArrived {
                 glass(Text("End"), action: onEnd).accessibilityLabel("End following")
                 if title == nil, tracking.camera.state != .on, tracking.isLive, !tracking.gpsOff, !tracking.gpsRough {
-                    glass(Text("Recenter")) { tracking.camera.start() }.accessibilityLabel("Back to where you are")
+                    glass(Text("Recenter")) { Haptics.play(.select); tracking.camera.start() }.accessibilityLabel("Back to where you are")
                 }
             }
             if title == nil { Spacer(minLength: 0) }

@@ -10,15 +10,27 @@ final class MenuState {
     /// It is in, or on its way in.
     private(set) var isOpen = false
     @ObservationIgnored private var start: CGFloat = 0
+    /// Where it would open or close: felt once each time the finger passes.
+    @ObservationIgnored private var turn = HapticPoint(0.5, slack: 0.04, isPast: false)
 
     static let motion = Animation.smooth(duration: 0.34)
 
     func open() { settle(true) }
     func close() { if isOpen || progress > 0 { settle(false) } }
 
-    func fingerDown() { start = progress }
-    func finger(moved: CGFloat, isRightToLeft: Bool) { progress = MenuProgress.at(start, moved: moved, isRightToLeft: isRightToLeft) }
-    func fingerUp(speed: CGFloat, isRightToLeft: Bool) { settle(MenuProgress.opens(progress, speed: speed, isRightToLeft: isRightToLeft)) }
+    func fingerDown() {
+        (start, turn) = (progress, HapticPoint(turn.at, slack: turn.slack, isPast: progress > turn.at))
+        Haptics.prepare(.snap)
+    }
+    func finger(moved: CGFloat, isRightToLeft: Bool) {
+        progress = MenuProgress.at(start, moved: moved, isRightToLeft: isRightToLeft)
+        if turn.passes(progress) { Haptics.play(.snap) }
+    }
+    func fingerUp(speed: CGFloat, isRightToLeft: Bool) {
+        let opens = MenuProgress.opens(progress, speed: speed, isRightToLeft: isRightToLeft)
+        if turn.settles(opens) { Haptics.play(.snap) }
+        settle(opens)
+    }
 
     private func settle(_ open: Bool) {
         withAnimation(Self.motion) { (isOpen, progress) = (open, open ? 1 : 0) }

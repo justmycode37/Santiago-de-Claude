@@ -29,7 +29,6 @@ struct LocateButton: View {
 
     var body: some View {
         RoundGlassButton(isOnMap ? symbol : "location", label: isOnMap ? label : "Show where I am", isOn: isOnMap && (map.follow != .none || tracking.camera.state == .on), action: locate)
-            .sensoryFeedback(.selection, trigger: map.follow)
             .onChange(of: app.location.isAuthorized) { _, may in
                 if may, wantsToFollow { app.page = .map; map.follow = .location }
                 wantsToFollow = false
@@ -63,8 +62,11 @@ struct LocateButton: View {
     private func locate() {
         switch app.location.authorization {
         case .notDetermined: wantsToFollow = true; app.location.start()
-        case .denied, .restricted: asksForLocation = true
+        case .denied, .restricted:
+            Haptics.play(.warning)
+            asksForLocation = true
         default:
+            Haptics.play(.select)
             app.location.start()
             // (under way the map goes with the trip)
             if tracking.isTracking {
@@ -90,7 +92,7 @@ private struct MapCompass: View {
         ZStack {
             if isTurned {
                 // (only the needle turns: glass that turns is drawn as large as the square round it)
-                Button { map.setCamera(heading: 0) } label: {
+                Button { Haptics.play(.select); map.setCamera(heading: 0) } label: {
                     Image(systemName: "location.north.fill")
                         .font(.system(size: 18, weight: .medium)).foregroundStyle(Color.primary)
                         .rotationEffect(.degrees(-heading))

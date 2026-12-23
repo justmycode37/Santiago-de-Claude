@@ -48,8 +48,9 @@ The app should feel as if Apple had made it: the map is the app, and glass float
 - **Symbols**: SF Symbols, hierarchical where it helps, `.symbolEffect` for state changes.
 - **Rows** are lists: inset grouped in Settings, plain in the sheet, 44 pt targets, swipe actions and context menus for
   what the web has as small buttons (forget, star, set as home).
-- **Motion** is the system's springs, short, and gives way to Reduce Motion. Haptics (`.sensoryFeedback`) on selection,
-  success and warnings, not on every tap.
+- **Motion** is the system's springs, short, and gives way to Reduce Motion.
+- **Haptics** say what a touch has changed, by its meaning: `.haptic(.select, trigger: x)`, `Haptics.play(.success)`
+  ([design.md](design.md#haptics)). Never `sensoryFeedback` or a feedback generator directly: `SourcesTests` finds them.
 - **Words** are the web app's: plain English, sentence case, no jargon, and errors that say what to do next. Every string is
   localizable: see [The app's language](#the-apps-language).
 - **Accessibility**: labels for icons, values for sliders, combined rows, announcements for get-off / missed / off-route.

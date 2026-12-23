@@ -45,7 +45,7 @@ struct PlaceListView: View {
             Button { search.showOpenOnly(!list.openNow) } label: { Label("Open now", systemImage: list.openNow ? "checkmark" : "clock") }
                 .buttonStyle(.chip(on: list.openNow))
                 .accessibilityAddTraits(list.openNow ? .isSelected : [])
-                .sensoryFeedback(.selection, trigger: list.openNow)
+                .haptic(.select, trigger: list.openNow)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)

@@ -29,7 +29,6 @@ struct VehicleCardScreen: View {
             if vehicles.tappedKey != key, vehicles.followedKey != key { vehicles.follow(key) }
         }
         .onDisappear { if !app.mapPath.contains(.vehicle(key)) { vehicles.close(key) } }
-        .sensoryFeedback(.selection, trigger: vehicles.followedKey)
     }
 
     private var content: some View {
@@ -99,8 +98,8 @@ struct VehicleCardScreen: View {
     /// They float at the foot of the sheet: following it, and the journey from on board it to the destination chosen.
     private var actions: some View {
         let isFollowed = vehicles.followedKey == key, isMine = onboard.available && !tracking.isTracking
-        return FootBar(title: isFollowed ? nil : "Follow") { vehicles.follow(key) } others: {
-            if isFollowed { word(Text("Stop following")) { vehicles.stopFollowing() } }
+        return FootBar(title: isFollowed ? nil : "Follow") { Haptics.play(.select); vehicles.follow(key) } others: {
+            if isFollowed { word(Text("Stop following")) { Haptics.play(.select); vehicles.stopFollowing() } }
             if isMine { word(Text("I’m on this")) { Task { await onboard.choose(vehicle: key) } } }
             if isFollowed { Spacer(minLength: 0) }
         }

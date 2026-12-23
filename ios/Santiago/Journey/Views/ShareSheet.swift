@@ -18,7 +18,7 @@ struct JourneySharing: ViewModifier {
                 guard let asked = share else { return }
                 let link = await asked.link()
                 guard !Task.isCancelled, share?.id == asked.id else { return }
-                if let link { items = ShareItems(items: [link.text, link.url]) } else { failed = true }
+                if let link { items = ShareItems(items: [link.text, link.url]) } else { failed = true; Haptics.play(.failure) }
                 share = nil
             }
             .sheet(item: $items) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
@@ -42,6 +42,10 @@ struct ShareItems: Identifiable {
 
 struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let page = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        page.completionWithItemsHandler = { _, isDone, _, _ in if isDone { Haptics.play(.success) } }
+        return page
+    }
     func updateUIViewController(_ page: UIActivityViewController, context: Context) {}
 }

@@ -28,9 +28,10 @@ struct DemoPage: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bar }
         .animation(.easeOut(duration: 0.5), value: player.planVisible)
-        .sensoryFeedback(.impact(weight: .light), trigger: player.holding) { _, now in now }
-        .sensoryFeedback(.selection, trigger: player.act)
-        .sensoryFeedback(.success, trigger: player.arrived) { _, now in now }
+        .haptic(.lift, trigger: player.holding) { $1 }
+        // (as on a real trip)
+        .haptic(.next, trigger: player.act) { $1 > 1 }
+        .haptic(.arrived, trigger: player.arrived) { $1 }
         .onChange(of: player.arrived) { _, here in
             if here { AccessibilityNotification.Announcement(String(localized: "You have arrived at the main station. Continue to the questions.")).post() }
         }

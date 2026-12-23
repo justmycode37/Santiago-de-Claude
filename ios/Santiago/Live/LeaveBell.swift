@@ -14,17 +14,24 @@ struct LeaveBell: View {
     var body: some View {
         let isSet = reminders.rules.isLeaveSet(timeline)
         if !tracking.follows(timeline.journey.id), reminders.rules.offersLeave(timeline, now: now) {
-            Button { Task { isRefused = !(await reminders.toggleLeave(timeline, journey: app.journeys.keepable(timeline))) } } label: {
+            Button(action: toggle) {
                 Text(isSet ? "Reminder set" : "Remind me")
             }
             .buttonStyle(.chip(on: isSet))
             .fixedSize()
-            .sensoryFeedback(.selection, trigger: isSet)
             .accessibilityLabel(isSet ? "Reminder set: cancel it" : "Remind me when to leave")
             .alert(Text("Notifications are off"), isPresented: $isRefused) {
                 Button("Settings") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) } }
                 Button("Not now", role: .cancel) {}
             } message: { Text("Allow them in Settings to be reminded when to leave.") }
+        }
+    }
+
+    /// (felt here: the reminder also goes by itself, once its time has come)
+    private func toggle() {
+        Task {
+            isRefused = !(await reminders.toggleLeave(timeline, journey: app.journeys.keepable(timeline)))
+            Haptics.play(isRefused ? .warning : .toggle(reminders.rules.isLeaveSet(timeline)))
         }
     }
 }
