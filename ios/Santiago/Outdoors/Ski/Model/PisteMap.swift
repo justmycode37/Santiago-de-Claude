@@ -9,20 +9,41 @@ nonisolated struct PisteMap: Hashable, Sendable {
     var width = 0.0
     var height = 0.0
     /// Empty: a page to open, not a picture.
-    var marks: [Mark] = []
+    var marks: [Mark] { didSet { fit = Self.fit(marks) } }
+    /// What the marks bend the picture by, worked out once for the map: `pixel` asks at every fix.
+    private var fit: Fit?
+
+    init(url: URL, width: Double = 0, height: Double = 0, marks: [Mark] = []) {
+        (self.url, self.width, self.height, self.marks) = (url, width, height, marks)
+        fit = Self.fit(marks)
+    }
 
     var isPicture: Bool { !marks.isEmpty }
 
     /// Where a place is in the picture. A piste map is painted, not measured: the marks are kept where they are, and what is
     /// between them bends along (a thin-plate-like fit: a sum of the distances to the marks, plus a flat part).
     func pixel(_ p: SportPoint) -> CGPoint? {
-        guard let first = marks.first else { return nil }
-        let n = marks.count, N = n + 3, k = SportGeo.cosLat(first.at.lat)
-        func basis(_ q: SportPoint) -> [Double] {
-            let u = (q.lon - first.at.lon) * k, v = q.lat - first.at.lat
-            return marks.map { hypot(u - ($0.at.lon - first.at.lon) * k, v - ($0.at.lat - first.at.lat)) } + [1, u, v]
-        }
-        var a = marks.map { basis($0.at) + [$0.x, $0.y] }
+        guard let fit else { return nil }
+        let b = Self.basis(p, marks)
+        func value(_ weights: [Double]) -> Double { zip(b, weights).reduce(0) { $0 + $1.0 * $1.1 } }
+        let x = value(fit.x), y = value(fit.y)
+        return x.isFinite && y.isFinite ? CGPoint(x: x, y: y) : nil
+    }
+
+    /// The weight of each mark, and of the flat part.
+    private struct Fit: Hashable, Sendable { var x: [Double], y: [Double] }
+
+    /// How far a place is from each mark, and the flat part.
+    private static func basis(_ q: SportPoint, _ marks: [Mark]) -> [Double] {
+        let at = marks[0].at, k = SportGeo.cosLat(at.lat), u = (q.lon - at.lon) * k, v = q.lat - at.lat
+        return marks.map { hypot(u - ($0.at.lon - at.lon) * k, v - ($0.at.lat - at.lat)) } + [1, u, v]
+    }
+
+    /// nil: there are no marks, or they lie in one line.
+    private static func fit(_ marks: [Mark]) -> Fit? {
+        guard !marks.isEmpty else { return nil }
+        let n = marks.count, N = n + 3
+        var a = marks.map { basis($0.at, marks) + [$0.x, $0.y] }
         for j in n..<N { a.append((0..<n).map { a[$0][j] } + [0, 0, 0, 0, 0]) }
         for c in 0..<N {
             var r = c
@@ -35,10 +56,7 @@ nonisolated struct PisteMap: Hashable, Sendable {
                 for j in c..<N + 2 { a[i][j] -= f * a[c][j] }
             }
         }
-        let b = basis(p)
-        func value(_ column: Int) -> Double { b.enumerated().reduce(0) { $0 + $1.element * a[$1.offset][N + column] / a[$1.offset][$1.offset] } }
-        let x = value(0), y = value(1)
-        return x.isFinite && y.isFinite ? CGPoint(x: x, y: y) : nil
+        return Fit(x: (0..<N).map { a[$0][N] / a[$0][$0] }, y: (0..<N).map { a[$0][N + 1] / a[$0][$0] })
     }
 
     /// The same, where the map shows the place: within 1.5 km of a mark, and inside the picture.
