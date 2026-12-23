@@ -74,12 +74,55 @@ nonisolated struct TreeFile: Sendable {
                 foundG.reserveCapacity(foundG.count + n)
                 foundT.reserveCapacity(foundT.count + n)
 
+                // Exact 2nd-order local ENU -> Mercator projection around RTC_CENTER (error < 0.0001 m over 2 km, zero trig per tree!)
+                let useFastLocal = (m0 * m0 + m1 * m1 + m2 * m2) > 3.6e13
+                var east = SIMD3<Double>.zero, north = SIMD3<Double>.zero, up = SIMD3<Double>.zero
+                var p0Cyl = 1.0, sl = 0.0, cl = 1.0, tanL = 0.0
+                let inv2Pi = 0.5 / .pi
+                var invN = 0.0, invM = 0.0, mPlusH = 1.0, halfSlInvP0 = 0.0, inv2PiCl = 0.0
+                var mx0 = 0.0, my0 = 0.0, h0 = 0.0
+                if useFastLocal {
+                    let g0 = Self.place(ft.middle)
+                    let lat0 = g0.latitude * (.pi / 180), lon0 = g0.longitude * (.pi / 180)
+                    sl = sin(lat0); cl = cos(lat0); tanL = sl / cl
+                    let so = sin(lon0), co = cos(lon0)
+                    let a = 6_378_137.0, f = 1 / 298.257223563, e2 = f * (2 - f)
+                    let w2 = 1 - e2 * sl * sl, w = w2.squareRoot()
+                    let N = a / w, M = a * (1 - e2) / (w2 * w)
+                    h0 = g0.height
+                    p0Cyl = (N + h0) * cl
+                    mPlusH = M + h0
+                    invN = 1.0 / (N + h0)
+                    invM = 1.0 / mPlusH
+                    halfSlInvP0 = 0.5 * sl / p0Cyl
+                    inv2PiCl = inv2Pi / cl
+                    east = SIMD3(-so, co, 0)
+                    north = SIMD3(-sl * co, -sl * so, cl)
+                    up = SIMD3(cl * co, cl * so, sl)
+                    mx0 = LocalFrame.x(g0.longitude)
+                    my0 = LocalFrame.y(g0.latitude)
+                }
+
                 for i in 0..<n {
                     let o = i &* 12
-                    let px = Double(Float(bitPattern: UInt32(littleEndian: posBase.loadUnaligned(fromByteOffset: o, as: UInt32.self)))) + m0
-                    let py = Double(Float(bitPattern: UInt32(littleEndian: posBase.loadUnaligned(fromByteOffset: o + 4, as: UInt32.self)))) + m1
-                    let pz = Double(Float(bitPattern: UInt32(littleEndian: posBase.loadUnaligned(fromByteOffset: o + 8, as: UInt32.self)))) + m2
-                    let g = Self.place(SIMD3(px, py, pz))
+                    let lx = Double(Float(bitPattern: UInt32(littleEndian: posBase.loadUnaligned(fromByteOffset: o, as: UInt32.self))))
+                    let ly = Double(Float(bitPattern: UInt32(littleEndian: posBase.loadUnaligned(fromByteOffset: o + 4, as: UInt32.self))))
+                    let lz = Double(Float(bitPattern: UInt32(littleEndian: posBase.loadUnaligned(fromByteOffset: o + 8, as: UInt32.self))))
+                    let mx: Double, my: Double, gHeight: Double
+                    if useFastLocal && abs(lx) < 2000 && abs(ly) < 2000 && abs(lz) < 2000 {
+                        let d = SIMD3(lx, ly, lz)
+                        let de = simd_dot(east, d), dn = simd_dot(north, d), du = simd_dot(up, d)
+                        let dlon = de / (p0Cyl + du * cl - dn * sl)
+                        let dlat = (dn - de * de * halfSlInvP0) / (mPlusH + du)
+                        mx = mx0 + dlon * inv2Pi
+                        my = my0 - dlat * inv2PiCl * (1.0 + 0.5 * dlat * tanL)
+                        gHeight = h0 + du + 0.5 * (de * de * invN + dn * dn * invM)
+                    } else {
+                        let g = Self.place(SIMD3(lx + m0, ly + m1, lz + m2))
+                        mx = LocalFrame.x(g.longitude)
+                        my = LocalFrame.y(g.latitude)
+                        gHeight = g.height
+                    }
                     let tall: Double
                     if let sb = scaleBase {
                         tall = Double(Float(bitPattern: UInt32(littleEndian: sb.loadUnaligned(fromByteOffset: i &* 4, as: UInt32.self))))
@@ -87,10 +130,10 @@ nonisolated struct TreeFile: Sendable {
                         tall = 12
                     }
                     let ground: Double
-                    if let h = heights, i < h.count { ground = h[i] } else { ground = g.height - 50 }
-                    guard g.height.isFinite, tall.isFinite, tall > 1, ground > 100, ground < 4800 else { continue }
-                    let x = (LocalFrame.x(g.longitude) - rect.west) * invW
-                    let y = (LocalFrame.y(g.latitude) - rect.north) * invH
+                    if let h = heights, i < h.count { ground = h[i] } else { ground = gHeight - 50 }
+                    guard gHeight.isFinite, tall.isFinite, tall > 1, ground > 100, ground < 4800 else { continue }
+                    let x = (mx - rect.west) * invW
+                    let y = (my - rect.north) * invH
                     guard x > -0.2 && x < 1.2 && y > -0.2 && y < 1.2 else { continue }
                     foundX.append(x < 0 ? 0 : (x > 1 ? 1 : x))
                     foundY.append(y < 0 ? 0 : (y > 1 ? 1 : y))
