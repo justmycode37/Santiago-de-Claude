@@ -40,5 +40,6 @@
 {"name": "black", "light": "#A4A4A7", "dark": "#1C1D1E", "satellite": "#2E3033", "gloss": 0.1, "course": 0}
 ],
 "landmarks": [
-{"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "foot": 542.86, "top": 606.2, "reach": 49.7, "bytes": 308429, "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896", "ID_4FFA8AFA-D46A-42F4-B002-DD7611AAD104", "ID_D7889997-8257-4CC6-BB87-517CCFFEE66B"]}
+{"id": "bundeshaus", "name": "Bundeshaus", "place": "Bern", "lat": 46.94653, "lon": 7.4442, "foot": 542.86, "top": 606.2, "reach": 49.7, "bytes": 308429, "replaces": ["ID_A2011620-C2F2-43F3-9DF8-F7B318D23896", "ID_4FFA8AFA-D46A-42F4-B002-DD7611AAD104", "ID_D7889997-8257-4CC6-BB87-517CCFFEE66B"]},
+{"id": "andreasturm", "name": "Andreasturm", "place": "Zürich", "lat": 47.41308, "lon": 8.5472, "foot": 438.66, "top": 518.79, "reach": 32.7, "bytes": 35057, "replaces": ["ID_098EBA2D-8CA6-40AA-86F7-3B936FB961C4"]}
 ]}
