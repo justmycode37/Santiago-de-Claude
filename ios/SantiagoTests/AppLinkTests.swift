@@ -39,6 +39,20 @@ struct AppLinkTests {
         for s in [SharedJourney.webApp + "#r=abc", "santiago://open#r=abc"] { #expect(link(s) == .journey(URL(string: s)!)) }
     }
 
+    /// What the add-ons share: the web's addresses, and the app's own.
+    @Test func thePagesOfTheAddons() throws {
+        for start in ["santiago://open", SharedJourney.webApp] {
+            #expect(link(start + "#event/witikon-language-cafe") == .event("witikon-language-cafe"))
+            #expect(link(start + "#event/caf%C3%A9%2F1") == .event("café/1"))
+            #expect(link(start + "#hikes") == .hikes)
+            #expect(link(start + "#hike/s%3A1234") == .hike("s:1234") && link(start + "#hike/s:1234") == .hike("s:1234"))
+            for none in ["#event/", "#event", "#hike/", "#hike", "#hikes/1", "#events/a", "#hike/" + String(repeating: "a", count: 201)] { #expect(link(start + none) == nil, "\(none)") }
+        }
+        #expect(link("https://example.org/#event/a") == nil && link("https://example.org/#hikes") == nil)
+        #expect(AppLink.event("a").addon == .events && AppLink.hikes.addon == .hiking && AppLink.hike("s:1").addon == .hiking && AppLink.go(.home).addon == nil)
+        #expect(!AppLink.event("a").needsPosition(hasHome: true, hasWork: true) && !AppLink.hikes.needsPosition(hasHome: true, hasWork: true))
+    }
+
     @Test func everyLinkIsReadAsItWasWritten() {
         for l in [OutsideLink.home, .work, .departures, .board("8503000"), .recent("abc12"), .saved("m1abc00"), .search(""), .search("Zürich HB & Café +1 #7")] {
             #expect(AppLink(l.url) == .go(l), "\(l.url)")
