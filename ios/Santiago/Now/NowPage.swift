@@ -5,41 +5,33 @@ import SwiftUI
 struct NowPage: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(LiveVehiclesStore.self) private var vehicles
     @Environment(\.scenePhase) private var scene
     @State private var store: NowStore?
     @State private var nearby = NearbyDepartures()
 
     /// It is looked at: only then it asks for anything.
-    var isOnShow = true
+    private var isOnShow: Bool { app.page == .now && app.path.isEmpty && scene == .active }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Now").font(.largeTitle.bold()).tracking(-0.6).accessibilityAddTraits(.isHeader).padding(.bottom, 14)
-                if let store {
-                    TimelineView(.periodic(from: .now, by: 5)) { _ in cards(store, now: AppClock.now.timeIntervalSince1970) }
-                }
-                if app.location.location != nil || app.map.region != nil, !needsLocation {
-                    NearbyDeparturesView(model: nearby, fromHere: true).padding(.top, 10)
-                }
+        PageFrame("Now") {
+            if let store {
+                TimelineView(.periodic(from: .now, by: 5)) { _ in cards(store, now: AppClock.now.timeIntervalSince1970) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 24)
+            PaceNotice()
+            if !needsLocation { NearbyDeparturesView(model: nearby).padding(.top, 10) }
         }
-        .background(Palette.page)
-        .softEdges()
         .refreshable {
             await store?.refresh(all: true)
             await nearby.refresh(near: app.here, me: app.location.location, directory: app.stops, force: true)
         }
-        .task(id: isOnShow && scene == .active) {
+        .task(id: isOnShow) {
             let store = store ?? NowScenes.stand(app, search) ?? NowStore(app: app, search: search)
             self.store = store
-            guard isOnShow, scene == .active else { return }
-            await store.run()
+            if isOnShow { await store.run() }
         }
+        // (this page is always there: back from a departure's vehicle the map is as it was)
+        .onChange(of: app.mapPath) { old, path in search.mapReturn?.moved(from: old, to: path, willReturn: vehicles.stopFollowing) }
     }
 
     /// Nobody knows where you are, and it can be asked for.
@@ -55,7 +47,7 @@ struct NowPage: View {
                 ForEach(store.cards) { c in NowCard(card: c, now: now, isOnline: store.isOnline, store: store) }
             }
             if store.missing.count == 2 {
-                QuietRow(symbol: "house", title: Text("Add Home and Work")) { search.startAssigning(.home) }
+                QuietRow(symbol: AppSymbol.house, title: Text("Add Home and Work")) { search.startAssigning(.home) }
             } else if let role = store.missing.first {
                 QuietRow(symbol: role.icon.symbol, title: role == .home ? Text("Set home") : Text("Set work")) { search.startAssigning(role) }
             }
@@ -89,7 +81,7 @@ struct NowCard: View {
             // (very large text: how soon stands under the name)
             let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 14))
             layout {
-                Image(systemName: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)
+                Image(symbol: symbol).font(.system(size: 21)).frame(width: 30).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     name.font(.title3.weight(.semibold)).lineLimit(isLarge ? 4 : 2)
                     detail(next)
@@ -100,7 +92,7 @@ struct NowCard: View {
             }
             .padding(18)
             .frame(minHeight: 84)
-            .background(Palette.card, in: shape)
+            .background(Palette.tile, in: shape)
             .contentShape(shape)
         }
         .buttonStyle(PressFade())
@@ -117,7 +109,7 @@ struct NowCard: View {
 
     private var symbol: String {
         switch card.target.kind {
-        case .home: "house"
+        case .home: AppSymbol.house
         case .work: "briefcase"
         case .route: "point.topleft.down.to.point.bottomright.curvepath"
         }
@@ -172,7 +164,10 @@ struct NowCard: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button("Show on map", systemImage: "map") { search.select(card.target.to.searchResult) }
+        Button("Show on map", systemImage: "map") {
+            app.page = .map
+            search.select(card.target.to.searchResult)
+        }
         switch card.target.kind {
         case .home, .work:
             let role: SavedRole = card.target.kind == .home ? .home : .work
@@ -224,7 +219,7 @@ struct QuietRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.system(size: 20)).frame(width: 30).accessibilityHidden(true)
+                Image(symbol: symbol).font(.system(size: 20)).frame(width: 30).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     title.font(.body.weight(.medium))
                     if let detail { detail.font(.subheadline).foregroundStyle(.secondary) }

@@ -36,13 +36,14 @@ final class JourneyMapLayer: MapLayer {
     func cameraSettled(_ viewport: MapViewport) { drawMarkers() }
 
     private var shown: Journey? {
-        let open = app.path.contains { route in
+        let open = app.mapPath.contains { route in
             switch route {
             case .journeys, .journeyDetail, .tracking: return true
             default: return false
             }
         }
-        return open ? app.journeys.selected : nil
+        // (under way its line stays on the map, whatever else is open)
+        return open ? app.journeys.selected : tracking.journey
     }
 
     private var position: CLLocationCoordinate2D?

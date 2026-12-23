@@ -3,6 +3,8 @@ import SwiftUI
 /// The journey planner's sheet: the trip, and the journeys the engine offers for it (docs/journeys.md, src/app/sheet-content.ts).
 /// Tapping a journey chooses it (the map draws it) and opens its steps.
 struct JourneysScreen: View {
+    /// On a page of its own rather than over the map: the trip's ends are on it too.
+    var isPage = false
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(SettingsStore.self) private var settings
@@ -30,6 +32,7 @@ struct JourneysScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if isPage { TimetableForm() }
                 if store.join != nil { joining }
                 if !isOnboardIdle { OnboardCard().padding(.vertical, 10) }
                 content
@@ -40,7 +43,7 @@ struct JourneysScreen: View {
         }
         .sceneScroll()
         .safeAreaBar(edge: .top, spacing: 0) {
-            JourneyHeader(title: store.join == nil ? Text("Journeys") : Text("Join this trip"),
+            JourneyHeader(title: store.join != nil ? Text("Join this trip") : isPage ? Text("Timetable") : Text("Journeys"),
                           onBack: hasBack ? { if app.path.last == .journeys { app.path.removeLast() } } : nil) { store.end(); app.popToRoot() }
         }
         .ownHeader(swipesBack: hasBack) // (from the first screen of the trip only ✕ leads out: it ends the trip)
@@ -273,6 +276,7 @@ struct JourneysScreen: View {
         let looksAtStep = store.focusedPart != nil && app.path.last != .journeys
         guard JourneyFit.shouldFit(last: store.fitted, key: fitKey, focused: looksAtStep), let j = store.selected else { return }
         store.fitted = fitKey
+        guard app.page == .map else { return }
         JourneyMapLayer.fit(j, app: app)
     }
 }

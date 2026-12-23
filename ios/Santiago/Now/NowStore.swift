@@ -60,6 +60,9 @@ final class NowStore {
 
     /// The page is on show: until the task ends the cards follow what is saved, where you are and the time.
     func run() async {
+        #if DEBUG
+        if isStandIn { return }
+        #endif
         cards = [] // (looked at anew: the order may be another one)
         while !Task.isCancelled {
             update()
@@ -93,6 +96,9 @@ final class NowStore {
 
     /// Asks for the cards that need it, side by side; `all`: for every one (pulled down).
     func refresh(all: Bool = false) async {
+        #if DEBUG
+        if isStandIn { return }
+        #endif
         guard let from = here, isOnline else { return }
         let options = app.settings.settings.planOptions, less = app.settings.settings.lessOutside, t = now().timeIntervalSince1970
         let isOther = askedWith.map { $0 != options || askedLess != less } ?? false
@@ -142,6 +148,7 @@ final class NowStore {
 
     #if DEBUG
     /// Cards that are not asked for (scenes, previews).
-    func show(_ cards: [Card]) { self.cards = cards }
+    func show(_ cards: [Card]) { (self.cards, isStandIn) = (cards, true) }
+    @ObservationIgnored private var isStandIn = false
     #endif
 }

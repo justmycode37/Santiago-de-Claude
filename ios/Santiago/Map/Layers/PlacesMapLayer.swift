@@ -15,7 +15,7 @@ final class PlacesMapLayer: MapLayer {
 
     /// The place whose card is open.
     private var openID: String? {
-        switch app.path.last {
+        switch app.mapPath.last {
         case .place(let p): return p.id
         case .event(let id): return "event:" + id
         default: return nil

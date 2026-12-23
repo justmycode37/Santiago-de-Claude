@@ -24,11 +24,8 @@ struct TrackingScreen: View {
         }
         .navigationTitle(Text("Following"))
         .navigationBarTitleDisplayMode(.inline)
+        // (it goes on when this screen is left: the strip has it then, on every page; "Stop" ends it)
         .onAppear { tracking.start(journeyID: journeyID) }
-        .onDisappear {
-            // (another screen on top of this one, a vehicle's card say, does not end it; leaving it does)
-            if !app.path.contains(.tracking(journeyID)) { tracking.stop() }
-        }
     }
 
     // MARK: Content

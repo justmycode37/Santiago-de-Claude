@@ -67,7 +67,7 @@ enum SearchScenes {
         func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { throw KanteError(reason: .off) }
     }
 
-    private static func start(_ app: AppModel) { app.searching = true; app.detent = .large }
+    private static func start(_ app: AppModel) { app.searching = true }
 
     private static func type(_ app: AppModel, _ text: String) {
         start(app)
@@ -94,6 +94,12 @@ enum SearchScenes {
 
     static func place(_ title: String, _ sub: String, _ kind: SearchKind, _ lat: Double, _ lon: Double) -> HistoryPlace {
         HistoryPlace(title: title, sub: sub, kind: kind.rawValue, origin: "kante", lat: lat, lon: lon, kanteID: nil)
+    }
+
+    /// Nothing saved, as on the first day.
+    static func empty() {
+        guard let store else { return }
+        store.saved.list.forEach { store.saved.remove($0.id) }
     }
 
     /// Home, Work, a few stars and searches, when there are none.

@@ -34,6 +34,8 @@ final class SearchStore {
     var assigning: SavedRole?
     /// It is waiting for a tap on the map.
     var pickingOnMap: SavedRole?
+    /// The page to go back to once it has one.
+    @ObservationIgnored var pageBefore: AppPage?
     /// The hiking add-on is on: "Hikes" is a category.
     var offersHikes = false
     /// The spot was tapped, and what stands there is being looked up.
@@ -330,7 +332,7 @@ final class SearchStore {
     private func showJourneys(_ isTrip: Bool) {
         guard isTrip else { return flash(Self.sameEnds) }
         clearPins()
-        if let app, app.path.last != .journeys { app.open(.journeys) }
+        app?.open(.journeys)
     }
 
     /// A place is where the trip starts: planned at once when it has a destination, else that is asked for.
@@ -340,9 +342,10 @@ final class SearchStore {
         setQuery("")
         if app.to != nil {
             clearPins()
-            if app.path.last != .journeys { app.open(.journeys) }
+            app.open(.journeys)
         } else {
             app.popToRoot()
+            app.searching = true
             flash(String(localized: "Your trip starts at \(place.name). Where to?"))
         }
     }

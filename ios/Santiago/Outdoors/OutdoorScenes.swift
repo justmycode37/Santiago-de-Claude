@@ -13,13 +13,13 @@ enum OutdoorScenes {
         "ski-map": { app, at in on(.ski); app.detent = .peek; go(app, at, or: zermatt, zoom: 12.5) },
         "ski-map-near": { app, at in on(.ski); app.detent = .peek; go(app, at, or: SportPoint(7.7700, 45.9900), zoom: 14.6) },
         "ski-signs": { app, at in on(.ski); app.detent = .peek; go(app, at, or: SportPoint(8.1, 46.5), zoom: 9) },
-        // the map's menu with the piste map in it, while you are on the slopes (--loc 46.0045,7.7900)
+        // the map's layers with the piste map in it, while you are on the slopes (--loc 46.0045,7.7900)
         "ski-menu": { app, at in
             on(.ski)
             app.detent = .peek
             go(app, at, or: zermatt, zoom: 12.5)
             await until { outdoors?.mapHere != nil }
-            app.menuOpen = true
+            app.showMapLayers = true
         },
         // ski-area:aletsch-arena
         "ski-area": { app, id in on(.ski); await area(app, .ski, id) },

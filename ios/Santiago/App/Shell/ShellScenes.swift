@@ -1,0 +1,53 @@
+#if DEBUG
+import SwiftUI
+
+/// The pages, the side menu and the strip for `scripts/dev.sh shot` (App/DebugScene.swift). The other features' scenes open over the map.
+enum ShellScenes {
+    static let all: [String: DebugScene.Run] = [
+        "now": { app, _ in await now(app) },
+        // the first day: nothing saved
+        "now-first": { app, _ in SearchScenes.empty(); app.page = .now },
+        "map": { app, _ in app.page = .map },
+        "explore": { app, _ in app.page = .explore },
+        // timetable:Bern>Thun
+        "timetable": { app, trip in app.page = .now; await DebugScene.plan(app, trip); app.open(.journeys) },
+        "timetable-start": { app, _ in SearchScenes.fill(); app.page = .now; app.open(.journeys) },
+        "timetable-journey": { app, trip in
+            app.page = .now
+            await DebugScene.plan(app, trip)
+            app.open(.journeys)
+            for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            if let j = app.journeys.selected { app.open(.journeyDetail(j.id)) }
+        },
+        // side-menu:0.5, half way with the finger; side-menu-map, side-menu-explore: over another page
+        "side-menu": { app, at in await now(app); menu(app, at) },
+        "side-menu-map": { app, at in app.page = .map; SearchScenes.fill(); try? await Task.sleep(for: .seconds(3)); menu(app, at) },
+        "side-menu-explore": { app, at in app.page = .explore; SearchScenes.fill(); menu(app, at) },
+        // search-from:explore/Bern
+        "search-from": { app, at in
+            let parts = at.split(separator: "/").map(String.init)
+            SearchScenes.fill()
+            app.page = parts.first == "map" ? .map : parts.first == "explore" ? .explore : .now
+            app.searching = true
+            if parts.count > 1 { SearchScenes.store?.setQuery(parts[1]) }
+        },
+        // a trip under way, seen from Now, or strip-trip:explore, strip-trip:map
+        "strip-trip": { app, at in
+            app.page = .map
+            await JourneyScenes.all["journey-track"]?(app, "")
+            try? await Task.sleep(for: .seconds(1))
+            app.popToRoot()
+            app.page = at == "map" ? .map : at == "explore" ? .explore : .now
+        },
+        "map-layers": { app, _ in app.page = .map; app.showMapLayers = true },
+        "trips": { app, _ in SearchScenes.fill(); app.page = .now; app.open(.trips) },
+        "stations": { app, _ in app.page = .now; app.open(.stations3D) },
+    ]
+
+    private static func now(_ app: AppModel) async {
+        SearchScenes.fill()
+        app.page = .now
+    }
+    private static func menu(_ app: AppModel, _ at: String) { if let p = Double(at) { app.menu.hold(at: p) } else { app.menu.open() } }
+}
+#endif

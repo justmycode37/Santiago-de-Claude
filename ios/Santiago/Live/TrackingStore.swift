@@ -14,6 +14,8 @@ final class TrackingStore {
 
     private(set) var journeyID: String?
     private(set) var plan: TripPlan?
+    /// The journey as it was when following began: the planner may have forgotten it by now.
+    private(set) var journey: Journey?
     /// Where GPS has you on the trip, nil before it has said or while the trip is not under way.
     private(set) var track: TrackState?
     /// Where you are shown: GPS, else (a while without a fix on board) the vehicle, else the clock.
@@ -83,6 +85,7 @@ final class TrackingStore {
         let name = app.journeys.plannedTo?.name ?? app.to?.name ?? ""
         plan = TripPlan(journey: journey, destinationName: name)
         journeyID = id
+        self.journey = journey
         following = true
         version = 0
         rerouted = [:]
@@ -121,6 +124,7 @@ final class TrackingStore {
         tripsTask = nil
         walkTask = nil
         journeyID = nil
+        journey = nil
         plan = nil
         track = nil
         place = nil

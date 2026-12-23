@@ -1,0 +1,107 @@
+import Observation
+import SwiftUI
+
+/// The side menu while a finger or a button moves it. An object of its own, so that a frame of the movement draws the menu and the blur
+/// again and nothing of the pages.
+@Observable
+final class MenuState {
+    /// 0 away, 1 all of it (`MenuProgress`).
+    private(set) var progress: CGFloat = 0
+    /// It is in, or on its way in.
+    private(set) var isOpen = false
+    @ObservationIgnored private var start: CGFloat = 0
+
+    static let motion = Animation.smooth(duration: 0.34)
+
+    func open() { settle(true) }
+    func close() { if isOpen || progress > 0 { settle(false) } }
+
+    func fingerDown() { start = progress }
+    func finger(moved: CGFloat, isRightToLeft: Bool) { progress = MenuProgress.at(start, moved: moved, isRightToLeft: isRightToLeft) }
+    func fingerUp(speed: CGFloat, isRightToLeft: Bool) { settle(MenuProgress.opens(progress, speed: speed, isRightToLeft: isRightToLeft)) }
+
+    private func settle(_ open: Bool) {
+        withAnimation(Self.motion) { (isOpen, progress) = (open, open ? 1 : 0) }
+    }
+
+    #if DEBUG
+    /// Half way, for a picture.
+    func hold(at p: CGFloat) { (isOpen, progress) = (p > 0.5, p) }
+    #endif
+}
+
+/// The page behind the menu: it stays where it is and blurs the further the menu is in.
+struct MenuBlur: ViewModifier {
+    let menu: MenuState
+
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: menu.progress * 16)
+            .accessibilityHidden(menu.isOpen)
+    }
+}
+
+/// The finger that brings the menu in from anywhere on the page, and out again. UIKit's own recognizer: it lets lists scroll, and a row
+/// of chips that can still go back, before it takes a movement for the menu's.
+struct MenuSwipe: UIGestureRecognizerRepresentable {
+    let menu: MenuState
+    /// The page on show lets it in (the map moves with a finger, a page that was opened goes back).
+    let isAllowed: Bool
+    @Environment(\.layoutDirection) private var direction
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        update(context.coordinator)
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { update(context.coordinator) }
+
+    private func update(_ c: Coordinator) { (c.menu, c.isAllowed, c.isRightToLeft) = (menu, isAllowed, direction == .rightToLeft) }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let mirrored = direction == .rightToLeft
+        switch pan.state {
+        case .began: menu.fingerDown()
+        case .changed: menu.finger(moved: pan.translation(in: pan.view).x, isRightToLeft: mirrored)
+        case .ended: menu.fingerUp(speed: pan.velocity(in: pan.view).x, isRightToLeft: mirrored)
+        case .cancelled, .failed: menu.fingerUp(speed: 0, isRightToLeft: mirrored)
+        default: break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var menu: MenuState?
+        var isAllowed = false, isRightToLeft = false
+
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer, let menu, menu.isOpen || isAllowed else { return false }
+            if !menu.isOpen, let view = pan.view, pan.location(in: view).y > view.bounds.height - ShellSize.tabs { return false } // (there it takes the tabs' pill along)
+            let v = pan.velocity(in: pan.view)
+            return MenuProgress.begins(v, isOpen: menu.isOpen, isRightToLeft: isRightToLeft) && !goesToARow(pan)
+        }
+
+        /// A row that scrolls across and has something left on that side goes there first.
+        private func goesToARow(_ pan: UIPanGestureRecognizer) -> Bool {
+            guard let menu, !menu.isOpen, let root = pan.view else { return false }
+            var v = root.hitTest(pan.location(in: root), with: nil)
+            while let at = v, at !== root {
+                if let row = at as? UIScrollView, row.contentSize.width > row.bounds.width + 1 {
+                    let rest = isRightToLeft ? row.contentSize.width + row.adjustedContentInset.right - row.bounds.width - row.contentOffset.x : row.contentOffset.x + row.adjustedContentInset.left
+                    if rest > 1 { return true }
+                }
+                v = at.superview
+            }
+            return false
+        }
+
+        /// A list waits until it is known that the movement is not across. (That is known at once.)
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other is UIPanGestureRecognizer && other.view is UIScrollView
+        }
+    }
+}

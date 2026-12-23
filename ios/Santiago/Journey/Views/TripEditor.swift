@@ -205,8 +205,10 @@ struct SantiagoPin: View {
     }
 }
 
-/// What the trip's card opens, over the sheet that is already there (the screen can present only one).
+/// What the trip's card opens, over the page or over the map's sheet, whichever is on top (App/Shell/Covers.swift).
 struct TripSheets: ViewModifier {
+    var isOn = true
+    var gone: () -> Void = {}
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     /// Settings, asked for in the options: opened once they have gone.
@@ -216,8 +218,9 @@ struct TripSheets: ViewModifier {
         content
             // (asked again once the network is back or the engine answers, while it has not said)
             .task(id: "\(store.isOnline)|\(store.features.isEmpty ? store.answers : 0)") { await store.askFeatures() }
-            .sheet(item: Bindable(app).tripSheet, onDismiss: {
+            .sheet(item: Bindable(app).tripSheet.only(isOn), onDismiss: {
                 if wantsSettings { wantsSettings = false; app.openSettings(at: .access) }
+                gone()
             }) { sheet in
                 switch sheet {
                 case .end(let end):

@@ -15,11 +15,10 @@ enum NowScenes {
     }
 
     #if DEBUG
+    /// ("now" and "now-first" are the shell's: App/Shell/ShellScenes.swift)
     static let all: [String: DebugScene.Run] = [
-        "now": { _, _ in SearchScenes.fill() },
-        "now-first": { _, _ in },
-        "now-offline": { _, _ in SearchScenes.fill() },
-        "now-late": { _, _ in SearchScenes.fill() },
+        "now-offline": { app, _ in SearchScenes.fill(); app.page = .now },
+        "now-late": { app, _ in SearchScenes.fill(); app.page = .now },
     ]
 
     private static func cards(_ scene: String) -> [NowStore.Card] {

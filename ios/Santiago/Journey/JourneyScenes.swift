@@ -62,6 +62,13 @@ enum JourneyScenes {
             (app.from, app.to) = (nil, nil)
             app.detent = .large
         },
+        "journeys-back": { app, stop in // the list, asked for on a stop's board
+            await all["board"]!(app, stop)
+            app.from = await DebugScene.place("Bern", app)
+            app.to = await DebugScene.place("Luzern", app)
+            app.open(.journeys)
+            app.detent = .large
+        },
         "journeys-notice": { app, trip in
             await list(app, trip)
             for _ in 0..<2 where app.journeys.notice == nil { app.journeys.toggleSaved() }
@@ -92,8 +99,15 @@ enum JourneyScenes {
             if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
         },
         "journey-track": { app, trip in
-            await one(app, trip)
-            if let j = app.journeys.selected { app.open(.tracking(j.id)); app.detent = .half }
+            await list(app, trip)
+            // (one that arrives late, if there is one: the bar says so)
+            let late = app.journeys.journeys.first { app.journeys.timelines[$0.id]?.rides.last.map { ($0.to.live(arrival: true) ?? 0) - ($0.to.timetabledArr.map(Double.init) ?? .infinity) >= 60 } == true }
+            if let j = late ?? app.journeys.selected {
+                app.journeys.select(j)
+                app.open(.journeyDetail(j.id))
+                app.open(.tracking(j.id))
+                app.detent = .half
+            }
         },
         "journey-gone": { app, _ in app.open(.journeyDetail("nothing")) },
         // departures: a stop's number, and a platform after a slash

@@ -490,7 +490,7 @@ final class JourneyStore {
         let saved = restoring != nil
         restoring = nil
         guard !isRefresh, trip.wanted != nil else { return }
-        if let found = r.shared { app.path = [.journeys, .journeyDetail(found.id)] } else if saved { say(SharedJourney.Message.gone) }
+        if let found = r.shared { app.showJourneys([.journeys, .journeyDetail(found.id)]) } else if saved { say(SharedJourney.Message.gone) }
     }
 
     private func show(_ r: PlanResult?, timelines: [String: JourneyTimeline] = [:], selected: String? = nil) {
@@ -537,7 +537,7 @@ final class JourneyStore {
     }
     private var isHereNow: Bool { app.location.location.map { now().timeIntervalSince($0.timestamp) < 90 } ?? false }
     private var isListGone: Bool {
-        let detail = app.path.contains { route in switch route { case .journeyDetail, .tracking: return true; default: return false } }
+        let detail = app.paths.everywhere.contains { route in switch route { case .journeyDetail, .tracking: return true; default: return false } }
         return phase == .loaded && query.isNow && shared == nil && sharedBySender == nil && join == nil && onboardJourney == nil && !detail
             && selected?.isWalkOnly != true && JourneyListModel.isGone(journeys.compactMap { timelines[$0.id] }, now: now())
     }
@@ -603,7 +603,7 @@ final class JourneyStore {
         liveRound += 1
     }
     private var isOnShow: Bool { UIApplication.shared.applicationState == .active && isOpen }
-    /// The sheet shows journeys.
+    /// The page on show has journeys open.
     private var isOpen: Bool {
         app.path.contains { route in switch route { case .journeys, .journeyDetail, .tracking: return true; default: return false } }
     }
@@ -687,7 +687,7 @@ final class JourneyStore {
     }
     private func noLink(_ text: String) {
         (phase, isReadingLink) = (.idle, false)
-        if app.path == [.journeys] { app.path = [] }
+        for page in AppPage.allCases where app.paths[page] == [.journeys] { app.paths[page] = [] }
         say(text)
     }
 

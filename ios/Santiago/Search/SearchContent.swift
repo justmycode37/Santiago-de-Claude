@@ -8,7 +8,6 @@ struct SearchContent: View {
 
     var body: some View {
         List {
-            if let role = search.assigning { AssigningHead(role: role).sheetRow(separator: .hidden) }
             if search.typed.isEmpty { EmptySearch() } else { TypedSearch() }
         }
         .sheetList()
@@ -51,16 +50,6 @@ struct MapPickHint: View {
         .padding(.bottom, 10)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // (the sheet is as high as the field)
         .task { AccessibilityNotification.ScreenChanged().post() }
-    }
-}
-
-/// "Set your home", and the way out.
-private struct AssigningHead: View {
-    let role: SavedRole
-    @Environment(SearchStore.self) private var search
-
-    var body: some View {
-        LargeHeading(role.setTitle) { Button("Cancel") { search.cancelAssigning() }.buttonStyle(.borderless) }
     }
 }
 
@@ -297,4 +286,23 @@ struct MoreRowStyle: ButtonStyle {
 
 extension ButtonStyle where Self == MoreRowStyle {
     static var moreRow: MoreRowStyle { MoreRowStyle() }
+}
+
+/// The pages of the search that open over everything: the saved places, and what was searched for.
+struct SearchPageScreen: View {
+    let page: SearchPage
+    @Environment(SearchStore.self) private var search
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch page {
+                case .saved: SavedPlacesScreen()
+                case .history: SearchHistoryScreen()
+                }
+            }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { search.page = nil } } }
+        }
+        .presentationDragIndicator(.visible)
+    }
 }

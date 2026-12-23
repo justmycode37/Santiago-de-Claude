@@ -89,7 +89,7 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
             .onChange(of: app.map.visibleBounds, initial: true) { _, _ in showRegion() }
             .onChange(of: app.location.location) { _, _ in readFixes() }
-            .onChange(of: app.path) { old, new in follow(old, new) }
+            .onChange(of: app.paths) { old, new in follow(old.everywhere, new.everywhere) }
             .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
             .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
@@ -124,15 +124,16 @@ struct OutdoorStores: ViewModifier {
     private func showWay(_ s: SportStore) {
         let route = SheetRoute.outdoor(.way(s.sport))
         if s.isShown {
-            if !app.path.contains(route) { app.open(route) }
-        } else if app.path.contains(route) {
-            app.path.removeAll { $0 == route }
+            if !app.mapPath.contains(route) { app.open(route) }
+        } else {
+            app.paths.removeAll { $0 == route }
         }
     }
 
     /// A GPX file was opened: its page, over the list.
     private func showHike() {
-        guard let hike = outdoors.hikes.shown, !app.path.contains(.outdoor(.hike(hike.id))) else { return }
+        guard let hike = outdoors.hikes.shown, !app.mapPath.contains(.outdoor(.hike(hike.id))) else { return }
+        app.page = .map
         app.path = [.outdoor(.hikes), .outdoor(.hike(hike.id))]
         app.searching = false
         if app.detent == .peek { app.detent = .half }
@@ -150,7 +151,7 @@ struct OutdoorStores: ViewModifier {
             outdoors.hikes.closeList()
             outdoors.hikes.close()
         }
-        app.path.removeAll { if case .outdoor(let r) = $0 { return !isOn(r) } else { return false } }
+        app.paths.removeAll { if case .outdoor(let r) = $0 { return !isOn(r) } else { return false } }
         updateTrip()
     }
 
