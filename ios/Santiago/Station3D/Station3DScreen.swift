@@ -67,7 +67,6 @@ struct Station3DScreen: View {
         .onChange(of: location.location, initial: true) { _, l in if let l, -l.timestamp.timeIntervalSinceNow < 60 { IndoorNavigator.shared.feed(l) } }
         .onChange(of: location.heading) { _, h in if let h { IndoorNavigator.shared.feed(heading: h) } }
         .onDisappear { store.close() }
-        .haptic(.select, trigger: store.state.step) { $1 != nil && !store.state.playing } // (played through, they come by themselves)
         .haptic(.failure, trigger: store.phase) { if case .failed = $1 { true } else { false } }
         .statusBarHidden(false)
         .interactiveDismissDisabled()

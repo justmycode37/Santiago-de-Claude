@@ -65,6 +65,7 @@ struct Station3DCard: View {
             SheetHeading("Steps")
             ForEach(Array(r.steps.enumerated()), id: \.offset) { i, s in
                 StepRow(step: s, isOn: store.state.step == i) {
+                    Haptics.play(.select)
                     rest = rest == .large ? .half : rest
                     store.controller?.go(to: i)
                 }
@@ -115,7 +116,7 @@ private struct Station3DGuide: View {
     private func title(_ t: Text) -> some View { t.font(.title2.bold()).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader) }
     private func sub(_ t: Text) -> some View { t.font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
 
-    private var start: some View { BarButton("Start", prominent: true) { store.controller?.go(to: 0) } }
+    private var start: some View { BarButton("Start", prominent: true) { Haptics.play(.select); store.controller?.go(to: 0) } }
     private var play: some View {
         BarIcon(store.state.playing ? "pause.fill" : "play.fill", label: store.state.playing ? "Pause the play-through" : "Play the way through") { Haptics.play(.select); store.play() }
     }
@@ -164,8 +165,8 @@ private struct Station3DGuide: View {
             }
             .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
-                BarIcon("chevron.backward", label: "Previous step") { store.controller?.previous() }
-                if last { BarButton("Done", prominent: true, action: done) } else { BarButton("Next", prominent: true) { store.controller?.next() } }
+                BarIcon("chevron.backward", label: "Previous step") { Haptics.play(.select); store.controller?.previous() }
+                if last { BarButton("Done", prominent: true, action: done) } else { BarButton("Next", prominent: true) { Haptics.play(.select); store.controller?.next() } }
                 if !last || store.state.playing { play }
             }
         }
