@@ -17,7 +17,7 @@ struct HomeSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if let notice = search.notice {
-                        Label(notice, systemImage: "checkmark.circle.fill")
+                        Label { Text(verbatim: notice) } icon: { Image(systemName: "checkmark.circle.fill") }
                             .font(.subheadline).foregroundStyle(Palette.accentInk).padding(.vertical, 6)
                     }
                     if isSearching {

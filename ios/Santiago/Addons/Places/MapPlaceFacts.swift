@@ -14,7 +14,7 @@ struct MapPlaceFacts: View {
                 ForEach(rows(info), id: \.0) { label, value in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(LocalizedStringKey(label)).font(.caption).foregroundStyle(.secondary)
-                        Text(value).font(.subheadline)
+                        Text(verbatim: value).font(.subheadline)
                     }
                 }
                 if let source = info["source"] {
@@ -32,7 +32,7 @@ struct MapPlaceFacts: View {
         return pairs.compactMap { label, key, _ in
             guard let v = info[key] else { return nil }
             if key == "phone" { return ContactText.telURL(v) == nil ? nil : (label, ContactText.first(v)) }
-            return (label, key == "website" ? PlaceCard.host(of: ContactText.first(v)) : v == "24/7" ? "Day and night" : v)
+            return (label, key == "website" ? PlaceCard.host(of: ContactText.first(v)) : v == "24/7" ? String(localized: "Day and night") : v)
         }
     }
 }
