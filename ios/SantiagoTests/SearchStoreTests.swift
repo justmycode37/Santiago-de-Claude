@@ -217,7 +217,7 @@ final class SearchStoreTests: XCTestCase {
 
     func testATripShownOnTheMapEndsPicking() {
         app.page = .now
-        store.pickOnMap(.home)
+        store.pickOnMap(.saved(.home))
         app.page = .now // (the tabs lead back)
         app.open(.journeys)
         app.showOnMap()
