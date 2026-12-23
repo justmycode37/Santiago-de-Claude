@@ -147,5 +147,6 @@ final class WorldMap: MapWorld {
         }
     }
     var drawsVehicles: Bool { cars.drawsFlat }
+    var labels: [CGRect] { cars.labels }
     func place(of vehicle: String) -> CLLocationCoordinate2D? { cars.place(of: vehicle) }
 }

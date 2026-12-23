@@ -130,6 +130,7 @@ struct MapHostTests {
         init(_ name: String) { identifier = name }
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
         func height(at c: CLLocationCoordinate2D) -> Double { 0 }
+        var labels: [CGRect] { [] }
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
         func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
         func fly(to c: CLLocationCoordinate2D, takes: Double) {}

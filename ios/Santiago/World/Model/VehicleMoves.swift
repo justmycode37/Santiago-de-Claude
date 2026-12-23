@@ -104,10 +104,12 @@ nonisolated struct VehicleMoves {
     }
     var fastest: Double { to?.all.values.reduce(0) { max($0, $1.isGhost ? 0 : $1.v.speed) } ?? 0 }
 
-    func place(of id: String, at now: Double) -> CLLocationCoordinate2D? {
+    /// Where one is, and how high the ground is under it.
+    func spot(of id: String, at now: Double) -> (place: CLLocationCoordinate2D, up: Double)? {
         guard let b = to?.all[id], !b.isGhost else { return nil }
-        guard let a = from?.all[id] else { return b.v.place }
-        return Self.mix(a.v.place, b.v.place, share(now))
+        guard let a = from?.all[id] else { return (b.v.place, Double(b.up)) }
+        let t = share(now)
+        return (Self.mix(a.v.place, b.v.place, t), Self.mix(Double(a.up), Double(b.up), t))
     }
 
     // MARK: For the graphics chip

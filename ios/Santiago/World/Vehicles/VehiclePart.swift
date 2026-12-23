@@ -35,6 +35,9 @@ final class VehiclePart: WorldPart {
     private var batch: Batch { batches[turn] }
     /// The badges and signs seen at the first moment and at the second.
     private var said: (was: Set<String>, now: Set<String>) = ([], [])
+    private var spoken: [(vehicle: String, place: VehicleWords.Place)] = [], seen: WorldFrame?
+    /// What of the map's own goes before the vehicles' words: boxes in points of its view. And: these have been chosen anew, or have moved.
+    var first: () -> [CGRect] = { [] }, chose: () -> Void = {}
     private struct Style: Equatable { var isNear: Bool, hasSigns: Bool, isDark: Bool, isTilted: Bool }
     private var style: Style?
     private var moving = VehicleShader.Moving()
@@ -67,10 +70,14 @@ final class VehiclePart: WorldPart {
     // MARK: What is seen
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
-        self.world = world
+        (self.world, seen) = (world, frame)
         guard isBuilt, let source, source.isOn else { if moves.to != nil { stop() }; return false }
         let strength = source.strength(at: frame.zoom)
-        guard strength > 0 else { return false }
+        guard strength > 0 else {
+            moving.strength = 0
+            if !spoken.isEmpty { spoken = []; chose() }
+            return false
+        }
         let now = frame.time, height = Double(frame.size.height), away = simd_length(frame.metres(frame.middle, height: frame.shift) - frame.eye)
         // (tilted one looks further: up to where a train is a few points long)
         let reach = away / frame.focal * height * (frame.pitch > 20 ? 3 : 1.2)
@@ -87,12 +94,11 @@ final class VehiclePart: WorldPart {
             moves.next(posed(n.list, world, now_), at: n.time, now: now)
             (isNew, hasMoved) = (true, true)
         }
-        if isNew { fill(frame, world, now_, isNew: hasMoved) }
-
         let share = moves.share(now), pace = moves.fastest * frame.focal / max(away, 1)
         moving = VehicleShader.Moving(share: Float(share), strength: Float(strength), blend: 0, focal: Float(frame.focal), least: Float(5 + min(max((frame.zoom - Self.near) * 1.5, 0), 3)),
                                       scale: Float(now_.isNear ? (frame.zoom >= Self.full ? 1 : 0.85) : min(1, max(0.6, 1 - 0.3 * (Self.near - frame.zoom)))),
                                       size: SIMD2(Float(frame.size.width), Float(height)))
+        if isNew { fill(frame, world, now_, isNew: hasMoved) }
         world.triangles += batch.all * VehicleShader.shape.triangles.count / 3
         if moves.isMoving, share < 1 + VehicleMoves.over, let pause = VehicleMoves.pause(pace: max(pace, share < 1 ? 1 : 0)) { world.soon(pause) }
         return false
@@ -124,13 +130,25 @@ final class VehiclePart: WorldPart {
         next = nil
         moves.clear()
         said = ([], [])
+        if !spoken.isEmpty { spoken = []; chose() }
         batches = batches.map { var b = $0; (b.solid, b.all, b.written) = (0, 0, 0); return b }
     }
 
     func shrink() { atlas?.clear(); style = nil }
 
+    /// The boxes of the badges and signs seen, where they are this moment.
+    var labels: [CGRect] {
+        guard drawsFlat, moving.strength > 0, let f = seen else { return [] }
+        let now = CACurrentMediaTime(), view = CGRect(origin: .zero, size: f.size)
+        return spoken.compactMap { s in
+            var p = s.place
+            if let at = moves.spot(of: s.vehicle, at: now) { (p.at, p.up) = (at.place, at.up) }
+            return p.box(f, least: Double(moving.least), scale: Double(moving.scale)).flatMap { $0.intersects(view) ? $0 : nil }
+        }
+    }
+
     /// Where one is drawn now.
-    func place(of id: String) -> CLLocationCoordinate2D? { moves.place(of: id, at: CACurrentMediaTime()) }
+    func place(of id: String) -> CLLocationCoordinate2D? { moves.spot(of: id, at: CACurrentMediaTime())?.place }
 
     /// On the land as it is known now. On the flat map nobody sees a height, and none is looked up.
     private func posed(_ list: [WorldVehicle], _ world: WorldContext, _ s: Style) -> [VehicleMoves.Posed] {
@@ -167,27 +185,31 @@ final class VehiclePart: WorldPart {
         (b.solid, b.all, b.origin, b.height) = (cars.solid, cars.all.count, origin, height)
 
         // Words: the chosen one's last, so that they lie on top. Tilted, trains side by side stand close: no two words lie over each other.
-        struct Word { var id: String, over = "", isChosen: Bool, box: CGRect, lift: Float, isOn: Float, at: SIMD4<Float>, up: SIMD4<Float>, art: VehicleAtlas.Art, alpha: SIMD2<Float> }
+        struct Word { var id: String, over = "", isChosen: Bool, vehicle: String, place: VehicleWords.Place, lift: Float, isOn: Float, at: SIMD4<Float>, up: SIMD4<Float>, art: VehicleAtlas.Art, alpha: SIMD2<Float> }
         var badges: [Word] = [], signs: [Word] = []
         func xy(_ p: CLLocationCoordinate2D) -> SIMD2<Float> { SIMD2<Float>(origin.metres(p)) }
         for (id, p) in to.all.sorted(by: { ($0.value.v.isChosen ? 1 : 0, $0.key) < ($1.value.v.isChosen ? 1 : 0, $1.key) }) {
             let a = moves.from?.all[id] ?? p, v = p.v, name = s.isNear || v.isChosen ? v.badge : v.dot
             guard !name.isEmpty, let art = atlas.find(name, dark: s.isDark, { source?.picture($0, dark: s.isDark) }) else { continue }
-            let q = frame.point(frame.metres(v.place, height: Double(p.up)))
             func word(_ kind: String, _ art: VehicleAtlas.Art, lift: Float, isOn: Float) -> Word {
-                let box = q.map { CGRect(x: $0.x - CGFloat(art.size.x) / 2, y: $0.y - 4 - CGFloat(lift + art.size.y / 2), width: CGFloat(art.size.x), height: CGFloat(art.size.y)) }
-                return Word(id: kind + id, isChosen: v.isChosen, box: box ?? .null, lift: lift, isOn: isOn, at: SIMD4(lowHalf: xy(a.v.place), highHalf: xy(v.place)),
+                let place = VehicleWords.Place(at: v.place, up: Double(p.up), height: v.height, width: v.width, isOn: isOn > 0, size: CGSize(width: Double(art.size.x), height: Double(art.size.y)), lift: Double(lift))
+                return Word(id: kind + id, isChosen: v.isChosen, vehicle: id, place: place, lift: lift, isOn: isOn, at: SIMD4(lowHalf: xy(a.v.place), highHalf: xy(v.place)),
                             up: SIMD4(a.up - Float(height), p.up - Float(height), Float(v.height), Float(v.width / 2)), art: art, alpha: SIMD2(Float(a.v.wordsAlpha), Float(v.wordsAlpha)))
             }
             badges.append(word("badge ", art, lift: 4 + art.size.y / 2, isOn: s.isNear && !v.cars.isEmpty ? 0 : 1))
-            guard s.hasSigns, v.wordsAlpha > 0, q != nil, !v.sign.isEmpty, let sign = atlas.find(v.sign, dark: s.isDark, { source?.picture($0, dark: s.isDark) }) else { continue }
+            guard s.hasSigns, v.wordsAlpha > 0, !v.sign.isEmpty, let sign = atlas.find(v.sign, dark: s.isDark, { source?.picture($0, dark: s.isDark) }) else { continue }
             var w = word("sign ", sign, lift: 4 + art.size.y + 2 + sign.size.y / 2, isOn: 0)
             w.over = "badge " + id
             signs.append(w)
         }
-        func label(_ w: Word) -> VehicleWords.Label { .init(id: w.id, box: w.box, isFirst: w.isChosen, over: w.over) }
+        func label(_ w: Word) -> VehicleWords.Label? {
+            w.place.box(frame, least: Double(moving.least), scale: Double(moving.scale)).map { .init(id: w.id, box: $0, isFirst: w.isChosen, over: w.over) }
+        }
         if isNew { said.was = said.now }
-        said.now = VehicleWords.free(badges.map(label), signs.map(label), shown: said.was, allBadges: !(s.isTilted && s.isNear))
+        said.now = VehicleWords.free(badges.compactMap(label), signs.compactMap(label), shown: said.was, allBadges: !(s.isTilted && s.isNear), taken: first())
+        let had = !spoken.isEmpty
+        spoken = (badges + signs).filter { said.now.contains($0.id) && $0.alpha.y > 0 }.map { ($0.vehicle, $0.place) }
+        if had || !spoken.isEmpty, !isNew || said.now != said.was || moves.isMoving { chose() }
         let words = (badges + signs).filter { said.was.contains($0.id) || said.now.contains($0.id) }.map { w in
             VehicleShader.Words(at: w.at, up: w.up, uv: w.art.uv, box: SIMD4(w.art.size.x, w.art.size.y, w.lift, w.isOn),
                                 alpha: SIMD4(said.was.contains(w.id) ? w.alpha.x : 0, said.now.contains(w.id) ? w.alpha.y : 0, 0, 0))

@@ -10,6 +10,8 @@ protocol MapWorld: AnyObject {
     func layer() -> MLNStyleLayer
     /// How high the ground is drawn at a place this moment; 0 on the flat map.
     func height(at c: CLLocationCoordinate2D) -> Double
+    /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
+    var labels: [CGRect] { get }
     /// The place of the ground seen at a point of the screen; nil: as the flat map has it.
     func place(under p: CGPoint) -> CLLocationCoordinate2D?
     /// The map stands still: where its middle has to be, and its zoom, for the middle of the screen to lie on the land. The picture

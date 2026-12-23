@@ -16,19 +16,19 @@ struct WorldVehicleTests {
         var m = VehicleMoves()
         m.next([one("a", 46)], at: 10, now: 10)
         #expect(m.share(10) == 1)
-        #expect(m.place(of: "a", at: 10)?.latitude == 46)
+        #expect(m.spot(of: "a", at: 10)?.place.latitude == 46)
         m.next([one("a", 46.01)], at: 10.5, now: 10)
-        #expect(abs(m.place(of: "a", at: 10.25)!.latitude - 46.005) < 1e-9)
+        #expect(abs(m.spot(of: "a", at: 10.25)!.place.latitude - 46.005) < 1e-9)
         // the next one, early: from where it is
-        let before = try #require(m.place(of: "a", at: 10.4))
+        let before = try #require(m.spot(of: "a", at: 10.4)?.place)
         m.next([one("a", 46.02)], at: 11, now: 10.4)
-        #expect(abs(m.place(of: "a", at: 10.4)!.latitude - before.latitude) < 1e-9)
-        #expect(abs(m.place(of: "a", at: 11)!.latitude - 46.02) < 1e-9)
+        #expect(abs(m.spot(of: "a", at: 10.4)!.place.latitude - before.latitude) < 1e-9)
+        #expect(abs(m.spot(of: "a", at: 11)!.place.latitude - 46.02) < 1e-9)
         // late: a little further straight ahead, then it waits
-        let late = m.place(of: "a", at: 11.1)!.latitude
-        #expect(late > 46.02 && m.place(of: "a", at: 30)!.latitude < 46.025)
+        let late = m.spot(of: "a", at: 11.1)!.place.latitude
+        #expect(late > 46.02 && m.spot(of: "a", at: 30)!.place.latitude < 46.025)
         m.next([one("a", 46.03)], at: 11.6, now: 11.1)
-        #expect(abs(m.place(of: "a", at: 11.1)!.latitude - late) < 1e-9)
+        #expect(abs(m.spot(of: "a", at: 11.1)!.place.latitude - late) < 1e-9)
     }
 
     @Test func theyComeAndGoSoftly() throws {
@@ -41,7 +41,7 @@ struct WorldVehicleTests {
         #expect(cars.all.count == 2 && cars.solid == 0)
         // a goes, b comes
         #expect(cars.all.map(\.colour.w) == [1, 0] && cars.all.map(\.more.x) == [0, 1])
-        #expect(m.place(of: "a", at: 1.2) == nil && m.isMoving)
+        #expect(m.spot(of: "a", at: 1.2)?.place == nil && m.isMoving)
         m.next([one("b", 46.1)], at: 2, now: 1.5)
         cars = m.cars(round: f, height: 500, dark: false)
         #expect(cars.all.count == 1 && cars.solid == 1 && !m.isMoving)
@@ -64,6 +64,9 @@ struct WorldVehicleTests {
         #expect(VehicleWords.free(badges, signs, shown: [], allBadges: false) == ["b", "c", "sign c"], "the nearer one, and no sign without its badge")
         #expect(VehicleWords.free(badges, signs, shown: ["a"], allBadges: false).contains("a"), "what is seen stays")
         #expect(VehicleWords.free([label("a", 0, 0, first: true)] + badges.dropFirst(), signs, shown: ["b"], allBadges: false) == ["a", "sign a", "c", "sign c"], "the chosen one is seen")
+        let own = [CGRect(x: 10, y: 5, width: 14, height: 10)]
+        #expect(VehicleWords.free(badges, signs, shown: ["a", "b"], allBadges: false, taken: own) == ["c", "sign c"], "the map's own signs go first")
+        #expect(VehicleWords.free([label("a", 0, 0, first: true)], [], shown: [], allBadges: false, taken: own) == ["a"], "but for the chosen one")
         #expect(VehicleWords.free(badges, signs, shown: [], allBadges: true) == ["a", "b", "c", "sign a", "sign c"])
         // (one that comes needs more room than one that is there)
         let close = [label("a", 0, 0), label("b", 34, 0)]
@@ -95,6 +98,7 @@ struct WorldVehicleTests {
         #expect((await p.draw(c)).error == nil)
         let seen = p.colour(CGPoint(x: 201 - 18, y: 437))
         #expect(seen.x < 0.7 && seen.y < 0.6 && seen.z > 0.5 && seen.z < 0.8, "the tram's colour: \(seen)")
+        try badge(p, part)
         // they all stand: hardly any picture is asked for
         asks = 0
         try await Task.sleep(for: .milliseconds(400))
@@ -102,5 +106,30 @@ struct WorldVehicleTests {
         town.isOn = false
         await p.draw(c)
         #expect(p.colour(CGPoint(x: 201 - 18, y: 437)) == SIMD3(1, 0, 1))
+    }
+
+    /// A badge is where `labels` says: the map keeps its names away from there.
+    @MainActor private func badge(_ p: WorldPicture, _ part: VehiclePart) throws {
+        let purple = try #require(part.labels.first { p.colour(CGPoint(x: $0.minX + 3.5, y: $0.midY)).z > 0.5 && p.colour(CGPoint(x: $0.minX + 3.5, y: $0.midY)).y < 0.4 }, "\(part.labels)")
+        // (its white edge, a point inside the box, softened where it lies between pixels: the badge is 0.29 there)
+        for q in [CGPoint(x: purple.midX, y: purple.minY + 1), CGPoint(x: purple.midX, y: purple.maxY - 1)] { #expect(p.colour(q).y > 0.6, "\(q)") }
+    }
+
+    /// Tilted, over ground that has a height.
+    @MainActor @Test func theirWordsAreKnownOnTheTiltedMapToo() async throws {
+        let at = CLLocationCoordinate2D(latitude: 46.94795, longitude: 7.4418), feed = TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "world-vehicles-test"))
+        let part = VehiclePart(), town = TownVehicles(TownVehicles.bern.filter { $0.id == "t9" }), ground = GridPart(at, height: 540)
+        guard let p = await WorldPicture(feed: feed, { $0.add(ground); $0.add(part) }) else { return }
+        town.start = 1e12
+        part.source = town
+        let c = p.camera(46.94795, 7.4418, 17.4, 55)
+        for _ in 0..<150 where part.labels.isEmpty || p.renderer.blend < 1 { await p.draw(c); try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(600))
+        await p.draw(c)
+        #expect(part.labels.count == 2, "the badge and where it goes")
+        try badge(p, part)
+        town.alpha = 0
+        await p.draw(c)
+        #expect(part.labels.isEmpty)
     }
 }
