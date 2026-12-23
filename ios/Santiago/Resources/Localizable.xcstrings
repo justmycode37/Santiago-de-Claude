@@ -4834,7 +4834,6 @@
         }
       }
     },
-    "All trips": {},
     "Allow camera access if you are asked.": {
       "localizations": {
         "de": {
@@ -24999,7 +24998,6 @@
         }
       }
     },
-    "No saved trips yet": {},
     "No seats": {
       "localizations": {
         "de": {
@@ -27190,7 +27188,6 @@
         }
       }
     },
-    "Open a journey and tap the bookmark to keep it here.": {},
     "Open a layout from a railway platform or a journey walk or change. See mapped tracks, platforms and station access. Journey walks show their routed path, steps and floor changes. Detailed stations including Bern and Zürich HB also show coaches.": {
       "localizations": {
         "de": {
@@ -41386,7 +41383,6 @@
         }
       }
     },
-    "To %@": {},
     "To find the way from where you are.": {
       "localizations": {
         "de": {
@@ -42541,7 +42537,6 @@
         }
       }
     },
-    "Trips": {},
     "Try again": {
       "localizations": {
         "de": {
@@ -43251,7 +43246,6 @@
         }
       }
     },
-    "Under way": {},
     "Underpass": {
       "localizations": {
         "de": {
