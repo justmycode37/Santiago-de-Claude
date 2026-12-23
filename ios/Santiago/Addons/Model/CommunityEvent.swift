@@ -77,6 +77,11 @@ nonisolated struct CommunityEvent: Codable, Identifiable, Hashable, Sendable {
     /// When it is over: `through`, or the end of the one date in `when`; nil for one that goes on.
     private(set) var end: Date?
 
+    /// The first day it names, with the time where that is told our way; nil for one that recurs ("Tuesdays").
+    var firstDay: Date? { start ?? EventDates.span(when)?.start }
+    /// Whether it is on one date only: those of the same name and place are a series.
+    var isOneDate: Bool { start != nil || EventDates.span(when).map { $0.start == $0.end } == true }
+
     func isOver(at now: Date) -> Bool { end.map { $0 < now } ?? false }
 
     /// "21 Nov 2026 · 13:00" → "21 Nov · 13:00" in the current year; a range across years keeps both.

@@ -63,7 +63,7 @@ struct TrackingScreen: View {
                 if tracking.status?.replan == true {
                     Button { tracking.replanFromHere() } label: { Label("Replan", systemImage: "arrow.triangle.2.circlepath") }
                         .buttonStyle(.borderedProminent)
-                        .tint(Palette.rose)
+                        .tint(Palette.alert)
                 }
                 if tracking.track?.arrived == true {
                     Button { finish() } label: { Label("Done", systemImage: "checkmark") }
@@ -141,8 +141,8 @@ private struct NowCard: View {
 
     private func background(_ s: TripStatus?) -> Color {
         guard let s else { return Color(.secondarySystemBackground) }
-        if s.kind == .off { return Palette.rose.opacity(0.16) }
-        if s.alight { return Palette.tang.opacity(0.18) }
+        if s.kind == .off { return Palette.alert.opacity(0.16) }
+        if s.alight { return Palette.warn.opacity(0.18) }
         return Palette.accent.opacity(0.12)
     }
 }
