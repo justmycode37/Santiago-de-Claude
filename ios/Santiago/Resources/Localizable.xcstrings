@@ -1450,15 +1450,39 @@
           }
         },
         "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld événements"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld événement"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld événements"
+                }
+              }
+            }
           }
         },
         "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld eventi"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld evento"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld eventi"
+                }
+              }
+            }
           }
         },
         "en": {
@@ -4832,6 +4856,50 @@
         }
       }
     },
+    "Anyone needing a meal": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle, die eine Mahlzeit brauchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toute personne qui a besoin d’un repas"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiunque abbia bisogno di un pasto"
+          }
+        }
+      }
+    },
+    "Anyone seeking German practice": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle, die Deutsch üben möchten"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toute personne qui souhaite pratiquer l’allemand"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiunque voglia esercitarsi in tedesco"
+          }
+        }
+      }
+    },
     "Anyone who wants to practise German": {
       "localizations": {
         "de": {
@@ -4850,6 +4918,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chiunque voglia esercitare il tedesco"
+          }
+        }
+      }
+    },
+    "Appointments via %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termine über %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rendez-vous via %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuntamenti tramite %@"
           }
         }
       }
@@ -7160,6 +7250,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "CHF %@ per visita"
+          }
+        }
+      }
+    },
+    "CHF %@ plus materials": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CHF %@ plus Material"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CHF %@ plus le matériel"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CHF %@ più il materiale"
           }
         }
       }
@@ -14942,7 +15054,8 @@
             "value": "Gratis"
           }
         }
-      }
+      },
+      "extractionState": "manual"
     },
     "Free food": {
       "localizations": {
@@ -14984,6 +15097,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pasto gratuito"
+          }
+        }
+      }
+    },
+    "Free of charge": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratis"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratuit"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gratis"
           }
         }
       }
@@ -22031,6 +22166,50 @@
         }
       }
     },
+    "Migrant women of any residence status": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen mit jedem Aufenthaltsstatus"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Femmes migrantes, quel que soit leur statut de séjour"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Donne migranti con qualsiasi statuto di soggiorno"
+          }
+        }
+      }
+    },
+    "Migrant women, primarily Lausanne residents": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen, vor allem aus Lausanne"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Femmes migrantes, surtout de Lausanne"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Donne migranti, soprattutto residenti a Losanna"
+          }
+        }
+      }
+    },
     "Migrants and local residents": {
       "localizations": {
         "de": {
@@ -22049,6 +22228,72 @@
           "stringUnit": {
             "state": "translated",
             "value": "Migranti e residenti"
+          }
+        }
+      }
+    },
+    "Migrants building everyday skills": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen und Migranten, die sich für den Alltag fit machen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnes migrantes qui développent des compétences pour le quotidien"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migranti che sviluppano competenze per la vita quotidiana"
+          }
+        }
+      }
+    },
+    "Migrants learning Italian": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen und Migranten, die Italienisch lernen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnes migrantes qui apprennent l’italien"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migranti che imparano l’italiano"
+          }
+        }
+      }
+    },
+    "Migrants seeking advice": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrantinnen und Migranten, die Beratung suchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnes migrantes qui cherchent un conseil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migranti che cercano consulenza"
           }
         }
       }
@@ -26931,6 +27176,28 @@
         }
       }
     },
+    "Other dates": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Termine"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autres dates"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altre date"
+          }
+        }
+      }
+    },
     "Other runs": {
       "localizations": {
         "de": {
@@ -30060,6 +30327,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Iscrizione sulla pagina dell’organizzatore"
+          }
+        }
+      }
+    },
+    "Register via %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldung über %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inscription via %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iscrizione tramite %@"
           }
         }
       }

@@ -388,7 +388,7 @@ struct TripHistoryScreen: View {
                 withAnimation { fares.remove(id: trip.id) }
                 AccessibilityNotification.Announcement(String(localized: "Trip removed.")).post()
             }
-            .tint(.red)
+            .tint(Palette.alert)
         }
     }
 }

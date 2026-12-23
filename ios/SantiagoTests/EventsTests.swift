@@ -40,6 +40,15 @@ final class EventsTests: XCTestCase {
         XCTAssertEqual(EventsScreen.arrange([all[0], all[1]], query: "film", range: february, order: .nearest, here: here, now: now).map(\.id), ["feb"])
     }
 
+    func testAnOrganisersDateIsSortedAndFoldedToo() {
+        func talk(_ id: String, _ when: String) -> CommunityEvent { var e = event(id, when: when); e.title = "Talk"; return e }
+        let all = [event("weekly"), talk("b", "12 Feb 2027 · 13.30 - 16.30 Uhr"), talk("a", "05 Feb 2027 · 13.30 - 16.30 Uhr"),
+                   event("course", when: "05 Dec 2025 – 31 Dec 2026 · Session times by arrangement"), event("late", when: "1 Mar 2027 · 10:00–11:00")]
+        let rows = EventsScreen.arrange(all, query: "", range: nil, order: .soonest, here: .init(latitude: 47, longitude: 8), now: now)
+        XCTAssertEqual(rows.map(\.id), ["course", "a", "late", "weekly"])
+        XCTAssertEqual(rows.map(\.more), [0, 1, 0, 0])
+    }
+
     func testEndedEventsAreLeftOut() {
         let over = event("over", through: "2026-12-07T23:59:59+01:00")
         let today = event("today", through: "2026-12-08T23:59:59+01:00")

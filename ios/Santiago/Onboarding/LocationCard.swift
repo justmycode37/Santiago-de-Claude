@@ -10,7 +10,7 @@ struct LocationCard: View {
         if app.askingLocation {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: "location.fill")
+                    Image(systemName: "location")
                         .font(.title2)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {

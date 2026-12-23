@@ -112,26 +112,38 @@ struct EventDetailScreen: View {
         return language.rawValue != AppText.locale.language.languageCode?.identifier
     }
 
+    /// The other dates of the same event, then what else is at the pin, a series as one row.
     @ViewBuilder
     private func related(_ event: CommunityEvent) -> some View {
-        let others = events.events(at: event).filter { $0.id != event.id }
-        if !others.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Events at this map pin").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                ForEach(others) { other in
-                    NavigationLink(value: SheetRoute.event(other.id)) {
-                        HStack {
-                            EventRow(event: other)
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressFade())
-                    .padding(.vertical, 6)
-                }
+        let now = AppClock.now
+        let all = events.events(at: event).filter { $0.id != event.id }.map { EventsScreen.Item($0, now: now) }.sorted { $0.day < $1.day }
+        let dates = event.isOneDate ? all.filter { $0.event.title == event.title && $0.event.isOneDate } : []
+        let others = EventsScreen.folded(all.filter { item in !dates.contains { $0.id == item.id } })
+        if !dates.isEmpty {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                Text("Other dates").font(.title3.bold()).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
+                ForEach(dates) { item in link(item.event) { Text(verbatim: item.event.whenLine) } }
             }
         }
+        if !others.isEmpty {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                Text("Events at this map pin").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                ForEach(others) { item in link(item.event) { EventRow(event: item.event, more: item.more).padding(.vertical, 6) } }
+            }
+        }
+    }
+
+    private func link(_ event: CommunityEvent, @ViewBuilder label: () -> some View) -> some View {
+        NavigationLink(value: SheetRoute.event(event.id)) {
+            HStack {
+                label()
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressFade())
     }
 
     // MARK: The journey there
