@@ -57,7 +57,7 @@ struct Station3DScreen: View {
             #endif
             if isReady { await store.trackUser(location) }
         }
-        .onChange(of: scheme) { _, s in Task { await store.controller?.setLook(StationLook(dark: s == .dark)) } }
+        .onChange(of: scheme) { _, s in Task { await store.setLook(StationLook(dark: s == .dark)) } }
         .onChange(of: still) { _, s in store.controller?.still = s }
         .onChange(of: store.isBusy) { _, busy in
             // (the card makes room for the play-through, and comes back after it)

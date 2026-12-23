@@ -46,6 +46,7 @@ final class Station3DStore {
     private(set) var exploring = false
     private var chosenStart: String?
 
+    @ObservationIgnored private var look = StationLook(dark: false)
     @ObservationIgnored private var session: IndoorSession?
     @ObservationIgnored private var lastStepAt = 0.0
     @ObservationIgnored private var work: [Task<Void, Never>] = []
@@ -64,6 +65,7 @@ final class Station3DStore {
 
     func open(look: StationLook, still: Bool, textScale: CGFloat) async {
         phase = .loading
+        self.look = look
         guard let key = Station3DCatalog.viewKey(for: request.stationID) else {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
             return
@@ -88,7 +90,7 @@ final class Station3DStore {
             } else { first = nil }
             try Task.checkCancellation()
 
-            let c = StationSceneController(model: model, solid: solid, look: look)
+            let c = StationSceneController(model: model, solid: solid, look: self.look)
             (c.still, c.labelScale, c.platform) = (still, textScale, platform)
             c.onChange = { [weak self] in self?.changed($0) }
             c.onUser = { [weak self] u, on in self?.user = u; self?.following = on }
@@ -96,6 +98,8 @@ final class Station3DStore {
             try Task.checkCancellation()
             if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: level.rounded()) }
             (self.model, controller, route, state) = (model, c, first, c.state)
+            // (light turned to dark meanwhile)
+            await c.setLook(self.look)
             if model.layout == nil { choices = await Self.choices(model, day: request.day) }
             phase = .ready
             startTrains()
@@ -104,6 +108,11 @@ final class Station3DStore {
         } catch {
             phase = .failed(String(localized: "This station’s 3D model could not be loaded. Check your connection, then try again."), canRetry: true)
         }
+    }
+
+    func setLook(_ l: StationLook) async {
+        look = l
+        await controller?.setLook(l)
     }
 
     func close() {
