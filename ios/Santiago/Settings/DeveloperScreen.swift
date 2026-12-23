@@ -25,6 +25,7 @@ struct DeveloperScreen: View {
                                   fares.setDummy(on)
                               }))
             } header: { Text("Test: fare suggestions") }
+            Section { NavigationLink { HapticsScreen() } label: { Text(verbatim: "Haptics") } }
         }
         .navigationTitle(Text("Testing tools"))
         .navigationBarTitleDisplayMode(.inline)

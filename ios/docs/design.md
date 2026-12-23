@@ -64,3 +64,47 @@ All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.sec
 
 Glass is for controls that float over content (the map's buttons, the sheet, bars), never for the content itself, and never tinted but
 for the one main button of a screen.
+
+## Haptics
+
+What a touch changes answers in the hand, softly and always in the same way. Said by its meaning: `.haptic(.select, trigger: x)` on a view,
+`Haptics.play(.success)` in code without one (`Design/Haptics.swift`; how each feels is in `Design/Model/Haptic.swift`, and only there).
+
+| Meaning | When | Feels like |
+|---|---|---|
+| `select` | another choice, tab, row, chip, step of a stepper, stop of our own | a tick |
+| `toggle(on)` | a switch of our own: star, light and dark, a layer's button | on a light tap, off a softer one |
+| `snap` | the side menu passes the point where it would open or close; the finger lets a sheet go at another height | a soft bump |
+| `lift` | a long press takes hold | a firm tap |
+| `swap` | from and to change places | a crisp tap |
+| `success` | saved, copied, added, found | the system's success |
+| `warning` | something is in the way: offline, off the route | the system's warning |
+| `failure` | what was asked for did not work | the system's error |
+| `start` | a trip starts | one full tap |
+| `next` | the next step of a trip is on | a light, clear tap |
+| `getOff` | get off soon | three knocks with a buzz behind each, 1.1 s, through a pocket |
+| `arrived` | the trip is over | two quick steps up and a soft end |
+
+- Only what a touch changes. What changes by itself is silent, but for the live events of a trip under way.
+- A trigger that can also change by itself is no trigger: `Haptics.play` in the button's action then.
+- A button that only opens a page has the page's motion for an answer; scrolling has none.
+- The system's own controls are felt by themselves and get nothing from us: switches, sliders, pickers and date wheels, pull to refresh, context menus, swipe actions.
+- A message that says how something ended (`searchNotices`, `journeyNotices`) is what is felt, not the button before it as well.
+- Never two at once: of two at the same moment the one that says more is felt (`HapticGate`).
+- Before a finger's movement that may need one, `Haptics.prepare(_:)`.
+- Settings › Haptic feedback (`Settings.haptics`) silences all but `getOff`, which has a switch of its own (`Settings.alightBuzz`): who plays it asks that one.
+- In the background nothing plays: a notification says it there.
+
+**A trip under way** (`Live/`):
+
+| Event | Plays |
+|---|---|
+| Start is tapped and the trip is followed | `start` |
+| the walk's cue changes, a ride begins or ends, a new way after leaving the old one | `next` |
+| your stop is next, if `alightBuzz` is on | `getOff` |
+| off the route, a platform changes, a change gets tight | `warning` |
+| a ride is cancelled or a connection missed | `failure` |
+| the trip was planned anew and goes on | `success` |
+| the destination is reached | `arrived` |
+
+The simulator has none. `log stream --level debug --predicate 'category == "haptics"'` says what would be felt, and Testing tools › Haptics plays each.

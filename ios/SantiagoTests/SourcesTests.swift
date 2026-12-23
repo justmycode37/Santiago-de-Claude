@@ -60,6 +60,20 @@ struct SourcesTests {
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
     }
 
+    /// What is felt is said by its meaning: `.haptic(_:trigger:)` and `Haptics.play(_:)`. docs/design.md, "Haptics".
+    @Test func hapticsAreSaidByTheirMeaning() throws {
+        try #require(Self.app.count > 100)
+        // still to be done: whoever changes one of these takes it off the list
+        let open: Set<String> = [
+            "ARScreen.swift", "AddonsScreen.swift", "DemoPage.swift", "DeparturesScreen.swift", "EventsScreen.swift", "FareMenu.swift", "FareSuggestionsScreen.swift", "HikeScreen.swift", "JourneyDetailScreen.swift", "LanguageScreen.swift", "MapControls.swift", "MapHost.swift", "MapSheet.swift", "OnboardingScreen.swift", "PageTabs.swift", "PlaceListView.swift", "PlaceSheet.swift", "SavedPlacesScreen.swift", "SearchNoticeBar.swift", "SearchRows.swift", "SettingsRows.swift", "SettingsScreen.swift", "SportWayScreen.swift", "Station3DControls.swift", "Station3DScreen.swift", "TrackNotifier.swift", "TripEditor.swift",
+        ]
+        for s in Self.app where s.name != "Haptics.swift" && !open.contains(s.name) {
+            for (i, line) in s.lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                #expect(!line.contains("sensoryFeedback") && !line.contains("FeedbackGenerator") && !line.contains("CHHapticEngine"), "\(s.name):\(i + 1)")
+            }
+        }
+    }
+
     @Test func englishStringsAreFound() {
         func found(_ code: String) -> [String] { Self.englishStrings(Source(name: "x", lines: code.components(separatedBy: "\n"))).map(\.words) }
         #expect(found(#"var a: String { "Not now" }"#) == ["Not now"])
