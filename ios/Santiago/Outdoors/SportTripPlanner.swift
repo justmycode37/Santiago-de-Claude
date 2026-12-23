@@ -59,12 +59,16 @@ final class SportTripPlanner: TripAddon {
     @ObservationIgnored private var task: Task<Void, Never>?
     private let plan: Plan
     private let take: (TripDetour?) -> Void
+    /// Whether a journey was planned for the detour: not one from before it, nor one from on board.
+    private let isOnDetour: (Journey) -> Bool
     private let now: () -> Date
 
-    init(store: SportStore, now: @escaping () -> Date = { Date() }, plan: @escaping Plan, take: @escaping (TripDetour?) -> Void) {
+    init(store: SportStore, now: @escaping () -> Date = { Date() }, plan: @escaping Plan, isOnDetour: @escaping (Journey) -> Bool,
+         take: @escaping (TripDetour?) -> Void) {
         self.store = store
         self.now = now
         self.plan = plan
+        self.isOnDetour = isOnDetour
         self.take = take
     }
 
@@ -109,6 +113,7 @@ final class SportTripPlanner: TripAddon {
         }
         guard t.side == .start, let route = way.route, SportTrip.downS(route.seconds, sport) != t.seconds else { return }
         t.seconds = SportTrip.downS(route.seconds, sport)
+        t.detour.wayS = t.query.date == nil ? t.seconds : nil
         t.detour.leaving = way.start != nil ? SportTrip.upMinute(t.leaving + t.seconds) : SportTrip.downAt(t.query, now: now(), seconds: t.seconds)
         taken = t
         take(t.detour)
@@ -121,8 +126,10 @@ final class SportTripPlanner: TripAddon {
         let from = SportPoint(trip.from.coordinate), to = SportTripPlace(trip.to), near = store.areas(at: from)
         guard !near.isEmpty, !near.contains(where: { $0.box.contains(to.point, margin: SportGeo.margin) }), !SportTrip.isOnLifts(trip.via, trip.plans),
               let stop = SportTrip.valleyStop(trip.plans), let valley = SportTripPlace(stop) else { return nil }
-        let areas = await store.load(near)
-        guard areas.count == near.count, !Task.isCancelled, let hit = await Self.wayDown(areas, from, valley.point, store.routing), !valley.isSame(as: to) else { return nil }
+        let loaded = await store.load(near)
+        // (nearest first, now that their runs are known)
+        let areas = store.areas(at: from).compactMap { a in loaded.first { $0.id == a.id } }
+        guard loaded.count == near.count, !Task.isCancelled, let hit = await Self.wayDown(areas, from, valley.point, store.routing), !valley.isSame(as: to) else { return nil }
         let seconds = SportTrip.downS(hit.seconds, sport)
         let leaving = JourneyTimeQuery(date: SportTrip.downAt(trip.query, now: now(), seconds: seconds))
         var place = valley
@@ -154,7 +161,8 @@ final class SportTripPlanner: TripAddon {
 
     private func takeDown(_ d: Down, _ trip: Trip) {
         let at = SportTrip.downAt(trip.query, now: now(), seconds: d.seconds)
-        let detour = TripDetour(from: AppPlace(id: "\(sport.rawValue)-valley", name: d.valley.title, coordinate: d.valley.point.coordinate, kind: .stop), leaving: at)
+        let detour = TripDetour(from: AppPlace(id: "\(sport.rawValue)-valley", name: d.valley.title, coordinate: d.valley.point.coordinate, kind: .stop), leaving: at,
+                                wayS: trip.query.date == nil ? d.seconds : nil)
         taken = Taken(side: .start, detour: detour, from: trip.from.name, leaving: at - d.seconds, seconds: d.seconds, query: trip.query)
         // From the place picked, or from where you are as you go.
         let start: SportStart? = trip.from.kind != .currentLocation || !store.isPositionKnown ? .place(trip.from.name, SportPoint(trip.from.coordinate)) : nil
@@ -248,13 +256,13 @@ final class SportTripPlanner: TripAddon {
     }
 
     func time(_ side: TripSide, of journey: Journey) -> Date? {
-        guard let taken, taken.side == side, let route = store.way?.route else { return nil }
+        guard let taken, taken.side == side, let route = store.way?.route, isOnDetour(journey) else { return nil }
         return side == .start ? SportTrip.downMinute(journey.departure - SportTrip.downS(route.seconds, sport))
             : SportTrip.upMinute(journey.arrival + SportTrip.thereS(route.seconds))
     }
 
     func part(_ side: TripSide, of journey: Journey) -> TripPart? {
-        guard let taken, taken.side == side, let way = store.way, way.trip == side else { return nil }
+        guard let taken, taken.side == side, let way = store.way, way.trip == side, isOnDetour(journey) else { return nil }
         let id = "\(sport.rawValue)-\(side)", open = { [store] in store.isShown = true }
         guard let route = way.route, let time = time(side, of: journey) else {
             return way.message.map { TripPart(id: id, symbol: sport.symbol, title: "No way \(sport.byMode) right now", detail: $0, open: open) }

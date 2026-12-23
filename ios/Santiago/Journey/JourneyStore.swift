@@ -128,6 +128,18 @@ final class JourneyStore {
         plan()
     }
 
+    /// Whether a journey is one of those planned for the detour.
+    func isOnDetour(_ journey: Journey) -> Bool {
+        detour?.covers(from: plannedFrom, to: plannedTo) == true && all.contains { $0.id == journey.id }
+    }
+
+    /// The plan for a detour came to nothing: the whole trip is planned instead, unless journeys for the detour are on screen.
+    private func isBackFromDetour(noRoute: Bool) -> Bool {
+        guard let detour, noRoute || all.isEmpty || !detour.covers(from: plannedFrom, to: plannedTo) else { return false }
+        take(nil)
+        return true
+    }
+
     private var isFailed: Bool { if case .failed = phase { return true } else { return false } }
 
     /// Plans from `app.origin` to `app.to` with the traveller's settings and `query`. The journeys of the last plan
@@ -143,7 +155,7 @@ final class JourneyStore {
             return
         }
         let keep = keepSelection ? selected : nil
-        let q = detour?.leaving.map { TimeQuery(date: $0) } ?? query
+        let q = detour?.leaves(now: Date()).map { TimeQuery(date: $0) } ?? query
         let settings = app.settings.settings
         planKey = tripKey
         phase = .loading
@@ -189,6 +201,7 @@ final class JourneyStore {
             let (a, e) = try await (answer, extra)
             try Task.checkCancellation()
             guard let a, let result = JourneyPlanning.result(answer: a, extra: e, request: request, lessOutside: lessOutside, shelter: shelter) else {
+                if isBackFromDetour(noRoute: true) { return }
                 finish(nil, request: request, from: from, to: to, keep: nil)
                 return
             }
@@ -197,6 +210,7 @@ final class JourneyStore {
             return
         } catch {
             if Task.isCancelled { return }
+            if isBackFromDetour(noRoute: false) { return }
             phase = .failed(Self.message(error))
         }
     }

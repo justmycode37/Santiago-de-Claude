@@ -74,4 +74,11 @@ struct TripDetour: Equatable {
     var to: AppPlace?
     /// Leaves then, instead of at the time asked for.
     var leaving: Date?
+    /// For "Leave now", how long the add-on's way takes to `from` (s): planned again later, the journeys leave later too.
+    var wayS: Double?
+
+    func leaves(now: Date) -> Date? { leaving.map { at in wayS.map { max(at, SportTrip.upMinute(now + $0)) } ?? at } }
+
+    /// Whether journeys planned between these ends are for this detour.
+    func covers(from: AppPlace?, to: AppPlace?) -> Bool { from != nil && to != nil && (self.from == nil || self.from == from) && (self.to == nil || self.to == to) }
 }

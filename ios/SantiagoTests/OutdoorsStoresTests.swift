@@ -160,6 +160,32 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(w?.message, "The ski area could not be loaded. Check your connection.")
     }
 
+    func testOfflineNotEveryFixAsks() async {
+        nonisolated final class Site: @unchecked Sendable { var asked = 0; var isUp = false }
+        final class Clock { var now = OutdoorsStoresTests.noon }
+        let site = Site(), clock = Clock(), files = Self.ski
+        let s = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
+                           files: SiteFiles { path in
+                               guard path == "ski/test.json" else { return files[path].map { Data($0.utf8) } }
+                               site.asked += 1
+                               return site.isUp ? files[path].map { Data($0.utf8) } : nil
+                           }, now: { clock.now }, you: { Self.top })
+        s.setOn(true)
+        s.go(to: Self.hutEnd)
+        let w = await way(s)
+        XCTAssertEqual(w?.message, "The ski area could not be loaded. Check your connection.")
+        for i in 0..<20 {
+            s.position(Out.fix(Self.top, seconds: Double(i)), simulated: false)
+            _ = await way(s)
+        }
+        XCTAssertLessThanOrEqual(site.asked, 2, "the way, and being there")
+        // a minute later it is tried again
+        site.isUp = true
+        clock.now += SportStore.retryS
+        s.position(Out.fix(Self.top, seconds: 60), simulated: false)
+        await wait("the way from here") { s.way?.route != nil }
+    }
+
     func testAStartIsPickedFirst() async {
         let s = await store(here: Here(Self.away))
         s.start(at: "Lift, top", Self.top)
@@ -239,6 +265,53 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(asked.urls.count, 3)
     }
 
+    func testOldStatesAreNotUsed() async throws {
+        final class Clock { var now = OutdoorsStoresTests.noon }
+        let clock = Clock()
+        let answers = [
+            "json/index.json": #"{"resorts":[{"id":"r1","country":"ch","location":{"lat":46.01,"lon":8.0}}]}"#,
+            "json/ch/r1.json": #"{"details":"details/r1.json"}"#,
+            "details/r1.json": #"{"updated_at":"2026-12-08T10:00:00Z","lifts":[{"name":"Furi","type":"gondola","status":"closed"}]}"#,
+        ]
+        let lifts = LiftStates(defaults: defaults, now: { clock.now }) { url in
+            Data(try XCTUnwrap(answers[String(url.absoluteString.dropFirst(LiftRadar.home.absoluteString.count))]).utf8)
+        }
+        let s = await store(here: Here(nil), lifts: lifts)
+        lifts.isOn = true
+        let loaded = await s.load("test"), area = try XCTUnwrap(loaded)
+        _ = await lifts.status(of: area)
+        XCTAssertEqual(lifts.waits(area), [.infinity])
+        XCTAssertEqual(lifts.line(area, 0)?.text, "Closed")
+        clock.now += 12 * 3600
+        XCTAssertNotEqual(lifts.waits(area), [.infinity])
+        XCTAssertNotEqual(lifts.line(area, 0)?.text, "Closed")
+        XCTAssertNil(lifts.line(area, 0)?.source)
+        XCTAssertFalse(lifts.isClosed("test", 0))
+    }
+
+    /// Two resorts tell of the same lift, and the one that has it open answers first.
+    func testAClosedLiftIsClosedWhoeverAnswersFirst() async throws {
+        let answers = [
+            "json/index.json": #"{"resorts":[{"id":"r1","country":"ch","location":{"lat":46.01,"lon":8.0}},{"id":"r2","country":"ch","location":{"lat":46.01,"lon":8.0}}]}"#,
+            "json/ch/r1.json": #"{"details":"details/r1.json"}"#, "json/ch/r2.json": #"{"details":"details/r2.json"}"#,
+            "details/r1.json": #"{"updated_at":"2026-12-08T10:00:00Z","lifts":[{"name":"Furi","type":"gondola","status":"closed"}]}"#,
+            "details/r2.json": #"{"updated_at":"2026-12-08T10:00:00Z","lifts":[{"name":"Furi (Gondelbahn)","type":"gondola","status":"open"}]}"#,
+        ]
+        for slow in ["r1", "r2"] {
+            let lifts = LiftStates(defaults: defaults, now: { Self.noon }) { url in
+                if url.lastPathComponent == slow + ".json" { try await Task.sleep(for: .milliseconds(50)) }
+                return Data(try XCTUnwrap(answers[String(url.absoluteString.dropFirst(LiftRadar.home.absoluteString.count))]).utf8)
+            }
+            let s = await store(here: Here(nil), lifts: lifts)
+            lifts.isOn = true
+            let loaded = await s.load("test"), status = await lifts.status(of: try XCTUnwrap(loaded))
+            XCTAssertEqual(status?.open, [false], "\(slow) answers last")
+        }
+        // another lift of that name in one report stays as it is
+        let two = [LiftRadar.Lift(name: "Furi", type: "gondola", status: "open"), .init(name: "Furi", type: "drag_lift", status: "closed")]
+        XCTAssertEqual(LiftRadar.agreed([two, [.init(name: "Lift", type: "gondola", status: "closed")]]).map(\.status), ["open", "closed", "closed"])
+    }
+
     // MARK: With a journey
 
     private static func place(_ name: String, _ p: SportPoint, id: String? = nil) -> AppPlace {
@@ -262,7 +335,7 @@ final class OutdoorsStoresTests: XCTestCase {
         let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { from, _, q, _ in
             asked.append((from, q.date))
             return Self.plans(train)
-        }, take: { detours.append($0) })
+        }, isOnDetour: { $0.id == train.id }, take: { detours.append($0) })
         let trip = SportTripPlanner.Trip(from: .currentLocation(Self.top.coordinate), to: Self.place("Bern", Self.away), query: JourneyTimeQuery(), plans: Self.plans(down))
         trips.update(trip, detour: nil, otherIsOn: false)
         await trips.settled()
@@ -274,7 +347,7 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(offer.lines.map(\.label), ["IC 1"])
         XCTAssertTrue(offer.before.hasPrefix("About ") && offer.before.hasSuffix(" min on skis, then "), offer.before)
         XCTAssertEqual(offer.after, " · arrive 13:30")
-        // later the train is gone; at night the lifts are closed; with bikes on too, it is winter
+        // later the train is gone; with bikes on too, it is winter
         XCTAssertTrue(trips.offers(now: Self.noon + 1700).isEmpty)
         trips.update(trip, detour: nil, otherIsOn: true)
         XCTAssertEqual(trips.offers(now: Self.noon).count, 1)
@@ -283,6 +356,7 @@ final class OutdoorsStoresTests: XCTestCase {
         let detour = try XCTUnwrap(detours.last ?? nil)
         XCTAssertEqual(detour.from?.name, "Valley")
         XCTAssertEqual(asked.first?.date, detour.leaving)
+        XCTAssertEqual(detour.leaves(now: Self.noon + 1800), try XCTUnwrap(detour.leaving) + 1800, "Leave now, planned again later")
         trips.update(nil, detour: detour, otherIsOn: false)
         XCTAssertTrue(trips.offers(now: Self.noon).isEmpty)
         let w = await way(s)
@@ -295,14 +369,82 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(part.place?.time, train.departure - SportTrip.downS(route.seconds, .ski))
         XCTAssertEqual(trips.time(.start, of: train), part.place?.time)
         XCTAssertNil(trips.part(.end, of: train))
+        // journeys from before, or from on board, have no way down
+        XCTAssertNil(trips.part(.start, of: down))
+        XCTAssertNil(trips.time(.start, of: down))
         // an easier, slower way: the journeys start later
         s.choose(0)
         trips.follow()
-        if s.way?.options.count ?? 0 > 1 { XCTAssertGreaterThan((detours.last ?? nil)?.leaving ?? .distantPast, detour.leaving ?? .distantFuture) }
+        XCTAssertGreaterThan(s.way?.options.count ?? 0, 1)
+        XCTAssertGreaterThan((detours.last ?? nil)?.leaving ?? .distantPast, detour.leaving ?? .distantFuture)
         // the trip is another one: the way goes with it
         trips.update(nil, detour: nil, otherIsOn: false)
         XCTAssertNil(s.way)
         XCTAssertNil(trips.part(.start, of: train))
+    }
+
+    func testNoSkiingDownAtNight() async {
+        let s = await store(here: Here(Self.top))
+        let down = Self.ride("PB", category: "PB", .cableway, ("Top", Self.top), ("Valley", Self.valley), dep: 5, mins: 8)
+        let train = Self.ride("IC", category: "IC", .rail, ("Valley", Self.valley), ("Bern", Self.away), dep: 500, mins: 60)
+        var asked = 0
+        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, _, _, _ in asked += 1; return Self.plans(train) }, isOnDetour: { _ in true }, take: { _ in })
+        func trip(_ at: Date) -> SportTripPlanner.Trip {
+            .init(from: .currentLocation(Self.top.coordinate), to: Self.place("Bern", Self.away), query: JourneyTimeQuery(date: at), plans: Self.plans(down))
+        }
+        trips.update(trip(Self.noon + 7 * 3600), detour: nil, otherIsOn: false)
+        await trips.settled()
+        XCTAssertTrue(trips.offers(now: Self.noon).isEmpty)
+        XCTAssertEqual(asked, 0)
+        // the same by day
+        trips.update(trip(Self.noon + 3600), detour: nil, otherIsOn: false)
+        await trips.settled()
+        XCTAssertEqual(trips.offers(now: Self.noon).count, 1)
+        XCTAssertEqual(asked, 1)
+    }
+
+    func testTheAddonIsSwitchedOffDuringAJourney() async throws {
+        let s = await store(here: Here(Self.top))
+        let down = Self.ride("PB", category: "PB", .cableway, ("Top", Self.top), ("Valley", Self.valley), dep: 5, mins: 8)
+        let train = Self.ride("IC", category: "IC", .rail, ("Valley", Self.valley), ("Bern", Self.away), dep: 30, mins: 60)
+        var detours: [TripDetour?] = []
+        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, _, _, _ in Self.plans(train) }, isOnDetour: { _ in true }, take: { detours.append($0) })
+        let trip = SportTripPlanner.Trip(from: .currentLocation(Self.top.coordinate), to: Self.place("Bern", Self.away), query: JourneyTimeQuery(), plans: Self.plans(down))
+        trips.update(trip, detour: nil, otherIsOn: false)
+        await trips.settled()
+        try XCTUnwrap(trips.offers(now: Self.noon).first).take()
+        _ = await way(s)
+        XCTAssertNotNil(trips.part(.start, of: train))
+        s.setOn(false)
+        trips.follow()
+        XCTAssertEqual(detours.count, 2)
+        XCTAssertEqual(detours.last, .some(nil), "the whole trip again")
+        XCTAssertNil(trips.part(.start, of: train))
+        XCTAssertNil(trips.time(.start, of: train))
+        trips.update(trip, detour: nil, otherIsOn: false)
+        await trips.settled()
+        XCTAssertTrue(trips.offers(now: Self.noon).isEmpty)
+    }
+
+    /// Two areas over one another: the one whose runs are nearer is tried first, once they are loaded.
+    func testOverlappingAreasAreSortedOnceLoaded() async throws {
+        var files = Self.ski
+        files["ski/areas.json"] = #"[{"id":"small","n":"Small","b":[7.995,46,8.015,46.019]},{"id":"test","n":"Test","b":[7.99,46,8.02,46.02]}]"#
+        // (its lift is further off, and its run a long way round)
+        files["ski/small.json"] = """
+        {"n":"Small","b":[7.995,46,8.015,46.019],"places":[],"lifts":[],
+         "pistes":[{"n":"Far","d":"easy","c":[[8.0015,46.0178],[8.014,46.0178],[8.014,46.0005],[8.0015,46.0002]]}]}
+        """
+        let s = await store(files, here: Here(Self.top))
+        XCTAssertEqual(s.areas(at: Self.top).map(\.id), ["small", "test"])
+        let down = Self.ride("PB", category: "PB", .cableway, ("Top", Self.top), ("Valley", Self.valley), dep: 5, mins: 8)
+        let train = Self.ride("IC", category: "IC", .rail, ("Valley", Self.valley), ("Bern", Self.away), dep: 40, mins: 60)
+        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, _, _, _ in Self.plans(train) }, isOnDetour: { _ in true }, take: { _ in })
+        trips.update(.init(from: .currentLocation(Self.top.coordinate), to: Self.place("Bern", Self.away), query: JourneyTimeQuery(), plans: Self.plans(down)), detour: nil, otherIsOn: false)
+        await trips.settled()
+        try XCTUnwrap(trips.offers(now: Self.noon).first).take()
+        XCTAssertEqual(s.areas(at: Self.top).map(\.id), ["test", "small"])
+        XCTAssertEqual(s.way?.to.area, "test")
     }
 
     func testSkiThere() async throws {
@@ -310,7 +452,7 @@ final class OutdoorsStoresTests: XCTestCase {
         let direct = Self.ride("B", category: "B", .bus, ("Bern", Self.away), ("Valley", Self.valley), dep: 10, mins: 60, then: 40)
         let up = Self.ride("GB", category: "GB", .cableway, ("Bern", Self.away), ("Top", Self.top), dep: 10, mins: 70)
         var detours: [TripDetour?] = []
-        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, to, _, _ in to.point == Self.top ? Self.plans(up) : nil }, take: { detours.append($0) })
+        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, to, _, _ in to.point == Self.top ? Self.plans(up) : nil }, isOnDetour: { $0.id == up.id }, take: { detours.append($0) })
         func offers(_ to: AppPlace, _ plans: SportPlans, _ q: JourneyTimeQuery = JourneyTimeQuery()) async -> [TripOffer] {
             trips.update(.init(from: Self.place("Bern", Self.away), to: to, query: q, plans: plans), detour: nil, otherIsOn: false)
             await trips.settled()
@@ -390,6 +532,51 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(s.yours.count, 1)
         s.delete(try XCTUnwrap(s.mine.first))
         XCTAssertTrue(hikes().mine.isEmpty)
+    }
+
+    private static let track = "<gpx><trk><trkseg><trkpt lat=\"46.9\" lon=\"7.4\"/><trkpt lat=\"46.91\" lon=\"7.4\"/></trkseg></trk></gpx>"
+
+    func testOnlyCopiesInOurInboxAreDeleted() async throws {
+        let ours = folder.appendingPathComponent("Documents/Inbox"), theirs = folder.appendingPathComponent("Drive/Inbox"), files = FileManager.default
+        for f in [ours, theirs] { try files.createDirectory(at: f, withIntermediateDirectories: true) }
+        // (the same folder by another path, as /var and /private/var are)
+        let link = folder.appendingPathComponent("link")
+        try files.createSymbolicLink(at: link, withDestinationURL: folder.appendingPathComponent("Documents"))
+        let s = HikeStore(folder: folder, inbox: link.appendingPathComponent("Inbox")) { _ in throw URLError(.notConnectedToInternet) }
+        for (folder, stays) in [(ours, false), (theirs, true)] {
+            for (name, body) in [("good.gpx", Self.track), ("bad.gpx", "<gpx></gpx>")] {
+                let url = folder.appendingPathComponent(name)
+                try Data(body.utf8).write(to: url)
+                await s.importFile(url)
+                XCTAssertEqual(files.fileExists(atPath: url.path), stays, url.path)
+            }
+        }
+        XCTAssertEqual(s.mine.count, 2)
+    }
+
+    func testDamagedHikesAreSetAside() async throws {
+        let file = folder.appendingPathComponent("hikes.json")
+        func aside() throws -> [Data] {
+            try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("hikes-damaged") }.map { try Data(contentsOf: $0) }
+        }
+        let track = try gpx("Tour.gpx", Self.track)
+        await hikes().importFile(track)
+        XCTAssertEqual(try aside(), [])
+        let whole = try Data(contentsOf: file), cut = whole.dropLast(5)
+        try cut.write(to: file)
+        let s = hikes()
+        XCTAssertTrue(s.mine.isEmpty)
+        await s.importFile(track)
+        XCTAssertEqual(s.mine.count, 1)
+        XCTAssertEqual(try aside(), [Data(cut)])
+        XCTAssertEqual(hikes().mine.count, 1)
+        // one hike of the list is damaged: the others are there
+        let partly = Data((String(decoding: try Data(contentsOf: file), as: UTF8.self).dropLast() + ",{}]").utf8)
+        try partly.write(to: file)
+        XCTAssertEqual(hikes().mine.count, 1)
+        XCTAssertEqual(try aside().count, 2)
+        XCTAssertEqual(hikes().mine.count, 1)
+        XCTAssertEqual(try aside().count, 2, "set aside once")
     }
 
     func testSignedRoutes() async throws {

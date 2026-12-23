@@ -23,4 +23,19 @@ final class OutdoorsDetourTests: XCTestCase {
         XCTAssertNil(j.detour)
         j.clear()
     }
+
+    /// The engine cannot be reached: the detour goes, and the whole trip is asked for.
+    func testADetourThatFailsGivesTheWholeTripBack() async {
+        let app = AppModel(kante: KanteClient(baseURL: URL(string: "http://127.0.0.1:9")!)), j = app.journeys
+        app.from = place("Top", top)
+        app.to = place("Bern", away)
+        j.take(TripDetour(from: place("Valley", valley), leaving: Date(kante: Fx.noon)))
+        for _ in 0..<500 {
+            if case .failed = j.phase { break }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(j.detour)
+        guard case .failed = j.phase else { return XCTFail("\(j.phase)") }
+        j.clear()
+    }
 }

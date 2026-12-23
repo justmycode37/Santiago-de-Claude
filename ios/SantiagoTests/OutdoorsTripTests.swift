@@ -4,6 +4,19 @@ import XCTest
 
 /// Ski down, Ski there and the same by bike: which journeys they fit, their times and their words.
 final class OutdoorsTripTests: XCTestCase {
+    func testWhatADetourCovers() {
+        func place(_ name: String) -> AppPlace { AppPlace(id: name, name: name, coordinate: Out.p(8, 46).coordinate, kind: .stop) }
+        let top = place("Top"), valley = place("Valley"), bern = place("Bern")
+        let down = TripDetour(from: valley, leaving: Date(kante: Fx.noon)), there = TripDetour(to: top)
+        XCTAssertTrue(down.covers(from: valley, to: bern))
+        XCTAssertFalse(down.covers(from: top, to: bern), "the journeys from before")
+        XCTAssertFalse(down.covers(from: nil, to: nil))
+        XCTAssertTrue(there.covers(from: bern, to: top))
+        XCTAssertFalse(there.covers(from: bern, to: valley))
+        XCTAssertEqual(down.leaves(now: .distantFuture), down.leaving, "a time asked for stays")
+        XCTAssertNil(there.leaves(now: Date()))
+    }
+
     private let pin = SportVia(place: SportTripPlace(title: "Dropped pin", point: Out.p(8.0001, 46.0178)), stayS: 900)
     private let top = Out.p(8, 46.0178)
 

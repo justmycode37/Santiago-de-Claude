@@ -162,7 +162,7 @@ final class SportStore {
         let snap = SportAreas.at(areas, loaded: loaded, p, margin: sport.snapM / SportGeo.mPerDeg)
         recorder.record(fix, in: ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil, simulated: simulated)
         // A way without a start waits for you to be known, or to come to its area.
-        if let way, way.from == nil, !way.isLoading, way.areas.contains(where: { $0.box.contains(p, margin: SportGeo.margin) }) { plan() }
+        if let way, way.from == nil, !way.isLoading, now() >= again, way.areas.contains(where: { $0.box.contains(p, margin: SportGeo.margin) }) { plan() }
     }
 
     private func arrive(at p: SportPoint) {
@@ -305,6 +305,8 @@ final class SportStore {
             let have = await load(near)
             guard number == planNumber else { return }
             way?.areas = near
+            // Without its files, a way is not looked for again at every fix.
+            again = have.count < near.count ? now() + Self.retryS : .distantPast
             if near.isEmpty { return fail(areas.isEmpty ? sport.areaNotLoaded : sport.notInAnArea) }
             // (once its trails are known, the nearest area may be another; the one tapped stays first)
             let order = areas(at: asked.to.point).map(\.id)
@@ -331,6 +333,8 @@ final class SportStore {
             way = w
         }
     }
+    static let retryS = 60.0
+    @ObservationIgnored private var again = Date.distantPast
     /// The fit of the way last found: one worked out again for the same ends keeps its difficulty.
     @ObservationIgnored private var shownFit = -1
 

@@ -1,4 +1,3 @@
-import MapKit
 import SwiftUI
 
 /// The three outdoor add-ons' stores.
@@ -15,8 +14,11 @@ final class Outdoors {
         func you() -> SportPoint? { app.location.location.flatMap { $0.timestamp.timeIntervalSinceNow > -900 ? SportPoint($0.coordinate) : nil } }
         ski = SportStore(.ski, you: you)
         bike = SportStore(.mtb, you: you)
-        skiTrip = SportTripPlanner(store: ski, plan: SportTripPlanner.engine(app)) { app.journeys.take($0) }
-        bikeTrip = SportTripPlanner(store: bike, plan: SportTripPlanner.engine(app)) { app.journeys.take($0) }
+        func trip(_ store: SportStore) -> SportTripPlanner {
+            SportTripPlanner(store: store, plan: SportTripPlanner.engine(app), isOnDetour: app.journeys.isOnDetour) { app.journeys.take($0) }
+        }
+        skiTrip = trip(ski)
+        bikeTrip = trip(bike)
     }
 
     func store(_ sport: Sport) -> SportStore { sport == .ski ? ski : bike }
@@ -60,7 +62,7 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: trip) { _, _ in updateTrip() }
             .onChange(of: way(outdoors.ski)) { _, _ in outdoors.skiTrip.follow() }
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
-            .onChange(of: app.visibleRegion.map(RegionKey.init), initial: true) { _, _ in showRegion() }
+            .onChange(of: app.map.visibleBounds, initial: true) { _, _ in showRegion() }
             .onChange(of: app.location.location) { _, _ in readFixes() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { outdoors.sports.forEach { $0.store.recorder.save() } }
@@ -98,14 +100,13 @@ struct OutdoorStores: ViewModifier {
     }
 
     private func showRegion() {
-        guard let r = app.visibleRegion else { return }
-        let box = SportBox(r.center.longitude - r.span.longitudeDelta / 2, r.center.latitude - r.span.latitudeDelta / 2,
-                           r.center.longitude + r.span.longitudeDelta / 2, r.center.latitude + r.span.latitudeDelta / 2)
-        let zoom = PlaceLayout.zoom(longitudeDelta: r.span.longitudeDelta) - 1 // (as the web map counts it: tiles of 512)
+        guard let b = app.map.visibleBounds else { return }
+        let box = SportBox(b.west, b.south, b.east, b.north), zoom = app.map.zoom
         for s in outdoors.sports { s.store.show(box, zoom: zoom) }
-        // (the size only tells swisstopo how fine to look: a phone's width, and the height that goes with the region)
-        let height = r.span.longitudeDelta > 0 ? 390 * r.span.latitudeDelta / (r.span.longitudeDelta * cos(r.center.latitude * .pi / 180)) : 800
-        outdoors.hikes.show(box, zoom: zoom, width: 390, height: Int(min(2000, max(100, height))))
+        // (the size only tells swisstopo how fine to look)
+        let perDegree = 512 * pow(2, zoom) / 360
+        func points(_ v: Double) -> Int { Int(min(2000, max(100, v * perDegree))) }
+        outdoors.hikes.show(box, zoom: zoom, width: points(b.east - b.west), height: points((b.north - b.south) / cos((b.north + b.south) / 2 * .pi / 180)))
     }
 
     /// Every fix since the last time, not only the latest: the speed is measured from them.

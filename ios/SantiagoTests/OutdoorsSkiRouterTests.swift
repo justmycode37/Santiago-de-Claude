@@ -139,7 +139,7 @@ final class OutdoorsAreasTests: XCTestCase {
          "pistes":[{"n":"","r":"5","d":"easy","c":[[7,46.01],[7,46]],"w":1},{"d":"odd","c":[[7,46.01],[7,46]]},{"c":[[7,146],[7,46]]}],"places":[{"n":"Hut","k":"restaurant","c":[7,46]}]}
         """#.utf8), id: "a", sport: .ski)
         XCTAssertEqual(ski.lifts, [Out.lift("G", "gondola", [Out.p(7, 46), Out.p(7, 46.01)], seconds: 300, goesOn: true)])
-        XCTAssertEqual(ski.ways.map(\.grade), [SkiGrade.easy.rawValue, nil])
+        XCTAssertEqual(ski.ways.map(\.grade), [SkiGrade.easy.rawValue, SkiGrade.freeride.rawValue], "a word not known is no red run")
         XCTAssertEqual(ski.ways[0].label, "5")
         XCTAssertTrue(ski.ways[0].twoWay && !ski.ways[1].twoWay)
         XCTAssertEqual(ski.places.map(\.name), ["Hut"])

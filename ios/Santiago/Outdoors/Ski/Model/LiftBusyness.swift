@@ -147,8 +147,21 @@ nonisolated enum LiftRadar {
     static func status(_ lifts: [SportLift], _ reports: [Report], now: Date) -> Status? {
         let fresh = reports.filter { isFresh($0.updated, now: now) }
         guard let oldest = fresh.map(\.updated).min() else { return nil }
-        let theirs = fresh.flatMap(\.lifts)
+        let theirs = agreed(fresh.map(\.lifts))
         return Status(open: match(lifts, theirs).map { $0.flatMap { theirs[$0].status == "open" ? true : theirs[$0].status == "closed" ? false : nil } }, updated: oldest)
+    }
+
+    /// The lifts of all reports. Where two resorts tell of the same lift, closed counts: rather a way round than one that ends at a
+    /// lift that stands still.
+    static func agreed(_ reports: [[Lift]]) -> [Lift] {
+        let named = reports.enumerated().flatMap { r, lifts in lifts.map { (report: r, words: words($0.name), family: family[$0.type], lift: $0) } }
+        let closed = named.filter { $0.lift.status == "closed" && !$0.words.isEmpty }
+        return named.map { n in
+            guard n.lift.status == "open", closed.contains(where: { $0.report != n.report && $0.words == n.words && ($0.family == nil || n.family == nil || $0.family == n.family) }) else { return n.lift }
+            var lift = n.lift
+            lift.status = "closed"
+            return lift
+        }
     }
 
     // MARK: Waits

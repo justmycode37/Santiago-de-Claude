@@ -109,23 +109,24 @@ final class LiftStates {
     /// Each resort's page, and the report it links to.
     @concurrent
     private static func reports(_ resorts: [LiftRadar.Resort], fetch: ServiceCall<URL>) async -> (reports: [LiftRadar.Report], failed: Bool) {
-        await withTaskGroup(of: Result<LiftRadar.Report?, any Error>.self) { group in
-            for r in resorts {
+        await withTaskGroup(of: (Int, Result<LiftRadar.Report?, any Error>).self) { group in
+            for (i, r) in resorts.enumerated() {
                 group.addTask {
                     do {
-                        guard let details = try LiftRadar.details(await fetch(LiftRadar.url(r))) else { return .success(nil) }
-                        return .success(try LiftRadar.report(await fetch(details)))
-                    } catch { return .failure(error) }
+                        guard let details = try LiftRadar.details(await fetch(LiftRadar.url(r))) else { return (i, .success(nil)) }
+                        return (i, .success(try LiftRadar.report(await fetch(details))))
+                    } catch { return (i, .failure(error)) }
                 }
             }
-            var out: (reports: [LiftRadar.Report], failed: Bool) = ([], false)
-            for await r in group {
+            // (in the resorts' order, not in that of the answers)
+            var reports = [LiftRadar.Report?](repeating: nil, count: resorts.count), failed = false
+            for await (i, r) in group {
                 switch r {
-                case .success(let report): if let report { out.reports.append(report) }
-                case .failure: out.failed = true
+                case .success(let report): reports[i] = report
+                case .failure: failed = true
                 }
             }
-            return out
+            return (reports.compactMap(\.self), failed)
         }
     }
 
@@ -137,12 +138,12 @@ final class LiftStates {
     func isClosed(_ area: String, _ lift: Int) -> Bool { isOn && fresh(area).map { $0.open.indices.contains(lift) && $0.open[lift] == false } == true }
 
     /// The waits a way counts; nil while it is off.
-    func waits(_ area: SportArea) -> [Double]? { isOn ? LiftRadar.waits(area.lifts, known[area.id], at: now()) : nil }
+    func waits(_ area: SportArea) -> [Double]? { isOn ? LiftRadar.waits(area.lifts, fresh(area.id), at: now()) : nil }
 
     /// "Open · about 6 min wait (estimate)", and where that is from; nil while it is off.
     func line(_ area: SportArea, _ lift: Int) -> (text: String, source: String?)? {
         guard isOn, area.lifts.indices.contains(lift) else { return nil }
-        let s = known[area.id]
+        let s = fresh(area.id)
         return LiftRadar.line(area.lifts[lift], open: s.flatMap { $0.open.indices.contains(lift) ? $0.open[lift] : nil }, updated: s?.updated, now: now())
     }
     /// While a lift's state is on its way.

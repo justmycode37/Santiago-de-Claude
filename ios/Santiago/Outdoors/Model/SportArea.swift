@@ -192,7 +192,8 @@ nonisolated enum SportParsing {
 
     private static func grade(_ g: File.Grade?, _ sport: Sport) -> Int? {
         switch (g, sport) {
-        case (.word(let w), .ski): return SkiGrade(word: w)?.rawValue
+        // (a word not known here is no reason to call a run red: it counts as the hardest)
+        case (.word(let w), .ski): return w.isEmpty ? nil : (SkiGrade(word: w) ?? .freeride).rawValue
         case (.number(let n), .mtb): return (0...5).contains(n) ? n : nil
         default: return nil
         }
