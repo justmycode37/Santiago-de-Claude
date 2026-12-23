@@ -112,6 +112,25 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertTrue(all.isDone && place.isDone)
     }
 
+    /// Enter goes on with the engine's rows while swisstopo is still asked; its address joins the list when it comes.
+    func testAnAddressStillToComeJoinsTheRows() async {
+        let gate = Gate(), answers = web.web
+        let slow = SearchWeb { url, t in
+            if url.absoluteString.contains("geo.admin") { await gate.wait() }
+            return try await answers.get(url, t)
+        }
+        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
+        let s = SearchSession(env: .init(places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
+                                         context: { [here] in SearchContext(gps: nil, center: here, view: area) }))
+        s.type("kramgasse")
+        await s.searchNow()
+        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar"])
+        XCTAssertFalse(s.isDone)
+        await gate.open()
+        await eventually { s.isDone }
+        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar", "Kramgasse 12"])
+    }
+
     func testEnterWaitsWhereANearerRowCouldComeFirst() async {
         // Geneva's stop is all the engine has; the address of that name in Bern joins from swisstopo, once it answers
         let gate = Gate(), answers = web.web
