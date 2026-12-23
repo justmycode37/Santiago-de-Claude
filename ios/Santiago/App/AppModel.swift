@@ -80,7 +80,7 @@ final class AppModel {
         }
     }
     /// The page the trip over the map was opened on ("Show on the map").
-    @ObservationIgnored private var tripCameFrom: AppPage?
+    @ObservationIgnored private(set) var tripCameFrom: AppPage?
     /// What is open on the page on show.
     var path: [SheetRoute] {
         get { paths[page] }
@@ -233,6 +233,12 @@ final class AppModel {
     }
 
     func popToRoot() { path.removeAll() }
+
+    /// What had made way for a tap on the map lies over it again, under what was opened since; its trip still goes back to its page.
+    func putBack(_ routes: [SheetRoute], tripFrom page: AppPage?) {
+        paths[.map] = routes.filter { !mapPath.contains($0) } + mapPath
+        if tripCameFrom == nil, mapPath.contains(where: \.isTrip) { tripCameFrom = page }
+    }
 
     /// Takes away all that lies over the map and the sheet, for whatever opens the app from outside: a link, a notification, the Live
     /// Activity, a file. A new page over everything is closed here too. Says whether there was anything.

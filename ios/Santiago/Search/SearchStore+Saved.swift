@@ -94,8 +94,8 @@ extension SearchStore {
         pickingOnMap = nil
         if let back = pageBefore { app?.page = back }
         pageBefore = nil
-        if !mapBefore.isEmpty, let app { app.paths[.map] = mapBefore.filter { !app.mapPath.contains($0) } + app.mapPath }
-        mapBefore = []
+        if !mapBefore.isEmpty { app?.putBack(mapBefore, tripFrom: tripBefore) }
+        (mapBefore, tripBefore) = ([], nil)
         isNamingSpot = false
         spotTask?.cancel()
         spotTask = nil
@@ -138,7 +138,7 @@ extension SearchStore {
         if case .saved(let role) = pick { assigning = role }
         pickingOnMap = pick
         guard let app else { return }
-        if case .trip = pick { mapBefore = app.mapPath }
+        if case .trip = pick { (mapBefore, tripBefore) = (app.mapPath, app.tripCameFrom) }
         if app.page != .map { pageBefore = app.page }
         app.page = .map
         app.popToRoot()

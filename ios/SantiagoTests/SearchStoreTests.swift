@@ -164,6 +164,21 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertEqual(app.detent, .half)
     }
 
+    /// "Show on the map", and a stop on the way picked there: ✕ still goes back to the page, with the trip.
+    func testATripFromAPageStillGoesBackThereAfterThePick() {
+        app.page = .now
+        app.open(.journeys)
+        app.showOnMap()
+        store.pickOnMap(.trip(.via))
+        XCTAssertFalse(app.showsTrip)
+        store.leavePicking()
+        XCTAssertTrue(app.showsTrip)
+        app.closeTrip()
+        XCTAssertEqual(app.page, .now)
+        XCTAssertEqual(app.path, [.journeys])
+        XCTAssertTrue(app.mapPath.isEmpty)
+    }
+
     /// Another page, the search, or something opened over the map: the map waits for nothing any more, and nobody is pulled back.
     func testLeavingAnotherWayEndsThePick() {
         app.page = .now

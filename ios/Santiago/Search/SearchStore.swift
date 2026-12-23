@@ -34,9 +34,10 @@ final class SearchStore {
     var assigning: SavedRole?
     /// What the next tap on the map sets.
     var pickingOnMap: MapPick?
-    /// The page to go back to once it has one, and what was open over the map.
+    /// The page to go back to once it has one, what was open over the map, and the page its trip came from.
     @ObservationIgnored var pageBefore: AppPage?
     @ObservationIgnored var mapBefore: [SheetRoute] = []
+    @ObservationIgnored var tripBefore: AppPage?
     /// The hiking add-on is on: "Hikes" is a category.
     var offersHikes = false
     /// The spot was tapped, and what stands there is being looked up.
