@@ -100,8 +100,23 @@ struct OutdoorStores: ViewModifier {
     private struct Way: Equatable { var side: TripSide?, seconds: Double? }
     private func way(_ s: SportStore) -> Way { Way(side: s.way?.trip, seconds: s.way?.route?.seconds) }
 
-    func body(content: Content) -> some View {
+    /// Where you are, and the speed measured there. (A view of its own: one long chain takes the compiler too long.)
+    private func located(_ content: Content) -> some View {
         content
+            .onAppear { outdoors.listen(app.location) }
+            .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
+            .onChange(of: outdoors.ski.recorder.isOn) { _, _ in outdoors.ski.wake() }
+            .onChange(of: outdoors.bike.recorder.isOn) { _, _ in outdoors.bike.wake() }
+            .onChange(of: scenePhase) { _, phase in
+                for s in [outdoors.ski, outdoors.bike] {
+                    // (.inactive too: swiped away from there, the app may not hear of the background)
+                    if phase == .active { s.wake() } else { s.recorder.save() }
+                }
+            }
+    }
+
+    func body(content: Content) -> some View {
+        located(content)
             .environment(outdoors)
             .environment(tripAddons)
             .environment(placeAddons)
@@ -110,18 +125,10 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: way(outdoors.ski)) { _, _ in outdoors.skiTrip.follow() }
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
             .onChange(of: app.map.visibleBounds, initial: true) { _, _ in showRegion() }
-            .onAppear { outdoors.listen(app.location) }
-            .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
-            .onChange(of: outdoors.ski.recorder.isOn) { _, _ in outdoors.ski.wake() }
-            .onChange(of: outdoors.bike.recorder.isOn) { _, _ in outdoors.bike.wake() }
             .onChange(of: app.path) { old, new in follow(old, new) }
             .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
             .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
-            .onChange(of: scenePhase) { _, phase in
-                // (.inactive too: swiped away from there, the app may not hear of the background)
-                if phase == .active { outdoors.sports.forEach { $0.store.wake() } } else { outdoors.sports.forEach { $0.store.recorder.save() } }
-            }
             .onOpenURL { url in
                 guard url.isFileURL else { return }
                 let isOn = addons.isEnabled(.hiking)
