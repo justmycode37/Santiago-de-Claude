@@ -13,12 +13,24 @@ final class LanguageStore {
     @ObservationIgnored private let strings: [AppString]
     @ObservationIgnored private let send: @Sendable (URLRequest) async throws -> (Data, URLResponse)
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// The language whose words did not all come, and how often they were asked for in vain.
+    @ObservationIgnored private var missing: AppLanguage?
+    @ObservationIgnored private var failures = 0
+    @ObservationIgnored private let connection: ConnectionWatch?
+    @ObservationIgnored private let isReachable: () -> Bool
+    @ObservationIgnored private let sleep: (Duration) async throws -> Void
 
-    /// Asked again after this long when an answer did not come.
-    private static let retry = Duration.seconds(20)
+    /// Asked again after this long when an answer did not come: 20 s, then twice as long each time, up to an hour.
+    static func pause(after failures: Int) -> Duration { .seconds(min(3600, 20 * pow(2, Double(max(1, failures) - 1)))) }
 
-    init(files: LanguageFiles = .standard, strings: [AppString]? = nil, send: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil) {
+    /// - Parameter isReachable: the phone is online and the app in sight; without that nothing is asked again until `woke()`
+    init(files: LanguageFiles = .standard, strings: [AppString]? = nil, send: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil,
+         isReachable: (() -> Bool)? = nil, sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.files = files
+        self.sleep = sleep
+        let watch = isReachable == nil ? ConnectionWatch() : nil
+        connection = watch
+        self.isReachable = isReachable ?? { watch?.isOnline != false && UIApplication.shared.applicationState != .background }
         self.strings = strings ?? Self.appStrings
         if let send { self.send = send } else {
             let config = URLSessionConfiguration.ephemeral
@@ -26,6 +38,7 @@ final class LanguageStore {
             let session = URLSession(configuration: config)
             self.send = { try await session.data(for: $0) }
         }
+        watch?.cameBack = { [weak self] in self?.woke() }
     }
 
     /// Every text of the app (scripts/build-string-catalog.mjs writes the list).
@@ -36,12 +49,26 @@ final class LanguageStore {
     func use(_ code: String?) {
         let language = AppLanguage.effective(code, device: Self.deviceLanguages)
         work?.cancel()
+        (missing, failures) = (nil, 0)
         AppText.shared.table = .init(language: language, bundle: files.bundle(language))
         guard !language.isOwn else { state = .ready; return }
+        ask(language)
+    }
+
+    /// The app is in sight again, or the phone online: what did not come is asked for at once.
+    func woke() { if let missing, isReachable() { ask(missing) } }
+
+    private func ask(_ language: AppLanguage) {
+        work?.cancel()
+        missing = nil
         work = Task { [weak self] in
             while !Task.isCancelled, let self {
-                if await self.load(language) { return }
-                try? await Task.sleep(for: Self.retry)
+                if await load(language) || Task.isCancelled { return }
+                missing = language
+                failures += 1
+                try? await sleep(Self.pause(after: failures))
+                guard !Task.isCancelled, isReachable() else { return } // (`woke()` goes on)
+                missing = nil
             }
         }
     }
@@ -134,6 +161,7 @@ final class LanguageStore {
 struct AppLanguageRoot: ViewModifier {
     let settings: SettingsStore
     @State private var store = LanguageStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         let language = AppText.language
@@ -146,6 +174,7 @@ struct AppLanguageRoot: ViewModifier {
                 store.use(settings.settings.language)
                 if old != code { LanguageStore.syncSystem(settings) }
             }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { store.woke() } }
             .onChange(of: language.isRightToLeft, initial: true) { _, rtl in
                 // what UIKit draws (navigation bars, alerts, the sheet's own controls)
                 for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {

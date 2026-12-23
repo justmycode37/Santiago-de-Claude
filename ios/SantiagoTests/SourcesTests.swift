@@ -14,8 +14,10 @@ struct SourcesTests {
     /// The map's styles, which name the hosts of its tiles, fonts and signs.
     static let mapStyles = read { $0.pathExtension == "json" && $0.path.contains("/Resources/Data/Map/") }
 
+    private static let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: "Santiago")
+
     private static func read(_ folder: String = "Santiago", _ wanted: (URL) -> Bool) -> [Source] {
-        let root = URL(filePath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().appending(path: folder)
+        let root = root.deletingLastPathComponent().appending(path: folder)
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
         return files.filter(wanted).compactMap { url in
             (try? String(contentsOf: url, encoding: .utf8)).map { Source(name: url.lastPathComponent, lines: $0.components(separatedBy: "\n")) }
@@ -57,6 +59,16 @@ struct SourcesTests {
             }
         }
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
+    }
+
+    /// What was looked up already is shown as it is: as a key it would be looked up once more, and a "%" or "*" in it read as a sign.
+    @Test func aTextIsLookedUpOnce() throws {
+        try #require(Self.app.count > 100)
+        for s in Self.app {
+            for (i, line) in s.lines.enumerated() {
+                #expect(line.firstMatch(of: #/(?:SheetNote\(LocalizedStringKey\(|LocalizedStringKey\((?:why|message|text|\w+\.(?:text|partialNote|Message)\b))/#) == nil, "\(s.name):\(i + 1) shows a finished text: Text(verbatim:)")
+            }
+        }
     }
 
     @Test func englishStringsAreFound() {

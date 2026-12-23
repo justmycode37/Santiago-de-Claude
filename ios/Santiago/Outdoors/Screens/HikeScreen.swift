@@ -70,13 +70,18 @@ struct HikeProfileChart: View {
     let profile: HikeProfile
     @Binding var touched: HikeProfile.Sample?
     @ScaledMetric(relativeTo: .caption) private var height = 150.0
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             readout
             HikeProfileCurve(profile: profile)
                 .overlayPreferenceValue(HikePlotFrame.self) { plot in
-                    HikeProfileFinger(profile: profile, touched: $touched).frame(width: plot.width, height: plot.height).position(x: plot.midX, y: plot.midY)
+                    GeometryReader { space in
+                        // (the frame counts from the left, a position from where the text begins)
+                        let x = direction == .rightToLeft ? space.size.width - plot.midX : plot.midX
+                        HikeProfileFinger(profile: profile, touched: $touched).frame(width: plot.width, height: plot.height).position(x: x, y: plot.midY)
+                    }
                 }
                 .frame(height: min(height, 220))
                 .onDisappear { touched = nil }
@@ -127,15 +132,17 @@ private struct HikeProfileCurve: View {
     let profile: HikeProfile
 
     var body: some View {
-        let samples = Array(profile.samples.enumerated()), end = profile.samples.last?.km ?? 0
+        // (a part each: where one ends and the next begins higher up, nobody climbed)
+        let samples = profile.parts.enumerated().flatMap { n, part in part.map { (part: n, at: $0) } }
+        let all = Array(samples.enumerated()), end = profile.samples.last?.km ?? 0
         let heights = profile.heightsShown, ink = Palette.accent
         Chart {
-            ForEach(samples, id: \.offset) { _, s in
-                AreaMark(x: .value("Distance", s.km), yStart: .value("Lowest", heights.lowerBound), yEnd: .value("Height", s.height))
+            ForEach(all, id: \.offset) { _, s in
+                AreaMark(x: .value("Distance", s.at.km), yStart: .value("Lowest", heights.lowerBound), yEnd: .value("Height", s.at.height), series: .value(Text(verbatim: ""), s.part))
                     .foregroundStyle(LinearGradient(colors: [ink.opacity(0.32), ink.opacity(0.06)], startPoint: .top, endPoint: .bottom))
             }
-            ForEach(samples, id: \.offset) { _, s in
-                LineMark(x: .value("Distance", s.km), y: .value("Height", s.height))
+            ForEach(all, id: \.offset) { _, s in
+                LineMark(x: .value("Distance", s.at.km), y: .value("Height", s.at.height), series: .value(Text(verbatim: ""), s.part))
                     .foregroundStyle(ink)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }

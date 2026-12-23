@@ -89,12 +89,15 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
             .onChange(of: app.map.visibleBounds, initial: true) { _, _ in showRegion() }
             .onChange(of: app.location.location) { _, _ in readFixes() }
+            // (the day's kilometres, and which piste you are on)
+            .onChange(of: addons.isEnabled(.ski) || addons.isEnabled(.mtb), initial: true) { _, on in app.location.want(on ? [.measure] : [], for: "outdoors") }
             .onChange(of: app.paths) { old, new in follow(old.everywhere, new.everywhere) }
             .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
             .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background { outdoors.sports.forEach { $0.store.recorder.save() } }
+                // (.inactive too: swiped away from there, the app may not hear of the background)
+                if phase != .active { outdoors.sports.forEach { $0.store.recorder.save() } }
             }
             .onOpenURL { url in
                 guard url.isFileURL else { return }

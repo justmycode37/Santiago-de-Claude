@@ -6,14 +6,21 @@ final class ShareModel {
     enum Phase: Equatable { case reading, place(title: String, detail: String?, isSearch: Bool), nothing, abroad, waiting(title: String), unavailable }
     private(set) var phase = Phase.reading
     let words: ShareWords
+    let isRightToLeft: Bool
+    /// So long it waits for what the other app hands over.
+    static let readsS = 5.0
     @ObservationIgnored private var shared = SharedPlace.Shared()
     @ObservationIgnored private let store: OutsideStore
     @ObservationIgnored let done: () -> Void
 
     init(store: OutsideStore = .shared, done: @escaping () -> Void) {
         (self.store, self.done) = (store, done)
-        words = store.told?.share ?? .own
+        let told = store.told
+        (words, isRightToLeft) = (told?.share ?? .own, told?.isRightToLeft ?? false)
     }
+
+    /// Nothing came in time; should it still come, it is shown.
+    func giveUp() { if phase == .reading { phase = .nothing } }
 
     func found(_ s: SharedPlace.Shared) {
         shared = s
@@ -30,7 +37,9 @@ final class ShareModel {
     func plan() {
         guard case .place(let title, _, _) = phase else { return }
         guard store.isShared else { phase = .unavailable; return }
-        store.wait(SharedWaiting(title: shared.title, text: shared.text, url: shared.url, at: .now))
+        // (no more of it than is read)
+        func short(_ s: String?) -> String? { s.map { String($0.prefix(SharedPlace.maxField)) } }
+        store.wait(SharedWaiting(title: short(shared.title), text: short(shared.text), url: short(shared.url), at: .now))
         phase = .waiting(title: title)
     }
 }
@@ -49,22 +58,26 @@ struct ShareScreen: View {
                     .buttonBorderShape(.circle)
                     .accessibilityLabel(Text(verbatim: w.cancel))
             }
-            Group {
-                switch model.phase {
-                case .reading: ProgressView { Text(verbatim: w.reading) }.frame(maxWidth: .infinity)
-                case .place(let title, let detail, let isSearch): place(title, detail, isSearch ? w.search : nil)
-                case .waiting(let title): note("checkmark", title, w.waits)
-                case .nothing: note("mappin.slash", w.none, nil)
-                case .abroad: note("mappin.slash", w.abroad, nil)
-                case .unavailable: note("exclamationmark.triangle", w.unavailable, nil)
+            // (large text does not fit the small sheet)
+            ScrollView {
+                Group {
+                    switch model.phase {
+                    case .reading: ProgressView { Text(verbatim: w.reading) }.frame(maxWidth: .infinity)
+                    case .place(let title, let detail, let isSearch): place(title, detail, isSearch ? w.search : nil)
+                    case .waiting(let title): note("checkmark", title, w.waits)
+                    case .nothing: note("mappin.slash", w.none, nil)
+                    case .abroad: note("mappin.slash", w.abroad, nil)
+                    case .unavailable: note("exclamationmark.triangle", w.unavailable, nil)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer(minLength: 0)
+            .scrollBounceBehavior(.basedOnSize)
             if case .place = model.phase { main(w.trip) { withAnimation(.smooth) { model.plan() } } } else if model.phase != .reading { main(w.done, action: model.done) }
         }
         .padding(20)
         .tint(Palette.accent)
+        .environment(\.layoutDirection, model.isRightToLeft ? .rightToLeft : .leftToRight)
         .sensoryFeedback(.success, trigger: model.phase) { _, now in if case .waiting = now { true } else { false } }
     }
 

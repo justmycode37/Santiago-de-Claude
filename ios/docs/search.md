@@ -20,7 +20,7 @@ the answer is in memory), asks the engine ahead while the letters come in, and s
 
 `SearchRank` combines them. Answers are kept in memory for ten minutes, nothing asked is written to disk. After a failure the
 engine rests for 30 s. Once the network is back (`ConnectionWatch`) it is asked at once what it can do, and a search that found no
-connection runs again; any answer of the engine does the same while its features are unknown. Enter takes the first row as soon as
+connection runs again; a search that was overtaken asks for nothing more (what is under way already still goes into the memory); any answer of the engine does the same while its features are unknown. Enter takes the first row as soon as
 no source still missing can change it: a stop, town or address of the engine at once, a place once all have answered.
 
 ## What is where

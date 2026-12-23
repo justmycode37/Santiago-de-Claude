@@ -69,6 +69,8 @@ final class SearchStore {
     @ObservationIgnored private var sessions = NSHashTable<SearchSession>.weakObjects()
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     @ObservationIgnored private var noticeCount = 0
+    /// A shared place on its way to a plan; the next link from outside stops it.
+    @ObservationIgnored var sharedTask: Task<Void, Never>?
     @ObservationIgnored private var lineTask: Task<Void, Never>?
     @ObservationIgnored private var linesFor: (text: String, at: Double)?
     @ObservationIgnored private var vehicles: [GeoBox: (at: Double, all: [Kante_V1_Vehicle])] = [:]
@@ -104,6 +106,7 @@ final class SearchStore {
         history.whenCleared = {
             PlaceImages.forget()
             NowKept.forget()
+            OutsideMemory.clear()
         }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }
         KindWord.inSentence = { AppText.language.code == "de" ? AppText.string($0) : AppText.string($0).lowercased() }
@@ -409,10 +412,10 @@ final class SearchStore {
             return true
         }
         guard at.inSwitzerland else { flash(Self.onlySwitzerland); return false }
-        Task { [weak self, places] in
+        sharedTask = Task { [weak self, places] in
             // (the plan's heading shows the name: it gets a moment to come)
             let known = if let name = place.name { name } else { await Within.seconds(2) { try? await places.reverse(at) } }
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             ends?.startAfresh()
             plan(to: Self.pin(at, title: known).appPlace)
         }

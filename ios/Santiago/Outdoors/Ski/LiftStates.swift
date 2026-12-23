@@ -56,7 +56,11 @@ final class LiftStates {
         if let a = asked[area.id], now() < a.until { return await a.task.value }
         let resorts = resorts(), fetch = fetch, at = now()
         let task = Task { [weak self] () -> LiftRadar.Status? in
-            guard let all = await resorts.value else { self?.keep(area.id, until: LiftRadar.keepUntil(at, nil), nil); return nil }
+            guard let all = await resorts.value else {
+                // (switched off meanwhile, perhaps on again: that is no answer)
+                if !Task.isCancelled { self?.keep(area.id, until: LiftRadar.keepUntil(at, nil), nil) }
+                return nil
+            }
             let read = await Self.reports(LiftRadar.resorts(of: area.id, area.box, in: all), fetch: fetch)
             guard let self, !Task.isCancelled, isOn else { return nil }
             let now = now(), status = LiftRadar.status(area.lifts, read.reports, now: now)

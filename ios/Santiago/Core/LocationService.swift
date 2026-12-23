@@ -6,6 +6,8 @@ import UIKit
 @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var location: CLLocation?
+    /// How old the fix is, in seconds (by the phone's own clock, which stamps the fixes: `AppClock` may be at another time).
+    var fixAge: TimeInterval? { location.map { -$0.timestamp.timeIntervalSinceNow } }
     /// Degrees clockwise from true north, nil when unknown.
     private(set) var heading: CLLocationDirection?
     /// How far off the heading can be, degrees; negative while the compass is disturbed, nil before it has said anything.
@@ -15,6 +17,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var authorization: CLAuthorizationStatus
     /// "Precise Location" is on for the app; without it a fix is kilometres off.
     private(set) var isPrecise: Bool
+    /// The place is only roughly the traveller's, kilometres off perhaps: it came without "Precise Location".
+    private(set) var isRough = false
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
     @ObservationIgnored var onFix: ((CLLocation) -> Void)?
@@ -26,21 +30,24 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         isPrecise = manager.accuracyAuthorization == .fullAccuracy
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.headingFilter = 2
     }
 
     var isAuthorized: Bool { authorization == .authorizedWhenInUse || authorization == .authorizedAlways }
 
-    /// Asks for the exact position until the app is left (the reason is in Info.plist).
-    func askForPrecise() { manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "FollowJourney") }
+    /// What the exact position is asked for: the reasons in Info.plist.
+    enum PreciseReason: String { case follow = "FollowJourney", plan = "PlanJourney" }
+    /// Asks for the exact position until the app is left.
+    func askForPrecise(to reason: PreciseReason = .follow) { manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: reason.rawValue) }
 
     func requestPermission() { manager.requestWhenInUseAuthorization() }
 
     func start() {
         if authorization == .notDetermined { requestPermission() }
-        manager.startUpdatingLocation()
-        if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
+        if !isStarted { unsettle() }
+        // (asked anew even where it runs: the first fix then comes at once)
+        (isStarted, plan) = (true, nil)
+        adjust()
         watchTheScreen()
     }
 
@@ -64,28 +71,64 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    // MARK: How closely
+
     /// Following a trip (Live/TrackingStore.swift): fixes keep coming with the screen off and the app in the background, where the blue
     /// indicator says so, as closely as the trip needs. They never pause: iOS would not start them again in the background.
     func setTracking(_ mode: GpsMode) {
         guard mode != tracking else { return }
         tracking = mode
         let on = mode != .off
-        (manager.desiredAccuracy, manager.distanceFilter) = switch mode {
-        case .off, .precise: (kCLLocationAccuracyBest, kCLDistanceFilterNone)
-        case .ride: (kCLLocationAccuracyNearestTenMeters, 15)
-        case .coarse: (kCLLocationAccuracyKilometer, 500)
-        }
         manager.activityType = on ? .otherNavigation : .other
         manager.pausesLocationUpdatesAutomatically = !on
         manager.showsBackgroundLocationIndicator = on
         manager.allowsBackgroundLocationUpdates = on
+        adjust()
     }
     @ObservationIgnored private var tracking = GpsMode.off
 
-    /// The compass is for the screen only.
-    func setHeading(_ on: Bool) {
-        guard CLLocationManager.headingAvailable(), isAuthorized else { return }
-        if on { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
+    /// What wants the position and the compass, by who says so.
+    func want(_ needs: Set<LocationNeed>, for who: String) {
+        guard self.needs[who] != needs else { return }
+        self.needs[who] = needs
+        adjust()
+    }
+    @ObservationIgnored private var needs: [String: Set<LocationNeed>] = [:]
+
+    /// The app is in sight, or in the background: there only a journey that is followed asks for anything.
+    func setInFront(_ on: Bool) {
+        guard on != isInFront else { return }
+        isInFront = on
+        if on { unsettle() }
+        adjust()
+    }
+    @ObservationIgnored private var isInFront = true
+
+    /// Started, and allowed to (without the permission it has ended).
+    @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var isSettled = false
+    @ObservationIgnored private var unsettledAt = ContinuousClock.now
+    @ObservationIgnored private var plan: LocationPlan?
+
+    private func unsettle() { (isSettled, unsettledAt) = (false, .now) }
+
+    private func adjust() {
+        guard isStarted else { return }
+        let next = LocationPlan.of(tracking: tracking, needs: needs.values.reduce(into: []) { $0.formUnion($1) }, isInFront: isInFront, isSettled: isSettled)
+        guard next != plan else { return }
+        let was = plan
+        plan = next
+        manager.desiredAccuracy = switch next.accuracy {
+        case .best: kCLLocationAccuracyBest
+        case .tenMetres: kCLLocationAccuracyNearestTenMeters
+        case .hundredMetres: kCLLocationAccuracyHundredMeters
+        case .kilometre: kCLLocationAccuracyKilometer
+        }
+        manager.distanceFilter = next.filterM ?? kCLDistanceFilterNone
+        if next.runs != was?.runs { if next.runs { manager.startUpdatingLocation() } else { manager.stopUpdatingLocation() } }
+        if next.compass != was?.compass, CLLocationManager.headingAvailable() {
+            if next.compass { manager.startUpdatingHeading() } else { manager.stopUpdatingHeading() }
+        }
     }
 
     #if DEBUG
@@ -100,21 +143,45 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let isPretending = false
     #endif
 
+    private static let roughM = 500.0
     private func take(_ locations: [CLLocation]) {
         guard let last = locations.last else { return }
         location = last
+        // (once allowed, the next fix may still be an old one)
+        let rough = !isPrecise || (isRough && last.horizontalAccuracy > Self.roughM)
+        if rough != isRough { isRough = rough }
+        if !isSettled, LocationPlan.isSettled(accuracy: last.horizontalAccuracy, waited: unsettledAt.duration(to: .now) / .seconds(1)) {
+            isSettled = true
+            adjust()
+        }
         recentFixes = (recentFixes + locations).filter { last.timestamp.timeIntervalSince($0.timestamp) <= 150 }
         for l in locations { onFix?(l) }
     }
 
     /// A position that is not the phone's (Settings › Testing tools): the app is there until the next real fix.
     func simulate(_ c: CLLocationCoordinate2D) {
+        isRough = false
         location = CLLocation(coordinate: c, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: -1, timestamp: Date())
     }
 
-    func stop() {
+    private func stop() {
+        (isStarted, plan) = (false, nil)
         manager.stopUpdatingLocation()
         manager.stopUpdatingHeading()
+    }
+
+    /// The app may not know the place any more (taken away in Settings, or "Allow Once" has run out): what it knew is forgotten too.
+    private func forget() {
+        stop()
+        (location, heading, headingAccuracy, recentFixes, isRough) = (nil, nil, nil, [], false)
+    }
+
+    /// What the traveller lets the app know, as iOS says it.
+    func changed(_ status: CLAuthorizationStatus, isPrecise: Bool) {
+        let was = authorization
+        authorization = status
+        if self.isPrecise != isPrecise { self.isPrecise = isPrecise }
+        if isAuthorized { start() } else if was != status { forget() }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -133,11 +200,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus, isPrecise = manager.accuracyAuthorization == .fullAccuracy
-        Task { @MainActor in
-            self.authorization = status
-            if self.isPrecise != isPrecise { self.isPrecise = isPrecise }
-            if self.isAuthorized { self.start() }
-        }
+        Task { @MainActor in if !self.isPretending { self.changed(status, isPrecise: isPrecise) } }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}

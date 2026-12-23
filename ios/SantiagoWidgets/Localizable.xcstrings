@@ -107,7 +107,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autobus"
+            "value": "Bus"
           }
         }
       }
@@ -255,7 +255,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "OK"
+            "value": "Terminé"
           }
         },
         "it": {
@@ -398,28 +398,7 @@
         }
       }
     },
-    "No connection · as of %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keine Verbindung · Stand %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pas de connexion · état à %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nessuna connessione · aggiornato alle %@"
-          }
-        }
-      }
-    },
+    "No connection · as of %@": {},
     "No departures in the next hours.": {
       "localizations": {
         "de": {
@@ -438,6 +417,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nessuna partenza nelle prossime ore."
+          }
+        }
+      }
+    },
+    "No longer saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr gespeichert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "N’est plus enregistré"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non più salvato"
           }
         }
       }

@@ -111,26 +111,43 @@ struct OutsideBoardTests {
     private func departure(_ min: Double, live: Bool = false) -> OutsideDeparture {
         OutsideDeparture(dep: Self.t0 + UInt32(min * 60), aimed: 0, live: live, cancelled: false, category: "S", number: "1", operator: "", to: "Thun", kind: .platform)
     }
-    private struct Failure: Error {}
-
     @Test func whatHasLeftGoes() {
         let b = KeptBoard(tried: now).after(.success([departure(5), departure(1), departure(60 * 13)]), now: now)
         #expect(b.departures.count == 2 && b.upcoming(now).map(\.dep) == [Self.t0 + 60, Self.t0 + 300])
         #expect(b.upcoming(now.addingTimeInterval(85)).count == 2 && b.upcoming(now.addingTimeInterval(95)).count == 1)
-        #expect(b.changes(from: now, until: now.addingTimeInterval(200)) == [now, now.addingTimeInterval(91)])
-        #expect(b.changes(from: now, until: now.addingTimeInterval(3600)).count == 3)
-        let many = KeptBoard(departures: (0..<200).map { departure(Double($0)) }, at: now, tried: now)
-        #expect(many.changes(from: now, until: now.addingTimeInterval(20000)).count == KeptBoard.maxEntries)
+        #expect(b.ahead(from: now).dates == [now, now.addingTimeInterval(91), now.addingTimeInterval(331)])
+    }
+
+    /// Whatever the board: the last picture has no departure left, says what to do, and none stays longer than a minute after it has gone.
+    @Test func noDepartureStaysOnceItHasGone() {
+        let boards: [[Double]] = [[5], [1, 5], [0], [0, 0, 0], [1, 1.2, 1.4, 1.6, 3], (0..<200).map(Double.init), (0..<200).map { Double($0) / 5 }, (0..<60).map { Double($0) * 11 }]
+        for minutes in boards {
+            let (board, dates) = KeptBoard(departures: minutes.map { departure($0) }, at: now, tried: now).ahead(from: now)
+            #expect(dates.first == now && dates.count > 1 && dates.count <= KeptBoard.maxEntries)
+            #expect(zip(dates, dates.dropFirst()).allSatisfy { $1.timeIntervalSince($0) >= 60 })
+            #expect(board.upcoming(dates.last!).isEmpty && board.empty(.own) == OutsideWords.own.ranOut, "\(minutes.count) departures")
+            for (from, to) in zip(dates, dates.dropFirst()) {
+                #expect(!board.upcoming(from).isEmpty, "nothing is shown as run out while something is left")
+                #expect(board.upcoming(from).allSatisfy { to.timeIntervalSince($0.date) <= KeptBoard.staysS + 61 || board.upcoming(to).contains($0) })
+            }
+        }
+        // (a busy station: an hour ahead at least, though the widget is to ask again after twenty minutes)
+        let busy = KeptBoard(departures: (0..<200).map { departure(Double($0) / 2) }, at: now, tried: now).ahead(from: now)
+        #expect(busy.dates.last!.timeIntervalSince(now) >= 3500)
+        #expect(KeptBoard(departures: [], at: now, tried: now).ahead(from: now).dates == [now])
     }
 
     @Test func itSaysHowOldItIs() {
         let w = OutsideWords.own, hm = OutsideClock.hm(now)
         let good = KeptBoard(tried: now).after(.success([departure(5)]), now: now)
         #expect(good.status(w) == "As of \(hm)")
-        let old = good.after(.failure(Failure()), now: now.addingTimeInterval(1200))
+        let old = good.after(.failure(URLError(.notConnectedToInternet)), now: now.addingTimeInterval(1200))
         #expect(old.status(w) == "No connection · as of \(hm)" && old.departures.count == 1 && old.fails == 1)
         #expect(old.empty(w) == w.failed && good.empty(w) == w.ranOut)
-        #expect(KeptBoard(tried: now).after(.failure(Failure()), now: now).status(w) == "No connection")
+        #expect(KeptBoard(tried: now).after(.failure(URLError(.timedOut)), now: now).status(w) == "No connection")
+        let broken = good.after(.failure(OutsideBoardError.noAnswer("HTTP 502")), now: now)
+        #expect(broken.status(w) == "As of \(hm)" && broken.fails == 1, "the engine's failure is not a missing connection")
+        #expect(KeptBoard(tried: now).after(.failure(OutsideBoardError.noAnswer("")), now: now).empty(w) == w.failed)
         #expect(KeptBoard(tried: now).after(.success([]), now: now).empty(w) == w.noDepartures)
         let unknown = good.after(.failure(OutsideBoardError.unknownStop), now: now)
         #expect(unknown.status(w).isEmpty && unknown.empty(w) == w.unknown)
@@ -139,11 +156,43 @@ struct OutsideBoardTests {
 
     @Test func itAsksAgainWithSense() {
         func min(_ b: KeptBoard) -> Double { b.nextAsk(now).timeIntervalSince(now) / 60 }
-        #expect(min(KeptBoard(departures: [departure(5, live: true)], at: now, tried: now)) == 20)
-        #expect(min(KeptBoard(departures: [departure(5)], at: now, tried: now)) == 30)
+        let hours = [5.0, 90]
+        #expect(min(KeptBoard(departures: hours.map { departure($0, live: true) }, at: now, tried: now)) == 20)
+        #expect(min(KeptBoard(departures: hours.map { departure($0) }, at: now, tried: now)) == 30)
+        #expect(min(KeptBoard(departures: [departure(5, live: true)], at: now, tried: now)) == 20, "the list ends before: not sooner than ever")
+        #expect((0...6).map { min(KeptBoard(departures: hours.map { departure($0, live: true) }, at: now, tried: now, same: $0)) } == [20, 30, 40, 50, 60, 60, 60])
         #expect(min(KeptBoard(departures: [departure(150)], at: now, tried: now)) == 120, "half an hour before the first one in the morning")
         #expect(min(KeptBoard(departures: [departure(600)], at: now, tried: now)) == 180)
         #expect((1...6).map { min(KeptBoard(departures: [departure(5)], at: now, tried: now, fails: $0)) } == [5, 10, 20, 30, 30, 30])
+    }
+
+    @Test func nothingNewIsCounted() {
+        let later = now.addingTimeInterval(1200), all = [departure(5), departure(30), departure(60)]
+        let b = KeptBoard(tried: now).after(.success(all), now: now)
+        #expect(b.same == 0)
+        let still = b.after(.success([departure(30), departure(60), departure(90)]), now: later)
+        #expect(still.same == 1 && still.after(.success([departure(30), departure(60), departure(90)]), now: later).same == 2)
+        #expect(still.after(.success([departure(33), departure(60), departure(90)]), now: later).same == 0)
+        #expect(still.after(.failure(URLError(.timedOut)), now: later).same == 0)
+    }
+
+    /// iOS gives a widget 40 to 70 asks a day: also a stop where delays change all the time gets along with them, and by night there are few.
+    @Test func aDayOfAsks() {
+        var at = now, asks = 0, night = 0
+        while at < now.addingTimeInterval(86400) {
+            let t = at.timeIntervalSince(now) / 60
+            at = KeptBoard(departures: (0..<200).map { departure(t + Double($0), live: true) }, at: at, tried: at).nextAsk(at)
+            asks += 1
+            if OutsideClock.isNight(at) { night += 1 }
+        }
+        #expect((40...70).contains(asks) && night <= 7, "\(asks), by night \(night)")
+    }
+
+    @Test func aHugeAnswerIsGivenUp() async throws {
+        func bytes(_ n: Int) -> AsyncStream<UInt8> { var left = n; return AsyncStream { left -= 1; return left >= 0 ? 7 : nil } }
+        #expect(try await OutsideBoard.whole(bytes(5000), expected: -1).count == 5000)
+        await #expect(throws: (any Error).self) { try await OutsideBoard.whole(bytes(10), expected: Int64(OutsideBoard.maxBytes) + 1) }
+        await #expect(throws: (any Error).self) { try await OutsideBoard.whole(bytes(.max), expected: -1) }
     }
 
     @Test func aDepartureInOneSentence() {

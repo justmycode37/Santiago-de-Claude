@@ -89,7 +89,7 @@ struct PlacePicker: View {
     // MARK: What is found
 
     @ViewBuilder private func found(_ s: SearchSession) -> some View {
-        if s.isPartial, !s.results.isEmpty { Text(LocalizedStringKey(s.partialNote)).font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden) }
+        if s.isPartial, !s.results.isEmpty { Text(verbatim: s.partialNote).font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden) }
         ForEach(s.results.filter(fits)) { row($0) }
         if s.results.contains(where: \.fromOSM) { Text(verbatim: PlaceSearch.attribution).font(.caption).foregroundStyle(.secondary).listRowSeparator(.hidden) }
         if s.results.isEmpty, let message = s.message {
@@ -97,8 +97,8 @@ struct PlacePicker: View {
                 switch message {
                 case .searching: ProgressView().frame(maxWidth: .infinity).padding(.vertical, 28)
                 case .noResults: SheetNote("No results", detail: Text("Check the spelling or try another name."), symbol: "magnifyingglass")
-                case .noConnection, .unavailable: SheetNote(LocalizedStringKey(message.text), symbol: message == .noConnection ? "wifi.slash" : "exclamationmark.triangle") {
-                    Button("Try again") { Task { await s.searchNow() } }.buttonStyle(.chip())
+                case .noConnection, .unavailable: SheetNote(verbatim: message.text, symbol: message == .noConnection ? "wifi.slash" : "exclamationmark.triangle") {
+                    Button("Try again") { s.again() }.buttonStyle(.chip())
                 }
                 }
             }

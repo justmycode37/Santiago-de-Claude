@@ -77,7 +77,7 @@ private struct WidgetWall: View {
 
     var body: some View {
         let words = OutsideWords.own, isClear = mode != .fullColor
-        let places = [("Home", "Kramgasse 49, Bern", "house", OutsidePlace.Role.home), ("Work", "Technoparkstrasse 1, Zürich", "briefcase", .work), ("Climbing", "", "dumbbell.fill", .star), ("Zytglogge", "", "star.fill", .star)]
+        let places = [("Home", "Kramgasse 49, Bern", AppSymbol.house, OutsidePlace.Role.home), ("Work", "Technoparkstrasse 1, Zürich", "briefcase", .work), ("Climbing", "", "dumbbell.fill", .star), ("Zytglogge", "", "star.fill", .star)]
             .enumerated().map { PlaceShown(OutsidePlace(id: "\($0.offset)", role: $0.element.3, title: AppText.string($0.element.0), detail: $0.element.1, symbol: $0.element.2)) }
         ScrollView {
             VStack(spacing: 18) {
@@ -120,7 +120,7 @@ private struct LockWall: View {
 /// Without a stop, without an answer, with an old one, and with nothing saved.
 private struct EmptyWall: View {
     var body: some View {
-        let words = OutsideWords.own, now = Date.now, stop = OutsideStop(uic: "8507000", name: "Bern"), failed = KeptBoard(tried: now, fails: 1)
+        let words = OutsideWords.own, now = Date.now, stop = OutsideStop(uic: "8507000", name: "Bern"), failed = KeptBoard(tried: now, fails: 1, isOffline: true)
         VStack(spacing: 18) {
             HStack(spacing: 18) {
                 Tile { BoardHomeView(shown: BoardShown(stop: nil, board: nil, words: words, now: now), isSmall: true, most: 3) }

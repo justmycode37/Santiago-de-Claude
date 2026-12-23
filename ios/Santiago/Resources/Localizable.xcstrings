@@ -231,7 +231,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ weg"
+            "value": "%@ entfernt"
           }
         },
         "fr": {
@@ -1287,19 +1287,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ nach %2$@"
+            "value": "%@ nach %@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ vers %2$@"
+            "value": "%@ vers %@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ per %2$@"
+            "value": "%@ per %@"
           }
         }
       }
@@ -1820,9 +1820,21 @@
     "%lld events": {
       "localizations": {
         "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld Events"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Anlass"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Anlässe"
+                }
+              }
+            }
           }
         },
         "fr": {
@@ -1985,7 +1997,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld m · %lld min · %lld Stockwerkwechsel"
+            "value": "%lld m · %lld min · %lld Ebenenwechsel"
           }
         },
         "fr": {
@@ -2007,7 +2019,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld m · %lld min · 1 Stockwerkwechsel"
+            "value": "%lld m · %lld min · 1 Ebenenwechsel"
           }
         },
         "fr": {
@@ -2493,13 +2505,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld unterwegs in der Nähe"
+            "value": "%1$lld in der Nähe auf dem Weg"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld en route à proximité"
+            "value": "%1$lld sur le chemin, à proximité"
           }
         },
         "it": {
@@ -2527,7 +2539,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$lld in arrivo nelle vicinanze · toccarne uno sulla mappa o qui"
+            "value": "%1$lld in arrivo nelle vicinanze · toccane uno sulla mappa o qui"
           }
         }
       }
@@ -3375,13 +3387,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 unterwegs, %1$@ entfernt"
+            "value": "1 auf dem Weg, %1$@ entfernt"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 en route, à %1$@"
+            "value": "1 sur le chemin, à %1$@"
           }
         },
         "it": {
@@ -4310,7 +4322,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Über diese Erweiterung"
+            "value": "Über dieses Add-on"
           }
         },
         "fr": {
@@ -4654,7 +4666,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiungere tariffe per confrontare i biglietti"
+            "value": "Aggiungi tariffe per confrontare i biglietti"
           }
         }
       }
@@ -4720,7 +4732,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiungere età e copertura dei percorsi per confrontare gli abbonamenti disponibili."
+            "value": "Aggiungi età e copertura dei percorsi per confrontare gli abbonamenti disponibili."
           }
         }
       }
@@ -4730,7 +4742,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erweiterungen"
+            "value": "Add-ons"
           }
         },
         "fr": {
@@ -5042,7 +5054,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alle Events"
+            "value": "Alle Anlässe"
           }
         },
         "fr": {
@@ -5164,7 +5176,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consentire l’accesso alla fotocamera se richiesto."
+            "value": "Se ti viene chiesto, consenti l’accesso alla fotocamera."
           }
         }
       }
@@ -5208,7 +5220,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consentirla nelle Impostazioni per vedere dove ti trovi e pianificare da lì."
+            "value": "Consentila nelle Impostazioni per vedere dove ti trovi e pianificare da lì."
           }
         }
       }
@@ -5230,7 +5242,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consentirle in Impostazioni per ricevere un promemoria quando è ora di partire."
+            "value": "Consentile in Impostazioni per ricevere un promemoria quando è ora di partire."
           }
         }
       }
@@ -5728,19 +5740,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ankunft in %1$@"
+            "value": "Ankunft: %1$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrivée à %1$@"
+            "value": "Arrivée : %1$@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrivo a %1$@"
+            "value": "Arrivo: %1$@"
           }
         }
       }
@@ -8026,7 +8038,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "CHF %1$lld al mese per %2$lld mesi. Durata minima di sei mesi. Verificare il termine di disdetta delle FFS."
+            "value": "CHF %1$lld al mese per %2$lld mesi. Durata minima di sei mesi. Verifica il termine di disdetta delle FFS."
           }
         }
       }
@@ -9259,7 +9271,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controllare la posizione"
+            "value": "Controlla la posizione"
           }
         }
       }
@@ -9303,7 +9315,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controllare i display delle carrozze."
+            "value": "Controlla i display delle carrozze."
           }
         }
       }
@@ -9325,7 +9337,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controllare l’ortografia o provare un altro nome."
+            "value": "Controlla l’ortografia o prova un altro nome."
           }
         }
       }
@@ -9347,7 +9359,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controllare l’ortografia o cercare in inglese."
+            "value": "Controlla l’ortografia o cerca in inglese."
           }
         }
       }
@@ -9369,7 +9381,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controllare l’ortografia o provare con una fermata, un indirizzo o un tipo di luogo."
+            "value": "Controlla l’ortografia o prova con una fermata, un indirizzo o un tipo di luogo."
           }
         }
       }
@@ -9552,6 +9564,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cioccolateria"
+          }
+        }
+      }
+    },
+    "Choose a start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start wählen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir un départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli una partenza"
           }
         }
       }
@@ -10520,7 +10554,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Community-Events"
+            "value": "Community-Anlässe"
           }
         },
         "fr": {
@@ -10542,7 +10576,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Community-Events und Angebote in der ganzen Schweiz als Karten auf der Karte, mit eigener Seite und Verbindung dorthin. Ergänzt die Suche für Neuzugezogene um «Sprachkurse» und die Einstellungen um Event-Filter."
+            "value": "Community-Anlässe und Angebote in der ganzen Schweiz als Einträge auf der Karte, mit eigener Seite und Verbindung dorthin. Ergänzt die Suche für Neuzugezogene um «Sprachkurse» und die Einstellungen um Filter für Anlässe."
           }
         },
         "fr": {
@@ -10564,7 +10598,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "«Community-Events» ist aus"
+            "value": "Community-Anlässe ist aus"
           }
         },
         "fr": {
@@ -10735,7 +10769,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confermare i viaggi effettuati e conservarli su questo dispositivo (cronologia viaggi); i suggerimenti tariffari ne confrontano poi il costo con un AG, un abbonamento metà-prezzo, un abbonamento regionale e le carte giornaliere Risparmio."
+            "value": "Conferma i viaggi che fai e conservali su questo dispositivo (cronologia viaggi); i suggerimenti tariffari ne confrontano poi il costo con un AG, un abbonamento metà-prezzo, un abbonamento regionale e le carte giornaliere Risparmio."
           }
         }
       }
@@ -11120,7 +11154,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "swisstopo ist nicht erreichbar. Verbindung prüfen und erneut versuchen."
+            "value": "swisstopo ist nicht erreichbar. Prüfen Sie die Verbindung und versuchen Sie es erneut."
           }
         },
         "fr": {
@@ -11242,7 +11276,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile aggiornare il percorso. Riprovare."
+            "value": "Impossibile aggiornare il percorso. Riprova."
           }
         }
       }
@@ -11924,7 +11958,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gehörlose und schwerhörige Teilnehmende; die Zugänglichkeit ist je nach Event verschieden"
+            "value": "Gehörlose und schwerhörige Teilnehmende; die Zugänglichkeit ist je nach Anlass verschieden"
           }
         },
         "fr": {
@@ -12602,7 +12636,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Destinazione: cercare luoghi, cibo, negozi e indirizzi"
+            "value": "Destinazione: cerca luoghi, cibo, negozi e indirizzi"
           }
         }
       }
@@ -13080,7 +13114,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeichnet die Karte. swisstopo erhält die Kartenausschnitte, die Sie ansehen. Für unterwegs ohne Netz erhält swisstopo auch das Gebiet bis etwa 2,5 km um Sie herum und das Gebiet entlang einer Reise, der Sie folgen. Mit der Erweiterung «Wandern»: die Wanderungen, die Sie suchen, und den Weg einer geöffneten Wanderung, auch einer eigenen, für das Höhenprofil."
+            "value": "Zeichnet die Karte. swisstopo erhält die Kartenausschnitte, die Sie ansehen. Für unterwegs ohne Netz erhält swisstopo auch das Gebiet bis etwa 2,5 km um Sie herum und das Gebiet entlang einer Reise, der Sie folgen. Mit dem Add-on «Wandern»: die Wanderungen, die Sie suchen, und den Weg einer geöffneten Wanderung, auch einer eigenen, für das Höhenprofil."
           }
         },
         "fr": {
@@ -13729,19 +13763,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beenden"
+            "value": "Ziel"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrêter"
+            "value": "Arrivée"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Termina"
+            "value": "Arrivo"
           }
         }
       }
@@ -13829,7 +13863,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inserire un’età da 16 a 130 anni. Questa non è stata salvata."
+            "value": "Inserisci un’età da 16 a 130 anni. Questa non è stata salvata."
           }
         }
       }
@@ -13873,7 +13907,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inserire il prezzo pagato, se noto."
+            "value": "Inserisci il prezzo pagato, se lo sai."
           }
         }
       }
@@ -13917,7 +13951,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inserire i prezzi dei biglietti per i viaggi recenti nella cronologia viaggi."
+            "value": "Inserisci i prezzi dei biglietti per i viaggi recenti nella cronologia viaggi."
           }
         }
       }
@@ -14230,7 +14264,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le stime ripetono le abitudini di viaggio recenti. Verificare tariffe e validità presso le FFS."
+            "value": "Le stime ripetono le abitudini di viaggio recenti. Verifica tariffe e validità presso le FFS."
           }
         }
       }
@@ -14286,7 +14320,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Event nicht gefunden"
+            "value": "Anlass nicht gefunden"
           }
         },
         "fr": {
@@ -14331,7 +14365,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Events"
+            "value": "Anlässe"
           }
         },
         "fr": {
@@ -14353,19 +14387,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Events und Gruppen für Sie, mit der Erweiterung Community-Events. Ändert die Routen noch nicht."
+            "value": "Anlässe und Gruppen für Sie, mit dem Add-on Community-Anlässe. Ändert Routen noch nicht."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Événements et groupes pour vous, avec l’extension Événements communautaires. Ne modifie pas encore les itinéraires."
+            "value": "Événements et groupes pour vous, avec l’extension Événements locaux. Ne change pas encore les itinéraires."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eventi e gruppi per te, con l’estensione Eventi della comunità. Per ora non modifica i percorsi."
+            "value": "Eventi e gruppi per te, con l’estensione Eventi della comunità. Non cambia ancora i percorsi."
           }
         }
       }
@@ -14375,7 +14409,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Events und Orte"
+            "value": "Anlässe und Orte"
           }
         },
         "fr": {
@@ -14397,7 +14431,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Events an diesem Kartenpunkt"
+            "value": "Anlässe an diesem Kartenpunkt"
           }
         },
         "fr": {
@@ -14419,7 +14453,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Events für Sie"
+            "value": "Anlässe für Sie"
           }
         },
         "fr": {
@@ -14653,7 +14687,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esplorare le piante delle stazioni svizzere in 3D e seguire il viaggio nella stazione piano per piano."
+            "value": "Esplora le piante delle stazioni svizzere in 3D e segui il viaggio nella stazione piano per piano."
           }
         }
       }
@@ -15206,7 +15240,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gefiltert nach «Events für Sie» unten"
+            "value": "Gefiltert nach «Anlässe für Sie» unten"
           }
         },
         "fr": {
@@ -17336,7 +17370,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erweiterung «3D-Bahnhöfe» laden oder einschalten, um diesen Bahnhof in 3D zu sehen."
+            "value": "Add-on «3D-Bahnhöfe» laden oder einschalten, um diesen Bahnhof in 3D zu sehen."
           }
         },
         "fr": {
@@ -17348,7 +17382,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scaricare o attivare l’estensione Stazioni 3D per vedere questa stazione in 3D."
+            "value": "Scarica o attiva l’estensione Stazioni 3D per vedere questa stazione in 3D."
           }
         }
       }
@@ -17482,7 +17516,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tornare indietro e sceglierne un altro."
+            "value": "Torna indietro e scegline un altro."
           }
         }
       }
@@ -18520,19 +18554,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Höhen sind schematisch"
+            "value": "Höhen schematisch"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les hauteurs sont schématiques"
+            "value": "Hauteurs schématiques"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le altezze sono schematiche"
+            "value": "Altezze schematiche"
           }
         }
       }
@@ -18982,7 +19016,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tenere premuto"
+            "value": "Tieni premuto"
           }
         }
       }
@@ -19026,7 +19060,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tenere premuto per il doppio della velocità"
+            "value": "Tieni premuto per il doppio della velocità"
           }
         }
       }
@@ -19216,7 +19250,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stellt die Daten der App bereit. Manche Anfragen verraten, was Sie ansehen oder wohin Sie reisen: die Orte rund um die Kartenmitte, 3D-Modelle und Fotos von Bahnhöfen nahe Ihrer Verbindung, die Ski- und Bikegebiete, die Sie ansehen, und Bilder von Events, die nächsten zuerst. Für die Kamera werden zudem Vergleichsfotos Ihrer Umgebung geladen, in Quadraten von rund 2 km Breite."
+            "value": "Stellt die Daten der App bereit. Manche Anfragen verraten, was Sie ansehen oder wohin Sie reisen: die Orte rund um die Kartenmitte, 3D-Modelle und Fotos von Bahnhöfen nahe Ihrer Verbindung, die Ski- und Bikegebiete, die Sie ansehen, und Bilder von Anlässen, die nächsten zuerst. Für die Kamera werden zudem Vergleichsfotos Ihrer Umgebung geladen, in Quadraten von rund 2 km Breite."
           }
         },
         "fr": {
@@ -19631,7 +19665,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se si possiede già il Metà-prezzo, sceglierlo nel profilo di viaggio per usare le tariffe ridotte salvate."
+            "value": "Se hai già il Metà-prezzo, sceglilo nel profilo di viaggio per usare le tariffe ridotte salvate."
           }
         }
       }
@@ -19707,7 +19741,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In einem Schweizer Bikegebiet zeigt die Karte die Trails nach Schwierigkeit (S0 bis S5), die Lifte, die Velos mitnehmen, sowie Restaurants, Veloläden, Verleih und Reparaturstationen. Tippen Sie darauf oder auf der Infokarte eines Orts auf «Bikeroute», um den schnellsten Weg dorthin über Trails und Lifte zu sehen, ab Ihrem Standort, in Ihrem Tempo und auf den Trails, die Sie fahren, mit den Höhenmetern hinauf und hinunter. In den Einstellungen eingeschaltet, misst die Erweiterung über Ihren Standort, wie schnell Sie fahren und steigen, nur auf diesem Gerät gespeichert, und kann mit diesem Tempo planen."
+            "value": "In einem Schweizer Bikegebiet zeigt die Karte die Trails nach Schwierigkeit (S0 bis S5), die Lifte, die Velos mitnehmen, sowie Restaurants, Veloläden, Verleih und Reparaturstationen. Tippen Sie darauf oder auf der Infokarte eines Orts auf «Bikeroute», um den schnellsten Weg dorthin über Trails und Lifte zu sehen, ab Ihrem Standort, in Ihrem Tempo und auf den Trails, die Sie fahren, mit den Höhenmetern hinauf und hinunter. In den Einstellungen eingeschaltet, misst das Add-on über Ihren Standort, wie schnell Sie fahren und steigen, nur auf diesem Gerät gespeichert, und kann mit diesem Tempo planen."
           }
         },
         "fr": {
@@ -19729,7 +19763,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In einem Schweizer Skigebiet zeigt die Karte die Pisten (blau, rot, schwarz, Skirouten), die Lifte und die Restaurants. Tippen Sie auf ein Restaurant oder einen Lift oder auf der Infokarte eines Orts auf «Skiroute», um den schnellsten Weg dorthin über Pisten und Lifte zu sehen, ab Ihrem Standort, in Ihrem Tempo und auf den Pisten, die Sie fahren. Mit «Liftbetrieb» sagen Lifte auch, ob sie offen sind und wie lange man etwa wartet. In den Einstellungen eingeschaltet, misst die Erweiterung über Ihren Standort, wie schnell Sie auf blauen, roten und schwarzen Pisten fahren, nur auf diesem Gerät gespeichert, und kann mit diesem Tempo planen. In den grössten Gebieten öffnet «Pistenplan» den Pistenplan des Gebiets mit Ihrem Standort."
+            "value": "In einem Schweizer Skigebiet zeigt die Karte die Pisten (blau, rot, schwarz, Skirouten), die Lifte und die Restaurants. Tippen Sie auf ein Restaurant oder einen Lift oder auf der Infokarte eines Orts auf «Skiroute», um den schnellsten Weg dorthin über Pisten und Lifte zu sehen, ab Ihrem Standort, in Ihrem Tempo und auf den Pisten, die Sie fahren. Mit «Liftbetrieb» sagen Lifte auch, ob sie offen sind und wie lange man etwa wartet. In den Einstellungen eingeschaltet, misst das Add-on über Ihren Standort, wie schnell Sie auf blauen, roten und schwarzen Pisten fahren, nur auf diesem Gerät gespeichert, und kann mit diesem Tempo planen. In den grössten Gebieten öffnet «Pistenplan» den Pistenplan des Gebiets mit Ihrem Standort."
           }
         },
         "fr": {
@@ -19949,13 +19983,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enthält Gleise, die als im Bau erfasst sind"
+            "value": "Enthält als im Bau erfasste Gleise"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Contient des voies cartographiées en construction"
+            "value": "Contient des voies cartographiées comme étant en construction"
           }
         },
         "it": {
@@ -20619,7 +20653,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gespeicherte Verbindungen und was eine Erweiterung aufbewahrt."
+            "value": "Gespeicherte Verbindungen und was ein Add-on aufbewahrt."
           }
         },
         "fr": {
@@ -22942,7 +22976,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La posizione è disattivata: puntare la fotocamera su un cartello di fermata e toccarlo per leggere il nome."
+            "value": "La posizione è disattivata: punta la fotocamera su un cartello di fermata e toccalo per leggere il nome."
           }
         }
       }
@@ -23085,7 +23119,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schräg in 3D ansehen"
+            "value": "Schräg in 3D blicken"
           }
         },
         "fr": {
@@ -23141,7 +23175,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guardare intorno"
+            "value": "Guardati intorno"
           }
         }
       }
@@ -24533,19 +24567,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Migrationsämter zuoberst in der Suche und Sprachkurse mit der Erweiterung «Events»."
+            "value": "Migrationsämter zuerst in der Suche, und Sprachkurse mit dem Add-on Anlässe."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Services de la migration en premier dans la recherche, et cours de langue avec l’extension Événements."
+            "value": "Offices de migration en premier dans la recherche, et cours de langue avec l’extension Événements."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uffici della migrazione in cima alla ricerca e corsi di lingua con l’estensione Eventi."
+            "value": "Uffici della migrazione per primi nella ricerca e corsi di lingua con l’estensione Eventi."
           }
         }
       }
@@ -26488,7 +26522,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keine Events"
+            "value": "Keine Anlässe"
           }
         },
         "fr": {
@@ -26510,7 +26544,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keine passenden Events. Einen Filter ausschalten, um mehr zu sehen."
+            "value": "Keine passenden Anlässe. Schalten Sie einen Filter aus, um mehr zu sehen."
           }
         },
         "fr": {
@@ -26677,6 +26711,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non passa più per"
+          }
+        }
+      }
+    },
+    "No longer saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr gespeichert"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "N’est plus enregistré"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non più salvato"
           }
         }
       }
@@ -27408,6 +27464,28 @@
         }
       }
     },
+    "No stops nearby. Move the map or search for a stop.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Haltestellen in der Nähe. Karte verschieben oder eine Haltestelle suchen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun arrêt à proximité. Déplacez la carte ou recherchez un arrêt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna fermata nelle vicinanze. Sposta la mappa o cerca una fermata."
+          }
+        }
+      }
+    },
     "No stops within a few hundred metres.": {
       "localizations": {
         "de": {
@@ -27447,7 +27525,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessun testo trovato. Avvicinarsi al cartello."
+            "value": "Nessun testo trovato. Avvicinati al cartello."
           }
         }
       }
@@ -29021,7 +29099,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disattivato. Attivare «Adatta a come cammino», o registrare un tragitto qui sotto (lo attiva)."
+            "value": "Disattivato. Attiva «Adatta a come cammino», o registra un tragitto qui sotto (lo attiva)."
           }
         }
       }
@@ -29066,7 +29144,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offline · verificare gli orari alla fermata"
+            "value": "Offline · verifica gli orari alla fermata"
           }
         }
       }
@@ -29749,7 +29827,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aprire una pianta da un binario o da un percorso a piedi o da un cambio del viaggio. Mostra binari, banchine e accessi alla stazione mappati. I percorsi a piedi del viaggio mostrano il tragitto calcolato, i gradini e i cambi di piano. Le stazioni dettagliate, tra cui Berna e Zurigo HB, mostrano anche le carrozze."
+            "value": "Apri una pianta da un binario o da un percorso a piedi o da un cambio del viaggio. Mostra binari, banchine e accessi alla stazione mappati. I percorsi a piedi del viaggio mostrano il tragitto calcolato, i gradini e i cambi di piano. Le stazioni dettagliate, tra cui Berna e Zurigo HB, mostrano anche le carrozze."
           }
         }
       }
@@ -29881,7 +29959,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aprire l’app per un altro percorso."
+            "value": "Apri l’app per un altro percorso."
           }
         }
       }
@@ -29947,7 +30025,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aprire il prezzo di un viaggio, poi scegliere «Conferma viaggio»."
+            "value": "Apri il prezzo di un viaggio, poi scegli «Conferma viaggio»."
           }
         }
       }
@@ -30236,7 +30314,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Facoltativo. Inserire i prezzi solo se si prevedono quelle tariffe nei giorni di viaggio."
+            "value": "Facoltativo. Inserisci i prezzi solo se prevedi quelle tariffe nei giorni di viaggio."
           }
         }
       }
@@ -31225,7 +31303,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere una destinazione qui sopra, oppure cercare un luogo e toccare «Indicazioni»."
+            "value": "Scegli una destinazione qui sopra, oppure cerca un luogo e tocca «Indicazioni»."
           }
         }
       }
@@ -31291,7 +31369,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere una partenza qui sopra per vedere dove si può salire."
+            "value": "Scegli una partenza qui sopra per vedere dove puoi salire."
           }
         }
       }
@@ -31313,7 +31391,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegliere una partenza qui sopra o attivare la posizione."
+            "value": "Scegli una partenza qui sopra o attiva la posizione."
           }
         }
       }
@@ -32402,7 +32480,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puntare su una fermata"
+            "value": "Punta su una fermata"
           }
         }
       }
@@ -32424,7 +32502,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puntare su un cartello di fermata"
+            "value": "Punta su un cartello di fermata"
           }
         }
       }
@@ -32678,6 +32756,28 @@
         }
       }
     },
+    "Precise location is off: your start may be a few kilometres off.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genauer Standort ist aus: Ihr Start kann ein paar Kilometer danebenliegen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La position exacte est désactivée : votre départ peut être à quelques kilomètres."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La posizione esatta è disattivata: la partenza può essere a qualche chilometro."
+          }
+        }
+      }
+    },
     "Prefer flatter routes": {
       "localizations": {
         "de": {
@@ -32695,7 +32795,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preferire percorsi più pianeggianti"
+            "value": "Preferisci percorsi più pianeggianti"
           }
         }
       }
@@ -33112,7 +33212,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffentliche Toiletten (mit Gebühr, Rollstuhlzugang und Eurokey), Trinkwasser, Apotheken, Hilfe und Beratung, Sitzbänke und mehr in der ganzen Schweiz, als Symbole auf der Karte mit je einer Infokarte. Die Arten lassen sich unter «Kartenebenen» wählen. Die Suche findet Orte auch ohne diese Erweiterung."
+            "value": "Öffentliche Toiletten (mit Gebühr, Rollstuhlzugang und Eurokey), Trinkwasser, Apotheken, Hilfe und Beratung, Sitzbänke und mehr in der ganzen Schweiz, als Symbole auf der Karte mit je einer Infokarte. Die Arten lassen sich unter «Kartenebenen» wählen. Die Suche findet Orte auch ohne dieses Add-on."
           }
         },
         "fr": {
@@ -33124,7 +33224,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Servizi igienici pubblici (con costi, accesso in sedia a rotelle ed Eurokey), acqua potabile, farmacie, aiuto e consulenza, panchine e altro in tutta la Svizzera, come icone sulla mappa con una scheda ciascuna. Scegliere i tipi in «Livelli della mappa». La ricerca trova i luoghi anche senza."
+            "value": "Servizi igienici pubblici (con costi, accesso in sedia a rotelle ed Eurokey), acqua potabile, farmacie, aiuto e consulenza, panchine e altro in tutta la Svizzera, come icone sulla mappa con una scheda ciascuna. Scegli i tipi in «Livelli della mappa». La ricerca trova i luoghi anche senza."
           }
         }
       }
@@ -34042,7 +34142,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erweiterung entfernen"
+            "value": "Add-on entfernen"
           }
         },
         "fr": {
@@ -34174,19 +34274,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beim Entfernen einer Erweiterung bleiben deren gespeicherte Daten auf diesem Gerät."
+            "value": "Beim Entfernen eines Add-ons bleiben seine Daten auf diesem Gerät."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La suppression d’une extension conserve ses données enregistrées sur cet appareil."
+            "value": "Retirer une extension conserve ses données sur cet appareil."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rimuovere un’estensione conserva i suoi dati salvati su questo dispositivo."
+            "value": "Rimuovendo un’estensione i suoi dati restano su questo dispositivo."
           }
         }
       }
@@ -35632,7 +35732,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salvato il %1$@. Inserire il prezzo per questo viaggio."
+            "value": "Salvato il %1$@. Inserisci il prezzo per questo viaggio."
           }
         }
       }
@@ -35998,7 +36098,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Events suchen"
+            "value": "Anlässe suchen"
           }
         },
         "fr": {
@@ -36681,7 +36781,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selezionare l’idoneità"
+            "value": "Seleziona l’idoneità"
           }
         }
       }
@@ -36967,7 +37067,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diversi nomi di fermata corrispondono a quanto letto (i cartelli elencano anche le destinazioni). Attivare la posizione per sapere quale è qui."
+            "value": "Diversi nomi di fermata corrispondono a quanto letto (i cartelli elencano anche le destinazioni). Attiva la posizione per sapere quale è qui."
           }
         }
       }
@@ -37477,7 +37577,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Events auf der Karte zeigen"
+            "value": "Anlässe auf der Karte zeigen"
           }
         },
         "fr": {
@@ -37676,7 +37776,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auf der Karte zeigen"
+            "value": "Auf der Karte anzeigen"
           }
         },
         "fr": {
@@ -38308,7 +38408,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ora simulata: %1$@. Toccare per tornare all’ora reale"
+            "value": "Ora simulata: %1$@. Tocca per tornare all’ora reale"
           }
         }
       }
@@ -40393,7 +40493,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Salita e percorsi senza gradini non possono essere garantiti. Verificare con il gestore."
+            "value": "Salita e percorsi senza gradini non possono essere garantiti. Verifica con il gestore."
           }
         }
       }
@@ -41769,7 +41869,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare un cartello per leggerlo."
+            "value": "Tocca un cartello per leggerlo."
           }
         }
       }
@@ -41814,7 +41914,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare di nuovo per il punto successivo. Aggiungerne quanti si vuole."
+            "value": "Tocca di nuovo per il punto successivo. Aggiungine quanti ne vuoi."
           }
         }
       }
@@ -41902,7 +42002,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca la mappa per impostare il lavoro"
+            "value": "Tocca la mappa per impostare il luogo di lavoro"
           }
         }
       }
@@ -41925,7 +42025,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare la mappa dove inizia il tragitto."
+            "value": "Tocca la mappa dove inizia il tragitto."
           }
         }
       }
@@ -41947,7 +42047,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toccare lo schermo per riprovare."
+            "value": "Tocca lo schermo per riprovare."
           }
         }
       }
@@ -42392,7 +42492,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ delle %2$@ da %3$@: soppresso. Aprire l’app per un’altra soluzione."
+            "value": "%1$@ delle %2$@ da %3$@: soppresso. Apri l’app per un’altra soluzione."
           }
         }
       }
@@ -42480,7 +42580,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ delle %2$@ da %3$@: non ferma più a %4$@. Aprire l’app per un’altra soluzione."
+            "value": "%1$@ delle %2$@ da %3$@: non ferma più a %4$@. Apri l’app per un’altra soluzione."
           }
         }
       }
@@ -42645,7 +42745,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Bikegebiet konnte nicht geladen werden. Verbindung prüfen."
+            "value": "Das Bikegebiet konnte nicht geladen werden. Prüfen Sie Ihre Verbindung."
           }
         },
         "fr": {
@@ -42811,7 +42911,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile conservare il viaggio per un link. Riprovare tra poco."
+            "value": "Impossibile conservare il viaggio per un link. Riprova tra poco."
           }
         }
       }
@@ -42992,6 +43092,28 @@
         }
       }
     },
+    "The last place you were at, to about 10 metres, so that the map opens there. It goes when you turn off location for the app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der letzte Ort, an dem Sie waren, auf etwa 10 Meter genau, damit die Karte dort aufgeht. Er wird gelöscht, wenn Sie den Standort für die App ausschalten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dernier endroit où vous étiez, à environ 10 mètres près, pour que la carte s’ouvre là. Il est effacé quand vous désactivez la position pour l’app."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’ultimo posto in cui eri, con una precisione di circa 10 metri, perché la mappa si apra lì. Viene cancellato quando disattivi la posizione per l’app."
+          }
+        }
+      }
+    },
     "The lift": {
       "localizations": {
         "de": {
@@ -43085,7 +43207,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Karte, Suche, Verbindungen und Echtzeit-Abfahrten funktionieren ohne Erweiterungen."
+            "value": "Karte, Suche, Verbindungen und Echtzeit-Abfahrten funktionieren ohne Add-ons."
           }
         },
         "fr": {
@@ -43515,7 +43637,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile caricare il viaggio condiviso. Verificare la connessione a Internet e aprire di nuovo il link."
+            "value": "Impossibile caricare il viaggio condiviso. Verifica la connessione a Internet e apri di nuovo il link."
           }
         }
       }
@@ -43591,7 +43713,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Skigebiet konnte nicht geladen werden. Verbindung prüfen."
+            "value": "Das Skigebiet konnte nicht geladen werden. Prüfen Sie Ihre Verbindung."
           }
         },
         "fr": {
@@ -43789,7 +43911,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texte und Bilder von Events gehören den Organisatoren, Pistenpläne den Skigebieten."
+            "value": "Texte und Bilder von Anlässen gehören den Organisatoren, Pistenpläne den Skigebieten."
           }
         },
         "fr": {
@@ -43911,7 +44033,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il treno si divide lungo il percorso (verso %1$@) e i suoi dati non indicano quale parte ferma a %2$@: controllare i cartelli sul binario."
+            "value": "Il treno si divide lungo il percorso (verso %1$@) e i suoi dati non indicano quale parte ferma a %2$@: controlla i cartelli sul binario."
           }
         }
       }
@@ -43933,7 +44055,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il treno si divide lungo il percorso e i suoi dati non indicano quale parte ferma a %1$@: controllare i cartelli sul binario."
+            "value": "Il treno si divide lungo il percorso e i suoi dati non indicano quale parte ferma a %1$@: controlla i cartelli sul binario."
           }
         }
       }
@@ -44628,7 +44750,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieser Event ist vorbei oder wurde entfernt."
+            "value": "Dieser Anlass ist vorbei oder wurde entfernt."
           }
         },
         "fr": {
@@ -44729,6 +44851,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Questo viaggio è finito e non si può più salvare."
+          }
+        }
+      }
+    },
+    "This link opens with the “%@” add-on.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Link öffnet sich mit dem Add-on «%@»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce lien s’ouvre avec l’extension « %@ »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo link si apre con l’estensione «%@»."
           }
         }
       }
@@ -44862,7 +45006,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile caricare il modello 3D di questa stazione. Verificare la connessione, poi riprovare."
+            "value": "Impossibile caricare il modello 3D di questa stazione. Verifica la connessione, poi riprova."
           }
         }
       }
@@ -47041,7 +47185,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Attivare la posizione per il percorso"
+            "value": "Attiva la posizione per il percorso"
           }
         }
       }
@@ -47051,7 +47195,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schalten Sie Ihren Standort ein, tippen Sie auf einen Lift oder einen Ort und wählen Sie «Start», oder halten Sie eine Stelle bei einem Trail gedrückt."
+            "value": "Schalten Sie Ihren Standort ein oder tippen Sie auf einen Lift oder einen Ort und wählen Sie «Start», oder halten Sie eine Stelle bei einem Trail gedrückt."
           }
         },
         "fr": {
@@ -47073,7 +47217,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schalten Sie Ihren Standort ein, tippen Sie auf einen Lift oder ein Restaurant und wählen Sie «Start», oder halten Sie eine Stelle auf den Pisten gedrückt."
+            "value": "Schalten Sie Ihren Standort ein oder tippen Sie auf einen Lift oder ein Restaurant und wählen Sie «Start», oder halten Sie eine Stelle auf den Pisten gedrückt."
           }
         },
         "fr": {
@@ -47293,7 +47437,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beim Ausschalten bleibt das Gemessene erhalten. Wird die Erweiterung entfernt und wieder geholt, misst sie weiter: vorher ausschalten."
+            "value": "Beim Ausschalten bleibt das Gemessene erhalten. Wird das Add-on entfernt und wieder geladen, misst es weiter: vorher ausschalten."
           }
         },
         "fr": {
@@ -47349,7 +47493,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ruotare due dita per girare la mappa; il pizzico ingrandisce soltanto. Disattivato: due dita non la girano mai."
+            "value": "Ruota due dita per girare la mappa; il pizzico ingrandisce soltanto. Disattivato: due dita non la girano mai."
           }
         }
       }
@@ -49695,24 +49839,24 @@
         }
       }
     },
-    "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures. A place you share with the app waits here until you open it, for 15 minutes at most.": {
+    "What widgets, Siri, Spotlight and the app’s icon show: the names of your places, the last stop you opened and its departures. A place you share with the app is used for 15 minutes, and deleted when you next open the app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Was Widgets, Siri, Spotlight und das App-Symbol zeigen: die Namen Ihrer Orte, die zuletzt geöffnete Haltestelle und ihre Abfahrten. Ein Ort, den Sie mit der App teilen, wartet hier, bis Sie sie öffnen, höchstens 15 Minuten."
+            "value": "Was Widgets, Siri, Spotlight und das App-Symbol zeigen: die Namen Ihrer Orte, die zuletzt geöffnete Haltestelle und ihre Abfahrten. Ein Ort, den Sie mit der App teilen, wird 15 Minuten lang verwendet und gelöscht, wenn Sie die App das nächste Mal öffnen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ce que montrent les widgets, Siri, Spotlight et l’icône de l’app : les noms de vos lieux, le dernier arrêt ouvert et ses départs. Un lieu que vous partagez avec l’app attend ici que vous l’ouvriez, 15 minutes au plus."
+            "value": "Ce que montrent les widgets, Siri, Spotlight et l’icône de l’app : les noms de vos lieux, le dernier arrêt ouvert et ses départs. Un lieu que vous partagez avec l’app est utilisé pendant 15 minutes et supprimé à la prochaine ouverture de l’app."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze. Un luogo che condividi con l’app aspetta qui finché non la apri, al massimo 15 minuti."
+            "value": "Ciò che mostrano i widget, Siri, Spotlight e l’icona dell’app: i nomi dei tuoi luoghi, l’ultima fermata aperta e le sue partenze. Un luogo che condividi con l’app viene usato per 15 minuti ed eliminato alla prossima apertura dell’app."
           }
         }
       }
@@ -50088,7 +50232,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non si sa nemmeno dove si ferma sul binario: controllare il display."
+            "value": "Non si sa nemmeno dove si ferma sul binario: controlla il display."
           }
         }
       }
@@ -50352,7 +50496,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Da che lato della strada ti trovi non è chiaro dal GPS (±%1$lld m). Puntare la fotocamera sul cartello."
+            "value": "Da che lato della strada ti trovi non è chiaro dal GPS (±%1$lld m). Punta la fotocamera sul cartello."
           }
         }
       }
@@ -51356,13 +51500,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Si può salvare al massimo %lld viaggio. Rimuoverne prima uno."
+                  "value": "Si può salvare al massimo %lld viaggio. Rimuovine prima uno."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Si possono salvare al massimo %lld viaggi. Rimuoverne prima uno."
+                  "value": "Si possono salvare al massimo %lld viaggi. Rimuovine prima uno."
                 }
               }
             }
@@ -51432,13 +51576,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "È possibile contrassegnare al massimo %lld luogo. Rimuoverne uno nelle impostazioni."
+                  "value": "È possibile contrassegnare al massimo %lld luogo. Rimuovine uno nelle impostazioni."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "È possibile contrassegnare fino a %lld luoghi. Rimuoverne uno nelle impostazioni."
+                  "value": "È possibile contrassegnare fino a %lld luoghi. Rimuovine uno nelle impostazioni."
                 }
               }
             }
@@ -51530,7 +51674,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sei arrivato alla stazione centrale. Continuare con le domande."
+            "value": "Sei arrivato alla stazione centrale. Continua con le domande."
           }
         }
       }
@@ -51540,7 +51684,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sie sehen Events zu jeder eingeschalteten Option und mit «Neu in der Schweiz» auch Sprachkurse. Sind alle aus, sehen Sie alle Events."
+            "value": "Sie sehen Anlässe zu jeder eingeschalteten Option und mit «Neu in der Schweiz» auch Sprachkurse. Sind alle aus, sehen Sie alle Anlässe."
           }
         },
         "fr": {
@@ -52222,7 +52366,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ihr Tempo: %lld km/h in der Ebene, %@ m pro Stunde hinauf. Wählen Sie «Meins» unter einer Bikeroute, um es zu verwenden."
+            "value": "Ihr Tempo: %1$lld km/h in der Ebene, %2$@ m pro Stunde hinauf. Wählen Sie «Meins» unter einer Bikeroute, um es zu verwenden."
           }
         },
         "fr": {
@@ -56168,19 +56312,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "nach %@"
+            "value": "nach %1$@"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "vers %@"
+            "value": "vers %1$@"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "per %@"
+            "value": "per %1$@"
           }
         }
       }

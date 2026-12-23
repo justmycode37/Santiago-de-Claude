@@ -81,9 +81,12 @@ nonisolated struct Gpx: Sendable {
         return nil
     }
 
+    /// How much longer escaping may make a file; after that, what is to be escaped becomes a space (no name is that long).
+    private static let maxEscaped = 1_000_000
+
     /// Without comments, with CDATA as escaped text, and without the prefixes of the elements read here ("gpx:trk").
-    private static func cleaned(_ x: [UInt8]) -> [UInt8] {
-        var out: [UInt8] = [], i = 0
+    static func cleaned(_ x: [UInt8]) -> [UInt8] {
+        var out: [UInt8] = [], i = 0, escaped = 0
         out.reserveCapacity(x.count)
         while i < x.count {
             let b = x[i]
@@ -95,12 +98,11 @@ nonisolated struct Gpx: Sendable {
             if has(x, "<![CDATA[", at: i) {
                 let end = find(x, "]]>", from: i + 9)
                 for b in x[(i + 9)..<(end ?? x.count)] {
-                    switch b {
-                    case UInt8(ascii: "&"): out += Array("&amp;".utf8)
-                    case lt: out += Array("&lt;".utf8)
-                    case gt: out += Array("&gt;".utf8)
-                    default: out.append(b)
-                    }
+                    guard b == lt || b == gt || b == UInt8(ascii: "&") else { out.append(b); continue }
+                    guard escaped < maxEscaped else { out.append(32); continue }
+                    let text = Array((b == lt ? "&lt;" : b == gt ? "&gt;" : "&amp;").utf8)
+                    out += text
+                    escaped += text.count
                 }
                 i = end.map { $0 + 3 } ?? x.count
                 continue
@@ -165,7 +167,7 @@ nonisolated struct Gpx: Sendable {
             case .trk where !t.closing, .trkseg where !t.closing, .rte where !t.closing:
                 if open == nil { parted = true } else { partedInside = true }
             case .ele where open != nil && height == nil:
-                if t.closing, let from = heightFrom { height = Gpx.number(x[from..<t.start], comma: true) }
+                if t.closing, let from = heightFrom { height = HikePoint.height(Gpx.number(x[from..<t.start], comma: true)) }
                 heightFrom = t.closing || t.empty ? nil : t.end
             default: break
             }
