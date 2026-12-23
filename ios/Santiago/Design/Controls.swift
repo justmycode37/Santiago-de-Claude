@@ -54,7 +54,7 @@ struct ChipStyle: ButtonStyle {
             .padding(.horizontal, 14)
             .frame(minHeight: 36)
             .foregroundStyle(on ? AnyShapeStyle(Palette.onAccent) : AnyShapeStyle(.primary))
-            .background(on ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.fill.tertiary), in: Capsule())
+            .background(on ? Palette.accent : Palette.quiet, in: Capsule())
             .contentShape(Rectangle().inset(by: -4)) // (36 high to look at, 44 to touch)
             .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
             .animation(.snappy(duration: 0.2), value: on)

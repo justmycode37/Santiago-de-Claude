@@ -845,7 +845,6 @@
     },
     "%@ · %@": {},
     "%@%@": {},
-    "%@%@%@": {},
     "%@, %lld km/h measured": {
       "localizations": {
         "de": {
@@ -4600,8 +4599,7 @@
             "value": "Bar"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Barbecue": {
       "extractionState": "manual",
@@ -5095,8 +5093,7 @@
             "value": "Noleggio bici"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Bike route": {
       "localizations": {
@@ -5163,8 +5160,7 @@
             "value": "Negozio di biciclette"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Bike trails, the lifts that carry bikes and the quickest way by bike to a hut, a shop or a lift.": {
       "localizations": {
@@ -6681,8 +6677,7 @@
             "value": "Seggiovia"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Chalet": {
       "extractionState": "manual",
@@ -7287,6 +7282,28 @@
         }
       }
     },
+    "Choose where the trip starts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startort wählen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir le point de départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli dove inizia il viaggio"
+          }
+        }
+      }
+    },
     "Church": {
       "extractionState": "manual",
       "localizations": {
@@ -7842,8 +7859,7 @@
             "value": "Chiuso"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Closed · Opens 11:00": {
       "extractionState": "manual",
@@ -13235,8 +13251,7 @@
             "value": "Funicolare"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Furniture shop": {
       "extractionState": "manual",
@@ -17540,8 +17555,7 @@
             "value": "A quest’ora gli impianti di risalita sono di solito chiusi."
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Lifts are usually closed now. They run from 08:30 to 16:30.": {
       "localizations": {
@@ -19405,8 +19419,7 @@
             "value": "Rifugio"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Mountain pass": {
       "extractionState": "manual",
@@ -22450,8 +22463,7 @@
             "value": "Aperto"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Open 24 hours": {
       "extractionState": "manual",
@@ -23865,8 +23877,7 @@
             "value": "Luogo"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Place of worship": {
       "extractionState": "manual",
@@ -25526,8 +25537,7 @@
             "value": "Rilassato"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Remember searches": {
       "localizations": {
@@ -25925,8 +25935,7 @@
             "value": "Ristorante"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Restaurants": {
       "extractionState": "manual",
@@ -29071,8 +29080,7 @@
             "value": "Comprensorio sciistico"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Ski areas": {
       "extractionState": "manual",

@@ -59,7 +59,7 @@ struct RowLabel: View {
                     }
                     .font(.subheadline)
                 } else if !subtitle.isEmpty {
-                    grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 6 : 1)
+                    grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 6 : photo == nil ? 1 : 2) // (a photo leaves little room)
                 }
                 if let open { OpenText.text(open.text, isOpen: open.isOpen, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary) }
             }

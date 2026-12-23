@@ -138,6 +138,7 @@ private struct PlaceCardActions: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
+        .background { EdgeBlur(edge: .bottom).padding(.top, -28).ignoresSafeArea(edges: .bottom) } // (no line of text shows beside or under the buttons)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // (it floats: the word has to fit beside the round ones)
     }
 }
@@ -327,7 +328,7 @@ struct PlaceShareButton: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 34, height: 34)
-                    .background(.fill.tertiary, in: Circle())
+                    .background(Palette.quiet, in: Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
