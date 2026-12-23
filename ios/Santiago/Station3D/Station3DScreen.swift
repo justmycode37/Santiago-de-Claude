@@ -34,7 +34,7 @@ struct Station3DScreen: View {
         ZStack {
             Color(StationPictures.colour(StationLook(dark: scheme == .dark).sky)).ignoresSafeArea()
             if isReady, let c = store.controller {
-                StationSceneView(controller: c, top: topInset + headHeight, bottom: covered, right: direction == .rightToLeft ? -64 : 64)
+                StationSceneView(controller: c, top: topInset + headHeight, bottom: covered, right: direction == .rightToLeft ? -64 : 64, rests: rest == .large)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
                     .transition(.opacity)
