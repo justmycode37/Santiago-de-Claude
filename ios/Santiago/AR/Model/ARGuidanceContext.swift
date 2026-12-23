@@ -40,6 +40,15 @@ nonisolated struct ARGuidanceContext: Hashable, Sendable {
         var arrival: Date?
         /// The stops between, in order (a vehicle showing one of them is a short turn).
         var stopsBetween: [String] = []
+        /// Every call after boarding, the last one where the traveller gets off: to say how many stops are left. Empty: not told.
+        var calls: [Call] = []
+
+        struct Call: Hashable, Sendable {
+            var latitude: Double
+            var longitude: Double
+            var arrival: Date?
+            var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+        }
 
         var boardingCoordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: boardingLatitude, longitude: boardingLongitude) }
         var alightCoordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: alightLatitude, longitude: alightLongitude) }
@@ -48,6 +57,23 @@ nonisolated struct ARGuidanceContext: Hashable, Sendable {
         var boardingPointName: String {
             if let quayLabel, !quayLabel.isEmpty { return "\(quayNoun ?? "Platform") \(quayLabel)" }
             return boardingStopName
+        }
+
+        /// How many stops are left, the one to get off at included: by where GPS has the traveller between them, else by their times.
+        func stopsLeft(now: Date, at here: CLLocationCoordinate2D?) -> Int? {
+            guard !calls.isEmpty else { return nil }
+            if let here {
+                let way = [boardingCoordinate] + calls.map(\.coordinate)
+                var best = (off: Double.infinity, left: calls.count)
+                for (i, (a, b)) in zip(way, way.dropFirst()).enumerated() {
+                    let q = LiveGeo.project(here, onSegment: a, b)
+                    // (at a stop, within 50 m of it, is past it)
+                    if q.d < best.off { best = (q.d, calls.count - i - ((1 - q.t) * GuidanceMath.distance(a, b) <= 50 ? 1 : 0)) }
+                }
+                return best.left
+            }
+            guard calls.allSatisfy({ $0.arrival != nil }) else { return nil }
+            return calls.filter { $0.arrival! > now }.count
         }
 
         /// What the vehicle labels compare with.

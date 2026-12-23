@@ -16,6 +16,7 @@ nonisolated extension ARGuidanceContext {
                 lastWalkDoor = nil
                 if r.stayOnBoard, var prev = rides.popLast() {
                     prev.stopsBetween += [prev.alightStopName] + r.intermediate.map(Self.stopName)
+                    prev.calls += Self.calls(r)
                     prev.alightStopName = Self.stopName(r.to)
                     prev.alightStopID = r.to.quay.stationID.nilIfEmpty
                     prev.alightLatitude = r.to.quay.pos.coordinate.latitude
@@ -37,6 +38,14 @@ nonisolated extension ARGuidanceContext {
         let name = destinationName ?? lastWalkEnd?.name.nilIfEmpty ?? rides.last?.alightStopName ?? "your destination"
         self.init(rides: upcoming, destinationName: name,
                   destinationLatitude: end.map { $0.coordinate.latitude }, destinationLongitude: end.map { $0.coordinate.longitude })
+    }
+
+    private static func calls(_ r: Kante_V1_RideLeg) -> [Ride.Call] {
+        (r.intermediate + [r.to]).map { c in
+            let p = c.quay.pos.coordinate
+            return Ride.Call(latitude: p.latitude, longitude: p.longitude,
+                             arrival: c.hasArr ? Date(kante: c.arr) : c.hasAimedArr ? Date(kante: c.aimedArr) : c.hasDep ? Date(kante: c.dep) : nil)
+        }
     }
 
     private static func stopName(_ c: Kante_V1_StopCall) -> String { c.quay.stationName }
@@ -69,7 +78,7 @@ nonisolated extension ARGuidanceContext {
                     alightStopName: to.stationName, alightStopID: to.stationID.nilIfEmpty,
                     alightLatitude: to.pos.coordinate.latitude, alightLongitude: to.pos.coordinate.longitude,
                     arrival: r.to.hasArr ? Date(kante: r.to.arr) : (r.to.hasAimedArr ? Date(kante: r.to.aimedArr) : nil),
-                    stopsBetween: r.intermediate.map(stopName))
+                    stopsBetween: r.intermediate.map(stopName), calls: calls(r))
     }
 }
 

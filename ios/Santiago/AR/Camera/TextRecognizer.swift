@@ -1,67 +1,55 @@
 import CoreImage
-import CoreVideo
-import ImageIO
 import Vision
 
-/// One line of text Vision read, in the upright picture (0–1, top-left origin), with its words' own boxes.
-nonisolated struct RecognizedLine: Sendable {
-    var line: SeenText
-    var words: [SeenText]
-}
-
-/// Apple's on-device OCR (Vision `VNRecognizeTextRequest`) over a camera picture or a part of it: nothing to bundle,
-/// works offline. Stands in for the web app's Tesseract (signs) and PP-OCR (vehicle displays).
+/// Apple's text reader (Vision, on the device, nothing to bundle) over a camera picture or a part of it. It stands in for the web
+/// app's PP-OCR; how it is set was measured on the web's photos of stop signs (docs/ar.md).
 nonisolated enum TextRecognizer {
-    /// Reads `buffer` shown upright with `orientation`; `crop`: only this part of the upright picture (0–1, top-left
-    /// origin), read at full resolution, as the web reads one vehicle's display band at a time. Boxes are returned in the
-    /// whole upright picture's coordinates.
-    static func read(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation, crop: TextBox? = nil) throws -> [RecognizedLine] {
+    struct Settings: Sendable {
+        /// The least height of a line, as a share of the part read. Small text costs time.
+        var minimumHeight: Float
+        /// At most this many lines, the largest first.
+        var lines: Int
+        /// The longest side the picture is read at, in pixels.
+        var side: Double
+
+        /// A stop sign somewhere in the picture.
+        static let sign = Settings(minimumHeight: 0, lines: 30, side: 1920)
+        /// A vehicle's display, cut out close.
+        static let display = Settings(minimumHeight: 0, lines: 8, side: 1920)
+    }
+
+    /// Signs and displays carry names, not sentences: the reader's correction would turn them into words, unless it is told the names.
+    static let languages = ["de-DE", "fr-FR", "it-IT"]
+
+    /// Reads the part `region` (shares of the picture, from its top left; nil: all of it) of an upright picture. The boxes are shares
+    /// of the whole picture.
+    static func read(_ picture: CIImage, region: TextBox? = nil, settings: Settings, names: [String] = [], context: CIContext) throws -> [SeenText] {
+        let size = picture.extent.size
+        guard size.width > 0, size.height > 0 else { return [] }
+        let r = region ?? TextBox(0, 0, 1, 1)
+        let x0 = max(0, r.x * size.width).rounded(), y0 = max(0, r.y * size.height).rounded()
+        let w = min(size.width - x0, (r.w * size.width).rounded()), h = min(size.height - y0, (r.h * size.height).rounded())
+        guard w >= 24, h >= 12 else { return [] }
+        // (Core Image counts from the bottom left)
+        var part = picture.cropped(to: CGRect(x: picture.extent.minX + x0, y: picture.extent.minY + size.height - y0 - h, width: w, height: h))
+        let scale = min(1, settings.side / max(w, h))
+        if scale < 1 { part = part.transformed(by: CGAffineTransform(scaleX: scale, y: scale), highQualityDownsample: true) }
+        guard let image = context.createCGImage(part, from: part.extent.integral) else { return [] }
+
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        // displays and signs carry names, not sentences: language correction only "fixes" them into words
-        request.usesLanguageCorrection = false
-        request.recognitionLanguages = ["de-DE", "fr-FR", "it-IT", "en-US"]
-        request.minimumTextHeight = crop == nil ? 0.012 : 0.05
-
-        let handler: VNImageRequestHandler
-        var region = TextBox(0, 0, 1, 1)
-        if let crop {
-            let upright = CIImage(cvPixelBuffer: buffer).oriented(orientation)
-            let size = upright.extent.size
-            region = TextBox(max(0, crop.x), max(0, crop.y), min(1, crop.maxX) - max(0, crop.x), min(1, crop.maxY) - max(0, crop.y))
-            guard !region.isEmpty else { return [] }
-            // Core Image's origin is bottom-left
-            let rect = CGRect(x: region.x * size.width, y: (1 - region.maxY) * size.height, width: region.w * size.width,
-                              height: region.h * size.height).integral
-            let cut = upright.cropped(to: rect).transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
-            region = TextBox(rect.minX / size.width, 1 - rect.maxY / size.height, rect.width / size.width, rect.height / size.height)
-            handler = VNImageRequestHandler(ciImage: cut, options: [:])
-        } else {
-            handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: orientation, options: [:])
-        }
-        try handler.perform([request])
-        let observations = request.results ?? []
-
-        /// Vision's normalised rect (bottom-left origin, in the part read) → the whole picture, top-left origin.
-        func box(_ r: CGRect) -> TextBox {
-            TextBox(region.x + Double(r.minX) * region.w, region.y + (1 - Double(r.maxY)) * region.h,
-                    Double(r.width) * region.w, Double(r.height) * region.h)
-        }
-        return observations.compactMap { o in
+        request.recognitionLanguages = languages
+        request.usesLanguageCorrection = !names.isEmpty
+        request.customWords = names
+        request.minimumTextHeight = settings.minimumHeight
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let found = (request.results ?? []).compactMap { o -> SeenText? in
             guard let best = o.topCandidates(1).first else { return nil }
-            let text = best.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = best.string.trimmingCharacters(in: .whitespacesAndNewlines), b = o.boundingBox
             guard !text.isEmpty else { return nil }
-            let score = Double(best.confidence)
-            var words: [SeenText] = []
-            var start = best.string.startIndex
-            for token in best.string.split(separator: " ", omittingEmptySubsequences: true) {
-                guard let range = best.string.range(of: token, range: start..<best.string.endIndex) else { continue }
-                start = range.upperBound
-                if let r = try? best.boundingBox(for: range)?.boundingBox {
-                    words.append(SeenText(text: String(token), box: box(r), score: score))
-                }
-            }
-            return RecognizedLine(line: SeenText(text: text, box: box(o.boundingBox), score: score), words: words)
+            return SeenText(text: text, box: TextBox((x0 + b.minX * w) / size.width, (y0 + (1 - b.maxY) * h) / size.height,
+                                                     b.width * w / size.width, b.height * h / size.height), score: Double(best.confidence))
         }
+        return found.count <= settings.lines ? found : Array(found.sorted { $0.box.area > $1.box.area }.prefix(settings.lines))
     }
 }
