@@ -208,6 +208,7 @@ list until it passes again. Commit the `.slm`, its `passed/<id>.txt` and the lis
 | `jungfraujoch` | Jungfraujoch, Sphinx, Fieschertal | the Sphinx on its rock; the research station below stays swisstopo's |
 | `schilthorn` | Schilthorn, Piz Gloria, Mürren | the revolving restaurant |
 | `oberhofen` | Schloss Oberhofen, Oberhofen | castle in the lake |
+| `chillon` | 0.06 / 0.45 m (scan of 2024) | 0.20 m | 15,499 / 3,030 / 506 | 141 kB | swisstopo; photos in `views/chillon.json`, others named in the model | passed; the court side of the northern wings is in no photo, and the outer wall between the northern and the middle tower stands behind trees; spikes and the flagpole on the roofs are from photos |
 
 **Group 5: central Switzerland and Ticino**
 
