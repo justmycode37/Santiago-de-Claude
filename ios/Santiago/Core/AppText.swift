@@ -9,12 +9,18 @@ nonisolated final class AppText: Observable, @unchecked Sendable {
         var language: AppLanguage
         /// A folder of strings files: `de.lproj` of the app, or the one written with Google's answers.
         var bundle: Bundle
+        /// How dates and numbers are written.
+        var locale: Locale
+
+        init(language: AppLanguage, bundle: Bundle) {
+            (self.language, self.bundle, locale) = (language, bundle, language.formats())
+        }
     }
 
     static let shared = AppText()
     static var bundle: Bundle { shared.table.bundle }
     static var language: AppLanguage { shared.table.language }
-    static var locale: Locale { shared.table.language.locale }
+    static var locale: Locale { shared.table.locale }
 
     private let registrar = ObservationRegistrar()
     private let lock = NSLock()

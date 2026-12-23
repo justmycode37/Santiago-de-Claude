@@ -28,7 +28,7 @@ final class LanguageStore {
         }
     }
 
-    /// Every text of the app (scripts/strings.mjs writes the list).
+    /// Every text of the app (scripts/build-string-catalog.mjs writes the list).
     static let appStrings: [AppString] = Bundle.main.url(forResource: "app-strings", withExtension: "json")
         .flatMap { try? JSONDecoder().decode([AppString].self, from: Data(contentsOf: $0)) } ?? []
 
@@ -103,8 +103,13 @@ final class LanguageStore {
     private static let ours = "santiago.language.system", system = "AppleLanguages"
 
     /// The device's languages, whatever the app was told to use.
-    static var deviceLanguages: [String] {
-        UserDefaults(suiteName: UserDefaults.globalDomain)?.stringArray(forKey: system) ?? Locale.preferredLanguages
+    static var deviceLanguages: [String] { globalLanguages ?? Locale.preferredLanguages }
+
+    /// The iPhone's own list. `Locale.preferredLanguages` starts with what `syncSystem` chose for this app, so without this a
+    /// return to the device's language would stay with the last one.
+    static var globalLanguages: [String]? {
+        // (the global domain by any other way of asking, `persistentDomain` or `CFPreferencesCopyValue`, is empty for an app)
+        CFPreferencesCopyAppValue(system as CFString, kCFPreferencesAnyApplication) as? [String]
     }
 
     /// Tells the system too, for what it draws in the app itself (the map's labels, its share sheet and calendar): from the
@@ -134,7 +139,7 @@ struct AppLanguageRoot: ViewModifier {
         let language = AppText.language
         content
             .environment(store)
-            .environment(\.locale, language.locale)
+            .environment(\.locale, AppText.locale)
             .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
             .onChange(of: settings.settings.language, initial: true) { old, code in
                 if old == code { LanguageStore.syncSystem(settings) } // the start
