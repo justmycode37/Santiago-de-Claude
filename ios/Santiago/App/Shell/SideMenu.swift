@@ -4,18 +4,19 @@ import SwiftUI
 /// The side menu (docs/layout.md): its words slide in over the page, which blurs behind them. No panel and no edge.
 struct SideMenu: View {
     let menu: MenuState
-    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
     @Environment(\.layoutDirection) private var direction
 
     private var isMirrored: Bool { direction == .rightToLeft }
 
+    /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
-        let p = menu.progress, away = still ? 0 : (p - 1) * 110 * (isMirrored ? -1 : 1)
         ZStack {
-            ground.opacity(MenuPart.ground.isLeftOut ? 0 : p).contentShape(Rectangle()).onTapGesture { menu.close() }.accessibilityHidden(true)
-            if !MenuPart.list.isLeftOut { SideMenuList(menu: menu).modifier(MenuSlide(x: away).ignoredByLayout()).opacity(p) }
-            if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu) }.opacity(max(0, p * 2 - 1)) }
+            if !MenuPart.ground.isLeftOut {
+                ground.modifier(MenuFade(menu: menu)).contentShape(Rectangle()).onTapGesture { menu.close() }.accessibilityHidden(true)
+            }
+            if !MenuPart.list.isLeftOut { SideMenuList(menu: menu).modifier(MenuFade(menu: menu, slides: true)) }
+            if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu) }.modifier(MenuFade(menu: menu, from: 0.5)) }
         }
         .allowsHitTesting(menu.isOpen)
         .accessibilityHidden(!menu.isOpen)

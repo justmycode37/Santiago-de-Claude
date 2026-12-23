@@ -62,8 +62,24 @@ enum MenuPart: String {
     #endif
 }
 
+/// A part of the menu that comes in with it: clearer the further it is in, from `from` on, and from the side when it `slides`.
+struct MenuFade: ViewModifier {
+    let menu: MenuState
+    var from: CGFloat = 0
+    var slides = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.layoutDirection) private var direction
+
+    func body(content: Content) -> some View {
+        let p = menu.progress
+        content
+            .modifier(MenuSlide(x: slides && !still ? (p - 1) * 110 * (direction == .rightToLeft ? -1 : 1) : 0).ignoredByLayout())
+            .opacity(max(0, (p - from) / (1 - from)))
+    }
+}
+
 /// Moves what it is on across without a new layout: nothing in the menu is placed again while a finger moves it.
-struct MenuSlide: GeometryEffect {
+private struct MenuSlide: GeometryEffect {
     var x: CGFloat
     var animatableData: CGFloat { get { x } set { x = newValue } }
     func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: x, y: 0)) }
