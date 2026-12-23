@@ -133,7 +133,7 @@ nonisolated final class VehicleLayout {
                 cars.append((LiveGeo.pointAt(body, cum, km: at * scale), LiveGeo.pointAt(body, cum, km: (at + part) * scale)))
                 at += part + P.v.make.gap
             }
-            let under = P.v.make.rail ? tunnels.map { t in cars.map { t.isUnder($0.0, $0.1) } } : nil
+            let under = P.v.make.rail ? tunnels.map { t in cars.map { t.isUnder($0.0, $0.1, P.v.hop.mode) } } : nil
             return Placed(vehicle: P.v, shown: P.s, cars: cars, tunnel: under ?? [], speed: u)
         }
     }
@@ -204,8 +204,12 @@ nonisolated final class VehicleLayout {
 /// How the vehicles look at a zoom (src/app/live-vehicles.ts).
 nonisolated enum VehicleLook {
     static let minZoom = 14.0
+    /// How strongly they are drawn while the map is zoomed out past `minZoom`, 0…1.
+    static func strength(_ zoom: Double) -> Double { min(1, max(0, (zoom - (minZoom - 0.25)) * 4)) }
     /// From here on they are drawn true to size; before, as a badge.
     static let bodyZoom = 15.0
+    /// From here on they say where they go.
+    static let signZoom = 17.0
     /// Faded when the live data has not come for `dimAfter` seconds, gone after `dropAfter`.
     static let dimAfter = 45.0, dropAfter = 120.0
 

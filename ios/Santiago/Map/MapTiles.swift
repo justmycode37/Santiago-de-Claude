@@ -8,13 +8,16 @@ nonisolated final class MapTiles: MKTileOverlay, @unchecked Sendable {
     private let store: TileStore
     private let deepest: Int
     private let rect: MKMapRect
-    private let paused = OSAllocatedUnfairLock(initialState: false)
+    private let paused = OSAllocatedUnfairLock(initialState: false), missed = OSAllocatedUnfairLock(initialState: false)
 
     /// Nothing is loaded (the shape is not seen at this zoom, `MapShape.zooms`).
     var isPaused: Bool {
         get { paused.withLock { $0 } }
         set { paused.withLock { $0 = newValue } }
     }
+
+    /// Whether some could not be fetched since it was last asked.
+    func takeMissed() -> Bool { missed.withLock { was in defer { was = false }; return was } }
 
     /// - Parameters:
     ///   - deepest: the last zoom the service has pictures for
@@ -44,10 +47,14 @@ nonisolated final class MapTiles: MKTileOverlay, @unchecked Sendable {
 
     override func loadTile(at path: MKTileOverlayPath, result: @escaping (Data?, (any Error)?) -> Void) {
         guard !isPaused else { result(TileStore.blank, nil); return }
-        let key = TileStore.Key(z: path.z, x: path.x, y: path.y), up = max(0, path.z - deepest), store = store
+        let key = TileStore.Key(z: path.z, x: path.x, y: path.y), up = max(0, path.z - deepest), store = store, missed = missed
         let answer = Answer(give: result)
         Task.detached(priority: .userInitiated) {
-            guard let data = await store.tile(key.parent(up)) else { answer.give(nil, Missing()); return }
+            guard let data = await store.tile(key.parent(up)) else {
+                missed.withLock { $0 = true }
+                answer.give(nil, Missing())
+                return
+            }
             answer.give(data.isEmpty ? TileStore.blank : TileStore.part(of: data, for: key, up: up) ?? TileStore.blank, nil)
         }
     }

@@ -12,33 +12,36 @@ final class SavedJourneyStore {
         log = SavedJourneyLog(data: defaults.data(forKey: SavedJourneyLog.key))
     }
 
+    /// What is written goes by the earlier of the app's clock and the phone's: a simulated later day hides journeys, but drops none.
+    private func kept(_ now: Date) -> Date { min(now, Date()) }
+
     /// Those still to come or just over, by departure.
-    func list(now: Date = Date()) -> [SavedJourney] { log.list(now: now) }
-    func find(_ d: SavedJourneyDraft, now: Date = Date()) -> SavedJourney? { log.find(d.journey, now: now) }
+    func list(now: Date = AppClock.now) -> [SavedJourney] { log.list(now: now) }
+    func find(_ d: SavedJourneyDraft, now: Date = AppClock.now) -> SavedJourney? { log.find(d.journey, now: now) }
 
     /// Saves the journey, or removes it where it is saved; returns what to say, if anything.
-    func toggle(_ d: SavedJourneyDraft, now: Date = Date()) -> String? {
+    func toggle(_ d: SavedJourneyDraft, now: Date = AppClock.now) -> String? {
         if SavedJourneyLog.isOver(arr: d.arr, now: now) { return SavedJourneyLog.Message.over }
         if let e = log.find(d.journey, now: now) {
             remove(e.id, now: now)
             return nil
         }
-        guard log.add(d.journey, dep: d.dep, arr: d.arr, now: now) else {
+        guard log.add(d.journey, dep: d.dep, arr: d.arr, now: kept(now)) else {
             return log.list(now: now).count >= SavedJourneyLog.max ? SavedJourneyLog.Message.full : SavedJourneyLog.Message.failed
         }
         save()
         return SavedJourneyLog.Message.saved
     }
 
-    func remove(_ id: String, now: Date = Date()) {
-        log.remove(id: id, now: now)
+    func remove(_ id: String, now: Date = AppClock.now) {
+        log.remove(id: id, now: kept(now))
         save()
     }
 
     /// A saved journey on show that arrives later than when it was saved is kept as much longer.
-    func extend(_ d: SavedJourneyDraft, now: Date = Date()) {
+    func extend(_ d: SavedJourneyDraft, now: Date = AppClock.now) {
         guard let e = log.find(d.journey, now: now), d.arr > e.arr else { return }
-        log.extend(id: e.id, arr: d.arr, now: now)
+        log.extend(id: e.id, arr: d.arr, now: kept(now))
         save()
     }
 

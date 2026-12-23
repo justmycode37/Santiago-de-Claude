@@ -33,7 +33,7 @@ struct TrackingScreen: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
         }
-        .navigationTitle("Following")
+        .navigationTitle(Text("Following"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if !wasFollowed { tracking.start(journeyID: journeyID) }

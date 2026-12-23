@@ -23,7 +23,7 @@ struct VehicleCardScreen: View {
                 .padding(.bottom, 24)
         }
         .sceneScroll()
-        .navigationTitle("Vehicle")
+        .navigationTitle(Text("Vehicle"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             vehicles.open(key)

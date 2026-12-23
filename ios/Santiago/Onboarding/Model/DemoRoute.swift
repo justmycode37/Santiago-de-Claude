@@ -124,7 +124,7 @@ nonisolated struct DemoFrame: Equatable, Sendable {
 }
 
 nonisolated enum DemoTimeline {
-    static let plan = 3.2                  // the trip at a glance, while the map is there behind it
+    static let plan = 3.8                  // the trip at a glance, long enough to be read, and until the map is there
     static let walk1 = 5.8
     static let wait = 3.4                  // to the tram's door, and the wait
     static let board = 1.5                 // the app notices that you got on
@@ -139,6 +139,11 @@ nonisolated enum DemoTimeline {
     static var t5: Double { t4 + ride }
     static var t6: Double { t5 + getOff }
     static var end: Double { t6 + walk3 }
+
+    /// How much of each act is played, 0…1 (the bar's three parts).
+    static func progress(at t: Double) -> [Double] {
+        [(t1, t2), (t2, t6), (t6, end)].map { min(max((t - $0.0) / ($0.1 - $0.0), 0), 1) }
+    }
 
     /// A still picture per act, for "reduce motion": the end of each act.
     static let stills: [Double] = [t2 - 0.01, t5 + getOff - 0.01, end]

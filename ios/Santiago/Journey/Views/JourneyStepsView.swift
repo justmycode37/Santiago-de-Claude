@@ -13,6 +13,9 @@ struct StepFocus: Equatable {
 struct JourneyStepsView: View {
     let timeline: JourneyTimeline
     let context: SheetContext
+    /// What an add-on covers of the trip, before the journey and after it.
+    let before: TripPart?
+    let after: TripPart?
     @Binding var focus: StepFocus?
     /// The step the traveller is on, while the journey is followed: those before it are behind them.
     var current: Int?
@@ -20,8 +23,8 @@ struct JourneyStepsView: View {
     /// What is unfolded: "stops-2-0", "board-2", "ways-2", "walk-1", "change-1".
     @State private var open: Set<String> = []
 
-    init(timeline: JourneyTimeline, context: SheetContext, focus: Binding<StepFocus?>, current: Int? = nil) {
-        (self.timeline, self.context, self.current) = (timeline, context, current)
+    init(timeline: JourneyTimeline, context: SheetContext, before: TripPart? = nil, after: TripPart? = nil, focus: Binding<StepFocus?>, current: Int? = nil) {
+        (self.timeline, self.context, self.before, self.after, self.current) = (timeline, context, before, after, current)
         _focus = focus
         #if DEBUG
         _open = State(initialValue: JourneyScenes.unfolded)
@@ -35,11 +38,12 @@ struct JourneyStepsView: View {
             if let current, current > 0, passed > 0 {
                 Expander(key: "passed", text: Text(open.contains("passed") ? "Hide what is behind you" : "Show what is behind you"), open: $open).padding(.bottom, 6)
             }
+            if let before, shown == 0 { TripPartRows(part: before, side: .start) }
             ForEach(Array(items.enumerated().dropFirst(shown)), id: \.offset) { n, item in
                 let above = n > 0 ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
                 Group {
                     switch item {
-                    case .place(let p): PlaceStep(place: p, above: p.kind == .from ? nil : above, below: p.kind == .to ? nil : below)
+                    case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? nil : above, below: p.kind == .to ? nil : below)
                     case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
                     case .ladder(let l): LadderStep(item: l, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
@@ -48,6 +52,7 @@ struct JourneyStepsView: View {
                 .opacity(isAside(item) ? 0.5 : 1)
                 .accessibilityAddTraits(step(item) != nil && step(item) == current ? .isSelected : [])
             }
+            if let after { TripPartRows(part: after, side: .end) }
         }
         .animation(.snappy(duration: 0.25), value: open)
     }
@@ -86,8 +91,54 @@ private extension SheetItem {
 
 // MARK: - Pieces
 
+/// An add-on's part of the trip ("Ski down to Furi") as a step, with the trip's own end.
+private struct TripPartRows: View {
+    let part: TripPart
+    let side: TripSide
+
+    private var rail: Rail { .line(Palette.accent) }
+
+    var body: some View {
+        if side == .start { place(.from, above: nil, below: rail) }
+        RailRow(above: part.place != nil || side == .end ? rail : nil, below: part.place != nil || side == .start ? rail : nil) {
+            if let duration = part.duration { RailTime(clock: duration) }
+        } mark: {
+            Image(systemName: part.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).frame(width: 24, height: 24)
+                .background(Palette.accent, in: Circle()).accessibilityHidden(true)
+        } content: {
+            Button { part.open() } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: part.title).font(.headline).multilineTextAlignment(.leading)
+                    if !part.detail.isEmpty { Text(verbatim: part.detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressFade())
+            .accessibilityHint(Text("Shows the way on the map"))
+            if let note = part.note { Text(verbatim: note).font(.subheadline).foregroundStyle(.secondary) }
+            ForEach(part.steps) { s in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: s.title).font(.subheadline)
+                    Text(verbatim: [s.what == s.title ? "" : s.what, s.detail].filter { !$0.isEmpty }.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.top, 3)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        if side == .end { place(.to, above: rail, below: nil) }
+    }
+
+    @ViewBuilder private func place(_ kind: SheetPlace.Kind, above: Rail?, below: Rail?) -> some View {
+        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), isEnd: true, above: above, below: below) }
+    }
+}
+
 private struct PlaceStep: View {
     let place: SheetPlace
+    /// The trip's own start or destination; else a place on the way.
+    let isEnd: Bool
     let above: Rail?
     let below: Rail?
 
@@ -95,7 +146,7 @@ private struct PlaceStep: View {
         RailRow(above: above, below: below) {
             RailTime(clock: place.clock, strong: true)
         } mark: {
-            switch place.kind {
+            switch isEnd ? place.kind : .via {
             case .from: Circle().strokeBorder(Palette.accentInk, lineWidth: 4).frame(width: 14, height: 14).background(.background, in: Circle())
             case .via: Image(systemName: "smallcircle.filled.circle.fill").foregroundStyle(Palette.accentInk).background(.background, in: Circle())
             case .to: Image(systemName: "mappin.circle.fill").font(.title3).foregroundStyle(Palette.pin).background(.background, in: Circle())
@@ -178,7 +229,7 @@ private struct WalkStep: View {
                     if !item.meta.isEmpty || item.stepFree {
                         WrapLayout(spacing: 6, lineSpacing: 3) {
                             if !item.meta.isEmpty { Text(verbatim: item.meta.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                            if item.stepFree { Tag(text: "Step-free", symbol: "figure.roll", color: Palette.live) }
+                            if item.stepFree { Tag(text: String(localized: "Step-free"), symbol: "figure.roll", color: Palette.live) }
                         }
                     }
                 }
@@ -261,7 +312,7 @@ private struct DirectionLabel: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: symbol).font(.subheadline).foregroundStyle(isOn ? Palette.accentInk : .secondary).frame(width: 22).accessibilityHidden(true)
-            Text(verbatim: direction.text).font(.subheadline.weight(isOn ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: WalkWords.local(direction.text)).font(.subheadline.weight(isOn ? .semibold : .regular)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let a = direction.from, let b = direction.to { Tag(text: "\(QuayText.level(Float(a))) → \(QuayText.level(Float(b)))").accessibilityLabel(Text("Level \(QuayText.level(Float(a))) to \(QuayText.level(Float(b)))")) }
         }
@@ -309,13 +360,13 @@ private struct LadderStep: View {
             }
             .buttonStyle(PressFade())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "Change to \(item.to.mode.word) \(item.to.label) to \(item.headsign)"))
+            .accessibilityLabel(Text("Change to \("\(item.to.mode.word) \(item.to.label)") to \(item.headsign)"))
             .accessibilityHint("Shows it on the map")
             .accessibilityAddTraits(.isButton)
             if !item.features.isEmpty || item.stepFree {
                 WrapLayout(spacing: 6, lineSpacing: 3) {
                     if !item.features.isEmpty { Text(verbatim: item.features.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary) }
-                    if item.stepFree { Tag(text: "Step-free", symbol: "figure.roll", color: Palette.live) }
+                    if item.stepFree { Tag(text: String(localized: "Step-free"), symbol: "figure.roll", color: Palette.live) }
                 }
             }
             if let w = item.warning, !item.warnsAtStop { SpareLineView(spare: w) }
@@ -331,9 +382,9 @@ private struct LadderStep: View {
                 RailRow(above: .lanes(from: a, to: b), below: .lanes(from: a, to: b), padding: 4) {} mark: {} content: {
                     WrapLayout(spacing: 6, lineSpacing: 2) { Text(verbatim: name); Text(verbatim: note).foregroundStyle(.secondary) }.font(.footnote).foregroundStyle(.secondary)
                 }
-            case .fold(let more, let text):
+            case .fold(_, let text):
                 RailRow(above: .lanes(from: a, to: b), below: lanes, padding: 0) {} mark: {} content: {
-                    Expander(key: "change-\(item.step)", text: Text(verbatim: more ? text : "Fewer stops"), open: $open)
+                    Expander(key: "change-\(item.step)", text: Text(verbatim: text), open: $open)
                 }
             }
         }
@@ -356,10 +407,10 @@ private struct LadderStep: View {
         } content: {
             WrapLayout(spacing: 6, lineSpacing: 2) {
                 Text(verbatim: s.name).fontWeight(s.planned ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
-                if s.planned { Tag(text: "Planned", color: Palette.accentInk) }
+                if s.planned { Tag(text: String(localized: "Planned"), color: Palette.accentInk) }
             }
             .font(s.planned ? .body : .subheadline)
-            Text(verbatim: [s.walk.map { "\($0) on foot" }, s.next, s.board.map { "from \($0)" }, s.spare].compactMap { $0 }.joined(separator: " · "))
+            Text(verbatim: [s.walk.map { String(localized: "\($0) on foot") }, s.next, s.board.map { String(localized: "from \($0)") }, s.spare].compactMap { $0 }.joined(separator: " · "))
                 .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if s.planned, let w = item.warning { SpareLineView(spare: w) }
         }
@@ -449,7 +500,7 @@ private struct RideStep: View {
         if let first = item.parts.first {
             WrapLayout(spacing: 10, lineSpacing: 2) {
                 summary(first, 0)
-                if item.timetableOnly { Tag(text: "Timetable", symbol: "clock") }
+                if item.timetableOnly { Tag(text: String(localized: "Timetable"), symbol: "clock") }
             }
         }
         if let title = item.boardingTitle {
@@ -553,14 +604,18 @@ private struct RideStep: View {
 
     // MARK: Getting off
 
-    private func alight(_ a: (time: SheetTime?, name: String, platform: QuayInfo), _ own: Rail) -> some View {
-        RailRow(above: own, below: below) { RailTime(a.time).padding(.top, 16) } mark: {
+    @ViewBuilder private func alight(_ a: (time: SheetTime?, name: String, platform: QuayInfo), _ own: Rail) -> some View {
+        RailRow(above: own, below: own, padding: 0) {} mark: {} content: {
+            Text("Get off at").font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+        }
+        .accessibilityHidden(true)
+        RailRow(above: own, below: below, padding: 0) { RailTime(a.time) } mark: {
             Circle().fill(.background).overlay { Circle().strokeBorder(.primary, lineWidth: 3) }.frame(width: 16, height: 16).accessibilityHidden(true)
         } content: {
-            Text("Get off at").font(.footnote).foregroundStyle(.secondary)
-            StopLine(name: a.name, platform: a.platform)
+            StopLine(name: a.name, platform: a.platform).padding(.bottom, 7)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: [String(localized: "Get off at \(a.name)"), a.time?.clock, a.time?.spokenDelay, a.platform.spoken].compactMap { $0 }.joined(separator: ", ")))
     }
 }
 

@@ -22,17 +22,23 @@ struct TileStoreTests {
         }
     }
 
+    /// A picture of its own for each number, `extra` bytes larger than it need be.
+    private static func picture(_ n: Int, extra: Int = 0) -> Data {
+        TileStore.png(width: 4 + n, height: 4) { g in g.setFillColor(gray: 0.5, alpha: 1); g.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }! + Data(count: extra)
+    }
+    private let one = picture(1), two = picture(2)
+
     private let folder = FileManager.default.temporaryDirectory.appending(path: "tiles-\(UUID().uuidString)")
-    private func store(_ s: Service, freshFor: TimeInterval = 100, limit: Int = 1_000_000) -> TileStore {
-        TileStore(name: "t", template: "https://example.org/{z}/{x}/{y}.png", freshFor: freshFor, limit: limit, in: folder) { try s.answer($0) }
+    private func store(_ s: Service, freshFor: TimeInterval = 100, emptyFor: TimeInterval = 100, limit: Int = 1_000_000) -> TileStore {
+        TileStore(name: "t", template: "https://example.org/{z}/{x}/{y}.png", freshFor: freshFor, emptyFor: emptyFor, limit: limit, in: folder) { try s.answer($0) }
     }
     private let k = TileStore.Key(z: 14, x: 8540, y: 5800)
 
     @Test func aTileIsAskedForOnceAndKept() async {
-        let s = Service(Data([1, 2, 3]))
-        #expect(await store(s).tile(k) == Data([1, 2, 3]))
+        let s = Service(one)
+        #expect(await store(s).tile(k) == one)
         s.says(nil) // no connection, and a new start of the app
-        #expect(await store(s).tile(k) == Data([1, 2, 3]))
+        #expect(await store(s).tile(k) == one)
         #expect(s.asked == ["https://example.org/14/8540/5800.png"])
         try? FileManager.default.removeItem(at: folder)
     }
@@ -40,10 +46,10 @@ struct TileStoreTests {
     @Test func withoutAConnectionItIsAskedForAgain() async {
         let s = Service(nil), tiles = store(s)
         #expect(await tiles.tile(k) == nil)
-        s.says(Data([1]), 503)
+        s.says(one, 503)
         #expect(await tiles.tile(k) == nil)
-        s.says(Data([7]))
-        #expect(await tiles.tile(k) == Data([7]))
+        s.says(two)
+        #expect(await tiles.tile(k) == two)
         try? FileManager.default.removeItem(at: folder)
     }
 
@@ -55,19 +61,52 @@ struct TileStoreTests {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    @Test func anOldOneIsShownAndFetchedAgain() async {
-        let s = Service(Data([1])), tiles = store(s, freshFor: -1)
+    @Test func thatThereIsNoneIsNotBelievedForLong() async {
+        let s = Service(Data([9]), 404), tiles = store(s, emptyFor: -1)
+        #expect(await tiles.tile(k) == Data())
+        s.says(nil)
+        #expect(await tiles.tile(k) == Data())
+        s.says(one)
+        #expect(await tiles.tile(k) == one)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    @Test func onlyWholePicturesAreKept() async throws {
+        // (a page that says something else, and a picture that broke off)
+        let s = Service(Data("<html>later</html>".utf8)), tiles = store(s)
+        #expect(await tiles.tile(k) == nil)
+        s.says(one.dropLast(one.count / 2))
+        #expect(await tiles.tile(k) == nil)
+        s.says(one)
+        #expect(await tiles.tile(k) == one)
+        // one damaged on the phone is fetched again
+        try Data([1, 2, 3]).write(to: folder.appending(path: "Tiles/t/14-8540-5800"))
+        s.says(two)
+        #expect(await tiles.tile(k) == two && s.asked.count == 4)
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    @Test func oneThatWasThereIsNotGivenUpInPassing() async {
+        let s = Service(one), tiles = store(s, freshFor: -1)
         _ = await tiles.tile(k)
-        s.says(Data([2]))
-        #expect(await tiles.tile(k) == Data([1]))
+        s.says(Data(), 404)
+        for _ in 0..<3 { #expect(await tiles.tile(k) == one); try? await Task.sleep(for: .milliseconds(10)) }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    @Test func anOldOneIsShownAndFetchedAgain() async {
+        let s = Service(one), tiles = store(s, freshFor: -1)
+        _ = await tiles.tile(k)
+        s.says(two)
+        #expect(await tiles.tile(k) == one)
         var now: Data?
-        for _ in 0..<200 where now != Data([2]) { try? await Task.sleep(for: .milliseconds(5)); now = await tiles.tile(k) }
-        #expect(now == Data([2]))
+        for _ in 0..<200 where now != two { try? await Task.sleep(for: .milliseconds(5)); now = await tiles.tile(k) }
+        #expect(now == two)
         try? FileManager.default.removeItem(at: folder)
     }
 
     @Test func theOldestGoWhenThereIsTooMuch() async throws {
-        let s = Service(Data(count: 1000)), tiles = store(s, limit: 5000)
+        let s = Service(Self.picture(1, extra: 900)), tiles = store(s, limit: 5000)
         for n in 0..<12 { _ = await tiles.tile(.init(z: 14, x: n, y: 0)) }
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "Tiles/t").path)
         #expect(files.count <= 5 && files.contains("14-11-0") && !files.contains("14-0-0"))

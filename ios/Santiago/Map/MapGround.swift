@@ -2,35 +2,13 @@ import CoreLocation
 import MapKit
 import UIKit
 
-/// From places to points of the screen for one frame: worked out once, so that hundreds of points cost next to nothing.
-struct MapProjection {
-    private let view: MKMapView
-    /// Seen from above the map is flat: a shift, a turn and a scale. Tilted, MapKit is asked for each point.
-    private let flat: (origin: MKMapPoint, at: CGPoint, ex: CGVector, ey: CGVector)?
-
-    init(_ view: MKMapView, camera: MapCameraFrame) {
-        self.view = view
-        guard camera.pitch < 0.01 else { flat = nil; return }
-        let o = MKMapPoint(camera.center), d = 100 * camera.metresPerPoint * MKMapPointsPerMeterAtLatitude(camera.center.latitude)
-        let at = view.convert(o.coordinate, toPointTo: view)
-        let x = view.convert(MKMapPoint(x: o.x + d, y: o.y).coordinate, toPointTo: view), y = view.convert(MKMapPoint(x: o.x, y: o.y + d).coordinate, toPointTo: view)
-        flat = (o, at, CGVector(dx: (x.x - at.x) / d, dy: (x.y - at.y) / d), CGVector(dx: (y.x - at.x) / d, dy: (y.y - at.y) / d))
-    }
-
-    func point(_ c: CLLocationCoordinate2D) -> CGPoint {
-        guard let f = flat else { return view.convert(c, toPointTo: view) }
-        let p = MKMapPoint(c), x = p.x - f.origin.x, y = p.y - f.origin.y
-        return CGPoint(x: f.at.x + f.ex.dx * x + f.ey.dx * y, y: f.at.y + f.ex.dy * x + f.ey.dy * y)
-    }
-}
-
 /// A sheet of the map a layer draws on by itself, frame by frame, for what moves too much for markers (the vehicles). It
 /// hangs on one annotation in the middle of the screen, so MapKit moves it with the ground and it lies between the bands
 /// like any marker; what is on it is placed from `origin`.
 final class MapGround {
     let content = CALayer()
-    /// What VoiceOver finds on it.
-    var elements: (() -> [UIAccessibilityElement])?
+    /// What VoiceOver finds on it, inside the view it is given.
+    var elements: ((UIView) -> [UIAccessibilityElement])?
     private let annotation: GroundAnnotation
     private unowned let host: MapHost
 
@@ -47,12 +25,21 @@ final class MapGround {
         host.view.view(for: annotation) == nil ? nil : host.view.convert(annotation.coordinate, toPointTo: host.view)
     }
 
-    /// Brings it back to the middle when the map has moved on, before it leaves the screen.
-    func recentre(always: Bool = false) {
-        let b = host.view.bounds, p = host.view.convert(annotation.coordinate, toPointTo: host.view)
-        guard always || !b.insetBy(dx: b.width * 0.2, dy: b.height * 0.2).contains(p) else { return }
+    /// Brings it back to the middle of the screen when the map has moved on, also on the way: far off the screen MapKit takes
+    /// an annotation's view away, and all that is on this one with it. Its view goes there at once.
+    func recentre(_ project: MapProjection) {
+        let b = host.view.bounds
+        if let p = project.point(annotation.coordinate), b.insetBy(dx: b.width * 0.1, dy: b.height * 0.1).contains(p) { return }
         annotation.coordinate = host.view.convert(CGPoint(x: b.midX, y: b.midY), toCoordinateFrom: host.view)
     }
+
+    #if DEBUG
+    /// Where its view is on the screen, for `MapDrift`.
+    var seenAt: CGPoint? {
+        guard let v = host.view.view(for: annotation), let parent = v.superview else { return nil }
+        return parent.convert(v.layer.position, to: host.view)
+    }
+    #endif
 
     func close() {
         content.sublayers = nil
@@ -97,7 +84,7 @@ final class GroundView: MKAnnotationView {
     }
 
     override var accessibilityElements: [Any]? {
-        get { (annotation as? GroundAnnotation)?.ground?.elements?() }
+        get { (annotation as? GroundAnnotation)?.ground?.elements?(self) }
         set {}
     }
 }

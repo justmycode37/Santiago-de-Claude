@@ -16,23 +16,37 @@ nonisolated struct HopMotion: Sendable, Equatable {
     var lenM: Double
 }
 
+/// An encoded polyline as a key: its line is looked up many times a frame, and to hash hundreds of letters each time would
+/// cost more than all the rest.
+nonisolated struct EncodedPath: Hashable, Sendable {
+    let text: String
+    private let hash: Int
+
+    init(_ text: String) {
+        self.text = text
+        hash = text.hashValue
+    }
+
+    func hash(into h: inout Hasher) { h.combine(hash) }
+}
+
 /// A vehicle's way between two stops: a polyline (precision 5) that may be only part of the whole way (`start`…`end` are
 /// the shares of the whole way's length it starts and ends at), and how the vehicle moves on it.
 nonisolated struct HopWayData: Sendable, Equatable {
-    var path: String?
+    var path: EncodedPath?
     var start = 0.0
     var end = 1.0
     var motion: HopMotion?
 
     init(path: String? = nil, start: Double = 0, end: Double = 1, motion: HopMotion? = nil) {
-        self.path = path
+        self.path = path.map(EncodedPath.init)
         self.start = start
         self.end = end
         self.motion = motion
     }
 
     init(_ w: Kante_V1_HopWay) {
-        path = w.hasPath && !w.path.isEmpty ? w.path : nil
+        path = w.hasPath && !w.path.isEmpty ? EncodedPath(w.path) : nil
         if w.hasSpan { start = Double(w.span.start); end = Double(w.span.end) }
         if w.hasMotion { motion = HopMotion(accel: Double(w.motion.accel), brake: Double(w.motion.brake), cruise: Double(w.motion.cruise), lenM: Double(w.motion.lenM)) }
     }
@@ -102,15 +116,15 @@ nonisolated struct VehicleHop: Sendable {
 
 /// The decoded ways of the hops, by their encoded path (a way is the same string in every answer for it).
 nonisolated final class HopPaths {
-    private var lines: [String: LiveLine] = [:]
-    private var order: [String] = []
+    private var lines: [EncodedPath: LiveLine] = [:]
+    private var order: [EncodedPath] = []
     private let capacity: Int
 
     init(capacity: Int = 600) { self.capacity = capacity }
 
-    func line(_ path: String) -> LiveLine {
+    func line(_ path: EncodedPath) -> LiveLine {
         if let l = lines[path] { return l }
-        let l = LiveLine(Polyline.decode(path, precision: Polyline.hopPrecision))
+        let l = LiveLine(Polyline.decode(path.text, precision: Polyline.hopPrecision))
         lines[path] = l
         order.append(path)
         if order.count > capacity { lines[order.removeFirst()] = nil }
@@ -177,15 +191,6 @@ nonisolated enum VehicleMotion {
         return point(h, timeShare: hopFrac(h, tNow), paths: paths)
     }
 
-    /// The direction (degrees) a vehicle drives in at a share of its way: along the way over about 30 m, else along the
-    /// straight line between the stops.
-    static func heading(_ v: VehicleHop, share f: Double, paths: HopPaths) -> Double? {
-        if v.standing { return nil }
-        let a = point(v, share: f - 0.01, paths: paths), b = point(v, share: f + 0.01, paths: paths)
-        if LiveGeo.distM(a, b) > 1 { return LiveGeo.bearing(a, b) }
-        return LiveGeo.distM(v.from, v.to) > 1 ? LiveGeo.bearing(v.from, v.to) : nil
-    }
-
     /// The hop a vehicle is on at `tNow` by its own times, when that is later than its answer: past the end of its hop it
     /// stands at the stop it was heading for (where its way ends), and from the onward hop's departure it drives that one.
     static func hopAt(_ v: VehicleHop, _ tNow: Double, paths: HopPaths) -> VehicleHop {
@@ -230,7 +235,6 @@ nonisolated enum VehicleMotion {
         var f: Double
         var coordinate: CLLocationCoordinate2D
         var speed: Double
-        var heading: Double?
         /// The hop it was shown on before this one.
         var before: VehicleHop?
     }
@@ -336,7 +340,7 @@ nonisolated enum VehicleMotion {
             else if s.hop.standing, same(s.hop.from, rec.from) { before = s.before }
         }
         let at = rec.standing ? (rec.point ?? rec.from) : point(rec, share: f, paths: paths)
-        return Shown(hop: rec, f: f, coordinate: at, speed: speed, heading: heading(rec, share: f, paths: paths), before: before)
+        return Shown(hop: rec, f: f, coordinate: at, speed: speed, before: before)
     }
 
     /// Km of its way sent (its way's `path`) left beyond share `f` (the way's whole length unknown: as if it were 1 km).

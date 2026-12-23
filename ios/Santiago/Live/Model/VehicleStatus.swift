@@ -115,7 +115,7 @@ nonisolated extension QuayInfo {
     init(_ stop: Kante_V1_StopCall, line: ShownLine) {
         let own = stop.quay.hasSectors ? stop.quay.sectors : "", parsed = QuayText.split(stop.quay.label + own), num = !own.isEmpty && parsed.sectors.isEmpty ? stop.quay.label : parsed.num
         let plan = stop.hasPlannedLabel ? QuayText.split(stop.plannedLabel).num : ""
-        (label, sectors, word, station) = (num, parsed.sectors.isEmpty ? own : parsed.sectors, QuayText.noun(for: line), stop.stopName)
+        (label, sectors, kind, station) = (num, parsed.sectors.isEmpty ? own : parsed.sectors, QuayText.Kind(line), stop.stopName)
         (edge, travel, planned) = (nil, nil, !plan.isEmpty && plan != num ? plan : nil)
     }
 }

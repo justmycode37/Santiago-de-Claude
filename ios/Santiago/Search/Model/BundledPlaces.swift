@@ -126,7 +126,7 @@ nonisolated enum BundledPlaces {
     }
 
     /// The places for a text: up to 6 of a kind within 10 km and up to 5 by name; with an `area`, up to 40 of each in it.
-    static func search(_ text: String, in index: Index, from: LatLon, area: SearchArea? = nil, now: OpeningHours.WallClock = .init(Date())) -> Matches {
+    static func search(_ text: String, in index: Index, from: LatLon, area: SearchArea? = nil, now: OpeningHours.WallClock = .init(AppClock.now)) -> Matches {
         let plain = plainWords(text)
         if index.kinds.isEmpty || plain.isEmpty { return Matches() }
         let tokens = kindTokens(plain), kindWords = index.kinds.map(words)
@@ -172,7 +172,7 @@ nonisolated enum BundledPlaces {
 
     private static let digit = Rx("[0-9]")
 
-    static func result(_ p: MapPlace, km: Double, now: OpeningHours.WallClock = .init(Date())) -> SearchResult {
+    static func result(_ p: MapPlace, km: Double, now: OpeningHours.WallClock = .init(AppClock.now)) -> SearchResult {
         let x = p.row.details ?? MapPlaceDetails(), label = p.category.label, open = OpeningHours.openState(x.h, now: now)
         let street = x.a?.components(separatedBy: ",")[0] ?? ""
         var r = SearchResult(id: "map:\(p.id)", title: p.title, kind: .other, origin: .place, position: LatLon(lat: p.row.lat, lon: p.row.lon), distance: km * 1000)

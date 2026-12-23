@@ -48,6 +48,13 @@ struct LiveStores: ViewModifier {
             // the time to leave moves with the live times, and goes with the trip it is about
             .onChange(of: leaveTimes) { _, _ in if let t = leaveTrip { reminders.syncLeave(t) } }
             .onChange(of: app.journeys.plannedTo?.name) { _, to in reminders.planned(to: to) }
+            // (another time: the vehicles, the trip followed and the vehicle you are on were of the old one)
+            .onChange(of: app.clockEra) { _, _ in
+                tracking.stop()
+                onboard.reset()
+                vehicles.stop()
+                vehicles.update()
+            }
             .task {
                 #if DEBUG
                 (LiveScenes.tracking, LiveScenes.vehicles, LiveScenes.onboard) = (tracking, vehicles, onboard)

@@ -158,7 +158,7 @@ final class TrackingStore {
     private func note(_ l: CLLocation) {
         guard var fix = LiveFix(l) else { return }
         // (its time as the trip's clock has it)
-        fix.time += (now - Date().timeIntervalSince1970) * 1000
+        fix.time += (now - AppClock.now.timeIntervalSince1970) * 1000
         if let ask = follower?.note(fix, now: now) { walk(ask) }
     }
 

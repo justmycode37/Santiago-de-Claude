@@ -14,7 +14,7 @@ final class DeparturesModel {
     private(set) var staleSince: Date?
     /// The boarding point the board is of: its place in `stop.edges`, and its key.
     private(set) var edge: (index: Int, key: String)?
-    private var askedAt = Date()
+    private var askedAt = AppClock.now
     private var stationID: String?
     private let kante: KanteClient, watch = ConnectionWatch()
     private let boards: DepartureBoardLoader
@@ -62,13 +62,13 @@ final class DeparturesModel {
             if board.isEmpty, let recent = await boards.recent(stationID, at: boardStop, edge: edge) { board = recent; phase = .loaded }
             let fresh = try await boards.load(stationID, at: boardStop, edge: edge, topUp: kante.has("departures-top-up"))
             if Task.isCancelled { return }
-            (board, askedAt, staleSince, phase) = (fresh, Date(), nil, .loaded)
+            (board, askedAt, staleSince, phase) = (fresh, AppClock.now, nil, .loaded)
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             // (an old board stays where there is one)
             if phase == .loaded { staleSince = isOnline ? nil : askedAt }
-            else if !isOnline { phase = .failed("No connection. Departures load once you’re back online.") }
-            else { phase = .failed((error as? KanteError)?.reason == .refused ? "Departures could not be loaded." : "Departures unavailable right now.") }
+            else if !isOnline { phase = .failed(String(localized: "No connection. Departures load once you’re back online.")) }
+            else { phase = .failed((error as? KanteError)?.reason == .refused ? String(localized: "Departures could not be loaded.") : String(localized: "Departures unavailable right now.")) }
         }
     }
 
@@ -111,7 +111,7 @@ struct DeparturesScreen: View {
             VStack(alignment: .leading, spacing: 0) {
                 head
                 platforms
-                TimelineView(.periodic(from: .now, by: 5)) { list(now: $0.date) }
+                TimelineView(.periodic(from: .now, by: 5)) { _ in list(now: AppClock.now) }
                 if let t = model.staleSince { QuietLine(text: Text("No connection · departures as of \(SwissTime.clock(t.kanteSeconds))"), symbol: "wifi.slash").padding(.vertical, 10) }
                 if model.edge == nil { alsoNear }
             }
@@ -119,7 +119,7 @@ struct DeparturesScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
-        .navigationTitle("Departures")
+        .navigationTitle(Text("Departures"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
         .refreshable { await model.load(stop) }
@@ -176,7 +176,7 @@ struct DeparturesScreen: View {
     private var mark: some View {
         Group {
             if let ref, !ref.isEmpty { Text(verbatim: ref).font(.headline).minimumScaleFactor(0.5).lineLimit(1) }
-            else { Image(systemName: mode?.symbol ?? "tram.fill").font(.headline) }
+            else { Image(systemName: mode?.symbol ?? "tram.fill").font(.system(size: 20, weight: .semibold)) }
         }
         .foregroundStyle(.white)
         .padding(4)
@@ -185,11 +185,12 @@ struct DeparturesScreen: View {
         .accessibilityHidden(true)
     }
 
+    private var word: String { mode?.noun ?? QuayText.Kind.platform.word }
     /// "Platform 7 · Level −1", "Station", "Stop".
     private var subtitle: String {
-        guard let ref, !ref.isEmpty else { return mode == .train || mode == .cable ? "Station" : "Stop" }
+        guard let ref, !ref.isEmpty else { return mode == .train || mode == .cable ? String(localized: "Station") : String(localized: "Stop") }
         let level = model.edge.flatMap { $0.index >= 0 ? model.stop?.edges[$0.index].level : nil }
-        return "\(mode?.noun ?? "Platform") \(ref)" + (level.map { $0 == 0 ? "" : " · Level \(QuayText.level(Float($0)))" } ?? "")
+        return "\(word) \(ref)" + (level.map { $0 == 0 ? "" : " · \(String(localized: "Level \(QuayText.level(Float($0)))"))" } ?? "")
     }
 
     @ViewBuilder private var platforms: some View {
@@ -202,7 +203,7 @@ struct DeparturesScreen: View {
                         let on = model.edge?.key == p
                         Button { pick(on ? nil : p) } label: { Text(verbatim: p).monospacedDigit() }
                             .buttonStyle(.chip(on: on))
-                            .accessibilityLabel(Text(verbatim: "\(mode?.noun ?? "Platform") \(p)"))
+                            .accessibilityLabel(Text(verbatim: "\(word) \(p)"))
                             .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
@@ -340,7 +341,7 @@ private struct DepartureRow: View {
 
     private var spoken: String {
         let d = row.departure
-        return [SwissTime.clock(d.api.dep), "\(d.line.mode.word) \(d.line.label)", d.towards, d.cancelled ? "Cancelled" : d.lateMinutes > 0 ? "\(d.lateMinutes) min late" : nil,
-                row.platform.map { "\(d.noun) \($0)" + (row.insteadOf.map { ", not \($0)" } ?? "") }].compactMap { $0 }.joined(separator: ", ")
+        return [SwissTime.clock(d.api.dep), "\(d.line.mode.word) \(d.line.label)", d.towards, d.cancelled ? String(localized: "Cancelled") : d.lateMinutes > 0 ? SheetTime.spoken(late: d.lateMinutes) : nil,
+                row.platform.map { "\(d.noun) \($0)" + (row.insteadOf.map { ", \(String(localized: "not \($0)"))" } ?? "") }].compactMap { $0 }.joined(separator: ", ")
     }
 }

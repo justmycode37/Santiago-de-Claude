@@ -12,8 +12,9 @@ nonisolated struct BoardDeparture: Identifiable, Sendable {
     var platform: String?
     /// The platform the timetable planned, where it leaves from another one.
     var plannedPlatform: String?
+    var kind: QuayText.Kind
     /// The word for it: Platform, Bay, Pier.
-    var noun: String
+    var noun: String { kind.word }
     /// The boarding points of the stop it leaves from, by their place in `BoardStop.edges` (empty where it is not known).
     var edges: [Int] = []
 
@@ -50,15 +51,15 @@ nonisolated enum DepartureBoard {
                 let quay = quays[d.quayID]
                 var platform: String?
                 if let q = quay, !q.label.isEmpty, q.precision != .station { platform = q.label + (q.hasSectors ? q.sectors : "") }
-                let word: String
+                let kind: QuayText.Kind
                 switch d.line.mode {
-                case .boat: word = "Pier"
-                case .bus, .tram, .metro, .onDemand: word = "Bay"
-                default: word = "Platform"
+                case .boat: kind = .pier
+                case .bus, .tram, .metro, .onDemand: kind = .bay
+                default: kind = .platform
                 }
                 return BoardDeparture(id: "\(d.tripID)|\(d.serviceDate)|\(d.seq)", api: d, line: line, platform: platform,
                                       plannedPlatform: d.hasPlannedLabel && !d.plannedLabel.isEmpty && QuayText.key(d.plannedLabel) != QuayText.key(quay?.label ?? "") ? d.plannedLabel : nil,
-                                      noun: word, edges: edges[d.quayID] ?? [])
+                                      kind: kind, edges: edges[d.quayID] ?? [])
             }
     }
 
@@ -72,8 +73,8 @@ nonisolated enum DepartureBoard {
     /// "now", "3 min", "1 h 05 min": how long until it leaves, by `now`.
     static func countdown(_ date: Date, now: Date) -> String {
         let s = Int(date.timeIntervalSince(now).rounded(.down))
-        if s < 45 && s > -60 { return "now" }
-        if s < 0 { return "left" }
+        if s < 45 && s > -60 { return String(localized: "now") }
+        if s < 0 { return String(localized: "left") }
         let m = Int((Double(s) / 60).rounded())
         return m < 60 ? "\(m) min" : SwissTime.shortDuration(m * 60)
     }
@@ -138,14 +139,14 @@ actor DepartureBoardLoader {
     private var stops: [String: (at: Date, data: Kante_V1_DeparturesResponse)] = [:]
     private var boards: [String: (at: Date, board: [BoardDeparture])] = [:]
 
-    init(now: @escaping @Sendable () -> Date = { Date() }, ask: @escaping @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse) {
+    init(now: @escaping @Sendable () -> Date = { AppClock.now }, ask: @escaping @Sendable (Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse) {
         (self.now, self.ask) = (now, ask)
     }
 
     /// What is known of the board from the last minute, without the departures that have left; nil when nothing is.
     func recent(_ station: String, at stop: BoardStop? = nil, edge: Int? = nil) -> [BoardDeparture]? {
         let t = now()
-        func fresh(_ at: Date) -> Bool { t.timeIntervalSince(at) < DepartureBoard.recentS }
+        func fresh(_ at: Date) -> Bool { abs(t.timeIntervalSince(at)) < DepartureBoard.recentS } // (the clock can be set back)
         let known: [BoardDeparture]
         if let b = boards[key(station, edge)], fresh(b.at) { known = b.board } else if let s = stops[station], fresh(s.at) { known = DepartureBoard.board(s.data, stop: stop) } else { return nil }
         let left = known.filter { $0.date >= t }

@@ -2,8 +2,34 @@ import CoreLocation
 import Foundation
 
 /// The rail tunnels of Switzerland (OpenStreetMap, `scripts/build-rail-tunnels.mjs`), to draw what runs in one as seen
-/// through the ground: MapKit does not say which of its lines are below it.
+/// through the ground: MapKit does not say which of its lines are below it. Trains and trams apart: a street's trams run
+/// for hundreds of metres right above a railway tunnel (Bahnhofplatz in Zürich).
 nonisolated struct RailTunnels: Sendable {
+    private var trains: TunnelLines, trams: TunnelLines
+
+    var count: Int { trains.count + trams.count }
+
+    init(trains: [[CLLocationCoordinate2D]], trams: [[CLLocationCoordinate2D]] = []) {
+        self.trains = TunnelLines(trains)
+        self.trams = TunnelLines(trams)
+    }
+
+    /// One encoded polyline (precision 5) a line: those of trains, an empty line, those of trams and metros.
+    init(text: String) {
+        let parts = text.split(separator: "\n", omittingEmptySubsequences: false).split(separator: "", maxSplits: 1).map { part in
+            part.filter { !$0.isEmpty }.map { Polyline.decode(String($0), precision: 5) }
+        }
+        self.init(trains: parts.first ?? [], trams: parts.count > 1 ? parts[1] : [])
+    }
+
+    /// Whether what lies from `a` to `b` on the rails of such a vehicle is in a tunnel (its middle is).
+    func isUnder(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D, _ mode: Kante_V1_Mode) -> Bool {
+        (mode == .tram || mode == .metro ? trams : trains).isUnder(a, b)
+    }
+}
+
+/// Lines, to be asked whether something lies along one of them.
+private nonisolated struct TunnelLines: Sendable {
     /// Ends of the pieces, as longitude and latitude.
     private var ax: [Double] = [], ay: [Double] = [], bx: [Double] = [], by: [Double] = []
     private var cells: [Int64: [Int32]] = [:]
@@ -17,9 +43,6 @@ nonisolated struct RailTunnels: Sendable {
     init(_ lines: [[CLLocationCoordinate2D]]) {
         for line in lines { for (a, b) in zip(line, line.dropFirst()) { add(a, b) } }
     }
-
-    /// One encoded polyline (precision 5) a line.
-    init(text: String) { self.init(text.split(separator: "\n").map { Polyline.decode(String($0), precision: 5) }) }
 
     private static func key(_ x: Int, _ y: Int) -> Int64 { Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) }
     private static func cellOf(_ v: Double) -> Int { Int((v / cell).rounded(.down)) }
@@ -36,7 +59,6 @@ nonisolated struct RailTunnels: Sendable {
         }
     }
 
-    /// Whether what lies from `a` to `b` on a railway is in a tunnel (its middle is).
     func isUnder(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Bool {
         let px = (a.longitude + b.longitude) / 2, py = (a.latitude + b.latitude) / 2, cx = Self.cellOf(px), cy = Self.cellOf(py)
         let kx = LiveGeo.kx(at: py), ky = LiveGeo.mPerDeg, dx = (b.longitude - a.longitude) * kx, dy = (b.latitude - a.latitude) * ky, dl = hypot(dx, dy)

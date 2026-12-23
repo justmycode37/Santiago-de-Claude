@@ -75,6 +75,7 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var stillAt: CLLocationCoordinate2D?
     @ObservationIgnored private var tripTask: Task<Void, Never>?
     @ObservationIgnored private var active = true
+    @ObservationIgnored private let makes = VehicleMakes()
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
 
     init(app: AppModel, kante: KanteClient = .shared, clock: EngineClock = EngineClock()) {
@@ -164,9 +165,11 @@ final class LiveVehiclesStore {
     // MARK: The stream, and polling while it is down
 
     private func runStream(_ box: LiveBox, _ id: Int) async {
+        // (the stream tells of now only: at a simulated time the vehicles are polled)
+        if AppClock.shared.isSimulated { startPolling(box, id); return }
         var fails = 0
         while id == generation, !Task.isCancelled {
-            let started = Date()
+            let started = AppClock.now
             let consumer = Task { [weak self] in
                 guard let self else { return }
                 var request = Kante_V1_StreamVehiclesRequest()
@@ -176,7 +179,7 @@ final class LiveVehiclesStore {
                         guard id == generation else { return }
                         fails = 0
                         stopPolling()
-                        lastStreamAnswer = Date()
+                        lastStreamAnswer = AppClock.now
                         apply(answer)
                     }
                 } catch {
@@ -188,7 +191,7 @@ final class LiveVehiclesStore {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(5))
                     guard let self, !Task.isCancelled else { return }
-                    if StreamWatch.stalled(lastStream: lastStreamAnswer, started: started, now: Date()) { consumer.cancel(); return }
+                    if StreamWatch.stalled(lastStream: lastStreamAnswer, started: started, now: AppClock.now) { consumer.cancel(); return }
                 }
             }
             await withTaskCancellationHandler { await consumer.value } onCancel: { consumer.cancel() }
@@ -221,7 +224,7 @@ final class LiveVehiclesStore {
     // MARK: Answers
 
     private func apply(_ answer: Kante_V1_VehiclesResponse) {
-        let now = Date()
+        let now = AppClock.now
         lastAnswer = now
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
@@ -242,7 +245,7 @@ final class LiveVehiclesStore {
         }
         for v in list { answers[v.tripKey] = v }
         vehicles = MapVehicle.merge(vehicles, list.map { v in
-            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: .of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
+            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
                        line: ShownLine(v.line, to: v.headsign), headsign: v.headsign,
                        live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable, extra: v.extra)
         })
@@ -273,11 +276,11 @@ final class LiveVehiclesStore {
     }
 
     /// The engine's clock now (unix s), never going back.
-    func engineNow() -> Double { clock.now(device: Date().timeIntervalSince1970) }
+    func engineNow() -> Double { clock.now(device: AppClock.now.timeIntervalSince1970) }
 
     private func tick() {
         guard let last = lastAnswer else { clear(); return }
-        let age = Date().timeIntervalSince(last)
+        let age = AppClock.now.timeIntervalSince(last)
         if age > VehicleLook.dropAfter { clear(); return }
         if isStale != (age > VehicleLook.dimAfter) { isStale.toggle() }
         layout.step(vehicles, at: engineNow(), clock: CACurrentMediaTime()) { _ in false } // (the map does the rest)

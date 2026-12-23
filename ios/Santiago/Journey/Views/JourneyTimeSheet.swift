@@ -13,8 +13,15 @@ struct JourneyTimeSheet: View {
     /// The way last asked for, for the next time.
     @AppStorage("santiago.journey-time.arriveBy") private var lastArriveBy = false
     @State private var arriveBy = false
-    @State private var date = Date()
+    @State private var date = AppClock.now
     @State private var isTouched = false
+
+    /// The app's language with a day of 24 hours, as every other time in the app is written.
+    private static var locale: Locale {
+        var parts = Locale.Components(locale: AppText.locale)
+        parts.hourCycle = .zeroToTwentyThree
+        return Locale(components: parts)
+    }
 
     private var covered: ClosedRange<Date> {
         meta.flatMap { JourneyTimeQuery.covered(validFrom: $0.validFrom, validTo: $0.validTo) } ?? Date.distantPast...Date.distantFuture
@@ -37,11 +44,12 @@ struct JourneyTimeSheet: View {
                     DatePicker("Time", selection: picked, displayedComponents: .hourAndMinute)
                 }
                 .environment(\.timeZone, SwissTime.zone)
+                .environment(\.locale, Self.locale)
                 Section {
                     Button("Leave now") { onSearch(.init()); dismiss() }.disabled(query.isNow && !isTouched)
                 }
             }
-            .navigationTitle("When")
+            .navigationTitle(Text("When"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
@@ -65,7 +73,7 @@ struct JourneyTimeSheet: View {
     private var picked: Binding<Date> { Binding(get: { date }, set: { date = $0; isTouched = true }) }
 
     private func propose() {
-        date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: Date())
+        date = JourneyTimeQuery.proposal(arriveBy: arriveBy, asked: query, start: journey?.start, end: journey?.end, now: AppClock.now)
     }
 }
 

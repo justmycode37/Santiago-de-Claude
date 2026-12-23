@@ -38,6 +38,23 @@ struct StopIndexTests {
         }
     }
 
+    /// Close in, a platform in view is drawn wherever the middle of its station is, and however near the next stop's is.
+    @Test func everyEdgeInViewHasItsStop() throws {
+        let i = try #require(Self.index)
+        var far = 0
+        for (lat, lon) in [(47.3770, 8.5405), (47.3785, 8.5385), (46.9488, 7.4391), (47.5475, 7.5896), (46.2101, 6.1424)] {
+            for zoom in [16.995, 17.5, 18.5] {
+                let b = box(lat, lon, zoom: zoom), shown = i.select(in: b, zoom: zoom), chosen = Set(shown.map(\.stop))
+                for e in i.entries {
+                    guard i.pack.stop(at: Int(e.stop)).edges.contains(where: { b.contains($0.coordinate) }) else { continue }
+                    #expect(chosen.contains(e.stop), "\(i.pack.name(at: Int(e.stop))) at \(zoom)")
+                    if !b.contains(e.coordinate) { far += 1 }
+                }
+            }
+        }
+        #expect(far > 0)
+    }
+
     @Test func theMoreImportantGoesFirst() {
         #expect(StopIndex.minZoom(.train, edges: 12) < StopIndex.minZoom(.train, edges: 2))
         #expect(StopIndex.minZoom(.train, edges: 1) < StopIndex.minZoom(.tram, edges: 8))

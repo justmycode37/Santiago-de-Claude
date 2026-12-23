@@ -21,7 +21,7 @@ struct LeaveBell: View {
             .fixedSize()
             .sensoryFeedback(.selection, trigger: isSet)
             .accessibilityLabel(isSet ? "Reminder set: cancel it" : "Remind me when to leave")
-            .alert("Notifications are off", isPresented: $isRefused) {
+            .alert(Text("Notifications are off"), isPresented: $isRefused) {
                 Button("Settings") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) } }
                 Button("Not now", role: .cancel) {}
             } message: { Text("Allow them in Settings to be reminded when to leave.") }

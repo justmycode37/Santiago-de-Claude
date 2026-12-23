@@ -9,30 +9,32 @@ struct OutdoorSettings: View {
 
     var body: some View {
         let store = outdoors.store(sport), recorder = store.recorder
-        if let lifts = store.lifts {
-            SettingToggle(title: "Lift busyness", note: "Which lifts are open, and about how long the wait is (an estimate).", symbol: "clock", color: .navy,
-                          isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) }))
-        }
-        SettingToggle(title: sport == .ski ? "Track my skiing speed" : "Track my riding speed",
-                      note: sport == .ski ? "In a ski area, your location measures how fast you ski on each kind of run. Kept only on this device."
-                          : "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb. Kept only on this device.",
-                      symbol: "speedometer", color: .navy, isOn: Binding(get: { recorder.isOn }, set: { recorder.isOn = $0 }))
-        if let stats = recorder.stats { SportStatsTable(sport: sport, stats: stats) }
-        if let mine = recorder.mine { Text(mine.note(sport)).font(.footnote).foregroundStyle(.secondary) }
-        if !recorder.history.isEmpty {
-            Button(sport == .ski ? "Delete my ski history" : "Delete my bike history", role: .destructive) { asksToDelete = true }
-                .confirmationDialog(sport == .ski ? "Delete the skiing speeds measured on this device?" : "Delete the riding speeds measured on this device?",
-                                    isPresented: $asksToDelete, titleVisibility: .visible) {
-                    Button("Delete", role: .destructive) {
-                        store.deleteHistory()
-                        deleted = true
+        Section {
+            if let lifts = store.lifts {
+                SettingToggle(title: "Lift busyness", note: "Which lifts are open, and about how long the wait is (an estimate).", symbol: "clock", color: .navy,
+                              isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) }))
+            }
+            SettingToggle(title: sport == .ski ? "Track my skiing speed" : "Track my riding speed",
+                          note: sport == .ski ? "In a ski area, your location measures how fast you ski on each kind of run. Kept only on this device."
+                              : "In a bike area, your location measures how fast you ride down each grade of trail and how fast you climb. Kept only on this device.",
+                          symbol: "speedometer", color: .navy, isOn: Binding(get: { recorder.isOn }, set: { recorder.isOn = $0 }))
+            if let stats = recorder.stats { SportStatsTable(sport: sport, stats: stats) }
+            if let mine = recorder.mine { Text(mine.note(sport)).font(.footnote).foregroundStyle(.secondary) }
+            if !recorder.history.isEmpty {
+                Button(sport == .ski ? "Delete my ski history" : "Delete my bike history", role: .destructive) { asksToDelete = true }
+                    .confirmationDialog(Text(sport == .ski ? "Delete the skiing speeds measured on this device?" : "Delete the riding speeds measured on this device?"),
+                                        isPresented: $asksToDelete, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) {
+                            store.deleteHistory()
+                            deleted = true
+                        }
                     }
-                }
-        } else if deleted {
-            Text(sport == .ski ? "Ski history deleted." : "Bike history deleted.").font(.footnote).foregroundStyle(.secondary)
+            } else if deleted {
+                Text(sport == .ski ? "Ski history deleted." : "Bike history deleted.").font(.footnote).foregroundStyle(.secondary)
+            }
+        } header: { Text("Settings") } footer: {
+            Text("Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.")
         }
-        Text("Turning it off keeps what was measured. Removed and added back, the add-on tracks again: turn it off first.")
-            .font(.footnote).foregroundStyle(.secondary)
     }
 }
 

@@ -27,7 +27,7 @@ device() { # the simulator of slot $1, made when it is not there
   [ -n "$id" ] || id=$(xcrun simctl create "Santiago $1" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
   echo "$id"
 }
-summary() { grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination" | sort -u | head -${1:-60}; }
+summary() { grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination|sandbox-exec" | sort -u | head -${1:-60}; }
 in_slot() { # runs "$0 $@" with a free simulator in $SLOT
   local s
   while :; do
@@ -68,8 +68,18 @@ archive)
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary
   in_slot; id=$(device $SLOT); up "$id"
-  limit 900 xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" \
-    -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building 2>&1 | summary 120 ;;
+  result="$dd/last-test.xcresult"; rm -rf "$result"
+  limit 900 xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" -resultBundlePath "$result" \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 60 "$@" test-without-building > "$dd/last-test.log" 2>&1
+  # (the log leaves out some of Swift Testing's failures, such as a test that took too long: the result file has them all)
+  xcrun xcresulttool get test-results summary --path "$result" 2>/dev/null | python3 -c '
+import json, sys
+try: d = json.load(sys.stdin)
+except ValueError: sys.exit("no result, see the log")
+for f in d.get("testFailures", []): print("FAILED:", f.get("targetName", ""), f.get("testIdentifierString") or f.get("testName"), "|", f.get("failureText", "")[:300])
+print(d["result"] + ":", d["passedTests"], "passed,", d["failedTests"], "failed,", d["skippedTests"], "skipped,", d.get("expectedFailures", 0), "known issues")
+sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
+  ok=$?; [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok ;;
 shot)
   scene="$1"; out="$2"; shift 2
   look=light wait=8 loc=46.9490,7.4390 text=large lang=en args=()

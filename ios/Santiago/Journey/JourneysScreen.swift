@@ -7,6 +7,7 @@ struct JourneysScreen: View {
     @Environment(JourneyStore.self) private var store
     @Environment(SettingsStore.self) private var settings
     @Environment(OnboardStore.self) private var onboard
+    @Environment(TripAddons.self) private var tripAddons: TripAddons?
 
     /// On foot rather than by public transport, where both are offered.
     @State private var onFoot = false
@@ -32,7 +33,7 @@ struct JourneysScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
-        .navigationTitle(store.join == nil ? "Journeys" : "Join this trip")
+        .navigationTitle(store.join == nil ? Text("Journeys") : Text("Join this trip"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -129,9 +130,10 @@ struct JourneysScreen: View {
             if isOnboardIdle { OnboardCard().padding(.vertical, 10) }
             if let t = store.timelines[walk.id] { walkCard(walk, t) }
         } else {
+            TripOffers()
             if store.canEarlier { more(earlier: true) }
             if isOnboardIdle { OnboardCard().padding(.vertical, 10) }
-            TimelineView(.periodic(from: .now, by: 10)) { list(now: $0.date) }
+            TimelineView(.periodic(from: .now, by: 10)) { _ in list(now: AppClock.now) }
             if store.canLater { more(earlier: false) }
             if let end = store.timetableEnd { QuietLine(text: Text(verbatim: end), symbol: "calendar").padding(.vertical, 12) }
         }
@@ -152,8 +154,9 @@ struct JourneysScreen: View {
 
     private func list(now: Date) -> some View {
         let meetings = store.join?.meetings ?? [:], ctx = SheetContext(app: app, store: store, now: now)
+        let spans = Dictionary(store.journeys.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } }, uniquingKeysWith: { a, _ in a })
         let made = JourneyListModel.rows(store.journeys.compactMap { store.timelines[$0.id] }, meetings: meetings, all: store.join?.all == true,
-                                         open: store.selectedID, onboard: store.onboardJourney.map { [$0.id] } ?? [], ctx)
+                                         open: store.selectedID, onboard: store.onboardJourney.map { [$0.id] } ?? [], spans: spans, ctx)
         let shown = made.rows.compactMap(\.meeting)
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(made.rows) { row in
@@ -174,7 +177,7 @@ struct JourneysScreen: View {
     }
 
     private func walkCard(_ walk: Journey, _ t: JourneyTimeline) -> some View {
-        let head = t.head(SheetContext(app: app, store: store, now: Date()))
+        let head = t.head(SheetContext(app: app, store: store, now: AppClock.now))
         return Button { open(walk.id) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: SwissTime.shortDuration(walk.durationS)).font(.title.bold())

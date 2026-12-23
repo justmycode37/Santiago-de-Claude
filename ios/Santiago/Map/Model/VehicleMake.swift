@@ -1,5 +1,20 @@
 import Foundation
 
+/// The makes of the lines asked for so far: to find one tries many patterns, and an answer has hundreds of vehicles.
+nonisolated final class VehicleMakes {
+    private struct Line: Hashable { var mode: Kante_V1_Mode, category: String, owner: String, name: String }
+    private var known: [Line: VehicleMake] = [:]
+
+    func of(mode: Kante_V1_Mode, category: String, operator owner: String, name: String) -> VehicleMake {
+        let line = Line(mode: mode, category: category, owner: owner, name: name)
+        if let m = known[line] { return m }
+        if known.count >= 500 { known = [:] }
+        let m = VehicleMake.of(mode: mode, category: category, operator: owner, name: name)
+        known[line] = m
+        return m
+    }
+}
+
 /// How large a line's vehicles are (src/live.ts `makeOf`): the parts they bend between, for drawing them true to size.
 nonisolated struct VehicleMake: Hashable, Sendable {
     /// Metres of each part, from the rear.

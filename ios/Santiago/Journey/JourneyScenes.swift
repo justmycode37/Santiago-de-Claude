@@ -36,7 +36,7 @@ enum JourneyScenes {
             app.detent = .large
         },
         "journeys-arrive": { app, trip in
-            app.journeys.query = .picked(arriveBy: true, SwissTime.calendar.date(bySettingHour: 9, minute: 0, second: 0, of: Date().addingTimeInterval(86400))!)
+            app.journeys.query = .picked(arriveBy: true, SwissTime.calendar.date(bySettingHour: 9, minute: 0, second: 0, of: AppClock.now.addingTimeInterval(86400))!)
             await list(app, trip)
             app.detent = .large
         },

@@ -124,7 +124,7 @@ final class JourneyMapLayer: MapLayer {
             m.order = s.end ? 0.9 : s.next ? 0.8 : 0.4
             m.alpha = strength(s.step, s.done)
             m.spoken = s.name
-            if let name = s.name, !s.done, z >= 14 || s.end || s.next {
+            if let name = s.name, !s.done, z >= 14 || s.end || s.next, !(s.end && parts.end != nil && name == endName) { // (the pin says it)
                 m.name = name
                 m.nameStyle = MapNameStyle(size: s.end ? 15 : s.next ? 14 : 12, weight: .bold, ink: 0x121A28, maxWidth: 150, lines: 2,
                                            sides: s.end ? [.below, .above, .right, .left] : s.next ? [.right, .left, .above] : [.below, .above, .right, .left])
@@ -217,6 +217,7 @@ final class JourneyMapLayer: MapLayer {
     static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
         let segments = JourneyGeometry.segments(of: journey)
         let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
-        app.map.fit(step.isEmpty ? segments.flatMap(\.coordinates) : step, maxZoom: 17)
+        // (the whole journey clear of the buttons at the side)
+        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: 72) } else { app.map.fit(step, maxZoom: 17) }
     }
 }

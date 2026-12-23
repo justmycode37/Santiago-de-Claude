@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the unit tests of the app's pure logic (engine client helpers, journey planning, line colours …) on the Mac with
 # SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
-# UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift and every Model/ folder of a
+# UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
 # feature. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
 # Usage: ios/scripts/test-logic.sh [swift test arguments, e.g. --filter JourneyTests]
 set -euo pipefail
@@ -11,7 +11,7 @@ rm -rf "$work/Sources" "$work/Tests"
 mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests"
 S="$here/Santiago"
 ln -s "$S/Kante" "$work/Sources/Santiago/Kante"
-ln -s "$S/Core/AppPlace.swift" "$work/Sources/Santiago/AppPlace.swift"
+for f in AppPlace AppText SettingsStore; do ln -s "$S/Core/$f.swift" "$work/Sources/Santiago/$f.swift"; done
 n=0
 for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
 # (stores that need neither the app's model nor a screen)
@@ -40,4 +40,12 @@ let package = Package(
 )
 PKG
 cd "$work"
-SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -${TAIL:-60}
+# The whole output goes to a file; shown are what failed (or, when it did not build, the errors) and both summaries: the
+# XCTest one comes long before the end, so a plain `tail` would hide it.
+log="$work/test.log"; ok=0
+SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" > "$log" 2>&1 || ok=$?
+grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
+grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
+grep -E "Test run with" "$log" | tail -1 || true
+[ $ok = 0 ] && echo "PASSED" || echo "FAILED ($ok), all of it: $log"
+exit $ok

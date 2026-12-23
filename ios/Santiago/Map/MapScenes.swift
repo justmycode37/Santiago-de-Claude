@@ -20,8 +20,7 @@ enum MapScenes {
         },
         "map-satellite": { app, at in
             app.detent = .peek
-            app.map.style = .satellite
-            go(app, at, or: bern, zoom: 15)
+            go(app, at, or: bern, zoom: 15, style: .satellite)
         },
         "map-3d": { app, at in
             app.detent = .peek
@@ -44,8 +43,19 @@ enum MapScenes {
             app.map.add(TilesLayer())
             go(app, at, or: CLLocationCoordinate2D(latitude: 46.6240, longitude: 8.0414), zoom: 13)
         },
+        // vehicles on discs of the ground while the camera moves: do they stay together?
+        "map-drift": { app, _ in
+            app.detent = .peek
+            app.settings.settings.liveVehicles = false
+            go(app, "", or: zurich, zoom: 17)
+            try? await Task.sleep(for: .seconds(2))
+            await MapDrift(app.map, round: zurich).run()
+        },
         // the frames' times with 200 vehicles while the map moves (12 s; take the picture after 25)
-        "map-meter": { app, _ in await MapMeter(app.map, fleet(app, 200)).run(round: zurich) },
+        "map-meter": { app, _ in
+            app.map.style = .standard
+            await MapMeter(app.map, fleet(app, 200)).run(round: zurich)
+        },
     ]
 
     @discardableResult
@@ -62,8 +72,10 @@ enum MapScenes {
         func attach(to surface: MapSurface) { surface.setShapes([MapShape(id: "routes", geometry: .tiles(tiles), alpha: 0.6, band: .base)]) }
     }
 
-    /// The scenes' style is theirs: the choice of the last one is not kept.
-    private static func go(_ app: AppModel, _ at: String, or c: CLLocationCoordinate2D, zoom: Double, pitch: Double = 0, heading: Double = 0) {
+    /// Each scene sets the style: the map keeps the last one's choice.
+    private static func go(_ app: AppModel, _ at: String, or c: CLLocationCoordinate2D, zoom: Double, pitch: Double = 0, heading: Double = 0,
+                           style: MapStyleChoice = .standard) {
+        app.map.style = style
         let n = at.split(separator: ",").compactMap { Double($0) }
         let to = n.count >= 2 ? CLLocationCoordinate2D(latitude: n[0], longitude: n[1]) : c
         app.map.setCamera(center: to, zoom: n.count > 2 ? n[2] : zoom, heading: n.count > 4 ? n[4] : heading, pitch: n.count > 3 ? n[3] : pitch, duration: 0)

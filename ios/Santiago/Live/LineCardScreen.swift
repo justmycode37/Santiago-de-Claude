@@ -16,7 +16,7 @@ struct LineCardScreen: View {
             .padding(.top, 4)
             .padding(.bottom, 24)
         }
-        .navigationTitle("Line")
+        .navigationTitle(Text("Line"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             guard live.followedKey == nil, let all = live.line?.vehicles, !all.isEmpty else { return }

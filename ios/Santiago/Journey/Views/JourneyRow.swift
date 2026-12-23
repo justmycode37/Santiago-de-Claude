@@ -36,7 +36,7 @@ struct JourneyRow: View {
                         }
                     }
                     if let text = row.flagText, let flag = row.flag {
-                        Label(text, systemImage: "exclamationmark.triangle.fill").labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(flag.color ?? Palette.warn)
+                        Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }.labelStyle(TightLabel()).fontWeight(.semibold).foregroundStyle(flag.color ?? Palette.warn)
                     }
                     if let crowd = row.crowd { CrowdWord(level: crowd).foregroundStyle(.secondary) }
                 }
@@ -53,6 +53,7 @@ struct JourneyRow: View {
                     .labelStyle(TightLabel()).font(.subheadline).foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(row.gone ? 0.55 : 1)
         .padding(.vertical, 12)
         .background { if isSelected { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.accent.opacity(0.12)).padding(.horizontal, -10).padding(.vertical, 2) } }

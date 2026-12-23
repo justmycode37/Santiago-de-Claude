@@ -65,7 +65,7 @@ nonisolated struct FareQuote: Hashable, Sendable {
     /// "CHF 12.40", "Half Fare · 2nd class"; nil where that fare is not known.
     func text(halfFare reduced: Bool) -> (price: String, rate: String)? {
         (reduced ? halfFare : full).map { a in
-            (Self.money(a), "\(reduced ? "Half Fare" : "Full fare") · 2nd class")
+            (Self.money(a), reduced ? String(localized: "Half Fare · 2nd class") : String(localized: "Full fare · 2nd class"))
         }
     }
 

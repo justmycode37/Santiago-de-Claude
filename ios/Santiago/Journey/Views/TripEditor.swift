@@ -138,7 +138,7 @@ struct TripEditor: View {
                 } label: { Label("Less outside", systemImage: "umbrella") }
                     .buttonStyle(.chip(on: settings.settings.lessOutside))
                     .accessibilityAddTraits(settings.settings.lessOutside ? .isSelected : [])
-                Button { app.showSettings = true } label: { Label("Options", systemImage: "slider.horizontal.3") }
+                Button { app.openSettings(at: .access) } label: { Label("Options", systemImage: "slider.horizontal.3") }
                     .buttonStyle(.chip())
                     .accessibilityHint("Walking and accessibility")
             }

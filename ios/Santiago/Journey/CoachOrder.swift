@@ -51,15 +51,15 @@ nonisolated struct CoachOrder: Sendable {
 
     /// What stands over the coaches, or for them.
     func caption(now: Date, retrying: Bool) -> String {
-        if coaches != nil { return placed ? "Platform sector · Coach class" : "Coach order · Sectors unknown" }
+        if coaches != nil { return placed ? String(localized: "Platform sector · Coach class") : String(localized: "Coach order · Sectors unknown") }
         if missing == .pending {
-            let from = availableFrom.flatMap { $0 > now ? " (from \(SwissTime.clock($0.kanteSeconds)))" : nil } ?? ""
-            return "Coach order is published about 3 hours before the train starts" + from
+            let text = String(localized: "Coach order is published about 3 hours before the train starts")
+            return availableFrom.flatMap { $0 > now ? "\(text) (\(String(localized: "from \(SwissTime.clock($0.kanteSeconds))")))" : nil } ?? text
         }
-        if missing == .failed { return retrying ? "Loading coach order…" : "Coach order couldn’t be loaded" }
-        return "No coach order is published for this train"
+        if missing == .failed { return retrying ? String(localized: "Loading coach order…") : String(localized: "Coach order couldn’t be loaded") }
+        return String(localized: "No coach order is published for this train")
     }
-    static let nothing = "No coach order or crowding forecast is published for this train"
+    static var nothing: String { String(localized: "No coach order or crowding forecast is published for this train") }
 
     init() {}
 
@@ -163,11 +163,11 @@ final class CoachOrderModel {
     private static var kept: [CoachQuery: (order: CoachOrder, until: Date)] = [:]
 
     func run(_ q: CoachQuery, engineHasCrowd: Bool) async {
-        if let hit = Self.kept[q], hit.until > Date() { order = hit.order; retrying = false; return }
+        if let hit = Self.kept[q], hit.until > AppClock.now { order = hit.order; retrying = false; return }
         order = nil
         var tries = 0
         while !Task.isCancelled {
-            let got = await Self.load(q, engineHasCrowd: engineHasCrowd), now = Date()
+            let got = await Self.load(q, engineHasCrowd: engineHasCrowd), now = AppClock.now
             if Task.isCancelled { return }
             retrying = got.retries(now: now) && tries < Self.retryS.count
             order = got

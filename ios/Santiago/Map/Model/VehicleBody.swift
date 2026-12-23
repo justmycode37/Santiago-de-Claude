@@ -6,8 +6,17 @@ import Foundation
 nonisolated final class VehicleBodies {
     let paths: HopPaths
     /// Where the front of a line's tram halts at an edge (`PlatformPack.detail.tramMarks`), by the edge and the line's name.
-    var stopMark: ((CLLocationCoordinate2D, String) -> CLLocationCoordinate2D?)?
-    private var joined: [String: LiveLine] = [:]
+    var stopMark: ((CLLocationCoordinate2D, String) -> CLLocationCoordinate2D?)? { didSet { (marks, joined) = ([:], [:]) } }
+    /// What it said (each is asked for several times a frame), and the ways with their ends laid on the marks.
+    private var marks: [Halt: CLLocationCoordinate2D?] = [:]
+    private var joined: [Joined: LiveLine] = [:]
+
+    private struct Spot: Hashable {
+        var latitude: Double, longitude: Double
+        init(_ c: CLLocationCoordinate2D) { (latitude, longitude) = (c.latitude, c.longitude) }
+    }
+    private struct Halt: Hashable { var quay: Spot, line: String }
+    private struct Joined: Hashable { var path: EncodedPath, from: Spot?, to: Spot? }
 
     init(paths: HopPaths = HopPaths(capacity: 3000)) { self.paths = paths }
 
@@ -25,7 +34,12 @@ nonisolated final class VehicleBodies {
     }
 
     private func mark(_ v: VehicleHop, at quay: CLLocationCoordinate2D) -> CLLocationCoordinate2D? {
-        guard v.mode == .tram, let m = stopMark?(quay, v.lineName), LiveGeo.distKm(m, quay) <= 0.005 else { return nil }
+        guard v.mode == .tram, let stopMark else { return nil }
+        let key = Halt(quay: Spot(quay), line: v.lineName)
+        if let hit = marks[key] { return hit }
+        let m = stopMark(quay, v.lineName).flatMap { LiveGeo.distKm($0, quay) <= 0.005 ? $0 : nil }
+        if marks.count > 1000 { marks = [:] }
+        marks[key] = .some(m)
         return m
     }
 
@@ -39,11 +53,11 @@ nonisolated final class VehicleBodies {
     }
 
     /// The way's line, its ends laid on the marks where the trams of this line halt.
-    private func line(_ path: String, from: CLLocationCoordinate2D? = nil, to: CLLocationCoordinate2D? = nil) -> LiveLine? {
+    private func line(_ path: EncodedPath, from: CLLocationCoordinate2D? = nil, to: CLLocationCoordinate2D? = nil) -> LiveLine? {
         let l = paths.line(path)
         guard l.points.count >= 2 else { return nil }
         guard from != nil || to != nil else { return l }
-        let key = "\(from?.latitude ?? 0),\(from?.longitude ?? 0)|\(to?.latitude ?? 0),\(to?.longitude ?? 0)|\(path)"
+        let key = Joined(path: path, from: from.map(Spot.init), to: to.map(Spot.init))
         if let hit = joined[key] { return hit }
         var pts = l.points
         if let from, LiveGeo.distKm(from, pts[0]) <= 0.005 { pts[0] = from }

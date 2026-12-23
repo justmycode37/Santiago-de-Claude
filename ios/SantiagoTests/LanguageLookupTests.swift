@@ -1,0 +1,108 @@
+import Foundation
+import SwiftUI
+import Testing
+@testable import Santiago
+
+/// That a language chosen in Settings reaches every `Text("…")` and `String(localized:)` at once: the app's own from the
+/// catalog, the others through the strings files written from Google's answers (here a pretended one, nothing is sent).
+@Suite(.serialized) final class LanguageLookupTests {
+    private let before = AppText.shared.table
+    private let folder = URL.temporaryDirectory.appending(path: "languages-\(UUID().uuidString)")
+    deinit {
+        AppText.shared.table = before
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func use(_ code: String) { AppText.shared.table = .init(language: AppLanguage.of(code)!, bundle: LanguageFiles(folder: folder).bundle(AppLanguage.of(code)!)) }
+    private func shown(_ text: Text) -> String {
+        var env = EnvironmentValues()
+        env.locale = AppText.locale
+        return text._resolveText(in: env).replacing(#/[\u2066-\u2069]/#, with: "")
+    }
+
+    @Test func theAppsOwnLanguages() {
+        use("de")
+        #expect(shown(Text("Settings")) == "Einstellungen" && String(localized: "Settings") == "Einstellungen")
+        let one = 1, many = 4
+        #expect(shown(Text("\(one) months")) == "1 Monat" && String(localized: "\(many) months") == "4 Monate")
+        use("fr")
+        #expect(String(localized: "Settings") == "Réglages" && AppText.string("Tram") == "Tram")
+        use("en")
+        #expect(shown(Text("\(one) months")) == "1 month" && shown(Text("\(many) months")) == "4 months" && String(localized: "Settings") == "Settings")
+    }
+
+    @Test func theCatalogIsComplete() throws {
+        let keys = LanguageStore.appStrings.map(\.key)
+        try #require(keys.count > 300)
+        #expect(Bundle.main.url(forResource: "en", withExtension: "lproj") != nil)
+        for l in ["de", "fr", "it"] {
+            let bundle = try #require(Bundle.main.url(forResource: l, withExtension: "lproj").flatMap(Bundle.init(url:)))
+            let gaps = keys.filter { bundle.localizedString(forKey: $0, value: "\u{1}", table: nil) == "\u{1}" }
+            // (the texts of the screens being rewritten are translated at the end; fails here once nothing is missing: then drop this)
+            withKnownIssue("Not translated yet") {
+                #expect(gaps.isEmpty, "\(gaps.count) of \(keys.count) texts have no \(l):\n\(gaps.joined(separator: "\n"))")
+            }
+        }
+    }
+
+    /// The phone's own languages are read past the choice made in the app, which the system keeps in the same place.
+    @Test func theDevicesLanguagesStayKnown() throws {
+        let own = try #require(LanguageStore.globalLanguages)
+        #expect(!own.isEmpty)
+        let kept = UserDefaults.standard.object(forKey: "AppleLanguages")
+        let mine = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "")?["AppleLanguages"]
+        defer { if mine != nil { UserDefaults.standard.set(kept, forKey: "AppleLanguages") } else { UserDefaults.standard.removeObject(forKey: "AppleLanguages") } }
+        UserDefaults.standard.set(["ar"], forKey: "AppleLanguages")
+        #expect(LanguageStore.globalLanguages == own && LanguageStore.deviceLanguages == own)
+    }
+
+    /// Answers every text with "‹…›" and remembers what was asked.
+    private actor Google {
+        var asked: [String] = []
+        var down = false
+        func setDown(_ d: Bool) { down = d }
+        func answer(_ r: URLRequest) throws -> (Data, URLResponse) {
+            if down { throw URLError(.notConnectedToInternet) }
+            let body = String(decoding: r.httpBody ?? Data(), as: UTF8.self)
+            let texts = body.split(separator: "&").map { String($0.dropFirst(2)).removingPercentEncoding ?? "" }
+            asked += texts
+            return (try JSONSerialization.data(withJSONObject: texts.map { "‹" + $0 + "›" }),
+                    HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+    }
+
+    private func wait(_ done: () -> Bool) async throws {
+        for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(done())
+    }
+
+    @Test func anyOtherLanguage() async throws {
+        let google = Google(), files = LanguageFiles(folder: folder), who = "Zytglogge", n = 3
+        let strings = [AppString(key: "Settings"), AppString(key: "Walk to %@"), AppString(key: "%lld months", one: "%lld month", other: "%lld months")]
+        let store = LanguageStore(files: files, strings: strings) { try await google.answer($0) }
+        store.use("ar")
+        try await wait { store.state == .ready && AppText.bundle != before.bundle }
+        #expect(AppText.language.isRightToLeft)
+        #expect(shown(Text("Settings")) == "‹Settings›" && shown(Text("Walk to \(who)")) == "‹Walk to Zytglogge›")
+        #expect(String(localized: "Walk to \(who)").contains("‹Walk to ") && AppText.string("Settings") == "‹Settings›")
+        #expect(shown(Text("\(n) months")) == "‹٣ months›" || shown(Text("\(n) months")) == "‹3 months›")
+        #expect(shown(Text("Not a text of the list")) == "Not a text of the list")
+        // only the app's sentences were asked, never what is filled in; and nothing twice
+        #expect(await Set(google.asked) == ["Settings", "Walk to {1}", "{1} month", "{1} months"])
+        let again = LanguageStore(files: files, strings: strings) { try await google.answer($0) }
+        again.use("ar")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await google.asked.count == 4 && AppText.string("Settings") == "‹Settings›")
+    }
+
+    @Test func withoutANetwork() async throws {
+        let google = Google()
+        await google.setDown(true)
+        let store = LanguageStore(files: LanguageFiles(folder: folder), strings: [AppString(key: "Settings")]) { try await google.answer($0) }
+        store.use("ja")
+        try await wait { store.state == .failed }
+        #expect(AppText.language.code == "ja" && String(localized: "Settings") == "Settings")
+        store.use("de")
+        #expect(store.state == .ready && String(localized: "Settings") == "Einstellungen")
+    }
+}

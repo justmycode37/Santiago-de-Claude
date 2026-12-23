@@ -31,10 +31,10 @@ struct PlacePicker: View {
                 if text.trimmingCharacters(in: .whitespaces).isEmpty { offered } else if let session { found(session) }
             }
             .listStyle(.plain)
-            .navigationTitle(title)
+            .navigationTitle(Text(title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
-            .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
+            .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
             .onSubmit(of: .search) { submit() }
             .autocorrectionDisabled()
         }
