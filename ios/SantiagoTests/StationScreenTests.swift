@@ -100,10 +100,10 @@ final class StationScreenTests: XCTestCase {
     }
 
     func testTheNextChangeOfFloorIsAnnounced() throws {
-        let r = try way(), i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0) })
-        XCTAssertEqual(StationLabels.manoeuvre(r, step: i), i)
-        if i > 0 { XCTAssertEqual(StationLabels.manoeuvre(r, step: 0), i) }
-        XCTAssertNil(StationLabels.manoeuvre(r, step: r.steps.count - 1).flatMap { r.steps[$0].kind == .arrive ? nil : $0 })
+        let r = try way(), i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0, in: model.levels) })
+        XCTAssertEqual(StationLabels.manoeuvre(r, step: i, in: model.levels), i)
+        if i > 0 { XCTAssertEqual(StationLabels.manoeuvre(r, step: 0, in: model.levels), i) }
+        XCTAssertNil(StationLabels.manoeuvre(r, step: r.steps.count - 1, in: model.levels).flatMap { r.steps[$0].kind == .arrive ? nil : $0 })
         XCTAssertEqual([StationLabels.signed(-1), StationLabels.signed(0), StationLabels.signed(1.5)], ["−1", "0", "+1.5"])
         XCTAssertEqual(StationLabels.levelName(-1, model.levels), "−1 Underpass")
         XCTAssertEqual(StationGlyph.symbol(.escalator, down: true), StationGlyph.escalatorDown)
@@ -116,14 +116,14 @@ final class StationScreenTests: XCTestCase {
 
     func testTheWayInWords() throws {
         let r = try way(), min = max(1, Int((Double(r.seconds) / 60).rounded()))
-        XCTAssertEqual(StationSay.summary(r, layout: false), "\(r.length) m · \(min) min · 2 changes of floor")
+        XCTAssertEqual(StationSay.summary(r, in: model.levels, layout: false), "\(r.length) m · \(min) min · 2 changes of floor")
         XCTAssertEqual(StationSay.title(r, station: "Test", layout: false, picked: nil, label: nil), "The way to platform 1")
         XCTAssertEqual(StationSay.title(r, station: "Test", layout: true, picked: nil, label: nil), "Your walk through Test")
         XCTAssertEqual(StationSay.level(-1, in: model.levels), "Level −1, Underpass")
         XCTAssertEqual(StationSay.level(4, in: model.levels), "Level +4")
-        let i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0) }), s = r.steps[i]
+        let i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0, in: model.levels) }), s = r.steps[i]
         XCTAssertEqual(StationSay.change(s), "Stairs down to −1")
-        XCTAssertEqual(StationSay.step(i, of: r), "Step \(i + 1) of \(r.steps.count) · level 0 → −1 · \(s.len) m")
+        XCTAssertEqual(StationSay.step(i, of: r, in: model.levels), "Step \(i + 1) of \(r.steps.count) · level 0 → −1 · \(s.len) m")
         XCTAssertNil(StationSay.notice(r))
     }
 
@@ -226,6 +226,15 @@ final class StationScreenTests: XCTestCase {
         XCTAssertEqual(m.floors(of: r).map(\.id), [0.5, 0])
         let plan = StationPlan(model: m, solid: Station3D.Solid(key: "half", name: "", levels: levels), route: r)
         XCTAssertEqual(levels.map { plan.onLevel($0.id) }, [false, false, true, true, false])
+        // half a floor up is a change of floor (Zurich Airport and Arosa: 0.5 to 1, Felsberg: -0.5 to -1)
+        let up = step(.stairs, 0, 1, 0.5, 1), down = step(.ramp, 0, 1, -0.5, -1)
+        XCTAssertTrue(StationLabels.changesFloor(up, in: levels)); XCTAssertEqual(StationLabels.arrow(up, in: levels), "↑")
+        XCTAssertTrue(StationLabels.changesFloor(down, in: levels)); XCTAssertEqual(StationLabels.arrow(down, in: levels), "↓")
+        XCTAssertFalse(StationLabels.changesFloor(up, in: whole))
+        var last = r
+        last.steps[1] = up
+        XCTAssertEqual(StationSay.changesOfFloor(last, in: levels).count, 1)
+        XCTAssertEqual(StationSay.step(1, of: last, in: levels), "Step 2 of 4 · level +0.5 → +1 · 5 m")
     }
 
     // MARK: - Where you are

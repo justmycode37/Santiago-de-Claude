@@ -73,7 +73,7 @@ struct Station3DControls: View {
 
     private var sub: String? {
         guard store.phase == .ready, let m = store.model else { return nil }
-        if let r = store.route { return StationSay.summary(r, layout: store.isLayout) }
+        if let r = store.route { return StationSay.summary(r, in: m.levels, layout: store.isLayout) }
         if let id = store.state.floor { return StationSay.level(id, in: m.levels) }
         return store.isLayout ? String(localized: "Station layout") : String(localized: "Drag to move, turn with two fingers")
     }

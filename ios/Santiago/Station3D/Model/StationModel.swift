@@ -498,6 +498,8 @@ nonisolated extension [Station3D.Level] {
     func floor(of level: Double) -> Double {
         self.min { (abs($0.id - level), -abs($0.id)) < (abs($1.id - level), -abs($1.id)) }?.id ?? level.rounded()
     }
+    /// The step ends on another floor than it begins on.
+    func changes(in s: StationRouter.Step) -> Bool { floor(of: s.level) != floor(of: s.toLevel) }
 }
 
 nonisolated extension Station3D.Model {

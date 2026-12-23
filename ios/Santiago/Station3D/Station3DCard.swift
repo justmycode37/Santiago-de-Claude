@@ -122,7 +122,7 @@ private struct Station3DGuide: View {
         VStack(alignment: .leading, spacing: 10) {
             title(Text(StationSay.title(r, station: store.title, layout: store.isLayout, picked: store.picked?.said, label: store.request.to?.label)))
             lead
-            let changes = StationSay.changesOfFloor(r)
+            let changes = StationSay.changesOfFloor(r, in: store.model?.levels ?? [])
             if !changes.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
@@ -156,7 +156,7 @@ private struct Station3DGuide: View {
                 StepSign(step: s, size: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.text).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                    Text(StationSay.step(i, of: r)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    Text(StationSay.step(i, of: r, in: store.model?.levels ?? [])).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                     if last { lead.padding(.top, 2) } else { Text("Then: \(r.steps[i + 1].text)").font(.footnote).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? 2 : 1).padding(.top, 2) }
                 }
             }

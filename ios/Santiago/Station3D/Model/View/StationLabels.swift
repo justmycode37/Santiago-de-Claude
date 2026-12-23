@@ -49,15 +49,15 @@ nonisolated enum StationLabels {
         guard let lv = levels.first(where: { $0.id == l }) ?? levels.first(where: { $0.id == l.rounded(.toNearestOrAwayFromZero) }) else { return signed(l) }
         return signed(lv.id) + (lv.name.isEmpty ? "" : " " + StationRouter.placeName(lv.name))
     }
-    static func arrow(_ s: Step) -> String {
-        s.dir == "up" ? "↑" : s.dir == "down" ? "↓" : s.toLevel.rounded() > s.level.rounded() ? "↑" : s.toLevel.rounded() < s.level.rounded() ? "↓" : ""
+    static func arrow(_ s: Step, in levels: [Station3D.Level]) -> String {
+        s.dir == "up" ? "↑" : s.dir == "down" ? "↓" : !levels.changes(in: s) ? "" : s.toLevel > s.level ? "↑" : "↓"
     }
-    static func changesFloor(_ s: Step) -> Bool { !StationPlan.isWalk(s.kind) && s.toLevel.rounded() != s.level.rounded() }
+    static func changesFloor(_ s: Step, in levels: [Station3D.Level]) -> Bool { !StationPlan.isWalk(s.kind) && levels.changes(in: s) }
     /// The change of floor to announce: the step itself, or the next one.
-    static func manoeuvre(_ route: StationRouter.Route, step: Int) -> Int? {
+    static func manoeuvre(_ route: StationRouter.Route, step: Int, in levels: [Station3D.Level]) -> Int? {
         guard route.steps.indices.contains(step) else { return nil }
         if !StationPlan.isWalk(route.steps[step].kind) { return step }
-        return route.steps.indices.dropFirst(step + 1).first { changesFloor(route.steps[$0]) }
+        return route.steps.indices.dropFirst(step + 1).first { changesFloor(route.steps[$0], in: levels) }
     }
     static func facility(_ kind: String) -> (String, String) {
         switch kind {
@@ -122,18 +122,18 @@ nonisolated enum StationLabels {
     /// The changes of floor on the way, the next one with how far it is.
     static func steps(_ plan: StationPlan, step: Int?, along: Double?) -> [StationLabel] {
         guard let route = plan.route, !route.same else { return [] }
-        let next = step.flatMap { manoeuvre(route, step: $0) }
+        let next = step.flatMap { manoeuvre(route, step: $0, in: plan.levels) }
         return route.steps.enumerated().compactMap { i, s in
-            guard i == next || changesFloor(s) else { return nil }
+            guard i == next || changesFloor(s, in: plan.levels) else { return nil }
             let p = route.points[s.from], z = plan.z(p.level), room = plan.firstPerson ? plan.room(at: p.xy, plan.level(ofHeight: z)) : nil
             func label(_ style: StationLabel.Style, _ text: String, _ up: Float, _ priority: Int) -> StationLabel {
                 StationLabel(style: style, text: text, symbol: StationGlyph.symbol(s.kind, down: s.dir == "down"), at: plan.scene(p.xy, z, lift: up), priority: priority, z: z, room: room)
             }
-            guard i == next, let step else { return label(.step, "\(name(s.kind)) \(arrow(s)) \(signed(s.toLevel))", 3, 80) }
-            var l = label(.next, "\(name(s.kind)) \(arrow(s))".trimmingCharacters(in: .whitespaces), 3.4, 99)
+            guard i == next, let step else { return label(.step, "\(name(s.kind)) \(arrow(s, in: plan.levels)) \(signed(s.toLevel))", 3, 80) }
+            var l = label(.next, "\(name(s.kind)) \(arrow(s, in: plan.levels))".trimmingCharacters(in: .whitespaces), 3.4, 99)
             let ahead = i > step ? max(0, route.dists[s.from] - (along ?? route.dists[route.steps[step].from])) : 0
             if ahead > 4 { l.before = String(localized: "In \(ahead < 100 ? max(5, Int((ahead / 5).rounded()) * 5) : Int((ahead / 10).rounded()) * 10) m") }
-            if s.toLevel.rounded() != s.level.rounded() { l.after = levelName(s.toLevel, plan.levels) }
+            if plan.levels.changes(in: s) { l.after = levelName(s.toLevel, plan.levels) }
             return l
         }
     }
