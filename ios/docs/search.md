@@ -55,7 +55,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 ## Different from the web
 
 - **Google Places** (a web-only configuration): no ratings, prices, reviews or Google photos.
-- **Language courses** open the events add-on. The web's "Hikes" category belongs to the outdoors feature.
+- **Language courses** open the events add-on and are offered while it is on. The web's "Hikes" category belongs to the outdoors feature.
 - **A new build of the places data**: the index is read again by itself; the web asks to reload the page.
 - **Saved journeys** are kept by `JourneyStore.saved`; the search and the saved places list them (`SearchStore.savedTrips`).
 - **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
@@ -74,7 +74,8 @@ For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search
 
 Tables (kinds of place, modes, days) stay English in the model, because the search compares them; `SearchWords.string`, `.line` and
 `OpenText` put them into the app's language where they are shown. Sentences are made with `String(localized:)`; the kind in them comes
-from `KindWord.inSentence`, which keeps German nouns large.
+from `KindWord.inSentence`, which keeps German nouns large. What the engine names in English ("Pharmacy", "Italian") is listed in
+`Model/PlaceKindWords`, from where the string catalog has it; a rare kind that is not there stays in English.
 
 ## Tests
 
