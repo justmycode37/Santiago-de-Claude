@@ -186,7 +186,7 @@ final class JourneyMapLayer: MapLayer {
             out.append(m)
         }
         if let via {
-            var m = MapMarker(id: "via", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle", fill: UIColor(Palette.navy), ink: .white, key: "via"))
+            var m = MapMarker(id: "via", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle", fill: UIColor(Palette.accent), ink: UIColor(Palette.onAccent), key: "via"))
             m.name = via.name
             m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
             m.importance = -1500

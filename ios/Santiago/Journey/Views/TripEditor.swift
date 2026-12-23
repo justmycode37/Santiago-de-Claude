@@ -43,40 +43,50 @@ struct TripEditor: View {
 
     private var ends: some View {
         HStack(spacing: 6) {
-            VStack(spacing: 0) {
-                row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.origin == nil)
-                line
-                if let via = store.via {
-                    row(.via, name: via.place.title, isPlaceholder: false) { store.via = nil; app.planTripAgain() }
-                    line
-                }
-                row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil, clear: app.to == nil ? nil : clear)
-            }
-            Button(action: swap) {
-                Image(systemName: "arrow.up.arrow.down").font(.system(size: 16, weight: .medium)).foregroundStyle(.primary)
-                    .frame(width: 44, height: 44)
-                    .background(.fill.tertiary, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(PressFade())
-            .disabled(app.to == nil || app.origin == nil)
-            .opacity(app.to == nil || app.origin == nil ? 0.4 : 1)
-            .accessibilityLabel("Swap start and destination")
+            rows
+            swapButton
         }
         .padding(.leading, 14)
         .padding(.trailing, 10)
         .animation(.snappy(duration: 0.25), value: store.via == nil)
     }
 
-    private var line: some View { Rectangle().fill(.quaternary).frame(height: 0.5).padding(.leading, 34) }
+    private var rows: some View {
+        VStack(spacing: 0) {
+            row(.from, name: app.from?.shownName ?? String(localized: "Your location"), isPlaceholder: app.origin == nil)
+            line
+            if let via = store.via {
+                row(.via, name: via.place.title, isPlaceholder: false, clear: { store.via = nil; app.planTripAgain() })
+                line
+            }
+            row(.to, name: app.to?.shownName ?? String(localized: "Where to?"), isPlaceholder: app.to == nil, clear: app.to == nil ? nil : { clear() })
+        }
+    }
+
+    private var swapButton: some View {
+        let isOff = app.to == nil || app.origin == nil
+        return Button(action: swap) {
+            Image(systemName: "arrow.up.arrow.down").font(.system(size: 16, weight: .medium)).foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .background(.fill.tertiary, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressFade())
+        .disabled(isOff)
+        .opacity(isOff ? 0.4 : 1)
+        .accessibilityLabel("Swap start and destination")
+    }
+
+    private var line: some View { Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 0.5).padding(.leading, 34) }
 
     /// One end: it opens the search; the small ✕ at its end empties it.
     private func row(_ end: TripEnd, name: String, isPlaceholder: Bool, clear: (() -> Void)? = nil) -> some View {
-        HStack(spacing: 0) {
+        let weight: Font.Weight = end == .to && !isPlaceholder ? .semibold : .regular
+        return HStack(spacing: 0) {
             Button { app.tripSheet = .end(end) } label: {
                 HStack(spacing: 12) {
                     mark(end).frame(width: 22)
-                    Text(verbatim: name).font(.body.weight(end == .to && !isPlaceholder ? .semibold : .regular)).foregroundStyle(isPlaceholder ? .secondary : .primary)
+                    Text(verbatim: name).font(.body.weight(weight)).foregroundStyle(isPlaceholder ? Color.secondary : Color.primary)
                         .lineLimit(size.isAccessibilitySize ? 2 : 1).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                 }
@@ -103,7 +113,7 @@ struct TripEditor: View {
     @ViewBuilder private func mark(_ end: TripEnd) -> some View {
         switch end {
         case .from: SantiagoPin(isFilled: false).frame(width: 17, height: 22)
-        case .via: Circle().strokeBorder(.secondary, lineWidth: 2.5).frame(width: 12, height: 12)
+        case .via: Circle().strokeBorder(Color.secondary, lineWidth: 2.5).frame(width: 12, height: 12)
         case .to: SantiagoPin(isFilled: true).frame(width: 17, height: 22)
         }
     }
@@ -168,10 +178,10 @@ struct SantiagoPin: View {
     var body: some View {
         ZStack {
             if isFilled {
-                Drop().fill(.primary, style: FillStyle(eoFill: true))
+                Drop().fill(Color.primary, style: FillStyle(eoFill: true))
             } else {
-                Drop(hasEye: false).stroke(.primary, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-                GeometryReader { g in Circle().fill(.primary).frame(width: g.size.width * 0.3).position(x: g.size.width / 2, y: g.size.width / 2) }
+                Drop(hasEye: false).stroke(Color.primary, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+                GeometryReader { g in Circle().fill(Color.primary).frame(width: g.size.width * 0.3).position(x: g.size.width / 2, y: g.size.width / 2) }
             }
         }
         .accessibilityHidden(true)

@@ -204,7 +204,7 @@ private struct WalkStep: View {
         } content: {
             Button { toggle(item.step, $focus) } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: item.target.isEmpty ? item.lead : "\(item.lead) \(item.target)").font(.body.weight(.semibold))
+                    Text(verbatim: item.target.isEmpty ? item.lead : "\(item.lead) \(item.target)").font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                     if !item.meta.isEmpty || item.stepFree {
                         WrapLayout(spacing: 12, lineSpacing: 3) {
                             if !item.meta.isEmpty { Text(verbatim: item.meta.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
