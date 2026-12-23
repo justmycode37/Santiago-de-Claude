@@ -114,6 +114,10 @@ final class OutdoorsDetourTests: XCTestCase {
     /// Replanned on the way: the slope is behind them. Without an answer all stays, the detour too.
     func testReplanning() async throws {
         await take(down)
+        // (the phone knows where it is: another start for the new way)
+        app.location.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 46.3, longitude: 7.8)])
+        for _ in 0..<200 where app.location.location == nil { await Task.yield() }
+        XCTAssertNotNil(app.location.location)
         engine.plan = { _ in throw KanteError(reason: .down) }
         store.replan(try XCTUnwrap(store.selected).id, part: 1, kmIn: 0, here: SportPoint(7.8, 46.3).coordinate)
         XCTAssertEqual(store.detour, down)
@@ -125,6 +129,15 @@ final class OutdoorsDetourTests: XCTestCase {
         engine.plan = { _ in throw KanteError(reason: .down) }
         await store.refresh()
         XCTAssertEqual(store.detour, down)
+        // an answer from here: the way down to the valley is behind them
+        engine.plan = { _ in .with { $0.journeys = [Fx.direct("c", dep: 90)] } }
+        // (the simulator may report a position of its own meanwhile)
+        let here = try XCTUnwrap(app.location.location).coordinate
+        store.replan(try XCTUnwrap(store.selected).id, part: 1, kmIn: 0, here: here)
+        await store.settled()
+        XCTAssertNil(store.detour)
+        XCTAssertNil(app.from)
+        XCTAssertEqual(engine.asked.last.map { Double($0.from.pos.latE7) / 1e7 } ?? 0, here.latitude, accuracy: 1e-6)
     }
 
     func testASavedJourneyTakesNoDetour() async throws {
