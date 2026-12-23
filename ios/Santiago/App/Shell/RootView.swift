@@ -21,7 +21,7 @@ struct RootView: View {
         .animation(.smooth(duration: 0.32), value: app.searching)
         .animation(.smooth(duration: 0.28), value: sheetIsUp)
         .modifier(ShellNotices(isOn: !sheetIsUp))
-        .modifier(MenuBlur(menu: app.menu))
+        .modifier(UnderMenu(menu: app.menu))
         .overlay { SideMenu(menu: app.menu) }
         .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { if $0 < 60 { foot = $0 } } // (more is the keyboard)

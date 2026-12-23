@@ -1,20 +1,20 @@
 import AVFoundation
 import SwiftUI
 
-/// The side menu (docs/layout.md): its words slide in over the page, which blurs behind them. No panel and no edge.
+/// The side menu (docs/layout.md): its words slide in over the page, which blurs behind them, more at their side
+/// (`MenuBackdrop`). No panel and no edge.
 struct SideMenu: View {
     let menu: MenuState
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
-    @Environment(\.layoutDirection) private var direction
-
-    private var isMirrored: Bool { direction == .rightToLeft }
 
     /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
         ZStack {
-            if !MenuPart.ground.isLeftOut {
-                ground.modifier(MenuFade(menu: menu)).contentShape(Rectangle()).onTapGesture { menu.close() }.accessibilityHidden(true)
-            }
+            Group { if isOpaque { Palette.sheet.ignoresSafeArea().modifier(MenuFade(menu: menu)) } else if !MenuPart.blur.isLeftOut { MenuBackdrop(menu: menu) } else { Color.clear } }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { menu.close() }
+                .accessibilityHidden(true)
             if !MenuPart.list.isLeftOut { SideMenuList(menu: menu).modifier(MenuFade(menu: menu, slides: true)) }
             if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu) }.modifier(MenuFade(menu: menu, from: 0.5)) }
         }
@@ -22,15 +22,6 @@ struct SideMenu: View {
         .accessibilityHidden(!menu.isOpen)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { menu.close() }
-    }
-
-    /// The page's own colour over it, more where the words are.
-    @ViewBuilder private var ground: some View {
-        if isOpaque { Palette.sheet.ignoresSafeArea() } else {
-            LinearGradient(stops: [.init(color: Palette.sheet.opacity(0.9), location: 0.25), .init(color: Palette.sheet.opacity(0.7), location: 0.6), .init(color: Palette.sheet.opacity(0.3), location: 1)],
-                           startPoint: isMirrored ? .trailing : .leading, endPoint: isMirrored ? .leading : .trailing) // (a gradient does not turn round by itself)
-                .ignoresSafeArea()
-        }
     }
 }
 
