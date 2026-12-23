@@ -2,181 +2,168 @@ import CoreLocation
 import Foundation
 import simd
 
-/// One piece of the land as the graphics chip draws it: 64 × 64 squares over a part of a tile. The shader (`LandShader`) has the same.
-nonisolated struct LandPatch: BitwiseCopyable, Sendable {
-    /// Metres round the eye, east and north, of its north-west corner; its width and height.
-    var place = SIMD4<Float>.zero
-    /// Where it lies in its tile and in the coarser one it is mixed with: the corner, and the size (0…1).
-    var fine = SIMD4<Float>.zero, coarse = SIMD4<Float>.zero
-    /// The lowest height of each tile (above the eye) and how much there is above it.
-    var heights = SIMD4<Float>.zero
-    /// Where the coarser one begins to take over (metres from the eye) and 1 / how long it takes, how much of its own tile has come in, how deep its skirt hangs.
-    var morph = SIMD4<Float>.zero
-    /// The slices of the two tiles; which level it is; how many squares are drawn as one.
-    var layers = SIMD4<UInt32>.zero
-}
-
-/// A tile of the land that is on the graphics chip.
+/// A tile of the land that is on the graphics chip, as the choice of what is drawn sees it.
 nonisolated struct LandSlot: Sendable {
-    var layer: Int
-    var low: Float, range: Float
-    var quarters: [LandTile.Quarter]
-    /// When it begins to show, seconds.
-    var born: Double
-    /// The frame it was last of use.
-    var used = 0
+    let sheet: LandSheet
+    /// How far down its height the line between its northern and its southern children lies: not quite the middle on Mercator's map.
+    let waist: Double
+    /// How far it is from the tile above it.
+    let steps: LandSheet.Steps
+    /// Which of the store's places it is in.
+    var place: Int
+    /// When it begins to show, seconds, and the frame it was last of use.
+    var born: Double, used = 0
+
+    init(_ sheet: LandSheet, steps: LandSheet.Steps, place: Int, born: Double) {
+        (self.sheet, self.steps, self.place, self.born) = (sheet, steps, place, born)
+        let k = sheet.key, n = Double(1 << Int(k.level)), r = sheet.rect
+        waist = (LocalFrame.y((Double(k.y) + 0.5) / n * 180 - 90) - r.north) / r.height
+    }
 }
 
-/// Which pieces of the land are drawn, and which tiles are missing for it: a tree of squares cut finer the nearer they are.
-///
-/// Near the end of a level's reach its land turns into that of the next coarser level (`morph`), so there is no edge between
-/// the two and nothing jumps when the camera moves. A piece takes its heights from the finest tile there is above it: that is the overview
-/// in the app when nothing else came, so there is always land.
-nonisolated struct LandTree: Sendable {
-    /// Tiles are used from here (always there) …
-    static let first = 6
-    /// … to here: more than a metre between its points nobody sees.
-    static let last = 17
-    /// Seconds a new tile takes to come in.
-    static let fade = 0.2
-    /// Squares of a piece.
-    static let cells = LandGrid.cells / 2
-    /// Metres from north to south, of a piece of level 0.
-    static let span = 20_015_087.0
+/// What the shader has to know of a tile, or of a quarter of it: `LandShader` has the same.
+nonisolated struct LandPlace: BitwiseCopyable, Sendable {
+    /// Metres round the eye, east and north, of the north-west corner; metres to the east and to the south.
+    var place = SIMD4<Float>.zero
+    /// Its lowest height above the eye, how much there is above that, how much of all heights is seen (they grow as the map tilts), how deep the skirt hangs.
+    var heights = SIMD4<Float>.zero
+    /// Metres from the eye where the coarser level begins to take over, 1 / how long that takes, how much of the tile has come in.
+    var morph = SIMD4<Float>.zero
+    /// Which part of the tile is drawn: x and y are above zero in it, (point − xy) · zw.
+    var cut = SIMD4<Float>.zero
+}
 
-    private(set) var patches: [LandPatch] = []
+/// A run of triangles of one tile.
+nonisolated struct LandRun: Sendable {
+    var place: Int, uniform: Int, first: Int, count: Int
+}
+
+/// Which tiles of the land are drawn, and which are missing for it.
+///
+/// A tile gives way to its four children when it would be off by too much on the screen; a child that is not there yet leaves its quarter to its parent, so
+/// there is always land. Towards the end of a level's reach its points move onto the next coarser level (by distance), and a tile
+/// that arrives starts there as well (by time): there is no edge between two levels and nothing jumps.
+nonisolated struct LandTree: Sendable {
+    /// Always there, from the overview in the app.
+    static let first = 6
+    static let last = 18
+    /// Seconds a new tile takes to come in.
+    static let fade = 0.25
+    /// How far a level is off, as a share of its nominal error: 95 of 100 points are nearer (0.5 … 0.9, measured in the Alps and in Bern).
+    static let share = 0.7
+    /// Triangles of land at most.
+    static let most = 600_000
+
+    private(set) var places: [LandPlace] = [], runs: [LandRun] = []
     private(set) var wishes: [TileQueue.Wish] = []
-    /// How many triangles there are in it.
-    private(set) var triangles = 0
+    private(set) var triangles = 0, tiles = 0
     /// Something is still coming in: another frame has to follow.
     private(set) var moving = false
+    /// Grows while there are too many triangles: the land may be off by that much more.
+    private(set) var strain = 1.0
 
     private var stack: [TileKey] = []
-    private var wished: Set<TileKey> = []
 
-    /// How far a piece of a level is used, in its own heights, for a land that may be off by `error` points.
-    static func reach(_ error: Double) -> Double { 7 / max(0.5, error) }
+    /// How far from the eye tiles of a level are used, metres.
+    /// - Parameter error: points the coarser level may be off
+    static func reach(_ level: Int, error: Double, focal: Double) -> Double { LandGrid.nominal(level - 1) * share * focal / error }
 
     /// - Parameters:
     ///   - error: points the land may be off (`Budget.Quality.error`)
     ///   - slots: the tiles that are there. What is used of them is marked with `count`
     ///   - empty: tiles that do not exist
     mutating func choose(_ frame: WorldFrame, error: Double, count: Int, slots: inout [TileKey: LandSlot], empty: Set<TileKey>) {
-        patches.removeAll(keepingCapacity: true)
+        places.removeAll(keepingCapacity: true)
+        runs.removeAll(keepingCapacity: true)
         wishes.removeAll(keepingCapacity: true)
-        wished.removeAll(keepingCapacity: true)
-        (triangles, moving) = (0, false)
-        let reach = Self.reach(error), eye = frame.eye, anchor = frame.anchor
-        let roots = LandGrid.bounds(Self.first + 1)
         stack.removeAll(keepingCapacity: true)
-        for y in roots.y { for x in roots.x { stack.append(TileKey(Self.first + 1, x, y)) } }
+        (triangles, tiles, moving) = (0, 0, false)
+        let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor, rise = frame.rise
+        let roots = LandGrid.bounds(Self.first)
+        for y in roots.y { for x in roots.x {
+            let k = TileKey(Self.first, x, y)
+            if slots[k] != nil { stack.append(k) } else { wishes.append(TileQueue.Wish(key: k, rank: 0)) }
+        } }
 
-        while let node = stack.popLast() {
-            let level = Int(node.level), rect = LandGrid.rect(node)
-            // The finest tile there is for it, and the next one above that.
-            let ideal = LandGrid.parent(node)
-            var at = ideal, fine: LandSlot?
-            while at.level >= Self.first { if let s = slots[at], s.born <= frame.time { fine = s; break }; at = LandGrid.parent(at) }
-            guard let fine else { continue }
-            let quarter = at == ideal ? (node.y & 1 == 1 ? 0 : 2) + Int(node.x & 1) : nil
-
-            let low: Double, high: Double
-            if let quarter { (low, high) = (Double(fine.quarters[quarter].low), Double(fine.quarters[quarter].high)) } else { (low, high) = (Double(fine.low), Double(fine.low + fine.range)) }
-            let slack = LandGrid.error(Int(at.level)) * 1.5
-            let west = (rect.west - anchor.x) / anchor.metre, east = (rect.east - anchor.x) / anchor.metre
-            let north = (anchor.y - rect.north) / anchor.metre, south = (anchor.y - rect.south) / anchor.metre
-            let from = SIMD3(west, south, low - slack), to = SIMD3(east, north, high + slack)
-            let gap = simd_max(simd_max(from - eye, eye - to), .zero), away = max(1, simd_length(gap))
-            let size = north - south
-            guard frame.sees(low: from - SIMD3(0, 0, LandCurve.drop(away + size)), high: to) else { continue }
-
-            if level <= Self.last, away < reach * size, !empty.contains(ideal) {
-                let (x, y) = (Int(node.x) * 2, Int(node.y) * 2)
-                for k in 0..<4 { stack.append(TileKey(level + 1, x + k & 1, y + k >> 1)) }
-                // (its own tile would not be drawn, but shows something sooner)
-                if at.level + 2 < ideal.level { wish(LandGrid.parent(ideal, up: Int(ideal.level - at.level) / 2), away * 0.25, slots, empty) }
-                continue
+        while let key = stack.popLast(), let slot = slots[key] {
+            slots[key]?.used = count
+            let level = Int(key.level), sheet = slot.sheet, rect = sheet.rect, mine = Self.reach(level, error: off, focal: frame.focal), next = mine / 2
+            let west = (rect.west - anchor.x) / anchor.metre, north = (anchor.y - rect.north) / anchor.metre
+            let wide = rect.width / anchor.metre, tall = rect.height / anchor.metre
+            func box(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, _ low: Float, _ high: Float) -> (SIMD3<Double>, SIMD3<Double>) {
+                (SIMD3(west + x0 * wide, north - y1 * tall, frame.up(Double(low))), SIMD3(west + x1 * wide, north - y0 * tall, frame.up(Double(high))))
             }
-            if at != ideal { wish(ideal, away, slots, empty) }
+            func away(_ b: (SIMD3<Double>, SIMD3<Double>)) -> Double { simd_length(simd_max(simd_max(b.0 - eye, eye - b.1), .zero)) }
+            func seen(_ b: (SIMD3<Double>, SIMD3<Double>)) -> Bool {
+                let d = away(b)
+                return frame.sees(low: d < LandCurve.begin / 2 ? b.0 : b.0 - SIMD3(0, 0, LandCurve.drop(d + simd_length(b.1 - b.0))), high: b.1)
+            }
 
-            slots[at]?.used = count
-            var above = LandGrid.parent(at), coarse: LandSlot?
-            while above.level >= Self.first { if let s = slots[above], s.born <= frame.time { coarse = s; break }; above = LandGrid.parent(above) }
-            if coarse != nil { slots[above]?.used = count }
+            // Each quarter is drawn by a child, or by the tile itself.
+            var own = 0
+            for q in 0..<4 {
+                let (x, y) = (q & 1, q >> 1), child = LandGrid.child(key, q), there = slots[child]
+                var low = Float.infinity, high = -Float.infinity
+                if let there { (low, high) = (there.sheet.low, there.sheet.low + there.sheet.range) } else {
+                    for r in y * 2...y * 2 + 1 { for c in x * 2...x * 2 + 1 where sheet.parts[r * 4 + c].count > 0 { low = min(low, sheet.parts[r * 4 + c].low); high = max(high, sheet.parts[r * 4 + c].high) } }
+                    // (what the finer one will add)
+                    let more = Float(LandGrid.nominal(level))
+                    (low, high) = (low - more, high + more)
+                }
+                let b = box(x == 0 ? 0 : 0.5, y == 0 ? 0 : slot.waist, x == 0 ? 0.5 : 1, y == 0 ? slot.waist : 1, low, high)
+                guard seen(b) else { continue }
+                let d = away(b)
+                if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child) {
+                    if there != nil { stack.append(child); continue }
+                    wishes.append(TileQueue.Wish(key: child, rank: TileQueue.rank(away: d) * Float(level) / 18))
+                }
+                own |= 1 << q
+            }
+            guard own != 0 else { continue }
 
-            // (the next coarser level takes over where this one ends; a tile from further up already is that)
-            let end = 2 * reach * size, begin = end * 0.7
-            let shown = coarse == nil ? 1 : min(1, (frame.time - fine.born) / Self.fade)
+            tiles += 1
+            let shown = min(1, max(0, (frame.time - slot.born) / Self.fade))
             if shown < 1 { moving = true }
-            let morphs = coarse != nil && at == ideal
-            var p = LandPatch()
-            p.place = SIMD4(Float(west - eye.x), Float(north - eye.y), Float(east - west), Float(north - south))
-            p.fine = Self.part(rect, of: LandGrid.rect(at))
-            p.coarse = coarse == nil ? p.fine : Self.part(rect, of: LandGrid.rect(above))
-            let c = coarse ?? fine
-            p.heights = SIMD4(Float(Double(fine.low) - eye.z), fine.range, Float(Double(c.low) - eye.z), c.range)
-            p.morph = SIMD4(morphs ? Float(begin) : 1e9, morphs ? Float(1 / (end - begin)) : 0, Float(shown * shown * (3 - 2 * shown)), Float(LandGrid.error(max(Self.first, level - 2)) * 1.5))
-            // Fewer triangles where the land is even.
-            var step = 1
-            if let quarter {
-                let loss = fine.quarters[quarter].loss, most = Float(error * 0.25 * away / frame.focal)
-                for k in 0..<4 where loss[k] <= most { step = 2 << k }
-            } else {
-                step = min(16, 1 << Int(ideal.level - at.level)) // (there is no more in it)
+            var p = LandPlace()
+            p.place = SIMD4(Float(west - eye.x), Float(north - eye.y), Float(wide), Float(tall))
+            let hang = max(0.5, Double(slot.steps.edge) * 1.5, LandGrid.nominal(level) * 1.5)
+            p.heights = SIMD4(Float(frame.up(Double(sheet.low)) - eye.z), sheet.range * Float(rise), Float(rise), Float(hang * rise))
+            p.morph = SIMD4(level == Self.first ? 1e9 : Float(mine * 0.7), Float(1 / (mine * 0.3)), Float(shown * shown * (3 - 2 * shown)), 0)
+
+            func add(_ p: LandPlace, _ quarter: Int?) {
+                let n = places.count
+                places.append(p)
+                var first = 0, count = 0
+                func close() { if count > 0 { runs.append(LandRun(place: slot.place, uniform: n, first: first, count: count)); triangles += count / 3 } }
+                for i in 0...16 {
+                    let part = sheet.parts[i]
+                    guard part.count > 0 else { continue }
+                    let (x0, y0, x1, y1) = (Double(part.west) / 32767, Double(part.north) / 32767, Double(part.east) / 32767, Double(part.south) / 32767)
+                    if let q = quarter, i < 16 {
+                        guard q & 1 == 0 ? x0 < 0.5 : x1 > 0.5, q >> 1 == 0 ? y0 < slot.waist : y1 > slot.waist else { continue }
+                    }
+                    guard i == 16 || seen(box(x0, y0, x1, y1, part.low, part.high)) else { continue }
+                    if first + count == Int(part.first), count > 0 { count += Int(part.count) } else { close(); (first, count) = (Int(part.first), Int(part.count)) }
+                }
+                close()
             }
-            p.layers = SIMD4(UInt32(fine.layer), UInt32(c.layer), UInt32(level), UInt32(step))
-            patches.append(p)
-            let n = Self.cells / step
-            triangles += n * n * 2 + n * 8
+            if own == 15 { p.cut = SIMD4(-1, -1, 1, 1); add(p, nil) } else {
+                for q in 0..<4 where own >> q & 1 == 1 {
+                    p.cut = SIMD4(0.5, Float(slot.waist), q & 1 == 0 ? -1 : 1, q >> 1 == 0 ? -1 : 1)
+                    add(p, q)
+                }
+            }
         }
-    }
-
-    private mutating func wish(_ k: TileKey, _ away: Double, _ slots: [TileKey: LandSlot], _ empty: Set<TileKey>) {
-        guard LandGrid.exists(k), slots[k] == nil, !empty.contains(k), wished.insert(k).inserted else { return }
-        wishes.append(TileQueue.Wish(key: k, rank: TileQueue.rank(away: away)))
-    }
-
-    /// Where a piece of Mercator's map lies in a tile, each 0…1.
-    static func part(_ r: MercatorRect, of t: MercatorRect) -> SIMD4<Float> {
-        SIMD4(Float((r.west - t.west) / t.width), Float((r.north - t.north) / t.height), Float(r.width / t.width), Float(r.height / t.height))
+        // (slowly up, more slowly down: it must not swing)
+        let load = Double(triangles) / Double(Self.most)
+        if load > 1 { strain = min(4, strain * 1.04) } else if load < 0.8, strain > 1 { strain = max(1, strain * 0.99) }
+        if load > 1 && strain < 4 { moving = true }
     }
 }
 
-/// The earth is round: what is far away stands lower. Nothing is drawn so far away but the land, so near the camera, where houses stand, it is flat.
+/// The earth is round: what is far away stands lower. Near the camera, where houses stand, it is flat.
 nonisolated enum LandCurve {
     /// Metres from the eye where it begins, and the earth's radius as the bent light sees it.
     static let begin = 12_000.0, radius = 6_371_000 * 1.15
     static func drop(_ away: Double) -> Double { let d = max(0, away - begin); return d * d / (2 * radius) }
-}
-
-/// The heights of the land as it is drawn, for everything that stands on it.
-nonisolated struct LandHeights: Sendable {
-    /// The tiles that are on the graphics chip, their heights in memory (mapped from the disk).
-    private var tiles: [TileKey: (blob: TileBlob, low: Float, range: Float, rect: MercatorRect)] = [:]
-    /// Grows with every tile that comes or goes, and where the last one was: what stands there looks again.
-    private(set) var version = 0
-    private(set) var changed: MercatorRect?
-
-    mutating func add(_ k: TileKey, _ blob: TileBlob) {
-        let head = blob.array(0, as: Float.self)
-        guard head.count == 2 else { return }
-        let rect = LandGrid.rect(k)
-        tiles[k] = (blob, head[0], head[1], rect)
-        (version, changed) = (version + 1, rect)
-    }
-    mutating func remove(_ k: TileKey) { tiles[k] = nil }
-
-    /// Metres above the sea; nil where there is no land (yet).
-    func height(at p: CLLocationCoordinate2D) -> Double? { height(LocalFrame.x(p.longitude), LocalFrame.y(p.latitude), p) }
-
-    private func height(_ x: Double, _ y: Double, _ p: CLLocationCoordinate2D) -> Double? {
-        var k = LandGrid.key(LandTree.last, p)
-        while k.level >= LandTree.first {
-            if let t = tiles[k] {
-                return Double(t.blob.read(2, as: UInt16.self) { LandTile.height($0, t.low, t.range, (x - t.rect.west) / t.rect.width, (y - t.rect.north) / t.rect.height) })
-            }
-            k = LandGrid.parent(k)
-        }
-        return nil
-    }
 }
