@@ -76,7 +76,8 @@ enum StationShader {
 
     inline float3 stationColour(Out in, constant World& w) {
         int dark = w.dark > 0.5;
-        float3 c = tones[dark][in.tone], n = normalize(in.n);
+        // (roofs and walls have the tones of all houses)
+        float3 c = in.tone == 6 ? w.roof.rgb : in.tone == 7 ? w.wall.rgb : tones[dark][in.tone], n = normalize(in.n);
         n = dot(n, in.p) > 0 ? -n : n;
         if (in.tone == kTrack || in.tone == kStreet) {
             float2 at = in.uv / float2(32, 512);
@@ -94,7 +95,11 @@ enum StationShader {
         c *= 0.45 + 0.55 * in.shade;
         if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.uv.y / 32) / 3.5) * (in.tone == 7 ? 1 : 0.0);
         // a station is a shade of petrol apart from the houses
-        if (in.tone != kSign && in.tone != kFace && in.tone != kInk) c *= dark ? float3(0.94, 1.0, 1.03) : float3(0.968, 0.990, 1.0);
+        if (in.tone != kSign && in.tone != kFace && in.tone != kInk) {
+            // (`BuildingShader`'s for its houses, half of it for what lies on the ground)
+            float3 petrol = dark ? float3(0.87, 1.04, 1.09) : float3(0.915, 0.965, 0.972);
+            c *= in.tone == 6 || in.tone == 7 ? petrol : mix(float3(1), petrol, 0.5);
+        }
         return hazed(w, c, in.p);
     }
 
