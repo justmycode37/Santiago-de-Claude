@@ -52,6 +52,7 @@ struct NowPage: View {
                 QuietRow(symbol: role.icon.symbol, title: role == .home ? Text("Set home") : Text("Set work")) { search.startAssigning(role) }
             }
         }
+        .padding(.top, needsLocation || store.cards.isEmpty ? 8 : 0) // (a row without a card's edge, right under the heading)
         .animation(.smooth, value: store.cards.map(\.id))
     }
 
@@ -130,8 +131,8 @@ struct LeaveCard: View {
             if let next {
                 if let line = next.lineText {
                     Text(verbatim: [line, next.insteadOf == nil ? next.platform : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
-                    if next.insteadOf != nil, let p = next.platform {
-                        Label { Text(verbatim: p) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
+                    if let old = next.insteadOf, let p = next.platform {
+                        Label { Text("\(Text(verbatim: old).strikethrough()) \(Text(verbatim: p))") } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
                     }
                 } else { Text("On foot") }
                 Text("there \(SwissTime.clock(UInt32(next.arrive)))").monospacedDigit()
@@ -230,6 +231,7 @@ struct QuietRow: View {
                 Image(systemName: "chevron.forward").font(.footnote.weight(.medium)).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
             .padding(.horizontal, 18)
+            .padding(.vertical, 8)
             .frame(minHeight: 56)
             .contentShape(Rectangle())
         }

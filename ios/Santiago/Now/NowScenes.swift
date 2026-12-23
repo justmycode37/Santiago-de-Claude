@@ -5,9 +5,9 @@ enum NowScenes {
     /// The cards of the scene asked for; nil: the page asks for its own.
     static func stand(_ app: AppModel, _ search: SearchStore) -> NowStore? {
         #if DEBUG
-        guard let scene = DebugScene.requested?.name, ["now", "now-offline", "now-late"].contains(scene) else { return nil }
+        guard let scene = DebugScene.requested?.name, ["now", "now-first", "now-offline", "now-late"].contains(scene) else { return nil }
         let store = NowStore(app: app, search: search, online: { scene != "now-offline" })
-        store.show(cards(scene))
+        store.show(scene == "now-first" ? [] : cards(scene)) // (the simulator may have searched before)
         return store
         #else
         return nil
