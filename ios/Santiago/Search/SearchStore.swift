@@ -98,6 +98,7 @@ final class SearchStore {
         SearchScenes.store = self
         #endif
         mapReturn = MapReturn(map: app.map)
+        app.whenMapIsTaken = { [weak self] in self?.mapIsTaken(ofList: $0) }
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
         history.whenCleared = { PlaceImages.forget() }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }

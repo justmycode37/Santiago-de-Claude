@@ -35,6 +35,14 @@ enum SheetRoute: Hashable {
         default: return false
         }
     }
+
+    /// Of a trip that was planned.
+    var isTrip: Bool {
+        switch self {
+        case .journeys, .journeyDetail, .tracking: return true
+        default: return false
+        }
+    }
 }
 
 /// What opens from the trip's card.
@@ -75,6 +83,8 @@ final class AppModel {
     var isPeeking: Bool { page == .map && detent == .peek }
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
+    /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.
+    var footInset: CGFloat = 34
     /// How tall the strip over the tabs is (App/Shell/Strip.swift).
     var stripHeight: CGFloat = 54
     /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (Map/MapTopBar.swift); 0 without one.
@@ -140,23 +150,35 @@ final class AppModel {
         }
         let hadNone = mapPath.isEmpty
         page = paths.open(route, needsMap: route.needsMap, on: page)
+        if page == .map { freeMap(ofList: false) }
         if page == .map, hadNone || detent == .peek { detent = .half }
         searching = false
     }
 
     /// A page is chosen: what was open on it is there again; chosen once more, its first screen.
     func show(_ to: AppPage) {
-        if page == to { popToRoot() }
+        if page == to {
+            let had = paths.everywhere.contains(where: \.isTrip)
+            popToRoot()
+            // (its line would stay on the map, and the next search start from it)
+            if had, journeys.followedID == nil, !paths.everywhere.contains(where: \.isTrip) { journeys.end() }
+        }
         page = to
         searching = false
     }
 
     /// "Show on map": the trip that is open goes on over the map.
     func showOnMap() {
+        freeMap(ofList: true)
         paths.moveToMap(from: page)
         page = .map
         detent = .half
     }
+
+    /// Something else takes the map: a tap on it is no longer Home or Work, and with `ofList` the search's list goes from under it.
+    func freeMap(ofList: Bool) { whenMapIsTaken?(ofList) }
+    /// (the search's: SearchStore.attach)
+    @ObservationIgnored var whenMapIsTaken: ((_ ofList: Bool) -> Void)?
 
     /// Journeys, or one of them, are open over the map: the trip's card is at its top.
     var showsTrip: Bool {
