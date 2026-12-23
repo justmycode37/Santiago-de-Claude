@@ -114,8 +114,8 @@ def wing_roofs(b):
                 m = s * x; w, y, z0, z1 = 1.05, YB + 0.55, 444.1, 447.1; b.face([(m + w, y, z0), (m - w, y, z0), (m - w, y, 445.9), (m, y, z1), (m + w, y, 445.9)], S) if b.lod < 2 else b.face([(m + w, y, z0), (m - w, y, z0), (m, y, z1)], S)
                 if b.lod < 2: b.face([(m + 0.6, y + 0.04, 444.5), (m - 0.6, y + 0.04, 444.5), (m - 0.6, y + 0.04, 445.9), (m + 0.6, y + 0.04, 445.9)], 'glass')
                 for t in (-1, 1):
-                    e = 445.9 if b.lod < 2 else z0; k = 1.15; p = [(m, y + 0.12, z1 + 0.05), (m + t * w * k, y + 0.12, e - 0.1), (m + t * w * k, 19.0, e - 0.1), (m, 19.0, z1 + 0.05)]; b.face(p[::-t], T)
-                    if b.lod < 2: q = [(m + t * w, y, z0), (m + t * w, 19.6, z0), (m + t * w, 19.6, 445.95), (m + t * w, y, 445.95)]; b.face(q[::t], S)
+                    e = 445.9 if b.lod < 2 else z0; k = 1.15; p = [(m, y + 0.03, z1 + 0.05), (m + t * w * k, y + 0.03, e - 0.1), (m + t * w * k, 19.0, e - 0.1), (m, 19.0, z1 + 0.05)]; b.face(p[::-t], T)
+                    if b.lod < 2: q = [(m + t * w, y, z0), (m + t * w, 19.6, z0), (m + t * w, 19.6, 445.95), (m + t * w, y, 445.95)]; b.face(q[::-t], S)
 
 
 # -- along the tracks
