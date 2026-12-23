@@ -202,7 +202,7 @@ in the app, so they are there first. `ios/docs/landmarks.md` has the method, the
 ### Bridges
 The terrain has no bridges: without them roads and rails dive into every valley. `scripts/make-bridges.py` reads the bridges of swissTLM3D once (60,857 pieces) and writes `Data/Map/bridges.bin` (1.3 MB, in the app, so there
 is nothing to load): the middle line of each piece with its height, its width, what runs on it, whether another piece goes on at its ends, and the first eight digits of its UUID. How it is built (arch, truss,
-ropes …) is OpenStreetMap's word, from the web's `bridges/`. Pieces side by side at one height, two tracks or a road and its pavements, lie on one body. Where the survey has several tracks with their points in one mesh (89 times, as at the Lorraine viaduct in Bern) each track is followed for itself; 515 pieces have no readable shape and are left out. `scripts/prove-bridges.py` reads the file back, looks at
+ropes …) is OpenStreetMap's word, from the web's `bridges/`; where that has none, a bridge that is of stone for Wikidata (22, as Wiesen, Schmittentobel, Brusio) has arches. Nine bridges in ten have no such word and get a slab with piers. Pieces side by side at one height, two tracks or a road and its pavements, lie on one body. Where the survey has several tracks with their points in one mesh (89 times, as at the Lorraine viaduct in Bern) each track is followed for itself; 515 pieces have no readable shape and are left out. `scripts/prove-bridges.py` reads the file back, looks at
 known bridges and asks swisstopo's height service about the ends: half of them are within 7 cm of the land, 96 % within 2.5 m.
 
 - **`BridgeMesh`** builds the bridges of a square of 1.7 km away from the main thread: a slab with a round edge, piers or a wall down to the land, arches where the bridge is one of arches (20 m each under rails, as
@@ -214,7 +214,7 @@ known bridges and asks swisstopo's height service about the ends: half of them a
 - **Height for what moves**: `WorldContext.decks` (`WorldDecks.deck(at:toward:on:)`) says how high the deck is on which a train, a bus or a walker is, the ends included. The direction tells a deck from the one below it; without one there is an answer only
   where there is no doubt. On a Mac 0.4 to 0.65 µs each.
 - **Cost**, on a Mac: 4,000 triangles at the Landwasser viaduct, 27,000 in Bern, 41,000 to 45,000 in Zürich, in at most 13 squares of one draw each and 1.4 MB. They count in the frame's triangles, so the trees make room.
-- **Not as in reality**: the Sitter viaduct's main span is a steel truss; the data says arch, so it has arches all along. The best known bridges can get models of their own, as the landmarks have.
+- **Not as in reality**: the Sitter viaduct's main span is a steel truss; the data says arch, so it has arches all along; Wiesen's middle arch is 55 m wide, not 20; Langwies stands on piers and not on its one great arch. The best known bridges can get models of their own, as the landmarks have.
 - A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn, nor its body: the footbridge of the Welle in Bern is 13 of them, and stands in its model. swisstopo's tiles hold
   each piece twice, once under its UUID and once under a "kml_…" name.
 - **Tunnels** need nothing: the land is closed over them, and the picture of the ground dashes them.

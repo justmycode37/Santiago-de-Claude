@@ -3,7 +3,8 @@
 what runs on them cross a valley at their real height, without a connection too.
 
 From swisstopo's swissTLM3D (3D tiles): of each piece the middle line with its height, its width, its kind and the first half of its UUID (by which a landmark says
-that it stands for it, `replaces`). How a bridge is built (`bridge:structure` of OpenStreetMap) comes from the web's `bridges/`, by the piece's number.
+that it stands for it, `replaces`). How a bridge is built (`bridge:structure` of OpenStreetMap) comes from the web's `bridges/`, by the piece's number;
+where that says nothing, a bridge that is of stone for Wikidata is one of arches.
 Pieces that run side by side at one height (two tracks, a road and its pavements) lie on one body: its middle line, and how far it reaches to either side.
 
 The file: "SNBR", a version, then all of it packed with raw deflate: the numbers of pieces and bodies, and columns, each with its length before it (see `write`).
@@ -11,7 +12,7 @@ The file: "SNBR", a version, then all of it packed with raw deflate: the numbers
 
 Usage: python ios/scripts/make-bridges.py --cache folder       (numpy, scipy, DracoPy; 160 MB are loaded into the folder the first time)
 """
-import argparse, collections, functools, glob, json, math, pathlib, pickle, struct, sys, time, zlib
+import argparse, collections, functools, glob, json, math, pathlib, pickle, struct, sys, time, urllib.parse, zlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -192,6 +193,38 @@ def structures():
             if "s" in b:
                 out[b["i"]] = STRUCTURES.index(b["s"])
     return out
+
+
+STONE = """SELECT DISTINCT ?bridge ?place ?length WHERE { ?bridge wdt:P17 wd:Q39; wdt:P625 ?place; wdt:P31/wdt:P279* wd:Q12280; wdt:P186 ?of. ?of rdfs:label ?name. OPTIONAL { ?bridge wdt:P2043 ?length }
+  FILTER(LANG(?name) = "en" && ?name IN ("stone"@en, "masonry"@en, "natural stone"@en)) }"""
+
+
+def of_stone(all_, known, cache):
+    """`known`, and the bridges of stone: Wikidata's place (CC0) is on one of the pieces, and one as long as it says."""
+    kept = pathlib.Path(cache) / "stone.json"
+    if not kept.exists():
+        kept.write_bytes(tool_lib.http_get("https://query.wikidata.org/sparql?format=json&query=" + urllib.parse.quote(STONE)))
+    known, n = dict(known), 0
+    wide = [p for p in all_ if p[2] not in (PATH, STAIRS)]
+    lines = [np.column_stack(metres(p[5][:, 0], p[5][:, 1])) for p in wide]
+    longs = np.array([np.hypot(*np.diff(l, axis=0).T).sum() for l in lines])
+    for b in json.loads(kept.read_bytes())["results"]["bindings"]:
+        at = np.array(metres(*map(float, b["place"]["value"][6:-1].split())))
+        given = float(b["length"]["value"]) if "length" in b else None
+        best = None
+        for p, l, long in zip(wide, lines, longs):
+            if np.abs(l[0] - at).max() > long + 30 or given and not 0.5 < long / given < 2:
+                continue
+            v = np.diff(l, axis=0)
+            t = np.clip(((at - l[:-1]) * v).sum(1) / np.maximum((v * v).sum(1), 1e-9), 0, 1)
+            away = np.hypot(*(l[:-1] + t[:, None] * v - at).T).min()
+            if away < max(6, 0.15 * long) and (best is None or away < best[0]):
+                best = away, -p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0]
+        if best and best[1] not in known:
+            known[best[1]] = STRUCTURES.index("arch")
+            n += 1
+    print(f"{n} more are of stone")
+    return known
 
 
 class Find:
@@ -420,7 +453,8 @@ if __name__ == "__main__":
     found = pieces(a.cache)
     if len(found) < 55_000:
         sys.exit(f"only {len(found)} bridges: nothing written")
-    all_, body, joined, bods = make(found, structures())
-    data = write(all_, body, joined, bods, structures())
+    built = of_stone(found, structures(), a.cache)
+    all_, body, joined, bods = make(found, built)
+    data = write(all_, body, joined, bods, built)
     OUT.write_bytes(data)
     print(f"{len(all_)} pieces, {sum(b >= 0 for b in body)} of them on {len(bods)} bodies, {len(data) / 1e6:.2f} MB, {time.time() - t:.0f} s: {OUT}")
