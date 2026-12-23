@@ -31,7 +31,7 @@ struct EventsScreen: View {
                 Section {
                     Label("Community events is off. Switch it on in Add-ons to see events on the map.", systemImage: "puzzlepiece.extension")
                         .font(.subheadline)
-                    Button("Add-ons") { app.openSettings(at: .addon(.events)) }
+                    Button("Add-ons") { app.openSettings(at: .addon(.events)) }.tint(Palette.accentInk)
                 }
                 .listRowBackground(Color.clear)
             }
@@ -66,6 +66,7 @@ struct EventsScreen: View {
                         Text("Soonest first").tag(Order.soonest)
                     }
                 } label: { Image(systemName: "arrow.up.arrow.down") }
+                    .tint(.primary)
                     .accessibilityLabel("Sort by")
             }
         }
@@ -154,6 +155,11 @@ struct EventsScreen: View {
     }
 }
 
+extension CommunityEvent {
+    /// When it is, in the app's language; word joiners keep a line from breaking inside "11:30–12:30".
+    var whenLine: String { EventDates.text(when, locale: AppText.locale).replacing("–", with: "\u{2060}–\u{2060}") }
+}
+
 /// An event in a list: its picture, name, when, and where.
 struct EventRow: View {
     let event: CommunityEvent
@@ -167,8 +173,8 @@ struct EventRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
-                Text(verbatim: EventDates.text(event.when, locale: AppText.locale)).font(.subheadline).foregroundStyle(Palette.accentInk).lineLimit(2)
-                Text(verbatim: place).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: event.whenLine).font(.subheadline).foregroundStyle(Palette.accentInk).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
+                Text(verbatim: place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
         }
         .padding(.vertical, 2)

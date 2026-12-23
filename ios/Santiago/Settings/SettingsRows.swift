@@ -21,6 +21,8 @@ struct SettingIcon: View {
 struct SettingLabel: View {
     let title: LocalizedStringKey
     var note: LocalizedStringKey?
+    /// A value under the title, where there is no room at the row's end.
+    var value: Text?
     var symbol: String?
     var color: MapColor = .navy
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -31,6 +33,7 @@ struct SettingLabel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(.primary)
                 if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                if let value { value.foregroundStyle(.secondary) }
             }
         }
     }
@@ -50,10 +53,7 @@ struct SettingValue: View {
                 Spacer(minLength: 8)
                 value.foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
-            VStack(alignment: .leading, spacing: 2) {
-                SettingLabel(title: title, symbol: symbol, color: color)
-                value.foregroundStyle(.secondary)
-            }
+            SettingLabel(title: title, value: value, symbol: symbol, color: color)
         }
         .accessibilityElement(children: .combine)
     }
@@ -70,7 +70,7 @@ struct SettingStepper: View {
 
     var body: some View {
         Stepper(value: $value, in: range, step: step) {
-            SettingValue(title: title, value: Text("\(value) min").monospacedDigit(), symbol: symbol, color: color)
+            SettingLabel(title: title, value: Text("\(value) min").monospacedDigit(), symbol: symbol, color: color)
                 .contentTransition(.numericText(value: Double(value)))
                 .animation(.snappy, value: value)
         }
@@ -98,6 +98,18 @@ struct SettingToggle: View {
     var body: some View {
         Toggle(isOn: $isOn) { SettingLabel(title: title, note: note, symbol: symbol, color: color) }
     }
+}
+
+/// Switches in the accent's fill, where the tint is the accent for text (lighter in the dark, so links and values read well).
+struct AccentSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(Palette.accent)
+    }
+}
+
+extension View {
+    /// The tints of a page of rows: text and symbols that can be tapped in the accent's ink, switches in its fill.
+    func rowTints() -> some View { tint(Palette.accentInk).toggleStyle(AccentSwitchStyle()) }
 }
 
 /// The walking speed as the web page's slider: five stops from Slow to Fast.
@@ -135,6 +147,7 @@ struct SpeedSlider: View {
             } maximumValueLabel: {
                 Text("Fast").font(.caption).foregroundStyle(.secondary)
             } tick: { SliderTick($0) }
+                .tint(Palette.accent)
                 .accessibilityValue(Text(LocalizedStringKey(stops[index].label)))
                 .sensoryFeedback(.selection, trigger: index)
         }

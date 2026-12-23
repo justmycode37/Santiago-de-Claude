@@ -6,34 +6,34 @@ struct PrivacyScreen: View {
     var body: some View {
         List {
             Section {
-                Text("There is no account, no advertising and no analytics. To plan a journey the app has to send some things over the internet. This page lists all of them.")
+                paragraph("There is no account, no advertising and no analytics. To plan a journey the app has to send some things over the internet. This page lists all of them.")
             }
             Section {
-                Text("Your settings and language. The walking and accessibility settings are also sent with every journey request, as listed below.")
-                Text("Home, Work and the places you star.")
-                Text("Your search history. You can switch it off or clear it in Settings.")
-                Text("The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.")
-                Text("The trips kept for fare suggestions, while Trip history is on, and the travel profile you enter with them.")
-                Text("Journeys you save, and what an add-on keeps.")
-                Text("The camera’s picture and what AR and Scan read in it. Signs and displays are compared on this iPhone with the stops that come with the app.")
+                paragraph("Your settings and language. The walking and accessibility settings are also sent with every journey request, as listed below.")
+                paragraph("Home, Work and the places you star.")
+                paragraph("Your search history. You can switch it off or clear it in Settings.")
+                paragraph("The measurements behind “Adjust to how I walk”, while it is on. The walking speed they set is sent like any walking speed.")
+                paragraph("The trips kept for fare suggestions, while Trip history is on, and the travel profile you enter with them.")
+                paragraph("Journeys you save, and what an add-on keeps.")
+                paragraph("The camera’s picture and what AR and Scan read in it. Signs and displays are compared on this iPhone with the stops that come with the app.")
             } header: { Text("Stays on this iPhone") } footer: { Text("Deleting the app removes all of it.") }
             Section {
-                Text("Journeys, walks, search and live vehicles come from our own server, \(PrivacyNotice.server). It is reached through Cloudflare, which carries the requests. The server gets:")
-                Text("What you type in the search, with your position or the middle of the map so that places near you come first. This happens without planning a journey.")
-                Text("The start and end of every journey and walk, exactly. When the start is your location, that is your GPS position.")
-                Text("With every journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.")
-                Text("While a journey is open: your exact position again when you leave the walking route.")
-                Text("To tell which vehicle you are on, your exact position, when you tap “Already on board?”.")
-                Text("The part of the map you are looking at, for the live vehicles.")
-                Text("The stops whose departures you see: those nearest the middle of the map, and the ones you open. Also the vehicles and trains you follow or look at.")
-                Text("From the camera, only which departures to show: the stop Scan recognised, the stop where you board and where you get off, and on board the trip you are on.")
-                Text("A point you tap to drop a pin or to set Home or Work, to find its address.")
-                Text("Your IP address, as every website does.")
+                paragraph("Journeys, walks, search and live vehicles come from our own server, \(PrivacyNotice.server). It is reached through Cloudflare, which carries the requests. The server gets:")
+                paragraph("What you type in the search, with your position or the middle of the map so that places near you come first. This happens without planning a journey.")
+                paragraph("The start and end of every journey and walk, exactly. When the start is your location, that is your GPS position.")
+                paragraph("With every journey request, the settings it is planned with: walking speed, stairs, escalators and wheelchair access, hills, extra change time, the longest walk and the transport types.")
+                paragraph("While a journey is open: your exact position again when you leave the walking route.")
+                paragraph("To tell which vehicle you are on, your exact position, when you tap “Already on board?”.")
+                paragraph("The part of the map you are looking at, for the live vehicles.")
+                paragraph("The stops whose departures you see: those nearest the middle of the map, and the ones you open. Also the vehicles and trains you follow or look at.")
+                paragraph("From the camera, only which departures to show: the stop Scan recognised, the stop where you board and where you get off, and on board the trip you are on.")
+                paragraph("A point you tap to drop a pin or to set Home or Work, to find its address.")
+                paragraph("Your IP address, as every website does.")
             } header: { Text("Sent to our server") } footer: { Text("The server stores none of these requests. Cloudflare may keep its own records.") }
             Section {
-                Text("When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, its times and rides, and the walking and accessibility settings it was planned with. Anyone who has the link can see it.")
-                Text("If you shared from your location, the start is where you stood. Tapping Share saves it, also when you then cancel.")
-                Text("To limit misuse, the server remembers for an hour, in memory only, which IP addresses shared a journey.")
+                paragraph("When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, its times and rides, and the walking and accessibility settings it was planned with. Anyone who has the link can see it.")
+                paragraph("If you shared from your location, the start is where you stood. Tapping Share saves it, also when you then cancel.")
+                paragraph("To limit misuse, the server remembers for an hour, in memory only, which IP addresses shared a journey.")
             } header: { Text("Shared journeys") }
             Section {
                 ForEach(PrivacyNotice.others, content: row)
@@ -48,16 +48,18 @@ struct PrivacyScreen: View {
                 }
             }
         }
-        .font(.subheadline)
         .navigationTitle(Text("Privacy"))
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    /// (its whole height: a list otherwise cuts some of them short after a change of language)
+    private func paragraph(_ text: LocalizedStringKey) -> some View { Text(text).fixedSize(horizontal: false, vertical: true) }
 
     private func row(_ host: PrivacyHost) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: host.name).font(.headline)
             if !host.domains.isEmpty { Text(verbatim: host.domains.joined(separator: "\n")).font(.caption.monospaced()).foregroundStyle(.secondary) }
-            Text(host.gets)
+            Text(host.gets).font(.subheadline).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)

@@ -8,6 +8,7 @@ struct OnboardingScreen: View {
     @Environment(SettingsStore.self) private var store
     @Environment(LocationService.self) private var location
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Page { case welcome, demo, speed, access }
     /// Where the tour opens (scenes for pictures start further on).
@@ -63,11 +64,12 @@ struct OnboardingScreen: View {
             .frame(maxWidth: 480)
             .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 12)
         }
-        .background(alignment: .bottom) {
+        .background {
             // the map goes over into the page
-            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: Color(.systemBackground).opacity(0.94), location: 0.42),
-                                   .init(color: Color(.systemBackground), location: 1)], startPoint: .top, endPoint: .bottom)
-                .containerRelativeFrame(.vertical) { h, _ in h * 0.72 }
+            // (large text begins higher up)
+            let up = typeSize.isAccessibilitySize ? 0.3 : 0
+            LinearGradient(stops: [.init(color: .clear, location: max(0, 0.28 - up)), .init(color: Color(.systemBackground).opacity(0.97), location: 0.57 - up),
+                                   .init(color: Color(.systemBackground), location: 0.66 - up)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
         }
         .overlay(alignment: .topTrailing) { closeButton }
@@ -89,6 +91,7 @@ struct OnboardingScreen: View {
         Button { close() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 28, height: 28) }
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
+            .tint(.primary)
             .padding(.trailing, 16).padding(.top, 4)
             .accessibilityLabel("Close the tour")
     }
@@ -101,13 +104,15 @@ struct OnboardingScreen: View {
                 ForEach(Array(Settings.speedPresets.enumerated()), id: \.offset) { i, preset in
                     let on = Settings.nearestPreset(store.settings.walkKmh).kmh == preset.kmh
                     Button { withAnimation(.snappy(duration: 0.2)) { store.settings.walkKmh = preset.kmh } } label: {
+                        let pace = Text(verbatim: "\(preset.kmh.formatted(.number.locale(AppText.locale))) km/h").font(.subheadline).foregroundStyle(.secondary)
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(LocalizedStringKey(preset.label)).font(.body.weight(.semibold))
                                 Text(SpeedSlider.notes[i]).font(.subheadline).foregroundStyle(.secondary)
+                                if typeSize.isAccessibilitySize { pace }
                             }
                             Spacer(minLength: 8)
-                            Text(verbatim: "\(preset.kmh.formatted(.number.locale(AppText.locale))) km/h").font(.subheadline).foregroundStyle(.secondary)
+                            if !typeSize.isAccessibilitySize { pace }
                             Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Palette.accentInk).opacity(on ? 1 : 0)
                         }
                         .contentShape(Rectangle())
@@ -136,7 +141,7 @@ struct OnboardingScreen: View {
                 need("I use a wheelchair", "Step-free routes that also avoid barriers a wheelchair can’t pass.", "figure.roll", .navy, \.wheelchair)
                 need("I can’t take stairs or escalators", "For example with a pushchair, a walking aid or heavy luggage.", "stairs", .sun, \.stepFree, \.wheelchair)
                 need("Stairs are hard for me", "Takes a lift or ramp when the detour is small.", "figure.stairs", .tang, \.fewerStairs, \.stepFree)
-                need("I avoid escalators", nil, "escalator", .rose, \.noEscalators, \.stepFree)
+                need("I avoid escalators", nil, "arrow.up.right", .rose, \.noEscalators, \.stepFree)
                 need("I’m blind or have low vision", "Events and groups for you, with the Community events add-on. Doesn’t change routes yet.", "eye.fill", .navy, \.lowVision)
             } footer: { Text("Stays on this device. Change it anytime in Settings.") }
         } actions: {
@@ -180,13 +185,14 @@ struct OnboardingScreen: View {
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) { // (what scrolls under the button fades out)
             actions().frame(maxWidth: 480).padding(.horizontal, 24).padding(.vertical, 12)
         }
         .overlay(alignment: .topLeading) {
             Button(action: back) { Image(systemName: "chevron.backward").font(.system(size: 17, weight: .semibold)).frame(width: 28, height: 28) }
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
+                .tint(.primary)
                 .padding(.leading, 16).padding(.top, 4)
                 .accessibilityLabel("Back")
         }
@@ -208,7 +214,7 @@ struct TourButton: View {
 
     var body: some View {
         if quiet {
-            Button(action: action) { label }.buttonStyle(.glass).controlSize(.large)
+            Button(action: action) { label }.buttonStyle(.glass).tint(Palette.accentInk).controlSize(.large)
         } else {
             Button(action: action) { label }.buttonStyle(.glassProminent).tint(Palette.accent).controlSize(.large)
         }

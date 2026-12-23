@@ -108,7 +108,9 @@ private struct WalkSpeedSlider: View {
     var body: some View {
         VStack(alignment: .leading) {
             LabeledContent("Simulated walking speed") { Text(verbatim: String(format: "%.1f km/h", kmh)).monospacedDigit() }
-            Slider(value: $kmh, in: 2...8, step: 0.1) { Text("Simulated walking speed") }
+            // (no `step`: its sixty ticks would be a dotted line)
+            Slider(value: Binding(get: { kmh }, set: { kmh = ($0 * 10).rounded() / 10 }), in: 2...8) { Text("Simulated walking speed") }
+                .tint(Palette.accent)
                 .accessibilityValue(Text(verbatim: String(format: "%.1f km/h", kmh)))
         }
     }
@@ -162,7 +164,7 @@ struct DrawWalkScreen: View {
                         app.location.simulate(end)
                         result = "Arrived. " + log(metres)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).tint(Palette.accent)
                     .disabled(points.count < 2)
                 }
                 .buttonStyle(.bordered)
