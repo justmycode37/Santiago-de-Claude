@@ -2,7 +2,7 @@ import CoreLocation
 import SwiftUI
 
 extension View {
-    /// Where a scene looks at the end of a screen (`-santiago.scene-scroll bottom`).
+    /// Where a scene looks further down a screen (`-santiago.scene-scroll 0.5`).
     @ViewBuilder func sceneScroll() -> some View {
         #if DEBUG
         if let anchor = JourneyScenes.anchor { defaultScrollAnchor(anchor) } else { self }
@@ -86,6 +86,7 @@ enum JourneyScenes {
             app.detent = .large
         },
         // the timetable's page (App/Shell/ShellScenes.swift has "timetable", "timetable-start" and "timetable-journey")
+        "timetable-stand-in": { app, _ in SearchScenes.fill(); app.page = .now }, // (for SantiagoUITests)
         "timetable-none": { app, trip in app.page = .now; await pretend(app, trip, .noRoute) },
         "timetable-busy": { app, trip in app.page = .now; await pretend(app, trip, .failed("The journey engine can't be reached right now.")) },
         "timetable-first": { app, _ in SearchScenes.empty(); app.page = .now; app.open(.journeys) },

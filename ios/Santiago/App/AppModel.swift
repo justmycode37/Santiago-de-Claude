@@ -22,8 +22,6 @@ enum SheetRoute: Hashable {
     case vehicle(String)
     /// The ski, bike and hiking add-ons' screens.
     case outdoor(OutdoorRoute)
-    /// All the trips that are saved.
-    case trips
     /// The stations that can be looked at in 3D.
     case stations3D
 

@@ -11,7 +11,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `Model/` | Pure logic, no UI, `nonisolated`, tested on the Mac (see below) |
 | `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `via`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
 | `SavedJourneyStore.swift` | The journeys kept on the device (`app.journeys.saved`) |
-| `Views/TripEditor.swift` | The trip on the card at the top of the screen (`TripCard` in `App/TopBar.swift`): from, via, to, time, options. `TripSheets` presents what it opens (`app.tripSheet`) |
+| `Views/TripEditor.swift` | The trip on the card at the top of the screen (`TripCard` in `Map/MapTopBar.swift`): from, via, to, time, options. `TripSheets` presents what it opens (`app.tripSheet`) |
 | `TimetablePage.swift` | What the timetable's page has of its own (see below): `PageBar`, `PageTitle`, `TimetableStart`, `TimetableRow` |
 | `JourneysScreen.swift` | The trip's journeys, over the map (`Views/JourneyRow`) and on the page (`isPage`), saved ones, joining, every state without journeys |
 | `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom (`JourneyActions`) Start, round buttons for the ticket, sharing and saving, and ••• with the rest: join, calendar, AR, fare |
@@ -69,7 +69,7 @@ The model, by what it answers:
   journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
   their times (`SheetContext.span`).
 - `JourneyPill(line:at:onBack:)`, the web's bar under way: `TripLine(plan)` makes its line from the `TripPlan` of `Live/`,
-  `TripLine.time(of: tracking.place, on: plan, now: tracking.now)` says where on it the traveller is. `TopBar` shows it for `.tracking`
+  `TripLine.time(of: tracking.place, on: plan, now: tracking.now)` says where on it the traveller is. `MapTopBar` shows it for `.tracking`
   and, like the trip's card, tells its lower edge in `app.topCard`: the map keeps clear of it, and the sheet stops below the card.
 - Opened from a place, a board or an event the list has an arrow back to it, and the trip stays as it is; ✕ ends the trip.
 - `app.planTripAgain()` after anything the trip's card changed: from a journey it goes back to the list, whose journeys are other ones now.

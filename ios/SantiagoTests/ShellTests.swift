@@ -1,5 +1,6 @@
 // LOGIC_TEST
 import CoreGraphics
+import Foundation
 import Testing
 @testable import Santiago
 

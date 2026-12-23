@@ -187,16 +187,14 @@ struct TripEditor: View {
 /// Santiago's pin (index.html `.pin-shape`): a drop with a round eye.
 struct SantiagoPin: View {
     var isFilled = true
-    /// (a colour of its own: glass would show a shape in the primary one as a pale fill)
-    private static let ink = Color(light: 0x151515, dark: 0xF6F6F6)
 
     var body: some View {
         ZStack {
             if isFilled {
-                Drop().fill(Self.ink, style: FillStyle(eoFill: true))
+                Drop().fill(Palette.ink, style: FillStyle(eoFill: true))
             } else {
-                Drop(hasEye: false).stroke(Self.ink, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
-                GeometryReader { g in Circle().fill(Self.ink).frame(width: g.size.width * 0.3).position(x: g.size.width / 2, y: g.size.width / 2) }
+                Drop(hasEye: false).stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+                GeometryReader { g in Circle().fill(Palette.ink).frame(width: g.size.width * 0.3).position(x: g.size.width / 2, y: g.size.width / 2) }
             }
         }
         .accessibilityHidden(true)

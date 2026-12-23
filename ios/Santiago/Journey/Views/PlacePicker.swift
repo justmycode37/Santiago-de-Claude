@@ -33,6 +33,7 @@ struct PlacePicker: View {
                 if text.trimmingCharacters(in: .whitespaces).isEmpty { offered } else if let session { found(session) }
             }
             .listStyle(.plain)
+            .softEdges()
             .navigationTitle(Text(title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }

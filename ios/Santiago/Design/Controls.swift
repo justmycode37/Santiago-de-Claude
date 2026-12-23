@@ -85,7 +85,6 @@ struct FootBar<Others: View>: View {
     var isBusy = false
     var action: () -> Void = {}
     @ViewBuilder var others: Others
-    @Environment(\.page) private var page
 
     var body: some View {
         GlassEffectContainer(spacing: 10) {
@@ -103,17 +102,6 @@ struct FootBar<Others: View>: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
-        .background { // (no line of text shows beside or under the buttons; on a page, which is no glass, its own colour covers the largest too)
-            ZStack {
-                EdgeBlur(edge: .bottom)
-                if page != .map {
-                    LinearGradient(stops: [.init(color: Palette.sheet.opacity(0), location: 0), .init(color: Palette.sheet.opacity(0.9), location: 0.35), .init(color: Palette.sheet, location: 0.6)],
-                                   startPoint: .top, endPoint: .bottom)
-                }
-            }
-            .padding(.top, -28)
-            .ignoresSafeArea(edges: .bottom)
-        }
     }
 }
 

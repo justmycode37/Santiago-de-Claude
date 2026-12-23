@@ -45,6 +45,7 @@ struct JourneysScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
+        .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) {
             header
         }
