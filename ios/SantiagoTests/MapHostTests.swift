@@ -131,6 +131,10 @@ struct MapHostTests {
         func layer() -> MLNStyleLayer { MLNBackgroundStyleLayer(identifier: identifier) }
         func height(at c: CLLocationCoordinate2D) -> Double { 0 }
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
+        func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
+        func fly(to c: CLLocationCoordinate2D, takes: Double) {}
+        var highestPitch: Double { MapZoom.pitch }
+        func themeChanged(_ t: MapTheme) {}
         func shapesChanged() {}
     }
 
