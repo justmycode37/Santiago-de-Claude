@@ -11,7 +11,7 @@ from kit.build import Opening as O, rect
 from kit.station import slab, dial, sbb, rim, hip
 
 W, S, T, Z, G = 'red-stone', 'limestone', 'tile-brown', 'zinc', 334.0
-IGNORE = [([(-3, 7), (2, 7), (2, 10), (-3, 10)], 351.6, 357, 'aerials on the roof'), ([(-50, -20), (-31.9, -20), (-31.9, 20), (-50, 20)], 340.3, 344, 'the roof over the square next to it')]
+IGNORE = [([(-3, 7), (2, 7), (2, 10), (-3, 10)], 351.6, 357, 'aerials on the roof'), ([(-50, -20), (-30.2, -20), (-30.2, 20), (-50, 20)], 340.3, 344, 'the roof over the square next to it'), ([(49, 11), (52, 11), (52, 15.5), (49, 15.5)], 340.4, 345, 'something thin on the platform roof')]
 MX, F, K = 10.85, -8.35, 9.35                              # the house
 PX0, PX1, PF, PK, LF, TF = 23.0, 31.7, -5.55, 9.1, -0.6, -4.6   # pavilion, front of the link, front of the terrace
 
@@ -41,7 +41,7 @@ def keys(b, a, c, us, top):
     """The keystones of the arches."""
     if b.lod: return
     P, _ = b.on_wall(a, c)
-    for u in us: b.hull([P(u + x, z, o) for x, z in ((-0.2, top - 0.05), (0.2, top - 0.05), (-0.36, top + 0.85), (0.36, top + 0.85)) for o in (0.0, 0.26)], S)
+    for u in us: b.hull([P(u + x, z, o) for x, z in ((-0.2, top - 0.05), (0.2, top - 0.05), (-0.36, top + 0.85), (0.36, top + 0.85)) for o in (-0.05, 0.26)], S)
 
 
 def girdle(b, path, closed=False):
@@ -61,7 +61,7 @@ def house(b):
             for x0, x1 in ((0, fr[1] - 1.8), (fr[3] + 1.8, 2 * MX)): b.block(a, c, x0, x1, 337.75, 338.0, 0.08, S)
         if b.lod == 0:                                     # the round heads of the three middle windows
             P, _ = b.on_wall(a, c)
-            for u in three: b.hull([P(u + x, z, o) for x, z in ((-0.95, 345.78), (0.95, 345.78), (-0.6, 346.05), (0.6, 346.05), (0, 346.15)) for o in (0.0, 0.3)], S)
+            for u in three: b.hull([P(u + x, z, o) for x, z in ((-0.95, 345.78), (0.95, 345.78), (-0.6, 346.05), (0.6, 346.05), (0, 346.15)) for o in (-0.05, 0.3)], S)
         a, c = r[2], r[3]; b.wall(a, c, G, 349.0, W, [q for u in fr for q in (arch(b, u, 1.7, 338.9, 335.3), noble(b, u, 342.6, 2.1), small(b, u))])
         for a, c, k in ((r[1], r[2], 1), (r[3], r[0], -1)):
             l = K - F; at = lambda y: (y - F) if k > 0 else (K - y)
@@ -96,23 +96,23 @@ def side(b, s):
     with b.part('links'):
         a, c = w((MX, LF), (PX0, LF)); l = PX0 - MX; b.wall(a, c, 341.0, 347.2, W, [noble(b, l * (i + 0.5) / 3, 342.6, 2.1) for i in range(3)])
         a, c = w((MX, TF), (PX0, TF)); us = [l * (i + 0.5) / 4 for i in range(4)]; b.wall(a, c, G, 341.5, W, [arch(b, u, 1.9, 339.3, 334.95, True) for u in us]); keys(b, a, c, us, 339.3)
-        x0, x1 = sorted((s * MX, s * PX0)); b.flat(rect(x0, TF, x1, LF), 341.75, 'gravel'); b.box(x0, TF - 0.32, 341.35, x1, TF + 0.3, 342.5, S, bottom=True)
+        x0, x1 = sorted((s * MX, s * PX0)); b.flat(rect(x0, TF, x1, LF), 341.75, 'gravel'); b.box(x0 - 0.05, TF - 0.32, 341.35, x1 + 0.05, TF + 0.3, 342.5, S, bottom=True)
         if b.lod == 0:
             for u in [l * i / 4 for i in range(1, 4)]: b.block(a, c, u - 0.24, u + 0.24, G, 338.1, 0.14, S)
     with b.part('side-roofs'):
-        e = 0.68; p = [(MX, LF - e), (PX0 - e, LF - e), (PX0 - e, PF - e), (PX1 + e, PF - e), (PX1 + e, PK + e), (MX, PK + e)]; k = [11.9, 11.9, 11.9, 11.9, 11.9, 90]
+        e = 0.68; p = [(MX - 0.06, LF - e), (PX0 - e, LF - e), (PX0 - e, PF - e), (PX1 + e, PF - e), (PX1 + e, PK + e), (MX - 0.06, PK + e)]; k = [11.9, 11.9, 11.9, 11.9, 11.9, 90]
         if s < 0: p = [(-x, y) for x, y in p][::-1]; k = [k[(len(k) - 2 - i) % len(k)] for i in range(len(k))]
         b.roof(p, 347.65, k, T)
         if b.lod == 0:
-            for x, y, h in (((-23.4, 7.8, 349.6),) if s < 0 else ((22.9, 6.2, 349.6),)): b.box(x - 0.4, y - 0.7, 347.5, x + 0.4, y + 0.7, h, W)
+            for x, y, h in (((-21.9, 8.4, 349.85),) if s < 0 else ((22.9, 6.2, 349.6),)): b.box(x - 0.4, y - 0.7, 347.5, x + 0.4, y + 0.7, h, W)
 
 
 def annexe(b):
     with b.part('annexe'):
         x0, x1, x2 = PX1, 44.7, 51.2; a, c = (x0, -4.5), (x1, -4.5); n = 4; l = x1 - x0; us = [l * (i + 0.5) / n for i in range(n)]
         b.wall(a, c, G, 342.55, W, [arch(b, u, 1.8, 339.2, 335.0) for u in us]); b.wall((x1, -4.5), (x1, 9.15), G, 342.55, W); b.wall((x1, 9.15), (x0, 9.15), G, 342.55, W, [arch(b, u, 1.6, 338.9, 335.3) for u in us])
-        b.flat(rect(x0, -4.2, x1 - 0.3, 8.85), 341.35, 'gravel')
-        for q in ((x0, -4.5, x1, -4.2), (x0, 8.85, x1, 9.15), (x1 - 0.3, -4.2, x1, 8.85)): b.box(q[0] + 0.01, q[1] + 0.01, 341.3, q[2] - 0.01, q[3] - 0.01, 342.57, S)
+        b.flat(rect(x0, -4.35, x1 - 0.15, 9.0), 341.35, 'gravel')
+        for q in ((x0, -4.5, x1, -4.2), (x0, 8.85, x1, 9.15), (x1 - 0.3, -4.2, x1, 8.85)): b.box(q[0] - 0.04, q[1] - 0.05, 342.3, q[2] + 0.05, q[3] + 0.05, 342.58, S, bottom=True); b.box(q[0] + 0.1, q[1] + 0.1, 341.3, q[2] - 0.1, q[3] - 0.1, 342.4, S)
         if b.lod < 2:
             for x in (35.9, 40.3): b.box(x, -4.2, 341.3, x + 0.3, 8.85, 342.5, S)
             b.block(a, c, 0, l, 341.3, 341.6, 0.12, S)

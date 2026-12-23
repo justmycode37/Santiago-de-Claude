@@ -11,7 +11,7 @@ from kit.build import Opening as O, rect, offset
 
 IGNORE = [(-30.5, -46, 29, -40.7, 'umbrellas on the square'), (-22.5, 22.8, 22.5, 27, 'fans of the cooling plant: the model has them as plain boxes'),
           (62.5, 139, 73.5, 143.5, 'something thin 15 m above the footway, gone in the photo of 2024'), (69.5, 132.5, 71, 134, 'a lamp on the footway'), (64.8, 110, 67, 111.5, 'something man-high standing on the footway'), (58.4, 142.4, 60.4, 145.2, 'something man-high standing on the footway'),
-          (45.4, 79.2, 48, 82, 'single points over the edge of the tower roof'), (39.2, 81.2, 42.4, 83.2, 'single points over the edge of the tower roof'), (-9.4, -2.8, -8.4, -1.8, 'one stray point in the court'), (16, 68.5, 19, 71.5, 'a lamp on the car park'), (50, 129, 53.5, 132.5, 'the side of the car park'), (53, 134.5, 55.5, 137.5, 'the wall towards the tracks')]
+          (45.4, 79.2, 48, 82, 'single points over the edge of the tower roof'), (39.2, 81.2, 42.4, 83.2, 'single points over the edge of the tower roof'), (-9.4, -2.8, -8.4, -1.8, 'one stray point in the court'), (16, 68.5, 19, 71.5, 'a lamp on the car park'), (71.4, 131.4, 74.2, 134.4, 'something thin beside the footway'), (55, 140.2, 57.6, 143.2, 'something thin beside the footway'), (50, 129, 53.5, 132.5, 'the side of the car park'), (53, 134.5, 55.5, 137.5, 'the wall towards the tracks')]
 X, YS, YN = 29.5, -37.8, 37.8                       # the glass skin
 BOT, TOP = 549.1, 562.7
 FLOORS = (550.2, 553.8, 557.5, 561.05)
@@ -184,7 +184,7 @@ def row(b):
         if b.lod == 0:
             for x, y, h in ((30.6, 72.4, 580.1), (34.2, 66.8, 578.9), (41.2, 65.9, 578.8), (30.2, 67.2, 578.7), (42.5, 77.2, 578.6)): b.lathe(x, y, [(0.09, 573.6), (0.09, h)], 'steel', 6, 40)
         if b.lod < 2:
-            with b.at(25.45, 62.35, turn=-3.0): b.rail([(-0.1, -0.1), (21.45, -0.1), (21.45, 21.4), (-0.1, 21.4), (-0.1, -0.1)], 574.3, 0.75)
+            with b.at(25.45, 62.35, turn=-3.0): b.rail([(-0.1, -0.1), (21.45, -0.1), (21.45, 21.4), (-0.1, 21.4), (-0.1, -0.1)], 574.3, 0.5)
     with b.part('row'):
         if b.lod < 2:
             with b.at(25.15, 49.8, turn=-3.0): b.box(-2.85, -2.85, 552.7, 2.85, 2.85, 554.3, 'aluminium', top='gravel')

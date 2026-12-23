@@ -16,7 +16,9 @@ IW, IE, IS = -17.5, 17.4, -9.5                            # those of the court
 E0, R0 = 491.42, 495.93                                   # eaves and ridge
 SM, SP = 4.85, 3.79                                       # southern windows: the first axis from the west, their spacing
 CL = -0.7                                                 # the axis of the clock
-IGNORE = [([(-25.4, -1.6), (-23.4, -1.6), (-23.4, 0.2), (-25.4, 0.2)], 495.05, 500, 'the flagpole over the clock, of which the scan has one point')]
+IGNORE = [([(-25.4, -1.6), (-23.4, -1.6), (-23.4, 0.2), (-25.4, 0.2)], 495.05, 500, 'the flagpole over the clock, of which the scan has one point'),
+          ([(-78, 13.9), (-26, 13.9), (-26, 23.5), (-78, 23.5)], 484.6, 500, 'masts of the overhead line on the platform roof'), ([(26, 13.9), (82, 13.9), (82, 23.5), (26, 23.5)], 484.6, 500, 'masts of the overhead line on the platform roof'),
+          ([(17.7, 8.8), (22.3, 8.8), (22.3, 12.8), (17.7, 12.8)], 494.5, 500, 'the ridge right beside a chimney, which the comparison of the tops takes for it')]
 
 
 def build(b): walls(b); roof(b); clock(b); court(b); east(b); platform(b)
@@ -59,9 +61,9 @@ def walls(b):
         rim(b, out + [(IE, IS), (IW, IS)], b.pick(((0, 490.9), (0.12, 490.95), (0.12, 491.1), (0.42, 491.2), (0.5, 491.3), (0.5, E0 + 0.02)), ((0, 491.0), (0.5, 491.25), (0.5, E0 + 0.02)), ((0, 490.95), (0.5, E0 + 0.02))), S, closed=True)
     if b.lod < 2:
         with b.part('door-roofs'):
-            for i in (1, 10): x = XW + SM + SP * i; b.box(x - 1.6, YS - 1.5, 482.2, x + 1.6, YS, 482.36, 'steel', bottom=True)
+            for i in (1, 10): x = XW + SM + SP * i; b.box(x - 1.6, YS - 1.5, 482.2, x + 1.6, YS + 0.05, 482.36, 'steel', bottom=True)
         with b.part('entrance'):
-            b.box(-27.45, CL - 4.7, 482.5, XW, CL + 4.7, 483.0, 'steel', top=Z, bottom=True); sbb(b, (-27.2, CL + 4.7), (-27.2, CL - 4.7), 2.1, 483.12, 0.62, 0.12, foot=482.95)
+            b.box(-27.45, CL - 4.7, 482.5, XW + 0.05, CL + 4.7, 483.0, 'steel', top=Z, bottom=True); sbb(b, (-27.2, CL + 4.7), (-27.2, CL - 4.7), 2.1, 483.12, 0.62, 0.12, foot=482.95)
             if b.lod == 0:
                 for u in (-1.3, 1.3): b.box(XW + 0.1, CL + u - 0.25, G, XW + 0.6, CL + u + 0.25, 482.6, 'steel')
 
@@ -117,7 +119,7 @@ def court(b):
         b.rings([[(x, y, z) for y, z in ((YN, 485.35), (YN + 0.25, 485.4), (YN + 0.25, 485.62), (YN - 0.2, 485.62), (YN - 0.2, 485.4))] for x in (IW, IE)], Z)
         ridge(b, -16.9, -4.5, 16.5, 3.9, 485.9, 489.28, hip=4.9)
         if b.lod < 2:
-            for x0, y0, x1, y1, z, al in ((-15.4, 6.6, -9.2, 9.4, 486.3, 'x'), (-7.6, 5.6, -5.0, 8.4, 486.2, 'y'), (-7.6, 9.4, -5.0, 12.4, 486.2, 'y'), (-4.7, 7.0, -0.3, 14.8, 486.45, 'y'), (0.6, 7.0, 5.0, 14.8, 486.45, 'y'), (7.4, 7.0, 10.1, 13.4, 486.3, 'y'), (13.9, 7.4, 16.2, 12.2, 486.25, 'y')): ridge(b, x0, y0, x1, y1, 485.62, z, al)
+            for x0, y0, x1, y1, z, al in ((-15.4, 6.6, -9.2, 9.4, 486.3, 'x'), (-7.6, 5.6, -5.0, 8.4, 486.2, 'y'), (-7.6, 9.4, -5.0, 12.4, 486.2, 'y'), (-4.7, 7.0, -0.3, 14.35, 486.45, 'y'), (0.6, 7.0, 5.0, 14.35, 486.45, 'y'), (7.4, 7.0, 10.1, 13.4, 486.3, 'y'), (13.9, 7.4, 16.2, 12.2, 486.25, 'y')): ridge(b, x0, y0, x1, y1, 485.62, z, al)
             for x in (-6.4, 6.2): b.box(x - 0.8, -0.8, 489.0, x + 0.8, 0.1, 490.0, Z)
 
 
