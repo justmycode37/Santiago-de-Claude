@@ -108,7 +108,9 @@ def skeleton(poly, pitch, top=None):
         return np.array([(a * N[j, 1] - b * N[i, 1]) / det, (N[i, 0] * b - N[j, 0] * a) / det])
 
     chains = [[] for _ in range(n)]
-    note = lambda i, q, t: chains[i].append((float(q[0]), float(q[1]), float(t)))
+
+    def note(i, q, t):  # (when several edges end at once only the points in edge i's own slope are its own)
+        if abs(N[i] @ q - C[i] - W[i] * t) < 2e-3: chains[i].append((float(q[0]), float(q[1]), float(t)))
     loops, rest, steps = [(list(range(n)), 0.0, [P[(i + 1) % n] for i in range(n)])], [], 0
     while loops:
         steps += 1
@@ -366,7 +368,7 @@ class Builder:
         R = [[(x, y, z) for x, y in offset(p, o, closed)] for o, z in pr]
         b.rings(R, mat, closed=closed, tone=tone)
         if not closed and b.lod < 2:
-            for k, flip in ((0, True), (-1, False)):
+            for k, flip in ((0, False), (-1, True)):
                 ring = [r[k] for r in R]; b.face(ring[::-1] if flip else ring, mat, tone=tone)
 
     def cornice(b, path, z, out, h, mat, closed=True, dentils=0.0, tone=None):
@@ -646,8 +648,8 @@ class Builder:
         with b.at(x, y, z, turn=180 - face):
             n = b.pick(8, 4); ring = lambda w, d, cy, t: [(w * h * math.cos(TAU * (i + 0.5) / n), cy * h + d * h * math.sin(TAU * (i + 0.5) / n), t * h) for i in range(n)]
             if seated:
-                lap = [ring(0.21, 0.24, -0.14, 0), ring(0.19, 0.22, -0.14, 0.32), ring(0.17, 0.2, -0.12, 0.42), ring(0.13, 0.1, 0.03, 0.47), ring(0.17, 0.1, 0.04, 0.72), ring(0.13, 0.08, 0.04, 0.79), ring(0.045, 0.045, 0.02, 0.83)]; cy = 0.02
-            else: lap = [ring(0.15, 0.13, 0, 0), ring(0.135, 0.115, 0, 0.28), ring(0.1, 0.085, 0, 0.58), ring(0.135, 0.08, 0, 0.78), ring(0.1, 0.065, 0, 0.83), ring(0.04, 0.04, 0, 0.86)]; cy = 0
+                lap = [ring(0.21, 0.24, -0.14, 0), ring(0.19, 0.22, -0.14, 0.32), ring(0.17, 0.2, -0.12, 0.42), ring(0.13, 0.1, 0.03, 0.47), ring(0.17, 0.1, 0.04, 0.72), ring(0.13, 0.08, 0.04, 0.79), ring(0.045, 0.045, 0.02, 0.87)]; cy = 0.02
+            else: lap = [ring(0.15, 0.13, 0, 0), ring(0.135, 0.115, 0, 0.28), ring(0.1, 0.085, 0, 0.58), ring(0.135, 0.08, 0, 0.78), ring(0.1, 0.065, 0, 0.83), ring(0.04, 0.04, 0, 0.88)]; cy = 0
             b.rings(lap if b.lod == 0 else lap[::2] + lap[-1:], mat, 75, cap1=mat); r = 0.058 * h
             b.lathe(0, cy * h - 0.01 * h, [(0, h * 0.84), (r, h * 0.885), (r, h * 0.945), (0, h)], mat, 7, 90)
             if b.lod == 0:

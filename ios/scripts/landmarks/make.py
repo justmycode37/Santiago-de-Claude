@@ -10,7 +10,7 @@ from kit.materials import MATERIALS
 from kit.ray import Scene
 from kit.truth import Truth
 
-BUDGET = (40000, 6000, 600)
+GREAT, BUDGET = (40000, 6000, 600), (20000, 3000, 500)  # triangles by level: for those marked "great" in landmarks.json, and for the others
 
 
 def module(id):
@@ -45,15 +45,21 @@ def floating(b, ground):
     return [(Q[t[0]], len(t), np.round(T[t].reshape(-1, 3).min(0), 1).tolist(), np.round(T[t].reshape(-1, 3).max(0), 1).tolist()) for t in lost.values()]
 
 
-def inside_out(L, foot):
-    """Faces whose back can be seen from outside, in square metres by part (wound the wrong way round, or a gap)."""
-    from kit.render import Camera
-    T = L['tris'].astype(np.float64); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); s = Scene(T); lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0); c = (lo + hi) / 2; size = float(np.linalg.norm(hi - lo)); N = 260; X, Y = np.meshgrid(np.arange(N) + .5, np.arange(N) + .5); out = {}
-    for az in range(0, 360, 40):
-        for el in (4, 40, 80):
-            a, e = np.radians(az + el), np.radians(el); cam = Camera(c + size * np.array([np.sin(a) * np.cos(e), np.cos(a) * np.cos(e), np.sin(e)]), c, level=size); o, d = cam.rays(X.ravel(), Y.ravel(), N, N); p, t, _, _ = s.hit(o, d); k = np.nonzero(p >= 0)[0]; k = k[((n[p[k]] * d[k]).sum(1) > 0) & (o[k, 2] + d[k, 2] * t[k] > foot)]
-            for i in k: q = out.setdefault(f"{L['part'][p[i]]}:{MATERIALS[L['mat'][p[i]]].name}", [0, None]); q[0] += (size / N) ** 2 / 27; q[1] = np.round(o[i] + d[i] * t[i], 1).tolist()
-    return {a: v for a, v in sorted(out.items(), key=lambda x: -x[1][0]) if v[0] > 0.03}
+def inside_out(L, foot, own=lambda p: p, step=0.2):
+    """Faces whose back can be seen from outside (a gap, a missing face, or one wound the wrong way round): square metres, seen from 90
+    sides. Returns the sum and the worst places [(m², part:material, where the face looks, where it is, from where it was seen)]."""
+    from kit.ray import sphere
+    T = L['tris'].astype(np.float64); n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n /= np.maximum(1e-12, np.linalg.norm(n, axis=1))[:, None]; s = Scene(T); V = T.reshape(-1, 3); c = (V.min(0) + V.max(0)) / 2; D = sphere(90); D = D[D[:, 2] > -0.45]; found = {}
+    for d in D:
+        x = np.cross([0, 0, 1], d); x /= np.linalg.norm(x); y = np.cross(d, x); u, v, w = (V - c) @ x, (V - c) @ y, (V - c) @ d; k = max(step, float(np.sqrt(np.ptp(u) * np.ptp(v) / 1e6))); A, B = np.meshgrid(np.arange(u.min(), u.max(), k), np.arange(v.min(), v.max(), k))
+        o = c + A.ravel()[:, None] * x + B.ravel()[:, None] * y + d * (w.max() + 1)
+        if d[2] < -0.02:  # (from below: from somebody's eyes on the ground outside, not through the ground)
+            o = o - d * ((o[:, 2] - foot - 1.7) / d[2])[:, None]; o = o[s.hit(o, np.tile([0, 0, 1.0], (len(o), 1)))[0] < 0]
+            if not len(o): continue
+        p, t, _, _ = s.hit(o, np.broadcast_to(-d, o.shape)); q = np.nonzero((p >= 0) & (o[:, 2] - d[2] * t > foot + 0.3))[0]; q = q[n[p[q]] @ d < -1e-6]
+        for i in q: at = o[i] - d * t[i]; m = n[p[i]]; e = found.setdefault((L['part'][p[i]], int(L['mat'][p[i]]), *np.round(m * 2).astype(int), *np.round(at / 6).astype(int)), [0, m, at, d]); e[0] += k * k / len(D)
+    rows = sorted(((e[0], f'{k[0]}:{MATERIALS[k[1]].name}', *e[1:]) for k, e in found.items()), key=lambda r: -r[0]); side = lambda v: ('up' if v[2] > 0.7 else 'down' if v[2] < -0.7 else 'N NE E SE S SW W NW'.split()[int(round(np.degrees(np.arctan2(v[0], v[1])) / 45)) % 8])
+    return sum(r[0] for r in rows), [(a, b_, side(own(m) - own([0, 0, 0])), np.round(own(at), 1).tolist(), side(own(d) - own([0, 0, 0]))) for a, b_, m, at, d in rows]
 
 
 def index():
@@ -68,22 +74,26 @@ def index():
 
 
 def make(id, quick=False, parts=False):
-    t0 = time.time(); l = fr.landmark(id); t = Truth(id); land = t.land() if t.ground else None; levels, near = [], None
+    t0 = time.time(); l = fr.landmark(id); t = Truth(id); land = t.land() if t.ground else None; levels, near = [], None; most = GREAT if l.get('great') else BUDGET
     for lod in ((0,) if quick else (0, 1, 2)):
         b = builder(id, lod); near = near or b
         if quick: T, N, M, S, Q = b.triangles(); L = dict(tris=T, normals=N, mat=M, tone=S, part=Q, shade=np.ones((len(T), 3)))
         else: L = slm.level(b, land, cull=True)
         if parts: n, c = np.unique([q.split('/')[0] for q in L['part']], return_counts=True); print('  ' + ', '.join(f'{a or "-"} {k}' for a, k in sorted(zip(n, c), key=lambda x: -x[1])))
-        levels.append(L); made = sum(len(p[1]) for p in b.parts); print(f"  level {lod}: {len(L['tris']):6d} triangles ({made} before hidden ones went){'   OVER THE BUDGET of ' + str(BUDGET[lod]) if len(L['tris']) > BUDGET[lod] * 1.05 else ''}")
-    ax = l.get('axis') or [0, 0, 0]; c_, s_ = np.cos(np.radians(ax[2])), np.sin(np.radians(ax[2])); mine = lambda p: [round(float((p[0] - ax[0]) * c_ + (p[1] - ax[1]) * s_), 1), round(float(-(p[0] - ax[0]) * s_ + (p[1] - ax[1]) * c_), 1), p[2]]
+        levels.append(L); made = sum(len(p[1]) for p in b.parts); print(f"  level {lod}: {len(L['tris']):6d} triangles ({made} before hidden ones went){'   OVER THE BUDGET of ' + str(most[lod]) if len(L['tris']) > most[lod] * 1.05 else ''}")
+    ax = l.get('axis') or [0, 0, 0]; c_, s_ = np.cos(np.radians(ax[2])), np.sin(np.radians(ax[2])); mine = lambda p: np.array([(p[0] - ax[0]) * c_ + (p[1] - ax[1]) * s_, -(p[0] - ax[0]) * s_ + (p[1] - ax[1]) * c_, p[2]])
     foot = float(np.nanmin(t.height(*near.M[:2, 3])) if t.ground else levels[0]['tris'][..., 2].min())
     if quick: return levels[0]
     n, size = slm.write(fr.OUT / f'{id}.slm', l, levels, foot); index(); print(f'  {size / 1000:.0f} kB ({", ".join(f"{z / 1000:.0f}" for _, _, z in n)}), {time.time() - t0:.0f} s')
+    bad = dict(budget=list(most), behind=[], flicker=[], triangles=[len(L['tris']) for L in levels])
     for lod, L in enumerate(levels[:2]):
         f = flicker(L)
-        for (a, c), (m2, at) in list(f.items())[:12]: print(f'  FLICKER level {lod}: {a} | {c}: {m2:.2f} m² near {mine(at)}')
-        for a, (m2, at) in list(inside_out(L, foot).items())[:8]: print(f'  INSIDE OUT level {lod}: {a}: {m2:.2f} m² near {mine(at)}')
-    for q in floating(near, land)[:12]: print('  FLOATS: %s, %d triangles, %s – %s' % (q[0], q[1], mine(q[2]), mine(q[3])))
+        for (a, c), (m2, at) in list(f.items())[:12]: print(f'  FLICKER level {lod}: {a} | {c}: {m2:.2f} m² near {np.round(mine(at), 1).tolist()}')
+        m2, rows = inside_out(L, foot, mine); print(f'  seen from behind, level {lod}: {m2:.2f} m²'); bad['behind'].append(round(m2, 2)); bad['flicker'].append(round(sum(v[0] for v in f.values()), 2))
+        for a, what, looks, at, d in rows[:10]: print(f'    INSIDE OUT {a:.2f} m²: {what}, a face that looks {looks}, near {at}, seen from {d}')
+    loose = floating(near, land); bad['floats'] = len(loose)
+    for q in loose[:12]: print('  FLOATS: %s, %d triangles, %s – %s' % (q[0], q[1], np.round(mine(q[2]), 1).tolist(), np.round(mine(q[3]), 1).tolist()))
+    (t.d / 'make.json').write_text(json.dumps(bad))
     return levels[0]
 
 

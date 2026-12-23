@@ -2,17 +2,40 @@
 """Measures a model against the laser scan and the surveyed building, and paints the errors.
 
   check.py <id> [--z 0.6]     writes <shared>/<id>/report.png and report.json, prints the numbers
-Goals: scan to model median ≤ 0.3 m, tops ≤ 0.5 m, outline ≤ 0.3 m. Left out are plants, what lies under 1 m over the ground, and
-what a model names in IGNORE = [(x0, y0, x1, y1), …] in its own frame (scaffolding, cranes, a neighbour's roof)."""
+It ends with PASSED or FAILED (exit code 1); the limits are in LIMITS below. It also judges what the last make.py found (faces seen from
+behind, flicker, loose pieces, triangles). Left out of the measuring are plants, what lies under 1 m over the ground, and what a model names in
+IGNORE = [(x0, y0, x1, y1, 'the reason'), …] in its own frame (scaffolding, cranes, a neighbour's roof). Without a reason it fails."""
 import argparse, json, math
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 from scipy.spatial import cKDTree
 from kit import frame as fr, render, slm
 from kit.ray import Scene
 from kit.truth import Truth
 from make import module
+
+
+LIMITS = dict(scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0), flicker=(0.5, 1.0))  # metres, and m² at the levels 0 and 1
+
+
+def verdict(res, mod, l, d):
+    """What is not good enough yet, in words."""
+    bad = []; say = lambda ok, text: None if ok else bad.append(text); L = LIMITS
+    if 'scan' in res:
+        say(res['scan']['median'] <= L['scan'], f"scan to model: median {res['scan']['median']:.2f} m, at most {L['scan']}"); say(res['scan']['p95'] <= L['scan95'], f"scan to model: 95 % {res['scan']['p95']:.2f} m, at most {L['scan95']}"); say(res['model']['median'] <= L['model'], f"model to scan: median {res['model']['median']:.2f} m, at most {L['model']}")
+        for q in res['tops']: say(abs(q['error']) <= L['top'], f"top at {q['x']}, {q['y']}: {q['error']:+.2f} m, at most {L['top']}")
+    else: bad.append('no laser scan: say in the notes what was measured against instead')
+    if 'outline' in res: say(res['outline']['median'] <= L['outline'], f"outline: median {res['outline']['median']:.2f} m, at most {L['outline']}")
+    elif not l.get('unsurveyed'): bad.append('`replaces` in landmarks.json names no surveyed building (a bridge or a dam: say so in `unsurveyed`)')
+    for i in getattr(mod, 'IGNORE', []): say(len(i) > 4 and i[4], f'IGNORE {i[:4]} has no reason')
+    p = d / 'make.json'; m = json.loads(p.read_text()) if p.exists() else None; say(m, 'make.py has not run')
+    if m:
+        for k in (0, 1):
+            say(m['behind'][k] <= L['behind'][k], f"level {k}: {m['behind'][k]} m² of faces seen from behind, at most {L['behind'][k]}"); say(m['flicker'][k] <= L['flicker'][k], f"level {k}: {m['flicker'][k]} m² of flicker, at most {L['flicker'][k]}")
+        for k, (n, most) in enumerate(zip(m['triangles'], m['budget'])): say(n <= most * 1.05, f'level {k}: {n} triangles, at most {most}')
+        say(not m['floats'], f"{m['floats']} loose pieces")
+    return bad
 
 
 def samples(T, per=60, most=900000):
@@ -50,7 +73,7 @@ def main():
     pt = t.points
     if pt:
         P, cl = pt['xyz'].astype(np.float64), pt['cls']; ix, iy = ((P[:, 0] - gx[0, 0]) / step).round().astype(int), ((P[:, 1] - gy[0, 0]) / step).round().astype(int); ok = (ix >= 0) & (iy >= 0) & (ix < nx) & (iy < ny) & np.isin(cl, (1, 6, 17, 0, 9)); ix, iy, P = ix[ok], iy[ok], P[ok]; grown = ndimage.binary_dilation(mask, iterations=6); k = grown[iy, ix] & (P[:, 2] > land[iy, ix] + 1); P, ix, iy = P[k], ix[k], iy[k]; ox, oy = own(P)
-        for x0, y0, x1, y1 in getattr(mod, 'IGNORE', []): k = ~((ox > x0) & (ox < x1) & (oy > y0) & (oy < y1)); P, ix, iy, ox, oy = P[k], ix[k], iy[k], ox[k], oy[k]
+        for x0, y0, x1, y1, *why in getattr(mod, 'IGNORE', []): k = ~((ox > x0) & (ox < x1) & (oy > y0) & (oy < y1)); P, ix, iy, ox, oy = P[k], ix[k], iy[k], ox[k], oy[k]; print(f"  left out: {(~k).sum()} points, {why[0] if why else 'NO REASON GIVEN'}")
         S, so = samples(T); d = distance(P, T, S, so); res['scan'] = dict(year=int(pt['year']), points=len(P), median=float(np.median(d)), p95=float(np.percentile(d, 95)), within_half=float((d < 0.5).mean()))
         up = np.isfinite(zm); zs = zm[np.clip(((S[:, 1] - gy[0, 0]) / step).round().astype(int), 0, ny - 1), np.clip(((S[:, 0] - gx[0, 0]) / step).round().astype(int), 0, nx - 1)]; seen = (np.abs(S[:, 2] - zs) < 0.15) & (S[:, 0] ** 2 + S[:, 1] ** 2 < (r - 1) ** 2); Sv = S[seen][:120000]; Sv = S[seen][np.random.default_rng(1).permutation(seen.sum())[:120000]]; dm = np.maximum(0, cKDTree(pt['xyz']).query(Sv, workers=4)[0] - 0.1); res['model'] = dict(median=float(np.median(dm)), p95=float(np.percentile(dm, 95)))
         # the tops: what stands out of its surroundings in the scan
@@ -82,13 +105,14 @@ def main():
             for x, y in zip(gx[0, xx], gy[yy, 0]): u, v = (x - j['x0']) / j['step'], (j['y1'] - y) / j['step']; dr.rectangle((u, v, u + 1, v + 1), fill=colour)
         src.thumbnail((W, int(W / 1.15))); panels.append(src); sheet = Image.new('RGB', (W * 3, int(W / 1.15) + int(W / 1.5) + 30), 'white'); dr = ImageDraw.Draw(sheet)
         for i, p in enumerate([panels[0], panels[5], panels[1], panels[2], panels[3]][:5]): sheet.paste(p, ((i % 3) * W, (i // 3) * int(W / 1.15)) if i < 2 else ((i - 2) * W, int(W / 1.15)))
-        lines = [f"{t.l['name']}: scan of {res['scan']['year']}, {res['scan']['points']} points", f"scan to model: median {res['scan']['median']:.2f} m, 95 % {res['scan']['p95']:.2f} m", f"model to scan: median {res['model']['median']:.2f} m, 95 % {res['model']['p95']:.2f} m"] + ([f"outline to the survey: median {res['outline']['median']:.2f} m, 95 % {res['outline']['p95']:.2f} m"] if 'outline' in res else []) + ['', 'red: the model is too high, blue: too low, full at 0.6 m', 'outline: red the model, blue the survey (roofs lean in the photo)', '', 'tops (x, y in the own frame): scan, model, error'] + [f"{q['x']:7.1f} {q['y']:7.1f}   {q['scan']:.2f}  {q['model']:.2f}  {q['error']:+.2f}" for q in res['tops'][:26]]
-        for i, s_ in enumerate(lines): dr.text((2 * W + 20, 20 + 20 * i), s_, fill='black')
+        font = ImageFont.load_default(24); lines = [f"{t.l['name']}: scan of {res['scan']['year']}, {res['scan']['points']} points", f"scan to model: median {res['scan']['median']:.2f} m, 95 % {res['scan']['p95']:.2f} m", f"model to scan: median {res['model']['median']:.2f} m, 95 % {res['model']['p95']:.2f} m"] + ([f"outline to the survey: median {res['outline']['median']:.2f} m, 95 % {res['outline']['p95']:.2f} m"] if 'outline' in res else []) + ['', 'red: the model is too high, blue: too low, full at 0.6 m', 'outline: red the model, blue the survey (roofs lean in the photo)', '', 'tops (x, y in the own frame): scan, model, error'] + [f"{q['x']:7.1f} {q['y']:7.1f}   {q['scan']:.2f}  {q['model']:.2f}  {q['error']:+.2f}" for q in res['tops'][:22]]
+        for i, s_ in enumerate(lines): dr.text((2 * W + 20, 16 + 25 * i), s_, fill='black', font=font)
         out = a.out or str(t.d / 'report.png'); sheet.save(out); print(out)
     (t.d / 'report.json').write_text(json.dumps(res, indent=1)); rnd = lambda q: {k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()}
     for k in ('scan', 'model', 'outline', 'survey'):
         if k in res: print(f'  {k}: {rnd(res[k])}')
     for q in res.get('tops', []): print(f"  top {q['x']:7.1f} {q['y']:7.1f}: scan {q['scan']:.2f}, model {q['model']:.2f}, {q['error']:+.2f}{'   LOOK' if abs(q['error']) > 0.5 else ''}")
+    bad = verdict(res, mod, t.l, t.d); print('  PASSED' if not bad else '  FAILED\n' + '\n'.join('    ' + q for q in bad)); raise SystemExit(1 if bad else 0)
 
 
 if __name__ == '__main__': main()

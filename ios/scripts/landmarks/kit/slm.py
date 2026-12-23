@@ -1,6 +1,5 @@
 """From triangles to a landmark's file: hidden faces out, shade baked, welded, quantised, packed. The format is in ios/docs/landmarks.md."""
 import json, math, struct, uuid, zlib
-import math
 import numpy as np
 from .ray import Scene, sphere, grid_mesh
 
@@ -40,23 +39,37 @@ def shade(T, N, ground=None, rays=64):
     P0 = T.reshape(-1, 3); Q = N.reshape(-1, 3); mid = np.repeat(T.mean(1), 3, 0); d = mid - P0; l = np.linalg.norm(d, axis=1); P = P0 + d * np.minimum(0.25, 0.5 / np.maximum(l, 1e-6))[:, None]
     cr = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); area = np.linalg.norm(cr, axis=1) / 2; ft = cr / np.maximum(1e-9, 2 * area)[:, None]; fn = np.repeat(ft, 3, 0)
     key = np.round(np.concatenate([P * 10, Q * 10], 1)).astype(np.int32); _, first, back = np.unique(key.view('V24').ravel(), return_index=True, return_inverse=True); back = back.ravel()
-    p1, q1, f1 = P[first], Q[first], fn[first]; g = 0 if ground is None else len(ground); s = Scene(T if ground is None else np.concatenate([ground, T])); S = sphere(rays * 2); open_ = np.zeros(len(p1))
-    for i in range(0, len(p1), 20000):
-        p, q, f = p1[i:i + 20000], q1[i:i + 20000], f1[i:i + 20000]; w = q @ S.T; ok = (w > 0.03) & (f @ S.T > 0.0); a, b = np.nonzero(ok)
-        prim, t, _, _ = s.hit(p[a] + f[a] * 0.01, S[b]); light = np.ones(len(a)); h = prim >= 0; land = h & (prim < g)
-        light[h] = np.clip(t[h] / 28, 0, 1) ** 0.6; light[land] = 0.35 + 0.5 * np.clip(t[land] / 9, 0, 1) ** 0.7
-        light *= np.where(S[b][:, 2] < 0, 0.85, 1.0); ww = w[a, b]; num = np.bincount(a, ww * light, len(p)); den = np.bincount(a, ww, len(p)); open_[i:i + 20000] = num / np.maximum(1e-9, den)
+    g = 0 if ground is None else len(ground); s = Scene(T if ground is None else np.concatenate([ground, T])); S = sphere(rays * 2)
+
+    def opened(p1, q1, f1):
+        """How much of what a face could see from these points is sky; −1 where the point is inside something."""
+        o = np.zeros(len(p1))
+        for i in range(0, len(p1), 20000):
+            p, q, f = p1[i:i + 20000], q1[i:i + 20000], f1[i:i + 20000]; w = q @ S.T; ok = (w > 0.03) & (f @ S.T > 0.0); a, b = np.nonzero(ok)
+            prim, t, _, _ = s.hit(p[a] + f[a] * 0.01, S[b]); light = np.ones(len(a)); h = prim >= 0; land = h & (prim < g)
+            light[h] = np.clip(t[h] / 12, 0, 1) ** 0.6; light[land] = 0.6 + 0.4 * np.clip(t[land] / 6, 0, 1) ** 0.7  # (a plain wall in the open is as light as an ordinary building's)
+            ww = w[a, b]; den = np.maximum(1e-9, np.bincount(a, ww, len(p))); r = np.bincount(a, ww * light, len(p)) / den
+            inside = h & ~land; inside[inside] = (cr[prim[inside] - g] * S[b[inside]]).sum(1) > 0; r[np.bincount(a, ww * inside, len(p)) / den > 0.5] = -1; o[i:i + 20000] = r
+        return o
+    open_ = opened(P[first], Q[first], fn[first]).clip(0)
     v = open_[back]; w = np.repeat(np.maximum(area, 1e-3), 3)
     k = np.round(np.concatenate([P0 * 50, Q * 10], 1)).astype(np.int32); _, corner = np.unique(k.view('V24').ravel(), return_inverse=True); corner = corner.ravel(); v = (np.bincount(corner, v * w) / np.bincount(corner, w))[corner]
-    # large flat faces: a gradient of second order over all their corners
+    # large flat faces: a gradient of second order, from points spread over what is seen of them (their corners are often inside other parts)
     dist = (T.mean(1) * ft).sum(1); plane = np.round(np.concatenate([ft * 60, dist[:, None] * 20], 1)).astype(np.int32); _, pl = np.unique(np.ascontiguousarray(plane).view('V16').ravel(), return_inverse=True); pl = pl.ravel()
     from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
     c3 = corner.reshape(-1, 3); node = np.unique(np.stack([np.repeat(pl, 3), corner], 1), axis=0, return_inverse=True)[1].ravel().reshape(-1, 3); m = node.max() + 1
     comp = connected_components(coo_matrix((np.ones(2 * len(node)), (np.r_[node[:, 0], node[:, 1]], np.r_[node[:, 1], node[:, 2]])), shape=(m, m)), directed=False)[1][node[:, 0]]
     size = np.bincount(comp, area); count = np.bincount(comp); v = v.reshape(-1, 3); order = np.argsort(comp, kind='stable'); edges = np.r_[0, np.cumsum(count)]
-    for c in np.nonzero((size > 5) & (count > 2))[0]:
-        i = order[edges[c]:edges[c + 1]]; n = ft[i[0]]; x = np.cross([0, 0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0, 0], n); x /= np.linalg.norm(x); y = np.cross(n, x); X = T[i].reshape(-1, 3); a, b = X @ x, X @ y; a = (a - a.mean()) / max(1, np.ptp(a)); b = (b - b.mean()) / max(1, np.ptp(b))
-        A = np.stack([np.ones_like(a), a, b, a * a, b * b, a * b], 1); ww = np.sqrt(np.repeat(area[i], 3)); y0 = v[i].ravel(); lo, hi = np.percentile(y0, [10, 90]); q = np.linalg.lstsq(np.r_[A * ww[:, None], np.eye(6) * 0.3 * np.array([0, 1, 1, 1, 1, 1])], np.r_[y0 * ww, np.zeros(6)], rcond=None)[0]; v[i] = np.clip(A @ q, lo, hi).reshape(-1, 3)
+    rng = np.random.default_rng(4); big = np.nonzero(size > 2)[0]; own, pts = [], []
+    for c in big:
+        i = order[edges[c]:edges[c + 1]]; k = int(np.clip(size[c] / 2, 16, 300)); t = i[rng.choice(len(i), k, p=area[i] / area[i].sum())]; r, q = np.sqrt(rng.random(k))[:, None], rng.random(k)[:, None]; A = T[t]; pts.append(A[:, 0] * (1 - r) + A[:, 1] * r * (1 - q) + A[:, 2] * r * q); own.append(t)
+    if len(big): seen_ = np.split(opened(np.concatenate(pts), ft[np.concatenate(own)], ft[np.concatenate(own)]), np.cumsum([len(o) for o in own])[:-1])
+    for c, X0, y0 in zip(big, pts, seen_ if len(big) else []):
+        i = order[edges[c]:edges[c + 1]]; ok = y0 >= 0
+        if ok.sum() < 8: continue
+        n = ft[i[0]]; x = np.cross([0, 0, 1.0] if abs(n[2]) < 0.9 else [1.0, 0, 0], n); x /= np.linalg.norm(x); y = np.cross(n, x); X0, y0 = X0[ok], y0[ok]; m = X0.mean(0); la, lb = max(1, np.ptp(X0 @ x)), max(1, np.ptp(X0 @ y))
+        def terms(X): a, b = np.clip((X - m) @ x / la, -0.6, 0.6), np.clip((X - m) @ y / lb, -0.6, 0.6); return np.stack([np.ones_like(a), a, b, a * a, b * b, a * b], 1)
+        lo, hi = np.percentile(y0, [10, 90]); q = np.linalg.lstsq(np.r_[terms(X0), np.eye(6) * 0.3 * np.array([0, 1, 1, 1, 1, 1])], np.r_[y0, np.zeros(6)], rcond=None)[0]; v[i] = np.clip(terms(T[i].reshape(-1, 3)) @ q, lo, hi).reshape(-1, 3)
     return np.clip(v * 1.06, 0, 1)
 
 

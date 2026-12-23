@@ -1,0 +1,50 @@
+"""python -m unittest kit.test_kit (from ios/scripts/landmarks): roofs close, solids look outwards, a file reads back as it was written."""
+import tempfile, unittest
+from pathlib import Path
+import numpy as np
+from shapely.geometry import Polygon
+from kit import build, slm
+
+BLOCK, ELL = [(-15, 0), (15, 0), (15, 17), (-15, 17)], [(0, 0), (30, 0), (30, 10), (12, 10), (12, 28), (0, 28)]
+
+
+def volume(T): return float(np.einsum('ij,ij->i', T[:, 0], np.cross(T[:, 1], T[:, 2])).sum() / 6)
+
+
+def open_edges(T):
+    """Edges that no second face shares the other way round."""
+    v = np.unique(np.round(T.reshape(-1, 3) * 500).astype(int), axis=0, return_inverse=True)[1].reshape(-1, 3); n = {}
+    for t in v:
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])): n[(a, b)] = n.get((a, b), 0) + 1; n[(b, a)] = n.get((b, a), 0) - 1
+    return sum(abs(q) for q in n.values()) // 2
+
+
+class Kit(unittest.TestCase):
+    def test_roofs(self):
+        for p, pitches in ((BLOCK, (30, [90, 20, 90, 20], [20, 90, 20, 90], [27, 90, 27, 27], [90, 30, 30, 30], [70, 25, 70, 25])), (ELL, (35, [90, 35, 35, 35, 90, 35], [35, 90, 35, 35, 35, 35], [30, 30, 45, 45, 30, 30]))):
+            for q in pitches:
+                with self.subTest(p=len(p), q=q):
+                    faces, rest = build.skeleton(p, q); self.assertFalse(rest); qs = [q] * len(p) if isinstance(q, int) else q
+                    self.assertAlmostEqual(sum(Polygon([v[:2] for v in f]).area for f, k in zip(faces, qs) if k < 89 and len(f) > 2), Polygon(p).area, places=2)  # the slopes cover the plan, once
+                    b = build.Builder(0); b.roof(p, 100, q, 'tile'); b.flat(p, 100, 'tile', up=False); T = b.triangles()[0].astype(float); self.assertEqual(open_edges(T), 0); self.assertGreater(volume(T), 0)
+
+    def test_solids(self):
+        b = build.Builder(0)
+        for f in (lambda b: b.box(1, 2, 3, 4, 6, 8, 'plaster', bottom=True), lambda b: b.prism(ELL, 0, 5, 'plaster', bottom=True), lambda b: b.ball(0, 0, 9, 2, 'gold'), lambda b: b.hull([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 2)], 'plaster')):
+            b = build.Builder(0); f(b); T = b.triangles()[0].astype(float); self.assertEqual(open_edges(T), 0); self.assertGreater(volume(T), 0)
+
+    def test_mirrored_solids_look_outwards_too(self):
+        b = build.Builder(0)
+        with b.at(5, 5, 0, turn=30, mirror=True): b.box(1, 2, 3, 4, 6, 8, 'plaster', bottom=True)
+        self.assertAlmostEqual(volume(b.triangles()[0].astype(float)), 3 * 4 * 5, places=3)
+
+    def test_file(self):
+        def L(lod): b = build.Builder(lod); b.box(-3, -2, 500, 3, 2, 510, 'bern', top='slate'); b.lathe(0, 0, [(1, 510), (0, 512)], 'copper'); return slm.level(b)
+        levels = [L(0), L(1), L(2)]
+        with tempfile.TemporaryDirectory() as d:
+            slm.write(Path(d) / 'a.slm', dict(id='a', lat=47, lon=8, replaces=['ID_A2011620-C2F2-43F3-9DF8-F7B318D23896']), levels, 500.0); r = slm.read(Path(d) / 'a.slm')
+        for a, c in zip(levels, r['levels']):
+            key = lambda T: np.sort(np.round(np.asarray(T, float).mean(1), 1).view('f8,f8,f8').ravel()); self.assertEqual(len(a['tris']), len(c['tris'])); self.assertLess(np.abs(np.asarray(a['tris']).reshape(-1, 3).min(0) - np.asarray(c['tris']).reshape(-1, 3).min(0)).max(), 0.01)
+
+
+if __name__ == '__main__': unittest.main()
