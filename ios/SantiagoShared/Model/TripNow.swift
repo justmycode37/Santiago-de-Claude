@@ -14,6 +14,8 @@ nonisolated struct TripNow: Codable, Hashable, Sendable {
         /// An outline where the colour is the background's.
         var edge: UInt32?
     }
+    /// How a warning looks: orange where there is little time, red where something has moved or is too late.
+    enum Level: String, Codable, Sendable { case tight, late }
     enum Tone: String, Codable, Sendable { case walk, ride, getOff, trouble, arrived }
 
     var tone: Tone
@@ -25,8 +27,9 @@ nonisolated struct TripNow: Codable, Hashable, Sendable {
     var badge: Badge?
     /// "to St. Gallen · Platform 8", "3 stops · Next stop Olten".
     var detail: String?
-    /// A change of platform, not enough time: in the colour of a warning.
+    /// A change of platform, not enough time.
     var warning: String?
+    var warningLevel = Level.late
     /// "Change to S11 at Platform 43/44, 13:28".
     var next: String?
     /// What the clock runs down to: the departure waited for, the arrival on board. nil: there is nothing to wait for.

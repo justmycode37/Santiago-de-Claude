@@ -396,6 +396,9 @@ nonisolated struct TripFollower: Sendable {
     mutating func took(_ answers: [(ask: JourneyTimeline.LiveAsk, trip: Kante_V1_Trip?)], now: Double) -> Bool {
         let at = Date(timeIntervalSince1970: now)
         for a in answers {
+            // (an answer for another journey's ride is not for the one in its place)
+            guard trip.rides.indices.contains(a.ask.ride), case let legs = trip.rides[a.ask.ride].legs, legs.indices.contains(a.ask.leg),
+                  legs[a.ask.leg].tripID == a.ask.trip, legs[a.ask.leg].serviceDate == a.ask.date else { continue }
             if let t = a.trip { trip.apply(t, ride: a.ask.ride, leg: a.ask.leg, at: at) } else { trip.noteFailure(ride: a.ask.ride, leg: a.ask.leg) }
         }
         let moved = trip.requay() != nil
