@@ -100,30 +100,54 @@ nonisolated enum MapLabelLayout {
         var places: [CGRect]
         /// The name is shown whatever it covers (the open pin's).
         var always = false
+        /// It goes before the vehicles: what is chosen, and the traveller's own signs.
+        var isFirst = false
+        /// Its name is seen already.
+        var isShown = false
+        /// Its icon is there only with the name: neither takes room without the other.
+        var isOne = false
+        /// The place it is at and keeps while it is free, so that it does not hop.
+        var stays: Int?
     }
 
+    /// Between a name that comes and a vehicle's label: vehicles move, and a name must not come and go at every step.
+    static let spare = CGSize(width: 8, height: 4)
+
+    /// Names of the ground (`isOne`) shown at once at most: what a person reads at a glance, and what a city would fill the screen with otherwise.
+    static let most = 40
+
     /// For each item the index of the place its name goes to, nil where it has no room.
-    static func place(_ items: [Item], padding: CGFloat = 2) -> [Int?] {
+    /// - Parameter taken: what the vehicles' labels cover: names give way to it, except the first
+    static func place(_ items: [Item], taken: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
         var out = [Int?](repeating: nil, count: items.count)
-        var grid: [Int64: [(rect: CGRect, owner: Int)]] = [:]
-        let cell: CGFloat = 80
-        func cells(_ r: CGRect) -> [Int64] {
-            let x0 = Int((r.minX / cell).rounded(.down)), x1 = Int((r.maxX / cell).rounded(.down))
-            let y0 = Int((r.minY / cell).rounded(.down)), y1 = Int((r.maxY / cell).rounded(.down))
-            guard x1 - x0 < 12, y1 - y0 < 12 else { return [] }
-            return (x0...x1).flatMap { x in (y0...y1).map { y in Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) } }
-        }
-        func add(_ r: CGRect, _ i: Int) { for c in cells(r) { grid[c, default: []].append((r, i)) } }
+        // (what is next to each other is in one square or in neighbours; those at the edge hold all beyond it too)
+        let cell: CGFloat = 80, side = 24, west = items.reduce(CGFloat.infinity) { min($0, $1.icon.minX) } - cell, north = items.reduce(CGFloat.infinity) { min($0, $1.icon.minY) } - cell
+        var grid = [[(rect: CGRect, owner: Int)]](repeating: [], count: side * side)
+        func square(_ v: CGFloat) -> Int { Int(max(0, min(CGFloat(side - 1), (v / cell).rounded(.down)))) }
+        func columns(_ r: CGRect) -> ClosedRange<Int> { square(r.minX - west)...square(r.maxX - west) }
+        func rows(_ r: CGRect) -> ClosedRange<Int> { square(r.minY - north)...square(r.maxY - north) }
+        func add(_ r: CGRect, _ i: Int) { for y in rows(r) { for x in columns(r) { grid[y * side + x].append((r, i)) } } }
         func free(_ r: CGRect, _ i: Int) -> Bool {
             let q = r.insetBy(dx: -padding, dy: -padding)
-            return !cells(q).contains { c in grid[c]?.contains { $0.owner != i && $0.rect.intersects(q) } ?? false }
+            for y in rows(q) { for x in columns(q) { for o in grid[y * side + x] where o.owner != i && o.rect.intersects(q) { return false } } }
+            return true
         }
-        for (i, item) in items.enumerated() { add(item.icon, i) }
+        func clear(_ r: CGRect, _ item: Item) -> Bool {
+            guard !taken.isEmpty, !item.isFirst else { return true }
+            let q = item.isShown ? r : r.insetBy(dx: -spare.width, dy: -spare.height)
+            return !taken.contains { $0.intersects(q) }
+        }
+        var written = 0
+        for (i, item) in items.enumerated() where !item.isOne { add(item.icon, i) }
         for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) }) {
+            if items[i].isOne, written == most { continue }
             let places = items[i].places
-            guard let k = places.indices.first(where: { free(places[$0], i) }) ?? (items[i].always && !places.isEmpty ? 0 : nil) else { continue }
+            func fits(_ k: Int) -> Bool { free(places[k], i) && clear(places[k], items[i]) && (!items[i].isOne || free(items[i].icon, i)) }
+            let kept = items[i].stays.flatMap { places.indices.contains($0) && fits($0) ? $0 : nil }
+            guard let k = kept ?? places.indices.first(where: fits) ?? (items[i].always && !places.isEmpty ? 0 : nil) else { continue }
             out[i] = k
             add(places[k], i)
+            if items[i].isOne { add(items[i].icon, i); written += 1 }
         }
         return out
     }

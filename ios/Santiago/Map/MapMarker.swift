@@ -36,6 +36,8 @@ struct MapMarker: Identifiable, Equatable {
     /// Its name, shown beside it where there is room (`MapLabelLayout`).
     var name: String?
     var nameStyle = MapNameStyle.place
+    /// The name drawn already, as swisstopo's are in the world; nil: `nameStyle` draws it.
+    var writing: MapWriting?
     /// Whose name goes first where there is not room for all: smaller first.
     var importance = 0.0
     var band = MapBand.pins
@@ -58,9 +60,33 @@ struct MapMarker: Identifiable, Equatable {
 
     static func == (a: MapMarker, b: MapMarker) -> Bool {
         a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude && a.icon == b.icon
-            && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a.order == b.order
+            && a.name == b.name && a.nameStyle == b.nameStyle && a.writing == b.writing && a.importance == b.importance && a.band == b.band && a.order == b.order
             && a.alpha == b.alpha && a.zooms == b.zooms && a.scale == b.scale && a.fade == b.fade && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken
     }
+}
+
+/// The picture of a name, and where its upper left corner can be from the marker's place, the best first. Its icon is there only with the name.
+struct MapWriting: Equatable {
+    var image: UIImage
+    var origins: [CGPoint]
+    /// The part of the picture on each side that is only halo.
+    var edge: Double
+    static func == (a: Self, b: Self) -> Bool { a.image === b.image && a.origins == b.origins }
+}
+
+extension MapMarker {
+    /// How large the picture of its name is; nil: it has none, or it is not known and was not to be measured.
+    func nameSize(_ theme: MapTheme, orMeasure may: Bool = true) -> CGSize? { writing?.image.size ?? name.flatMap { nameStyle.size($0, theme, orMeasure: may) } }
+    func nameImage(_ theme: MapTheme) -> UIImage? { writing?.image ?? name.map { nameStyle.image($0, theme) } }
+
+    /// Where its name can go beside the icon, the best place first.
+    func nameRects(icon: CGRect, size: CGSize) -> [CGRect] {
+        if let w = writing { return w.origins.map { CGRect(origin: CGPoint(x: icon.minX + self.icon.anchor.x * icon.width + $0.x, y: icon.minY + self.icon.anchor.y * icon.height + $0.y), size: size) } }
+        return nameStyle.sides.map { PlacedMarker.nameRect($0, icon: icon, size: size) }
+    }
+
+    /// What stands on the ground and is no more than that goes behind a mountain with it; what the traveller looks for does not.
+    var goesBehindLand: Bool { !selected && (band == .base || band == .stops || band == .places) }
 }
 
 /// How a name on the map is written.
@@ -146,7 +172,20 @@ final class PlacedMarker {
     private(set) var scale = 1.0
     private var fade = 1.0
     /// How strongly it is drawn now.
-    var alpha: Double { isOut ? 0 : marker.alpha * fade }
+    var alpha: Double { isOut || isBehind ? 0 : marker.alpha * fade }
+    /// The ground's height above the sea where it was last seen, and which land that was read from.
+    var land: (sea: Double?, at: CLLocationCoordinate2D, version: Int)?
+    /// Land is between the eye and it.
+    private(set) var isBehind = false
+    /// (its view is needed until it has faded)
+    private(set) var fadesUntil: CFTimeInterval = 0
+    func goes(behind: Bool, at now: CFTimeInterval) {
+        isBehind = behind
+        fades(at: now)
+    }
+    func fades(at now: CFTimeInterval) { fadesUntil = now + 0.2 }
+    /// A written name without room: nothing of it is seen, its icon neither, so it needs no view.
+    var isBare: Bool { marker.writing != nil && nameSide == nil }
     /// There for names, taps and VoiceOver.
     var isThere: Bool { alpha > 0.05 }
 
@@ -179,10 +218,10 @@ final class PlacedMarker {
 
     /// What its name takes of the map, while it is shown and stays where it is.
     func nameRoom(_ theme: MapTheme) -> NameRoom.Taken? {
-        guard let name = marker.name, let side = nameSide, side < marker.nameStyle.sides.count, coordinate.latitude == seenAt.latitude, coordinate.longitude == seenAt.longitude,
-              let size = marker.nameStyle.size(name, theme, orMeasure: false) else { return nil }
-        let icon = iconRect(at: .zero)
-        return NameRoom.Taken(at: coordinate, area: Self.nameRect(marker.nameStyle.sides[side], icon: icon, size: size).union(icon))
+        guard let side = nameSide, coordinate.latitude == seenAt.latitude, coordinate.longitude == seenAt.longitude,
+              let size = marker.nameSize(theme, orMeasure: false) else { return nil }
+        let icon = iconRect(at: .zero), places = marker.nameRects(icon: icon, size: size)
+        return side < places.count ? NameRoom.Taken(at: coordinate, area: places[side].union(icon)) : nil
     }
 
     /// What VoiceOver says of it: of one that can be tapped its name too, of another only what is meant to be said.
@@ -289,17 +328,18 @@ final class MarkerView: UIView {
     /// Shows the name on the side it has room at, or hides it.
     func placeName(theme: MapTheme, animated: Bool) {
         guard let a = marked else { return }
-        let m = a.marker, sides = m.nameStyle.sides
-        let show = m.name != nil && a.nameSide != nil && a.nameSide! < sides.count
-        if show, let name = m.name, let side = a.nameSide {
-            let image = m.nameStyle.image(name, theme)
+        let m = a.marker
+        var show = false
+        if let side = a.nameSide, side < (m.writing?.origins.count ?? m.nameStyle.sides.count), let image = m.nameImage(theme) {
+            show = true
             nameView.image = image
             let icon = a.iconRect(at: CGPoint(x: m.icon.anchor.x * m.icon.size.width, y: m.icon.anchor.y * m.icon.size.height))
-            nameView.frame = PlacedMarker.nameRect(sides[side], icon: icon, size: image.size)
+            nameView.frame = m.nameRects(icon: icon, size: image.size)[side]
         }
-        let to: CGFloat = show ? 1 : 0
-        guard nameView.alpha != to else { return }
-        if animated { UIView.animate(withDuration: 0.18, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.nameView.alpha = to } } else { nameView.alpha = to }
+        let to: CGFloat = show ? 1 : 0, icon: CGFloat = m.writing == nil ? 1 : to
+        guard nameView.alpha != to || iconView.alpha != icon else { return }
+        func fade() { (nameView.alpha, iconView.alpha) = (to, icon) }
+        if animated { UIView.animate(withDuration: 0.18, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState], animations: fade) } else { fade() }
     }
 
     override func accessibilityActivate() -> Bool {

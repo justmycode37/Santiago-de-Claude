@@ -87,7 +87,9 @@ World/
   Ground/      land and what lies on it
   Buildings/   swissBUILDINGS3D, landmarks, TLM bridges
   Nature/      trees, water, sky and haze
-  Traffic/     vehicles, the journey's lines, signs and names
+  Traffic/     vehicles, the journey's lines and signs
+  Names/       the names of the flat map
+  Lines/       the journey and the map's other lines
 ```
 
 - **`WorldFrame`** (Model): positions are metres east, north and up from an anchor near the camera, in the map's projection
@@ -163,7 +165,7 @@ is seen at, painted with CoreGraphics on a background thread (one at a time), gi
 does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` adds what makes mountains of white cloth, very quietly: swisstopo's rock drawing
 (`hachure`), scree, glaciers as the lightest tone; and it takes the outlines of houses back to a breath, for where no building has come yet. Water is marked in the page's fourth
 channel and mirrors the sky a little at a flat angle; it does not move. Satellite comes from SWISSIMAGE tiles, four to a page.
-Names are ours too in the world: placed at the land's height, with collisions and taps.
+Names are ours too in the world ([below](#names)).
 
 ### Buildings
 - The rules learned on the web hold (`docs/map-terrain.md`): cells picked by nearness, faces welded, walls on terraces, the journey seen through buildings in its way.
@@ -210,7 +212,7 @@ Drawn by the world **in both views**. As Core Animation layers of the flat map 2
 - So the world also draws at 0° of tilt, but there nothing except the vehicles, and no frame when none moves in view.
 - Taps on them and the chosen one's label stay with the map.
 
-### Nature, names
+### Nature
 Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km. They are **soft figures as if of clay** (`TreeShape`): plump crowns of two or three
 lumps on a short, thick trunk, rounded cones, low bushes; one matte tone, light from above worked out for each pixel, so no facets at any distance, no outlines, and no two quite alike. Which kind a tree is the scan does not say: more cones the higher up, bushes below 3 m.
 - 180 triangles near by, 90 from 150 m, 54 from 320 m, 12 from 1,000 m (a round lid that always looks at the eye); up to twice as far where there is room. All kinds of one fineness share their triangles, so a tile of trees is one draw. When there
@@ -223,8 +225,43 @@ lumps on a short, thick trunk, rounded cones, low bushes; one matte tone, light 
 - A tree grows out of the ground at a distance of its own as one comes nearer, so none ever appears. Where only some are left the crowns are wider, so a wood stays closed.
 - With satellite pictures it has the colour the photo has at its place.
 
-The journey's line as a ribbon on the land, seen through what hides it. Names, stops and signs
-stand upright at the land's height, faded behind mountains, placed by the same rules as on the flat map.
+### Lines
+The journey, a hike, a walk, a recorded track and the edges of areas, on the land (`World/Lines/`, the web's `xray.ts`). They are the flat map's shapes with their colours, widths and dashes.
+
+- **Seen through**: two draws of the same corners. The first comes with the solid things, after houses and trees and before the vehicles, and only where something is in front: about a third as strong. The
+  second is the line itself, where one sees it. Nothing is read back from the depth.
+- **In a tunnel** a ride goes straight from portal to portal through the mountain, a little stronger than behind a house, with a small sign at both ends. `RailTunnels.stretches` finds where:
+  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out.
+- **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
+- **Corners** are chosen away from the main thread by how far they are from the eye (`WorldLines`), 12 000 at most, and once more when the eye has gone a tenth of its distance. Their
+  heights are looked up for 0.1 ms in a frame; until then the old ones are drawn.
+- **Width** is the flat map's in the middle of the screen, about half of it far away.
+- **Heights in tunnels** for whoever needs them, trains too: `TunnelHeights`. OpenStreetMap's pieces that meet are one tunnel; forks lie between the portals round them.
+
+Not there: what fills an area (the circle of how exact a position is), and overlays of tiles.
+
+### Names
+MapLibre's names lie under the world. So towns, quarters, summits with their heights, lakes, waterfalls and streets are written once more, upright at the land's height:
+
+- **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
+  is drawn from (one source, one folder on the disk). A name is worked out **for the zoom its place is seen at**: in the middle of the screen that is the map's zoom, so nothing
+  changes when the map tilts; far away it is a smaller one, with fewer and smaller names, and coarser tiles.
+- **How it looks**: swisstopo's own letters (`NameGlyphs`, from the font files MapLibre reads too), set by the same rules (`NameWriting`): size, colour, halo, line breaks, side of
+  the spot. Drawn on a background thread, each once. The typeface is not in the app: it is fetched and kept like a tile.
+- **On the map** they are markers of the lowest rank (`Map/Layers/WorldNamesLayer.swift`). So they share one layout with the stops' names (`MapLabelLayout`: stops first, then by the
+  order of the style's layers), fade as those do, and cost a frame no more than being moved.
+- **Room**: a name without room takes its spot or line with it. Those that stand somewhere in the middle of a quarter, a wood or a lake may go 13 points up or down for a stop's dot,
+  and keep that place while it is free.
+- **How many**: 40 at most (`MapLabelLayout.most`), the most important first; names of streets and rivers come after those of places. While the map moves they are laid out four
+  times a second (MapLibre's own: three), between that they only move. One without room has no view.
+- **Vehicles go first**: the world decides which of their badges and signs are seen and says where (`MapWorld.labels`, `MapHost.labelsMoved`), names give way to those, and one that has gone comes
+  back only with 8 points to spare. What is chosen and the traveller's own signs go before the vehicles (`MapHost.firstLabels`).
+- **Streets and rivers** have their name once, upright, at the middle of the longest line, streets from zoom 15 where the street is about as long as its name. Summits
+  stand 14 points above their top on a thin line.
+- **Behind a mountain** names and stops fade out: `WorldFrame.hides` goes from the place towards the eye over the land's heights. A few are looked at in each frame (0.06 ms), all of
+  them within about a second, and all once more when the map has come to rest. The traveller, the journey's own signs and what is chosen are always seen. Buildings hide nothing.
+
+Not there: numbers of roads, heights along contour lines, names along glaciers (all lie flat on the ground), and swisstopo's small pictures beside sights and waterfalls (their names are).
 
 ## Budgets
 
