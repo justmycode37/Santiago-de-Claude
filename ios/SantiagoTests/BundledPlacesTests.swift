@@ -74,11 +74,11 @@ final class BundledPlacesTests: XCTestCase {
     /// A big town's tiles are searched at every letter: 60 000 places take milliseconds.
     func testABigTownIsFast() async {
         for i in 0..<60_000 { tiles.add(i % 3 == 0 ? "Place number \(i) of the town" : nil, i % 6, LatLon(lat: here.lat + Double(i % 300) / 3000, lon: here.lon + Double(i % 200) / 2000)) }
-        let index = await tiles.searchIndex(), clock = ContinuousClock()
+        let index = await tiles.searchIndex()
         var found = 0
-        let took = clock.measure { for q in ["place 5999", "toilet", "town number", "nothing here"] { found += BundledPlaces.search(q, in: index, from: here).names.count } }
+        let took = cpuSeconds { for q in ["place 5999", "toilet", "town number", "nothing here"] { found += BundledPlaces.search(q, in: index, from: here).names.count } }
         XCTAssertGreaterThan(found, 0)
-        print("BENCH \(took / 4) a search")
-        XCTAssertLessThan(took, .seconds(4), "a search of a big town's places hangs")
+        print("BENCH \(took / 4) s a search")
+        XCTAssertLessThan(took, 4, "a search of a big town's places hangs")
     }
 }

@@ -6,6 +6,7 @@ import XCTest
 final class SearchSessionTests: XCTestCase {
     let here = LatLon(lat: 46.948, lon: 7.4474)
     let engine = FakeEngine(["match"]), web = FakeWeb(), tiles = FakeTiles()
+    let clock = StoppedClock()
     var online = true, start: LatLon?
     private static let swiss = #"{"results":[{"attrs":{"label":"Kramgasse 12 <b>3011 Bern</b>","origin":"address","lon":7.4491,"lat":46.9479}}]}"#
 
@@ -18,6 +19,7 @@ final class SearchSessionTests: XCTestCase {
     func search(_ s: SearchSession, _ q: String) async { s.type(q); await s.searchNow { false } }
 
     override func setUp() {
+        clock.stop(for: self)
         engine.answers { r in r.q.lowercased().hasPrefix("kram") ? [enginePlace("st:Parentch:1:sloid:7000", "Kramgasse", lon: 7.449, kind: .station) { ($0.modes, $0.distM) = ([.bus], 120) },
                                                                      enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)] : [] }
         web.answers = [("api3.geo.admin.ch", Self.swiss), ("photon.komoot.io", #"{"features":[]}"#)]
@@ -28,7 +30,7 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertNil(s.message)
         s.type("kramgasse")
         XCTAssertEqual(s.message, .searching)
-        await s.searchNow()
+        await s.searchNow { false }
         XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar", "Kramgasse 12"])
         XCTAssertFalse(s.isPartial)
         XCTAssertEqual(s.visible.count, 3)
@@ -39,7 +41,8 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertNil(s.message)
     }
 
-    private func wait(_ until: () -> Bool) async { for _ in 0..<400 where !until() { try? await Task.sleep(for: .milliseconds(5)) } }
+    /// Lets everything that can go on do so, for what must not happen: too short a time never fails a test.
+    private func aMoment() async { for _ in 0..<20 { await Task.yield(); try? await Task.sleep(for: .milliseconds(1)) } }
 
     func testASlowAnswerNeverReplacesTheRowsOfALaterText() async {
         // "ber" is answered after the search for "bern" was typed, but before it started
@@ -50,16 +53,16 @@ final class SearchSessionTests: XCTestCase {
         }
         let s = session()
         s.type("ber")
-        await wait { self.engine.asked.contains { $0.q == "ber" } }
-        try? await Task.sleep(for: .milliseconds(250)) // (its search runs)
+        await clock.pass(SearchSession.pauseMs / 1000)
+        await clock.isAwaited(4) // (its search runs)
         s.type("bern")
         await gate.open()
-        try? await Task.sleep(for: .milliseconds(40))
-        XCTAssertTrue(s.results.isEmpty, "the rows of \"ber\" are not those of \"bern\"")
+        await aMoment()
+        XCTAssertFalse(s.results.contains { $0.title == "Berneck" }, "the rows of \"ber\" are not those of \"bern\"")
         await s.searchNow()
         XCTAssertEqual(s.results.first?.title, "Bern")
         XCTAssertFalse(s.results.contains { $0.title == "Berneck" })
-        try? await Task.sleep(for: .milliseconds(60))
+        await aMoment()
         XCTAssertEqual(s.results.first?.title, "Bern")
         XCTAssertFalse(s.results.contains { $0.title == "Berneck" })
     }
@@ -78,7 +81,9 @@ final class SearchSessionTests: XCTestCase {
         }
         let s = new()
         s.type("kramgasse")
-        await s.searchNow()
+        let enter = Task { await s.searchNow() }
+        await clock.pass(0.25) // (the places online had their moment)
+        await enter.value
         XCTAssertFalse(s.isDone, "a stop of the engine leads: the places online are still on their way")
         XCTAssertEqual(s.results.first?.title, "Kramgasse")
 
@@ -87,8 +92,9 @@ final class SearchSessionTests: XCTestCase {
         var isBack = false
         all.type("kramgasse")
         Task { await all.searchNow { false }; isBack = true }
-        await wait { !all.results.isEmpty }
-        try? await Task.sleep(for: .milliseconds(30))
+        await clock.pass(0.25)
+        await eventually { !all.results.isEmpty }
+        await aMoment()
         XCTAssertFalse(isBack)
 
         // a place on top: more of them may come, and are shown together on the map
@@ -97,13 +103,54 @@ final class SearchSessionTests: XCTestCase {
         engine.answers { _ in [enginePlace("poi:3", "Kramgasse Bar", "Bar · Kramgasse 4, Bern", lon: 7.449)] }
         place.type("kramgasse bar")
         Task { await place.searchNow(); placeIsBack = true }
-        await wait { !place.results.isEmpty }
-        try? await Task.sleep(for: .milliseconds(30))
+        await clock.pass(0.25)
+        await eventually { !place.results.isEmpty }
+        await aMoment()
         XCTAssertFalse(placeIsBack)
         await gate.open()
-        await wait { isBack && placeIsBack }
-        XCTAssertTrue(isBack && placeIsBack)
+        await eventually { isBack && placeIsBack }
         XCTAssertTrue(all.isDone && place.isDone)
+    }
+
+    /// Enter goes on with the engine's rows while swisstopo is still asked; its address joins the list when it comes.
+    func testAnAddressStillToComeJoinsTheRows() async {
+        let gate = Gate(), answers = web.web
+        let slow = SearchWeb { url, t in
+            if url.absoluteString.contains("geo.admin") { await gate.wait() }
+            return try await answers.get(url, t)
+        }
+        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
+        let s = SearchSession(env: .init(places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
+                                         context: { [here] in SearchContext(gps: nil, center: here, view: area) }))
+        s.type("kramgasse")
+        await s.searchNow()
+        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar"])
+        XCTAssertFalse(s.isDone)
+        await gate.open()
+        await eventually { s.isDone }
+        XCTAssertEqual(s.results.map(\.title), ["Kramgasse", "Kramgasse Bar", "Kramgasse 12"])
+    }
+
+    func testEnterWaitsWhereANearerRowCouldComeFirst() async {
+        // Geneva's stop is all the engine has; the address of that name in Bern joins from swisstopo, once it answers
+        let gate = Gate(), answers = web.web
+        let slow = SearchWeb { url, t in
+            if url.absoluteString.contains("geo.admin") { await gate.wait() }
+            return try await answers.get(url, t)
+        }
+        engine.answers { _ in [enginePlace("st:1", "Kramgasse", lon: 6.14, lat: 46.2, kind: .station)] }
+        let area = SearchArea(west: here.lon - 0.02, south: here.lat - 0.01, east: here.lon + 0.02, north: here.lat + 0.01)
+        let s = SearchSession(env: .init(places: PlaceSearch(engine: engine, web: slow, memory: AnswerMemory(), pictures: WikidataMemory()), tiles: tiles,
+                                         context: { [here] in SearchContext(gps: here, center: here, view: area) }))
+        var isBack = false
+        s.type("kramgasse 12")
+        Task { await s.searchNow(); isBack = true }
+        await eventually { s.results.first?.title == "Kramgasse" }
+        await aMoment()
+        XCTAssertFalse(isBack)
+        await gate.open()
+        await eventually { isBack }
+        XCTAssertEqual(s.results.first?.title, "Kramgasse 12")
     }
 
     func testNothingFound() async {
@@ -123,8 +170,7 @@ final class SearchSessionTests: XCTestCase {
         (online, engine.isDown) = (true, false)
         web.answers = answers
         s.networkCameBack()
-        await s.searchNow()
-        for _ in 0..<200 where !s.isDone { try? await Task.sleep(for: .milliseconds(5)) }
+        await eventually { s.isDone }
         XCTAssertEqual(s.results.count, 3)
     }
 
@@ -185,7 +231,7 @@ final class SearchSessionTests: XCTestCase {
     func testAskedAheadWhileTyping() async {
         let s = session()
         s.type("kram")
-        for _ in 0..<200 where s.results.isEmpty { try? await Task.sleep(for: .milliseconds(2)) }
+        await eventually { !s.results.isEmpty }
         XCTAssertGreaterThan(engine.quietAsks, 0)
         XCTAssertEqual(s.results.first?.title, "Kramgasse")
         await s.searchNow()

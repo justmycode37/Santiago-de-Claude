@@ -105,7 +105,7 @@ nonisolated extension PlaceSearch {
         let d = await details(of: p)
         await show(d)
         guard early, d.isBare else { return }
-        while !Task.isCancelled, await engine.ready() == nil { try? await Task.sleep(for: .seconds(KanteClient.retryS)) }
+        while !Task.isCancelled, await engine.ready() == nil { try? await Within.sleep(KanteClient.retryS) }
         if !Task.isCancelled { await show(await details(of: p)) }
     }
 }

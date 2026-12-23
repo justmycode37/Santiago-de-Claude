@@ -57,6 +57,66 @@ nonisolated final class FakeWeb: @unchecked Sendable {
     }
 }
 
+/// Time that stands still: the search's pauses and limits end when a test says so, however slow the machine is.
+nonisolated final class StoppedClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sleepers: [(id: UUID, seconds: Double, go: CheckedContinuation<Void, Error>)] = []
+
+    /// Stops the time until the test is over.
+    @MainActor func stop(for test: XCTestCase) {
+        let real = Within.sleep
+        Within.sleep = { [self] in try await sleep($0) }
+        test.addTeardownBlock { [self] in
+            Within.sleep = real
+            take { _ in true }.forEach { $0.resume() }
+        }
+    }
+
+    private func sleep(_ s: Double) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { c in
+                let isOver = lock.withLock { if !Task.isCancelled { sleepers.append((id, s, c)) }; return Task.isCancelled && !sleepers.contains { $0.id == id } }
+                if isOver { c.resume(throwing: CancellationError()) }
+            }
+        } onCancel: { take { $0 == id }.forEach { $0.resume(throwing: CancellationError()) } }
+    }
+
+    private func take(_ which: (UUID) -> Bool) -> [CheckedContinuation<Void, Error>] {
+        lock.withLock {
+            let out = sleepers.filter { which($0.id) }
+            sleepers.removeAll { which($0.id) }
+            return out.map(\.go)
+        }
+    }
+
+    /// Returns once somebody waits for that long.
+    @MainActor func isAwaited(_ s: Double) async { await eventually { self.lock.withLock { self.sleepers.contains { $0.seconds == s } } } }
+
+    /// Lets that long pass, for whoever waits for it.
+    @MainActor func pass(_ s: Double) async {
+        await isAwaited(s)
+        let ids = Set(lock.withLock { sleepers.filter { $0.seconds == s }.map(\.id) })
+        take(ids.contains).forEach { $0.resume() }
+    }
+}
+
+/// Waits for a state that comes by itself. The half minute only ends a test in which it never does.
+@MainActor func eventually(_ what: String = "what was waited for never came", file: StaticString = #filePath, line: UInt = #line, _ isSo: () -> Bool) async {
+    let end = ContinuousClock.now + .seconds(30)
+    while !isSo() {
+        if ContinuousClock.now > end { return XCTFail(what, file: file, line: line) }
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+}
+
+/// The processor time `work` took, in seconds: the same on a busy machine.
+nonisolated func cpuSeconds(_ work: () -> Void) -> Double {
+    let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    work()
+    return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
+}
+
 /// Holds answers back until it is opened.
 actor Gate {
     private var isOpen = false, waiting: [CheckedContinuation<Void, Never>] = []
