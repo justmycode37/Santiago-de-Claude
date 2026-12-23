@@ -1,12 +1,11 @@
 import SwiftUI
 
 /// What the empty search offers: the departures of the nearest stop, "Restaurants", "Hotels", "Supermarkets" …; for newcomers, town
-/// halls & migration offices and language courses come first (src/app/categories.ts).
+/// halls & migration offices and language courses come first (src/app/categories.ts). As many beside each other as there is room for.
 struct CategoryChips: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct Chip: Identifiable {
         var id: String
@@ -29,33 +28,57 @@ struct CategoryChips: View {
     private func chip(_ c: SearchCategory) -> Chip { Chip(id: c.id, title: SearchWords.string(c.label), icon: c.icon) { search.open(c) } }
 
     private func section(_ title: LocalizedStringKey, _ chips: [Chip]) -> some View {
-        let columns = typeSize.isAccessibilitySize ? 1 : 2
-        return VStack(alignment: .leading, spacing: 6) {
-            SheetHeading(title)
-            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                ForEach(Array(stride(from: 0, to: chips.count, by: columns)), id: \.self) { i in
-                    GridRow {
-                        button(chips[i])
-                        if columns == 2 { if i + 1 < chips.count { button(chips[i + 1]) } else { Color.clear.frame(height: 1) } }
-                    }
+        VStack(alignment: .leading, spacing: 8) {
+            LargeHeading(title)
+            FlowRows(spacing: 8) {
+                ForEach(chips) { c in
+                    Button(action: c.action) { DiscChipLabel(symbol: c.icon.symbol, title: Text(verbatim: c.title)) }.buttonStyle(PressFade())
                 }
             }
         }
     }
+}
 
-    private func button(_ c: Chip) -> some View {
-        Button(action: c.action) {
-            HStack(spacing: 10) {
-                SearchIconView(icon: c.icon, size: 30)
-                Text(verbatim: c.title).font(.subheadline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading).minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(.primary)
-            .padding(.leading, 9).padding(.trailing, 10).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+/// A chip with its symbol on a small light disc, as the web's.
+struct DiscChipLabel: View {
+    let symbol: String
+    let title: Text
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
+
+    var body: some View {
+        let d = SearchIconView.width(32, scale)
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: d * 0.47)).frame(width: d, height: d).background(.fill.tertiary, in: Circle()).accessibilityHidden(true)
+            title.font(.body.weight(.medium)).multilineTextAlignment(.leading)
         }
-        .buttonStyle(PressFade())
+        .foregroundStyle(.primary)
+        .padding(.leading, 6)
+        .padding(.trailing, 16)
+        .padding(.vertical, 6)
+        .background(.fill.quaternary, in: Capsule())
+        .contentShape(Capsule())
+    }
+}
+
+/// Views one after the other, on as many lines as they need.
+struct FlowRows: Layout {
+    var spacing = 8.0
+
+    private func places(_ width: CGFloat, _ all: Subviews) -> (at: [CGRect], size: CGSize) {
+        var out: [CGRect] = [], x = 0.0, y = 0.0, line = 0.0, widest = 0.0
+        for v in all {
+            let ideal = v.sizeThatFits(.unspecified), s = ideal.width > width ? v.sizeThatFits(.init(width: width, height: nil)) : ideal
+            if x > 0, x + s.width > width { (x, y, line) = (0, y + line + spacing, 0) }
+            out.append(CGRect(origin: CGPoint(x: x, y: y), size: s))
+            (x, line) = (x + s.width + spacing, max(line, s.height))
+            widest = max(widest, x - spacing)
+        }
+        return (out, CGSize(width: widest, height: y + line))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).size }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (v, r) in zip(subviews, places(b.width, subviews).at) { v.place(at: CGPoint(x: b.minX + r.minX, y: b.minY + r.minY), proposal: .init(r.size)) }
     }
 }

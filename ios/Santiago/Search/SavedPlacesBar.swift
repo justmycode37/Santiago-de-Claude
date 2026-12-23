@@ -1,72 +1,63 @@
 import SwiftUI
 
-/// Home, Work and the places you starred in a row of round icons, as Apple Maps' favourites: a tap goes there. Home and Work offer
-/// to be set until they are, and the last one adds another (src/app/saved-places-ui.ts).
+/// Home, Work and the places you starred as chips in one row, as on the web: a small round symbol and the word beside it. A tap goes
+/// there. Home and Work offer to be set until they are, and the last one adds another (src/app/saved-places-ui.ts).
 struct SavedPlacesBar: View {
+    /// The way to the page of all of them, at the end.
+    var offersEdit = false
     @Environment(SearchStore.self) private var search
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         let saved = search.saved
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 2) {
+            HStack(spacing: 20) {
                 ForEach([SavedRole.home, .work], id: \.self) { role in
                     if let s = saved.get(role) { item(s) } else {
-                        Button { search.startAssigning(role) } label: {
-                            SavedPlaceIcon(icon: role.icon, title: Text(role.word), detail: Text("Set"), isEmpty: true)
-                        }
-                        .buttonStyle(PressFade())
-                        .accessibilityLabel(role == .home ? Text("Set home") : Text("Set work"))
+                        Button { search.startAssigning(role) } label: { SavedPlaceChip(icon: role.icon, title: role == .home ? Text("Set home") : Text("Set work")) }
+                            .buttonStyle(PressFade())
                     }
                 }
                 ForEach(saved.favs) { item($0) }
-                Button { search.startAssigning(.fav) } label: {
-                    SavedPlaceIcon(icon: SearchIcon(symbol: "plus"), title: Text("Add"), isEmpty: true)
+                Button { search.startAssigning(.fav) } label: { SavedPlaceChip(icon: SearchIcon(symbol: "plus"), title: Text("Add")) }
+                    .buttonStyle(PressFade())
+                    .accessibilityLabel("Add a place")
+                if offersEdit, saved.count > 0 {
+                    Button { search.page = .saved } label: { SavedPlaceChip(icon: SearchIcon(symbol: "slider.horizontal.3"), title: Text("Edit")) }
+                        .buttonStyle(PressFade())
+                        .accessibilityLabel("Edit saved places")
                 }
-                .buttonStyle(PressFade())
-                .accessibilityLabel("Add a place")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 4)
         }
     }
 
     private func item(_ s: SavedPlace) -> some View {
-        Button { search.pick(saved: s) } label: {
-            SavedPlaceIcon(icon: s.searchIcon, title: s.title, detail: s.role == .fav || s.label == s.role.name ? nil : Text(verbatim: s.label))
-        }
-        .buttonStyle(PressFade())
-        .accessibilityHint(s.role == .fav ? Text("Shows the place") : Text("Plans the way there"))
-        .accessibilityActions { SavedPlaceActions(place: s) }
-        .contextMenu { SavedPlaceActions(place: s) }
-        .transition(still ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+        Button { search.pick(saved: s) } label: { SavedPlaceChip(icon: s.searchIcon, title: s.title) }
+            .buttonStyle(PressFade())
+            .accessibilityValue(s.role == .fav ? Text(verbatim: "") : Text(verbatim: s.label))
+            .accessibilityHint(s.role == .fav ? Text("Shows the place") : Text("Plans the way there"))
+            .accessibilityActions { SavedPlaceActions(place: s) }
+            .contextMenu { SavedPlaceActions(place: s) }
+            .transition(still ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
     }
 }
 
-/// One of them: a round icon with its name below; an empty one is outlined.
-struct SavedPlaceIcon: View {
+/// One of them: a symbol on a very light disc, and its word.
+struct SavedPlaceChip: View {
     let icon: SearchIcon
     let title: Text
-    var detail: Text?
-    var isEmpty = false
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .caption) private var scale = 1.0
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
     var body: some View {
-        VStack(spacing: 5) {
-            Image(systemName: icon.symbol)
-                .font(.system(size: 22))
-                .foregroundStyle(isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                .frame(width: 60, height: 60)
-                .background(.fill.tertiary, in: Circle())
-            VStack(spacing: 0) {
-                title.font(.caption.weight(.semibold)).foregroundStyle(.primary)
-                if let detail { detail.font(.caption2).foregroundStyle(.secondary) }
-            }
-            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-            .multilineTextAlignment(.center)
+        let d = SearchIconView.width(36, scale)
+        HStack(spacing: 10) {
+            Image(systemName: icon.symbol).font(.system(size: d * 0.44)).frame(width: d, height: d).background(.fill.tertiary, in: Circle()).accessibilityHidden(true)
+            title.font(.body.weight(.semibold)).lineLimit(1)
         }
-        .frame(width: min(80 * max(scale, 1), 170))
+        .foregroundStyle(.primary)
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -80,7 +71,7 @@ struct SavedPlaceActions: View {
     var body: some View {
         let app = place.p.searchResult.appPlace
         if place.role != .fav { Button("Show on the map", systemImage: "map") { search.select(place.p.searchResult) } }
-        else { Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") { search.plan(to: app) } }
+        else { Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: app) } }
         Button("Start here", systemImage: "location") { search.startHere(app) }
         if app.kind == .stop { Button("Departures", systemImage: "clock") { search.openDepartures(app) } }
         if place.role != .fav { Button("Change", systemImage: "pencil") { search.startAssigning(place.role) } }

@@ -60,7 +60,7 @@ private struct AssigningHead: View {
     @Environment(SearchStore.self) private var search
 
     var body: some View {
-        SheetHeading(role.setTitle) { Button("Cancel") { search.cancelAssigning() }.buttonStyle(.borderless).foregroundStyle(Palette.accentInk) }
+        LargeHeading(role.setTitle) { Button("Cancel") { search.cancelAssigning() }.buttonStyle(.borderless) }
     }
 }
 
@@ -80,11 +80,7 @@ private struct EmptySearch: View {
             .sheetRow()
             HistorySections()
         } else {
-            SheetHeading("Saved places") {
-                Button("Edit") { search.page = .saved }.buttonStyle(.borderless).foregroundStyle(Palette.accentInk)
-            }
-            .sheetRow(separator: .hidden)
-            SavedPlacesBar().listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            SavedPlacesBar(offersEdit: true).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
             trips
             HistorySections()
             CategoryChips().sheetRow(separator: .hidden)
@@ -94,7 +90,7 @@ private struct EmptySearch: View {
     @ViewBuilder private var trips: some View {
         let trips = search.savedTrips?.list() ?? []
         if !trips.isEmpty {
-            SheetHeading("Saved journeys").sheetRow(separator: .hidden)
+            LargeHeading("Saved journeys").sheetRow(separator: .hidden)
             ForEach(allTrips ? trips : Array(trips.prefix(Self.tripsShown))) { SavedTripRow(trip: $0) }
             if trips.count > Self.tripsShown {
                 Button(allTrips ? "Show fewer" : "Show all") { withAnimation { allTrips.toggle() } }
@@ -133,13 +129,13 @@ private struct HistorySections: View {
         let recent = search.history.recent(4, filter: filter)
         let frequent = search.history.frequent(3, except: recent, filter: filter)
         if !recent.isEmpty {
-            SheetHeading("Recent") {
-                if search.assigning == nil { Button("Edit") { search.page = .history }.buttonStyle(.borderless).foregroundStyle(Palette.accentInk) }
+            LargeHeading("Recent") {
+                if search.assigning == nil { Button("Edit") { search.page = .history }.buttonStyle(.borderless) }
             }
             .sheetRow(separator: .hidden)
             ForEach(recent) { HistoryRow(entry: $0).sheetRow() }
             if !frequent.isEmpty {
-                SheetHeading("Frequent").sheetRow(separator: .hidden)
+                LargeHeading("Frequent").sheetRow(separator: .hidden)
                 ForEach(frequent) { HistoryRow(entry: $0).sheetRow() }
             }
         }

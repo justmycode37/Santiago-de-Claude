@@ -11,7 +11,7 @@ struct SearchIconView: View {
     var body: some View {
         let d = Self.width(size, scale)
         Image(systemName: icon.symbol)
-            .font(.system(size: d * 0.6))
+            .font(.system(size: d * 0.67))
             .foregroundStyle(.primary)
             .frame(width: d, height: d)
             .accessibilityHidden(true)
@@ -19,8 +19,8 @@ struct SearchIconView: View {
 }
 
 extension View {
-    /// A row of a list in the sheet: on the sheet's own glass, in line with its headings.
-    func sheetRow(separator: Visibility = .automatic, top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
+    /// A row of a list in the sheet: on the sheet's own glass, in line with its headings. Room holds the rows apart, not lines.
+    func sheetRow(separator: Visibility = .hidden, top: CGFloat = 0, bottom: CGFloat = 0) -> some View {
         listRowInsets(EdgeInsets(top: top, leading: 20, bottom: bottom, trailing: 20))
             .listRowBackground(Color.clear)
             .listRowSeparator(separator)
@@ -43,15 +43,23 @@ struct RowLabel: View {
     var open: (text: String, isOpen: Bool?)?
     var photo: URL?
     var photoIsLogo = false
+    /// Something to do that ends the grey line ("Departures").
+    var link: (title: LocalizedStringKey, action: () -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             SearchIconView(icon: icon)
             VStack(alignment: .leading, spacing: 2) {
-                title.font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                if !subtitle.isEmpty {
-                    Text(verbatim: SearchWords.line(subtitle)).font(.subheadline).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 5 : 3)
+                title.font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                if let link {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 0) { grey; if !subtitle.isEmpty { Text(verbatim: " · ").foregroundStyle(.secondary) }; button(link) }
+                        VStack(alignment: .leading, spacing: 2) { grey; button(link) }
+                    }
+                    .font(.subheadline)
+                } else if !subtitle.isEmpty {
+                    grey.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 5 : open == nil ? 2 : 1)
                 }
                 if let open { OpenText.text(open.text, isOpen: open.isOpen).font(.subheadline).foregroundStyle(.secondary) }
             }
@@ -60,18 +68,24 @@ struct RowLabel: View {
             if let photo, !typeSize.isAccessibilitySize { PlaceThumbnail(url: photo, isLogo: photoIsLogo, size: 44) }
         }
         .padding(.vertical, 9)
-        .frame(minHeight: 56)
+        .frame(minHeight: 58)
         .accessibilityElement(children: .combine)
+    }
+
+    private var grey: some View { Text(verbatim: SearchWords.line(subtitle)).foregroundStyle(.secondary) }
+
+    private func button(_ link: (title: LocalizedStringKey, action: () -> Void)) -> some View {
+        Button(action: link.action) { Text(link.title).fontWeight(.medium).foregroundStyle(Palette.accentInk).contentShape(Rectangle().inset(by: -12)) }.buttonStyle(PressFade())
     }
 }
 
 extension RowLabel {
-    init(_ r: SearchResult) {
+    init(_ r: SearchResult, link: (title: LocalizedStringKey, action: () -> Void)? = nil) {
         // (the grey line of some places says already whether they are open)
         let said = r.subtitle.contains("Open") || r.subtitle.contains("Closed")
         self.init(title: Text(verbatim: r.title), subtitle: r.subtitle, icon: r.icon,
                   open: said ? nil : r.openText.flatMap { $0.isEmpty ? nil : ($0, r.openNow) },
-                  photo: r.photo.flatMap(URL.init(string:)), photoIsLogo: r.photoIsLogo)
+                  photo: r.photo.flatMap(URL.init(string:)), photoIsLogo: r.photoIsLogo, link: link)
     }
 }
 
@@ -97,46 +111,55 @@ struct RowIconButton: View {
 }
 
 /// A row the search found for the typed text: a tap takes it; its star keeps it, its arrow puts its name into the field, and a
-/// stop has its departures. What the buttons do is also in its menu, under a swipe and among VoiceOver's actions.
+/// stop has its departures in its grey line. What the buttons do is also in its menu, under a swipe and among VoiceOver's actions.
 struct FoundRow: View {
     let result: SearchResult
     @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    @ScaledMetric(relativeTo: .body) private var scale = 1.0
-
     private var place: AppPlace { result.appPlace }
-    private var isStop: Bool { place.kind == .stop }
     /// While Home or Work is being set a row only sets it.
     private var isPlain: Bool { search.assigning != nil }
 
     var body: some View {
-        let role = search.role(of: place)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                Button { search.pick(result) } label: { RowLabel(result) }
-                    .buttonStyle(.row)
-                    .accessibilityValue(role.map { Text($0.word) } ?? Text(verbatim: ""))
-                    .accessibilityActions { if !isPlain { PlaceActions(place: place, fill: { search.fill(result) }) } }
-                if !isPlain, !typeSize.isAccessibilitySize {
-                    Group {
-                        StarButton(place: place, role: role)
-                        // (a photo or a logo needs the room: its menu has it too)
-                        if result.photo == nil { RowIconButton(symbol: "arrow.up.left", label: Text("Fill in the search box")) { search.fill(result) } }
-                    }
-                    .accessibilityHidden(true) // (they are actions of the row)
+        let role = search.role(of: place), hasBoard = !isPlain && place.kind == .stop
+        HStack(spacing: 0) {
+            Group {
+                if hasBoard {
+                    // (the row's own button lies behind it, so that "Departures" is one beside it and not one inside another)
+                    RowLabel(result, link: ("Departures", { search.openDepartures(place) }))
+                        .accessibilityHidden(true)
+                        .background { Button { search.pick(result) } label: { Color.clear }.buttonStyle(.row).accessibilityLabel(Text(verbatim: spoken)).modifier(said(role)) }
+                } else {
+                    Button { search.pick(result) } label: { RowLabel(result) }.buttonStyle(.row).modifier(said(role))
                 }
             }
-            if !isPlain, isStop {
-                Button("Departures", systemImage: "clock") { search.openDepartures(place) }
-                    .buttonStyle(.chip())
-                    .padding(.leading, SearchIconView.width(36, scale) + 12) // (in line with the name, beside the icon)
-                    .padding(.bottom, 10)
-                    .accessibilityHidden(true)
+            if !isPlain, !typeSize.isAccessibilitySize {
+                Group {
+                    StarButton(place: place, role: role)
+                    // (a photo or a logo needs the room: its menu has it too)
+                    if result.photo == nil { RowIconButton(symbol: "arrow.up.left", label: Text("Fill in the search box")) { search.fill(result) } }
+                }
+                .accessibilityHidden(true) // (they are actions of the row)
             }
         }
+        .padding(.trailing, isPlain ? 0 : -10)
         .contextMenu { if !isPlain { PlaceActions(place: place, fill: { search.fill(result) }) } }
         .modifier(PlaceSwipes(place: place, isOn: !isPlain))
+    }
+
+    private var spoken: String { [result.title, SearchWords.line(result.subtitle)].filter { !$0.isEmpty }.joined(separator: ", ") }
+
+    private func said(_ role: SavedRole?) -> some ViewModifier { Said(role: role, actions: isPlain ? nil : PlaceActions(place: place, fill: { search.fill(result) })) }
+
+    /// What VoiceOver says of the row beyond its words, and what it can do there.
+    private struct Said: ViewModifier {
+        let role: SavedRole?
+        let actions: PlaceActions?
+
+        func body(content: Content) -> some View {
+            content.accessibilityValue(role.map { Text($0.word) } ?? Text(verbatim: "")).accessibilityActions { if let actions { actions } }
+        }
     }
 }
 
@@ -168,7 +191,7 @@ struct PlaceActions: View {
 
     var body: some View {
         let role = search.role(of: place)
-        Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") { search.plan(to: place) }
+        Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: place) }
         Button("Start here", systemImage: "location") { search.startHere(place) }
         if place.kind == .stop { Button("Departures", systemImage: "clock") { search.openDepartures(place) } }
         if role == nil {
@@ -192,7 +215,7 @@ struct PlaceSwipes: ViewModifier {
         let role = search.role(of: place)
         content
             .swipeActions(edge: .leading) {
-                if isOn { Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill") { search.plan(to: place) }.tint(Palette.accent) }
+                if isOn { Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: place) }.tint(Palette.accent) }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if isOn, role == nil || role == .fav {

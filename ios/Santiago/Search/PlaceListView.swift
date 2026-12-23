@@ -7,11 +7,8 @@ struct PlaceListView: View {
     let list: PlaceList
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: list.found.isEmpty ? nil : count, onClose: search.closeList)
-                .padding(.top, -12) // (it stands under the search field, not at the top of the sheet)
-            if list.knowsHours || list.openNow { filters }
-            List {
+        List {
+            Group {
                 if list.loading, list.places.isEmpty {
                     ForEach(0..<5, id: \.self) { _ in ListedPlaceSkeleton().sheetRow() }
                 } else if list.places.isEmpty {
@@ -22,9 +19,16 @@ struct PlaceListView: View {
                 }
                 if list.places.contains(where: \.fromOSM) { PlaceAttribution().sheetRow(separator: .hidden) }
             }
-            .sheetList()
             .opacity(list.loading && !list.places.isEmpty ? 0.5 : 1)
-            .animation(.default, value: list.places.map(\.id))
+        }
+        .sheetList()
+        .animation(.smooth, value: list.places.map(\.id))
+        .safeAreaBar(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: list.found.isEmpty ? nil : count, onClose: search.closeList)
+                    .padding(.top, -14) // (it stands under the search field, not at the top of the sheet)
+                if list.knowsHours || list.openNow { filters }
+            }
         }
         .accessibilityAction(.escape) { search.closeList() }
         .task(id: list.loading) {

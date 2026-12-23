@@ -92,7 +92,7 @@ extension SavedRole {
 
 extension SavedPlace {
     /// Home and Work have theirs; a starred place the one you gave it.
-    var searchIcon: SearchIcon { SearchIcon(symbol: role == .fav ? icon ?? SavedIcon.star : role.icon.symbol) }
+    var searchIcon: SearchIcon { SearchIcon(symbol: role == .fav ? (icon ?? SavedIcon.star).replacingOccurrences(of: ".fill", with: "") : role.icon.symbol) } // (thin outlines)
 
     /// "Home", "Work", or what you call it.
     var title: Text { role == .fav ? Text(verbatim: label) : Text(role.word) }

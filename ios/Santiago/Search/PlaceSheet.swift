@@ -1,8 +1,9 @@
 import MapKit
 import SwiftUI
 
-/// A place's card in the sheet, as Apple Maps shows one: name, kind, open now, the ways on (Directions, Start here, a stop's
-/// Departures, Save, Call, Website), photo, the week's hours, address, phone, website (src/app/place-sheet.ts `renderCard`).
+/// A place's card in the sheet, laid out as Santiago's on the web (src/app/place-sheet.ts `renderCard`, src/app/platforms.ts): its
+/// symbol, name and kind; a stop's neighbours and next departures, else hours, photo, address and the rest; at the bottom one filled
+/// button, "Directions", and the other ways on as round ones beside it.
 struct PlaceSheet: View {
     let place: AppPlace
     @Environment(AppModel.self) private var app
@@ -19,27 +20,28 @@ struct PlaceSheet: View {
     private var current: AppPlace { search.latest(place) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SheetHeader(title, subtitle: kindLine, onClose: close) { PlaceShareButton(place: current) }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let open = details.open { OpenText.text(open.text, isOpen: open.open).font(.subheadline).foregroundStyle(.secondary).padding(.bottom, -4) }
-                    if !details.summary.isEmpty { Text(verbatim: details.summary).font(.subheadline) }
-                    PlaceCardActions(place: current, details: details)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if current.kind == .stop {
+                    StopCardBoard(stop: current)
+                } else {
+                    if !details.summary.isEmpty { Text(verbatim: details.summary) }
                     PlaceCardPhoto(details: details)
-                    PlaceCardInfo(place: current, details: details)
-                    if isLoading {
-                        HStack(spacing: 10) { ProgressView(); Text("Loading details…").font(.subheadline).foregroundStyle(.secondary) }
-                    }
-                    attribution
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 32)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .animation(.default, value: details)
+                PlaceCardInfo(place: current, details: details)
+                if isLoading, current.kind != .stop {
+                    HStack(spacing: 10) { ProgressView(); Text("Loading details…").foregroundStyle(.secondary) }
+                }
+                attribution
             }
-            .opacity(app.detent == .peek ? 0 : 1)
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(.smooth, value: details)
         }
+        .safeAreaBar(edge: .top, spacing: 0) { head }
+        .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.detent == .peek ? 0 : 1) }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityAction(.escape, close)
         .onAppear { search.cardOpened(SearchResult(place: current)) }
@@ -50,7 +52,23 @@ struct PlaceSheet: View {
         }
     }
 
-    private var title: Text { Text(verbatim: current.name) }
+    private var head: some View {
+        HStack(alignment: .top, spacing: 12) {
+            RoundSymbol(symbol: current.searchIcon.symbol.replacingOccurrences(of: ".fill", with: ""))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: current.name).font(.title2.bold()).tracking(-0.3).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                if let kindLine { kindLine.font(.subheadline).foregroundStyle(.secondary) }
+                if let open = details.open { OpenText.text(open.text, isOpen: open.open).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            PlaceShareButton(place: current)
+            CloseButton(action: close)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 18)
+        .padding(.bottom, 8)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    }
 
     /// "Restaurant · 120 m", "Train, Bus", "3011 Bern": what it is.
     private var kindLine: Text? {
@@ -70,33 +88,79 @@ struct PlaceSheet: View {
     private func close() { app.path.removeAll { $0 == .place(place) || $0 == .place(current) } }
 }
 
-/// The large buttons of the card: all beside each other where they fit, else in rows.
+/// A place's symbol in a thin ring, at the head of its card.
+struct RoundSymbol: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 20)).frame(width: 44, height: 44)
+            .overlay { Circle().strokeBorder(.separator, lineWidth: 1) }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The ways on, at the bottom of the card: "Directions" filled, the others round and plain beside it.
 private struct PlaceCardActions: View {
     let place: AppPlace
     let details: PlaceDetails
     @Environment(SearchStore.self) private var search
     @Environment(\.openURL) private var openURL
-    @ScaledMetric(relativeTo: .caption) private var width = 62.0
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            EqualRow(spacing: 8, minWidth: width) { actions }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: width * 1.25), spacing: 8)], spacing: 8) { actions }
+            HStack(spacing: 10) { directions; others }
+            VStack(alignment: .leading, spacing: 10) { directions; HStack(spacing: 10) { others } }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
-    private var actions: some View {
-        Group {
-            CardAction("Directions", symbol: "arrow.triangle.turn.up.right.diamond.fill", prominent: true) {
-                if let hp = place.historyPlace, place.kind != .pin { search.history.record(place: hp) }
-                search.plan(to: place)
-            }
-            if place.kind == .stop { CardAction("Departures", symbol: "clock.fill") { search.openDepartures(place) } }
-            CardAction("Start here", symbol: "location.fill") { search.startHere(place) }
-            SavePlaceMenu(place: place)
-            if let tel = ContactText.telURL(details.phone) { CardAction("Call", symbol: "phone.fill") { openURL(tel) } }
-            if let web = ContactText.webURL(details.website) { CardAction("Website", symbol: "safari.fill") { openURL(web) } }
+    private var directions: some View {
+        Button {
+            if let hp = place.historyPlace, place.kind != .pin { search.history.record(place: hp) }
+            search.plan(to: place)
+        } label: {
+            Label("Directions", systemImage: "arrow.turn.up.right").font(.headline).fixedSize().padding(.horizontal, 8)
         }
+        .mainButton()
+    }
+
+    @ViewBuilder private var others: some View {
+        CardRoundButton("Start here", symbol: "location") { search.startHere(place) }
+        SavePlaceMenu(place: place)
+        if place.kind == .stop { CardRoundButton("Departures", symbol: "clock") { search.openDepartures(place) } }
+        if let tel = ContactText.telURL(details.phone) { CardRoundButton("Call", symbol: "phone") { openURL(tel) } }
+        if let web = ContactText.webURL(details.website) { CardRoundButton("Website", symbol: "safari") { openURL(web) } }
+    }
+}
+
+/// A round button with a symbol only; held or read out it says its word.
+private struct CardRoundButton: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let action: () -> Void
+
+    init(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) { (self.title, self.symbol, self.action) = (title, symbol, action) }
+
+    var body: some View {
+        Button(action: action) { CardRoundLabel(symbol: symbol) }
+            .buttonStyle(PressFade())
+            .accessibilityLabel(title)
+            .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
+    }
+}
+
+private struct CardRoundLabel: View {
+    let symbol: String
+    var isOn = false
+
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(isOn ? AnyShapeStyle(Palette.accentInk) : AnyShapeStyle(.primary))
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 48, height: 48).background(.fill.tertiary, in: Circle()).contentShape(Circle())
     }
 }
 
@@ -109,13 +173,15 @@ private struct SavePlaceMenu: View {
         let saved = place.historyPlace.flatMap { search.saved.find($0) }
         Group {
             if saved == nil || saved?.role == .fav {
-                Menu { choices(saved) } label: { label(saved?.role) } primaryAction: { search.toggleStar(place) }
+                Menu { choices(saved) } label: { CardRoundLabel(symbol: saved == nil ? "star" : "star.fill", isOn: saved != nil) } primaryAction: { search.toggleStar(place) }
             } else {
-                Menu { choices(saved) } label: { label(saved?.role) } // (Home and Work are changed in the menu: a tap opens it)
+                // (Home and Work are changed in the menu: a tap opens it)
+                Menu { choices(saved) } label: { CardRoundLabel(symbol: saved?.role == .home ? "house.fill" : "briefcase.fill", isOn: true) }
             }
         }
         .buttonStyle(PressFade())
         .sensoryFeedback(.selection, trigger: saved?.role)
+        .accessibilityLabel(saved == nil ? Text("Save") : Text(saved!.role.word))
         .accessibilityHint(saved == nil ? Text("Hold for Home and Work") : Text(verbatim: ""))
     }
 
@@ -127,15 +193,6 @@ private struct SavePlaceMenu: View {
         }
         if saved?.role != .home { Button("Set as Home", systemImage: "house") { search.setRole(.home, place) } }
         if saved?.role != .work { Button("Set as Work", systemImage: "briefcase") { search.setRole(.work, place) } }
-    }
-
-    @ViewBuilder private func label(_ role: SavedRole?) -> some View {
-        switch role {
-        case .home: CardActionLabel("Home", symbol: "house.fill")
-        case .work: CardActionLabel("Work", symbol: "briefcase.fill")
-        case .fav: CardActionLabel("Saved", symbol: "star.fill")
-        case nil: CardActionLabel("Save", symbol: "star")
-        }
     }
 }
 
@@ -175,7 +232,7 @@ private struct PlaceCardInfo: View {
             }
             hours
             if let tel = ContactText.telURL(details.phone) {
-                row("Phone", symbol: "phone.fill") { Link(details.phone, destination: tel) }
+                row("Phone", symbol: "phone") { Link(details.phone, destination: tel) }
                     .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = details.phone } }
             }
             if let web = ContactText.webURL(details.website) {
@@ -187,7 +244,7 @@ private struct PlaceCardInfo: View {
             }
             if !details.wheelchair.isEmpty { row("Access", symbol: "figure.roll") { Text(verbatim: SearchWords.string(details.wheelchair)) } }
             if place.kind == .pin { row("Coordinates", symbol: "scope") { Text(verbatim: coordinates).monospacedDigit().textSelection(.enabled) } }
-            Button { PlaceLinks.openInMaps(place) } label: { rowLabel(symbol: "map.fill", divider: false) { Text("Open in Apple Maps").foregroundStyle(Palette.accentInk) } }
+            Button { PlaceLinks.openInMaps(place) } label: { rowLabel(symbol: "map") { Text("Open in Apple Maps").foregroundStyle(Palette.accentInk) } }
                 .buttonStyle(.row)
         }
     }
@@ -208,22 +265,21 @@ private struct PlaceCardInfo: View {
                         HoursLine(line: line, isToday: i == today)
                     }
                 }
-                .padding(.leading, 38)
+                .padding(.leading, 44)
                 .padding(.bottom, 12)
             } label: {
                 // (whether it is open now stands under the name already)
-                rowLabel(symbol: "clock.fill", divider: false) {
+                rowLabel(symbol: "clock") {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Opening hours").font(.caption).foregroundStyle(.secondary)
                         Text(verbatim: today ?? SearchWords.line(details.open?.text ?? "")).foregroundStyle(.primary).monospacedDigit()
+                        Text("Opening hours").font(.subheadline).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 7)
                 }
             }
             .tint(.secondary)
-            .overlay(alignment: .bottom) { Divider().padding(.leading, 38) }
         } else if !details.hoursText.isEmpty {
-            row("Opening hours", symbol: "clock.fill") { Text(verbatim: details.hoursText) }
+            row("Opening hours", symbol: "clock") { Text(verbatim: details.hoursText) }
         }
     }
 
@@ -243,23 +299,22 @@ private struct PlaceCardInfo: View {
     private func row(_ label: LocalizedStringKey, symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
         rowLabel(symbol: symbol) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(label).font(.caption).foregroundStyle(.secondary)
                 content()
+                Text(label).font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(.vertical, 7)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func rowLabel(symbol: String, divider: Bool = true, @ViewBuilder _ content: () -> some View) -> some View {
+    private func rowLabel(symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol).font(.body).foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
+            Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(.primary).frame(width: 30).accessibilityHidden(true)
             content().tint(Palette.accentInk).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }
         .font(.body)
-        .frame(minHeight: 50)
-        .overlay(alignment: .bottom) { if divider { Divider().padding(.leading, 38) } }
+        .frame(minHeight: 52)
     }
 }
 
