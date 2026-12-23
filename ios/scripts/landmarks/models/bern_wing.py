@@ -135,7 +135,7 @@ def block(b, p):
         five = [X + 3.1 * k for k in (-2, -1, 0, 1, 2)]; one = [X - 11.2, X + 11.2]; l = 2 * X
         attic = [O(X + 1.3 * (k - 5.5), 560.4, 0.92, 2.3, p['attic'], 0.55, 'dark') for k in range(12)] + [O(u, 560.45, 4.0, 2.25, 'rect', 0.12, W, tone=-6) for u in one]
         def face(a, c, ground, upper, attic_):
-            if b.lod == 2: b.wall(a, c, 537.5, 564, W, ground + upper + attic_); return
+            if b.lod == 2: b.wall(a, c, 537.5, 564.6, W, ground + upper + attic_); return
             b.wall(a, c, 537.5, 549.8, R, ground); b.wall(a, c, 549.8, 560.1, p['skin'], upper); b.wall(a, c, 560.1, 564.6, W, attic_)
             for u in (0.75, X - 8.55, X + 8.55, l - 0.75): w = 0.8 if u in (0.75, l - 0.75) else 0.5; b.block(a, c, u - w, u + w, 549.9, 563.4, 0.1, R)
         # to the terrace: the balcony on four brackets before five tall windows
@@ -152,7 +152,7 @@ def block(b, p):
     with b.part('roof of the block'):
         i, o, z = p['parapet']; px0, px1, wells = p['deck']; zt, zw = p['levels']; x, y, z1 = p['pole']
         if b.lod == 2:  # from far a closed block: no courts sunk in the terrace
-            b.prism(rect(-X - o, ys - o, X + o, yn + o), TOP - 0.05, z, p['parapet_mat'], top=p['deck_mat'])
+            b.prism(rect(-X - o, ys - o, X + o, yn + o), TOP - 0.05, z, p['parapet_mat'], top=p['deck_mat'], bottom=True)
             for poly in p['penthouse']: b.prism(poly, z - 0.1, p['house_top'], p['house'], top='green-roof')
             b.lathe(x, y, [(0.09, z - 0.1), (0.05, z1), (0, z1 + 0.05)], 'white-metal', 6); return
         b.prism(rect(-X - o, ys - o, X + o, yn + o), TOP - 0.05, z, p['parapet_mat'], top=False); a = X - i, ys + i, yn - i
