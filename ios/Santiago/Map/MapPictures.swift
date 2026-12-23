@@ -36,7 +36,8 @@ enum MapPictures {
         let plain = name.hasPrefix("dark|") ? name.dropFirst(5) : name[...]
         guard plain.hasPrefix("dot_") || plain.hasPrefix("circle_"), let n = plain.split(separator: "_").last.flatMap({ Double($0) }) else { return nil }
         return MapIcon(key: "spot|\(name)", size: CGSize(width: n, height: n), bleed: 1) { g, r, theme in
-            spot(plain, g, CGPoint(x: r.midX, y: r.midY), n, line, theme.dark && !theme.satellite ? UIColor(hex: 0x151515) : .white)
+            // (on the pictures from above the letters are white, the rings black on white)
+            spot(plain, g, CGPoint(x: r.midX, y: r.midY), n, plain.contains("black") ? UIColor(hex: 0x303030) : line, theme.dark && !theme.satellite ? UIColor(hex: 0x151515) : .white)
         }
     }
 }
