@@ -100,7 +100,7 @@ What a touch changes answers in the hand, softly and always in the same way. Sai
 - Settings › Haptic feedback (`Settings.haptics`) silences all but `getOff`, which has a switch of its own (`Settings.alightBuzz`): who plays it asks that one.
 - In the background and on a locked iPhone nothing of this plays, `getOff` neither: the notification is what is felt there, as iOS and the ringer have it.
 
-**A trip under way** (`Live/`). Not played yet: this is what the live trip is to play, being done on `ios2/strip`.
+**A trip under way** (`Live/`):
 
 | Event | Plays |
 |---|---|
