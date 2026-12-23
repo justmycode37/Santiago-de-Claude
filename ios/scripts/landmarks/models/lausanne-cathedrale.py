@@ -4,7 +4,7 @@ Measured: swissSURFACE3D of 2025 (416,000 points: every wall, buttress, roof and
 (views/lausanne-cathedrale.json): windows, rose, arcades, porch. All on Wikimedia Commons; addresses, authors and licences in the views file. Only looked at: photos of the north side, the west portal, the choir and
 the roofs in "Category:Cathédrale de Lausanne" and its sub-categories.
 Frame: x along the nave to the choir (about east), y to the north, origin under the crossing spire. Heights: square 524.5 (south-east) to 526.7 (north-west), aisles' eaves 535.6, nave's eaves 545.8 and ridge 553.7,
-crossing tower 557.4, its spire 594 (vane 596), bell tower's gallery 571, its tip 589.7.
+crossing tower 557.4, its spire 596 (ball 597.7), bell tower's gallery 571, its tip 589.7.
 Not seen in any photo: the lower north front of the transept behind the trees (its rows of windows from one oblique photo), the foot of the choir behind the house to the east.
 Left out: figures and foliage of the portals, ornament of the cornices, crockets, gargoyles, down-pipes, the crates and scaffold of the restoration."""
 import math
@@ -16,7 +16,10 @@ from shapely.ops import unary_union
 
 M, R, TILE, OLD, SLATE, LEAD, DARK = 'molasse', 'molasse-rustic', 'tile', 'tile-brown', 'slate', 'zinc', 'dark'
 Z0 = 523.6
-IGNORE = []
+_26 = 'the scan did catch this thin tip, but its points are sorted under class 26, which the check does not read: '
+_at = lambda x, y, r=0.9: [(x - r, y - r), (x + r, y - r), (x + r, y + r), (x - r, y + r)]
+IGNORE = [(_at(0.1, 0), 594.1, 600, _26 + 'plate at 596.05 and ball at 597.8 on the spire, as in the photo'), (_at(9.15, -14.45), 560.3, 565, _26 + 'up to 563.3'), (_at(9.15, 14.55), 560.1, 565, _26 + 'up to 562.2'),
+          (_at(0.2, 13.8), 553.5, 557, _26 + 'up to 555.6'), (_at(-40.6, -13.1), 550.2, 553, _26 + 'up to 551.6')]
 FLYERS = (-35.3, -29.2, -23.2, -17.5, -11.6)
 BAYS = (-37.0, -32.25, -26.2, -20.35, -14.55, -9.9)
 APSE = (13.3, 0.0); TURNS = (-90, -62, -35, -8, 19, 46, 71, 90)
@@ -253,11 +256,11 @@ def crossing(b):
                         if x < -5.9 or y < -5.9: b.face([P(w / 2 + u, z, 0.02) for u, z in ((-0.22, 558.3), (0.22, 558.3), (0.22, 560.2), (0, 560.6), (-0.22, 560.2))], DARK)
                 b.lathe(-5.95, -5.95, [(1.0, 560.85), (1.32, 561.1), (1.12, 561.25)], M, 8, 1, phase=math.pi / 8); spirelet(b, -5.95, -5.95, 1.15, 561.2, 567.2, SLATE, 8, 568.45)
     with b.part('crossing spire'):
-        c = 1 / math.cos(math.pi / 8); prof = [(5.35, 557.6), (4.95, 561.2), (4.25, 565.4), (3.6, 569.0), (2.62, 575.6), (1.75, 581.0), (0.92, 585.8), (0.42, 589.4), (0.12, 593.4)]
+        c = 1 / math.cos(math.pi / 8); prof = [(5.35, 557.6), (4.95, 561.2), (4.25, 565.4), (3.6, 569.0), (2.62, 575.6), (1.75, 581.0), (0.92, 585.8), (0.45, 589.4), (0.24, 592.2), (0.14, 595.95)]
         b.lathe(X - 0.05, 0, [(r * c * 0.985, z) for r, z in (prof if b.lod == 0 else prof[::2])], SLATE, 8, 1, phase=math.pi / 8)
         if b.lod == 0:
             for j in range(8): a = math.pi / 8 + j * math.pi / 4; b.seam([(X - 0.05 + r * c * 0.985 * math.cos(a), r * c * 0.985 * math.sin(a), z) for r, z in prof[1:-2]], 0.24, 0.1, LEAD, lambda p, a=a: (math.cos(a), math.sin(a), 0.2), sink=0.06)
-        b.lathe(X - 0.05, 0, [(0.13, 593.2), (0.3, 593.7), (0.3, 593.9), (0.05, 594.0), (0.04, 595.4), (0, 595.5)], LEAD, 6); b.lod or b.box(X - 0.45, -0.05, 595.3, X + 0.35, 0.05, 596.1, 'gold', bottom=True)
+        b.lathe(X - 0.05, 0, [(0.13, 595.8), (0.38, 595.97), (0.36, 596.1), (0.04, 596.2), (0.04, 597.35)], LEAD, 5); b.lod or b.lathe(X - 0.05, 0, [(0.05, 597.3), (0.22, 597.57), (0, 597.85)], 'gold', 5)
 
 
 def gablet(b, g):
@@ -310,6 +313,7 @@ def transept(b):
         # the stair turret in the corner of nave and north transept
         b.box(-8.6, 11.2, Z0, -6.3, 14.3, 545.9, M, top=False)
         with b.at(-6.5, 12.75, turn=-90): saddle(b, -1.55, 1.55, -2.1, 2.6, 545.9, 2.3)
+        b.lod or b.lathe(-8.12, 12.65, [(0.22, 547.9), (0.18, 548.5), (0.4, 548.9), (0.3, 549.25), (0, 549.45)], M, 4, 1, phase=math.pi / 4)
         b.lod or b.face([(-8.63, 12.75 - u, z) for u, z in flower(0, 546.7, 0.36, 4, 0.42, math.pi / 4)], DARK)
         b.box(-7.7, -11.0, 535, -6.4, -9.9, 547.0, M, top=False); b.pyramid([(-7.8, -11.1), (-6.4, -11.1), (-6.4, -9.8), (-7.8, -9.8)], 547.0, 548.1, M)
     with b.part('transept towers'): towers(b)
@@ -375,7 +379,7 @@ def towers(b):
         s < 0 and b.lod == 0 and (b.flat(rect(x0 + 0.2, y0 + 0.2, x1 - 0.2, y1 - 0.2), 547.35, M), b.box(x0 + 0.05, y0 + 1.4, 547.3, x1 - 1.4, y1 - 0.05, 549.6, DARK, top=False), b.box(x1 - 1.5, y1 - 0.9, 547.3, x1 - 0.42, y1 - 0.05, 549.6, DARK, top=False))
         # the roof, flared at its foot
         A = (9.2, -14.6 if s < 0 else 14.7); k = [(4.35, 549.45), (3.95, 550.0), (0.0, 560.0)]; b.lathe(*A, [(r * math.sqrt(2), z) for r, z in k], TILE, 4, 1, phase=math.pi / 4); b.flat(rect(A[0] - 4.3, A[1] - 4.3, A[0] + 4.3, A[1] + 4.3), 549.46, M, up=False)
-        b.lod or b.lathe(*A, [(0.16, 559.7), (0.2, 560.2), (0.06, 560.5), (0.05, 562.4), (0.14, 562.6), (0, 563.0)], LEAD, 5)
+        e = 563.2 if s < 0 else 562.2; b.lod or b.lathe(*A, [(0.16, 559.7), (0.06, 560.4), (0.05, e - 0.45), (0.2, e - 0.2), (0, e)], LEAD, 4)
         # buttresses: two to the front, one to the east
         k = -1 if s > 0 else 1
         with b.at(mirror=False) if s < 0 else b.at(turn=180):
