@@ -30,12 +30,12 @@ nonisolated enum ExploreText {
         if case .event(let start, _, _) = s.why, s.travel == nil, s.day == nil, start > now { start } else { nil }
     }
 
-    /// The second line without its end: "Skiing · 24 lifts", "Museum · until 17:00", "14:00 · Münsterplatz", "Hike of 3 h 15 min".
+    /// The second line without its end: "Ski area · 24 lifts", "Museum · until 17:00", "14:00 · Münsterplatz", "Hike of 3 h 15 min".
     static func facts(_ s: Suggestion, now: Date) -> String {
         let facts: [String] = switch s.why {
         case .event(let start, let end, let venue):
             [Self.start(s, now: now) != nil ? "" : start > now ? SwissTime.clock(start) : end.map { String(localized: "until \(SwissTime.clock($0))") } ?? SwissTime.clock(start), venue]
-        case .lifts(let open, let all): open.map { [lifts($0, open: true)] } ?? [String(localized: "Skiing"), lifts(all, open: false)]
+        case .lifts(let open, let all): open.map { [lifts($0, open: true)] } ?? [String(localized: "Ski area"), lifts(all, open: false)]
         case .trails(let km, _): isTown(s) ? [String(localized: "\(String(km)) km of trails")] : [String(localized: "Mountain biking"), "\(km) km"]
         case .hike(let minutes, _): [String(localized: "Hike of \(Self.minutes(minutes))")]
         case .visit(let kind, let from, let until):
@@ -54,16 +54,16 @@ nonisolated enum ExploreText {
         }
     }
 
-    /// At the end of the row: when to leave, over the word for it or the day; when an event starts, until that is known.
-    static func leave(_ s: Suggestion, now: Date) -> (time: String?, below: String)? {
+    /// At the end of the row: "leave" or the day, and below when; when an event starts, until that is known.
+    static func leave(_ s: Suggestion, now: Date) -> (word: String, time: String?)? {
         let day = s.day.map(weekday)
-        if case .takes(_, _, _, let leave?)? = s.travel { return (SwissTime.clock(leave), day ?? String(localized: "leave")) }
-        if case .takes(_, _, nil, nil)? = s.travel, day == nil { return (String(localized: "now"), String(localized: "leave")) }
-        if let start = start(s, now: now) { return (SwissTime.clock(start), String(localized: "starts")) }
-        return day.map { (nil, $0) }
+        if case .takes(_, _, _, let leave?)? = s.travel { return (day ?? String(localized: "leave"), SwissTime.clock(leave)) }
+        if case .takes(_, _, nil, nil)? = s.travel, day == nil { return (String(localized: "leave"), String(localized: "now")) }
+        if let start = start(s, now: now) { return (String(localized: "starts"), SwissTime.clock(start)) }
+        return day.map { ($0, nil) }
     }
 
-    /// All of it as VoiceOver says it: "Grindelwald, Skiing · 24 lifts, 1 h 45 min by train, Leave Sat 08:04".
+    /// All of it as VoiceOver says it: "Grindelwald, Ski area · 24 lifts, 1 h 45 min by train, Leave Sat 08:04".
     static func spoken(_ s: Suggestion, now: Date) -> String {
         var parts = [name(s)], day = s.day.map(weekday)
         if let start = start(s, now: now) { parts.append(String(localized: "starts \(SwissTime.clock(start))")) }
@@ -96,7 +96,7 @@ nonisolated enum ExploreText {
 
     /// "850 m away", "12 km away": as the crow flies, while nobody has said how long it takes.
     static func away(_ km: Double) -> String { String(localized: "\(distance(km)) away") }
-    static func distance(_ km: Double) -> String { km < 0.995 ? JourneyTimeline.distance(km * 1000) : km < 10 ? String(format: "%.1f km", km) : "\(Int(km.rounded())) km" }
+    static func distance(_ km: Double) -> String { km < 0.995 ? JourneyTimeline.distance(km * 1000) : km < 10 ? "\(km.formatted(.number.precision(.fractionLength(1)).locale(AppText.locale))) km" : "\(Int(km.rounded())) km" }
 
     /// "42 lifts open", "24 lifts". (The number as text: "%lld lifts" are those of a station, another word in German, French and Italian.)
     static func lifts(_ n: Int, open: Bool) -> String {

@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 
 /// Explore: what is good for today and for the weekend, each with why, when to leave and how long the way is, and the lists behind large tiles. No map (docs/explore.md).
@@ -8,6 +9,7 @@ struct ExplorePage: View {
     @Environment(EventsStore.self) private var events
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var still
     @ScaledMetric(relativeTo: .headline) private var tileWidth = 132.0
     @State private var store = ExploreStore()
 
@@ -35,12 +37,12 @@ struct ExplorePage: View {
             }
             if store.isReady { notes }
         }
-        .animation(.smooth, value: store.today)
+        .animation(still ? nil : .smooth, value: store.today)
     }
 
     @ViewBuilder private var later: some View {
         if !store.later.isEmpty {
-            group(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow", store.later).animation(.smooth, value: store.later)
+            group(store.isLaterWeekend ? "For the weekend" : "Good for tomorrow", store.later).animation(still ? nil : .smooth, value: store.later)
         }
     }
 
@@ -54,8 +56,15 @@ struct ExplorePage: View {
     }
 
     @ViewBuilder private var notes: some View {
-        if store.isOffline, !(store.today + store.later).isEmpty {
-            Label("Offline: how long it takes is not known.", systemImage: "wifi.slash").font(.footnote).foregroundStyle(.secondary)
+        if store.isUnanswered, !(store.today + store.later).isEmpty {
+            Group {
+                if app.journeys.isOnline {
+                    Label("How long it takes could not be updated.", systemImage: "exclamationmark.triangle")
+                } else {
+                    Label("Offline: how long it takes is not known.", systemImage: "wifi.slash")
+                }
+            }
+            .font(.footnote).foregroundStyle(.secondary)
         }
         if store.isAroundMap {
             VStack(alignment: .leading, spacing: 0) {
@@ -124,12 +133,24 @@ struct ExplorePage: View {
         #endif
     }
     private var isBarrierFree: Bool { settings.settings.effective.stepFree }
-    private var options: Int { settings.settings.planOptions.hashValue }
+    private var options: Int { [settings.settings.planOptions.hashValue, settings.settings.lessOutside.hashValue].hashValue }
     private var asksLifts: Bool { outdoors.ski.lifts?.isOn == true }
 
     private var watch: Watch {
         Watch(isShown: isShown, on: [Addon.events, .ski, .mtb, .hiking].map(addons.isEnabled), isPosition: isPosition, isBarrierFree: isBarrierFree, options: options,
               tags: settings.settings.eventTags, newcomer: settings.settings.newcomer, asksLifts: asksLifts, clock: app.clockEra)
+    }
+
+    /// Where the traveller is, when that is known well enough: a new fix is waited for, for a moment, as the last one may be from another town.
+    private func position() async -> CLLocationCoordinate2D? {
+        let service = app.location
+        guard !isNowhere, service.isAuthorized else { return nil }
+        if service.goodFix == nil {
+            service.start()
+            let end = ContinuousClock.now + .seconds(3)
+            while service.goodFix == nil, .now < end, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        return service.goodFix?.coordinate
     }
 
     /// Now and every minute: things begin and close, and one moves on.
@@ -140,10 +161,12 @@ struct ExplorePage: View {
         var openLifts: ((String) async -> Int?)?
         if asksLifts { openLifts = { (id: String) async -> Int? in await ski.openLifts(id) } }
         while !Task.isCancelled {
+            let here = await position()
+            guard !Task.isCancelled else { return }
             let now = AppClock.now
             var kinds: Set<Suggestion.Kind> = [.trip]
             for (addon, kind) in [(Addon.events, Suggestion.Kind.event), (.ski, .ski), (.mtb, .bike), (.hiking, .hike)] where addons.isEnabled(addon) { kinds.insert(kind) }
-            let c = ExploreStore.Circumstances(here: SportPoint(app.here), isPosition: isPosition, kinds: kinds, isBarrierFree: isBarrierFree, tags: Set(settings.settings.eventTags),
+            let c = ExploreStore.Circumstances(here: SportPoint(here ?? app.map.center), isPosition: here != nil, kinds: kinds, isBarrierFree: isBarrierFree, tags: Set(settings.settings.eventTags),
                                                events: kinds.contains(.event) ? events.visible(for: settings.settings, now: now) : [], options: options)
             await store.update(c, now: now, openLifts: openLifts, ask: ask)
             try? await Task.sleep(for: .seconds(60))
@@ -166,7 +189,7 @@ private struct SuggestionRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     name
                     Text(verbatim: line).modifier(Grey())
-                    if let leave { Text(verbatim: [leave.below, leave.time].compactMap(\.self).joined(separator: " ")).modifier(Grey()) }
+                    if let leave { Text(verbatim: [leave.word, leave.time].compactMap(\.self).joined(separator: " ")).modifier(Grey()) }
                 }
                 .multilineTextAlignment(.leading)
             } else {
@@ -189,8 +212,8 @@ private struct SuggestionRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     if let leave {
                         VStack(alignment: .trailing, spacing: 3) {
+                            Text(verbatim: leave.word).modifier(Grey())
                             if let time = leave.time { Text(verbatim: time).fontWeight(.semibold).monospacedDigit().foregroundStyle(.primary) }
-                            Text(verbatim: leave.below).modifier(Grey())
                         }
                         .fixedSize()
                     }
@@ -210,7 +233,7 @@ private struct SuggestionRow: View {
     private var way: String? { ExploreText.way(suggestion) }
     /// Both, broken between them only.
     private var line: String { [facts, (way ?? "").replacing(" ", with: "\u{a0}")].filter { !$0.isEmpty }.joined(separator: " · ") }
-    private var leave: (time: String?, below: String)? { ExploreText.leave(suggestion, now: AppClock.now) }
+    private var leave: (word: String, time: String?)? { ExploreText.leave(suggestion, now: AppClock.now) }
 
     private struct Grey: ViewModifier {
         func body(content: Content) -> some View { content.font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }
@@ -314,12 +337,11 @@ extension ExploreStore {
     static func engine(_ app: AppModel) -> Ask {
         let engine = JourneyEngine(app.kante)
         return { to, from, at in
-            let trip = JourneyTrip(from: JourneyEnd(title: "", at: from.coordinate), to: JourneyEnd(title: to.name, at: to.at.coordinate), query: at,
-                                   options: app.settings.settings.planOptions)
-            guard let best = try await trip.plan(engine, shelter: .bundled).result?.best else { return .none }
-            // (to be there in time one had to have left already)
-            if !best.isWalkOnly, best.departure < AppClock.now - 60 { return .none }
-            return ExploreTravel(best, for: at)
+            let settings = app.settings.settings
+            return try await ExploreTravel.ask(at, now: AppClock.now) { query in
+                try await JourneyTrip(from: JourneyEnd(title: "", at: from.coordinate), to: JourneyEnd(title: to.name, at: to.at.coordinate), query: query,
+                                      options: settings.planOptions, lessOutside: settings.lessOutside).plan(engine, shelter: .bundled).result?.best
+            }
         }
     }
 }

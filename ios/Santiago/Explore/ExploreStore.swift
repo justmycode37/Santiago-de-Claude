@@ -31,24 +31,27 @@ final class ExploreStore {
     private var byDay: [String: [Suggestion]] = [:]
     private(set) var isReady = false
     /// Nobody could be asked how long it takes.
-    private(set) var isOffline = false
+    private(set) var isUnanswered = false
     /// "Near" is near the middle of the map.
     private(set) var isAroundMap = false
 
     /// Questions to the engine each time the page is looked at.
     static let mostAsks = 14
-    /// How long an answer holds (s).
-    static let holds = 3600.0
+    /// How long an answer holds (s); one for which to leave soon, and that one once one has moved so far (m).
+    static let holds = 3600.0, soonHolds = 240.0, movedHolds = 60.0, movedM = 100.0
     /// Nearer than this (m) and sooner than that (s) one is still at the same place: no new questions on every step or in a train.
     static let sameM = 300.0, sameS = 300.0
     /// Further away than this (m) the day's choice is made anew.
     static let elsewhereM = 5000.0
     /// So many for a day of the weekend, and for the only one that is left.
     static let ofADay = 2, ofTheOnlyDay = 3
+    /// So many ski areas are asked about their lifts in an hour, and not before this hour: until then few are open, and that says nothing about the day.
+    static let mostAreas = 4, liftHour = 9
     /// On a Sunday with fewer than this and later than that, tomorrow's are shown.
     static let few = 3, lateHour = 14
 
-    private struct Answer { var travel: ExploreTravel?; var at: Date }
+    /// `from`: where one was.
+    private struct Answer { var travel: ExploreTravel?; var at: Date; var from: SportPoint }
     private struct Lifts { var open: Int?; var at: Date }
     /// By day and suggestion.
     @ObservationIgnored private var answers: [String: Answer] = [:]
@@ -113,9 +116,20 @@ final class ExploreStore {
     private static func clock(_ hour: Int, _ day: Date) -> Date { SwissTime.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day }
     private static func key(_ day: Date) -> String { "\(OpeningHours.WallClock(day).dayNumber)" }
 
+    /// To about 100 m: nobody needs to know more.
+    private static func rounded(_ p: SportPoint) -> SportPoint { SportPoint((p.lon * 1000).rounded() / 1000, (p.lat * 1000).rounded() / 1000) }
+
+    /// To be asked, or asked again: it has left, or it leaves soon and the answer is some minutes old or from somewhere else.
+    private func isDue(_ key: String, _ now: Date, _ here: SportPoint) -> Bool {
+        guard let a = answers[key] else { return true }
+        let age = abs(now.timeIntervalSince(a.at))
+        guard age > 0, let t = a.travel else { return false }
+        return t.isGone(now) || (t.isSoon(now) && (age >= Self.soonHolds || (age >= Self.movedHolds && SportGeo.distM(a.from, here) > Self.movedM)))
+    }
+
     /// Forgets what no longer holds: another place, other settings.
     private func settle(_ c: Circumstances, _ now: Date) {
-        let here = SportPoint((c.here.lon * 1000).rounded() / 1000, (c.here.lat * 1000).rounded() / 1000) // (to about 100 m)
+        let here = Self.rounded(c.here)
         if let p = place {
             let m = SportGeo.distM(p.at, here)
             if p.isPosition != c.isPosition || (m > Self.sameM && abs(now.timeIntervalSince(p.since)) > Self.sameS) || m > Self.elsewhereM {
@@ -147,27 +161,28 @@ final class ExploreStore {
             show(list)
             isReady = true
 
-            let unknown = list.filter { s in answers["\(day)|\(s.id)"].map { $0.travel?.isGone(asked) == true } ?? true }.prefix(max(0, left))
-            let areas = openLifts == nil ? [] : list.filter { $0.kind == .ski && lifts[$0.key] == nil }.map(\.key)
+            let unknown = list.filter { isDue("\(day)|\($0.id)", asked, c.here) }.prefix(max(0, left))
+            let isLiftTime = openLifts != nil && asked >= Self.clock(Self.liftHour, asked)
+            let areas = isLiftTime ? list.filter { $0.kind == .ski && lifts[$0.key] == nil }.map(\.key).prefix(max(0, Self.mostAreas - lifts.count)) : []
             guard !unknown.isEmpty || !areas.isEmpty else { return list }
             // (after a failure one question is enough to see whether there is a network again)
-            let some = isOffline ? unknown.prefix(1) : unknown
+            let some = isUnanswered ? unknown.prefix(1) : unknown
             left -= some.count
-            async let states = Self.states(areas, openLifts)
-            let got = await Self.times(some.map { ($0, $0.query(leaving: leaving, now: asked)) }, here, ask)
+            async let states = Self.states(Array(areas), openLifts)
+            let got = await Self.times(some.map { ($0, $0.query(leaving: leaving, now: asked)) }, Self.rounded(c.here), ask)
             let open = await states
             guard !Task.isCancelled else { return nil }
             for (area, n) in open { lifts[area] = Lifts(open: n, at: asked) }
             var failed = false
             for (id, r) in got {
                 switch r {
-                case .success(let t): answers["\(day)|\(id)"] = Answer(travel: t, at: asked)
+                case .success(let t): answers["\(day)|\(id)"] = Answer(travel: t, at: asked, from: c.here)
                 // (the engine does not take this question: not again for a while)
-                case .failure(let e as KanteError) where e.reason == .refused: answers["\(day)|\(id)"] = Answer(travel: nil, at: asked)
+                case .failure(let e as KanteError) where e.reason == .refused: answers["\(day)|\(id)"] = Answer(travel: nil, at: asked, from: c.here)
                 case .failure: failed = true
                 }
             }
-            if !some.isEmpty { isOffline = failed }
+            if !some.isEmpty { isUnanswered = failed }
             if failed && areas.isEmpty { return list }
             if failed { left = 0 }
         }

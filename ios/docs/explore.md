@@ -25,11 +25,11 @@ only where the other kinds have nothing. In the ski season skiing comes first, e
   exhibition, by its name) and what was chosen in "Events for you" before the rest, and what is for somebody in particular (language learners, women, advice …) last. The listings are of community
   events: they have few of the first.
 - **Skiing**: December to April, two hours of lifts left on arrival (they usually run from 08:30 to 16:30), at least two lifts. The more lifts, the longer the way may be (45 to 150 minutes).
-  With *Lift busyness* on, LiftRadar says how many are open, and an area with none is left out; without it the line says "24 lifts", not that they are open.
+  With *Lift busyness* on, LiftRadar says from 09:00 how many are open, for four areas an hour at most, and an area with none is left out; else the line says "Ski area · 24 lifts", not that they are open.
 - **Mountain biking**: May to October, two hours of light left.
 - **Hikes**: 1 to 5 hours, nothing difficult, a stop near both ends, back half an hour before sunset, not longer to reach than to walk. Below the height that is usually free of snow in that month: a
   rule of thumb (`snowFree`), not a snow report.
-- **Day trips**: from 8 km away, at most 90 minutes, open for an hour once one is there, by its own opening hours. Hours the app cannot read (seasons, some holidays) are no promise: the place is left out.
+- **Day trips**: from 8 km away, at most 90 minutes, open for an hour once one is there, by its own opening hours. Hours the app cannot read (seasons) are no promise, nor are those that say nothing of holidays on a day that is one, if only in some cantons (26 December): the place is left out.
 - **Without stairs or in a wheelchair**: ways signed as barrier-free and places marked accessible, no skiing or biking.
 
 Of hikes and day trips the day picks among the eight nearest that hold: another one tomorrow, the same all day. What was shown stays as long as it is true, until one is more than 5 km further on.
@@ -40,8 +40,9 @@ before those of Saturday. Whether lifts are open is not known days ahead. On a S
 ## When to leave, and how long it takes
 
 The engine is asked only for what is shown (`ExploreStore`): at most fourteen questions at a time, kept for an hour, cancelled when one leaves the page, not again on every step or in a train (300 m and
-five minutes). The position is rounded to about 100 m. What turns out to take too long, or cannot be reached, gives way to the next one. Until an answer is there, and offline, the line says how far away it is.
-To an event and to a place that opens later it asks for the journey that arrives in time, else for the next one. Once the time to leave has gone by it asks again.
+five minutes). A way that leaves within half an hour is asked for again after four minutes, or once one is 100 m further on. The position is rounded to about 100 m. Where
+none is good enough (`LocationService.goodFix`: under two minutes old, under 500 m off) a new one is waited for, three seconds at most, and then the map's middle is taken. What turns out to take too long, or cannot be reached, gives way to the next one. Until an answer is there, and offline, the line says how far away it is.
+To an event and to a place that opens later it asks for the journey that arrives in time, else, or when that one has left already, for the next one. One that is cancelled or misses a change is no way there. Once the time to leave has gone by it asks again.
 On foot one leaves in time for it, or now. An event whose way nobody has said yet has the time it starts at the end of its row.
 Settings › Privacy says all of this.
 
