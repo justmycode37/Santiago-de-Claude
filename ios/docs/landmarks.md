@@ -213,6 +213,48 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 | `neuchatel-collegiale` | Château et collégiale, Neuchâtel | castle and church with two spires |
 | `rolex-learning-center` | Rolex Learning Center, EPFL, Ecublens | one waving slab with round holes |
 
+**Group 7: stations**
+
+The station building and a great hall that belongs to it. Platforms, tracks and ordinary platform roofs belong to the stations’ own work
+(`ios2/world-stations`). `zuerich-hb` and `basel-sbb` are in groups 1 and 3. `replaces` was read off the aerial picture: check it first.
+
+| id | What | To look for |
+|---|---|---|
+| `bern` | Bahnhof Bern | the main building with its glazed court; the glass canopy on the square is not part of it |
+| `luzern` | Bahnhof Luzern | the hall by Calatrava and Ammann & Baumann (1991), the platform hall, the old portal (`DFEB4BC4`) on the square |
+| `lausanne` | Gare de Lausanne | the building of 1916 with its great arch, the train hall behind |
+| `geneve-cornavin` | Gare de Genève-Cornavin | the front building; the tracks lie beside it on a viaduct |
+| `winterthur` | Bahnhof Winterthur | the old building beside the tracks; not the car park over them |
+| `st-gallen` | Bahnhof St. Gallen | the neo-baroque building of 1913, the glass cube of 2018 |
+| `zuerich-stadelhofen` | Bahnhof Zürich Stadelhofen | the old house and Calatrava’s pergola and canopies along the curve |
+| `olten` | Bahnhof Olten | the building between the tracks; check what `F4AAE9AC` covers |
+| `biel` | Bahnhof Biel/Bienne | neoclassical, 1923 |
+| `fribourg` | Gare de Fribourg | Heimatstil with a clock tower, 1929 |
+| `neuchatel` | Gare de Neuchâtel | 1936 |
+| `chur` | Bahnhof Chur | the glass roof over the post buses; check which of the small houses belong to it |
+| `lugano` | Stazione di Lugano | the old building on the terrace |
+| `bellinzona` | Stazione di Bellinzona |  |
+| `zug` | Bahnhof Zug | the wedge between two curves, glass and timber |
+| `arth-goldau` | Bahnhof Arth-Goldau | the wedge between two lines; the roofs are ordinary platform roofs |
+| `thun` | Bahnhof Thun | neo-baroque, 1923 |
+| `spiez` | Bahnhof Spiez |  |
+| `interlaken-ost` | Bahnhof Interlaken Ost |  |
+| `brig` | Bahnhof Brig |  |
+| `visp` | Bahnhof Visp | the long new building of 2007 |
+| `zermatt` | Bahnhof Zermatt | the houses along the square, first guess |
+| `montreux` | Gare de Montreux |  |
+| `sion` | Gare de Sion | surveyed as a loose roof (`0FF60571`) |
+| `schaffhausen` | Bahnhof Schaffhausen | four pieces in a row |
+| `baden` | Bahnhof Baden | one of the first of the Spanisch-Brötli-Bahn (1847) |
+| `aarau` | Bahnhof Aarau | the glass front of 2010, four pieces |
+| `rapperswil-bahnhof` | Bahnhof Rapperswil | 1895 |
+| `zuerich-oerlikon` | Bahnhof Zürich Oerlikon | the old house; first guess |
+| `zuerich-flughafen` | Bahnhof Zürich Flughafen | above ground only; the station lies under the Airport Center, `155CB8BA` is a first guess |
+| `basel-bad-bf` | Basel Badischer Bahnhof | Karl Moser, 1913, clock tower |
+| `locarno` | Stazione di Locarno |  |
+| `landquart` | Bahnhof Landquart | surveyed twice, once with a broken id |
+| `davos-platz` | Bahnhof Davos Platz | surveyed only as a loose roof (`046E3479`) |
+
 ★ great budget. Within each group the first are the most important.
 
 ## State
