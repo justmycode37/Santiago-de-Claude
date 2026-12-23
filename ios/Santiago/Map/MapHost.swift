@@ -529,7 +529,7 @@ final class MapHost: NSObject {
     }
 
     private func put(_ a: PlacedMarker, _ project: MapProjection, making until: CFTimeInterval) {
-        let p = a.alpha > 0 ? project.point(a.seenAt, height: height(at: a.seenAt)) : nil
+        let p = a.alpha > 0 || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(at: a.seenAt)) : nil
         guard let p, view.bounds.insetBy(dx: -120, dy: -120).contains(p) else {
             // (kept while it is near: it may well come back)
             if let v = a.view, p == nil || !view.bounds.insetBy(dx: -500, dy: -500).contains(p!) { lay(v, aside: a) } else { a.view?.isHidden = true }
@@ -542,6 +542,7 @@ final class MapHost: NSObject {
         }
         // (at least one each time)
         guard !makeLater || CACurrentMediaTime() < until else { return }
+        if let world, a.marker.goesBehindLand, world.isHidden(a.seenAt, above: Self.stands) { a.goes(behind: true, at: 0); return }
         let v = spare.popLast() ?? MarkerView()
         v.take(a)
         v.update(theme: theme, heading: frame.heading, animated: false)
@@ -566,6 +567,56 @@ final class MapHost: NSObject {
 
     /// How high the ground is at a place, above the map's plane.
     private func height(at c: CLLocationCoordinate2D) -> Double { frame.pitch > 0 ? world?.height(at: c) ?? 0 : 0 }
+
+    // MARK: Behind the land
+
+    /// Metres above the ground at which a sign has to be seen to be there.
+    private static let stands = 12.0
+    /// Those still to be looked at in this round, and whether any is hidden.
+    private var round: [PlacedMarker] = [], hides = false
+    private var hiding: Task<Void, Never>?
+
+    /// Looks at a few signs, for so many seconds; → whether all have had their turn. In a second or less it has gone round.
+    @discardableResult private func hideBehindLand(for seconds: Double) -> Bool {
+        guard let world, frame.pitch > 0 else {
+            if hides { for s in surfaces { for a in s.markers.values where a.isBehind { goes(a, behind: false) } } }
+            (hides, round) = (false, [])
+            return true
+        }
+        let until = CACurrentMediaTime() + seconds
+        while CACurrentMediaTime() < until {
+            guard let a = round.popLast() else {
+                round = surfaces.flatMap { $0.markers.values.filter { ($0.view != nil || $0.isBehind) && ($0.marker.goesBehindLand || $0.isBehind) } }
+                return true
+            }
+            let behind = a.marker.goesBehindLand && world.isHidden(a.seenAt, above: Self.stands)
+            if behind != a.isBehind { goes(a, behind: behind) }
+        }
+        return false
+    }
+
+    private func goes(_ a: PlacedMarker, behind: Bool) {
+        a.goes(behind: behind, at: CACurrentMediaTime())
+        if behind { hides = true }
+        a.view?.zoomed(theme: theme, went: true)
+        namesSoon()
+    }
+
+    /// The map stands still, or finer land has come: all are looked at once more, a little at a time.
+    private func hideSoon() {
+        guard hiding == nil, world != nil else { return }
+        round = []
+        hiding = Task { [weak self] in
+            var rounds = 0
+            while rounds < 2 {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let self, !isMoving else { break }
+                if hideBehindLand(for: 0.001) { rounds += 1 }
+            }
+            self?.hiding = nil
+            self?.placeMarkers()
+        }
+    }
 
     // MARK: Names
 
@@ -603,15 +654,15 @@ final class MapHost: NSObject {
                 let m = a.marker
                 let icon = a.iconRect(at: p)
                 var places: [CGRect] = []
-                if let name = m.name {
+                if m.name != nil {
                     // (many new names at once are measured over several frames)
-                    var known = m.nameStyle.size(name, theme, orMeasure: false)
+                    var known = m.nameSize(theme, orMeasure: false)
                     if known == nil, measured == 0 || CACurrentMediaTime() < until {
-                        known = m.nameStyle.size(name, theme)
+                        known = m.nameSize(theme)
                         measured += 1
                     }
                     guard let size = known else { later = true; continue }
-                    places = m.nameStyle.sides.map { PlacedMarker.nameRect($0, icon: icon, size: size) }
+                    places = m.nameRects(icon: icon, size: size)
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
                 items.append(.init(priority: priority, icon: icon, places: places, always: m.selected))
@@ -720,6 +771,7 @@ final class MapHost: NSObject {
             placeMarkers()
             if let project { grounds.forEach { $0.follow(project) } }
         }
+        if world != nil { _ = MapCost.time("hide") { hideBehindLand(for: 0.00015) } }
         MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
@@ -732,7 +784,7 @@ final class MapHost: NSObject {
     }
 
     /// The world's ground has another height now: what stands on it goes along.
-    func heightsChanged() { placeMarkers() }
+    func heightsChanged() { placeMarkers(); if !isMoving { hideSoon() } }
     /// Finer land has come where the map's middle is.
     func middleMoved() { if !isMoving, !isHeld { settleSoon() } }
 
@@ -793,6 +845,7 @@ final class MapHost: NSObject {
             for s in surfaces { s.layer?.cameraSettled(v) }
         }
         placeNames()
+        hideSoon()
         lieDown()
     }
 
@@ -918,9 +971,8 @@ final class MapHost: NSObject {
                 guard let rank = a.marker.rank, a.isThere, let at = project.point(a.seenAt, height: height(at: a.seenAt)), near.contains(at) else { continue }
                 let icon = a.iconRect(at: at)
                 var d = MapTapPicker.distance(p, to: icon)
-                if let name = a.marker.name, let side = a.nameSide, side < a.marker.nameStyle.sides.count {
-                    let r = PlacedMarker.nameRect(a.marker.nameStyle.sides[side], icon: icon, size: a.marker.nameStyle.image(name, theme).size)
-                    d = min(d, MapTapPicker.distance(p, to: r))
+                if let side = a.nameSide, let size = a.marker.nameSize(theme), case let places = a.marker.nameRects(icon: icon, size: size), side < places.count {
+                    d = min(d, MapTapPicker.distance(p, to: places[side]))
                 }
                 hits.append(MapHit(rank: rank, distance: d, target: Target(surface: s, id: a.marker.id),
                                    z: Double(a.marker.band.zPriority(order: a.marker.selected ? 1 : a.marker.order * 0.9)), centre: hypot(p.x - icon.midX, p.y - icon.midY)))
