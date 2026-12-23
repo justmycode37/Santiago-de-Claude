@@ -84,6 +84,18 @@ final class JourneyPlanningTests: XCTestCase {
         XCTAssertEqual(only.list.map(\.id), ["missed"])
     }
 
+    func testAJourneyWithARideWithoutItsStopsIsLeftOut() {
+        let fine = Fx.direct("ok", dep: 10)
+        var noEnd = Fx.direct("end", dep: 10), noStops = Fx.direct("none", dep: 10), unknown = Fx.direct("leg", dep: 10)
+        noEnd.legs[1].ride.clearTo()
+        noStops.legs[1].ride = Kante_V1_RideLeg()
+        unknown.legs.append(Kante_V1_Leg())
+        let o = JourneyPlanning.offers(.with { $0.journeys = [noEnd, noStops, unknown, .init(), fine] }, arriveBy: false, time: nil)
+        XCTAssertEqual(o.list.map(\.id), ["ok"])
+        // and one that comes some other way does not stop the app
+        for j in [noEnd, noStops, unknown] { XCTAssertFalse(JourneyTimeline(Journey(j), destination: "Home").steps.isEmpty) }
+    }
+
     func testAJourneyThatGoesBackInTimeIsNoJourney() {
         let a = Fx.call(1, "A", label: "1", dep: Fx.at(20)), b = Fx.call(2, "B", label: "2", arr: Fx.at(10))
         var back = Fx.journey("back", [Fx.ride("t", line: Fx.ic, headsign: "B", from: a, to: b)])

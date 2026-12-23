@@ -36,10 +36,13 @@ targets:
         type: syncedFolder
       - path: SantiagoShared
         type: syncedFolder
+      - path: SantiagoShare/ShareScreen.swift # (for its scene in App/DebugScene.swift)
+        group: SantiagoExtensions
     dependencies:
       - package: SwiftProtobuf
       - package: MapLibre
       - target: SantiagoWidgets
+      - target: SantiagoShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago
@@ -50,7 +53,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-  # What Santiago shows outside the app: the Live Activity, widgets, controls. SantiagoShared/ is compiled into both.
+  # What Santiago shows outside the app: the Live Activity, widgets, controls. SantiagoShared/ is compiled into both. The app group needs
+  # an account that has it: without it (an unsigned build) the app goes on as ever (docs/outside.md).
   SantiagoWidgets:
     type: app-extension
     platform: iOS
@@ -60,12 +64,60 @@ targets:
       - path: SantiagoShared
         type: syncedFolder
       - path: Santiago/Design/Palette.swift
-        group: SantiagoWidgets
+        group: SantiagoExtensions
+      - path: Santiago/Journey/Model/LineColors.swift
+        group: SantiagoExtensions
+      - path: Santiago/Core/Model/PlatformPack.swift
+        group: SantiagoExtensions
+      - path: Santiago/App/Model/AppSymbol.swift
+        group: SantiagoExtensions
+      - path: Santiago/Design/Symbols.swift
+        group: SantiagoExtensions
+      - path: Santiago/Resources/Assets.xcassets # (the app's own symbols)
+        group: SantiagoExtensions
+      - path: Santiago/Resources/Data/Journey/journey-line-colors.json
+        group: SantiagoExtensions
+        buildPhase: resources
+      - path: Santiago/Resources/Data/Stops/platforms.bin
+        group: SantiagoExtensions
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago.widgets
         PRODUCT_NAME: SantiagoWidgets
         INFOPLIST_FILE: SantiagoWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: SantiagoWidgets/SantiagoWidgets.entitlements
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+  # "Santiago" in other apps' share sheets: a place that Santiago plans to once it is opened.
+  SantiagoShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SantiagoShare
+        type: syncedFolder
+      - path: SantiagoShared
+        type: syncedFolder
+        excludes: [Intents/**, Views/**, TripActivity.swift, Model/StopSearch.swift, Model/TripNow.swift] # (needed by the app and the widgets only)
+      - path: Santiago/Design/Palette.swift
+        group: SantiagoExtensions
+      - path: Santiago/Journey/Model/LineColors.swift
+        group: SantiagoExtensions
+      - path: Santiago/Core/Model/PlatformPack.swift
+        group: SantiagoExtensions
+      - path: Santiago/Search/Model/SharedPlace.swift
+        group: SantiagoExtensions
+      - path: Santiago/Search/Model/SearchSupport.swift
+        group: SantiagoExtensions
+      - path: Santiago/Search/Model/Rx.swift
+        group: SantiagoExtensions
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.omniroute.santiago.share
+        PRODUCT_NAME: SantiagoShare
+        INFOPLIST_FILE: SantiagoShare/Info.plist
+        CODE_SIGN_ENTITLEMENTS: SantiagoShare/SantiagoShare.entitlements
         GENERATE_INFOPLIST_FILE: "YES"
         TARGETED_DEVICE_FAMILY: "1"
         APPLICATION_EXTENSION_API_ONLY: "YES"

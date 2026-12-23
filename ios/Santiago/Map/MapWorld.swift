@@ -12,6 +12,17 @@ protocol MapWorld: AnyObject {
     func height(at c: CLLocationCoordinate2D) -> Double
     /// The place of the ground seen at a point of the screen; nil: as the flat map has it.
     func place(under p: CGPoint) -> CLLocationCoordinate2D?
+    /// The map stands still: where its middle has to be, and its zoom, for the middle of the screen to lie on the land. The picture
+    /// is the same from there, so the map goes there at once. nil: it is right as it is.
+    func rest() -> (center: CLLocationCoordinate2D, zoom: Double)?
+    /// The camera is on its way there, for so many seconds.
+    func fly(to c: CLLocationCoordinate2D, takes: Double)
+    /// A finger has stopped the camera on its way.
+    func stop()
+    /// The most the map may tilt now: with more, the camera would be inside a mountain.
+    var highestPitch: Double { get }
+    /// The colours have changed, or pictures from above are on.
+    func themeChanged(_ t: MapTheme)
     /// The map's shapes have changed (`MapHost.shapes`): the world draws them itself.
     func shapesChanged()
 }

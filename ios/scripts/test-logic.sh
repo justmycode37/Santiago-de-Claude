@@ -2,10 +2,12 @@
 # Runs the unit tests of the app's pure logic (engine client helpers, journey planning, line colours …) on the Mac with
 # SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
 # UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift, AppText.swift and SettingsStore.swift, and every Model/ folder of a
-# feature, and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
+# feature, the world's Metal and the 3D stations' scene. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
+# The rules of the translations (check-strings.mjs) are checked first.
 # Usage: ios/scripts/test-logic.sh [swift test arguments, e.g. --filter JourneyTests]
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+strings=0; node "$here/scripts/check-strings.mjs" || strings=$?
 work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
 rm -rf "$work/Sources" "$work/Tests"
 mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests"
@@ -14,6 +16,8 @@ ln -s "$S/Kante" "$work/Sources/Santiago/Kante"
 for f in AppPlace AppText SettingsStore; do ln -s "$S/Core/$f.swift" "$work/Sources/Santiago/$f.swift"; done
 n=0
 for d in "$S"/*/Model "$S"/*/*/Model "$here"/SantiagoShared/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
+# (the world's drawing, but for the one file that knows the map: Metal is on the Mac too)
+for f in "$S"/World/*/*.swift; do case "$f" in */Model/*|*/WorldLayer.swift|*/WorldScenes.swift) ;; *) ln -s "$f" "$work/Sources/Santiago/World-$(basename "$f")" ;; esac; done
 # (stores that need neither the app's model nor a screen)
 for f in Journey/TripAddons Outdoors/SiteFiles Outdoors/SportRecorder Outdoors/SportStore Outdoors/SportTripPlanner Outdoors/Ski/LiftStates Outdoors/Hiking/HikeStore; do
   ln -s "$S/$f.swift" "$work/Sources/Santiago/$(basename "$f").swift"
@@ -48,10 +52,17 @@ cd "$work"
 log="$work/test.log"; ok=0
 # Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
-slot="$locks/logic-1"; lockf -skt 0 "$slot" true 2>/dev/null || slot="$locks/logic-2"
-SANTIAGO_RESOURCES="$S/Resources/Data" lockf -k "$slot" nice -n 12 swift test "$@" > "$log" 2>&1 || ok=$?
+# (whichever place is free first; 75 is lockf's word for a taken one)
+while :; do
+  for n in 1 2; do
+    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 swift test "$@" > "$log" 2>&1 || ok=$?
+    [ $ok = 75 ] || break 2
+  done
+  sleep 3
+done
 grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
 grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
 grep -E "Test run with" "$log" | tail -1 || true
-[ $ok = 0 ] && echo "PASSED" || echo "FAILED ($ok), all of it: $log"
-exit $ok
+[ $ok = 0 ] || echo "FAILED ($ok), all of it: $log"
+[ $strings = 0 ] || echo "FAILED: the texts listed at the top"
+[ $ok$strings = 00 ] && echo "PASSED"

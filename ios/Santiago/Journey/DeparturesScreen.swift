@@ -10,8 +10,14 @@ final class DeparturesModel {
     private(set) var board: [BoardDeparture] = []
     private(set) var phase: Phase = .loading
     private(set) var stop: PlatformStop?
-    /// Set where the last answer did not come and there is no connection: the board is from then.
+    /// Set where the last answer did not come: the board is from then.
     private(set) var staleSince: Date?
+    /// It in words, under the board.
+    var staleNote: String? { staleSince.map { Self.staleNote(since: $0, isOnline: isOnline) } }
+    static func staleNote(since t: Date, isOnline: Bool) -> String {
+        let at = SwissTime.clock(t.kanteSeconds)
+        return isOnline ? String(localized: "Departures as of \(at)") : String(localized: "No connection · departures as of \(at)")
+    }
     /// The platform the board is of: its boarding points by their place in `stop.edges` (none where the map does not know it), and its key.
     private(set) var edge: DepartureList.Edge?
     /// The place's own platform counts once, as the board opens: from then on it is what the traveller picks.
@@ -65,7 +71,7 @@ final class DeparturesModel {
         } catch {
             if Task.isCancelled || error is CancellationError { return }
             // (an old board stays where there is one)
-            if phase == .loaded { staleSince = isOnline ? nil : askedAt }
+            if phase == .loaded { staleSince = askedAt }
             else if !isOnline { phase = .failed(String(localized: "No connection. Departures load once you’re back online.")) }
             else { phase = .failed((error as? KanteError)?.reason == .refused ? String(localized: "Departures could not be loaded.") : String(localized: "Departures unavailable right now.")) }
         }
@@ -75,9 +81,9 @@ final class DeparturesModel {
 
     #if DEBUG
     /// A board that is not asked for (previews and scenes).
-    init(stop: PlatformStop?, board: [BoardDeparture], phase: Phase = .loaded, staleSince: Date? = nil) {
-        kante = .shared
-        boards = Self.shared
+    init(stop: PlatformStop?, board: [BoardDeparture], phase: Phase = .loaded, staleSince: Date? = nil, kante: KanteClient = .shared) {
+        self.kante = kante
+        boards = kante === KanteClient.shared ? Self.shared : DepartureBoardLoader { try await kante.departures($0) }
         (self.stop, self.board, self.phase, self.staleSince) = (stop, board, phase, staleSince)
     }
     #endif
@@ -110,7 +116,7 @@ struct DeparturesScreen: View {
                 head
                 platforms
                 TimelineView(.periodic(from: .now, by: 5)) { _ in list(now: AppClock.now) }
-                if let t = model.staleSince { QuietLine(text: Text("No connection · departures as of \(SwissTime.clock(t.kanteSeconds))"), symbol: "wifi.slash").padding(.vertical, 10) }
+                if let note = model.staleNote { QuietLine(text: Text(verbatim: note), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash").padding(.vertical, 10) }
                 if model.edge == nil { alsoNear }
             }
             .padding(.horizontal, 20)
@@ -228,15 +234,15 @@ struct DeparturesScreen: View {
             HStack(spacing: 10) { ProgressView(); Text("Loading departures…").foregroundStyle(.secondary) }
                 .font(.subheadline).frame(maxWidth: .infinity).padding(.vertical, 28).accessibilityElement(children: .combine)
         case .failed(let why):
-            SheetNote(LocalizedStringKey(why), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
+            SheetNote(verbatim: why, symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
                 Button("Try again") { model.again(); round += 1 }.buttonStyle(.chip())
             }
         case .loaded:
             let board = DepartureList(model.board, edge: model.edge, now: now, limit: limit)
             VStack(alignment: .leading, spacing: 0) {
                 if let note = board.note {
-                    if board.rows.isEmpty { SheetNote(LocalizedStringKey(note), symbol: "clock.badge.xmark") }
-                    else { Text(LocalizedStringKey(note)).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
+                    if board.rows.isEmpty { SheetNote(verbatim: note, symbol: "clock.badge.xmark") }
+                    else { Text(verbatim: note).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
                 }
                 ForEach(board.rows) { row in
                     if row.id != board.rows.first?.id { Divider() }

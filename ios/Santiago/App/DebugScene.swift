@@ -38,7 +38,9 @@ enum DebugScene {
         .merging(LiveScenes.all) { a, _ in a }
         .merging(SearchScenes.all) { a, _ in a }
         .merging(ARScenes.all) { a, _ in a }
+        .merging(WorldScenes.all) { a, _ in a }
         .merging(OutdoorScenes.all) { a, _ in a }
+        .merging(OutsideScenes.all) { a, _ in a }
         .merging(StationScenes.all) { a, _ in a }
 
     static let all: [String: Run] = scenes.merging(settingsScenes) { a, _ in a }

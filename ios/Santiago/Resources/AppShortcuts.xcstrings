@@ -1,0 +1,276 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Take me home with ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Take me home with ${applicationName}",
+              "Trip home with ${applicationName}",
+              "Plan my trip home in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Bring mich nach Hause mit ${applicationName}",
+              "Fahrt nach Hause mit ${applicationName}",
+              "Plane meinen Heimweg in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Ramène-moi à la maison avec ${applicationName}",
+              "Trajet vers la maison avec ${applicationName}",
+              "Planifie mon retour dans ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Portami a casa con ${applicationName}",
+              "Viaggio verso casa con ${applicationName}",
+              "Pianifica il mio ritorno in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Take me to work with ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Take me to work with ${applicationName}",
+              "Trip to work with ${applicationName}",
+              "Plan my trip to work in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Bring mich zur Arbeit mit ${applicationName}",
+              "Fahrt zur Arbeit mit ${applicationName}",
+              "Plane meinen Arbeitsweg in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Emmène-moi au travail avec ${applicationName}",
+              "Trajet vers le travail avec ${applicationName}",
+              "Planifie mon trajet au travail dans ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Portami al lavoro con ${applicationName}",
+              "Viaggio al lavoro con ${applicationName}",
+              "Pianifica il mio viaggio al lavoro in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Plan a trip with ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Plan a trip with ${applicationName}",
+              "Take me to ${target} with ${applicationName}",
+              "Plan a trip to ${target} with ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Plane eine Fahrt mit ${applicationName}",
+              "Bring mich zu ${target} mit ${applicationName}",
+              "Plane eine Fahrt zu ${target} mit ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Planifie un trajet avec ${applicationName}",
+              "Emmène-moi à ${target} avec ${applicationName}",
+              "Planifie un trajet vers ${target} avec ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Pianifica un viaggio con ${applicationName}",
+              "Portami a ${target} con ${applicationName}",
+              "Pianifica un viaggio verso ${target} con ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Departures near me in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Departures near me in ${applicationName}",
+              "Show departures near me in ${applicationName}",
+              "What leaves near me in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Abfahrten in meiner Nähe in ${applicationName}",
+              "Zeige Abfahrten in meiner Nähe in ${applicationName}",
+              "Was fährt in meiner Nähe in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Départs près de moi dans ${applicationName}",
+              "Affiche les départs près de moi dans ${applicationName}",
+              "Qu’est-ce qui part près de moi dans ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Partenze vicino a me in ${applicationName}",
+              "Mostra le partenze vicino a me in ${applicationName}",
+              "Cosa parte vicino a me in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Next departures in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Next departures in ${applicationName}",
+              "Next departures from ${stop} in ${applicationName}",
+              "What leaves from ${stop} in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Nächste Abfahrten in ${applicationName}",
+              "Nächste Abfahrten ab ${stop} in ${applicationName}",
+              "Was fährt ab ${stop} in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Prochains départs dans ${applicationName}",
+              "Prochains départs de ${stop} dans ${applicationName}",
+              "Qu’est-ce qui part de ${stop} dans ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Prossime partenze in ${applicationName}",
+              "Prossime partenze da ${stop} in ${applicationName}",
+              "Cosa parte da ${stop} in ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Search in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Search in ${applicationName}",
+              "Find a place in ${applicationName}",
+              "Search for a trip in ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Suche in ${applicationName}",
+              "Finde einen Ort in ${applicationName}",
+              "Suche eine Verbindung in ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cherche dans ${applicationName}",
+              "Trouve un lieu dans ${applicationName}",
+              "Cherche un trajet dans ${applicationName}"
+            ]
+          }
+        },
+        "it": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Cerca in ${applicationName}",
+              "Trova un luogo in ${applicationName}",
+              "Cerca un viaggio in ${applicationName}"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
