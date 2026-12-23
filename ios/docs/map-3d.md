@@ -94,8 +94,9 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - Within a level the edges fit (≤ 0.12 m); between levels there are steps of up to 27 m, so skirts are as deep as the measured step.
 - The shade's normals are evened out on walls steeper than some 60°, where swisstopo's points alternate between the upper and the lower edge. The shape is left alone.
 
-Out to the horizon, with haze that hides where data ends. An overview of all of Switzerland (z ≤ 9, a few MB) is in the app: the
-first tilt shows mountains at once, and without a connection.
+Out to the horizon; over the last 22 km before the data ends the land goes over into haze. From afar slopes are shaded as if they were steeper (up to 2.6 times from 90 km), as on maps
+of small scale. An overview of all of Switzerland (levels 6 to 9, 202 tiles, 2.2 MB, `ios/scripts/make-land-overview.py`) is in the app: the first tilt shows mountains at once, and
+without a connection.
 
 ### What lies on the land
 **Pages**: a quadtree of 512 px squares on Mercator's map, of the level the screen needs at each place, all in one texture array with mipmaps. (First
@@ -112,8 +113,11 @@ planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60�
 - Few pages are drawn in a frame (2 at first, to be measured), none while frames are late. Until a page is complete its parent is shown, then the two are blended: never white, never empty.
 - One lookup from a place to its page, used by the land and by the roofs: with satellite pictures every roof has its real photo, at no extra cost.
 
-The normal map in it is **a small vector renderer of its own** and a milestone of its own: MapLibre hands out no decoded tiles. About 12 classes of areas and lines from the flat
-map's colour table, widths in metres with a least width in pixels (or roads would change width from ring to ring), drawn on the GPU, without names. Satellite comes from SWISSIMAGE tiles.
+The normal map in it is **drawn from the flat map's own style**: `ground-light.json` and `ground-dark.json` and swisstopo's vector tiles, their rules worked out for the zoom a page
+is seen at, painted with CoreGraphics on a background thread (one at a time), given up when the page is no longer wanted. So there is one place for colours and widths, and the ground
+does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` adds what makes mountains of white cloth, very quietly: swisstopo's rock drawing
+(`hachure`), scree, glaciers as the lightest tone, woods; and it takes the outlines of houses back to a breath, for where no building has come yet. Water is marked in the page's fourth
+channel and mirrors the sky a little at a flat angle; it does not move. Satellite comes from SWISSIMAGE tiles, four to a page.
 Names are ours too in the world: placed at the land's height, with collisions and taps.
 
 ### Buildings
@@ -131,7 +135,8 @@ The buildings people know, modelled by hand in code, each replacing the ids it s
 in the app, so they are there first. `ios/docs/landmarks.md` has the method, the format, the list and each one's measured error.
 
 ### Nature, traffic, names
-Trees as instances (three shapes, sizes from the data), only near and middle. Water flat with a slight sheen. Vehicles instanced on rails and roads at the
+Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km; round or pointed. A tree grows out of the ground at a distance of its own as one
+comes nearer, so none ever appears, and at most 160,000 triangles are spent on them. With satellite pictures it has the colour the photo has at its place. Vehicles instanced on rails and roads at the
 land's height, over bridges, under tunnels. The journey's line as a ribbon on the land, seen through what hides it. Names, stops and signs
 stand upright at the land's height, faded behind mountains, placed by the same rules as on the flat map.
 
