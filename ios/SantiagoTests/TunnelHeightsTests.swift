@@ -66,8 +66,8 @@ nonisolated struct TunnelHeightsTests {
         func land(_ c: CLLocationCoordinate2D) -> Double? { c.latitude > 46.6 ? 460 : 312 }
         var heights = all, seen = 0
         for line in text.split(separator: "\n").map({ Polyline.decode(String($0), precision: 5) }) {
-            let p = line[line.count / 2]
-            guard p.latitude > 46.55, p.latitude < 46.65, p.longitude > 8.68, p.longitude < 8.85, heights.portals(at: p, .rail).contains(where: { $0.latitude > 46.8 }) else { continue }
+            // (where it is about half way)
+            guard let p = line.min(by: { abs($0.latitude - 46.6) < abs($1.latitude - 46.6) }), abs(p.latitude - 46.6) < 0.05, p.longitude > 8.68, p.longitude < 8.85, heights.portals(at: p, .rail).contains(where: { $0.latitude > 46.8 }) else { continue }
             let found = heights.height(at: p, .rail, version: 1, land: land), h = try #require(found)
             #expect(h > 330 && h < 445, "\(h) at \(p)")
             seen += 1
