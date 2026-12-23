@@ -25,7 +25,8 @@ struct JourneysScreen: View {
     private var hasBack: Bool { (app.path.firstIndex(of: .journeys) ?? 0) > 0 }
 
     /// What decides that the journeys are planned again: the two ends, as chosen.
-    private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)" }
+    private struct TripKey: Equatable { var from: String?; var to: String?; var hasOrigin: Bool }
+    private var tripKey: TripKey { TripKey(from: app.from?.id, to: app.to?.id, hasOrigin: app.origin != nil) }
 
     var body: some View {
         ScrollView {
@@ -195,21 +196,30 @@ struct JourneysScreen: View {
         let made = JourneyListModel.rows(store.journeys.compactMap { store.timelines[$0.id] }, meetings: meetings, all: store.join?.all == true,
                                          open: store.selectedID, onboard: store.onboardJourney.map { [$0.id] } ?? [], spans: spans, ctx)
         let shown = made.rows.compactMap(\.meeting)
-        return VStack(alignment: .leading, spacing: 4) {
-            ForEach(made.rows) { row in
-                if let day = row.day {
-                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 16).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
-                }
-                Button { open(row.id) } label: {
-                    JourneyRow(row: row, isSelected: store.selected?.id == row.id, marks: still ? nil : marks, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
-                }
+        return Group {
+            if PerfFlags.useOld {
+                VStack(alignment: .leading, spacing: 4) { listRows(made: made, shown: shown) }
+            } else {
+                LazyVStack(alignment: .leading, spacing: 4) { listRows(made: made, shown: shown) }
+            }
+        }
+    }
+
+    @ViewBuilder private func listRows(made: (rows: [JourneyRowModel], hidden: Int), shown: [Meeting]) -> some View {
+        ForEach(made.rows) { row in
+            if let day = row.day {
+                Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 16).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
+            }
+            Button { open(row.id) } label: {
+                JourneyRow(row: row, isSelected: store.selected?.id == row.id, marks: still ? nil : marks, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
+                    .equatable()
+            }
+            .buttonStyle(PressFade())
+            .contextMenu { menu(row) }
+        }
+        if made.hidden > 0 {
+            Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
                 .buttonStyle(PressFade())
-                .contextMenu { menu(row) }
-            }
-            if made.hidden > 0 {
-                Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
-                    .buttonStyle(PressFade())
-            }
         }
     }
 

@@ -18,13 +18,14 @@ final class DeparturesModel {
     private var isPlaced = false
     private var askedAt = AppClock.now
     private var stationID: String?
-    private let kante: KanteClient, watch = ConnectionWatch()
+    private let kante: KanteClient, watch: ConnectionWatch
     private let boards: DepartureBoardLoader
     /// The boards of the last minute, for a stop opened again.
     private static let shared = DepartureBoardLoader { try await KanteClient.shared.departures($0) }
 
     init(kante: KanteClient = .shared) {
         self.kante = kante
+        self.watch = PerfFlags.useOld ? ConnectionWatch() : ConnectionWatch.shared
         boards = kante === KanteClient.shared ? Self.shared : DepartureBoardLoader { try await kante.departures($0) }
     }
 
@@ -77,6 +78,7 @@ final class DeparturesModel {
     /// A board that is not asked for (previews and scenes).
     init(stop: PlatformStop?, board: [BoardDeparture], phase: Phase = .loaded, staleSince: Date? = nil) {
         kante = .shared
+        watch = ConnectionWatch.shared
         boards = Self.shared
         (self.stop, self.board, self.phase, self.staleSince) = (stop, board, phase, staleSince)
     }
@@ -121,9 +123,11 @@ struct DeparturesScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
         .refreshable { await model.load(stop) }
-        .task(id: "\(stop.id)|\(round)|\(scene == .active)|\(model.isOnline)") { await run() }
+        .task(id: RunKey(stopID: stop.id, round: round, active: scene == .active, online: model.isOnline)) { await run() }
         .task(id: stop.id) { await findNear() }
     }
+
+    private struct RunKey: Equatable { var stopID: String; var round: Int; var active: Bool; var online: Bool }
 
     /// Now and every 30 seconds; not in the background, and at once when the app or the connection is back.
     private func run() async {
@@ -233,26 +237,32 @@ struct DeparturesScreen: View {
             }
         case .loaded:
             let board = DepartureList(model.board, edge: model.edge, now: now, limit: limit)
-            VStack(alignment: .leading, spacing: 0) {
-                if let note = board.note {
-                    if board.rows.isEmpty { SheetNote(LocalizedStringKey(note), symbol: "clock.badge.xmark") }
-                    else { Text(LocalizedStringKey(note)).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
-                }
-                ForEach(board.rows) { row in
-                    if row.id != board.rows.first?.id { Divider() }
-                    if let vehicle = row.vehicle {
-                        Button { app.open(.vehicle(vehicle)) } label: { DepartureRow(row: row) }.buttonStyle(.row).accessibilityHint("Follows it on the map")
-                    } else { DepartureRow(row: row) }
-                }
-                if board.hasMore {
-                    Divider()
-                    Button { withAnimation(.snappy) { limit += DepartureBoard.few } } label: {
-                        Label("Later departures", systemImage: "chevron.down").labelStyle(TightLabel(spacing: 6)).font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Palette.accentInk).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressFade())
-                }
+            if PerfFlags.useOld {
+                VStack(alignment: .leading, spacing: 0) { boardRows(board) }
+            } else {
+                LazyVStack(alignment: .leading, spacing: 0) { boardRows(board) }
             }
+        }
+    }
+
+    @ViewBuilder private func boardRows(_ board: DepartureList) -> some View {
+        if let note = board.note {
+            if board.rows.isEmpty { SheetNote(LocalizedStringKey(note), symbol: "clock.badge.xmark") }
+            else { Text(LocalizedStringKey(note)).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8) }
+        }
+        ForEach(board.rows) { row in
+            if row.id != board.rows.first?.id { Divider() }
+            if let vehicle = row.vehicle {
+                Button { app.open(.vehicle(vehicle)) } label: { DepartureRow(row: row).equatable() }.buttonStyle(.row).accessibilityHint("Follows it on the map")
+            } else { DepartureRow(row: row).equatable() }
+        }
+        if board.hasMore {
+            Divider()
+            Button { withAnimation(.snappy) { limit += DepartureBoard.few } } label: {
+                Label("Later departures", systemImage: "chevron.down").labelStyle(TightLabel(spacing: 6)).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.accentInk).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(PressFade())
         }
     }
 
@@ -291,10 +301,17 @@ private extension PlatformPack {
 }
 
 /// "12:04 +3  S7  Zürich HB   Platform 7".
-private struct DepartureRow: View {
+private struct DepartureRow: View, Equatable {
     let row: DepartureList.Row
     @Environment(\.dynamicTypeSize) private var size
     @ScaledMetric(relativeTo: .body) private var timeWidth = 52.0
+
+    static func == (a: DepartureRow, b: DepartureRow) -> Bool {
+        let x = a.row.departure, y = b.row.departure
+        return a.row.id == b.row.id && a.row.platform == b.row.platform && a.row.insteadOf == b.row.insteadOf &&
+        x.api.dep == y.api.dep && x.cancelled == y.cancelled && x.lateMinutes == y.lateMinutes &&
+        x.headwayMin == y.headwayMin && x.line == y.line && x.headsign == y.headsign
+    }
 
     var body: some View {
         let d = row.departure, big = size.isAccessibilitySize

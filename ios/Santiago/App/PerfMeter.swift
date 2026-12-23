@@ -12,6 +12,7 @@ final class PerfMeter: NSObject {
 
     private struct Stamp {
         var wall: Double
+        var procCpu: Double
         var cpu: Double
         var inst: UInt64
         var rss: UInt64
@@ -52,7 +53,13 @@ final class PerfMeter: NSObject {
         }
         let wall = CACurrentMediaTime()
         let cpu = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9
-        return Stamp(wall: wall, cpu: cpu, inst: inst, rss: rss)
+        var ru = rusage()
+        var procCpu = cpu
+        if getrusage(RUSAGE_SELF, &ru) == 0 {
+            procCpu = Double(ru.ru_utime.tv_sec) + Double(ru.ru_utime.tv_usec) / 1e6
+                + Double(ru.ru_stime.tv_sec) + Double(ru.ru_stime.tv_usec) / 1e6
+        }
+        return Stamp(wall: wall, procCpu: procCpu, cpu: cpu, inst: inst, rss: rss)
     }
 
     static func appInitStart() {
@@ -107,9 +114,10 @@ final class PerfMeter: NSObject {
             var out = ["SCENE=perf-launch"]
             func add(_ tag: String, _ s: Stamp?, extra: String = "") {
                 guard let s else { out.append("\(tag)=missing"); return }
-                let row = String(format: "%@ wall_ms=%.1f cpu_ms=%.1f inst_M=%.3f rss_MB=%.1f",
-                                 tag, (s.wall - base.wall) * 1000, (s.cpu - base.cpu) * 1000,
-                                 Double(s.inst &- base.inst) / 1e6, Double(s.rss) / (1024 * 1024))
+                let row = String(format: "%@ wall_ms=%.1f proc_cpu_ms=%.1f cpu_ms=%.1f inst_M=%.3f rss_MB=%.1f",
+                                 tag, (s.wall - base.wall) * 1000, (s.procCpu - base.procCpu) * 1000,
+                                 (s.cpu - base.cpu) * 1000, Double(s.inst &- base.inst) / 1e6,
+                                 Double(s.rss) / (1024 * 1024))
                 out.append(extra.isEmpty ? row : "\(row) \(extra)")
             }
             add("init_end", tInitEnd)
@@ -131,9 +139,10 @@ final class PerfMeter: NSObject {
                 }
             }
             func record(_ name: String, from s0: Stamp, to s1: Stamp, extra: String = "") -> String {
-                let row = String(format: "%@ wall_ms=%.2f cpu_ms=%.2f inst_M=%.3f rss_MB=%.1f",
-                                 name, (s1.wall - s0.wall) * 1000, (s1.cpu - s0.cpu) * 1000,
-                                 Double(s1.inst &- s0.inst) / 1e6, Double(s1.rss) / (1024 * 1024))
+                let row = String(format: "%@ wall_ms=%.2f proc_cpu_ms=%.2f cpu_ms=%.2f inst_M=%.3f rss_MB=%.1f",
+                                 name, (s1.wall - s0.wall) * 1000, (s1.procCpu - s0.procCpu) * 1000,
+                                 (s1.cpu - s0.cpu) * 1000, Double(s1.inst &- s0.inst) / 1e6,
+                                 Double(s1.rss) / (1024 * 1024))
                 return extra.isEmpty ? row : "\(row) \(extra)"
             }
 
@@ -153,6 +162,7 @@ final class PerfMeter: NSObject {
                 SearchScenes.fill(store)
                 let keystrokes = ["B", "Be", "Ber", "Bern", "pharma"]
                 var keyTotalInst: UInt64 = 0
+                var keyTotalProcCpu = 0.0
                 var keyTotalCpu = 0.0
                 var keyTotalWall = 0.0
                 var lastRows = 0
@@ -162,6 +172,7 @@ final class PerfMeter: NSObject {
                     await nextFrame()
                     let k1 = snap()
                     keyTotalInst &+= (k1.inst &- k0.inst)
+                    keyTotalProcCpu += (k1.procCpu - k0.procCpu)
                     keyTotalCpu += (k1.cpu - k0.cpu)
                     keyTotalWall += (k1.wall - k0.wall)
                     if q == "Bern" || q == "pharma" {
@@ -173,8 +184,8 @@ final class PerfMeter: NSObject {
                         lastRows = store.session.results.count
                     }
                 }
-                lines.append(String(format: "search_type_5keys wall_ms=%.2f cpu_ms=%.2f inst_M=%.3f rows=%d",
-                                    keyTotalWall * 1000, keyTotalCpu * 1000, Double(keyTotalInst) / 1e6, lastRows))
+                lines.append(String(format: "search_type_5keys wall_ms=%.2f proc_cpu_ms=%.2f cpu_ms=%.2f inst_M=%.3f rows=%d",
+                                    keyTotalWall * 1000, keyTotalProcCpu * 1000, keyTotalCpu * 1000, Double(keyTotalInst) / 1e6, lastRows))
                 store.setQuery("")
             }
             app.searching = false
@@ -293,10 +304,11 @@ final class PerfMeter: NSObject {
                     }
                 }
                 let fWall = firstResult.map { ($0.wall - s0.wall) * 1000 } ?? -1
+                let fProc = firstResult.map { ($0.procCpu - s0.procCpu) * 1000 } ?? -1
                 let fInst = firstResult.map { Double($0.inst &- s0.inst) / 1e6 } ?? -1
-                lines.append(String(format: "q=%@ key_cpu_ms=%.2f key_inst_M=%.3f first_wall_ms=%.1f first_inst_M=%.3f rows=%d",
-                                    q, (sKey.cpu - s0.cpu) * 1000, Double(sKey.inst &- s0.inst) / 1e6,
-                                    fWall, fInst, store.session.results.count))
+                lines.append(String(format: "q=%@ key_proc_cpu_ms=%.2f key_cpu_ms=%.2f key_inst_M=%.3f first_wall_ms=%.1f first_proc_cpu_ms=%.1f first_inst_M=%.3f rows=%d",
+                                    q, (sKey.procCpu - s0.procCpu) * 1000, (sKey.cpu - s0.cpu) * 1000,
+                                    Double(sKey.inst &- s0.inst) / 1e6, fWall, fProc, fInst, store.session.results.count))
                 try? await Task.sleep(for: .milliseconds(150))
             }
             let end = snap()
@@ -326,9 +338,10 @@ final class PerfMeter: NSObject {
                 }
                 let sEnd = snap()
                 let f = firstShown ?? sEnd
-                lines.append(String(format: "%@ first_wall_ms=%.1f first_cpu_ms=%.1f first_inst_M=%.3f loaded_wall_ms=%.1f loaded_inst_M=%.3f count=%d rss_MB=%.1f",
-                                    pass, (f.wall - s0.wall) * 1000, (f.cpu - s0.cpu) * 1000, Double(f.inst &- s0.inst) / 1e6,
-                                    (sEnd.wall - s0.wall) * 1000, Double(sEnd.inst &- s0.inst) / 1e6,
+                lines.append(String(format: "%@ first_wall_ms=%.1f first_proc_cpu_ms=%.1f first_cpu_ms=%.1f first_inst_M=%.3f loaded_wall_ms=%.1f loaded_proc_cpu_ms=%.1f loaded_inst_M=%.3f count=%d rss_MB=%.1f",
+                                    pass, (f.wall - s0.wall) * 1000, (f.procCpu - s0.procCpu) * 1000, (f.cpu - s0.cpu) * 1000,
+                                    Double(f.inst &- s0.inst) / 1e6, (sEnd.wall - s0.wall) * 1000,
+                                    (sEnd.procCpu - s0.procCpu) * 1000, Double(sEnd.inst &- s0.inst) / 1e6,
                                     app.journeys.journeys.count, Double(sEnd.rss) / (1024 * 1024)))
                 try? await Task.sleep(for: .milliseconds(400))
                 if pass == "cold" {
@@ -376,7 +389,7 @@ final class PerfMeter: NSObject {
     // MARK: Scroll frame meter
 
     private final class ScrollMeter: NSObject {
-        private struct Frame { var dt: Double; var busy: Double; var cpu: Double; var inst: UInt64 }
+        private struct Frame { var dt: Double; var busy: Double; var procCpu: Double; var cpu: Double; var inst: UInt64 }
         private var link: CADisplayLink?
         private var observer: CFRunLoopObserver?
         private var frames: [Frame] = []
@@ -384,6 +397,7 @@ final class PerfMeter: NSObject {
         private var every: Double = 1.0 / 60.0
         private var busy: Double = 0
         private var awake: CFTimeInterval?
+        private var lastProcCpu: Double = 0
         private var lastCpu: Double = 0
         private var lastInst: UInt64 = 0
         private weak var scrollView: UIScrollView?
@@ -409,6 +423,7 @@ final class PerfMeter: NSObject {
                 CFRunLoopAddObserver(CFRunLoopGetMain(), obs, .commonModes)
                 let s = PerfMeter.snap()
                 self.startTime = s.wall
+                self.lastProcCpu = s.procCpu
                 self.lastCpu = s.cpu
                 self.lastInst = s.inst
                 let l = CADisplayLink(target: self, selector: #selector(tick))
@@ -426,11 +441,12 @@ final class PerfMeter: NSObject {
             let s = PerfMeter.snap()
             if let a = awake { busy += s.wall - a; awake = s.wall }
             if let last = lastTs {
-                frames.append(Frame(dt: l.timestamp - last, busy: busy, cpu: s.cpu - lastCpu, inst: s.inst &- lastInst))
+                frames.append(Frame(dt: l.timestamp - last, busy: busy, procCpu: s.procCpu - lastProcCpu, cpu: s.cpu - lastCpu, inst: s.inst &- lastInst))
             }
             lastTs = l.timestamp
             every = l.duration
             busy = 0
+            lastProcCpu = s.procCpu
             lastCpu = s.cpu
             lastInst = s.inst
 
@@ -451,6 +467,7 @@ final class PerfMeter: NSObject {
                 let late = frames.filter { $0.dt > every * 1.5 }.count
                 let busyLate = frames.filter { $0.busy > every * 0.9 }.count
                 let dts = frames.map { $0.dt * 1000 }.sorted()
+                let procCpus = frames.map { $0.procCpu * 1000 }.sorted()
                 let cpus = frames.map { $0.cpu * 1000 }.sorted()
                 let busys = frames.map { $0.busy * 1000 }.sorted()
                 let insts = frames.map { Double($0.inst) / 1e6 }.sorted()
@@ -462,6 +479,7 @@ final class PerfMeter: NSObject {
                            label, frames.count, late, busyLate, Double(maxOffset), rss),
                     String(format: "dt_ms avg=%.2f p95=%.2f worst=%.2f", avg(dts), p95(dts), dts.last ?? 0),
                     String(format: "busy_ms avg=%.2f p95=%.2f worst=%.2f", avg(busys), p95(busys), busys.last ?? 0),
+                    String(format: "proc_cpu_ms avg=%.2f p95=%.2f worst=%.2f", avg(procCpus), p95(procCpus), procCpus.last ?? 0),
                     String(format: "cpu_ms avg=%.2f p95=%.2f worst=%.2f", avg(cpus), p95(cpus), cpus.last ?? 0),
                     String(format: "inst_M avg=%.3f p95=%.3f worst=%.3f", avg(insts), p95(insts), insts.last ?? 0),
                 ]

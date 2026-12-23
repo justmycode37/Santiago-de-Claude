@@ -351,7 +351,7 @@ struct ThinLine: View {
 }
 
 /// A line's badge large, as the home sheet leads its rows with: the vehicle's outline and the number, in the line's colour.
-struct LargeLineBadge: View {
+struct LargeLineBadge: View, Equatable {
     let line: ShownLine
 
     var body: some View {

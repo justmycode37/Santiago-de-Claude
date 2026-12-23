@@ -45,8 +45,12 @@ struct EventsScreen: View {
             if !list.isEmpty {
                 Section {
                     ForEach(list) { item in
-                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(event: item.event, km: item.km, more: item.more).padding(.vertical, 4) }
-                            .listRowSeparatorTint(Palette.line)
+                        NavigationLink(value: SheetRoute.event(item.event.id)) {
+                            EventRow(event: item.event, km: item.km, more: item.more, precomputedWhen: item.whenText, precomputedPlace: item.placeText)
+                                .equatable()
+                                .padding(.vertical, 4)
+                        }
+                        .listRowSeparatorTint(Palette.line)
                     }
                 } header: { Text("\(list.count) events") }
                     .listRowBackground(Color.clear)
@@ -90,6 +94,9 @@ struct EventsScreen: View {
         var more = 0
         /// When it is next, for the order: those that go on come after the dated ones.
         var day: Date
+        /// Pre-formatted lines computed off-main-actor so scrolling rows do zero DateFormatter/Measurement work.
+        var whenText: String?
+        var placeText: String?
         var id: String { event.id }
 
         nonisolated init(_ event: CommunityEvent, km: Double = 0, now: Date) {
@@ -112,9 +119,19 @@ struct EventsScreen: View {
         let now = AppClock.now
         let shown = topic.map { events.about($0, now: now) } ?? events.visible(for: store.settings, now: now)
         let (here, query, order, range) = (app.here, query, order, date.range(now: now))
+        let locale = AppText.locale, townArea = String(localized: "Town area"), preformat = !PerfFlags.useOld
         let first = !ready
         let result = await Task.detached(priority: .userInitiated) {
-            Self.arrange(shown, query: query, range: range, order: order, here: here, now: now)
+            var arranged = Self.arrange(shown, query: query, range: range, order: order, here: here, now: now)
+            if preformat {
+                for i in arranged.indices {
+                    let e = arranged[i].event
+                    let words = EventDates.text(e.when, locale: locale, now: now)
+                    arranged[i].whenText = (e.start == nil ? EventPhrases.rhythm(words, locale: locale) : words).replacing("–", with: "\u{2060}–\u{2060}")
+                    arranged[i].placeText = EventRow.formatPlace(event: e, km: arranged[i].km, locale: locale, townArea: townArea)
+                }
+            }
+            return arranged
         }.value
         guard !Task.isCancelled else { return }
         withAnimation(first ? nil : .snappy) { list = result }
@@ -125,12 +142,21 @@ struct EventsScreen: View {
 
     nonisolated static func arrange(_ events: [CommunityEvent], query: String, range: (from: Date, to: Date)?, order: Order,
                                     here: CLLocationCoordinate2D, now: Date) -> [Item] {
-        let from = CLLocation(latitude: here.latitude, longitude: here.longitude)
         let words = query.split(separator: " ").map(String.init)
-        var list = events.filter { e in
-            if let range, !EventDates.isOn(e, from: range.from, to: range.to) { return false }
-            return words.allSatisfy { w in [e.title, e.city, e.venue, e.about].contains { $0.localizedStandardContains(w) } }
-        }.map { Item($0, km: from.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) / 1000, now: now) }
+        var list: [Item] = []
+        list.reserveCapacity(events.count)
+        for e in events {
+            if let range, !EventDates.isOn(e, from: range.from, to: range.to) { continue }
+            if !words.isEmpty {
+                let ok = words.allSatisfy { w in
+                    e.title.localizedStandardContains(w) || e.city.localizedStandardContains(w) ||
+                    e.venue.localizedStandardContains(w) || e.about.localizedStandardContains(w)
+                }
+                if !ok { continue }
+            }
+            let km = OutsideModel.distanceM(here, CLLocationCoordinate2D(latitude: e.lat, longitude: e.lon)) / 1000
+            list.append(Item(e, km: km, now: now))
+        }
         switch order {
         case .nearest: list.sort { ($0.km, $0.day) < ($1.km, $1.day) }
         case .soonest: list.sort { ($0.day, $0.km) < ($1.day, $1.km) }
@@ -191,11 +217,18 @@ extension CommunityEvent {
 }
 
 /// An event in a list: its picture, name, when (and how many dates follow), and where.
-struct EventRow: View {
+struct EventRow: View, Equatable {
     let event: CommunityEvent
     var km: Double?
     var more = 0
+    var precomputedWhen: String?
+    var precomputedPlace: String?
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    static func == (a: EventRow, b: EventRow) -> Bool {
+        a.event.id == b.event.id && a.more == b.more && a.precomputedWhen == b.precomputedWhen &&
+        a.precomputedPlace == b.precomputedPlace && (a.km.map { Int($0 * 100) } == b.km.map { Int($0 * 100) })
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -206,7 +239,7 @@ struct EventRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
                 when.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                Text(verbatim: place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                Text(verbatim: precomputedPlace ?? place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
         }
         .padding(.vertical, 2)
@@ -214,16 +247,37 @@ struct EventRow: View {
     }
 
     private var when: Text {
-        let next = Text(verbatim: event.whenLine)
+        let next = Text(verbatim: precomputedWhen ?? event.whenLine)
         return more > 0 ? Text("\(next) · \(Text("+\(more) dates").foregroundStyle(.secondary))") : next
     }
 
     private var place: String {
-        let venue = event.areaOnly == true ? String(localized: "Town area") : event.venue.components(separatedBy: ", ").first ?? event.venue
-        let distance = km.map { km in
-            km < 0.995 ? JourneyTimeline.distance(km * 1000) : Measurement(value: km, unit: UnitLength.kilometers).formatted(
-                .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(km < 10 ? 1 : 0)).locale(AppText.locale)))
+        Self.formatPlace(event: event, km: km, locale: AppText.locale, townArea: String(localized: "Town area"))
+    }
+
+    nonisolated static func formatPlace(event: CommunityEvent, km: Double?, locale: Locale, townArea: String) -> String {
+        let venue: String
+        if event.areaOnly == true {
+            venue = townArea
+        } else if let comma = event.venue.range(of: ", ") {
+            venue = String(event.venue[..<comma.lowerBound])
+        } else {
+            venue = event.venue
         }
-        return [distance, venue, venue.localizedStandardContains(event.city) ? nil : event.city].compactMap(\.self).joined(separator: " · ")
+        let distance = km.map { km -> String in
+            if km < 0.995 { return JourneyTimeline.distance(km * 1000) }
+            if !PerfFlags.useOld {
+                if km < 10 {
+                    let tenths = Int((km * 10).rounded())
+                    let sep = locale.decimalSeparator ?? "."
+                    return "\(tenths / 10)\(sep)\(tenths % 10) km"
+                }
+                return "\(Int(km.rounded())) km"
+            }
+            return Measurement(value: km, unit: UnitLength.kilometers).formatted(
+                .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(km < 10 ? 1 : 0)).locale(locale)))
+        }
+        let city = venue.localizedStandardContains(event.city) ? nil : event.city
+        return [distance, venue, city].compactMap(\.self).joined(separator: " · ")
     }
 }

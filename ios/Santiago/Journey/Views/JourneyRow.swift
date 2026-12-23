@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One journey of the list (`optionRow` of src/app/sheet-content.ts): when to leave and when it arrives, its lines and how long it
 /// takes, where the first ride is boarded, and what is worth knowing at a glance.
-struct JourneyRow: View {
+struct JourneyRow: View, Equatable {
     let row: JourneyRowModel
     var isSelected = false
     /// Where the mark of the chosen one slides.
@@ -11,6 +11,10 @@ struct JourneyRow: View {
     var scale: JoinScale?
 
     @Environment(\.dynamicTypeSize) private var size
+
+    static func == (a: JourneyRow, b: JourneyRow) -> Bool {
+        a.row == b.row && a.isSelected == b.isSelected && a.marks == b.marks && a.scale == b.scale
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

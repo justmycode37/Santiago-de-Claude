@@ -16,7 +16,7 @@ extension LineColor {
 
 /// A line's badge ("IC 8", "S7", "10") in the colour the line is known by (docs/line-colours.md); reusable by every
 /// screen that names a line.
-struct LineBadge: View {
+struct LineBadge: View, Equatable {
     let line: ShownLine
     var compact = false
     /// Larger: on boards, where the badge leads the row.
@@ -51,7 +51,7 @@ struct LineBadge: View {
 
 /// The times of a stop: the expected one, and the timetable's struck through where it is late. `stacked` puts the
 /// timetable's under it, for a narrow column.
-struct StopTimeView: View {
+struct StopTimeView: View, Equatable {
     let expected: UInt32?
     let aimed: UInt32?
     let late: Int

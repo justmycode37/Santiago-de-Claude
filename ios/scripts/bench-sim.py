@@ -4,8 +4,10 @@ Runs alternating OLD vs NEW iOS Simulator benchmarks (start to first picture, pa
 scroll frame times, memory, and bundle size) and emits medians + IQR/spread as Markdown.
 """
 import argparse
+import atexit
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -17,6 +19,39 @@ BUNDLE_ID = "app.omniroute.santiago"
 
 def sh(cmd, env=None, check=True):
     return subprocess.run(cmd, env=env, text=True, capture_output=True, check=check)
+
+
+def acquire_sim_slot():
+    """Acquires one of dev.sh's two shared simulator slots (sim-A or sim-B) and returns (slot_name, udid)."""
+    locks = os.path.join(os.environ.get("TMPDIR", "/tmp"), "santiago-ios-locks")
+    os.makedirs(locks, exist_ok=True)
+    while True:
+        for slot in ("A", "B"):
+            slot_dir = os.path.join(locks, f"sim-{slot}")
+            try:
+                os.mkdir(slot_dir)
+                with open(os.path.join(slot_dir, "pid"), "w") as f:
+                    f.write(str(os.getpid()))
+                atexit.register(lambda d=slot_dir: shutil.rmtree(d, ignore_errors=True))
+                # Find or create simulator "Santiago <slot>"
+                out = sh(["xcrun", "simctl", "list", "devices", "available"]).stdout
+                m = re.search(rf"Santiago {slot} \(([0-9A-F-]{{36}})\)", out)
+                if m:
+                    udid = m.group(1)
+                else:
+                    udid = sh(["xcrun", "simctl", "create", f"Santiago {slot}",
+                               "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"]).stdout.strip()
+                sh(["xcrun", "simctl", "boot", udid], check=False)
+                sh(["xcrun", "simctl", "bootstatus", udid, "-b"], check=False)
+                return slot, udid
+            except FileExistsError:
+                pid_file = os.path.join(slot_dir, "pid")
+                try:
+                    pid = int(open(pid_file).read().strip())
+                    os.kill(pid, 0)
+                except Exception:
+                    shutil.rmtree(slot_dir, ignore_errors=True)
+        time.sleep(2)
 
 
 def app_data_dir(sim):
@@ -137,68 +172,90 @@ def emit_table(title, rows, old_data, new_data, out_lines):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sim", required=True)
+    ap.add_argument("--sim", default="", help="Simulator UDID; if omitted, acquires a dev.sh simulator slot")
     ap.add_argument("--app", required=True)
+    ap.add_argument("--install", action="store_true", help="Install --app on the simulator before measuring")
     ap.add_argument("--rounds", type=int, default=10)
+    ap.add_argument("--scenes", default="cold,warm,pages", help="Comma-separated: cold,warm,pages")
     ap.add_argument("--summary", default="")
     args = ap.parse_args()
 
+    scenes = {s.strip() for s in args.scenes.split(",") if s.strip()}
+    if args.sim:
+        sim = args.sim
+    else:
+        slot, sim = acquire_sim_slot()
+        print(f"Acquired simulator slot {slot} ({sim})", flush=True)
+
+    if args.install:
+        print(f"Installing {args.app}...", flush=True)
+        sh(["xcrun", "simctl", "terminate", sim, BUNDLE_ID], check=False)
+        sh(["xcrun", "simctl", "install", sim, args.app], check=True)
+        sh(["xcrun", "simctl", "privacy", sim, "grant", "location", BUNDLE_ID], check=False)
+        sh(["xcrun", "simctl", "privacy", sim, "grant", "motion", BUNDLE_ID], check=False)
+
     # Set simulator location to Bern HB so nearby stops & map start are realistic.
-    sh(["xcrun", "simctl", "location", args.sim, "set", "46.9488,7.4391"], check=False)
+    sh(["xcrun", "simctl", "location", sim, "set", "46.9488,7.4391"], check=False)
 
     # Warm-up launch once (populates dyld shared cache & installs container).
     print("Warm-up launch...", flush=True)
-    run_scene(args.sim, "perf-launch", use_old=False, clear_nearby_cache=True, timeout_s=30)
+    run_scene(sim, "perf-launch", use_old=False, clear_nearby_cache=True, timeout_s=30)
 
     # 1. Cold-cache launch (alternating OLD / NEW, reversing order each round to remove drift)
     cold_old, cold_new = defaultdict(list), defaultdict(list)
-    print(f"Running {args.rounds} alternating rounds of cold launch...", flush=True)
-    for r in range(args.rounds):
-        order = [True, False] if r % 2 == 0 else [False, True]
-        for is_old in order:
-            txt = run_scene(args.sim, "perf-launch", use_old=is_old, clear_nearby_cache=True, timeout_s=25)
-            m = parse_metrics(txt)
-            target = cold_old if is_old else cold_new
-            for k, v in m.items():
-                target[k].append(v)
-            tag = "OLD" if is_old else "NEW"
-            print(f"  [cold r={r+1}/{args.rounds} {tag}] first_frame={m.get('first_frame.wall_ms', -1):.1f}ms "
-                  f"({m.get('first_frame.inst_M', -1):.2f}M) live={m.get('usable_live.wall_ms', -1):.1f}ms "
-                  f"rss={m.get('settled.rss_MB', -1):.1f}MB", flush=True)
+    if "cold" in scenes:
+        print(f"Running {args.rounds} alternating rounds of cold launch...", flush=True)
+        for r in range(args.rounds):
+            order = [True, False] if r % 2 == 0 else [False, True]
+            for is_old in order:
+                txt = run_scene(sim, "perf-launch", use_old=is_old, clear_nearby_cache=True, timeout_s=25)
+                m = parse_metrics(txt)
+                target = cold_old if is_old else cold_new
+                for k, v in m.items():
+                    target[k].append(v)
+                tag = "OLD" if is_old else "NEW"
+                print(f"  [cold r={r+1}/{args.rounds} {tag}] first_frame={m.get('first_frame.wall_ms', -1):.1f}ms "
+                      f"(proc={m.get('first_frame.proc_cpu_ms', -1):.1f}ms main={m.get('first_frame.cpu_ms', -1):.1f}ms "
+                      f"inst={m.get('first_frame.inst_M', -1):.2f}M) live={m.get('usable_live.wall_ms', -1):.1f}ms "
+                      f"rss={m.get('settled.rss_MB', -1):.1f}MB", flush=True)
 
-    # 2. Warm-cache launch (seed cache once, then 10 alternating rounds OLD vs NEW)
+    # 2. Warm-cache launch (seed cache once, then alternating rounds OLD vs NEW)
     warm_old, warm_new = defaultdict(list), defaultdict(list)
-    print(f"Running {args.rounds} alternating rounds of warm-cache launch...", flush=True)
-    run_scene(args.sim, "perf-launch", use_old=False, clear_nearby_cache=False, timeout_s=25)
-    for r in range(args.rounds):
-        order = [True, False] if r % 2 == 0 else [False, True]
-        for is_old in order:
-            txt = run_scene(args.sim, "perf-launch", use_old=is_old, clear_nearby_cache=False, timeout_s=25)
-            m = parse_metrics(txt)
-            target = warm_old if is_old else warm_new
-            for k, v in m.items():
-                target[k].append(v)
-            tag = "OLD" if is_old else "NEW"
-            print(f"  [warm r={r+1}/{args.rounds} {tag}] first_frame={m.get('first_frame.wall_ms', -1):.1f}ms "
-                  f"cached={m.get('usable_cached.wall_ms', -1):.1f}ms live={m.get('usable_live.wall_ms', -1):.1f}ms",
-                  flush=True)
+    if "warm" in scenes:
+        print(f"Running {args.rounds} alternating rounds of warm-cache launch...", flush=True)
+        run_scene(sim, "perf-launch", use_old=False, clear_nearby_cache=False, timeout_s=25)
+        for r in range(args.rounds):
+            order = [True, False] if r % 2 == 0 else [False, True]
+            for is_old in order:
+                txt = run_scene(sim, "perf-launch", use_old=is_old, clear_nearby_cache=False, timeout_s=25)
+                m = parse_metrics(txt)
+                target = warm_old if is_old else warm_new
+                for k, v in m.items():
+                    target[k].append(v)
+                tag = "OLD" if is_old else "NEW"
+                print(f"  [warm r={r+1}/{args.rounds} {tag}] first_frame={m.get('first_frame.wall_ms', -1):.1f}ms "
+                      f"(proc={m.get('first_frame.proc_cpu_ms', -1):.1f}ms) cached={m.get('usable_cached.wall_ms', -1):.1f}ms "
+                      f"live={m.get('usable_live.wall_ms', -1):.1f}ms",
+                      flush=True)
 
-    # 3. Page changes + scroll frames (10 alternating rounds OLD vs NEW)
+    # 3. Page changes + scroll frames (alternating rounds OLD vs NEW)
     pages_old, pages_new = defaultdict(list), defaultdict(list)
-    print(f"Running {args.rounds} alternating rounds of page changes & scroll...", flush=True)
-    for r in range(args.rounds):
-        order = [True, False] if r % 2 == 0 else [False, True]
-        for is_old in order:
-            txt = run_scene(args.sim, "perf-pages", use_old=is_old, clear_nearby_cache=False, timeout_s=45)
-            m = parse_metrics(txt)
-            target = pages_old if is_old else pages_new
-            for k, v in m.items():
-                target[k].append(v)
-            tag = "OLD" if is_old else "NEW"
-            print(f"  [pages r={r+1}/{args.rounds} {tag}] search={m.get('search_type_5keys.wall_ms', -1):.1f}ms "
-                  f"journeys_cold={m.get('page_journeys_cold_first.wall_ms', -1):.1f}ms "
-                  f"events={m.get('page_events_open.wall_ms', -1):.1f}ms "
-                  f"j_late={m.get('journeys_scroll_journeys.late', -1):.0f}", flush=True)
+    if "pages" in scenes:
+        print(f"Running {args.rounds} alternating rounds of page changes & scroll...", flush=True)
+        for r in range(args.rounds):
+            order = [True, False] if r % 2 == 0 else [False, True]
+            for is_old in order:
+                txt = run_scene(sim, "perf-pages", use_old=is_old, clear_nearby_cache=False, timeout_s=45)
+                m = parse_metrics(txt)
+                target = pages_old if is_old else pages_new
+                for k, v in m.items():
+                    target[k].append(v)
+                tag = "OLD" if is_old else "NEW"
+                print(f"  [pages r={r+1}/{args.rounds} {tag}] search={m.get('search_type_5keys.wall_ms', -1):.1f}ms "
+                      f"(proc={m.get('search_type_5keys.proc_cpu_ms', -1):.1f}ms) "
+                      f"journeys_cold={m.get('page_journeys_cold_first.wall_ms', -1):.1f}ms "
+                      f"events={m.get('page_events_open.wall_ms', -1):.1f}ms "
+                      f"j_late={m.get('journeys_scroll_journeys.late', -1):.0f}", flush=True)
 
     # Bundle & data size
     def dir_bytes(path):
@@ -226,52 +283,72 @@ def main():
     ]
 
     launch_rows = [
-        ("init_end (wall)", "init_end.wall_ms", "ms"),
+        ("init_end (clock)", "init_end.wall_ms", "ms"),
+        ("init_end (app CPU)", "init_end.proc_cpu_ms", "ms"),
+        ("init_end (main CPU)", "init_end.cpu_ms", "ms"),
         ("init_end (inst)", "init_end.inst_M", "M"),
-        ("home_appear (wall)", "home_appear.wall_ms", "ms"),
+        ("home_appear (clock)", "home_appear.wall_ms", "ms"),
+        ("home_appear (app CPU)", "home_appear.proc_cpu_ms", "ms"),
         ("home_appear (inst)", "home_appear.inst_M", "M"),
-        ("first_frame (wall)", "first_frame.wall_ms", "ms"),
-        ("first_frame (CPU)", "first_frame.cpu_ms", "ms"),
+        ("first_frame (clock)", "first_frame.wall_ms", "ms"),
+        ("first_frame (app CPU)", "first_frame.proc_cpu_ms", "ms"),
+        ("first_frame (main CPU)", "first_frame.cpu_ms", "ms"),
         ("first_frame (inst)", "first_frame.inst_M", "M"),
-        ("usable_cached (wall)", "usable_cached.wall_ms", "ms"),
-        ("usable_live (wall)", "usable_live.wall_ms", "ms"),
+        ("usable_cached (clock)", "usable_cached.wall_ms", "ms"),
+        ("usable_cached (app CPU)", "usable_cached.proc_cpu_ms", "ms"),
+        ("usable_live (clock)", "usable_live.wall_ms", "ms"),
+        ("usable_live (app CPU)", "usable_live.proc_cpu_ms", "ms"),
         ("usable_live (inst)", "usable_live.inst_M", "M"),
-        ("map_ready (wall)", "map_ready.wall_ms", "ms"),
+        ("map_ready (clock)", "map_ready.wall_ms", "ms"),
+        ("map_ready (app CPU)", "map_ready.proc_cpu_ms", "ms"),
         ("settled RSS", "settled.rss_MB", "MB"),
     ]
-    emit_table("Cold-cache Launch (start → first picture → live)", launch_rows, cold_old, cold_new, lines)
-    emit_table("Warm-cache Launch (stored nearby departures → live)", launch_rows, warm_old, warm_new, lines)
+    if "cold" in scenes:
+        emit_table("Cold-cache Launch (start → first picture → live)", launch_rows, cold_old, cold_new, lines)
+    if "warm" in scenes:
+        emit_table("Warm-cache Launch (stored nearby departures → live)", launch_rows, warm_old, warm_new, lines)
 
-    # Normalise scroll line prefixes written by PerfMeter (e.g. `journeys_scroll=journeys frames=...` -> key prefix `journeys_dt_ms`)
     page_rows = [
-        ("Home → Search open (wall)", "page_search_open.wall_ms", "ms"),
+        ("Home → Search open (clock)", "page_search_open.wall_ms", "ms"),
+        ("Home → Search open (app CPU)", "page_search_open.proc_cpu_ms", "ms"),
         ("Home → Search open (inst)", "page_search_open.inst_M", "M"),
-        ("Search 5 keystrokes (wall)", "search_type_5keys.wall_ms", "ms"),
+        ("Search 5 keystrokes (clock)", "search_type_5keys.wall_ms", "ms"),
+        ("Search 5 keystrokes (app CPU)", "search_type_5keys.proc_cpu_ms", "ms"),
         ("Search 5 keystrokes (inst)", "search_type_5keys.inst_M", "M"),
-        ("Home → Journeys cold first (wall)", "page_journeys_cold_first.wall_ms", "ms"),
+        ("Home → Journeys cold first (clock)", "page_journeys_cold_first.wall_ms", "ms"),
+        ("Home → Journeys cold first (app CPU)", "page_journeys_cold_first.proc_cpu_ms", "ms"),
+        ("Home → Journeys cold loaded (app CPU)", "page_journeys_cold_loaded.proc_cpu_ms", "ms"),
         ("Home → Journeys cold loaded (inst)", "page_journeys_cold_loaded.inst_M", "M"),
-        ("Home → Journeys repeat first (wall)", "page_journeys_repeat_first.wall_ms", "ms"),
-        ("Journeys → Detail (wall)", "page_journey_detail.wall_ms", "ms"),
+        ("Home → Journeys repeat first (clock)", "page_journeys_repeat_first.wall_ms", "ms"),
+        ("Home → Journeys repeat first (app CPU)", "page_journeys_repeat_first.proc_cpu_ms", "ms"),
+        ("Journeys → Detail (clock)", "page_journey_detail.wall_ms", "ms"),
+        ("Journeys → Detail (app CPU)", "page_journey_detail.proc_cpu_ms", "ms"),
         ("Journeys → Detail (inst)", "page_journey_detail.inst_M", "M"),
-        ("Home → Board open (wall)", "page_board_open.wall_ms", "ms"),
+        ("Home → Board open (clock)", "page_board_open.wall_ms", "ms"),
+        ("Home → Board open (app CPU)", "page_board_open.proc_cpu_ms", "ms"),
         ("Home → Board open (inst)", "page_board_open.inst_M", "M"),
-        ("Home → Events open (wall)", "page_events_open.wall_ms", "ms"),
+        ("Home → Events open (clock)", "page_events_open.wall_ms", "ms"),
+        ("Home → Events open (app CPU)", "page_events_open.proc_cpu_ms", "ms"),
         ("Home → Events open (inst)", "page_events_open.inst_M", "M"),
         ("Scroll Journeys late frames", "journeys_scroll_journeys.late", ""),
         ("Scroll Journeys p95 dt", "journeys_dt_ms.p95", "ms"),
         ("Scroll Journeys p95 busy", "journeys_busy_ms.p95", "ms"),
+        ("Scroll Journeys p95 app CPU", "journeys_proc_cpu_ms.p95", "ms"),
         ("Scroll Journeys p95 inst/frame", "journeys_inst_M.p95", "M"),
         ("Scroll Board late frames", "board_scroll_board.late", ""),
         ("Scroll Board p95 dt", "board_dt_ms.p95", "ms"),
         ("Scroll Board p95 busy", "board_busy_ms.p95", "ms"),
+        ("Scroll Board p95 app CPU", "board_proc_cpu_ms.p95", "ms"),
         ("Scroll Board p95 inst/frame", "board_inst_M.p95", "M"),
         ("Scroll Events late frames", "events_scroll_events.late", ""),
         ("Scroll Events p95 dt", "events_dt_ms.p95", "ms"),
         ("Scroll Events p95 busy", "events_busy_ms.p95", "ms"),
+        ("Scroll Events p95 app CPU", "events_proc_cpu_ms.p95", "ms"),
         ("Scroll Events p95 inst/frame", "events_inst_M.p95", "M"),
         ("Final RSS", "final_rss_MB", "MB"),
     ]
-    emit_table("Page Changes & Scrolling", page_rows, pages_old, pages_new, lines)
+    if "pages" in scenes:
+        emit_table("Page Changes & Scrolling", page_rows, pages_old, pages_new, lines)
 
     lines.append("### App Bundle & Data Size")
     lines.append("")

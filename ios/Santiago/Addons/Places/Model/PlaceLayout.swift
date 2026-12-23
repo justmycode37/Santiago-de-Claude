@@ -26,24 +26,42 @@ nonisolated enum PlaceLayout {
         guard box.east > box.west else { return [] }
         let pointsPerDegree = MapZoom.tile * pow(2, zoom) / 360
         let room = iconSize * iconScale.value(at: zoom) + 2 * spacing(zoom: zoom)
-        let cell = max(room, 1)
+        let cell = max(room, 1), invCell = 1.0 / cell
         var taken: [Int64: [(Double, Double)]] = [:]
         func key(_ x: Int, _ y: Int) -> Int64 { Int64(x) << 32 | Int64(UInt32(bitPattern: Int32(truncatingIfNeeded: y))) }
         var out: [MapPlace] = []
-        let candidates = places
-            .filter { groups.contains($0.group) && $0.category.glyph != "sign" && box.contains(lon: $0.row.lon, lat: $0.row.lat) }
-            .sorted { ($0.order, $0.id) < ($1.order, $1.id) }
+        out.reserveCapacity(min(limit, 64))
+        var candidates: [MapPlace]
+        if PerfFlags.useOld {
+            candidates = places
+                .filter { groups.contains($0.group) && $0.category.glyph != "sign" && box.contains(lon: $0.row.lon, lat: $0.row.lat) }
+                .sorted { ($0.order, $0.id) < ($1.order, $1.id) }
+        } else {
+            // Spatial bounding check first (4 float comparisons rejects ~90% before Set/String checks).
+            let west = box.west, east = box.east, south = box.south, north = box.north
+            candidates = []
+            candidates.reserveCapacity(min(places.count, 512))
+            for p in places {
+                let lon = p.row.lon, lat = p.row.lat
+                guard lon >= west && lon <= east && lat >= south && lat <= north else { continue }
+                guard p.category.glyph != "sign" && groups.contains(p.group) else { continue }
+                candidates.append(p)
+            }
+            candidates.sort { $0.order != $1.order ? $0.order < $1.order : $0.id < $1.id }
+        }
         for place in candidates {
             // x, y in points; latitude is scaled to match longitude's metres at this latitude
             let x = (place.row.lon - box.west) * pointsPerDegree
             let y = (box.north - place.row.lat) * pointsPerDegree / max(cos(place.row.lat * .pi / 180), 0.2)
-            let cx = Int((x / cell).rounded(.down)), cy = Int((y / cell).rounded(.down))
+            let cx = Int(floor(x * invCell)), cy = Int(floor(y * invCell))
             var crowded = false
             search: for dx in -1...1 {
                 for dy in -1...1 {
-                    for p in taken[key(cx + dx, cy + dy)] ?? [] where abs(p.0 - x) < room && abs(p.1 - y) < room {
-                        crowded = true
-                        break search
+                    if let bucket = taken[key(cx + dx, cy + dy)] {
+                        for p in bucket where abs(p.0 - x) < room && abs(p.1 - y) < room {
+                            crowded = true
+                            break search
+                        }
                     }
                 }
             }

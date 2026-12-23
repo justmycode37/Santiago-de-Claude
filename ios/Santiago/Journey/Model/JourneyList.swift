@@ -18,7 +18,7 @@ nonisolated struct JourneyChain: Hashable, Sendable {
 }
 
 /// A row of the list.
-nonisolated struct JourneyRowModel: Identifiable, Sendable {
+nonisolated struct JourneyRowModel: Identifiable, Equatable, Sendable {
     struct Board: Hashable, Sendable { var clock: String; var late: Int; var platform: QuayInfo }
     var id: String
     /// "Leave in 5 min", "On board", "Cancelled" or the time it starts.
@@ -44,6 +44,13 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     var crowd: Int?
 
     var flagText: String? { flag.map { $0 == .tight ? String(localized: "Tight connection") : String(localized: "Missed connection") } }
+
+    static func == (a: JourneyRowModel, b: JourneyRowModel) -> Bool {
+        a.id == b.id && a.title == b.title && a.cancelled == b.cancelled && a.gone == b.gone &&
+        a.arrive == b.arrive && a.chain == b.chain && a.duration == b.duration && a.changes == b.changes &&
+        a.board == b.board && a.flag == b.flag && a.alert?.text == b.alert?.text && a.alert?.severity == b.alert?.severity &&
+        a.outside == b.outside && a.meeting == b.meeting && a.day == b.day && a.crowd == b.crowd
+    }
 }
 
 /// "Leave in 5 min": what to do first, on the sheet's head.

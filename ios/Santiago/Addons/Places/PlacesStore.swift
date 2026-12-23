@@ -83,9 +83,20 @@ final class PlacesStore {
             let keys = await self.loadBox(around)
             guard !Task.isCancelled else { return }
             let loaded = keys.compactMap { self.tiles[$0] }.flatMap { $0 }
+            let picked: [MapPlace]
+            if PerfFlags.useOld {
+                picked = PlaceLayout.select(loaded, in: view, groups: groups, zoom: zoom)
+            } else {
+                picked = await Self.selectOffMain(loaded, in: view, groups: groups, zoom: zoom)
+            }
+            guard !Task.isCancelled else { return }
             self.zoom = zoom
-            self.shown = PlaceLayout.select(loaded, in: view, groups: groups, zoom: zoom)
+            self.shown = picked
         }
+    }
+
+    @concurrent private static func selectOffMain(_ loaded: [MapPlace], in view: GeoBox, groups: Set<MapGroup>, zoom: Double) async -> [MapPlace] {
+        PlaceLayout.select(loaded, in: view, groups: groups, zoom: zoom)
     }
 
     // MARK: Loading
