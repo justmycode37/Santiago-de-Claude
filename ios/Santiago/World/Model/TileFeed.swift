@@ -13,6 +13,8 @@ nonisolated protocol TileSource: Sendable {
     /// A file that is always there. The service says 403 for "no such tile" and for "not now" alike: the first is only believed
     /// while this one is to be had.
     func proof(_ key: TileKey) -> URL?
+    /// It was not to be had.
+    func refused(_ key: TileKey)
     /// What the service would send, from the app itself: then nothing is asked of the network.
     func inside(_ key: TileKey) -> Data?
     /// nil: there is no such tile.
@@ -25,6 +27,7 @@ nonisolated extension TileSource {
     var limit: Int { 200_000_000 }
     var empty: Set<Int> { [204, 403, 404] }
     func proof(_ key: TileKey) -> URL? { nil }
+    func refused(_ key: TileKey) {}
     func inside(_ key: TileKey) -> Data? { nil }
 }
 
@@ -38,8 +41,11 @@ final class TileFeed {
     struct Counts { var disk = 0, network = 0, decoded = 0, empty = 0, failed = 0, bytes = 0 }
 
     static let uploads = 1_000_000
+    /// No tile is nearly as large, bytes: what is comes from somebody else.
+    private nonisolated static let largest = 40_000_000
 
-    private let fetch: Fetch, folder: URL, clock: () -> Double
+    let fetch: Fetch
+    private let folder: URL, clock: () -> Double
     private var sources: [(shelf: TileShelf, source: any TileSource, take: Take)] = []
     private var queue = TileQueue()
     private var tasks: [TileQueue.Job: Task<Void, Never>] = [:]
@@ -154,7 +160,7 @@ final class TileFeed {
     @concurrent private nonisolated static func load(_ key: TileKey, _ shelf: TileShelf, _ source: any TileSource, _ fetch: Fetch, _ network: TileGate, _ decoders: TileGate, _ proofs: TileProofs) async -> Loaded {
         switch shelf.read(key) {
         case let .tile(blob): return .tile(blob, decoded: false)
-        case .empty: return .empty
+        case .empty, .broken: return .empty
         case nil: break
         }
         do {
@@ -166,13 +172,18 @@ final class TileFeed {
             guard let url = try await source.url(key) else { return .empty }
             let (data, status) = try await network.run { try await fetch(url) }
             if source.empty.contains(status) {
-                guard await proofs.holds(source.proof(key), fetch) else { return .failed }
+                guard await proofs.holds(source.proof(key), fetch) else { source.refused(key); return .failed }
                 shelf.write(key, nil)
                 return .empty
             }
-            guard status == 200 else { return .failed }
+            guard status == 200, data.count <= largest else { return .failed }
             // (once it is here it is decoded and kept, wanted or not)
-            let blob = try await decoders.run { try source.decode(data, key) }
+            let blob: TileBlob?
+            do { blob = try await decoders.run { try source.decode(data, key) } } catch let e where !(e is CancellationError) {
+                // (a tile that cannot be read is the same one again in a minute: it is left out for a day, not loaded over and over)
+                shelf.write(key, nil, isBroken: true)
+                return .empty
+            }
             shelf.write(key, blob)
             return blob.map { .tile($0, decoded: true) } ?? .empty
         } catch { return .failed }
@@ -217,14 +228,14 @@ actor TileGate {
     private func leave() { if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() } }
 }
 
-/// The decoded tiles of one source on the disk. An empty file: there is nothing there.
+/// The decoded tiles of one source on the disk. An empty file: there is nothing there; one of a single byte: it could not be read.
 nonisolated final class TileShelf: Sendable {
-    enum Kept { case tile(TileBlob), empty }
+    enum Kept { case tile(TileBlob), empty, broken }
 
     private let folder: URL, limit: Int
     private let written = OSAllocatedUnfairLock(initialState: Int.max / 2)
     /// How long "there is nothing" is believed, seconds: a service sometimes says so in passing.
-    private static let emptyFor = 14 * 86400.0
+    private static let emptyFor = 14 * 86400.0, brokenFor = 86400.0
 
     init(folder: URL, name: String, version: Int, limit: Int) {
         self.folder = folder.appending(path: "\(name)-\(version)", directoryHint: .isDirectory)
@@ -244,9 +255,9 @@ nonisolated final class TileShelf: Sendable {
     func read(_ k: TileKey) -> Kept? {
         let file = file(k)
         guard let data = try? Data(contentsOf: file, options: .alwaysMapped) else { return nil }
-        if data.isEmpty {
+        if data.count < 2 {
             let at = (try? FileManager.default.attributesOfItem(atPath: file.path)[.modificationDate] as? Date) ?? .distantPast
-            return Date().timeIntervalSince(at) < Self.emptyFor ? .empty : nil
+            return Date().timeIntervalSince(at) < (data.isEmpty ? Self.emptyFor : Self.brokenFor) ? (data.isEmpty ? .empty : .broken) : nil
         }
         guard let blob = try? TileBlob(data) else {
             try? FileManager.default.removeItem(at: file)
@@ -255,9 +266,9 @@ nonisolated final class TileShelf: Sendable {
         return .tile(blob)
     }
 
-    func write(_ k: TileKey, _ blob: TileBlob?) {
+    func write(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool = false) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? (blob?.data ?? Data()).write(to: file(k), options: .atomic)
+        try? (blob?.data ?? Data(count: isBroken ? 1 : 0)).write(to: file(k), options: .atomic)
         let full = written.withLock { n in
             n += blob?.bytes ?? 0
             guard n > limit / 10 else { return false }
