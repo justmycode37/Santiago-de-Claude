@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Measures a model against the laser scan and the surveyed building, and paints the errors.
+
+  check.py <id> [--z 0.6]     writes <shared>/<id>/report.png and report.json, prints the numbers
+Goals: scan to model median ≤ 0.3 m, tops ≤ 0.5 m, outline ≤ 0.3 m. Left out are plants, what lies under 1 m over the ground, and
+what a model names in IGNORE = [(x0, y0, x1, y1), …] in its own frame (scaffolding, cranes, a neighbour's roof)."""
+import argparse, json, math
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage
+from scipy.spatial import cKDTree
+from kit import frame as fr, render, slm
+from kit.ray import Scene
+from kit.truth import Truth
+from make import module
+
+
+def samples(T, per=60, most=900000):
+    area = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) / 2; per = min(per, most / area.sum()); rng = np.random.default_rng(5); k = np.maximum(1, rng.poisson(area * per)); own = np.repeat(np.arange(len(T)), k); r, q = np.sqrt(rng.random(len(own))), rng.random(len(own)); A = T[own]; return A[:, 0] * (1 - r)[:, None] + A[:, 1] * (r * (1 - q))[:, None] + A[:, 2] * (r * q)[:, None], own
+
+
+def to_triangle(p, t):
+    """Distance of points to triangles, pairwise."""
+    a, b, c = t[:, 0], t[:, 1], t[:, 2]; ab, ac, ap = b - a, c - a, p - a; n = np.cross(ab, ac); nn = np.maximum(1e-12, (n * n).sum(1)); w = (np.cross(ab, ap) * n).sum(1) / nn; v = (np.cross(ap, ac) * n).sum(1) / nn; ok = (v >= 0) & (w >= 0) & (v + w <= 1); d = np.abs((ap * n).sum(1)) / np.sqrt(nn)
+    def seg(q, r): e = r - q; s = np.clip(((p - q) * e).sum(1) / np.maximum(1e-12, (e * e).sum(1)), 0, 1); return np.linalg.norm(q + e * s[:, None] - p, axis=1)
+    return np.where(ok, d, np.minimum(np.minimum(seg(a, b), seg(b, c)), seg(c, a)))
+
+
+def distance(P, T, S, own, k=6):
+    _, i = cKDTree(S).query(P, k=k, workers=4); return np.min([to_triangle(P, T[own[i[:, j]]]) for j in range(k)], axis=0)
+
+
+def colours(e, most=0.6):
+    """Blue below, white right, red above (signed), full at ±most."""
+    f = np.clip(e / most, -1, 1)[:, None]; w = np.array([225, 225, 215.0]); return np.where(f > 0, w + (np.array([215, 30, 30.0]) - w) * np.sqrt(np.abs(f)), w + (np.array([30, 70, 220.0]) - w) * np.sqrt(np.abs(f))).astype(np.uint8)
+
+
+def outline(m1, m2, step):
+    """How far the border of one mask lies from the other's, both ways."""
+    edge = lambda m: m ^ ndimage.binary_erosion(m); a, b = edge(m1), edge(m2); da, db = ndimage.distance_transform_edt(~a) * step, ndimage.distance_transform_edt(~b) * step; return np.concatenate([db[a], da[b]])
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('id'); a.add_argument('--out'); a = a.parse_args(); t = Truth(a.id); T = slm.read(fr.OUT / f'{a.id}.slm')['levels'][0]['tris'].astype(np.float64); r = t.l['radius']; mod = module(a.id); res = {}
+    lo, hi = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0); step = 0.1; nx, ny = int((hi[0] - lo[0] + 4) / step), int((hi[1] - lo[1] + 4) / step); gx, gy = np.meshgrid(lo[0] - 2 + np.arange(nx) * step, lo[1] - 2 + np.arange(ny) * step); land = t.height(gx.ravel(), gy.ravel()).reshape(gx.shape)
+
+    def above(tris):
+        p, d, _, _ = Scene(tris).hit(np.stack([gx.ravel(), gy.ravel(), np.full(gx.size, 9000.0 if hi[2] > 4500 else hi[2] + 50)], 1), np.tile([0, 0, -1.0], (gx.size, 1))); z = np.where(p >= 0, (9000.0 if hi[2] > 4500 else hi[2] + 50) - d, np.nan).reshape(gx.shape); return z
+    zm = above(T); mask = np.isfinite(zm) & (zm > land + 1.5); mask = ndimage.binary_opening(mask, iterations=2); ax, ay, tr = t.l.get('axis') or (0, 0, 0); c, s = math.cos(math.radians(tr)), math.sin(math.radians(tr)); own = lambda P: ((P[:, 0] - ax) * c + (P[:, 1] - ay) * s, -(P[:, 0] - ax) * s + (P[:, 1] - ay) * c)
+    pt = t.points
+    if pt:
+        P, cl = pt['xyz'].astype(np.float64), pt['cls']; ix, iy = ((P[:, 0] - gx[0, 0]) / step).round().astype(int), ((P[:, 1] - gy[0, 0]) / step).round().astype(int); ok = (ix >= 0) & (iy >= 0) & (ix < nx) & (iy < ny) & np.isin(cl, (1, 6, 17, 0, 9)); ix, iy, P = ix[ok], iy[ok], P[ok]; grown = ndimage.binary_dilation(mask, iterations=6); k = grown[iy, ix] & (P[:, 2] > land[iy, ix] + 1); P, ix, iy = P[k], ix[k], iy[k]; ox, oy = own(P)
+        for x0, y0, x1, y1 in getattr(mod, 'IGNORE', []): k = ~((ox > x0) & (ox < x1) & (oy > y0) & (oy < y1)); P, ix, iy, ox, oy = P[k], ix[k], iy[k], ox[k], oy[k]
+        S, so = samples(T); d = distance(P, T, S, so); res['scan'] = dict(year=int(pt['year']), points=len(P), median=float(np.median(d)), p95=float(np.percentile(d, 95)), within_half=float((d < 0.5).mean()))
+        up = np.isfinite(zm); zs = zm[np.clip(((S[:, 1] - gy[0, 0]) / step).round().astype(int), 0, ny - 1), np.clip(((S[:, 0] - gx[0, 0]) / step).round().astype(int), 0, nx - 1)]; seen = (np.abs(S[:, 2] - zs) < 0.15) & (S[:, 0] ** 2 + S[:, 1] ** 2 < (r - 1) ** 2); Sv = S[seen][:120000]; Sv = S[seen][np.random.default_rng(1).permutation(seen.sum())[:120000]]; dm = np.maximum(0, cKDTree(pt['xyz']).query(Sv, workers=4)[0] - 0.1); res['model'] = dict(median=float(np.median(dm)), p95=float(np.percentile(dm, 95)))
+        # the tops: what stands out of its surroundings in the scan
+        g = 0.5; w, h = int((hi[0] - lo[0] + 4) / g) + 1, int((hi[1] - lo[1] + 4) / g) + 1; Z = np.full((h, w), -1e9); jx, jy = ((P[:, 0] - lo[0] + 2) / g).astype(int), ((P[:, 1] - lo[1] + 2) / g).astype(int); np.maximum.at(Z, (jy, jx), P[:, 2]); peak = (Z == ndimage.maximum_filter(Z, size=13)) & (Z > 0); tops = []
+        for y, x in zip(*np.nonzero(peak)):
+            round_ = Z[max(0, y - 8):y + 9, max(0, x - 8):x + 9]; low = np.percentile(round_[round_ > 0], 30)
+            if Z[y, x] - low < 2.0: continue
+            i = np.nonzero((jy == y) & (jx == x))[0]; q = P[i[np.argmax(P[i, 2])]]; near = np.hypot(T[..., 0] - q[0], T[..., 1] - q[1]) < 1.3
+            if not near.any(): zz = zm[int(round((q[1] - gy[0, 0]) / step)), int(round((q[0] - gx[0, 0]) / step))]
+            else: zz = max(T[..., 2][near].max(), np.nan_to_num(zm[int(round((q[1] - gy[0, 0]) / step)), int(round((q[0] - gx[0, 0]) / step))]))
+            u, v = own(q[None]); tops.append(dict(x=round(float(u[0]), 1), y=round(float(v[0]), 1), scan=round(float(q[2]), 2), model=round(float(zz), 2), error=round(float(zz - q[2]), 2)))
+        res['tops'] = sorted(tops, key=lambda x: -x['scan'])
+    sv, _ = t.survey()
+    if len(sv):
+        ms = np.isfinite(above(sv.astype(np.float64))); ms = ndimage.binary_opening(ms, iterations=2); o = outline(mask, ms, step); res['outline'] = dict(median=float(np.median(o)), p95=float(np.percentile(o, 95)), area_model=float(mask.sum() * step ** 2), area_survey=float(ms.sum() * step ** 2))
+        zs = above(sv.astype(np.float64)); b = np.isfinite(zs) & np.isfinite(zm) & mask; dz = np.abs(zm - zs)[b]; res['survey'] = dict(median=float(np.median(dz)), p95=float(np.percentile(dz, 95)))
+    # the picture
+    if pt:
+        W = 1000; panels = []; near = zm[iy, ix]; signed = np.where(np.isfinite(near) & (np.abs(P[:, 2] - near) < 6), np.sign(near - P[:, 2]) * d, d); LL = np.array([lo - 1, hi + 1])
+        for side in ('top', 180 - tr, 90 - tr, 0 - tr, 270 - tr):
+            asp = 1.15 if side == 'top' else 1.5; H = int(W / asp); cam = render.level(LL[0], LL[1], side, aspect=asp); im = np.array(Image.fromarray(render.picture([render.plain_layer(T, (222, 222, 222))], cam, W, H, aa=False, shadow=False, sun=(200, 60) if side == 'top' else (side + 30, 35)))); p, z = cam.project(P, W, H); k = np.argsort(-z) if side == 'top' else np.argsort(-z)
+            if side != 'top': k = k[z[k] < np.percentile(z, 60)]
+            q = p[k].astype(int); col = colours(signed[k])
+            for dx in (0, 1): ok = (q[:, 0] + dx < W) & (q[:, 0] >= 0) & (q[:, 1] >= 0) & (q[:, 1] < H); im[q[ok, 1], q[ok, 0] + dx] = col[ok]
+            panels.append(Image.fromarray(im))
+        j = json.loads((t.d / 'above.json').read_text()); src = Image.open(t.d / 'above.jpg').copy(); dr = ImageDraw.Draw(src)
+        for m, colour in ((ms if len(sv) else mask, (60, 160, 255)), (mask, (255, 50, 30))):
+            e = m ^ ndimage.binary_erosion(m); yy, xx = np.nonzero(e)
+            for x, y in zip(gx[0, xx], gy[yy, 0]): u, v = (x - j['x0']) / j['step'], (j['y1'] - y) / j['step']; dr.rectangle((u, v, u + 1, v + 1), fill=colour)
+        src.thumbnail((W, int(W / 1.15))); panels.append(src); sheet = Image.new('RGB', (W * 3, int(W / 1.15) + int(W / 1.5) + 30), 'white'); dr = ImageDraw.Draw(sheet)
+        for i, p in enumerate([panels[0], panels[5], panels[1], panels[2], panels[3]][:5]): sheet.paste(p, ((i % 3) * W, (i // 3) * int(W / 1.15)) if i < 2 else ((i - 2) * W, int(W / 1.15)))
+        lines = [f"{t.l['name']}: scan of {res['scan']['year']}, {res['scan']['points']} points", f"scan to model: median {res['scan']['median']:.2f} m, 95 % {res['scan']['p95']:.2f} m", f"model to scan: median {res['model']['median']:.2f} m, 95 % {res['model']['p95']:.2f} m"] + ([f"outline to the survey: median {res['outline']['median']:.2f} m, 95 % {res['outline']['p95']:.2f} m"] if 'outline' in res else []) + ['', 'red: the model is too high, blue: too low, full at 0.6 m', 'outline: red the model, blue the survey (roofs lean in the photo)', '', 'tops (x, y in the own frame): scan, model, error'] + [f"{q['x']:7.1f} {q['y']:7.1f}   {q['scan']:.2f}  {q['model']:.2f}  {q['error']:+.2f}" for q in res['tops'][:26]]
+        for i, s_ in enumerate(lines): dr.text((2 * W + 20, 20 + 20 * i), s_, fill='black')
+        out = a.out or str(t.d / 'report.png'); sheet.save(out); print(out)
+    (t.d / 'report.json').write_text(json.dumps(res, indent=1)); rnd = lambda q: {k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()}
+    for k in ('scan', 'model', 'outline', 'survey'):
+        if k in res: print(f'  {k}: {rnd(res[k])}')
+    for q in res.get('tops', []): print(f"  top {q['x']:7.1f} {q['y']:7.1f}: scan {q['scan']:.2f}, model {q['model']:.2f}, {q['error']:+.2f}{'   LOOK' if abs(q['error']) > 0.5 else ''}")
+
+
+if __name__ == '__main__': main()
