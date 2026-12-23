@@ -65,7 +65,7 @@ app.map.follow = .location                     // .none, .location, .heading
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
   (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
   2D again. `MapModel.has3D` is false until the world in 3D is in: the map opens flat, and "3D" only tilts it.
-- With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do).
+- With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do; but how the map lies changes at once there, too).
 
 A camera that follows something has the map for itself, until anything else moves it: the traveller's finger, the locate and
 3D buttons, another follower, a search that shows its places. Then it stops:
