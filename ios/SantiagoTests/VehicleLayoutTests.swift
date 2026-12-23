@@ -113,4 +113,32 @@ struct VehicleLayoutTests {
         #expect(VehicleLook.shade(0xFF8000, 0.5) == 0x804000)
         #expect(VehicleLook.shade(0x000000, 1.5) == 0x808080)
     }
+
+    // MARK: Tunnels
+
+    @Test func inATunnelOnlyAlongIt() {
+        let t = RailTunnels([[at(0), at(500)]])
+        #expect(t.isUnder(at(100, 2), at(125, 2)))
+        #expect(t.isUnder(at(125, 2), at(100, 2)), "either way")
+        #expect(!t.isUnder(at(100, 8), at(125, 8)), "another track beside it")
+        #expect(!t.isUnder(at(200, -10), at(200, 10)), "one that crosses above")
+        #expect(!t.isUnder(at(600), at(625)), "past its end")
+    }
+
+    @Test func theLongTunnelsAreThere() throws {
+        let dir = ProcessInfo.processInfo.environment["SANTIAGO_RESOURCES"]
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Santiago/Resources/Data").path
+        let t = RailTunnels(text: try String(contentsOf: URL(fileURLWithPath: dir + "/Map/rail-tunnels.txt"), encoding: .utf8))
+        #expect(t.count > 5000)
+    }
+
+    @Test func onlyThePartsInsideAreInATunnel() throws {
+        let layout = VehicleLayout()
+        layout.tunnels = RailTunnels([[at(200), at(600)]])
+        let v = tram("a", VehicleHop(from: at(0), to: at(400), dep: 0, arr: 100, nextSeq: 2, frac: 0.5, t: 50, way: way(at(0), at(400)), mode: .tram))
+        layout.step([v], at: 50, clock: 0)
+        let p = try #require(layout.place([v], clock: 0) { _, _ in .yes }.first)
+        #expect(p.tunnel.count == v.make.parts.count)
+        #expect(p.tunnel.first == false && p.tunnel.last == true)
+    }
 }

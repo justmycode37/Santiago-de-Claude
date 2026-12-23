@@ -51,3 +51,15 @@ nonisolated struct RailTunnels: Sendable {
         return false
     }
 }
+
+extension RailTunnels {
+    /// The app's own, read off the main actor.
+    nonisolated static func load() async -> RailTunnels? {
+        await Task.detached(priority: .utility) {
+            guard let url = Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt")
+                    ?? Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt", subdirectory: "Data/Map"),
+                  let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+            return RailTunnels(text: text)
+        }.value
+    }
+}
