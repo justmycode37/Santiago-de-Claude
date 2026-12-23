@@ -157,4 +157,18 @@ final class AddonsTests: XCTestCase {
         XCTAssertEqual(on, ["places": true, "ar": false])
         XCTAssertNil(Addons.parse(Data("nonsense".utf8)))
     }
+
+    /// Ticked in the map's layers sheet or in Settings: the same list, in the groups' order.
+    func testAGroupOfPlacesIsShownAndHidden() {
+        var s = Settings()
+        XCTAssertTrue(s.shows(.toilets) && !s.shows(.food))
+        s.show(.food, true)
+        s.show(.toilets, false)
+        s.show(.toilets, false)
+        XCTAssertTrue(s.shows(.food) && !s.shows(.toilets) && s.shows(.events))
+        XCTAssertEqual(s.mapHidden, MapGroup.allCases.map(\.rawValue).filter { !["events", "water", "food"].contains($0) })
+        s.show(.food, false)
+        s.show(.toilets, true)
+        XCTAssertEqual(s, Settings())
+    }
 }

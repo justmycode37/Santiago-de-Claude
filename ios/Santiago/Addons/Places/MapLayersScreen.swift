@@ -6,7 +6,7 @@ struct MapLayersScreen: View {
     @Environment(SettingsStore.self) private var store
     @Environment(PlacesStore.self) private var places
 
-    private var hiddenGroups: [MapGroup] { MapGroup.placeGroups.filter { store.settings.mapHidden.contains($0.rawValue) } }
+    private var hiddenGroups: [MapGroup] { MapGroup.placeGroups.filter { !store.settings.shows($0) } }
 
     var body: some View {
         GroupedList {
@@ -42,11 +42,7 @@ struct MapLayersScreen: View {
     }
 
     private func binding(_ group: MapGroup) -> Binding<Bool> {
-        Binding(get: { !store.settings.mapHidden.contains(group.rawValue) }, set: { on in
-            var hidden = store.settings.mapHidden.filter { $0 != group.rawValue }
-            if !on { hidden.append(group.rawValue) }
-            store.settings.mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
-        })
+        Binding { store.settings.shows(group) } set: { store.settings.show(group, $0) }
     }
 
     /// All or none of the groups of places shown; the events switch stays as it is.
