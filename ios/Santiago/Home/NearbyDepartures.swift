@@ -150,7 +150,7 @@ struct NearbyDeparturesView: View {
         }
     }
 
-    private var middle: CLLocationCoordinate2D { app.visibleRegion?.center ?? app.here }
+    private var middle: CLLocationCoordinate2D { app.map.region?.center ?? app.here }
 
     /// Asked again when the map has moved, the sheet opens or the app comes back.
     private var key: String {

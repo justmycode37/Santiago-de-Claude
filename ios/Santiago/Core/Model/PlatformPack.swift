@@ -152,6 +152,7 @@ nonisolated final class PlatformPack: Sendable {
     }
 
     func name(at s: Int) -> String { names[s] }
+    func mode(at s: Int) -> PlatformStop.Mode { PlatformStop.Mode(rawValue: modes[s]) ?? .bus }
 
     func stop(uic: Int) -> PlatformStop? {
         var lo = 0, hi = uics.count - 1

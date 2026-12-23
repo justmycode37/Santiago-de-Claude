@@ -27,6 +27,8 @@ nonisolated enum JourneyNotes {
         for part in j.parts {
             switch part {
             case .walk(let w):
+                // the via's stay is between the rides: no change of the two
+                if w.kind == .toVia || w.kind == .fromVia { prev = nil }
                 if prev != nil { walkS += Int(w.durationS) }
             case .ride(let ride):
                 if let prev, let a = prev.to.expectedArr, let d = ride.from.expectedDep {
@@ -55,8 +57,9 @@ nonisolated enum JourneyNotes {
         var alert: Kante_V1_JourneyAlert?
     }
 
-    static func rowNotes(_ j: Journey, extraMin: Int = 0) -> RowNotes {
-        let spares = changeSpares(j, extraMin: extraMin)
+    /// `shown`: the spares the open journey's steps say, where they are known.
+    static func rowNotes(_ j: Journey, extraMin: Int = 0, shown: [ChangeSpare]? = nil) -> RowNotes {
+        let spares = shown ?? changeSpares(j, extraMin: extraMin)
         let worst = spares.min { $0.seconds < $1.seconds }
         let flag: ChangeSpare.Level? = worst.map { $0.seconds < 0 ? .missed : ($0.seconds < 120 || $0.short ? .tight : nil) } ?? nil
         let said: Set<Kante_V1_AlertKind> = [.cancelled, .tightChange, .missedConnection, .longWalk]
@@ -96,11 +99,6 @@ nonisolated enum JourneyNotes {
             guard !saidInPlace.contains(a.kind), let other = walkOf(j.api, a) else { return false }
             return other.dep == w.dep && other.arr == w.arr && other.kind == w.kind && other.durationS == w.durationS
         }
-    }
-
-    /// The alerts about a ride (by the leg's place in the engine's legs): changed platform, delay, cancellation.
-    static func alerts(_ j: Journey, forLeg index: Int) -> [Kante_V1_JourneyAlert] {
-        j.alerts.filter { $0.hasLeg && Int($0.leg) == index }
     }
 
     // MARK: Walks

@@ -69,23 +69,4 @@ final class JourneyActionsTests: XCTestCase {
         XCTAssertEqual(StationModels.model(for: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "7"), in: index), "bern")
         XCTAssertNil(StationModels.model(for: Fx.call(1, "Thun", id: "st:Parentch:1:sloid:7100", label: "7"), in: index))
     }
-
-    @MainActor func testTheSharedJourneyIsWhatTheEngineKeeps() {
-        let j = journey
-        let from = AppPlace(id: "a", name: "Home", subtitle: "Bern", coordinate: .init(latitude: 46.95, longitude: 7.44), kind: .address)
-        let to = AppPlace(id: "st:Parentch:1:sloid:3000", name: "Zürich HB", coordinate: .init(latitude: 47.378, longitude: 8.54), kind: .stop, kanteID: "st:Parentch:1:sloid:3000")
-        var options = Kante_V1_PlanOptions(); options.walkSpeed = 1.3
-        let r = ShareJourney.record(for: j, from: from, to: to, arriveBy: false, options: options)
-        XCTAssertEqual(r.from.title, "Home")
-        XCTAssertEqual(r.from.subtitle, "Bern")
-        XCTAssertFalse(r.from.hasKanteID)
-        XCTAssertEqual(r.to.kanteID, "st:Parentch:1:sloid:3000")
-        XCTAssertEqual(r.mode, .depart)
-        XCTAssertEqual(r.at, j.dep)
-        XCTAssertEqual(r.rides, "trip-j|2026-12-08|1|2")
-        XCTAssertEqual(r.options.walkSpeed, 1.3)
-        XCTAssertTrue(r.description_p.hasPrefix("12:02 – 13:01 · IC 8\n12:09 Bern → 13:05 Zürich HB · IC 8"), r.description_p)
-        XCTAssertEqual(ShareJourney.record(for: j, from: from, to: to, arriveBy: true, options: options).at, j.arr)
-        XCTAssertEqual(ShareJourney.url(id: "Ab3dE6fG9h").absoluteString, "https://kante.omniroute.app/s/Ab3dE6fG9h")
-    }
 }

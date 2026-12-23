@@ -71,11 +71,10 @@ struct ARScreen: View {
 
     /// "Show on map": the camera goes, the stop's departures come.
     private func open(_ stop: PlatformStop, edge: Int?) {
-        let at = stop.edges[edge.flatMap { stop.edges.indices.contains($0) ? $0 : nil } ?? 0].coordinate
-        let uic = String(stop.uic)
+        let edge = edge.flatMap { stop.edges.indices.contains($0) ? stop.edges[$0] : nil }
         dismiss()
-        app.focus(at, span: 0.002)
-        app.open(.departures(AppPlace(id: "stop:\(uic)", name: stop.name, coordinate: at, kind: .stop, kanteID: Station.id(uic: uic))))
+        app.map.show((edge ?? stop.edges[0]).coordinate, zoom: max(app.map.zoom, 18))
+        app.open(.departures(stop.place(edge: edge)))
     }
 }
 

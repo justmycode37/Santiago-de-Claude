@@ -576,14 +576,4 @@ nonisolated extension PlatformStop.Mode {
 
     /// What its edges are called.
     var edgeWord: String { self == .train || self == .cable ? "Platform" : self == .boat ? "Pier" : "Bay" }
-
-    var symbol: String {
-        switch self {
-        case .train: "train.side.front.car"
-        case .tram: "tram.fill"
-        case .bus: "bus.fill"
-        case .boat: "ferry.fill"
-        case .cable: "cablecar.fill"
-        }
-    }
 }

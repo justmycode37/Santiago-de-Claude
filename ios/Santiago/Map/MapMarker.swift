@@ -1,0 +1,252 @@
+import CoreLocation
+import MapKit
+import UIKit
+
+/// A marker's picture: drawn once per look (`key`, light or dark) and kept, so hundreds of markers share a few images.
+struct MapIcon: Equatable {
+    /// Names the picture: two icons with one key look the same.
+    var key: String
+    /// What counts as the icon for taps and names; a shadow may reach `bleed` points beyond it.
+    var size: CGSize
+    var bleed: CGFloat = 0
+    /// The point of the icon that stands on the coordinate (0…1): the middle, or the tip of a pin.
+    var anchor = CGPoint(x: 0.5, y: 0.5)
+    var draw: (CGContext, CGRect, MapTheme) -> Void
+
+    static func == (a: MapIcon, b: MapIcon) -> Bool { a.key == b.key && a.size == b.size && a.anchor == b.anchor }
+
+    private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 1200; return c }()
+
+    func image(_ theme: MapTheme) -> UIImage {
+        let id = "\(key)|\(size.width)x\(size.height)|\(theme.dark)|\(theme.satellite)" as NSString
+        if let hit = Self.cache.object(forKey: id) { return hit }
+        let full = CGSize(width: size.width + 2 * bleed, height: size.height + 2 * bleed)
+        let image = UIGraphicsImageRenderer(size: full).image { r in
+            theme.traits.performAsCurrent { draw(r.cgContext, CGRect(origin: CGPoint(x: bleed, y: bleed), size: size), theme) }
+        }
+        Self.cache.setObject(image, forKey: id)
+        return image
+    }
+}
+
+/// A thing at a point of the map.
+struct MapMarker: Identifiable, Equatable {
+    var id: String
+    var coordinate: CLLocationCoordinate2D
+    var icon: MapIcon
+    /// Its name, shown beside it where there is room (`MapLabelLayout`).
+    var name: String?
+    var nameStyle = MapNameStyle.place
+    /// Whose name goes first where there is not room for all: smaller first.
+    var importance = 0.0
+    var band = MapBand.pins
+    /// 0…1 within the band, higher on top.
+    var order = 0.0
+    var alpha = 1.0
+    /// At which zooms it is there; it comes and goes while the map is moved.
+    var zooms = ZoomSpan.all
+    /// The open one: larger, on top, its name always there.
+    var selected = false
+    /// Turned to a direction on the ground (degrees from north), with the map.
+    var rotation: Double?
+    /// What a tap on it means next to others; nil: it cannot be tapped.
+    var rank: MapTapRank?
+    /// What VoiceOver says; nil: the name, or nothing for one that cannot be tapped.
+    var spoken: String?
+
+    static func == (a: MapMarker, b: MapMarker) -> Bool {
+        a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude && a.icon == b.icon
+            && a.name == b.name && a.nameStyle == b.nameStyle && a.importance == b.importance && a.band == b.band && a.order == b.order
+            && a.alpha == b.alpha && a.zooms == b.zooms && a.selected == b.selected && a.rotation == b.rotation && a.rank == b.rank && a.spoken == b.spoken
+    }
+}
+
+/// How a name on the map is written.
+struct MapNameStyle: Hashable {
+    enum Side: Hashable { case below, right, left, above }
+    var size: CGFloat = 11.5
+    var weight: UIFont.Weight = .semibold
+    /// Light and dark ink; nil: the map's own (near black, white).
+    var ink: UInt32?
+    var darkInk: UInt32?
+    var maxWidth: CGFloat = 120
+    var lines = 1
+    /// Where it may go, the best place first.
+    var sides: [Side] = [.below]
+
+    static let place = MapNameStyle()
+
+    private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 800; return c }()
+    /// How far the halo reaches beyond the letters.
+    static let halo: CGFloat = 2
+
+    func image(_ text: String, _ theme: MapTheme) -> UIImage {
+        let id = "\(text)|\(hashValue)|\(theme.night)|\(theme.textScale)" as NSString
+        if let hit = Self.cache.object(forKey: id) { return hit }
+        let p = NSMutableParagraphStyle()
+        p.alignment = sides.first == .right ? .left : sides.first == .left ? .right : .center
+        p.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
+        let font = UIFont.systemFont(ofSize: size * theme.textScale, weight: weight)
+        let color = theme.night ? darkInk.map { UIColor(hex: $0) } ?? .white : ink.map { UIColor(hex: $0) } ?? UIColor(hex: 0x1C1C1E)
+        let base: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: p, .foregroundColor: color]
+        let edge: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: p, .strokeWidth: 2 * Self.halo / font.pointSize * 100,
+                                                    .strokeColor: theme.night ? UIColor(white: 0, alpha: 0.85) : UIColor(white: 1, alpha: 0.95)]
+        let limit = CGSize(width: maxWidth * theme.textScale, height: lines == 1 ? font.lineHeight * 1.2 : font.lineHeight * CGFloat(lines) + 2)
+        let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+        let box = (text as NSString).boundingRect(with: limit, options: options, attributes: base, context: nil)
+        let area = CGRect(x: Self.halo, y: Self.halo, width: ceil(min(box.width, limit.width)), height: ceil(min(box.height, limit.height)))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: area.width + 2 * Self.halo, height: area.height + 2 * Self.halo)).image { r in
+            r.cgContext.setLineJoin(.round)
+            (text as NSString).draw(with: area, options: options, attributes: edge, context: nil)
+            (text as NSString).draw(with: area, options: options, attributes: base, context: nil)
+        }
+        Self.cache.setObject(image, forKey: id)
+        return image
+    }
+}
+
+final class MarkerAnnotation: NSObject, MKAnnotation {
+    @objc dynamic var coordinate: CLLocationCoordinate2D
+    var marker: MapMarker
+    unowned let surface: MapSurface
+    /// Which of the style's sides the name is at; nil: no room for it.
+    var nameSide: Int?
+    /// The map's zoom is not one of its own.
+    var isOut = false
+    /// How strongly it is drawn now.
+    var alpha: Double { isOut ? 0 : marker.alpha }
+    /// There for names, taps and VoiceOver.
+    var isThere: Bool { alpha > 0.05 }
+
+    init(_ marker: MapMarker, surface: MapSurface) {
+        self.marker = marker
+        self.surface = surface
+        coordinate = marker.coordinate
+    }
+
+    /// Where the icon is on the screen, for its coordinate at `p`.
+    func iconRect(at p: CGPoint) -> CGRect {
+        let i = marker.icon
+        return CGRect(x: p.x - i.anchor.x * i.size.width, y: p.y - i.anchor.y * i.size.height, width: i.size.width, height: i.size.height)
+    }
+
+    /// Where a name of this size goes on that side of the icon.
+    static func nameRect(_ side: MapNameStyle.Side, icon: CGRect, size: CGSize) -> CGRect {
+        let gap = 2 - MapNameStyle.halo
+        switch side {
+        case .below: return CGRect(x: icon.midX - size.width / 2, y: icon.maxY + gap, width: size.width, height: size.height)
+        case .above: return CGRect(x: icon.midX - size.width / 2, y: icon.minY - gap - size.height, width: size.width, height: size.height)
+        case .right: return CGRect(x: icon.maxX + gap + 1, y: icon.midY - size.height / 2, width: size.width, height: size.height)
+        case .left: return CGRect(x: icon.minX - gap - 1 - size.width, y: icon.midY - size.height / 2, width: size.width, height: size.height)
+        }
+    }
+}
+
+/// A marker's view: two pictures, the icon and the name.
+final class MarkerView: MKAnnotationView {
+    static let reuse = "marker"
+    private let iconView = UIImageView()
+    private let nameView = UIImageView()
+    private var shownSelected = false
+    private var turn: CGFloat = 0
+    static let grown: CGFloat = 1.3
+
+    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        isEnabled = false // (MapHost tells taps apart, not MapKit)
+        canShowCallout = false
+        collisionMode = .none
+        displayPriority = .required
+        addSubview(nameView)
+        addSubview(iconView)
+        nameView.alpha = 0
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    private var marked: MarkerAnnotation? { annotation as? MarkerAnnotation }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        layer.removeAllAnimations()
+        nameView.alpha = 0
+        iconView.transform = .identity
+        shownSelected = false
+        turn = 0
+    }
+
+    func update(theme: MapTheme, heading: Double, animated: Bool) {
+        guard let a = marked else { return }
+        let m = a.marker, size = m.icon.size
+        if bounds.size != size { bounds = CGRect(origin: .zero, size: size) }
+        centerOffset = CGPoint(x: (0.5 - m.icon.anchor.x) * size.width, y: (0.5 - m.icon.anchor.y) * size.height)
+        iconView.image = m.icon.image(theme)
+        alpha = a.alpha
+        zPriority = MKAnnotationViewZPriority(rawValue: m.selected ? m.band.zPriority(order: 1) : m.band.zPriority(order: m.order * 0.9))
+        iconView.layer.anchorPoint = m.icon.anchor
+        iconView.bounds = CGRect(origin: .zero, size: iconView.image?.size ?? size)
+        // (with a bleed the anchor of the picture is not that of the icon)
+        let full = iconView.bounds.size, b = m.icon.bleed
+        iconView.layer.anchorPoint = CGPoint(x: (b + m.icon.anchor.x * size.width) / max(full.width, 1), y: (b + m.icon.anchor.y * size.height) / max(full.height, 1))
+        iconView.center = CGPoint(x: m.icon.anchor.x * size.width, y: m.icon.anchor.y * size.height)
+        if let r = m.rotation { turn = CGFloat((r - heading) * .pi / 180) } else { turn = 0 }
+        if m.selected != shownSelected {
+            shownSelected = m.selected
+            let still = !animated || UIAccessibility.isReduceMotionEnabled
+            UIView.animate(withDuration: still ? 0 : 0.45, delay: 0, usingSpringWithDamping: 0.6, initialSpringVelocity: 0.4,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) { self.applyTransform() }
+        } else {
+            applyTransform()
+        }
+        isAccessibilityElement = a.isThere && m.rank != nil && (m.spoken ?? m.name) != nil
+        accessibilityLabel = m.spoken ?? m.name
+        accessibilityTraits = m.selected ? [.button, .selected] : .button
+        placeName(theme: theme, animated: false)
+    }
+
+    private func applyTransform() {
+        let s = shownSelected ? Self.grown : 1
+        iconView.transform = CGAffineTransform(rotationAngle: turn).scaledBy(x: s, y: s)
+    }
+
+    /// The map turned.
+    func turned(heading: Double) {
+        guard let r = marked?.marker.rotation else { return }
+        turn = CGFloat((r - heading) * .pi / 180)
+        applyTransform()
+    }
+
+    /// Comes or goes with the zoom.
+    func faded() {
+        guard let a = marked else { return }
+        isAccessibilityElement = a.isThere && a.marker.rank != nil && accessibilityLabel != nil
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.alpha = a.alpha }
+    }
+
+    /// Shows the name on the side it has room at, or hides it.
+    func placeName(theme: MapTheme, animated: Bool) {
+        guard let a = marked else { return }
+        let m = a.marker, sides = m.nameStyle.sides
+        let show = m.name != nil && a.nameSide != nil && a.nameSide! < sides.count
+        if show, let name = m.name, let side = a.nameSide {
+            let image = m.nameStyle.image(name, theme)
+            nameView.image = image
+            var icon = CGRect(origin: .zero, size: m.icon.size)
+            if m.selected { icon = Self.grownRect(icon, anchor: m.icon.anchor) }
+            nameView.frame = MarkerAnnotation.nameRect(sides[side], icon: icon, size: image.size)
+        }
+        let to: CGFloat = show ? 1 : 0
+        guard nameView.alpha != to else { return }
+        if animated { UIView.animate(withDuration: 0.18, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { self.nameView.alpha = to } } else { nameView.alpha = to }
+    }
+
+    static func grownRect(_ r: CGRect, anchor: CGPoint) -> CGRect {
+        CGRect(x: r.minX - r.width * (grown - 1) * anchor.x, y: r.minY - r.height * (grown - 1) * anchor.y, width: r.width * grown, height: r.height * grown)
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard let a = marked, a.marker.rank != nil else { return false }
+        a.surface.layer?.tapped(a.marker.id, at: a.coordinate)
+        return true
+    }
+}
