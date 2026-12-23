@@ -101,6 +101,12 @@ internal class MarkerScene : MarkerPicture {
     private var coneSprite = -1
     private val followF = FloatArray(12)
 
+    /** The part of the scene that can be seen ([limit]). */
+    private var limitWest = Float.NEGATIVE_INFINITY
+    private var limitSouth = Float.NEGATIVE_INFINITY
+    private var limitEast = Float.POSITIVE_INFINITY
+    private var limitNorth = Float.POSITIVE_INFINITY
+
     private val sprite = MarkerSprite()
     private var order = IntArray(0)
     private var orderTmp = IntArray(0)
@@ -118,6 +124,25 @@ internal class MarkerScene : MarkerPicture {
         this.atlasGeneration = atlasGeneration
         cars = 0; bellows = 0; discs = 0; focuses = 0; sectors = 0; badges = 0
         estimatedSprite = -1; rideSprite = -1; gpsSprite = -1; coneSprite = -1
+        limitWest = Float.NEGATIVE_INFINITY; limitSouth = Float.NEGATIVE_INFINITY
+        limitEast = Float.POSITIVE_INFINITY; limitNorth = Float.POSITIVE_INFINITY
+    }
+
+    /** While the camera rests, only this part can be seen: [differsVisibly] passes over what moves outside it. */
+    fun limit(west: Double, south: Double, east: Double, north: Double) {
+        limitWest = west.toFloat(); limitSouth = south.toFloat(); limitEast = east.toFloat(); limitNorth = north.toFloat()
+    }
+
+    /** Neither [f] nor [g], the same shape at two moments, reaches the [limit]: [n] points from [at] on. */
+    private fun away(f: FloatArray, g: FloatArray, at: Int, n: Int): Boolean {
+        var x0 = f[at]; var x1 = x0; var y0 = f[at + 1]; var y1 = y0
+        for (k in 0 until n) {
+            val p = at + 2 * k
+            x0 = minOf(x0, f[p], g[p]); x1 = maxOf(x1, f[p], g[p])
+            y0 = minOf(y0, f[p + 1], g[p + 1]); y1 = maxOf(y1, f[p + 1], g[p + 1])
+        }
+        // (a place that is no number compares as false: not away)
+        return x1 < limitWest || x0 > limitEast || y1 < limitSouth || y0 > limitNorth
     }
 
     fun x(longitude: Double) = cityMercX(longitude) - originX
@@ -209,6 +234,7 @@ internal class MarkerScene : MarkerPicture {
     /**
      * True when [other] differs in any appearance/structure field or when any vertex moved by at least
      * [maxDeltaMercatorM] (Euclidean) in Web Mercator metres. Used to skip publishing sub-quarter-pixel ticks.
+     * What moved outside the [limit] of this scene, then and now, does not count.
      */
     fun differsVisibly(other: MarkerScene, maxDeltaMercatorM: Float): Boolean {
         if (atlasGeneration != other.atlasGeneration || dark != other.dark) return true
@@ -242,7 +268,10 @@ internal class MarkerScene : MarkerPicture {
                 val p = f + 2 * k
                 val dx = cf[p] - ocf[p]
                 val dy = cf[p + 1] - ocf[p + 1]
-                if (!(dx * dx + dy * dy < maxSq)) return true
+                if (!(dx * dx + dy * dy < maxSq)) {
+                    if (away(cf, ocf, f, n)) break
+                    return true
+                }
             }
         }
         val bf = bellowsF; val obf = other.bellowsF
@@ -250,9 +279,8 @@ internal class MarkerScene : MarkerPicture {
             val f = b * BELLOWS_F
             if (bf[f + 4].toRawBits() != obf[f + 4].toRawBits()) return true
             val dx0 = bf[f] - obf[f]; val dy0 = bf[f + 1] - obf[f + 1]
-            if (!(dx0 * dx0 + dy0 * dy0 < maxSq)) return true
             val dx1 = bf[f + 2] - obf[f + 2]; val dy1 = bf[f + 3] - obf[f + 3]
-            if (!(dx1 * dx1 + dy1 * dy1 < maxSq)) return true
+            if (!(dx0 * dx0 + dy0 * dy0 < maxSq && dx1 * dx1 + dy1 * dy1 < maxSq) && !away(bf, obf, f, 2)) return true
         }
         val df = discF; val odf = other.discF
         val di = discI; val odi = other.discI
@@ -262,7 +290,7 @@ internal class MarkerScene : MarkerPicture {
             val f = d * DISC_F
             if (df[f + 2].toRawBits() != odf[f + 2].toRawBits()) return true
             val dx = df[f] - odf[f]; val dy = df[f + 1] - odf[f + 1]
-            if (!(dx * dx + dy * dy < maxSq)) return true
+            if (!(dx * dx + dy * dy < maxSq) && !away(df, odf, f, 1)) return true
         }
         val ff = focusF; val off = other.focusF
         val fi = focusI; val ofi = other.focusI
@@ -292,7 +320,7 @@ internal class MarkerScene : MarkerPicture {
                 bdgF[f + 3].toRawBits() != obdgF[f + 3].toRawBits()
             ) return true
             val dx = bdgF[f] - obdgF[f]; val dy = bdgF[f + 1] - obdgF[f + 1]
-            if (!(dx * dx + dy * dy < maxSq)) return true
+            if (!(dx * dx + dy * dy < maxSq) && !away(bdgF, obdgF, f, 1)) return true
         }
         val fol = followF; val ofol = other.followF
         if (estimatedSprite >= 0) for (i in 0..2) if (fol[i].toRawBits() != ofol[i].toRawBits()) return true

@@ -24,6 +24,7 @@ A layer of ours that draws inside MapLibre's frame must hand its shader program 
 | Situation | What happens |
 | --- | --- |
 | Settings or another opaque page covers the map | The map surface stays, so that coming back is instant, but vehicles stand still and nothing is drawn. |
+| Vehicles move only outside the screen or under a sheet | They ask for no frame. The next step comes when the first one can reach the edge, at most a second later, and twice a second under a sheet. Only the reach of a badge or headsign counts as screen. As soon as the camera moves, everything near it is brought up to date and counts again. |
 | A sheet covers the whole map | Vehicles step twice a second. After ten seconds their live feed closes, and it opens again as the sheet comes down. |
 | Battery saver | Vehicles step at most ten times a second and the glass is frosted. |
 | The app is in the background | No map frames, no live feed, no clocks and no board or trip refresh. |

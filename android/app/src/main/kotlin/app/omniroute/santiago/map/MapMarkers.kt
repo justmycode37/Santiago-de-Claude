@@ -23,6 +23,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import app.omniroute.santiago.kante.EngineClock
+import app.omniroute.santiago.kante.coord
 import app.omniroute.santiago.kante.lat
 import app.omniroute.santiago.kante.lon
 import app.omniroute.santiago.rendering.MapReplay
@@ -59,8 +60,13 @@ private const val ATLAS_RETRY_MS = 2_000L
 private const val MIN_VEHICLE_PUBLISH_PX = 0.25
 /** A sheet that leaves no more of the map free than this (the status bar and a little) hides everything that moves. */
 private const val HIDDEN_STRIP_DP = 72f
-/** What moves behind such a sheet is only kept from falling far behind, for the moment the sheet is pulled down. */
-private const val HIDDEN_STEP_MS = 500L
+/** The map shows through beside the round corners of a sheet, this far down. */
+private const val SHEET_CORNER_DP = 28f
+/** How far a vehicle's badge reaches beyond its own place, without and with the headsign above it (three lines at most). */
+private const val BADGE_REACH_DP = 48f
+private const val HEADSIGN_REACH_DP = 96f
+/** On a tilted map the far edge of the screen is that much farther away for the same reach. */
+private const val TILTED_REACH = 2.5
 /** In battery saver vehicles move ten times a second at most. */
 private const val SAVER_STEP_MS = 100L
 
@@ -351,6 +357,11 @@ internal class MapMarkers(
     private var followDirty = true
     private var lastVehicleStepAtMs = Long.MIN_VALUE
     private var nextVehicleStepAtMs = Long.MIN_VALUE
+    /** Between the camera's coming to rest and its next move: until then nothing outside the screen can be seen. */
+    internal var cameraRests = false
+    private var openBoundsOf: BBox? = null
+    private var openBoundsSheet = 0f
+    private var openBounds: BBox? = null
     private var lastEffectiveReducedMotion: Boolean? = null
     private val power = context.getSystemService(PowerManager::class.java)
     private var saver = false
@@ -491,6 +502,12 @@ internal class MapMarkers(
     /** The camera moved: invalidate cached visible bounds and, where this View draws markers itself, follow. */
     fun onCameraMove() {
         visibleBoundsCache.invalidate()
+        if (cameraRests) {
+            // What moved unseen outside the screen takes its place now, before the camera gets there.
+            cameraRests = false
+            nextVehicleStepAtMs = Long.MIN_VALUE
+            scheduleNextTick(0L)
+        }
         if (!released && drawsMarkers) invalidate()
     }
 
@@ -513,6 +530,7 @@ internal class MapMarkers(
     /** Once the camera settles: reselect the fleet for a far pan and refresh the visible vehicles. */
     fun onCameraIdle(controller: MapLibreMap, visibleBounds: BBox? = null) {
         if (released) return
+        cameraRests = true
         val position = controller.cameraPosition
         val target = position.target
         if (visibleBounds != null && target != null && width > 0 && height > 0) {
@@ -1147,7 +1165,8 @@ internal class MapMarkers(
             old.reducedMotion != frame.reducedMotion ||
             old.searchPins != frame.searchPins ||
             oldPlacesFocus != newPlacesFocus ||
-            wasHidden && !frame.covered && !behindSheet()
+            wasHidden && !frame.covered && !behindSheet() ||
+            old.sheetHeight > frame.sheetHeight
         val followNeedsStep = old == null ||
             followChanged ||
             old.covered && !frame.covered ||
@@ -1243,6 +1262,25 @@ internal class MapMarkers(
         visibleBoundsComputesForTest++
         val box = runCatching { controller.projection.visibleRegion.latLngBounds.asBBox() }.getOrNull()
         visibleBoundsCache.prime(lat, lon, zoom, bearing, tilt, padding, width, height, box)
+        return box
+    }
+
+    /** The part of [visible] above a sheet of [sheetDp] at the foot of the map, while the camera rests. */
+    private fun resolveOpenBounds(controller: MapLibreMap, visible: BBox?, sheetDp: Float): BBox? {
+        val foot = height - (sheetDp - SHEET_CORNER_DP) * dp
+        if (visible == null || !cameraRests || sheetDp <= 0f || foot >= height || foot <= 0f) return visible
+        if (visible === openBoundsOf && sheetDp == openBoundsSheet) return openBounds
+        val box = runCatching {
+            val corners = arrayOf(PointF(0f, 0f), PointF(width.toFloat(), 0f), PointF(0f, foot), PointF(width.toFloat(), foot))
+                .map(controller.projection::fromScreenLocation)
+            BBox.newBuilder()
+                .setSouthWest(coord(corners.minOf { it.latitude }, corners.minOf { it.longitude }))
+                .setNorthEast(coord(corners.maxOf { it.latitude }, corners.maxOf { it.longitude }))
+                .build()
+        }.getOrNull() ?: visible
+        openBoundsOf = visible
+        openBoundsSheet = sheetDp
+        openBounds = box
         return box
     }
 
@@ -1346,6 +1384,7 @@ internal class MapMarkers(
             vehicleChanged = stepAndPublishVehicles(
                 frame = frame,
                 visibleBounds = visibleBounds,
+                openBounds = if (controller != null) resolveOpenBounds(controller, visibleBounds, frame.sheetHeight.value) else visibleBounds,
                 zoom = zoom,
                 pxPerMetre = pxPerMetre,
                 nowMs = nowMs,
@@ -1378,8 +1417,8 @@ internal class MapMarkers(
 
     /** One vehicle motion step into the vehicle layer's next scene, with every sprite it shows placed in the atlas. */
     private fun stepVehicles(
-        frame: MapFrame, visibleBounds: BBox?, zoom: Double, pxPerMetre: Float, nowMs: Long, engineNow: Double,
-        reducedMotion: Boolean,
+        frame: MapFrame, visibleBounds: BBox?, openBounds: BBox?, zoom: Double, pxPerMetre: Float, nowMs: Long,
+        engineNow: Double, reducedMotion: Boolean,
     ): VehicleStep {
         vehicleStepsForTest++
         val (centerLat, centerLon) = viewportCenter(frame)
@@ -1401,6 +1440,8 @@ internal class MapMarkers(
                 engineNowS = engineNow,
                 reducedMotion = reducedMotion,
                 nightMap = frame.theme == BaseMap.NIGHT,
+                edgeMarginM = edgeMarginM(zoom, pxPerMetre),
+                openBounds = openBounds,
             )
             // A full atlas is emptied (and grows while it may) and the same instant laid out once more. Should
             // even that not hold what is on screen, the sprites without a place wait rather than churn it.
@@ -1413,6 +1454,13 @@ internal class MapMarkers(
         }
     }
 
+    /** How many metres outside the screen a vehicle can still be seen by its badge; -1 while the camera moves. */
+    private fun edgeMarginM(zoom: Double, pxPerMetre: Float): Double {
+        if (!cameraRests) return -1.0
+        val reachDp = if (MarkerRules.labels(zoom)) HEADSIGN_REACH_DP else BADGE_REACH_DP
+        return reachDp * dp / pxPerMetre.toDouble().coerceAtLeast(1e-6) * (if (lastTilt > 0.0) TILTED_REACH else 1.0)
+    }
+
     private fun stepAndPublishVehicles(
         frame: MapFrame,
         visibleBounds: BBox?,
@@ -1421,10 +1469,11 @@ internal class MapMarkers(
         nowMs: Long,
         engineNow: Double,
         reducedMotion: Boolean,
+        openBounds: BBox? = visibleBounds,
     ): Boolean {
         fleet.placesInFocus = placesInFocusOf(frame)
         val forcePublish = !hasPublishedVehicles || vehicleDirty || lastPublishedVehicleZoom != zoom
-        val vehFrame = stepVehicles(frame, visibleBounds, zoom, pxPerMetre, nowMs, engineNow, reducedMotion)
+        val vehFrame = stepVehicles(frame, visibleBounds, openBounds, zoom, pxPerMetre, nowMs, engineNow, reducedMotion)
         val shown = vehicleLayer.published()
         val changed = if (!forcePublish && shown != null) {
             val pxPerMercatorM = dp * 2.0.pow(zoom) / 78271.51696
@@ -1452,6 +1501,7 @@ internal class MapMarkers(
             pxPerMetre = pxPerMetre,
             nextStaticEventMs = vehFrame.nextStaticEventMs,
             followAnimating = false,
+            nextArrivalMs = vehFrame.nextArrivalMs,
         )
         nextVehicleStepAtMs = when {
             vehicleDelay < 0L -> Long.MAX_VALUE

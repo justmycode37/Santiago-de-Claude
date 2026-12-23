@@ -1113,6 +1113,7 @@ private fun MapWorkspace(model: Planner, panel: Panel?, follow: FollowState?, da
                 places = overlayPins, communityPins = if (directPins) model.community else emptyList(),
                 searchPins = searchPins,
                 camera = model.camera, topInset = status + top, bottomInset = bottom,
+                sheetHeight = if (sheet > 0.dp) bottom else 0.dp,
                 showAttribution = attributionPlacement == MapAttributionPlacement.BottomStart,
                 renderAttribution = attributionPlacement == MapAttributionPlacement.BottomStart && !elevateBottomAttribution,
                 onTap = ::tapped, onPlace = ::select, onVehicle = { if (!enteringPin) model.inspectVehicle(it) },

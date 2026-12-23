@@ -23,6 +23,12 @@ import kotlin.math.sin
 internal const val MIN_VEHICLE_STEP_MS = 33L
 internal const val MAX_MOVING_STEP_MS = 500L
 internal const val TARGET_VEHICLE_STEP_PX = 1.5
+/** While nothing on the screen moves, a vehicle outside it is looked at again after this long at the latest. */
+internal const val MAX_ARRIVAL_WAIT_MS = 1_000L
+/** What moves behind a sheet is only kept from falling far behind, for the moment the sheet is pulled down. */
+internal const val HIDDEN_STEP_MS = 500L
+/** The speed a vehicle outside the screen may pick up before it is looked at again. */
+private const val ARRIVAL_MPS = 4.0
 internal const val VEHICLE_BODY_BUILD_MIN_ZOOM = 14.2
 internal const val VEHICLE_BADGE_OFFSET_2D_DP = 6f
 internal const val VEHICLE_BADGE_OFFSET_3D_DP = 14f
@@ -42,6 +48,8 @@ internal class VehicleStep(
     val hasVisibleMoving: Boolean,
     val maxVisibleSpeedMps: Double,
     val nextStaticEventMs: Long,
+    /** The soonest a vehicle that moves out of sight, outside the screen or under a sheet, needs a look (-1: none does). */
+    val nextArrivalMs: Long = -1L,
 )
 
 /** Gives a vehicle's sprites their place in the vehicle layer's atlas: -1 where there is none. */
@@ -55,6 +63,7 @@ internal interface VehicleSprites {
  * Computes the delay to the next motion step from on-screen vehicle speed:
  * - Capped at ~30 steps/sec ([MIN_VEHICLE_STEP_MS]) and chosen for at most ~[TARGET_VEHICLE_STEP_PX] px per step.
  * - Returns `-1L` when paused, when no vehicle is active, or when nothing visible is moving or due to change.
+ * - Vehicles moving outside the screen do not set the pace: the next step comes when the first can reach the edge.
  * - Uses [REDUCED_MOTION_STEP_MS] (1 Hz) when reduced motion is enabled.
  */
 internal fun vehicleUpdateDelayMs(
@@ -67,18 +76,21 @@ internal fun vehicleUpdateDelayMs(
     pxPerMetre: Float,
     nextStaticEventMs: Long,
     followAnimating: Boolean,
+    nextArrivalMs: Long = -1L,
 ): Long {
     if (!running) return -1L
     if (followAnimating && !reducedMotion) return MIN_VEHICLE_STEP_MS
     if (!hasAnyActiveVehicles) return -1L
     if (!hasVisibleVehicles) return -1L
     if (reducedMotion) return REDUCED_MOTION_STEP_MS
+    val arrival = if (nextArrivalMs < 0L) Long.MAX_VALUE else nextArrivalMs.coerceIn(MIN_VEHICLE_STEP_MS, MAX_ARRIVAL_WAIT_MS)
     if (hasVisibleMoving) {
         val speedPxPerSec = max(0.5, maxVisibleSpeedMps) * pxPerMetre.toDouble().coerceAtLeast(0.01)
         val stepMs = (1000.0 * TARGET_VEHICLE_STEP_PX / speedPxPerSec).roundToLong()
-        return stepMs.coerceIn(MIN_VEHICLE_STEP_MS, MAX_MOVING_STEP_MS)
+        return min(stepMs.coerceIn(MIN_VEHICLE_STEP_MS, MAX_MOVING_STEP_MS), arrival)
     }
-    return if (nextStaticEventMs > 0L) nextStaticEventMs.coerceAtLeast(1_000L) else -1L
+    val static = if (nextStaticEventMs > 0L) nextStaticEventMs.coerceAtLeast(1_000L) else Long.MAX_VALUE
+    return min(static, arrival).let { if (it == Long.MAX_VALUE) -1L else it }
 }
 
 /**
@@ -190,6 +202,26 @@ internal class VehicleDrawing(
                 if (nightMap) slotHeadsignDark = resolved else slotHeadsignLight = resolved
             }
             return resolved
+        }
+
+        /** How far the whole vehicle, its last coach included, is outside a box: 0 when any of it is inside. */
+        fun metresOutside(south: Double, west: Double, north: Double, east: Double, cosLat: Double): Double {
+            var minLat = anchorLat
+            var maxLat = anchorLat
+            var minLon = anchorLon
+            var maxLon = anchorLon
+            if (sampledBody) {
+                for (i in 0 until sampledCoords.size - 1 step 2) {
+                    val lat = sampledCoords[i]
+                    val lon = sampledCoords[i + 1]
+                    if (!lat.isFinite() || !lon.isFinite()) continue
+                    if (lat < minLat) minLat = lat else if (lat > maxLat) maxLat = lat
+                    if (lon < minLon) minLon = lon else if (lon > maxLon) maxLon = lon
+                }
+            }
+            val lat = max(south - maxLat, minLat - north)
+            val lon = max(west - maxLon, minLon - east) * cosLat
+            return max(max(lat, lon) * METRES_PER_DEG, 0.0)
         }
 
         fun iconKey(dark: Boolean) = if (dark) iconDark else iconLight
@@ -370,6 +402,10 @@ internal class VehicleDrawing(
      * draws them. [zoom] decides what is worth laying out, the layer decides per frame what shows.
      * [dark] colours the vehicles, [nightMap] their headsign and sector letters, which read as the map's own
      * labels: over satellite imagery those keep the day colours in dark mode too.
+     * [edgeMarginM] is how far outside [visibleBounds] a vehicle still shows by its badge or label while the camera
+     * rests: only what reaches that far sets the pace, and only that is compared before the scene is published.
+     * Negative: the camera moves, and everything it may bring into view counts. [openBounds] is the part of
+     * [visibleBounds] no sheet stands over: what moves under the sheet does not set the pace either.
      * Performs zero screen projections.
      */
     internal fun step(
@@ -385,6 +421,8 @@ internal class VehicleDrawing(
         engineNowS: Double,
         reducedMotion: Boolean = false,
         nightMap: Boolean = dark,
+        edgeMarginM: Double = -1.0,
+        openBounds: BBox? = visibleBounds,
     ): VehicleStep {
         stepped = false
         animating = false
@@ -406,6 +444,17 @@ internal class VehicleDrawing(
         val visPadLat = 160.0 / METRES_PER_DEG
         val visPadLon = visPadLat / cosLat
 
+        // What can be seen while the camera rests: the screen and the reach of a badge or label over its edge.
+        val resting = hasBounds && edgeMarginM >= 0.0
+        val edgeLat = if (resting) edgeMarginM / METRES_PER_DEG else 0.0
+        val edgeLon = edgeLat / cosLat
+        val south = swLat - edgeLat
+        val north = neLat + edgeLat
+        val west = swLon - edgeLon
+        val east = neLon + edgeLon
+        if (resting) scene.limit(scene.x(west), scene.y(south), scene.x(east), scene.y(north))
+        val open = openBounds?.takeIf { resting && it !== visibleBounds && it.southWest.usable() && it.northEast.usable() }
+
         // Wider pan-buffer / queue-reach margin so fast pans slide vehicles already laid out smoothly in.
         val spanLat = if (hasBounds) max(0.004, neLat - swLat) else 1.0
         val spanLon = if (hasBounds) max(0.006, neLon - swLon) else 1.0
@@ -417,6 +466,7 @@ internal class VehicleDrawing(
         var anyVisibleMoving = false
         var maxVisibleSpeed = 0.0
         var nextStaticMs = Long.MAX_VALUE
+        var nextArrivalMs = Long.MAX_VALUE
         val hasHeld = layout.hasHeldStates
         val atlasGen = scene.atlasGeneration
 
@@ -528,11 +578,6 @@ internal class VehicleDrawing(
             if (item.expired || !item.near) continue
             val state = item.shownState ?: continue
 
-            if (item.inViewport && item.moving) {
-                anyVisibleMoving = true
-                if (item.speedMps > maxVisibleSpeed) maxVisibleSpeed = item.speedMps
-            }
-
             if (buildBodies) {
                 state.rec.owner.sampleBody(
                     hop = state.rec,
@@ -585,6 +630,23 @@ internal class VehicleDrawing(
                 }
             }
 
+            if (item.inViewport && item.moving) {
+                val seen = !resting || item.motion.selected
+                val outside = if (seen) 0.0 else item.metresOutside(south, west, north, east, cosLat)
+                val away = if (seen || open == null) outside else item.metresOutside(
+                    open.southWest.lat - edgeLat, open.southWest.lon - edgeLon,
+                    open.northEast.lat + edgeLat, open.northEast.lon + edgeLon, cosLat,
+                )
+                if (away > 0.0) {
+                    var ms = (away / max(item.speedMps * 1.5, ARRIVAL_MPS) * 1000.0).toLong()
+                    if (outside <= 0.0) ms = min(ms, HIDDEN_STEP_MS)
+                    if (ms < nextArrivalMs) nextArrivalMs = ms
+                } else {
+                    anyVisibleMoving = true
+                    if (item.speedMps > maxVisibleSpeed) maxVisibleSpeed = item.speedMps
+                }
+            }
+
             val x = scene.x(item.anchorLon)
             val y = scene.y(item.anchorLat)
             if (item.motion.selected) scene.focus(x, y, item.focus(dark))
@@ -611,6 +673,7 @@ internal class VehicleDrawing(
             hasVisibleMoving = anyVisibleMoving,
             maxVisibleSpeedMps = maxVisibleSpeed,
             nextStaticEventMs = if (nextStaticMs == Long.MAX_VALUE) -1L else nextStaticMs,
+            nextArrivalMs = if (nextArrivalMs == Long.MAX_VALUE) -1L else nextArrivalMs,
         )
     }
 

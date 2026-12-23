@@ -219,6 +219,7 @@ fun SantiagoMap(
     searchPins: Boolean = false,
     headingProvider: (() -> Float?)? = null,
     renderAttribution: Boolean = showAttribution,
+    sheetHeight: Dp = 0.dp,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val description = tr("Map. Drag with two fingers to move. Pinch to zoom.")
@@ -257,7 +258,7 @@ fun SantiagoMap(
         state.popup, foreground, communityPins, app.omniroute.santiago.ui.currentTranslationSnapshot().language,
         onBaseStop, follow, onFollowVehicle, reducedMotion, followText, searchPins, showAttribution,
         if (showAttribution) state.creditSize else IntSize.Zero,
-        glass = glass, covered = covered,
+        glass = glass, covered = covered, sheetHeight = sheetHeight,
     )
     Box(modifier) {
         key(state) {
@@ -617,6 +618,8 @@ internal class MapFrame(
     val glass: MapGlass? = null,
     /** An opaque page stands over the whole map, which only keeps its surface to be back at once: nothing moves on it. */
     val covered: Boolean = false,
+    /** How much of the map's lower part a sheet stands over, as good as opaque: what moves under it is not seen. */
+    val sheetHeight: Dp = 0.dp,
 ) {
     val theme = when {
         satellite -> BaseMap.AERIAL
