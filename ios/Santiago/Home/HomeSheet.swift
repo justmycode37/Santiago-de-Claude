@@ -61,7 +61,11 @@ struct HomeSheet: View {
     private var field: some View {
         HStack(spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass").fontWeight(.semibold).foregroundStyle(.secondary).accessibilityHidden(true)
+                if search.isSubmitting {
+                    ProgressView().controlSize(.small).accessibilityLabel("Searching…")
+                } else {
+                    Image(systemName: "magnifyingglass").fontWeight(.semibold).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
                 TextField(text: Binding(get: { search.query }, set: { search.setQuery($0) }),
                           prompt: Text(placeholder).foregroundStyle(Color.primary.opacity(0.6))) { Text("Destination: search places, food, shops and addresses") }
                     .focused($focused)

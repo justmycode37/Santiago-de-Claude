@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import XCTest
 @testable import Santiago
 
@@ -37,27 +38,28 @@ final class SearchRankTests: XCTestCase {
     func place(_ title: String, _ p: LatLon, metres: Double) -> SearchResult {
         var x = r(title, p, kind: .shop, origin: .place)
         x.distance = metres
+        x.fromOSM = true
         return x
     }
 
     func testPlacesLeadForANameThatIsAPlace() {
         let swiss = [r("Migros Strasse", near(3), kind: .address, origin: .address)]
-        let online = PhotonSearch.PlaceAnswer(category: nil, openNow: false, results: [place("Migros", near(0.2), metres: 200)])
-        let list = SearchRank.combine(text: "Migros", .init(swisstopo: swiss, online: online, kante: nil))
+        let online = PlaceAnswer(category: nil, openNow: false, results: [place("Migros", near(0.2), metres: 200)])
+        let list = SearchRank.combine(text: "Migros", .init(swisstopo: swiss, online: online, kante: nil)).results
         XCTAssertEqual(order(list), "Migros, Migros Strasse")
     }
 
     func testSwisstopoLeadsForAnAddress() {
         let swiss = [r("Kramgasse 12", near(1), kind: .address, origin: .address)]
-        let online = PhotonSearch.PlaceAnswer(category: nil, openNow: false, results: [place("Kram Shop", near(0.2), metres: 200)])
-        XCTAssertEqual(order(SearchRank.combine(text: "Kramgasse 12", .init(swisstopo: swiss, online: online, kante: nil))), "Kramgasse 12, Kram Shop")
+        let online = PlaceAnswer(category: nil, openNow: false, results: [place("Kram Shop", near(0.2), metres: 200)])
+        XCTAssertEqual(order(SearchRank.combine(text: "Kramgasse 12", .init(swisstopo: swiss, online: online, kante: nil)).results), "Kramgasse 12, Kram Shop")
     }
 
     func testTheEngineLeadsAndTwinsAreLeftOut() {
         var kante = r("Bern", bern, kind: .station, origin: .kante)
         kante.kanteID = "st:1"
         let swiss = [r("Bern", near(0.05), kind: .city, origin: .gg25), r("Bernstrasse", near(5), kind: .address, origin: .address)]
-        let list = SearchRank.combine(text: "bern", .init(swisstopo: swiss, online: nil, kante: [kante]))
+        let list = SearchRank.combine(text: "bern", .init(swisstopo: swiss, online: nil, kante: [kante])).results
         XCTAssertEqual(order(list), "Bern, Bernstrasse")
         XCTAssertEqual(list.first?.kanteID, "st:1")
     }
@@ -67,16 +69,16 @@ final class SearchRankTests: XCTestCase {
         k.kanteID = "poi:7"; k.distance = 400
         var station = r("Bern Bahnhof", bern, kind: .station, origin: .kante)
         station.kanteID = "st:1"
-        let online = PhotonSearch.PlaceAnswer(category: "Pharmacies", openNow: false, results: [place("Amavita", near(0.1), metres: 100), place("Sun Store", near(0.9), metres: 900)])
-        let list = SearchRank.combine(text: "apotheke", .init(swisstopo: nil, online: online, kante: [station, k]))
+        let online = PlaceAnswer(category: "Pharmacies", openNow: false, results: [place("Amavita", near(0.1), metres: 100), place("Sun Store", near(0.9), metres: 900)])
+        let list = SearchRank.combine(text: "apotheke", .init(swisstopo: nil, online: online, kante: [station, k])).results
         XCTAssertEqual(order(list), "Amavita, Apotheke Rose, Sun Store, Bern Bahnhof")
     }
 
     func testPlaceFoundTwiceKeepsTheEnginesRow() {
         var k = place("Trattoria", near(0.1), metres: 110)
         k.origin = .kante; k.kanteID = "poi:9"
-        let online = PhotonSearch.PlaceAnswer(category: "Restaurants", openNow: false, results: [place("Trattoria", near(0.1), metres: 100)])
-        let list = SearchRank.combine(text: "restaurant", .init(swisstopo: nil, online: online, kante: [k]))
+        let online = PlaceAnswer(category: "Restaurants", openNow: false, results: [place("Trattoria", near(0.1), metres: 100)])
+        let list = SearchRank.combine(text: "restaurant", .init(swisstopo: nil, online: online, kante: [k])).results
         XCTAssertEqual(list.count, 1)
         XCTAssertEqual(list.first?.kanteID, "poi:9")
     }

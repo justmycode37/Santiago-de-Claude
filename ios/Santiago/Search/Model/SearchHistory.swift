@@ -31,12 +31,13 @@ nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
 
     /// The place if it is as a stored place must be, else nil (`origins`: where it may come from).
     func cleaned(origins allowed: [String] = HistoryPlace.origins) -> HistoryPlace? {
-        guard !title.trimmingCharacters(in: .whitespaces).isEmpty, title.count <= Self.maxText, sub.count <= Self.maxText,
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty, title.count <= Self.maxText,
               !kind.isEmpty, kind.count <= 20, kind.allSatisfy({ $0.isASCII && $0.isLowercase && $0.isLetter }),
               origin.count <= 20, allowed.contains(origin),
               lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180 else { return nil }
         var p = self
-        if let id = kanteID, id.isEmpty || id.count > 80 { p.kanteID = nil }
+        if sub.count > Self.maxText { p.sub = "" }
+        if let id = kanteID, id.isEmpty || id.count > 80 { p.kanteID = nil } // (the web keeps the place without it too)
         return p
     }
 }
@@ -140,12 +141,12 @@ nonisolated enum HistoryRules {
         }.joined(separator: " · ")
     }
 
-    static func words(_ s: String) -> [String] { Folding.fold(s).split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) }).map(String.init) }
+    static func words(_ s: String) -> [String] { Folding.anyWords(s) }
 
     /// Every typed word starts a word of the text ("zur hb" → "Zürich HB").
     static func matches(_ typed: [String], _ text: String) -> Bool {
         let tw = words(text)
-        return typed.allSatisfy { w in tw.contains { $0.hasPrefix(w) } }
+        return typed.allSatisfy { w in tw.contains { Folding.starts($0, with: w) } }
     }
 
     private static var seq = 0
@@ -185,7 +186,10 @@ nonisolated struct HistoryLog: Sendable {
     static func clean(_ item: HistoryItem) -> HistoryItem? {
         switch item {
         case .place(let p): return p.rounded.cleaned().map { .place($0) }
-        case .category(let c): return !c.key.isEmpty && c.key.count <= 80 && !c.label.trimmingCharacters(in: .whitespaces).isEmpty && c.label.count <= 160 ? item : nil
+        case .category(var c):
+            guard !c.key.isEmpty, c.key.count <= 80, !c.label.trimmingCharacters(in: .whitespaces).isEmpty, c.label.count <= HistoryPlace.maxText else { return nil }
+            if let q = c.query, q.isEmpty || q.count > HistoryPlace.maxText { c.query = nil }
+            return .category(c)
         case .trip(let f, let t):
             guard let a = f.rounded.cleaned(), let b = t.rounded.cleaned(), !HistoryRules.samePlace(a, b) else { return nil }
             return .trip(from: a, to: b)
@@ -207,9 +211,11 @@ nonisolated struct HistoryLog: Sendable {
         return q
     }
 
-    /// One more use of `item`: it becomes the most recent, and counts once more unless it was used a moment ago.
-    mutating func record(_ item: HistoryItem, now: Double) {
-        guard let clean = Self.clean(item) else { return }
+    /// One more use of `item`: it becomes the most recent, and counts once more unless it was used a moment ago. Returns
+    /// whether it is one that is kept (not a dropped pin, nor a trip from a place to itself).
+    @discardableResult
+    mutating func record(_ item: HistoryItem, now: Double) -> Bool {
+        guard let clean = Self.clean(item) else { return false }
         var items = list
         var entry: HistoryEntry
         if let i = items.firstIndex(where: { Self.same($0.item, clean) }) {
@@ -233,6 +239,7 @@ nonisolated struct HistoryLog: Sendable {
             items.remove(at: worst)
         }
         entries = items
+        return true
     }
 
     typealias Filter = (HistoryEntry) -> Bool
@@ -280,14 +287,13 @@ final class SearchHistory {
         log = HistoryLog(entries: Stored.read(HistoryEntry.self, defaults: defaults, key: Self.key).compactMap(\.sanitized))
     }
 
-    static func now() -> Double { Date().timeIntervalSince1970 * 1000 }
+    static func now() -> Double { AppClock.now.timeIntervalSince1970 * 1000 }
 
     /// A place picked from the search.
     func record(place: HistoryPlace, now: Double = SearchHistory.now()) { record(.place(place), now: now) }
 
     func record(_ item: HistoryItem, now: Double = SearchHistory.now()) {
-        guard isOn() else { return }
-        log.record(item, now: now)
+        guard isOn(), log.record(item, now: now) else { return }
         save()
     }
 

@@ -1,0 +1,69 @@
+// LOGIC_TEST
+import XCTest
+@testable import Santiago
+
+/// The trip's ends as the search sets them, and what is remembered of it (`choose`, `chooseTrip`, `startHere` of src/app/trip-ends.ts).
+final class TripEndsTests: XCTestCase {
+    private final class Trip: TripHost {
+        var from: AppPlace?, to: AppPlace?, resets = 0
+        func resetTime() { resets += 1 }
+    }
+    private let trip = Trip()
+    private lazy var history = SearchHistory(defaults: {
+        let d = UserDefaults(suiteName: "trip-ends-tests")!
+        d.removePersistentDomain(forName: "trip-ends-tests")
+        return d
+    }())
+    private var ends: TripEnds { TripEnds(trip: trip, history: history) }
+    private var remembered: [String] {
+        history.recent(9).map { e in
+            switch e.item {
+            case .place(let p): p.title
+            case .category(let c): c.label
+            case .trip(let f, let t): "\(f.title) → \(t.title)"
+            }
+        }
+    }
+
+    private func place(_ name: String, _ lon: Double, _ kind: AppPlace.Kind = .address) -> AppPlace {
+        AppPlace(id: name, name: name, coordinate: .init(latitude: 46.95, longitude: lon), kind: kind)
+    }
+
+    func testADestinationIsRememberedAndTheTripWithIt() {
+        XCTAssertTrue(ends.choose(place("Bern", 7.44)))
+        XCTAssertEqual(trip.to?.name, "Bern")
+        XCTAssertEqual(remembered, ["Bern"], "from where you are is no trip to remember")
+        XCTAssertEqual(trip.resets, 1, "the first destination leaves now")
+        trip.from = place("Thun", 7.63)
+        XCTAssertTrue(ends.choose(place("Olten", 7.90)))
+        XCTAssertEqual(trip.resets, 1, "another destination keeps the time")
+        XCTAssertEqual(Set(remembered), ["Bern", "Olten", "Thun → Olten"])
+    }
+
+    func testARecentTripLeavesNowAndAddsNoPlace() {
+        trip.to = place("Basel", 7.59)
+        XCTAssertTrue(ends.choose(from: place("Bern", 7.44), to: place("Thun", 7.63)))
+        XCTAssertEqual([trip.from?.name, trip.to?.name], ["Bern", "Thun"])
+        XCTAssertEqual(trip.resets, 1)
+        XCTAssertEqual(remembered, ["Bern → Thun"])
+    }
+
+    func testWhatIsOpenedFromOutsideStartsWhereYouAreNow() {
+        (trip.from, trip.to) = (place("Thun", 7.63), place("Basel", 7.59))
+        ends.startAfresh()
+        XCTAssertNil(trip.from)
+        XCTAssertEqual(trip.resets, 1)
+        XCTAssertTrue(ends.choose(place("Dropped pin", 7.44, .pin)))
+        XCTAssertEqual(remembered, [], "neither a pin nor the trip left behind")
+    }
+
+    func testBothEndsAtOneSpotAreRefused() {
+        trip.from = place("Bern", 7.44)
+        XCTAssertFalse(ends.choose(place("Bern again", 7.4401)))
+        XCTAssertFalse(ends.choose(from: place("Thun", 7.63), to: place("Thun", 7.63)))
+        XCTAssertNil(trip.to)
+        XCTAssertEqual(trip.from?.name, "Bern")
+        XCTAssertEqual(trip.resets, 0)
+        XCTAssertEqual(remembered, [])
+    }
+}

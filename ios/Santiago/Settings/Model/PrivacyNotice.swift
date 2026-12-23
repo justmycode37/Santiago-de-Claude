@@ -30,7 +30,7 @@ enum PrivacyNotice {
     static let fallbacks: [PrivacyHost] = [
         .init(name: "Photon (Komoot)", domains: ["photon.komoot.io"], gets: "What you search and the middle of the map to about 100 m, or a point you tap to about 1 m."),
         .init(name: "swisstopo", domains: ["api3.geo.admin.ch"], gets: "What you search."),
-        .init(name: "OpenStreetMap", domains: ["api.openstreetmap.org", "overpass-api.de"], gets: "Which places are in your results, for their opening hours."),
+        .init(name: "OpenStreetMap", domains: ["api.openstreetmap.org"], gets: "Which places are in your results, for their opening hours."),
         .init(name: "Wikidata", domains: ["www.wikidata.org"], gets: "Which places are in your results, for their photos."),
     ]
 
