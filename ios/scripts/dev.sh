@@ -27,7 +27,7 @@ device() { # the simulator of slot $1, made when it is not there
   [ -n "$id" ] || id=$(xcrun simctl create "Santiago $1" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
   echo "$id"
 }
-summary() { grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination" | sort -u | head -${1:-60}; }
+summary() { grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination|sandbox-exec" | sort -u | head -${1:-60}; }
 in_slot() { # runs "$0 $@" with a free simulator in $SLOT
   local s
   while :; do
