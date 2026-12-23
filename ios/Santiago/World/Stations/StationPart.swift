@@ -18,10 +18,10 @@ final class StationPart: WorldPart {
     }
     /// What stays of a mesh once its numbers are in the buffer.
     nonisolated private struct Head: Sendable {
-        let step: Float, pieces: [StationMesh.Piece], triangles: [SIMD3<Int32>]
+        let step: Float, pieces: [WorldStationMesh.Piece], triangles: [SIMD3<Int32>]
         let wells: Range<Int>, tails: Range<Int>, letters: Range<Int>, glass: Range<Int>, wires: Range<Int>, panes: Range<Int>
         let indices: Int, mouths: Int, bytes: Int
-        init(_ m: StationMesh) {
+        init(_ m: WorldStationMesh) {
             (step, pieces, wells, tails, letters, glass, wires, panes) = (m.step, m.pieces, m.wells, m.tails, m.letters, m.glass, m.wires, m.panes)
             triangles = m.pieces.map { SIMD3(Int32($0.spans[0].count / 3), Int32($0.spans[1].count / 3), Int32($0.spans[2].count / 3)) }
             func up(_ v: Int) -> Int { (v + 255) / 256 * 256 }
@@ -127,7 +127,7 @@ final class StationPart: WorldPart {
         return (SIMD3(c.x + Double(low.x), c.y + Double(low.y), f.up(s.level + Double(low.z))), SIMD3(c.x + Double(high.x), c.y + Double(high.y), f.up(s.level + Double(high.z))))
     }
 
-    private func sees(_ f: WorldFrame, _ s: Standing, _ p: StationMesh.Piece) -> Bool {
+    private func sees(_ f: WorldFrame, _ s: Standing, _ p: WorldStationMesh.Piece) -> Bool {
         let b = box(f, s, p.low, p.high)
         return p.low.x <= p.high.x && f.sees(low: b.low, high: b.high)
     }
@@ -196,12 +196,12 @@ final class StationPart: WorldPart {
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> StationMesh? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>) async -> WorldStationMesh? {
         guard let plan = try? file.plan(row) else { return nil }
-        return StationMesh(plan, reach: Float(file.rows[row].reach), letters: letters, apart: apart)
+        return WorldStationMesh(plan, reach: Float(file.rows[row].reach), letters: letters, apart: apart)
     }
 
-    @concurrent nonisolated private static func copy(_ m: StationMesh, _ h: Head, _ p: Place) async {
+    @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {
         m.vertices.withUnsafeBytes { if let b = $0.baseAddress { p.to.copyMemory(from: b, byteCount: $0.count) } }
         m.indices.withUnsafeBytes { if let b = $0.baseAddress { (p.to + h.indices).copyMemory(from: b, byteCount: $0.count) } }
         m.mouths.withUnsafeBytes { if let b = $0.baseAddress { (p.to + h.mouths).copyMemory(from: b, byteCount: $0.count) } }

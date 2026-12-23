@@ -12,7 +12,7 @@ nonisolated enum StationTone: UInt8, Sendable, CaseIterable {
 
 /// A corner as the graphics chip gets it: 16 bytes.
 nonisolated struct StationVertex: BitwiseCopyable, Equatable, Sendable {
-    /// Steps of `StationMesh.step`, round the station's middle and over its level.
+    /// Steps of `WorldStationMesh.step`, round the station's middle and over its level.
     var x: Int16, y: Int16, z: Int16
     var tone: UInt8
     /// 255: open to the sky, less: shade that is always there.
@@ -37,7 +37,7 @@ nonisolated enum StationLevel: Int, CaseIterable, Sendable { case near, middle, 
 nonisolated struct StationLetter: Sendable { var u0: Float, v0: Float, u1: Float, v1: Float, advance: Float }
 
 /// One station, ready to be drawn: made from its plan in one go, off the main thread.
-nonisolated struct StationMesh: Sendable {
+nonisolated struct WorldStationMesh: Sendable {
     /// A piece of some 100 m of a station and where its triangles are at each level.
     struct Piece: Sendable {
         var low = SIMD3<Float>(repeating: .infinity), high = SIMD3<Float>(repeating: -.infinity)
@@ -549,7 +549,7 @@ private nonisolated struct Builder {
     /// The solid triangles of each piece.
     func cells() -> [[Int32]] {
         guard !solid.isEmpty else { return [] }
-        let size = StationMesh.piece / step
+        let size = WorldStationMesh.piece / step
         var low = SIMD2<Float>(repeating: .infinity), high = -low
         func middle(_ s: Solid) -> SIMD2<Float> { let a = vertices[Int(s.a)], b = vertices[Int(s.b)], c = vertices[Int(s.c)]; return SIMD2(Float(a.x) + Float(b.x) + Float(c.x), Float(a.y) + Float(b.y) + Float(c.y)) / 3 }
         for s in solid { let m = middle(s); low = simd_min(low, m); high = simd_max(high, m) }
