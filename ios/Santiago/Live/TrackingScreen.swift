@@ -37,6 +37,7 @@ struct TrackingScreen: View {
                     .padding(.bottom, 24)
                 }
                 .sceneScroll()
+                .softEdges()
                 .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
             } else if wasFollowed {
                 SheetNote("This journey has ended", symbol: "flag.checkered").frame(maxHeight: .infinity, alignment: .top)

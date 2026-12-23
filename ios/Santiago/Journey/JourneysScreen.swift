@@ -42,6 +42,7 @@ struct JourneysScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
+        .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) {
             JourneyHeader(title: store.join != nil ? Text("Join this trip") : isPage ? Text("Timetable") : Text("Journeys"),
                           onBack: hasBack ? { if app.path.last == .journeys { app.path.removeLast() } } : nil) { store.end(); app.popToRoot() }

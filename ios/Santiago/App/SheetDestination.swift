@@ -18,7 +18,6 @@ struct SheetDestination: View {
         case .station3D, .station3DWalk: EmptyView() // (over the whole screen: AppModel.open)
         case .addons: AddonsScreen()
         case .vehicle(let key): VehicleCardScreen(key: key)
-        case .trips: TripsScreen()
         case .stations3D: StationsScreen()
         case .line: LineCardScreen()
         case .outdoor(let route): OutdoorDestination(route: route)

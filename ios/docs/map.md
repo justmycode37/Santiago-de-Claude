@@ -58,7 +58,7 @@ app.map.setCamera(center: c, distance: 380, duration: 1, curve: .linear)        
 app.map.follow = .location                     // .none, .location, .heading
 ```
 
-- Nothing has to allow for the sheet: `insets` (set by `MapScreen` from `app.sheetHeight`) are MapLibre's content inset, so
+- Nothing has to allow for the sheet: `insets` (set by `MapPage` from `app.sheetHeight`) are MapLibre's content inset, so
   the middle, `fit` and the map's source keep clear of it and move up with it.
 - Before the map has a size, moves are kept and made then.
 - Any move ends `follow`. A pan by the traveller ends it too.
@@ -77,7 +77,7 @@ app.map.releaseCamera(self)                                                     
 ```
 
 `app.map.isCovered` says that nobody sees the map (the sheet pulled all the way up, Settings, the AR camera): what moves on
-it stands still meanwhile. `MapScreen` sets it.
+it stands still meanwhile. `MapPage` sets it.
 
 `onUserGesture(self) { gesture in … }` tells of every gesture (`.pan .zoom .rotate .pitch`).
 
@@ -109,7 +109,7 @@ final class CinemaLayer: MapLayer {
 }
 ```
 
-Added once in `MapScreen.addLayers()`: `app.map.add(CinemaLayer(store: cinema))`. `app.map.remove(layer)` takes it off
+Added once in `MapPage.addLayers()`: `app.map.add(CinemaLayer(store: cinema))`. `app.map.remove(layer)` takes it off
 with all it drew.
 
 - **`setMarkers` and `setShapes` take the whole list**; the map finds what changed by `id`. Give things stable ids.

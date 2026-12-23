@@ -1,20 +1,22 @@
+import AVFoundation
 import SwiftUI
 
 /// The side menu (docs/layout.md): its words slide in over the page, which blurs behind them. No panel and no edge.
 struct SideMenu: View {
     let menu: MenuState
-    @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.accessibilityReduceTransparency) private var isOpaque
     @Environment(\.layoutDirection) private var direction
 
+    private var isMirrored: Bool { direction == .rightToLeft }
+
+    /// (`progress` is not read here but in `MenuFade` alone: read here, every line of the menu would be made again at each frame)
     var body: some View {
-        let p = menu.progress, away = still ? 0 : (p - 1) * 170 * (direction == .rightToLeft ? -1 : 1)
         ZStack {
-            ground.opacity(p).contentShape(Rectangle()).onTapGesture { menu.close() }.accessibilityHidden(true)
-            SideMenuList(menu: menu)
-                .offset(x: away)
-                .opacity(p)
-            VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu) }.opacity(max(0, p * 2 - 1))
+            if !MenuPart.ground.isLeftOut {
+                ground.modifier(MenuFade(menu: menu)).contentShape(Rectangle()).onTapGesture { menu.close() }.accessibilityHidden(true)
+            }
+            if !MenuPart.list.isLeftOut { SideMenuList(menu: menu).modifier(MenuFade(menu: menu, slides: true)) }
+            if !MenuPart.foot.isLeftOut { VStack { Spacer(minLength: 0); SideMenuFoot(menu: menu) }.modifier(MenuFade(menu: menu, from: 0.5)) }
         }
         .allowsHitTesting(menu.isOpen)
         .accessibilityHidden(!menu.isOpen)
@@ -26,13 +28,13 @@ struct SideMenu: View {
     @ViewBuilder private var ground: some View {
         if isOpaque { Palette.sheet.ignoresSafeArea() } else {
             LinearGradient(stops: [.init(color: Palette.sheet.opacity(0.9), location: 0.25), .init(color: Palette.sheet.opacity(0.7), location: 0.6), .init(color: Palette.sheet.opacity(0.3), location: 1)],
-                           startPoint: .leading, endPoint: .trailing)
+                           startPoint: isMirrored ? .trailing : .leading, endPoint: isMirrored ? .leading : .trailing) // (a gradient does not turn round by itself)
                 .ignoresSafeArea()
         }
     }
 }
 
-/// The pages, the trips and what is not needed every day.
+/// The pages, and what is not needed every day.
 private struct SideMenuList: View {
     let menu: MenuState
     @Environment(AppModel.self) private var app
@@ -50,12 +52,12 @@ private struct SideMenuList: View {
                     MenuRow(p.title, symbol: p.symbol, isLarge: true) { menu.close(); app.show(p) }
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])
                 }
-                SideMenuTrips(menu: menu)
-                heading("More")
-                if addons.isEnabled(.ar) { MenuRow("AR camera", symbol: "camera.viewfinder") { menu.close(); app.arContext = nil; app.showAR = true } }
-                if addons.isEnabled(.station3D) { MenuRow("Stations in 3D", symbol: "cube.transparent") { menu.close(); app.open(.stations3D) } }
+                Text("More").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+                MenuRow("Stations in 3D", symbol: "cube.transparent") { menu.close(); with(.station3D) { app.open(.stations3D) } }
+                if Self.hasCamera { MenuRow("AR camera", symbol: "camera.viewfinder") { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } } }
                 MenuRow("Follow a train", symbol: "tram") { menu.close(); followATrain() }
                 MenuRow("Saved places", symbol: "star") { menu.close(); search.page = .saved }
+                MenuRow("Events", symbol: "calendar") { menu.close(); with(.events) { app.open(.events) } }
                 if let here = outdoors.mapHere { // (of the slopes you are on)
                     MenuRow("Piste map", symbol: "map") { menu.close(); outdoors.open(here.map, of: here.area, openURL) }
                         .accessibilityHint(here.map.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
@@ -72,7 +74,19 @@ private struct SideMenuList: View {
         .softEdges()
     }
 
-    private func heading(_ title: LocalizedStringKey) -> some View { MenuHeading(title) }
+    /// (what the phone cannot do is not in the menu; the simulator shows it for the pictures)
+    private static let hasCamera: Bool = {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        AVCaptureDevice.default(for: .video) != nil
+        #endif
+    }()
+
+    /// What an add-on shows; one that is off is offered instead.
+    private func with(_ addon: Addon, _ show: () -> Void) {
+        if addons.isEnabled(addon) { show() } else { app.openSettings(at: .addon(addon)) }
+    }
 
     /// The map from near, with what runs on it: a tap on a vehicle follows it.
     private func followATrain() {
@@ -83,20 +97,13 @@ private struct SideMenuList: View {
     }
 }
 
-struct MenuHeading: View {
-    let title: LocalizedStringKey
-    init(_ title: LocalizedStringKey) { self.title = title }
-    var body: some View {
-        Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
-    }
-}
-
 /// A line of the menu: a thin symbol and its word.
 struct MenuRow: View {
     let title: LocalizedStringKey
     let symbol: String
     var isLarge = false
     let action: () -> Void
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
     init(_ title: LocalizedStringKey, symbol: String, isLarge: Bool = false, action: @escaping () -> Void) {
         (self.title, self.symbol, self.isLarge, self.action) = (title, symbol, isLarge, action)
@@ -105,10 +112,10 @@ struct MenuRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                Image(symbol: symbol).font(isLarge ? .title3.weight(.medium) : .body).frame(width: 28).accessibilityHidden(true)
+                Image(symbol: symbol).font(isLarge ? .title3.weight(.medium) : .body).frame(width: 28 * scale).accessibilityHidden(true)
                 Text(title).font(isLarge ? .title3.weight(.semibold) : .body)
             }
-            .frame(maxWidth: .infinity, minHeight: isLarge ? 50 : 44, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: (isLarge ? 50 : 44) * max(1, scale * 0.8), alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressFade())

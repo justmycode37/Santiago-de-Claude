@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What floats over the map while a journey is followed, in the slot at the top (App/TopBar.swift): the trip on one line of glass
+/// What floats over the map while a journey is followed, in the slot at the top (Map/MapTopBar.swift): the trip on one line of glass
 /// (`JourneyPill`). On another screen than the journey's it says what to do now too, and a tap leads back.
 struct TripPill: View {
     @Environment(AppModel.self) private var app

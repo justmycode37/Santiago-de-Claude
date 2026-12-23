@@ -22,6 +22,7 @@ struct VehicleCardScreen: View {
                 .padding(.bottom, 24)
         }
         .sceneScroll()
+        .softEdges()
         .safeAreaBar(edge: .bottom, spacing: 0) { actions }
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

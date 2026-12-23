@@ -15,6 +15,7 @@ struct LineCardScreen: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 24)
         }
+        .softEdges()
         .safeAreaBar(edge: .bottom, spacing: 0) {
             TimelineView(.periodic(from: .now, by: 3)) { _ in nearest }
         }
