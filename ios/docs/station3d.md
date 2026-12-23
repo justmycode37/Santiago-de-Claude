@@ -44,6 +44,7 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
 - **Building it again.** A new way, eye height, the whole station and light or dark each build the station off the main actor;
   what was there stays and works until the new one is ready. Whatever is asked for goes into `StationSceneController.wish`, which every
   build reads whole, so a build overtaken by a tap loses nothing; `settle` then goes on from where the traveller is by that time.
+  Putting a finished build in its place takes the main actor some 10 to 20 ms of processor time on the Mac (Zürich HB, Bern).
 - **Position.** `IndoorNavigator` feeds GPS, compass, steps and air pressure to the filter while a view is open and for ten
   minutes after. `IndoorNavigator.shared.sign(text)` takes what the AR camera reads. Nothing leaves the phone.
 

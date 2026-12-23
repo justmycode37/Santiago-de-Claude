@@ -128,11 +128,13 @@ final class StationSceneController {
 
     // MARK: - Building
 
-    struct Built: Sendable { var plan: StationPlan; var world: StationWorld }
+    /// (its nodes belong to no scene yet: whoever built them hands them over)
+    struct Built: @unchecked Sendable { var plan: StationPlan; var nodes: [SCNNode]; var bodies: [SCNMaterial] }
     @concurrent
     static func build(_ model: Station3D.Model, _ solid: Station3D.Solid, _ w: Wish, _ look: StationLook) async -> Built {
         let p = StationPlan(model: model, solid: solid, route: w.route, showAll: w.showsAll, firstPerson: w.firstPerson)
-        return Built(plan: p, world: .make(p, look: look))
+        let (nodes, bodies) = nodes(of: .make(p, look: look), look: look, eye: p.firstPerson)
+        return Built(plan: p, nodes: nodes, bodies: bodies)
     }
     /// (the tests have one that takes its time)
     var builder: @concurrent @Sendable (Station3D.Model, Station3D.Solid, Wish, StationLook) async -> Built = StationSceneController.build
@@ -149,7 +151,7 @@ final class StationSceneController {
         shownWay = w.way
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0
-        install(b.world)
+        install(b)
         ambient = StationVehicle.ambient(plan, given: given, shown: trains)
         drawTraffic()
         drawWay()
@@ -161,18 +163,29 @@ final class StationSceneController {
         return true
     }
 
-    private func install(_ w: StationWorld) {
+    private func install(_ b: Built) {
         for n in world.childNodes { n.removeFromParentNode() }
-        bodies = []
-        let eye = plan.firstPerson
-        func add(_ d: MeshData, _ kind: StationMaterials.Kind, order: Int = 0, cutaway: Bool = true, lines: Bool = false) {
-            let m = StationMaterials.make(kind, look: look, eyeHeight: eye, cutaway: cutaway)
+        for n in b.nodes { world.addChildNode(n) }
+        bodies = b.bodies
+        scene.background.contents = StationPictures.colour(look.sky)
+        applyCut()
+    }
+
+    /// The station's meshes with their materials and pictures: at eye height too much for the main actor between two frames.
+    nonisolated private static func nodes(of w: StationWorld, look: StationLook, eye: Bool) -> ([SCNNode], [SCNMaterial]) {
+        var nodes: [SCNNode] = [], bodies: [SCNMaterial] = []
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0
+        defer { SCNTransaction.commit() }
+        func add(_ d: MeshData, _ kind: @autoclosure () -> StationMaterials.Kind, order: Int = 0, cutaway: Bool = true, lines: Bool = false) {
+            guard !d.isEmpty else { return }
+            let kind = kind(), m = StationMaterials.make(kind, look: look, eyeHeight: eye, cutaway: cutaway)
             // (from inside a lift its glass is not seen)
             if eye, case .glass = kind { m.isDoubleSided = false }
             guard let g = StationMaterials.geometry(d, m, lines: lines) else { return }
             let n = SCNNode(geometry: g)
             n.renderingOrder = order
-            world.addChildNode(n)
+            nodes.append(n)
             bodies.append(m)
         }
         add(w.body, .body)
@@ -189,8 +202,7 @@ final class StationSceneController {
         add(w.glass, .glass, order: 4)
         add(w.wayGlass, .glass, order: 5, cutaway: false)
         add(w.wayLines, .line, order: 5, cutaway: false, lines: true)
-        scene.background.contents = StationPictures.colour(look.sky)
-        applyCut()
+        return (nodes, bodies)
     }
 
     func setLook(_ l: StationLook) async {
