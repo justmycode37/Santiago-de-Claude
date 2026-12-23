@@ -8,6 +8,8 @@ final class Outdoors {
     let hikes = HikeStore()
     let skiTrip: SportTripPlanner
     let bikeTrip: SportTripPlanner
+    /// "Ski route" and "Bike route" on a place's card.
+    private let skiPlaces: SportPlaceActions, bikePlaces: SportPlaceActions
 
     init(app: AppModel) {
         /// Your position, when it is not older than a quarter of an hour.
@@ -19,10 +21,23 @@ final class Outdoors {
         }
         skiTrip = trip(ski)
         bikeTrip = trip(bike)
+        skiPlaces = SportPlaceActions(app: app, store: ski)
+        bikePlaces = SportPlaceActions(app: app, store: bike)
     }
 
     func store(_ sport: Sport) -> SportStore { sport == .ski ? ski : bike }
-    var sports: [(store: SportStore, trip: SportTripPlanner, addon: Addon)] { [(ski, skiTrip, .ski), (bike, bikeTrip, .mtb)] }
+    var sports: [(store: SportStore, trip: SportTripPlanner, places: SportPlaceActions, addon: Addon)] { [(ski, skiTrip, skiPlaces, .ski), (bike, bikeTrip, bikePlaces, .mtb)] }
+
+    /// The piste map open over everything.
+    var openMap: OpenMap?
+    struct OpenMap: Identifiable {
+        var area: SportAreaInfo
+        var map: PisteMap
+        var id: URL { map.url }
+    }
+
+    /// Around a trail or an area on the map: clear of the map's buttons.
+    static let mapPadding: CGFloat = 64
 }
 
 /// Puts the outdoor stores into the environment and tells them where you are, what the map shows, which add-ons are on and what
@@ -31,6 +46,7 @@ struct OutdoorStores: ViewModifier {
     let app: AppModel
     @State private var outdoors: Outdoors
     @State private var tripAddons = TripAddons()
+    @State private var placeAddons = PlaceAddons()
     @State private var lastFix = Date.distantPast
     @Environment(Addons.self) private var addons
     @Environment(\.scenePhase) private var scenePhase
@@ -59,12 +75,17 @@ struct OutdoorStores: ViewModifier {
         content
             .environment(outdoors)
             .environment(tripAddons)
+            .environment(placeAddons)
             .onChange(of: on, initial: true) { _, _ in switchAddons() }
             .onChange(of: trip) { _, _ in updateTrip() }
             .onChange(of: way(outdoors.ski)) { _, _ in outdoors.skiTrip.follow() }
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
             .onChange(of: app.map.visibleBounds, initial: true) { _, _ in showRegion() }
             .onChange(of: app.location.location) { _, _ in readFixes() }
+            .onChange(of: app.path) { old, new in follow(old, new) }
+            .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
+            .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
+            .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background { outdoors.sports.forEach { $0.store.recorder.save() } }
             }
@@ -72,15 +93,49 @@ struct OutdoorStores: ViewModifier {
                 guard url.isFileURL else { return }
                 let isOn = addons.isEnabled(.hiking)
                 Task { await outdoors.hikes.receive(url, isOn: isOn) }
+                // (its page, or the add-ons, are in the sheet under them)
+                app.showSettings = false
                 if !isOn { app.open(.addons) }
             }
+    }
+
+    // MARK: The sheet and the map in step
+
+    /// A way or a hike goes from the map with its screen.
+    private func follow(_ old: [SheetRoute], _ new: [SheetRoute]) {
+        func left(_ route: OutdoorRoute) -> Bool { old.contains(.outdoor(route)) && !new.contains(.outdoor(route)) }
+        for s in outdoors.sports.map(\.store) where left(.way(s.sport)) && s.isShown {
+            if s.way?.trip == nil { s.close() } else { s.isShown = false }
+        }
+        let hikes = outdoors.hikes, isList = new.contains(.outdoor(.hikes))
+        if !isList { hikes.closeList() }
+        if let shown = hikes.shown, !new.contains(.outdoor(.hike(shown.id))) { hikes.close() } else if hikes.isLoading, !new.contains(where: \.isHike) { hikes.close() }
+        if isList, !hikes.isListOpen { hikes.openList() }
+    }
+
+    /// The part of a journey that was tapped, or a way that is over.
+    private func showWay(_ s: SportStore) {
+        let route = SheetRoute.outdoor(.way(s.sport))
+        if s.isShown {
+            if !app.path.contains(route) { app.open(route) }
+        } else if app.path.contains(route) {
+            app.path.removeAll { $0 == route }
+        }
+    }
+
+    /// A GPX file was opened: its page, over the list.
+    private func showHike() {
+        guard let hike = outdoors.hikes.shown, !app.path.contains(.outdoor(.hike(hike.id))) else { return }
+        app.path = [.outdoor(.hikes), .outdoor(.hike(hike.id))]
+        app.searching = false
+        if app.detent == .peek { app.detent = .half }
     }
 
     private func switchAddons() {
         for s in outdoors.sports {
             let isOn = addons.isEnabled(s.addon)
             s.store.setOn(isOn)
-            if isOn { tripAddons.add(s.trip) } else { tripAddons.remove(s.trip) }
+            if isOn { tripAddons.add(s.trip); placeAddons.add(s.places) } else { tripAddons.remove(s.trip); placeAddons.remove(s.places) }
         }
         if addons.isEnabled(.hiking) {
             Task { await outdoors.hikes.readWaiting() }
@@ -88,7 +143,15 @@ struct OutdoorStores: ViewModifier {
             outdoors.hikes.closeList()
             outdoors.hikes.close()
         }
+        app.path.removeAll { if case .outdoor(let r) = $0 { return !isOn(r) } else { return false } }
         updateTrip()
+    }
+
+    private func isOn(_ r: OutdoorRoute) -> Bool {
+        switch r {
+        case .area(let s, _), .lift(let s, _, _), .place(let s, _, _), .way(let s): return addons.isEnabled(s == .ski ? .ski : .mtb)
+        case .hikes, .hike: return addons.isEnabled(.hiking)
+        }
     }
 
     private func updateTrip() {

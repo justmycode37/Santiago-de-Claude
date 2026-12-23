@@ -1,0 +1,93 @@
+import SwiftUI
+
+/// The outdoor add-ons' screens in the sheet (`SheetRoute.outdoor`).
+enum OutdoorRoute: Hashable {
+    case area(Sport, String)
+    /// An area and the lift's or place's index in its file.
+    case lift(Sport, String, Int)
+    case place(Sport, String, Int)
+    /// The way asked for, or the add-on's part of a journey (`SportStore.way`).
+    case way(Sport)
+    case hikes
+    case hike(String)
+
+    /// What a tap on the map opens: the next one takes its place, as pins do on Apple Maps.
+    var isCard: Bool {
+        switch self {
+        case .area, .lift, .place: return true
+        case .way, .hikes, .hike: return false
+        }
+    }
+}
+
+extension SheetRoute {
+    var isHike: Bool { if case .outdoor(.hike) = self { return true } else { return false } }
+}
+
+struct OutdoorDestination: View {
+    let route: OutdoorRoute
+
+    var body: some View {
+        switch route {
+        case .area(let sport, let id): SportAreaScreen(sport: sport, id: id)
+        case .lift(let sport, let area, let i): SportLiftScreen(sport: sport, areaID: area, index: i)
+        case .place(let sport, let area, let i): SportPlaceScreen(sport: sport, areaID: area, index: i)
+        case .way(let sport): SportWayScreen(sport: sport)
+        case .hikes: HikesScreen()
+        case .hike(let id): HikeScreen(id: id)
+        }
+    }
+}
+
+extension AppModel {
+    /// Closes a card, and what was opened from it.
+    func close(_ route: OutdoorRoute) { if let i = path.lastIndex(of: .outdoor(route)) { path.removeSubrange(i...) } }
+
+    /// Something of an outdoor map was tapped: its card, in place of the last one's.
+    func openCard(_ route: OutdoorRoute) {
+        if case .outdoor(let last) = path.last, last.isCard {
+            path[path.count - 1] = .outdoor(route)
+            if detent == .peek { detent = .half }
+        } else {
+            open(.outdoor(route))
+        }
+    }
+
+    /// A way on skis or by bike to a place, on its screen.
+    func openWay(_ store: SportStore, to end: SportStore.End) {
+        if !path.contains(.outdoor(.way(store.sport))) { open(.outdoor(.way(store.sport))) } else { path.removeSubrange((path.lastIndex(of: .outdoor(.way(store.sport)))! + 1)...) }
+        store.go(to: end)
+    }
+
+    /// A start for a way: the one shown is worked out again from there, else the map waits for a place to go to.
+    func startWay(_ store: SportStore, at title: String, _ p: SportPoint) {
+        let hadWay = store.way != nil && store.way?.trip == nil
+        store.start(at: title, p)
+        if hadWay, let i = path.lastIndex(of: .outdoor(.way(store.sport))) {
+            path.removeSubrange((i + 1)...)
+        } else {
+            popToRoot()
+            detent = .peek
+        }
+    }
+
+    /// Whether the sheet shows a journey: an add-on's part of it is on the map then.
+    var showsJourney: Bool {
+        path.contains { route in
+            switch route {
+            case .journeys, .journeyDetail, .tracking: return true
+            default: return false
+            }
+        }
+    }
+}
+
+extension SportStore {
+    /// The way is on the map: its card is open, or it is part of the journey on screen.
+    func isWayOnMap(_ app: AppModel) -> Bool { isOn && way != nil && (isShown || (way?.trip != nil && app.showsJourney)) }
+}
+
+extension Color {
+    /// As drawn on the sheet, light or dark.
+    init(_ ink: SportInk) { self.init(light: ink.light, dark: ink.dark) }
+}
