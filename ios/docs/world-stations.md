@@ -23,7 +23,7 @@ the meshes off the main thread when a station comes near.
 
 ## The file
 
-`Resources/Stations/stations.bin`, 3.0 MB for 1,921 stations: a head, a table (place, reach, lowest and highest point, where its data is), then each
+`Resources/Stations/stations.bin`, 3.1 MB for 1,921 stations: a head, a table (place, reach, lowest and highest point, where its data is), then each
 station deflated by itself, so one is read without the others. Numbers are metres round the station's middle in steps of 2 cm, heights above its `level`.
 A station is a list of records: platforms (ring, holes, heights, kerb, which sides have a track), tracks (line, gauge, bridge), roofs and buildings (corners,
 triangles, thickness, the id they replace), columns, flights, lifts, decks, masts, things (kind, place, direction, text). `StationFile` reads it, and
@@ -64,11 +64,22 @@ Measured on 23 December 2026 on a busy Mac (release build, a flight round each s
 
 | | Mesh made in | Its size | Triangles in view, at most | Draw calls, at most | `prepare`, half / 99 % |
 |---|---|---|---|---|---|
-| Uster | 0.9 ms | 0.4 MB | 9,213 | 11 | 0.010 / 0.015 ms |
-| Olten | 2.9 ms | 1.2 MB | 28,537 | 14 | 0.006 / 0.011 ms |
-| Zürich HB | 5.5 ms | 3.0 MB | 71,967 | 16 | 0.009 / 0.037 ms |
+| Uster | 0.9 ms | 0.4 MB | 9,938 | 11 | 0.010 / 0.075 ms |
+| Olten | 3.4 ms | 1.4 MB | 32,818 | 14 | 0.007 / 0.017 ms |
+| Zürich HB | 5.9 ms | 3.2 MB | 74,172 | 14 | 0.009 / 0.030 ms |
 
 ## Checks
 
 `check.py` compares every station with the laser scan and lists the worst: platform tops within 0.15 m, edges within 0.5 m (medians), nothing floating or sunk,
 no outlines crossing, no platform on a track. Classes of errors are mended in the baker, not single stations.
+
+On 23 December 2026, all 1,927 stations (1,921 have something above the ground; a minute to run), metres off, half / 90 % / 95 % of them under:
+
+| | Half | 90 % | 95 % | Of |
+|---|---|---|---|---|
+| Platform tops | 0.00 | 0.08 | 0.30 | 2,910 platforms (their height is fitted to the same scan, so this shows where the fit fails, not how true the scan is) |
+| Platform edges | 0.10 | 0.34 | 0.48 | 474,712 points of SBB's |
+| Roofs | 0.14 | 0.50 | 1.59 | 2,974 roofs and buildings |
+
+What is left, by `check.txt`: stations rebuilt after the scan (Châtel-St-Denis lies 3.8 m under the old land, Duggingen 3 m over it), steep funicular platforms with a step where the survey has a staircase (34),
+and five tracks the survey draws through a platform.
