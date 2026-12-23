@@ -145,13 +145,13 @@ def roofs(b):
         b.prism(rect(-13.9, 11.5, 13.9, 22), 564.5, 566.2, W, top=False)
         z = lambda x: 566.22 + (14.85 - abs(x)) * t
         for s in (1, -1):  # glass on the slopes
-            pane(b, [(s * 0.15, 13.0, z(0.15)), (s * 8.4, 13.0, z(8.4)), (s * 8.4, 24.4, z(8.4)), (s * 0.15, 24.4, z(0.15))], s, 9)
+            pane(b, [(s * 0.15, 13.0, z(0.15)), (s * 8.4, 13.0, z(8.4)), (s * 8.4, 24.4, z(8.4)), (s * 0.15, 24.4, z(0.15))], s)
         # behind: a gable running out into half a cone over the bow
         s_ = 566.25; e = 14.25; apex = (0.0, -21.8, s_ + e * t); ph = math.degrees(math.acos(e / 16.0)); ang = [math.radians(-180 + ph + (180 - 2 * ph) * i / b.pick(20, 8, 3)) for i in range(b.pick(20, 8, 3) + 1)]
         ring = [(CX + 16.0 * math.cos(a), CY + 16.0 * math.sin(a), 566.95 if -165 < math.degrees(a) < -15 else 566.5) for a in ang]
         for s in (1, -1):
             q = [(s * e, ring[0][1], s_), (s * e, -11.5, s_), (0, -11.5, apex[2]), apex]; b.face(q if s > 0 else q[::-1], 'zinc')
-            zz = lambda x: s_ + (e - abs(x)) * t; pane(b, [(s * 0.15, -21.6, zz(0.15)), (s * 7.9, -24.6, zz(7.9)), (s * 7.9, -16.1, zz(7.9)), (s * 0.15, -16.1, zz(0.15))], s, 7)
+            zz = lambda x: s_ + (e - abs(x)) * t; pane(b, [(s * 0.15, -21.6, zz(0.15)), (s * 7.9, -24.6, zz(7.9)), (s * 7.9, -16.1, zz(7.9)), (s * 0.15, -16.1, zz(0.15))], s)
         ring[0] = (-e, ring[0][1], s_); ring[-1] = (e, ring[-1][1], s_)
         for p, q in zip(ring, ring[1:]): b.face([p, q, apex], 'zinc')
         inner = [(p[0] + (apex[0] - p[0]) * 0.32, p[1] + (apex[1] - p[1]) * 0.32, p[2] + (apex[2] - p[2]) * 0.32) for p in ring]; mid = [q for q in inner if abs(q[0]) < 8.2]
@@ -160,18 +160,16 @@ def roofs(b):
         for s in (1, -1):  # the lean-to roofs at the sides
             r = rect(13.4, -13.3, 19.25, 13.3) if s > 0 else rect(-19.25, -13.3, -13.4, 13.3)
             b.roof(r, 566.2, [27, 27, 27, 90] if s > 0 else [27, 90, 27, 27], 'zinc', gable='zinc'); b.prism(rect(s * 13.4, -13.25, s * 19.2, 13.25), 564.5, 566.21, W)
-            k = math.tan(math.radians(27)); zz = lambda x: 566.2 + (19.25 - abs(x)) * k; pane(b, [(s * 14.2, -6.5, zz(14.2)), (s * 18.1, -6.5, zz(18.1)), (s * 18.1, 6.5, zz(18.1)), (s * 14.2, 6.5, zz(14.2))], s, 9)
+            k = math.tan(math.radians(27)); zz = lambda x: 566.2 + (19.25 - abs(x)) * k; pane(b, [(s * 14.2, -6.5, zz(14.2)), (s * 18.1, -6.5, zz(18.1)), (s * 18.1, 6.5, zz(18.1)), (s * 14.2, 6.5, zz(14.2))], s)
 
 
-def pane(b, q, s, n):
-    """Glass a hand's breadth over a slope, with its bars."""
+def pane(b, q, s):
+    """Glass a hand's breadth over a slope, in one calm sheet (its bars would be drawn lines)."""
     if b.lod == 2: return
     up = 0.07; q = [(x, y, z + up) for x, y, z in q]; b.face(q if s > 0 else q[::-1], 'glass')
     if b.lod: return
     a, c, d, e = q; low = lambda v: (v[0], v[1], v[2] - up)
     for v, w in zip(q, q[1:] + q[:1]): r = [low(v), low(w), w, v]; b.face(r if s > 0 else r[::-1], 'zinc')
-    for i in range(n + 1):
-        t = i / n; p0 = [a[k] + (e[k] - a[k]) * t for k in range(3)]; p1 = [c[k] + (d[k] - c[k]) * t for k in range(3)]; b.beam(p0, p1, 0.09, 0.1, 'zinc', caps=False)
 
 
 def chamfered(x, y, c):
@@ -235,13 +233,8 @@ def vault(b):
         cut = lambda z: 2.1 - 1.05 * max(0, (z - 588) / 9.6); R_ = [[(x, y, z) for x, y in chamfered(X, Y, min(cut(z), Y * 0.75))] for X, Y, z in prof]
         b.rings(R_, 'copper', 22, cap1='copper')
         if b.lod == 0:
-            for i in range(8):  # gilded ribs along the eight edges, seams between
+            for i in range(8):  # gilded ribs along the eight edges
                 b.seam([r[i] for r in R_], 0.26, 0.14, 'gold', lambda p: (p[0], p[1], max(0.2, (p[2] - 588) * 0.9)), sink=0.09)
-            few = [r for r, q in zip(R_, prof) if (q[0], q[2]) in simplify([(q[0], q[2]) for q in prof[:-1]], 0.05)]
-            for i, n in ((1, 12), (3, 11), (5, 12), (7, 11)):
-                for k in range(1, n):
-                    t = k / n; l = [[r[i][j] + (r[(i + 1) % 8][j] - r[i][j]) * t for j in range(3)] for r in few]
-                    b.seam(l, 0.12, 0.08, 'copper', lambda p: (p[0], p[1], max(0.2, (p[2] - 588) * 0.9)))
             for i in (0, 2, 4, 6):  # the gilded ornaments up the bevels
                 for j in range(1, len(R_) - 2): m = [(R_[j][i][k] + R_[j][(i + 1) % 8][k]) / 2 for k in range(3)]; b.ball(m[0], m[1], m[2], 0.26, 'gold', 5)
     for turn, d in ((0, 6.0), (90, 6.3), (180, 6.0), (270, 6.3)):
@@ -273,8 +266,6 @@ def lantern(b):
             b.sweep(p, [(0.68, 601.18), (0.85, 601.22), (0.85, 601.4), (0.7, 601.44)], 'gold')
             for x, y in p: b.lathe(x * 1.06, y * 1.06, [(0.13, 597.8), (0.11, 600.7)], 'gold', 6)
         pr = [(1.75, 601.6), (1.72, 602.2), (1.55, 602.75), (1.2, 603.25), (0.7, 603.65), (0.28, 603.8)]; b.rings([[(x, y, z) for x, y in oct_(r)] for r, z in (pr if b.lod == 0 else pr[::2] + pr[-1:])], 'copper', 18, cap1='copper')
-        if b.lod == 0:
-            for i in range(8): b.seam([(*oct_(r)[i], z) for r, z in pr], 0.14, 0.08, 'gold', lambda p: (p[0], p[1], max(0.1, p[2] - 602)), sink=0.05)
         b.lathe(0, 0, [(0.3, 603.75), (0.12, 603.95), (0.34, 604.15), (0.34, 604.3), (0.12, 604.5), (0.1, 604.75)], 'gold', 12)
         b.cross(0, 0, 604.7, 1.5, 1.5, 0.32, 'gold', swiss=True)
 
@@ -352,13 +343,6 @@ def tower(b):
         b.prism(offset(p, -0.25), 575.0, 576.2 if b.lod < 2 else 576.5, W); b.lod == 2 or b.sweep(offset(p, -0.25), [(-0.05, 576.0), (0.25, 576.1), (0.25, 576.5), (-0.6, 576.55)], W, least=0)
         prof = [(4.62, 4.15, 576.4), (4.6, 4.15, 578.5), (4.4, 4.0, 579.3), (4.1, 3.72, 579.85), (3.72, 3.38, 580.35), (3.3, 3.0, 580.8), (2.7, 2.45, 581.25), (2.0, 1.85, 581.7), (1.0, 0.95, 582.2), (0.4, 0.4, 582.55)]; prof = prof if b.lod == 0 else prof[::3] if b.lod == 1 else [prof[0], prof[3], prof[7]]
         ring = [[(mx + x, my + y, z) for x, y in (chamfered(X, Y, Y * 0.3) if b.lod < 2 else rect(-X * 0.96, -Y * 0.96, X * 0.96, Y * 0.96))] for X, Y, z in prof]; b.rings(ring, 'copper', 22, cap1='copper')
-        if b.lod == 0:
-            for i in range(8): b.seam([r[i] for r in ring], 0.18, 0.1, 'gold' if i % 2 else 'copper', lambda v: (v[0] - mx, v[1] - my, max(0.1, (v[2] - 578) * 1.1)), sink=0.07)
-            few = [r for r, q in zip(ring, prof) if (q[0], q[2]) in simplify([(q[0], q[2]) for q in prof[:-2]], 0.04)]
-            for i, n in ((1, 6), (3, 6), (5, 6), (7, 6)):
-                for k in range(1, n):
-                    l = [[r[i][j] + (r[(i + 1) % 8][j] - r[i][j]) * k / n for j in range(3)] for r in few]
-                    b.seam(l, 0.1, 0.07, 'copper', lambda v: (v[0] - mx, v[1] - my, max(0.1, (v[2] - 578) * 1.1)))
         if b.lod < 2:
             for sx in (-1, 1):
                 for sy in (-1, 1): b.lathe(mx + sx * 4.35, my + sy * 3.95, [(0.5, 576.4), (0.55, 577.2), (0.4, 577.9), (0, 578.3)], 'bronze', 8, 60)
