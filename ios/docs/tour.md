@@ -3,7 +3,7 @@
 Port of `src/onboarding.ts` (docs/onboarding.md in the web app). Code: `Santiago/Onboarding`.
 
 **The first start** opens on the map. `LocationCard`, once, says what the position is for and asks the system's question only on
-"Continue"; "Not now" leaves it to the location button.
+"Continue", where it can be declined.
 
 **The tour** (Settings › Take a tour) is a full-screen cover: welcome, demo, walking speed, access needs. Answers go straight into
 `Settings`. Its map (`DemoMapView`, an `MKMapView` of its own, since the app's belongs to `Map/`) is there from the welcome page on,
