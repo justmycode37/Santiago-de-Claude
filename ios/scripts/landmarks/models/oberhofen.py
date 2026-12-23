@@ -196,9 +196,9 @@ def north_east(b):
         if b.lod == 2: b.flat(rect(5.05, 5.5, 15.4, 15.15), 577.1, BROWN, up=False)
         for x in (9.95, 11.1): pole(b, x, 10.25, 584.0, 585.4, 0.08, 0.17)
     with b.part('north-east terrace'):
-        q = [(14.7, 4.45), (17.35, 4.45), (17.75, 9.75), (14.7, 9.85)]; b.prism(q, G, 570.0, W, top='paving')
+        q = [(14.4, 4.45), (17.35, 4.45), (17.75, 9.75), (14.4, 9.85)]; b.prism(q, G, 570.0, W, top='paving')
         if b.lod < 2:
-            for k, (a, c) in enumerate(zip(q[:3], q[1:])): P, l = b.on_wall(a, c); bar(b, P, -0.3 if k == 0 else 0, l + 0.3 if k == 2 else l, 569.8, 570.95, 0.1, -0.15)
+            for k, (a, c) in enumerate(zip(q[:3], q[1:])): P, l = b.on_wall(a, c); bar(b, P, 0, l, 569.8, 570.95, 0.1, -0.15)
         else: b.prism(q, 570.0, 570.9, SAND, top='paving')
 
 
