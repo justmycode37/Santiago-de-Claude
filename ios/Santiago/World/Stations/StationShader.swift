@@ -5,7 +5,7 @@ enum StationShader {
     private static let tones: [(UInt32, UInt32)] = [
         (0xE6E6E6, 0x2B2C2D), (0xD2D2D2, 0x242526), (0xCDCDCC, 0x1D1E1E), (0xE0E0E0, 0x434445), (0xA3A4A5, 0x8C8D8E), (0xE4E4E4, 0x5C5D5E), (0xFFFFFF, 0x3C3E40), (0xEAEAEA, 0x36383A), (0xE2E2E2, 0x434445), (0xC8C8C8, 0x2A2B2C),
         (0x176B87, 0x2C7D99), (0x3A4246, 0x202324), (0xFFFFFF, 0xF1F3F4), (0xC6C6C6, 0x525354), (0xD6D3CC, 0x5A5B5B), (0xD9DBDC, 0x8A8D8F), (0x8E9091, 0x7B7D7E), (0x3A3C3D, 0x202122),
-        (0xCDCDCC, 0x1D1E1E), (0xEBEBEB, 0x323334), (0xE4E4E4, 0x292A2B), (0xDCDDDE, 0x4A4C4E), (0x202122, 0x000000),
+        (0xCDCDCC, 0x1D1E1E), (0xEBEBEB, 0x323334), (0xE4E4E4, 0x292A2B), (0xDFE2E3, 0x3C3D3E),
     ]
 
     static var source: String {
@@ -16,7 +16,7 @@ enum StationShader {
     private static let body = """
     struct Corner { short x, y, z; uchar tone, shade; char nx, ny, nz, share; short u, v; };
     struct Mouth { float2 middle, along, size; float height, pad; };
-    constant int kTrack = 18, kKerb = 19, kStreet = 20, kPost = 5, kSign = 10, kInk = 11, kFace = 12, kGlass = 15, kPane = 21;
+    constant int kTrack = 18, kKerb = 19, kStreet = 20, kPost = 5, kSign = 10, kInk = 11, kFace = 12, kGlass = 15;
 
     /// `Place`: a, how much of it is there (0…1; below 0, the other pixels); b, metres of a step; c, see `forward`.
     struct Out {
@@ -96,8 +96,8 @@ enum StationShader {
         c *= 1 - 0.22 * saturate(-n.z);
         c *= 0.45 + 0.55 * in.shade;
         if (in.tone < 10 && in.tone != kTrack && in.tone != kKerb) c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.uv.y / 32) / 3.5) * (in.tone == 7 ? 1 : 0.0);
-        // Of petrol are only the walls of a station's houses, a little (`BuildingShader`'s); everything else is as white and grey as the map.
-        if (in.tone == 7) c *= dark ? float3(0.87, 1.04, 1.09) : float3(0.915, 0.965, 0.972);
+        // A little petrol, the houses' own: their walls, and as good as nothing of it on roofs. What lies on the ground is as grey as the map.
+        if (in.tone == 6 || in.tone == 7) c *= mix(float3(1), petrol(w), in.tone == 7 ? 1.0 : kRoofPetrol);
         return hazed(w, c, in.p);
     }
 
@@ -161,11 +161,30 @@ enum StationShader {
 
     fragment float4 glassFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& shown [[buffer(2)]]) {
         float3 n = normalize(in.n), e = normalize(in.p);
-        // (a roof has two faces one over the other: together three quarters)
-        if (in.tone == kPane) return float4(stationColour(in, w), 1) * mix(0.5, 0.85, pow(1 - abs(dot(n, e)), 4.0)) * shown;
         float a = mix(0.20, 0.55, pow(1 - abs(dot(n, e)), 3.0)) * abs(shown);
         return float4(hazed(w, tones[w.dark > 0.5][kGlass], in.p), 1) * a;
     }
+
+    fragment Sheet sheetFragment(Out in [[stage_in]], constant World& w [[buffer(0)]]) {
+        float3 n = normalize(in.n);
+        return sheetOf(w, dot(n, in.p) > 0 ? -n : n, in.p);
+    }
+
+    struct Shadow { float4 at [[position]]; float much; };
+    /// The soft shadow of such a roof on the platform, as the houses' canopies have it: four times, each a little to another side. (`v`: how high over the platform)
+    vertex Shadow sheetShadowVertex(uint i [[vertex_id]], uint copy [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {
+        Corner c = corners[i];
+        float high = c.v / 32.0;
+        float3 p = float3(c.x, c.y, c.z) * place.b;
+        p.z -= high - 0.03;
+        p.xy += float2(copy & 1 ? 0.8 : -0.8, copy & 2 ? 0.8 : -0.8) - w.sun.xy / w.sun.z * high * 0.4;
+        float3 eye = place.at(p);
+        Shadow o;
+        o.at = c.nz < 32 || high < 1 ? float4(0, 0, 0, 1) : forward(clipOf(w, eye), eye, place.c + 0.2);
+        o.much = w.shade * 0.24 * (1 - smoothstep(600.0, 1500.0, length(eye))) * place.rise;
+        return o;
+    }
+    fragment float4 sheetShadowFragment(Shadow in [[stage_in]]) { return float4(0, 0, 0, in.much); }
 
     struct Wire { float4 at [[position]]; float3 p; float share; };
     vertex Wire wireVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {

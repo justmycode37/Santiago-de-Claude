@@ -40,6 +40,7 @@ final class StationPart: WorldPart {
     private var picture: (any MTLTexture)?
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, tail: (any MTLRenderPipelineState)?, well: (any MTLRenderPipelineState)?
     private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
+    private var sheet: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private var gpu: WorldGPU?
 
     private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
@@ -67,6 +68,8 @@ final class StationPart: WorldPart {
         letter = try await gpu.pipeline(l, "letterVertex", "letterFragment", blend: .over)
         glass = try await gpu.pipeline(l, "stationVertex", "glassFragment", blend: .over)
         wire = try await gpu.pipeline(l, "wireVertex", "wireFragment", blend: .over)
+        sheet = try await gpu.pipeline(l, "stationVertex", "sheetFragment")
+        shadow = try await gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
         picture = letters?.texture(gpu.device)
         self.gpu = gpu
         draws.reserveCapacity(256); near.reserveCapacity(64); measured.reserveCapacity(256)
@@ -75,7 +78,7 @@ final class StationPart: WorldPart {
     // MARK: Which
 
     private struct Draw { var station: Standing, span: Range<Int>, shown: Float }
-    private var draws: [Draw] = [], near: [(station: Standing, detail: Float, tails: Float, all: Float)] = [], measured: [(away: Double, triangles: SIMD3<Int32>)] = []
+    private var draws: [Draw] = [], near: [(station: Standing, detail: Float, tails: Float)] = [], measured: [(away: Double, triangles: SIMD3<Int32>)] = []
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, tight = 1.0
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
@@ -109,7 +112,7 @@ final class StationPart: WorldPart {
             if let place = file?.rows[s.row].place { s.before = Float(min(5, max(0.7, 1.3 * (world.ground?.off(at: place) ?? 4)))) }
             let k = min(1.5, frame.focal / StationDetail.focal), comes = Float(min(1, (now - s.began) / StationFade.takes))
             let detail = comes * Float(min(1, max(0, (300 * k - s.away) / (60 * k)))), tails = comes * Float(min(1, max(0, (1150 * k - s.away) / (200 * k))))
-            if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails, comes)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
+            if tails > 0 || !s.mesh.panes.isEmpty { near.append((s, detail, tails)); triangles += ((tails > 0 ? s.mesh.tails.count : 0) + s.mesh.panes.count + (detail > 0 ? s.mesh.wells.count + s.mesh.letters.count + s.mesh.glass.count + s.mesh.wires.count : 0)) / 3 }
         }
         world.triangles += triangles
         self.triangles = triangles
@@ -218,7 +221,7 @@ final class StationPart: WorldPart {
     var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double) {
         let details = near.reduce(0) { n, s in
             let m = s.station.mesh
-            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 1) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
+            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 2) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
         }
         return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
     }
@@ -227,15 +230,17 @@ final class StationPart: WorldPart {
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         switch pass {
-        case .solid: faces(e, frame, solid, fading: false)
+        case .solid:
+            faces(e, frame, solid, fading: false)
+            details(e, frame, sheet, \.panes) { _ in 1 }
         case .fading:
             faces(e, frame, fading, fading: true)
             details(e, frame, well, \.wells) { $0.detail }
         case .decal:
+            details(e, frame, shadow, \.panes, copies: 4) { _ in 1 }
             details(e, frame, tail, \.tails) { $0.tails }
             if let picture { e.setFragmentTexture(picture, index: 4); details(e, frame, letter, \.letters) { $0.detail } }
         case .glass:
-            details(e, frame, glass, \.panes) { $0.all }
             details(e, frame, glass, \.glass) { $0.detail }
             details(e, frame, wire, \.wires) { $0.detail }
         }
@@ -259,7 +264,7 @@ final class StationPart: WorldPart {
         }
     }
 
-    private func details(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: (any MTLRenderPipelineState)?, _ span: KeyPath<Head, Range<Int>>, _ shown: ((station: Standing, detail: Float, tails: Float, all: Float)) -> Float) {
+    private func details(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ pipeline: (any MTLRenderPipelineState)?, _ span: KeyPath<Head, Range<Int>>, copies: Int = 1, _ shown: ((station: Standing, detail: Float, tails: Float)) -> Float) {
         guard let pipeline else { return }
         var isSet = false
         for n in near {
@@ -275,7 +280,7 @@ final class StationPart: WorldPart {
                 e.setFragmentBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
                 e.setFragmentBytes(&a, length: 4, index: 3)
             }
-            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: s.slice.buffer, indexBufferOffset: s.slice.offset + s.mesh.indices + r.lowerBound * 4)
+            e.drawIndexedPrimitives(type: .triangle, indexCount: r.count, indexType: .uint32, indexBuffer: s.slice.buffer, indexBufferOffset: s.slice.offset + s.mesh.indices + r.lowerBound * 4, instanceCount: copies)
         }
     }
 }
