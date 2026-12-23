@@ -100,6 +100,10 @@ final class SearchStore {
         SearchScenes.store = self
         #endif
         mapReturn = MapReturn(map: app.map)
+        app.closeSearchPage = { [weak self] in
+            defer { self?.page = nil }
+            return self?.page != nil
+        }
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
         history.whenCleared = { PlaceImages.forget(); OutsideMemory.clear() }
         saved.roleNames = { [.home: AppText.string("Home"), .work: AppText.string("Work")] }

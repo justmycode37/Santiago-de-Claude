@@ -45,22 +45,12 @@ final class AppRouter {
         task?.cancel()
         search.sharedTask?.cancel()
         task = Task {
-            await clearTheWay(app, search)
+            await app.uncovered()
             // (closing the tour may bring the question about the position: then it waits on)
             guard !Task.isCancelled, isReady(app, search), let link = waiting?.link else { return }
             waiting = nil
             if let addon = link.addon { openPage(link, of: addon, app, search, addons, hikes) } else { await carryOut(link, app, search) }
         }
-    }
-
-    private func clearTheWay(_ app: AppModel, _ search: SearchStore) async {
-        let isCovered = app.showSettings || app.showAR || app.showOnboarding || app.tripSheet != nil || search.page != nil
-        (app.showSettings, app.showAR, app.tripSheet, app.menuOpen, search.page) = (false, false, nil, false, nil)
-        if app.showOnboarding {
-            app.showOnboarding = false
-            if app.location.authorization == .notDetermined { app.askingLocation = true }
-        }
-        if isCovered { try? await Task.sleep(for: .milliseconds(600)) } // (the next screen, or the keyboard, comes only once they have gone)
     }
 
     /// A page of an add-on; while that is off, the add-ons with a word about which it takes.
