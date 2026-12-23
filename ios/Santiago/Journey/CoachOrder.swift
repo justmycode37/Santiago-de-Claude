@@ -13,7 +13,7 @@ nonisolated struct CoachQuery: Hashable, Sendable {
     /// The part of a train that divides on the way.
     var section: String?
     /// The engine's own forecast, where it has one.
-    var crowd: TrainCrowd.Forecast?
+    var crowd: TrainCrowd?
 
     init?(_ ride: JourneyRide) {
         guard let leg = ride.legs.first, ride.mode == .rail else { return nil }
@@ -22,7 +22,7 @@ nonisolated struct CoachQuery: Hashable, Sendable {
         departure = (ride.from.timetabledDep ?? ride.from.expectedDep).map { Date(kante: $0) }
         section = TrainSplit(legs: ride.legs)?.destination
         if ride.from.hasOccupancy {
-            let f = TrainCrowd.Forecast(first: Crowding.level(ride.from.occupancy.first), second: Crowding.level(ride.from.occupancy.second))
+            let f = TrainCrowd(first: Crowding.level(ride.from.occupancy.first), second: Crowding.level(ride.from.occupancy.second))
             if f.first != nil || f.second != nil { crowd = f }
         }
     }
@@ -35,7 +35,7 @@ nonisolated struct CoachOrder: Sendable {
     var placed = false
     var missing: Missing?
     var availableFrom: Date?
-    var crowd: TrainCrowd.Forecast?
+    var crowd: TrainCrowd?
     var crowdFailed = false
     /// "Section · Sectors A, B": where the part of the train to board stands.
     var section: (name: String, sectors: [String])?
@@ -194,20 +194,20 @@ final class CoachOrderModel {
         return out
     }
 
-    private nonisolated static func crowding(_ q: CoachQuery, engineHasCrowd: Bool) async -> (TrainCrowd.Forecast?, Bool) {
+    private nonisolated static func crowding(_ q: CoachQuery, engineHasCrowd: Bool) async -> (TrainCrowd?, Bool) {
         if engineHasCrowd, let crowd = q.crowd { return (crowd, false) }
         guard let dep = q.departure, !q.uic.isEmpty else { return (nil, false) }
-        do { return (try await TrainCrowd.ask(uic: q.uic, number: q.number, departure: dep), false) } catch { return (nil, true) }
+        do { return (try await TrainFormationStore.shared.crowd(uic: q.uic, number: q.number, departure: dep), false) } catch { return (nil, true) }
     }
 
     private nonisolated static func formation(_ q: CoachQuery) async -> CoachOrder.Found {
-        let r = await TrainFormationService.shared.formation(operatorName: q.operatorName, number: q.number, date: q.date)
+        let r = await TrainFormationStore.shared.formation(operatorName: q.operatorName, number: q.number, day: q.date)
         var own = CoachOrder.Found(formation: r.formation)
         switch r.missing {
         case .nokey: own.missing = .noKey
         case .failed: own.missing = .failed
         case .operatorUnknown: own.missing = .operatorUnknown
-        case .noFormation, .unplaced: own.missing = CoachOrder.Missing.none
+        case .noFormation, .unplaced, .pending: own.missing = CoachOrder.Missing.none
         case nil: break
         }
         if q.trip.isEmpty || r.formation?.vehicles.contains(where: { $0.stops.contains { $0.uic == q.uic } }) == true { return own }

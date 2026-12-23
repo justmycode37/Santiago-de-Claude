@@ -1,0 +1,122 @@
+import Foundation
+
+/// Loads station models, their 3D companions and the layouts of stations without a model: memory first, then the disk
+/// cache, then the web app. A file on disk is used at once and fetched again in the background once it is a week old.
+nonisolated final class Station3DLoader: Sendable {
+    static let shared = Station3DLoader()
+
+    enum LoadError: LocalizedError, Equatable {
+        case unknownStation
+        case offline
+        case download(String)
+        var errorDescription: String? {
+            switch self {
+            case .unknownStation: String(localized: "There is no 3D model of this station.")
+            case .offline: String(localized: "The station's 3D model couldn't be loaded. Check your connection and try again.")
+            case .download(let s): String(localized: "The station's 3D model couldn't be loaded (\(s)). Try again in a moment.")
+            }
+        }
+    }
+
+    static let defaultDirectory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("stations3d", isDirectory: true)
+
+    private struct Layout: Sendable { var model: Station3D.Model; var solid: Station3D.Solid }
+    /// What is loaded or being loaded: a file asked for twice is read once. Few stations are kept in memory.
+    private actor Memory<Value: Sendable> {
+        private var tasks: [String: Task<Value, Error>] = [:]
+        private var order: [String] = []
+        func value(_ key: String, _ make: @escaping @Sendable @concurrent () async throws -> Value) async throws -> Value {
+            order.removeAll { $0 == key }
+            order.append(key)
+            if let t = tasks[key] { return try await t.value }
+            let t = Task { try await make() }
+            tasks[key] = t
+            if order.count > 6 { tasks[order.removeFirst()] = nil }
+            do { return try await t.value } catch {
+                if tasks[key] == t { tasks[key] = nil; order.removeAll { $0 == key } }
+                throw error
+            }
+        }
+    }
+    private let models = Memory<Station3D.Model>()
+    private let solids = Memory<Station3D.Solid>()
+    private let layouts = Memory<Layout>()
+    private let session: URLSession
+    private let directory: URL
+    private let maxAge: TimeInterval = 7 * 24 * 3600
+
+    init(session: URLSession = .shared, directory: URL? = nil) {
+        self.session = session
+        self.directory = directory ?? Self.defaultDirectory
+    }
+
+    /// The walking model (`<key>.js`) of a station; for "rail-<uic>" its layout, which has no walking graph.
+    func model(_ key: String) async throws -> Station3D.Model {
+        if StationLayout.isKey(key) { return try await layout(key).model }
+        return try await models.value(key) { [self] in
+            try await load("\(key).js", key) { data in
+                let m = try StationScriptPayload.decode(Station3D.Model.self, from: data)
+                return m.key == key ? m : nil
+            }
+        }
+    }
+
+    /// The 3D companion (`<key>.solid.js`) of a station.
+    func solid(_ key: String) async throws -> Station3D.Solid {
+        if StationLayout.isKey(key) { return try await layout(key).solid }
+        return try await solids.value(key) { [self] in
+            try await load("\(key).solid.js", key) { data in
+                let s = try StationScriptPayload.decode(Station3D.Solid.self, from: data)
+                return s.key == key ? s : nil
+            }
+        }
+    }
+
+    private func layout(_ key: String) async throws -> Layout {
+        guard let uic = StationLayout.uic(ofKey: key) else { throw LoadError.unknownStation }
+        return try await layouts.value(key) { [self] in
+            try await load(StationLayout.pack(ofUic: uic), key) { data in
+                let (model, solid) = try StationLayout.decode(data, uic: uic)
+                return Layout(model: model, solid: solid)
+            }
+        }
+    }
+
+    /// Reads a station's files ahead, so that its view opens at once.
+    func preload(_ key: String) async {
+        async let m = try? model(key)
+        async let s = try? solid(key)
+        _ = await (m, s)
+    }
+
+    /// A station's file from the disk cache, else the web app. Only what decodes as the station asked for is used and
+    /// kept: a cached file that does not (a page a captive portal served, a cut-off download) is deleted and fetched
+    /// again.
+    private func load<T: Sendable>(_ path: String, _ key: String, _ decode: @escaping @Sendable (Data) throws -> T?) async throws -> T {
+        guard Station3DCatalog.index.keys.contains(key) || StationLayout.isKey(key) else { throw LoadError.unknownStation }
+        let file = directory.appendingPathComponent(path.replacingOccurrences(of: "/", with: "-"))
+        if let data = try? Data(contentsOf: file) {
+            if let value = try? decode(data) {
+                let age = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { -$0.timeIntervalSinceNow } ?? 0
+                if age > maxAge { Task.detached(priority: .background) { [self] in _ = try? await download(path, to: file, decode) } }
+                return value
+            }
+            try? FileManager.default.removeItem(at: file)
+        }
+        return try await download(path, to: file, decode)
+    }
+
+    private func download<T: Sendable>(_ path: String, to file: URL, _ decode: @Sendable (Data) throws -> T?) async throws -> T {
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(from: Station3DCatalog.baseURL.appendingPathComponent(path)) }
+        catch let e as URLError where e.code != .cancelled { throw LoadError.offline }
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 404 { throw LoadError.unknownStation }
+            if http.statusCode != 200 { throw LoadError.download("HTTP \(http.statusCode)") }
+        }
+        guard let value = try? decode(data) else { throw LoadError.offline }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
+        return value
+    }
+}

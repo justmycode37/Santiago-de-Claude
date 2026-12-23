@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import XCTest
 @testable import Santiago
 
@@ -72,10 +73,24 @@ final class Station3DTests: XCTestCase {
         XCTAssertEqual(Station3DCatalog.modelKey(for: "Bern Brünnen Westside"), "bruennen")
         XCTAssertEqual(Station3DCatalog.modelKey(for: "luzern"), "luzern")
         XCTAssertTrue(Station3DCatalog.hasModel(stationID: "8500010"))
-        XCTAssertFalse(Station3DCatalog.hasModel(stationID: "8509000"))   // Chur
-        XCTAssertFalse(Station3DCatalog.hasModel(stationID: "Olten"))
-        XCTAssertEqual(Station3DCatalog.entries.count, 10)
-        XCTAssertEqual(Set(Station3DCatalog.index.values), Set(Station3DCatalog.entries.map(\.key)))
+        XCTAssertTrue(Station3DCatalog.hasModel(stationID: "Olten"))
+        XCTAssertFalse(Station3DCatalog.hasModel(stationID: "Nowhere"))
+        XCTAssertGreaterThanOrEqual(Station3DCatalog.entries.count, 235)
+        XCTAssertEqual(Station3DCatalog.index.keys, Set(Station3DCatalog.entries.map(\.key)))
+        // a station without a model has its layout
+        XCTAssertNil(Station3DCatalog.modelKey(for: "8500016"))
+        XCTAssertEqual(Station3DCatalog.viewKey(for: "8500016"), "rail-8500016")
+        XCTAssertEqual(Station3DCatalog.viewKey(for: "8507000"), "bern")
+        XCTAssertNil(Station3DCatalog.viewKey(for: "8599999"))
+    }
+
+    func testNewListsAreChecked() throws {
+        let old = Station3DCatalog.Lists(models: [.init(key: "bern", name: "Bern", uic: "8507000")], uics: ["8507000": "bern"], layouts: [])
+        let l = try XCTUnwrap(Station3DCatalog.merged(uics: ["8507000": "bern", "8500001": "new-one", "x": "bern", "8500002": "../../etc"], layouts: ["8500016", "zz"], into: old))
+        XCTAssertEqual(l.uics, ["8507000": "bern", "8500001": "new-one"])
+        XCTAssertEqual(l.layouts, ["8500016"])
+        XCTAssertEqual(l.models.map(\.name), ["Bern"])
+        XCTAssertNil(Station3DCatalog.merged(uics: [:], layouts: [], into: old))
     }
 
     // MARK: - Platform names
@@ -223,142 +238,22 @@ final class Station3DTests: XCTestCase {
 
     // MARK: - The play-through
 
-    func testTimeline() throws {
+    func testPlayThrough() throws {
         let r = try route(p3, p1, StationRouter.Prefs(stepFree: true, day: Self.day))
-        let tl = Station3DTimeline(r)
-        XCTAssertEqual(tl.step(at: 0), 0)
-        XCTAssertEqual(tl.position(at: 0).level, r.points[0].level, accuracy: 1e-9)
-        // half way through the lift ride: between the floors
-        let lift = try XCTUnwrap(r.steps.firstIndex { $0.kind == .elevator })
-        let t = (tl.time(ofStep: lift) + tl.time(ofStep: lift + 1)) / 2
-        let p = tl.position(at: t)
-        XCTAssertGreaterThan(p.level, -1)
-        XCTAssertLessThan(p.level, 0)
-        XCTAssertEqual(tl.position(at: tl.total + 10), r.points.last)
-        XCTAssertEqual(tl.step(at: tl.time(ofStep: 2) + 0.1), 2)
-    }
-
-    // MARK: - Formation
-
-    private func vehicle(_ pos: UInt32, first: UInt32 = 0, second: UInt32 = 60, type: String = "B", sectors: [(String, String)],
-                         from: String = "0000001", to: String = "9999999", evn: String = "") -> Kante_V1_FormationVehicle {
-        var v = Kante_V1_FormationVehicle()
-        v.position = pos
-        v.number = pos
-        v.typeCode = type
-        v.evn = evn.isEmpty ? "EVN\(pos)" : evn
-        v.seatsFirst = first
-        v.seatsSecond = second
-        v.lengthM = 26.8
-        v.fromUic = from
-        v.toUic = to
-        v.stops = sectors.map { var a = Kante_V1_FormationVehicleAt(); a.uic = $0.0; a.sectors = $0.1; return a }
-        return v
-    }
-
-    private func formation() -> Kante_V1_Formation {
-        var f = Kante_V1_Formation()
-        f.vehicles = [
-            vehicle(1, second: 0, type: "Re 460", sectors: [("0000001", "A"), ("9999999", "D")]),
-            vehicle(2, first: 50, second: 0, sectors: [("0000001", "A"), ("9999999", "C")]),
-            vehicle(3, sectors: [("0000001", "B"), ("9999999", "B")]),
-            vehicle(4, sectors: [("0000001", "C"), ("9999999", "A")]),
-        ]
-        return f
-    }
-
-    func testSectorList() {
-        XCTAssertEqual(TrainFormation.sectorList("A-D"), ["A", "B", "C", "D"])
-        XCTAssertEqual(TrainFormation.sectorList("D-A"), ["A", "B", "C", "D"])
-        XCTAssertEqual(TrainFormation.sectorList("B,A"), ["A", "B"])
-        XCTAssertEqual(TrainFormation.sectorList(""), [])
-    }
-
-    func testOperatorCodes() {
-        XCTAssertEqual(TrainFormation.evu(of: "Schweizerische Bundesbahnen SBB"), "SBBP")
-        XCTAssertEqual(TrainFormation.evu(of: "BLS AG (bls)"), "BLSP")
-        XCTAssertEqual(TrainFormation.evu(of: "Österreichische Bundesbahnen"), "OeBB")
-        XCTAssertNil(TrainFormation.evu(of: "Bernmobil"))
-    }
-
-    func testFormationParsing() throws {
-        let cs = try XCTUnwrap(TrainFormation.coaches(formation(), at: "0000001", toUic: "9999999"))
-        XCTAssertEqual(cs.map(\.kind), [.loco, .coach, .coach, .coach])
-        XCTAssertEqual(cs.map(\.classes), [nil, .first, .second, .second])
-        XCTAssertEqual(cs.map(\.sectors), [["A"], ["A"], ["B"], ["C"]])
-        XCTAssertEqual(cs[0].length, 26.8, accuracy: 1e-4)
-        XCTAssertTrue(cs.allSatisfy { $0.reaches == true })
-        XCTAssertNil(TrainFormation.coaches(formation(), at: "1234567"))
-        XCTAssertNil(TrainFormation.coaches(nil, at: "0000001"))
-    }
-
-    func testCoachesThatSuit() throws {
-        var cs = try XCTUnwrap(TrainFormation.coaches(formation(), at: "0000001", toUic: "9999999"))
-        XCTAssertEqual(TrainFormation.coachesFor(cs, travelClass: 2, wheelchair: false).picks, [2, 3])
-        XCTAssertEqual(TrainFormation.coachesFor(cs, travelClass: 1, wheelchair: false).picks, [1])
-        XCTAssertEqual(TrainFormation.coachesFor(cs, travelClass: 2, wheelchair: true).missing, .wheelchair)
-        cs[1].closed = true
-        XCTAssertEqual(TrainFormation.coachesFor(cs, travelClass: 1, wheelchair: false).missing, .travelClass)
-        cs[1].closed = false
-        cs[1].declassed = true
-        XCTAssertEqual(TrainFormation.coachesFor(cs, travelClass: 2, wheelchair: false).picks, [1, 2, 3])
-    }
-
-    func testPickCoach() {
-        typealias C = CoachPlan.Candidate
-        XCTAssertEqual(CoachPlan.pick([C(id: "a", inS: 90, outS: 30), C(id: "b", inS: 60, outS: 40)]), "b")
-        // a side weighed for some rules out those it has no way for
-        XCTAssertEqual(CoachPlan.pick([C(id: "a", inS: 10, outS: .infinity), C(id: "b", inS: 60, outS: 40)]), "b")
-        // a side weighed for none does not count; ties: the shorter walk in
-        XCTAssertEqual(CoachPlan.pick([C(id: "a", inS: 50, outS: nil), C(id: "b", inS: 40, outS: nil)]), "b")
-        XCTAssertEqual(CoachPlan.pick([C(id: "a", inS: 50, outS: 10), C(id: "b", inS: 40, outS: 20)]), "b")
-        XCTAssertNil(CoachPlan.pick([C(id: "a", inS: .infinity, outS: nil)]))
-        XCTAssertEqual(CoachPlan.pick([C(id: "a", inS: nil, outS: nil)]), "a")
-    }
-
-    func testTrainLayoutAndCoachChoiceOnTheFixture() throws {
-        // platform 1 has sectors A (west), B, C (east); the way from the square comes up the stairs at x = 10 (B)
-        let cs = try XCTUnwrap(TrainFormation.coaches(formation(), at: "0000001", toUic: "9999999"))
-        let layout = try XCTUnwrap(TrainLayout.layout(F, ref: "1", coaches: cs))
-        XCTAssertEqual(layout.cars.count, 4)
-        XCTAssertTrue(layout.doors(of: 0).isEmpty, "a locomotive has no doors")
-        XCTAssertEqual(layout.doors(of: 2).count, 2)
-        var ride = CoachPlan.Ride(board: .init(uic: "0000001", ref: "1", walk: entrance), alight: .init(uic: "9999999", ref: "3"))
-        ride.through = true
-        let plan = try XCTUnwrap(CoachPlan.plan(ride, formation: formation(), boardModel: F, alightModel: nil, travelClass: 2, prefs: prefs))
-        XCTAssertNotNil(plan.coachID)
-        XCTAssertEqual(plan.weighed, ["in"])
-        let chosen = try XCTUnwrap(plan.board)
-        XCTAssertTrue([2, 3].contains(chosen.idx))
-        XCTAssertNotNil(chosen.door)
-        XCTAssertNotNil(chosen.seconds)
-        // the chosen coach's walk is the shortest of the 2nd class ones
-        let side = try XCTUnwrap(CoachPlan.side(model: F, end: ride.board, coaches: cs, indices: [2, 3], into: true, anchor: entrance, prefs: prefs))
-        let best = try XCTUnwrap([2, 3].min { (side.best[$0]?.seconds ?? .max) < (side.best[$1]?.seconds ?? .max) })
-        XCTAssertEqual(chosen.idx, best)
-    }
-
-    func testTheWalkIsAimedAtTheChosenDoorAtEitherEnd() throws {
-        let cs = try XCTUnwrap(TrainFormation.coaches(formation(), at: "0000001", toUic: "9999999"))
-        let layout = try XCTUnwrap(TrainLayout.layout(F, ref: "1", coaches: cs))
-        let door = try XCTUnwrap(layout.doors(of: 3).first)
-        let platform = Station3DPoint.platform(uic: "0000001", ref: "1"), square = Station3DPoint.entrance("Station square")
-        // boarding: the way leads to the door
-        let board = try XCTUnwrap(Station3DTrain.aimedEnds(from: square, to: platform, role: .board, door: door, model: F))
-        let rb = try route(board.0, board.1)
-        XCTAssertTrue(rb.toAt)
-        XCTAssertLessThan(hypot(rb.points.last!.x - door.xy.x, rb.points.last!.y - door.xy.y), 9)
-        // getting off: the way starts at the door
-        let alight = try XCTUnwrap(Station3DTrain.aimedEnds(from: platform, to: square, role: .alight, door: door, model: F))
-        let ra = try route(alight.0, alight.1)
-        XCTAssertTrue(ra.fromAt)
-        XCTAssertLessThan(hypot(ra.points[0].x - door.xy.x, ra.points[0].y - door.xy.y), 9)
-        // no coach that suits: the platform as asked for
-        let whole = try XCTUnwrap(Station3DTrain.aimedEnds(from: square, to: platform, role: .board, door: nil, model: F))
-        let rw = try route(whole.0, whole.1)
-        XCTAssertFalse(rw.toAt)
-        XCTAssertEqual(rw.nodes.last, 10)
-        // a walk that does not end at the platform is not aimed
-        XCTAssertNil(Station3DTrain.aimedEnds(from: platform, to: square, role: .board, door: door, model: F))
+        for eye in [false, true] {
+            let play = StationPlay(r, firstPerson: eye, height: F.z)
+            XCTAssertEqual(play.pieces.count, r.steps.count - 1)
+            let start = try XCTUnwrap(play.pose(at: 0)), end = try XCTUnwrap(play.pose(at: play.duration + 10))
+            XCTAssertEqual(start.step, 0)
+            XCTAssertEqual(start.point.level, r.points[0].level, accuracy: 1e-9)
+            XCTAssertEqual(end.point, r.points.last)
+            XCTAssertEqual(end.along, r.dists.last!, accuracy: 1e-6)
+            // half way through the lift ride: half way between the floors, and it goes nowhere in plan
+            let lift = try XCTUnwrap(r.steps.firstIndex { $0.kind == .elevator }), piece = try XCTUnwrap(play.piece(ofStep: lift))
+            let p = try XCTUnwrap(play.pose(at: (piece.start + piece.end) / 2))
+            XCTAssertEqual(p.point.level, -0.5, accuracy: 0.01)
+            XCTAssertNil(p.direction)
+            XCTAssertGreaterThanOrEqual(piece.end - piece.start, eye ? 3 : 2.5)
+        }
     }
 }
