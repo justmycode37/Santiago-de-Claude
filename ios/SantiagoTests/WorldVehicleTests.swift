@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import CoreLocation
 import Foundation
 import Testing

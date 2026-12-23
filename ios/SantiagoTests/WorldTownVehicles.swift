@@ -1,3 +1,4 @@
+// LOGIC_TEST
 import CoreGraphics
 import CoreLocation
 import CoreText
