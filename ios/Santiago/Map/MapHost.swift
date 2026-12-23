@@ -317,7 +317,8 @@ final class MapHost: NSObject {
         namesZoom = frame.zoom
         namesAt = CACurrentMediaTime()
         let seen = view.bounds.insetBy(dx: -60, dy: -60), until = namesAt + 0.004
-        var later = false
+        // (each time at least one new name, however busy the phone is: else they might never come)
+        var later = false, measured = 0, shown = 0
         var items: [MapLabelLayout.Item] = [], owners: [MarkerAnnotation] = []
         for s in surfaces {
             for a in s.markers.values where a.isThere {
@@ -328,7 +329,12 @@ final class MapHost: NSObject {
                 var places: [CGRect] = []
                 if let name = m.name {
                     // (many new names at once are measured over several frames)
-                    guard let size = m.nameStyle.size(name, theme, orMeasure: CACurrentMediaTime() < until) else { later = true; continue }
+                    var known = m.nameStyle.size(name, theme, orMeasure: false)
+                    if known == nil, measured == 0 || CACurrentMediaTime() < until {
+                        known = m.nameStyle.size(name, theme)
+                        measured += 1
+                    }
+                    guard let size = known else { later = true; continue }
                     places = m.nameStyle.sides.map { MarkerAnnotation.nameRect($0, icon: icon, size: size) }
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
@@ -338,7 +344,10 @@ final class MapHost: NSObject {
         }
         let sides = MapLabelLayout.place(items)
         for (a, side) in zip(owners, sides) where a.nameSide != side {
-            guard side == nil || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
+            if side != nil {
+                guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
+                shown += 1
+            }
             a.nameSide = side
             markerView(a)?.placeName(theme: theme, animated: true)
         }
