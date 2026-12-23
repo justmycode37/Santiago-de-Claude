@@ -1,6 +1,6 @@
 enum BuildingShader {
     static let source = """
-    struct Corner { short x, y, z; ushort building; char nx, ny, nz; uchar spare; };
+    struct Corner { short x, y, z; ushort building; char nx, ny, nz; uchar way; };
     struct Info { float foot, top; uint key, flags; };
     constant uint station = 1, hidden = 4;
 
@@ -15,17 +15,29 @@ enum BuildingShader {
 
     inline float3 cornerOf(constant Place& place, Corner c) { return place.at(float3(c.x, c.y, c.z) * 0.1); }
 
+    /// As `BuildingFaces.way` has written it.
+    inline float3 wayOut(float3 n, uint way) {
+        float3 u = normalize(abs(n.z) < 0.9 ? float3(-n.y, n.x, 0) : float3(0, -n.z, n.y));
+        float a = way * (2 * M_PI_F / 254);
+        return u * cos(a) + cross(n, u) * sin(a);
+    }
+
     vertex Out buildingVertex(uint i [[vertex_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]],
                               device const Corner* corners [[buffer(3)]], device const Info* infos [[buffer(4)]]) {
         Corner c = corners[i];
         Info info = infos[c.building & 0x7fff];
         Out o;
+        o.n = float3(c.nx, c.ny, c.nz) / 127;
         o.p = cornerOf(place, c);
+        // A roof is a hair wider than it is, half a pixel: nothing shines through where houses, or parts of one, only nearly meet.
+        // Walls stand back by the breadth of a pixel, and those that are partly indoors by some more: they end exactly in a roof or a front
+        // and would draw a dotted line through it.
+        float pixel = length(o.p) / w.focal, back = abs(o.n.z) < 0.25 ? (c.way == 254 ? 5 : 1.5) : 0;
+        if (c.way < 254) o.p += wayOut(normalize(o.n), c.way) * (0.5 * pixel);
         // (one that a landmark stands for: all its corners in one point)
         o.at = info.flags & hidden ? float4(0, 0, 0, 1) : clipOf(w, o.p);
-        o.n = float3(c.nx, c.ny, c.nz) / 127;
-        // Walls stand a little back, 40 cm in a kilometre: those inside a building end in its roof and would draw a dotted line through it.
-        if (abs(o.n.z) < 0.25) o.at.z *= 0.9996;
+        // (reversed: what is further away by a part of its distance has a depth smaller by that part)
+        o.at.z *= 1 - back / w.focal;
         o.isStation = info.flags & station ? 1 : 0;
         o.height = c.z * 0.1 - info.foot;
         o.tint = float((info.key * 2654435761u) >> 24) / 255 - 0.5;
@@ -33,7 +45,7 @@ enum BuildingShader {
     }
 
     // A station is of a light petrol, all of it, greener than water: the colour of the house, times this.
-    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.84, 1.06, 1.12) : float3(0.915, 0.965, 0.972); }
+    inline float3 petrol(constant World& w) { return w.dark > 0 ? float3(0.87, 1.04, 1.09) : float3(0.915, 0.965, 0.972); }
 
     inline float4 buildingColour(Out in, constant World& w) {
         // (a wall's direction is known but for its side: the one that is seen)

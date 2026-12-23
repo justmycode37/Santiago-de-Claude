@@ -1,4 +1,5 @@
 // LOGIC_TEST
+import Foundation
 import simd
 import Testing
 @testable import Santiago
@@ -37,17 +38,31 @@ import Testing
         #expect(Set(f.faces).count == 2 && normals(f).allSatisfy { $0.z > 0.999 })
     }
 
-    @Test func aPointOnANeighboursEdgeIsInBoth() {
-        // a roof 20 m long beside two of 10 m: the point between those two is on the long one's edge
-        let f = faces([[P(0, 0, 60), P(200, 0, 60), P(200, 80, 60), P(0, 80, 60)], [P(0, 80, 60), P(100, 80, 60), P(100, 160, 60), P(0, 160, 60)],
-                       [P(100, 80, 60), P(200, 80, 60), P(200, 160, 60), P(100, 160, 60)]])
-        var edges: [Set<Int32>: Int] = [:]
-        for t in f.triangles { for e in [[t.x, t.y], [t.y, t.z], [t.z, t.x]] { edges[Set(e), default: 0] += 1 } }
-        // only the outside is open
-        #expect(f.triangles.count == 7 && Set(f.faces).count == 1)
-        #expect(edges.values.filter { $0 == 1 }.count == 7)
-        let area = f.triangles.reduce(Float(0)) { $0 + simd_length(simd_cross(f.at($1.y) - f.at($1.x), f.at($1.z) - f.at($1.x))) / 2 }
-        #expect(abs(area - 200 * 160) < 1)
+    @Test func aFaceKnowsTheWayOut() {
+        // a flat roof in two halves: at its corners out over both sides, in the middle straight out, and inside it nowhere
+        let f = faces([[P(0, 0, 60), P(100, 0, 60), P(100, 80, 60), P(0, 80, 60)], [P(100, 0, 60), P(200, 0, 60), P(200, 80, 60), P(100, 80, 60)]])
+        let ways = f.ways(zip(f.triangles, f.faces).map { (corners: $0, face: $1) })
+        for (i, p) in f.points.enumerated() {
+            let want = SIMD3<Float>(p.x == 0 ? -1 : p.x == 200 ? 1 : 0, p.y == 0 ? -1 : 1, 0), way = ways[BuildingFaces.of(Int32(i), 0)]
+            #expect(way.map { simd_dot(simd_normalize($0), simd_normalize(want)) > 0.99 } == true)
+            // and back from its byte, as the shader does it
+            let n = SIMD3<Float>(0, 0, 1), a = Float(BuildingFaces.way(way, n)) * 2 * .pi / 254, u = SIMD3<Float>(0, -1, 0)
+            #expect(simd_dot(u * cos(a) + simd_cross(n, u) * sin(a), simd_normalize(want)) > 0.99)
+        }
+        #expect(BuildingFaces.way(nil, SIMD3(0, 0, 1)) == 255 && BuildingFaces.way(SIMD3(0, 0, 1), SIMD3(0, 0, 1)) == 255)
+    }
+
+    @Test func aWallBetweenTwoHousesIsNotSeen() {
+        // two houses of 8 × 10 m side by side with flat roofs, 9 and 6 m high; their roofs hang over by 1 m in the south
+        typealias D = SIMD3<Double>
+        func quad(_ q: [D]) -> [(D, D, D)] { [(q[0], q[1], q[2]), (q[0], q[2], q[3])] }
+        let roofs = BuildingRoofs(quad([D(0, -1, 9), D(8, -1, 9), D(8, 10, 9), D(0, 10, 9)]) + quad([D(8, -1, 6), D(16, -1, 6), D(16, 10, 6), D(8, 10, 6)]))
+        #expect(roofs.top(SIMD2(4, 5)) == 9 && roofs.top(SIMD2(12, 5)) == 6 && roofs.top(SIMD2(20, 5)) == -.infinity)
+        func sight(_ q: [D]) -> [BuildingRoofs.Sight] { quad(q).map { roofs.sight($0.0, $0.1, $0.2) } }
+        #expect(sight([D(8, 0, 0), D(8, 10, 0), D(8, 10, 6), D(8, 0, 6)]) == [.hidden, .hidden], "the lower one's, between them")
+        #expect(sight([D(8, 0, 0), D(8, 10, 0), D(8, 10, 9), D(8, 0, 9)]) == [.partly, .partly], "the higher one's looks out over the other's roof")
+        #expect(sight([D(0, 0, 0), D(8, 0, 0), D(8, 0, 9), D(0, 0, 9)]) == [.open, .open], "a front under the eaves")
+        #expect(sight([D(0, -1, 9), D(8, -1, 9), D(8, 10, 9), D(0, 10, 9)]) == [.open, .open], "a roof")
     }
 
     @Test func aPillarIsNoStripeOnItsWall() {
@@ -63,7 +78,7 @@ import Testing
     @Test func aChimneyKeepsItsSides() {
         let f = faces([[P(0, 0, 60), P(100, 0, 60), P(100, 80, 60), P(0, 80, 60)], [P(40, 40, 60), P(50, 40, 60), P(50, 40, 80), P(40, 40, 80)],
                        [P(50, 40, 60), P(50, 50, 60), P(50, 50, 80), P(50, 40, 80)]])
-        #expect(normals(f)[2...].allSatisfy { abs($0.z) < 0.01 })
+        for (t, n) in zip(f.triangles, normals(f)) { #expect([t.x, t.y, t.z].contains { f.at($0).z > 60 } ? abs(n.z) < 0.01 : n.z > 0.999) }
     }
 
     @Test func gapsOfAFewCentimetresClose() {

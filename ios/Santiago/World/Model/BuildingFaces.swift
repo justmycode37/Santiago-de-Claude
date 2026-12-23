@@ -1,3 +1,4 @@
+import Foundation
 import simd
 
 /// Which triangles of a building are one face, and the direction each face looks: so that a wall or a side of a roof has one calm tone,
@@ -34,43 +35,7 @@ nonisolated struct BuildingFaces {
             // (faces that come twice, each wall has a back, are one)
             if a != b, b != c, a != c, seen.insert(Self.key(a, b, c)).inserted { triangles.append(SIMD3(a, b, c)) }
         }
-        if !triangles.isEmpty { close(); group() }
-    }
-
-    /// A point in the middle of a neighbour's edge leaves pinholes along it, a dotted line on the screen: that edge gets the point too.
-    private mutating func close() {
-        var count: [UInt64: Int] = [:]
-        count.reserveCapacity(triangles.count * 2)
-        for t in triangles { for (p, q) in [(t.x, t.y), (t.y, t.z), (t.z, t.x)] { count[Self.pair(p, q), default: 0] += 1 } }
-        let open = count.filter { $0.value == 1 }.keys.sorted()
-        // The ends of such edges from west to east.
-        let ends = Set(open.flatMap { [Int32($0 >> 32), Int32($0 & 0xffff_ffff)] }).sorted { (points[Int($0)].x, $0) < (points[Int($1)].x, $1) }
-        var on: [UInt64: [Int32]] = [:]
-        for k in open {
-            let a = Int32(k >> 32), b = Int32(k & 0xffff_ffff), p = at(a), d = at(b) - p, long = simd_length(d)
-            guard long > Float(Self.near) * 3 else { continue }
-            let west = min(points[Int(a)].x, points[Int(b)].x) - Self.near, east = max(points[Int(a)].x, points[Int(b)].x) + Self.near
-            var (low, high) = (0, ends.count)
-            while low < high { let m = (low + high) / 2; if points[Int(ends[m])].x < west { low = m + 1 } else { high = m } }
-            var found: [(along: Float, of: Int32)] = []
-            while low < ends.count, points[Int(ends[low])].x <= east {
-                let e = ends[low], v = at(e) - p, s = simd_dot(v, d) / long
-                low += 1
-                if e != a, e != b, s > Float(Self.near), s < long - Float(Self.near), simd_length_squared(v - d * (s / long)) <= 4 { found.append((s, e)) }
-            }
-            if !found.isEmpty { on[k] = found.sorted { ($0.along, $0.of) < ($1.along, $1.of) }.map(\.of) }
-        }
-        guard !on.isEmpty else { return }
-        var out: [SIMD3<Int32>] = [], left = Array(triangles.reversed())
-        out.reserveCapacity(triangles.count + on.count * 2)
-        while let t = left.popLast() {
-            guard let (a, b, c) = [(t.x, t.y, t.z), (t.y, t.z, t.x), (t.z, t.x, t.y)].first(where: { on[Self.pair($0.0, $0.1)] != nil }) else { out.append(t); continue }
-            let k = Self.pair(a, b), between = on[k]!
-            on[k] = nil
-            let row = [a] + (a < b ? between : between.reversed()) + [b]
-            for i in 1..<row.count where row[i] != c && row[i - 1] != c { left.append(SIMD3(row[i - 1], row[i], c)) }
-        }
-        triangles = out
+        if !triangles.isEmpty { group() }
     }
 
     static func key(_ a: Int32, _ b: Int32, _ c: Int32) -> UInt64 {
@@ -245,6 +210,38 @@ nonisolated struct BuildingFaces {
             }
         }
     }
+
+    /// Where a face ends: the way out of it at its points, by `of`.
+    /// Each face is drawn a hair wider than it is, so that nothing shines through where houses, or parts of one, only nearly meet.
+    func ways(_ list: [(corners: SIMD3<Int32>, face: Int32)]) -> [UInt64: SIMD3<Float>] {
+        struct Side { var times = 0, out = SIMD3<Float>.zero, a: Int32 = 0, b: Int32 = 0, face: Int32 = 0 }
+        struct Edge: Hashable { var pair: UInt64, face: Int32 }
+        var sides: [Edge: Side] = [:]
+        sides.reserveCapacity(list.count * 2)
+        for (t, f) in list {
+            for (a, b, c) in [(t.x, t.y, t.z), (t.y, t.z, t.x), (t.z, t.x, t.y)] {
+                let p = at(a), d = at(b) - p, v = at(c) - p, l = simd_length_squared(d)
+                guard l > 0 else { continue }
+                let away = v - d * (simd_dot(v, d) / l), long = simd_length(away)
+                sides[Edge(pair: Self.pair(a, b), face: f), default: Side(a: a, b: b, face: f)].times += 1
+                if long > 0.5 { sides[Edge(pair: Self.pair(a, b), face: f)]!.out = -away / long }
+            }
+        }
+        var sums: [UInt64: SIMD3<Float>] = [:]
+        for s in sides.values where s.times == 1 { for p in [s.a, s.b] { sums[Self.of(p, s.face), default: .zero] += s.out } }
+        return sums
+    }
+    /// The way out as the shader wants it: in 254 steps round the direction the corner has; 255: none.
+    static func way(_ out: SIMD3<Float>?, _ normal: SIMD3<Float>) -> UInt8 {
+        guard let out else { return 255 }
+        let n = simd_normalize((normal * 127).rounded(.toNearestOrAwayFromZero))
+        let u = simd_normalize(abs(n.z) < 0.9 ? SIMD3(-n.y, n.x, 0) : SIMD3(0, -n.z, n.y)), v = simd_cross(n, u), x = simd_dot(out, u), y = simd_dot(out, v)
+        // (a small face has another one's direction: what lies across that is no way out)
+        guard x * x + y * y > 0.1 else { return 255 }
+        return UInt8(clamping: Int((atan2(y, x) / (2 * .pi) * 254 + 254).rounded()) % 254)
+    }
+    /// A point as a face has it.
+    static func of(_ point: Int32, _ face: Int32) -> UInt64 { UInt64(UInt32(point)) << 32 | UInt64(UInt32(face)) }
 
     /// The same building with the points in one small cube made one: triangles that collapse go. - Returns: them, and each one's face
     func coarser(_ grid: Int32) -> [(corners: SIMD3<Int32>, face: Int32)] {
