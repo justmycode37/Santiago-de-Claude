@@ -51,7 +51,7 @@ def steps(b, x0, x1, back, z0, stages):
 
 
 def pierced(b, path, z0, z1, w=0.24, closed=False, step=1.0, inside=False):
-    """A parapet of tracery: a slab with the dark of its openings, leaning leaves in turn."""
+    """A parapet of tracery, as a calm slab."""
     if b.lod == 2: return
     p = [tuple(q[:2]) for q in path]; n = len(p)
     for i in range(n if closed else n - 1):
@@ -59,12 +59,6 @@ def pierced(b, path, z0, z1, w=0.24, closed=False, step=1.0, inside=False):
         if l < 0.3: continue
         if b.lod: o, k = w / 2, -w / 2; [b.face(q, W) for q in ([P(0, z0, o), P(l, z0, o), P(l, z1, o), P(0, z1, o)], [P(l, z0, k), P(0, z0, k), P(0, z1, k), P(l, z1, k)], [P(0, z1, o), P(l, z1, o), P(l, z1, k), P(0, z1, k)])]; continue
         b._bar(P, 0, l, z0, z1, w, W)
-        k = max(1, int(round(l / step / 0.7))); e = l / k; m, h = (z0 + z1) / 2 + 0.02, (z1 - z0) * 0.36
-        for side in ((1, -1) if inside else (1,)):
-            for j in range(k):
-                u = e * (j + 0.5)
-                s = 1 if j % 2 else -1; q = [(u - e * 0.62, m - h * s), (u + e * 0.62, m - h * s), (u, m + h * s)][::s]
-                f = [P(v, z, side * (w / 2 + 0.02)) for v, z in q]; b.face(f if side > 0 else f[::-1], 'dark', tone=30)
 
 
 def fin(b, x0, x1, back, z0, front, z1):
@@ -135,8 +129,6 @@ def choir(b):
             a, c = APSE[i], APSE[i + 1]; l = math.dist(a, c); gothic(b, a, c, 532.8, 555.5, W, [(window(l / 2, 539.0, 2.95, 14.0, 0.75), 4, 3, (545.0,))])
         b.wall((61, -6.4), (69.9, -6.4), 532.8, 555.5, W, [window(1.75, 548.6, 1.6, 4.6), window(6.2, 548.6, 2.2, 4.8)]); gothic(b, (69.9, 6.4), (61, 6.4), 532.8, 555.5, W, [(window(2.75, 539.0, 2.7, 14.0, 0.75), 4, 3, (545.0,))])
         line = [(61.0, -6.4), *APSE[1:-1], (61.0, 6.4)]; b.band(line, 532.8, 535.0, 0.22, R, closed=False); b.sweep(line, [(-0.05, 538.0), (0.25, 538.1), (0.22, 538.35), (-0.05, 538.7)], W, closed=False)
-        if b.lod == 0:
-            for a, c in zip(APSE[1:], APSE[2:-1]): P, l = b.on_wall(a, c); [b.face([P(l / 2 + s * 0.95 + d * 0.13, z, 0.02) for d, z in ((-1, 554.0), (1, 554.0), (1, 554.7), (-1, 554.7))], 'dark') for s in (-1, 1)]
         for x, y, t in ((64.72, -6.4, 0), (69.85, -6.35, 22.5), (73.3, -2.5, 67.5), (73.3, 2.5, 112.5), (69.85, 6.35, 157.5), (64.72, 6.4, 180)): buttress_choir(b, x, y, t)
     with b.part('sacristy'):  # the low chapel at the south of the choir
         p = [(61.0, -13.2), (68.0, -13.2), (70.6, -10.9), (70.6, -7.8), (68.0, -5.4), (61.0, -5.4)]; q = [*p[:4]]
@@ -203,8 +195,6 @@ def flyer(b, x, y0, z0, y1, z1, w=0.72):
     b.face([(x - h, y0, z0), (x + h, y0, z0), (x + h, y1, z1), (x - h, y1, z1)], LEAD)
     if b.lod: return
     P, _ = b.on_wall((x - 0.36, -6.4), (x + 0.36, -6.4)); b._block(P, 0, 0.72, 549, 555.5, 0.35, W)
-    for s in (-1, 1):  # the tracery between arch and slope
-        q = [(y0 + (y1 - y0) * t, z0 + (z1 - z0) * t - d) for t, d in ((0.18, 1.25), (0.5, 0.95), (0.86, 1.0), (0.86, 0.45), (0.36, 0.45))]; f = [(x + s * (h + 0.02), y, z) for y, z in q]; b.face(f if s > 0 else f[::-1], 'dark', tone=60)
 
 
 def prow(b, x, y, z0, stages):
@@ -222,8 +212,6 @@ def pier(b, x, top):
     if b.lod == 2: steps(b, x - 0.8, x + 0.8, -12.4, 532.6, [(-17.5, 544.6, 551.4)]); pinnacle(b, x, -13.75, 551.0, top, 1.05, far=True); return
     flyer(b, x, -12.45, 549.35, -6.45, 554.1)
     b.box(x - k, -15.0, 544.0, x + k, -12.4, 551.4, W); b.lod or b.box(x - k + 0.06, -16.6, 543.5, x + k - 0.06, -14.9, 549.0, W); pinnacle(b, x, -13.75, 551.3, top, 1.05, 2, far=True, share=0.62)
-    if b.lod == 0:
-        for s in (-1, 1): P, _ = b.on_wall((x + s * k, -15.0 if s > 0 else -12.4), (x + s * k, -12.4 if s > 0 else -15.0)); [b.face([P(u + a, z, 0.02) for a, z in ((-0.25, 547.6), (0.25, 547.6), (0.25, 550.2), (0, 550.8), (-0.25, 550.2))], W, tone=-24) for u in (0.75, 1.85)]
     pinnacle(b, x, -14.95, 550.0, 555.2, 0.62, 1); b.lod or pinnacle(b, x, -15.8, 548.0, 552.3, 0.55)
     prow(b, x, -16.95, 532.6, [(539.6, 1.2, 1.2), (543.9, 1.0, 1.0)]); pinnacle(b, x, -17.0, 543.9, 549.85, 0.45, share=0.45)
 
@@ -324,9 +312,7 @@ def tower(b):
             if not e: ogee(b, a, c, H1)
             a, c = up[i], up[(i + 1) % 4]; gothic(b, a, c, 563.0, 581.0, W, [(window(H2, 565.3, 2.5, 11.3, 0.7, 2.3, glass='dark'), 3, 1, (571.4,))]); P, l = b.on_wall(a, c)
             if b.lod == 0:
-                for k in range(1, 8): z = 565.4 + k * 1.15; [b.face([P(H2 + (j - 1) * 0.83 + d * 0.33, z + g, -0.5) for d, g in ((-1, -0.12), (1, -0.12), (1, 0.1), (-1, 0.1))], W, tone=-30) for j in range(3)] if abs(z - 571.4) > 0.25 else None
                 arcade(b, P, l)
-                for u in (H2 - 4.0, H2 - 2.5, H2 + 2.5, H2 + 4.0): b._block(P, u - 0.06, u + 0.06, 565.2, 578.2, 0.1, W)
         g = rect(-7.75, -7.3, 7.3, 7.3); b.sweep(g, [(-1.2, 562.7), (-0.5, 562.95), (0.0, 563.5), (0.05, 563.95), (-1.4, 564.05)], W); pierced(b, offset(g, -0.12), 563.95, 565.15, 0.22, closed=True, step=1.05, inside=False)
         p = rect(-7.0, -7.0, 7.0, 7.0); (b.sweep(p, [(-0.9, 580.1), (-0.45, 580.5), (0.0, 580.9), (0.05, 581.2), (-0.4, 581.25)], W), b.flat(rect(-6.9, -6.9, 6.9, 6.9), 581.22, LEAD)) if b.lod == 0 else b.box(-6.95, -6.95, 580.4, 6.95, 6.95, 581.22, W, bottom=True); pierced(b, offset(p, -0.12), 581.15, 582.3, 0.24, closed=True, step=1.1, inside=True)
     with b.part('tower buttresses'):
@@ -368,9 +354,6 @@ def stack(b, x, low=True):
         return
     if b.lod: st = [(-9.9, 556.6, 558.6), (-8.5, 565.5, 568.0), (-7.3, 576.9, 580.9)]
     steps(b, x - k, x + k, -6.0, 545.0 if low else 552.0, st)
-    if b.lod == 0:
-        for y, z, _ in st[-5:-1]: b.face([(x + u, y - 0.02, v) for u, v in ((-0.36, z - 2.9), (0.36, z - 2.9), (0.36, z - 0.9), (0, z - 0.35), (-0.36, z - 0.9))], W, tone=-22)
-        pinnacle(b, x - 0.72, -9.05, 555.6, 560.3, 0.4, share=0.6); pinnacle(b, x + 0.72, -9.05, 555.6, 560.3, 0.4, share=0.6)
     for (y, z, h, w, n) in ((-9.75, 560.1, 5.2, 0.62, 1), (-9.0, 564.7, 6.2, 0.6, 1), (-8.3, 569.2, 5.6, 0.55, 1))[:b.pick(3, 1)]: pinnacle(b, x, y, z - h, z, w, n, share=0.6)
     b.lod or b.box(x - k - 0.05, -7.85, 576.0, x + k + 0.05, -6.0, 576.8, W, bottom=True)
 
@@ -389,7 +372,7 @@ def turret(b, x, y, r, z0, z1, top, n, floor, first, phase=0.0, slit=False):
             if b.lod == 1:
                 if j == 0: b.face([P(l * 0.3, first, 0.03), P(l * 0.7, first, 0.03), P(l * 0.7, first + floor * m - 0.4, 0.03), P(l * 0.3, first + floor * m - 0.4, 0.03)], 'glass', tone=70)
                 continue
-            for u, w in (((0.5, 0.11),) if slit else ((0.29, 0.15), (0.71, 0.15))): b.face([P(l * (u + d * w), h, 0.02) for d, h in ((-1, z + 0.15), (1, z + 0.15), (1, z + floor - 0.45), (-1, z + floor - 0.45))], 'dark' if slit else 'glass')
+            for u, w in (((0.5, 0.11),) if slit else ((0.5, 0.3),)): b.face([P(l * (u + d * w), h, 0.02) for d, h in ((-1, z + 0.15), (1, z + 0.15), (1, z + floor - 0.45), (-1, z + floor - 0.45))], 'dark' if slit else 'glass')
     if b.lod == 0:
         for j in range(0, m + 1, 2): b.sweep(p, [(-0.02, first + floor * j - 0.2), (0.1, first + floor * j - 0.1), (-0.02, first + floor * j + 0.02)], W, least=0)
 

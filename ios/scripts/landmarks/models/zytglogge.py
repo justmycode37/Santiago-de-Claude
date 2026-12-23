@@ -35,28 +35,24 @@ def foot(b):
             for s in (0, 1):
                 w = 2.0 if a[0] == c[0] else 1.9; u0, u1 = (-0.2, w) if s == 0 else (l - w, l + 0.2)
                 if a == E[0] and s == 0: continue               # (the stair turret stands there)
-                b._block(P, u0, u1, G, 549.9, 0.2, W); b.lod or (b._block(P, u0 - 0.1, u1 + 0.1, G, 541.6, 0.32, W), b._block(P, u0 + 0.4, u1 - 0.4, 546.9, 549.5, 0.26, W, tone=8), b._block(P, u0 + 0.4, u1 - 0.4, 541.9, 545.8, 0.26, W, tone=8))
+                b._block(P, u0, u1, G, 549.9, 0.2, W); b.lod or (b._block(P, u0 - 0.1, u1 + 0.1, G, 541.6, 0.32, W))
             if b.lod == 0:
                 r, z, n = (1.3, 542.9, 8) if a == N[0] else (1.6, 543.6, 12); m = l / 2
                 for i in range(n):
                     t0, t1 = math.pi * i / n, math.pi * (i + 1) / n; q = [(r * math.cos(t0), z + r * math.sin(t0)), ((r + 0.42) * math.cos(t0), z + (r + 0.42) * math.sin(t0)), ((r + 0.42) * math.cos(t1), z + (r + 0.42) * math.sin(t1)), (r * math.cos(t1), z + r * math.sin(t1))]
-                    b.face([P(m + u, v, 0.1) for u, v in q], W, tone=6); b.face([P(m + u, v, d) for (u, v), d in ((q[1], 0), (q[2], 0), (q[2], 0.1), (q[1], 0.1))], W); b.face([P(m + u, v, d) for (u, v), d in ((q[3], 0), (q[0], 0), (q[0], 0.1), (q[3], 0.1))], W)
-                for s in (-1, 1): b._block(P, m + s * (r + 0.21) - 0.21, m + s * (r + 0.21) + 0.21, G, z, 0.1, W, tone=6)
+                    b.face([P(m + u, v, 0.1) for u, v in q], W); b.face([P(m + u, v, d) for (u, v), d in ((q[1], 0), (q[2], 0), (q[2], 0.1), (q[1], 0.1))], W); b.face([P(m + u, v, d) for (u, v), d in ((q[3], 0), (q[0], 0), (q[0], 0.1), (q[3], 0.1))], W)
+                for s in (-1, 1): b._block(P, m + s * (r + 0.21) - 0.21, m + s * (r + 0.21) + 0.21, G, z, 0.1, W)
                 b._block(P, m - 0.22, m + 0.22, z + r - 0.05, 546.1, 0.28, W)
         b.sweep(p, [(-0.05, 545.85), (0.24, 545.95), (0.3, 546.15), (0.3, 546.3), (0.05, 546.45), (-0.05, 546.45)], W, least=0.1)
         b.sweep(p, [(-0.05, 549.75), (0.25, 549.85), (0.3, 550.1), (0.22, 550.15), (0.22, 550.55), (0.4, 550.65), (0.62, 550.95), (0.92, 551.15), (0.95, 551.3), (0.3, 551.75), (-0.15, 552.2)], W); b.box(-XL + 0.2, -YL + 0.1, 549.9, XL - 0.2, YL - 0.1, 551.9, W, top=False)
         if b.lod == 0:                                          # lead on the ledge
             b.sweep(p, [(0.97, 551.33), (0.32, 551.79), (-0.08, 552.2)], 'zinc')
             P, l = b.on_wall(*Wt); b._block(P, l / 2 - 1.35, l / 2 + 1.2, 547.6, 549.7, 0.12, W); b._block(P, l / 2 - 1.45, l / 2 + 1.3, 549.55, 549.8, 0.35, W); b.face([P(l / 2 + u, z, 0.14) for u, z in ((-1.1, 547.85), (0.95, 547.85), (0.95, 549.4), (-1.1, 549.4))], 'black')
-            for k in range(5): b.face([P(l / 2 + u, 549.1 - 0.27 * k + d, 0.155) for u, d in ((-0.9, -0.05), (0.75, -0.05), (0.75, 0.05), (-0.9, 0.05))], 'gold')
 
 
-def lattice(b, P, u0, u1, z0, z1, d, nx, nz=4):
-    """Pierced boards under the eaves: a dark field with the holes' rows drawn by the bars between."""
+def lattice(b, P, u0, u1, z0, z1, d):
+    """Pierced boards under the eaves."""
     b.face([P(u0, z0, d), P(u1, z0, d), P(u1, z1, d), P(u0, z1, d)], 'dark')
-    if b.lod: return
-    for i in range(nx + 1): u = u0 + (u1 - u0) * i / nx; b.face([P(u - 0.045, z0, d + 0.03), P(u + 0.045, z0, d + 0.03), P(u + 0.045, z1, d + 0.03), P(u - 0.045, z1, d + 0.03)], W)
-    for i in range(nz + 1): z = z0 + (z1 - z0) * i / nz; b.face([P(u0, z - 0.035, d + 0.045), P(u1, z - 0.035, d + 0.045), P(u1, z + 0.035, d + 0.045), P(u0, z + 0.035, d + 0.045)], W)
 
 
 def shaft(b):
@@ -66,9 +62,7 @@ def shaft(b):
         for (a, c), ops, m in ((E, [win(YU - 1.35, 561.05), win(YU + 1.15, 561.05)], P1), (N, [win(XU + 0.9, 559.95, 0.8, 0.95), win(XU - 3.0, 552.5, 0.8, 1.0)], P1), (Wt, [], P1), (S, [], P1)):
             b.wall(a, c, 551.6, top, m, ops); P, l = b.on_wall(a, c)
             for s in (0, 1):                                    # the lesenes at the corners with their raised blocks
-                u0, u1 = (-0.08, 1.85) if s == 0 else (l - 1.85, l + 0.08); b._block(P, u0, u1, 551.6, 562.2, 0.08, W)
-                if b.lod == 0:
-                    for k in range(10): z = 552.35 + k * 0.98; b._block(P, u0 + 0.22, u1 - 0.22, z, z + 0.72, 0.17, W, tone=6)
+                u0, u1 = (-0.08, 1.85) if s == 0 else (l - 1.85, l + 0.08); b._block(P, u0, u1, 551.6, 562.2, 0.12, W)
             if b.lod == 0 and m and a == N[0]:                  # its shutters
                 for s in (-1, 1): b._block(P, XU + 0.9 + s * 0.68 - 0.22, XU + 0.9 + s * 0.68 + 0.22, 559.9, 560.95, 0.08, 'window-frame')
         b.sweep(p, [(-0.05, 561.95), (0.12, 562.0), (0.16, 562.25), (0.3, 562.35), (0.36, 562.6), (0.48, 562.7), (0.5, 562.9), (0.1, 562.95)], W)
@@ -79,10 +73,10 @@ def shaft(b):
                 if b.lod == 0:
                     for i in range(8):
                         a, c = q[i], q[(i + 1) % 8]; mx, my = (a[0] + c[0]) / 2, (a[1] + c[1]) / 2
-                        if abs(mx) > XU + 0.05 or abs(my) > YU + 0.05: P, l = b.on_wall(a, c); lattice(b, P, 0.1, l - 0.1, 563.05, 563.85, 0.02, 3)
+                        if abs(mx) > XU + 0.05 or abs(my) > YU + 0.05: P, l = b.on_wall(a, c); lattice(b, P, 0.1, l - 0.1, 563.05, 563.85, 0.02)
         if b.lod < 2:
             for a, c in (E, N, Wt, S):
-                P, l = b.on_wall(a, c); [lattice(b, P, l / 2 + u - 0.62, l / 2 + u + 0.62, 563.05, 563.85, 0.03, 6) for u in (-2.35, 0, 2.35)]
+                P, l = b.on_wall(a, c); [lattice(b, P, l / 2 + u - 0.62, l / 2 + u + 0.62, 563.05, 563.85, 0.03) for u in (-2.35, 0, 2.35)]
         b.lod == 2 or b.rings([[(x, y, z) for x, y in rect(-r, -s, r, s)] for r, s, z in ((XU - 0.1, YU - 0.1, 563.86), (6.95, 6.93, 564.0))], 'wood')
 
 
@@ -92,9 +86,6 @@ def roof(b):
         b.rings([[(x, y, z) for x, y in rect(-r, -s, r, s)] for r, s, z in e], CU); prof = BELL if b.lod == 0 else BELL[::2] + BELL[-1:] if b.lod == 1 else [BELL[0], BELL[3], BELL[7], BELL[-1]]
         b.rings([[(x, y, z) for x, y in rect(-r, -r, r, r)] for r, z in prof], ROOF, 35)
         if b.lod == 2: b.face([(x, y, 564.0) for x, y in rect(-6.95, -6.93, 6.95, 6.93)][::-1], 'wood')
-        if b.lod == 0:
-            for sx in (-1, 1):
-                for sy in (-1, 1): b.seam([(sx * r, sy * r, z + 0.02) for r, z in BELL], 0.24, 0.1, ROOF, lambda q, sx=sx, sy=sy: (sx, sy, 1.2), sink=0.09)
     if b.lod == 2: return
     with b.part('dormers'):                                     # east and west: white stone, a curved gable, an urn
         for t in (90, -90):
@@ -187,7 +178,7 @@ def dials(b):
         P, l = b.on_wall(*E); u, z = l / 2, 557.1                 # the east dial: black, gold rings and numerals
         ring_face(b, P, u, z, 0, 3.1, 0.1, 'black'); ring_face(b, P, u, z, 3.03, 3.14, 0.13, 'gold')
         if near:
-            for r in (2.42, 2.06): ring_face(b, P, u, z, r, r + 0.055, 0.12, 'gold')
+            ring_face(b, P, u, z, 2.36, 2.43, 0.12, 'gold')
             numerals(b, P, u, z, 2.5, 2.96, 0.13, 'gold'); hand(b, P, u, z, 155, -2.3, 2.5, 0.05, 0.2, head=(1.75, 0.5, 10)); hand(b, P, u, z, 335, 1.7, 2.3, 0.14, 0.2); hand(b, P, u, z, 97, -1.9, 1.95, 0.05, 0.24)
         else: hand(b, P, u, z, 155, -2.3, 2.5, 0.12, 0.2); hand(b, P, u, z, 97, -1.9, 1.95, 0.1, 0.24)
         if near: ring_face(b, P, u, z, 0, 0.3, 0.28, 'gold', 12); star(b, P, u, z, 0.52, 0.26, 'gold')
@@ -200,7 +191,7 @@ def dials(b):
         P, l = b.on_wall(*Wt); u, z = l / 2, 557.2                # the west dial, painted: a dark ring round an ochre field
         ring_face(b, P, u, z, 0, 3.05, 0.03, 'black', tone=40); ring_face(b, P, u, z, 0, 2.25, 0.05, 'molasse', tone=-30)
         if near:
-            numerals(b, P, u, z, 2.38, 2.95, 0.05, P1); ring_face(b, P, u, z, 1.55, 1.62, 0.065, P1); ring_face(b, P, u, z, 0.9, 0.96, 0.065, P1); star(b, P, u, z, 0.55, 0.26, 'gold')
+            numerals(b, P, u, z, 2.38, 2.95, 0.05, P1); star(b, P, u, z, 0.55, 0.26, 'gold')
             hand(b, P, u, z, 17, -1.9, 2.3, 0.06, 0.18, head=(1.6, 0.48, 10)); hand(b, P, u, z, 197, 1.6, 2.25, 0.16, 0.18); hand(b, P, u, z, 150, -1.6, 1.6, 0.05, 0.22)
         else: hand(b, P, u, z, 17, -1.9, 2.3, 0.12, 0.18)
         # the astronomical dial over the arch, and beside it the figures that play before each hour
