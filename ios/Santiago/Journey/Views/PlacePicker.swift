@@ -1,142 +1,132 @@
-import CoreLocation
-import Observation
 import SwiftUI
 
-/// A simple place search for the journey planner's two ends: the engine's search near the traveller. (The Search
-/// feature has the full search UI; this is only what editing "from" and "to" needs.)
-@Observable
-final class JourneyPlaceSearch {
-    var query = "" { didSet { if query != oldValue { schedule() } } }
-    private(set) var results: [AppPlace] = []
-    private(set) var searching = false
-    private(set) var failed = false
-    var near: CLLocationCoordinate2D
-    private var task: Task<Void, Never>?
-    private let kante: KanteClient
-
-    init(near: CLLocationCoordinate2D, kante: KanteClient = .shared) {
-        self.near = near
-        self.kante = kante
-    }
-
-    private func schedule() {
-        task?.cancel()
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard q.count >= 2 else {
-            results = []
-            searching = false
-            failed = false
-            return
-        }
-        searching = true
-        task = Task { [near, kante] in
-            try? await Task.sleep(for: .milliseconds(250))
-            if Task.isCancelled { return }
-            var r = Kante_V1_SearchRequest()
-            r.q = q
-            r.near = Kante_V1_Coord(near)
-            r.limit = 12
-            do {
-                let res = try await kante.search(r)
-                if Task.isCancelled { return }
-                results = res.results.map(Self.place)
-                failed = false
-            } catch is CancellationError {
-                return
-            } catch {
-                if Task.isCancelled { return }
-                results = []
-                failed = true
-            }
-            searching = false
-        }
-    }
-
-    /// The engine's place as the app's.
-    static func place(_ p: Kante_V1_Place) -> AppPlace {
-        let kind: AppPlace.Kind
-        switch p.kind {
-        case .station: kind = .stop
-        case .address: kind = .address
-        case .poi: kind = .poi
-        default: kind = .pin
-        }
-        let symbol: String
-        switch kind {
-        case .stop: symbol = "tram.fill"
-        case .address: symbol = "house.fill"
-        case .poi: symbol = "mappin.circle.fill"
-        default: symbol = "mappin"
-        }
-        return AppPlace(id: p.id.isEmpty ? UUID().uuidString : p.id, name: p.name, subtitle: p.hasDetail ? p.detail : nil,
-                        coordinate: p.pos.coordinate, kind: kind, kanteID: p.id.isEmpty ? nil : p.id, symbol: symbol,
-                        category: p.hasCategory ? p.category : nil)
-    }
-}
-
-/// Which end of the trip a picker edits.
+/// Which place of the trip a picker edits.
 enum TripEnd: String, Identifiable {
-    case from, to
+    case from, via, to
     var id: String { rawValue }
 }
 
-/// Edits one end of the trip: a search field and the engine's answers; "My location" for the start.
+/// Picks one place of the trip: "Your location" for the start, the saved and recent places, and what the search finds (a
+/// session of its own of `SearchStore`).
 struct PlacePicker: View {
     let end: TripEnd
+    /// Only stations can be a via with this engine.
+    var stationsOnly = false
+    /// Getting onto a friend's trip, from a start still to be picked.
+    var asksForStart = false
+    /// nil: your location.
     let onPick: (AppPlace?) -> Void
 
     @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
     @Environment(\.dismiss) private var dismiss
-    @State private var search: JourneyPlaceSearch?
-    @FocusState private var focused: Bool
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var session: SearchSession?
+    @State private var text = ""
+    @State private var isActive = true
 
     var body: some View {
         NavigationStack {
             List {
-                if end == .from {
-                    Button {
-                        onPick(nil)
-                        dismiss()
-                    } label: {
-                        Label("My location", systemImage: "location.fill")
-                    }
-                }
-                if let search {
-                    ForEach(search.results) { place in
-                        Button {
-                            onPick(place)
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: place.symbol ?? "mappin")
-                                    .foregroundStyle(Palette.accentInk)
-                                    .frame(width: 24)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(place.name).foregroundStyle(.primary)
-                                    if let sub = place.subtitle, !sub.isEmpty {
-                                        Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if search.failed {
-                        Text("The search can't be reached right now.").foregroundStyle(.secondary)
-                    } else if !search.searching, search.results.isEmpty, search.query.trimmingCharacters(in: .whitespaces).count >= 2 {
-                        Text("Nothing found").foregroundStyle(.secondary)
-                    }
-                }
+                if text.trimmingCharacters(in: .whitespaces).isEmpty { offered } else if let session { found(session) }
             }
             .listStyle(.plain)
-            .navigationTitle(end == .from ? "From" : "To")
+            .navigationTitle(Text(title))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .searchable(text: Binding(get: { search?.query ?? "" }, set: { search?.query = $0 }),
-                        placement: .navigationBarDrawer(displayMode: .always), prompt: end == .from ? "Start" : "Destination")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } } }
+            .searchable(text: $text, isPresented: $isActive, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
+            .onSubmit(of: .search) { submit() }
+            .autocorrectionDisabled()
         }
         .onAppear {
-            if search == nil { search = JourneyPlaceSearch(near: app.here) }
+            if session == nil { session = search.makeSession(end == .from ? .from : end == .via ? .via : .to) }
+            #if DEBUG
+            if case .pick(_, let typed) = JourneyScenes.sheet { text = typed }
+            #endif
         }
+        .onChange(of: text) { _, now in session?.type(now) }
+        .onDisappear { session?.stop() }
         .presentationDetents([.large])
+    }
+
+    private var title: LocalizedStringKey { end == .from ? "Start" : end == .via ? "Via stop" : "Destination" }
+    private var prompt: LocalizedStringKey {
+        switch end {
+        case .from: return asksForStart ? "Where do you start?" : "Search a start"
+        case .via: return stationsOnly ? "Via station" : "Via stop"
+        case .to: return "Where to?"
+        }
+    }
+
+    // MARK: Nothing typed
+
+    @ViewBuilder private var offered: some View {
+        if end == .from, app.location.location != nil {
+            row(Text("Your location"), icon: SearchIcon(symbol: "location")) { onPick(nil) }
+        }
+        let saved = search.saved.list.filter { fits($0.p.searchResult) }
+        ForEach(saved) { s in
+            let r = s.p.searchResult
+            row(s.role == .fav ? Text(verbatim: s.label) : Text(LocalizedStringKey(s.role.name)), detail: s.role == .fav && s.name == nil ? r.subtitle : r.title,
+                icon: s.role == .home ? SearchIcon(symbol: "house") : s.role == .work ? SearchIcon(symbol: "briefcase") : r.icon) { onPick(r.appPlace) }
+        }
+        let unsaved = search.saved.notSaved(), stations = stationsOnly
+        let recent = search.history.recent(6) { e in if case .place(let p) = e.item { return unsaved(e) && (!stations || p.searchResult.kind == .station) } else { return false } }
+        if !recent.isEmpty {
+            Section("Recent") {
+                ForEach(recent) { e in
+                    if case .place(let p) = e.item { row(p.searchResult) }
+                }
+            }
+        }
+    }
+
+    private func fits(_ r: SearchResult) -> Bool { !stationsOnly || r.kind == .station }
+
+    // MARK: What is found
+
+    @ViewBuilder private func found(_ s: SearchSession) -> some View {
+        if s.isPartial, !s.results.isEmpty { Text(LocalizedStringKey(s.partialNote)).font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden) }
+        ForEach(s.results.filter(fits)) { row($0) }
+        if s.results.contains(where: \.fromOSM) { Text(verbatim: PlaceSearch.attribution).font(.caption).foregroundStyle(.secondary).listRowSeparator(.hidden) }
+        if s.results.isEmpty, let message = s.message {
+            Group {
+                switch message {
+                case .searching: ProgressView().frame(maxWidth: .infinity).padding(.vertical, 28)
+                case .noResults: SheetNote("No results", detail: Text("Check the spelling or try another name."), symbol: "magnifyingglass")
+                case .noConnection, .unavailable: SheetNote(LocalizedStringKey(message.text), symbol: message == .noConnection ? "wifi.slash" : "exclamationmark.triangle") {
+                    Button("Try again") { Task { await s.searchNow() } }.buttonStyle(.chip())
+                }
+                }
+            }
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    /// Enter takes the first row.
+    private func submit() {
+        guard let s = session else { return }
+        let asked = text
+        Task {
+            await s.searchNow()
+            if text == asked, let r = s.results.first(where: fits) { onPick(r.appPlace); dismiss() }
+        }
+    }
+
+    private func row(_ r: SearchResult) -> some View { row(Text(verbatim: r.title), detail: r.subtitle, icon: r.icon) { onPick(r.appPlace) } }
+
+    private func row(_ name: Text, detail: String = "", icon: SearchIcon, pick: @escaping () -> Void) -> some View {
+        Button { pick(); dismiss() } label: {
+            HStack(spacing: 12) {
+                SearchIconView(icon: icon, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    name.foregroundStyle(.primary).lineLimit(size.isAccessibilitySize ? 4 : 2)
+                    if !detail.isEmpty { Text(verbatim: detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 4 : 2) }
+                }
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }

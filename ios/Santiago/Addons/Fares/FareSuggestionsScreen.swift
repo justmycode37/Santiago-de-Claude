@@ -8,7 +8,7 @@ struct FareSuggestionsScreen: View {
 
     var body: some View {
         let r = fares.recommendation()
-        List {
+        GroupedList {
             if let best = r.ranked.first {
                 bestOffer(best, r)
                 if r.ranked.count > 1 { others(r) }
@@ -29,10 +29,10 @@ struct FareSuggestionsScreen: View {
             Section {
                 NavigationLink { FareProfileScreen() } label: {
                     SettingValue(title: "Travel profile", value: fares.profile.hasHalfFare == true ? Text("Half Fare") : Text("Full fare"),
-                                 symbol: "person.text.rectangle.fill")
+                                 symbol: "person.text.rectangle")
                 }
                 NavigationLink { TripHistoryScreen() } label: {
-                    SettingValue(title: "Trip history", value: Text(verbatim: "\(fares.trips.count)"), symbol: "ticket.fill", color: .rose)
+                    SettingValue(title: "Trip history", value: Text(verbatim: "\(fares.trips.count)"), symbol: "ticket")
                 }
             } footer: {
                 if !r.ranked.isEmpty { Text("Estimates repeat your recent travel pattern. Check fares and validity with SBB.") }
@@ -62,7 +62,7 @@ struct FareSuggestionsScreen: View {
                 if savings > 0 {
                     Label {
                         Text("Estimated savings of \(savings.chf) over \(period) compared with buying the same route tickets.")
-                    } icon: { Image(systemName: "arrow.down.circle.fill") }
+                    } icon: { Image(systemName: "arrow.down.circle") }
                         .font(.subheadline.weight(.medium))
                         .padding(.top, 4)
                 }
@@ -236,7 +236,7 @@ struct FareProfileScreen: View {
     @State private var ready = false
 
     var body: some View {
-        Form {
+        GroupedList {
             Section {
                 Toggle("I have a valid Half Fare Travelcard for this period", isOn: flag(\.hasHalfFare))
             } footer: { Text("On: journeys show Half Fare ticket prices. Off: full fares.") }
@@ -318,7 +318,7 @@ struct TripHistoryScreen: View {
     @State private var clearAll = false
 
     var body: some View {
-        List {
+        GroupedList {
             ForEach(byDay, id: \.day) { day, trips in
                 Section {
                     ForEach(trips) { trip in row(trip) }
@@ -403,7 +403,7 @@ private struct TripFareEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            GroupedList {
                 Section {
                     LabeledContent("Full fare (CHF)") { FareField(value: $fare, label: "Full fare (CHF)") }
                     LabeledContent("Half Fare (CHF)") { FareField(value: $half, label: "Half Fare (CHF)") }

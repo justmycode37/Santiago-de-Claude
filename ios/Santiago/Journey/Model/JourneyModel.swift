@@ -319,6 +319,6 @@ nonisolated struct Journey: Identifiable, Sendable {
     /// The first time of the journey as a headline: "14:05 – 15:10 · IC 8 → Tram 6".
     var headline: String {
         let lines = rides.map { $0.line.label }.joined(separator: " → ")
-        return "\(SwissTime.clock(dep)) – \(SwissTime.clock(timetabledArrival)) · \(lines.isEmpty ? "On foot" : lines)"
+        return "\(SwissTime.clock(dep)) – \(SwissTime.clock(timetabledArrival)) · \(lines.isEmpty ? String(localized: "On foot") : lines)"
     }
 }

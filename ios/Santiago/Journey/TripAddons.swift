@@ -18,7 +18,7 @@ struct TripOffer: Identifiable {
     /// Plans the trip that way.
     var take: () -> Void
 
-    var text: String { before + (lines.isEmpty ? "on foot" : lines.map(\.label).joined(separator: ", ")) + after }
+    var text: String { before + (lines.isEmpty ? String(localized: "on foot") : lines.map(\.label).joined(separator: ", ")) + after }
 }
 
 enum TripSide: Sendable { case start, end }
@@ -53,12 +53,21 @@ protocol TripAddon: AnyObject {
 @Observable
 final class TripAddons {
     private(set) var list: [any TripAddon] = []
+    #if DEBUG && canImport(UIKit) // (the tests on the Mac are without the scenes)
+    init() { list = JourneyScenes.addons }
+    #endif
 
     func add(_ addon: any TripAddon) { if !list.contains(where: { $0 === addon }) { list.append(addon) } }
     func remove(_ addon: any TripAddon) { list.removeAll { $0 === addon } }
 
     func offers(now: Date = Date()) -> [TripOffer] { list.flatMap { $0.offers(now: now) } }
     func part(_ side: TripSide, of journey: Journey) -> TripPart? { list.lazy.compactMap { $0.part(side, of: journey) }.first }
+
+    /// The times an add-on's part gives the trip.
+    func times(of journey: Journey) -> TripSpan {
+        func time(_ side: TripSide) -> Double? { list.lazy.compactMap { $0.time(side, of: journey) }.first?.timeIntervalSince1970 }
+        return TripSpan(start: time(.start), end: time(.end))
+    }
 
     /// The whole trip's times as things are now, the add-on's part included. `timeline`: the journey's steps (`JourneyStore.timelines`).
     func span(of journey: Journey, _ timeline: JourneyTimeline?) -> (start: Date, end: Date) {

@@ -164,7 +164,7 @@ struct OnboardingScreen: View {
     private func question<Content: View, Actions: View>(
         _ number: Int, _ symbol: String, _ title: LocalizedStringKey, _ note: LocalizedStringKey,
         @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions, back: @escaping () -> Void) -> some View {
-        List {
+        GroupedList {
             Section {
                 VStack(spacing: 10) {
                     Image(systemName: symbol).font(.system(size: 48, weight: .regular)).frame(height: 60)

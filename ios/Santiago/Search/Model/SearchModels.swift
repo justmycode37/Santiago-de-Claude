@@ -1,11 +1,9 @@
 import CoreLocation
 import Foundation
 
-/// How a result is drawn: a glyph on a disc in one of the palette's colours (white glyph, navy on sun).
+/// How a result is drawn: a plain SF Symbol.
 nonisolated struct SearchIcon: Hashable, Sendable {
-    enum Tint: String, Sendable { case navy, rose, sun, tang }
     var symbol: String
-    var tint: Tint
 }
 
 /// Which icon a result gets (the web's KIND table in src/app/search.ts); a kind without one is `.other`.
@@ -15,25 +13,25 @@ nonisolated enum SearchKind: String, Codable, Sendable, CaseIterable {
 
     var icon: SearchIcon {
         switch self {
-        case .address: return .init(symbol: "mappin", tint: .tang)
-        case .city: return .init(symbol: "building.2.fill", tint: .navy)
-        case .postcode: return .init(symbol: "envelope.fill", tint: .navy)
-        case .mountain: return .init(symbol: "mountain.2.fill", tint: .rose)
-        case .water: return .init(symbol: "water.waves", tint: .navy)
-        case .building: return .init(symbol: "building.columns.fill", tint: .rose)
-        case .station: return .init(symbol: "tram.fill", tint: .navy)
-        case .nature: return .init(symbol: "leaf.fill", tint: .sun)
-        case .food: return .init(symbol: "fork.knife", tint: .tang)
-        case .cafe: return .init(symbol: "cup.and.saucer.fill", tint: .tang)
-        case .bar: return .init(symbol: "wineglass.fill", tint: .rose)
-        case .shop: return .init(symbol: "bag.fill", tint: .sun)
-        case .health: return .init(symbol: "cross.fill", tint: .rose)
-        case .money: return .init(symbol: "banknote.fill", tint: .navy)
-        case .toilet: return .init(symbol: "figure.stand.dress.line.vertical.figure", tint: .navy)
-        case .drink: return .init(symbol: "drop.fill", tint: .navy)
-        case .bed: return .init(symbol: "bed.double.fill", tint: .navy)
-        case .sport: return .init(symbol: "dumbbell.fill", tint: .navy)
-        case .other: return .init(symbol: "mappin", tint: .navy)
+        case .address: return .init(symbol: "mappin")
+        case .city: return .init(symbol: "building.2")
+        case .postcode: return .init(symbol: "envelope")
+        case .mountain: return .init(symbol: "mountain.2")
+        case .water: return .init(symbol: "water.waves")
+        case .building: return .init(symbol: "building.columns")
+        case .station: return .init(symbol: "tram")
+        case .nature: return .init(symbol: "leaf")
+        case .food: return .init(symbol: "fork.knife")
+        case .cafe: return .init(symbol: "cup.and.saucer")
+        case .bar: return .init(symbol: "wineglass")
+        case .shop: return .init(symbol: "bag")
+        case .health: return .init(symbol: "cross")
+        case .money: return .init(symbol: "banknote")
+        case .toilet: return .init(symbol: "figure.stand.dress.line.vertical.figure")
+        case .drink: return .init(symbol: "drop")
+        case .bed: return .init(symbol: "bed.double")
+        case .sport: return .init(symbol: "dumbbell")
+        case .other: return .init(symbol: "mappin")
         }
     }
 }

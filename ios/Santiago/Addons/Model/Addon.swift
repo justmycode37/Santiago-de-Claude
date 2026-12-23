@@ -77,16 +77,6 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    /// The tile's colour; sun is that of walks, so of hikes (its glyph is navy).
-    var color: MapColor {
-        switch self {
-        case .station3D, .fares, .ski, .mtb: return .navy
-        case .ar, .places: return .rose
-        case .events: return .tang
-        case .hiking: return .sun
-        }
-    }
-
     /// What it uses of the phone, told on its page before it is got.
     var needs: [AddonNeed] {
         switch self {
@@ -135,17 +125,9 @@ enum AddonNeed: Hashable {
 
     var symbol: String {
         switch self {
-        case .camera: return "camera.fill"
-        case .location: return "location.fill"
-        case .download: return "arrow.down.circle.fill"
-        }
-    }
-
-    var color: MapColor {
-        switch self {
-        case .camera: return .rose
-        case .location: return .navy
-        case .download: return .tang
+        case .camera: return "camera"
+        case .location: return "location"
+        case .download: return "arrow.down.circle"
         }
     }
 }

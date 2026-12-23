@@ -37,9 +37,7 @@ struct ScanCard: View {
                 departures
                 if let uic = sheet.uic {
                     Button { open(uic, sheet.edge) } label: { Label("Show on map", systemImage: "map").frame(maxWidth: .infinity).padding(.vertical, 3) }
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.large)
+                        .mainButton()
                 }
                 if let p = sheet.photo { PhotoCredit(photo: p) }
                 if !sheet.others.isEmpty { others }

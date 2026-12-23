@@ -15,7 +15,7 @@ struct DeveloperScreen: View {
     @State private var running = AppClock.shared.isSimulated
 
     var body: some View {
-        List {
+        GroupedList {
             paceSection
             clockSection
             Section {

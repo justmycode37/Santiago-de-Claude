@@ -87,8 +87,8 @@ nonisolated struct Spare: Sendable, Equatable {
         self.extraMin = extraMin
         short = extraMin > 0 && s < Double(extraMin * 60)
         self.estimated = estimated
-        text = !estimated ? "\(SwissTime.exactDuration(Int(s.rounded()))) to spare"
-            : s < 60 ? "Less than a minute to spare" : "About \(SwissTime.shortDuration(Int(s / 60) * 60)) to spare"
+        text = !estimated ? String(localized: "\(SwissTime.exactDuration(Int(s.rounded()))) to spare")
+            : s < 60 ? String(localized: "Less than a minute to spare") : String(localized: "About \(SwissTime.shortDuration(Int(s / 60) * 60)) to spare")
     }
 }
 
@@ -159,7 +159,7 @@ nonisolated struct JourneyTimeline: Sendable {
         func toVia() {
             var st = walkStep(pending, t0: pending.start ?? last.map { rides[$0].to.planned(arrival: true) ?? t0 } ?? t0)
             st.via = .to
-            st.toName = via?.place.title ?? pending.walks.last?.to.name ?? "Via"
+            st.toName = via?.place.title ?? pending.walks.last?.to.name ?? String(localized: "Via")
             st.from = last
             st.off = last.map { rideSteps[$0].arrAt!.coordinate }
             steps.append(st)

@@ -9,7 +9,7 @@ struct LanguageScreen: View {
     var body: some View {
         let current = AppText.language
         let found = AppLanguage.all(in: current).filter { $0.matches(query, in: current) }
-        List {
+        GroupedList {
             if query.isEmpty {
                 Section("Suggested") {
                     ForEach(AppLanguage.suggested(current: current, device: LanguageStore.deviceLanguages)) { row($0, current) }

@@ -12,8 +12,9 @@ nonisolated struct BoardDeparture: Identifiable, Sendable {
     var platform: String?
     /// The platform the timetable planned, where it leaves from another one.
     var plannedPlatform: String?
+    var kind: QuayText.Kind
     /// The word for it: Platform, Bay, Pier.
-    var noun: String
+    var noun: String { kind.word }
     /// The boarding points of the stop it leaves from, by their place in `BoardStop.edges` (empty where it is not known).
     var edges: [Int] = []
 
@@ -50,15 +51,15 @@ nonisolated enum DepartureBoard {
                 let quay = quays[d.quayID]
                 var platform: String?
                 if let q = quay, !q.label.isEmpty, q.precision != .station { platform = q.label + (q.hasSectors ? q.sectors : "") }
-                let word: String
+                let kind: QuayText.Kind
                 switch d.line.mode {
-                case .boat: word = "Pier"
-                case .bus, .tram, .metro, .onDemand: word = "Bay"
-                default: word = "Platform"
+                case .boat: kind = .pier
+                case .bus, .tram, .metro, .onDemand: kind = .bay
+                default: kind = .platform
                 }
                 return BoardDeparture(id: "\(d.tripID)|\(d.serviceDate)|\(d.seq)", api: d, line: line, platform: platform,
                                       plannedPlatform: d.hasPlannedLabel && !d.plannedLabel.isEmpty && QuayText.key(d.plannedLabel) != QuayText.key(quay?.label ?? "") ? d.plannedLabel : nil,
-                                      noun: word, edges: edges[d.quayID] ?? [])
+                                      kind: kind, edges: edges[d.quayID] ?? [])
             }
     }
 
@@ -72,8 +73,8 @@ nonisolated enum DepartureBoard {
     /// "now", "3 min", "1 h 05 min": how long until it leaves, by `now`.
     static func countdown(_ date: Date, now: Date) -> String {
         let s = Int(date.timeIntervalSince(now).rounded(.down))
-        if s < 45 && s > -60 { return "now" }
-        if s < 0 { return "left" }
+        if s < 45 && s > -60 { return String(localized: "now") }
+        if s < 0 { return String(localized: "left") }
         let m = Int((Double(s) / 60).rounded())
         return m < 60 ? "\(m) min" : SwissTime.shortDuration(m * 60)
     }

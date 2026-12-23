@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // Times and days are Swiss (src/swiss-time.ts), whatever zone the phone is set to.
 
@@ -10,13 +11,25 @@ nonisolated extension SwissTime {
         return c
     }
 
-    private static let dayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.timeZone = zone
-        f.locale = Locale(identifier: "en_GB")
-        f.dateFormat = "EEE d MMM"
-        return f
-    }()
+    /// "Mon 23 Nov", in the language of the app.
+    private static func day(_ d: Date) -> String {
+        let locale = AppText.locale
+        return dayFormatters.withLock { all in
+            if let f = all[locale.identifier] { return f.string(from: d) }
+            let f = DateFormatter()
+            f.timeZone = zone
+            if locale.language.languageCode == .english {
+                f.locale = Locale(identifier: "en_GB")
+                f.dateFormat = "EEE d MMM"
+            } else {
+                f.locale = locale
+                f.setLocalizedDateFormatFromTemplate("EEEdMMM")
+            }
+            all[locale.identifier] = f
+            return f.string(from: d)
+        }
+    }
+    private static let dayFormatters = Mutex<[String: DateFormatter]>([:])
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -30,12 +43,13 @@ nonisolated extension SwissTime {
     static func date(_ d: Date) -> String { dateFormatter.string(from: d) }
 
     /// "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov" ("Fri 1 Jan 2027" in another year): the Swiss day of `date`, seen at `now`.
-    static func dayLabel(_ date: Date, now: Date = AppClock.now) -> String {
+    /// `inSentence`: "today", as within a sentence.
+    static func dayLabel(_ date: Date, now: Date = AppClock.now, inSentence: Bool = false) -> String {
         let cal = calendar
-        if cal.isDate(date, inSameDayAs: now) { return "Today" }
-        if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) { return "Tomorrow" }
-        if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: yesterday) { return "Yesterday" }
-        let day = dayFormatter.string(from: date), year = cal.component(.year, from: date)
+        if cal.isDate(date, inSameDayAs: now) { return inSentence ? String(localized: "today") : String(localized: "Today") }
+        if let tomorrow = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(date, inSameDayAs: tomorrow) { return inSentence ? String(localized: "tomorrow") : String(localized: "Tomorrow") }
+        if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: yesterday) { return inSentence ? String(localized: "yesterday") : String(localized: "Yesterday") }
+        let day = self.day(date), year = cal.component(.year, from: date)
         return year == cal.component(.year, from: now) ? day : "\(day) \(year)"
     }
 
@@ -71,7 +85,7 @@ nonisolated extension SwissTime {
     static func exactDuration(_ seconds: Int) -> String {
         let s = max(0, seconds)
         if s < 60 { return "\(s) s" }
-        if s < 90 { return s % 60 > 0 ? "1 min \(s % 60) s" : "1 min" }
+        if s < 90 { return ["\(s / 60) min", s > 60 ? "\(s % 60) s" : nil].compactMap { $0 }.joined(separator: " ") }
         return shortDuration(s / 60 * 60)
     }
 
@@ -92,8 +106,22 @@ nonisolated struct JourneyTimeQuery: Equatable, Sendable {
     }
     /// "Leave now", "Leave 14:30", "Arrive by 09:00 Tomorrow".
     var title: String {
-        guard let date else { return "Leave now" }
-        let day = SwissTime.dayLabel(date) == "Today" ? "" : " " + SwissTime.dayLabel(date)
-        return "\(arriveBy ? "Arrive by" : "Leave") \(SwissTime.clock(date.kanteSeconds))\(day)"
+        guard let date else { return String(localized: "Leave now") }
+        let clock = SwissTime.clock(date.kanteSeconds), day = SwissTime.dayLabel(date, inSentence: true), when = day == SwissTime.dayLabel(AppClock.now, inSentence: true) ? clock : "\(clock) \(day)"
+        return arriveBy ? String(localized: "Arrive by \(when)") : String(localized: "Leave \(when)")
+    }
+}
+
+nonisolated extension JourneyTimeQuery {
+    /// The days the timetable has, whole; nil while the engine has not said.
+    static func covered(validFrom: String, validTo: String) -> ClosedRange<Date>? {
+        guard let a = SwissTime.moment(date: validFrom, time: "00:00"), let b = SwissTime.moment(date: validTo, time: "23:59"), a < b else { return nil }
+        return a...b
+    }
+
+    /// The time the sheet opens with: the one asked for, else what the journey on show says for this way of asking, else now.
+    static func proposal(arriveBy: Bool, asked: JourneyTimeQuery, start: Double?, end: Double?, now: Date) -> Date {
+        if let date = asked.date, asked.arriveBy == arriveBy { return date }
+        return (arriveBy ? end : start).map { Date(timeIntervalSince1970: $0) } ?? asked.date ?? now
     }
 }
