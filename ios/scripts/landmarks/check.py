@@ -17,7 +17,7 @@ from kit.truth import Truth
 from make import module
 
 
-LIMITS = dict(scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0), flicker=(0.5, 1.0))  # metres, and m² at the levels 0 and 1
+LIMITS = dict(scan=0.3, scan95=1.0, model=0.3, outline=0.3, top=0.5, behind=(0.5, 1.0, 3.0), flicker=(0.5, 1.0, 9.0))  # metres, and m² by level
 
 
 def ignored(entry, x, y, z):
@@ -39,7 +39,7 @@ def verdict(res, mod, l, d):
     for i in getattr(mod, 'IGNORE', []): say(isinstance(i[-1], str) and i[-1], f'IGNORE {i[:4]} has no reason')
     p = d / 'make.json'; m = json.loads(p.read_text()) if p.exists() else None; say(m, 'make.py has not run')
     if m:
-        for k in (0, 1):
+        for k in range(len(m['behind'])):
             say(m['behind'][k] <= L['behind'][k], f"level {k}: {m['behind'][k]} m² of faces seen from behind, at most {L['behind'][k]}"); say(m['flicker'][k] <= L['flicker'][k], f"level {k}: {m['flicker'][k]} m² of flicker, at most {L['flicker'][k]}")
         for k, (n, most) in enumerate(zip(m['triangles'], m['budget'])): say(n <= most * 1.05, f'level {k}: {n} triangles, at most {most}')
         say(not m['floats'], f"{m['floats']} loose pieces")

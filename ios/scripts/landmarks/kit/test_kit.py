@@ -1,9 +1,10 @@
 """python -m unittest kit.test_kit (from ios/scripts/landmarks): roofs close, solids look outwards, a file reads back as it was written."""
-import tempfile, unittest
+import json, tempfile, unittest
+from unittest import mock
 from pathlib import Path
 import numpy as np
 from shapely.geometry import Polygon
-from kit import build, slm
+from kit import build, frame, slm
 
 BLOCK, ELL = [(-15, 0), (15, 0), (15, 17), (-15, 17)], [(0, 0), (30, 0), (30, 10), (12, 10), (12, 28), (0, 28)]
 
@@ -53,6 +54,14 @@ class Kit(unittest.TestCase):
             slm.write(Path(d) / 'a.slm', dict(id='a', lat=47, lon=8, replaces=['ID_A2011620-C2F2-43F3-9DF8-F7B318D23896']), levels, 500.0); r = slm.read(Path(d) / 'a.slm')
         for a, c in zip(levels, r['levels']):
             key = lambda T: np.sort(np.round(np.asarray(T, float).mean(1), 1).view('f8,f8,f8').ravel()); self.assertEqual(len(a['tris']), len(c['tris'])); self.assertLess(np.abs(np.asarray(a['tris']).reshape(-1, 3).min(0) - np.asarray(c['tris']).reshape(-1, 3).min(0)).max(), 0.01)
+
+
+    def test_a_moved_landmark_is_noticed(self):
+        l = dict(id='a', lat=47.1234567, lon=8.1, radius=50)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(frame, 'SHARED', Path(d)):
+            f = Path(d) / 'a'; f.mkdir(); np.savez(f / 'points.npz', xyz=np.zeros((1, 3)), origin=frame.origin(l)); np.savez(f / 'ground.npz', z=np.zeros(1)); (f / 'above.json').write_text(json.dumps({'origin': frame.origin(l)}))
+            self.assertEqual(frame.stale(l), ['ground']); self.assertEqual(frame.stale(l, missing=True), ['surface', 'ground', 'buildings'])
+            for change in (dict(lat=47.12346), dict(radius=60)): self.assertEqual(frame.stale({**l, **change}), ['points', 'ground', 'above'])
 
 
 if __name__ == '__main__': unittest.main()

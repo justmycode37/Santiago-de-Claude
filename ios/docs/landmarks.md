@@ -29,8 +29,7 @@ $PY fetch.py <id>                      # or --group 3; measured data for each la
 ```
 
 Everything shared lies in `~/Library/Caches/santiago-landmarks/<id>/`: `points.npz` (laser scan swissSURFACE3D), `surface.npz`, `ground.npz` (0.5 m rasters),
-`above.jpg` (SWISSIMAGE 10 cm), `buildings.npz` (swissBUILDINGS3D with the ids), `photos/`, `report.png`. `--again` fetches anew, for instance after moving the origin
-or widening the radius.
+`above.jpg` (SWISSIMAGE 10 cm), `buildings.npz` (swissBUILDINGS3D with the ids), `photos/`, `report.png`. Each file keeps the origin and radius it was cropped for: after a change of these in `landmarks.json` the other tools stop until `fetch.py <id>` has run again. `--again` fetches anew in any case.
 
 `landmarks.json`: `id`, `name`, `place`, `lat`/`lon` (the model's origin), `radius` (metres of data round it), `group`, and
 
@@ -220,6 +219,6 @@ shade, normal x, y, z, tone), then the indices as zig-zag differences in four pl
 
 | id | Scan to model, median / 95 % | Outline, median | Triangles | Size | Sources, licences | Open |
 |---|---|---|---|---|---|---|
-| `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 52,844 / 5,932 / 1,131 | 330 kB | swisstopo; photos in `views/bundeshaus.json` | too many triangles; 0.83 m² of hairline gaps |
+| `bundeshaus` | 0.08 / 0.31 m (scan of 2023) | 0.20 m | 41,903 / 5,929 / 623 | 290 kB | swisstopo; photos in `views/bundeshaus.json` | passed |
 
 Measured data: © swisstopo (swissSURFACE3D, swissALTI3D, swissBUILDINGS3D, SWISSIMAGE), open government data, free use with the source named.
