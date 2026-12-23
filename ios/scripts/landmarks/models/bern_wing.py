@@ -64,7 +64,8 @@ def front(b, a, c, us, south=False, first=None, doors=(), hide=None, wide=1.7, l
     if b.lod == 2: b.wall(a, c, 537.5, 560.2, W, ground + [mid(u) for u in us] + [top(u) for u in us]); return
     b.wall(a, c, 537.5, 549.8, R, ground); b.wall(a, c, 549.8, 560.2, W, [mid(u, wide) for u in ok] + [top(u) for u in us])
     l = math.dist(a, c)
-    for s in lesenes: u0, u1 = (-0.1, 1.28) if s == 0 else (l - 1.28, l + 0.1); b.block(a, c, u0, u1, 549.9, 558.7, 0.08, R)
+    free = min([1.28] + [min(u, l - u) - wide / 2 - 0.12 for u in us])  # (the dressed corner ends before the first window)
+    for s in lesenes: u0, u1 = (-0.1, free) if s == 0 else (l - free, l + 0.1); b.block(a, c, u0, u1, 549.9, 558.7, 0.08, R)
 
 
 def pane(b, at, s, n, w=1.0, l=1.3):
