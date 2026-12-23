@@ -13,11 +13,15 @@ enum StripContent: Equatable {
         /// The line that comes next, else a symbol ("figure.walk").
         var line: ShownLine?
         var symbol = "figure.walk"
-        /// The next step in a few words: "Platform 7 · leave now".
+        /// The next step in a few words: "Get off at Olten in 4 min".
         var title: String
-        /// The grey line: "to Zürich HB, 3 min on foot".
+        /// The grey line: "2 stops · 14:32".
         var detail = ""
+        /// All of it, for VoiceOver; empty: the two lines.
+        var spoken = ""
         /// Something is wrong: off the route, a ride missed or cancelled.
         var isAlert = false
+        /// They are there: it can be closed without a question.
+        var isOver = false
     }
 }

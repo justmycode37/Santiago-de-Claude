@@ -157,13 +157,17 @@ final class PlacedShape {
         forget()
     }
 
+    /// The world covers it: it stays in the style, with its tiles, but is not drawn.
+    var isHidden = false { didSet { if isHidden != oldValue { layers.forEach { $0.minimumZoomLevel = begins } } } }
+    private var begins: Float { isHidden ? MapStyle.never : Float(shape.zooms.from - 0.01) }
+
     /// The style they were in is gone.
     func forget() { (layers, source) = ([], nil) }
 
     func style(_ theme: MapTheme) {
         func constant(_ v: Any) -> NSExpression { NSExpression(forConstantValue: v) }
         for l in layers {
-            l.minimumZoomLevel = Float(shape.zooms.from - 0.01)
+            l.minimumZoomLevel = begins
             l.maximumZoomLevel = shape.zooms.to.isFinite ? Float(shape.zooms.to - 0.01) : 30
             switch l {
             case let l as MLNLineStyleLayer:

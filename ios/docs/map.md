@@ -270,7 +270,8 @@ colours are ours. A new layer of theirs stops the script until it has been given
 ## Offline
 
 Tiles, fonts and signs seen lately stay on the phone (300 MB). `MapKeep` adds two small packs: 2.5 km round where the traveller is, and the
-journey that is followed (from near where one walks, boards and gets off, the rides up to zoom 12). Not in Low Data Mode. They hold a few dozen tiles each:
+journey that is followed (from near where one walks, boards and gets off, the rides up to zoom 12). Not in Low Data Mode, and round
+the traveller not on a ride, nor at the stops of one (`MapKept.Stay`): a train would fetch some 20 MB on its way. They hold a few dozen tiles each:
 [swisstopo's terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi) ask for fair use of the service ("an average of 20,000 users per
 day … corresponds to fair use") and that whole datasets for offline use come from the download service. Use is free, also commercially, with the
 source named; "©swisstopo" is [enough](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices).
