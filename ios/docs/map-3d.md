@@ -251,10 +251,11 @@ The journey, a hike, a walk, a recorded track and the edges of areas, on the lan
 - **Seen through**: two draws of the same corners. The first comes with the solid things, after houses and trees and before the vehicles, and only where something is in front: about a third as strong. The
   second is the line itself, where one sees it. Nothing is read back from the depth.
 - **In a tunnel** a ride goes straight from portal to portal through the mountain, a little stronger than behind a house, with a small sign at both ends. `RailTunnels.stretches` finds where:
-  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out.
+  OpenStreetMap's rail tunnels under the ride's own way, those shorter than 40 m left out. Only the world asks for them; the flat map does nothing for it. The heights are always those of the real
+  portals, also when the line begins or ends at a train in the middle; where neither is known there is a gap.
 - **Over a valley** it is on its bridge: `WorldContext.way` with what the line goes on (`MapShape.on`: rails, a road, a path).
 - **Corners** are chosen away from the main thread by how far they are from the eye (`WorldLines`), 12 000 at most, and once more when the eye has gone a tenth of its distance. Their
-  heights are looked up for 0.1 ms in a frame; until then the old ones are drawn.
+  heights are looked up for 0.1 ms in a frame (1.5 ms for the first ones); until then, and until there is room for them in the buffers, the old ones are drawn.
 - **Width** is the flat map's in the middle of the screen, about half of it far away.
 - **Heights in tunnels** for whoever needs them, trains too: `TunnelHeights`. OpenStreetMap's pieces that meet are one tunnel; forks lie between the portals round them.
 
@@ -268,6 +269,7 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
   changes when the map tilts; far away it is a smaller one, with fewer and smaller names, and coarser tiles.
 - **How it looks**: swisstopo's own letters (`NameGlyphs`, from the font files MapLibre reads too), set by the same rules (`NameWriting`): size, colour, halo, line breaks, side of
   the spot. Drawn on a background thread, each once. The typeface is not in the app: it is fetched and kept like a tile.
+  It has all of Latin-1 and Latin Extended-A; a letter it lacks is written without its accent.
 - **On the map** they are markers of the lowest rank (`Map/Layers/WorldNamesLayer.swift`). So they share one layout with the stops' names (`MapLabelLayout`: stops first, then by the
   order of the style's layers), fade as those do, and cost a frame no more than being moved.
 - **Room**: a name without room takes its spot or line with it. Those that stand somewhere in the middle of a quarter, a wood or a lake may go 13 points up or down for a stop's dot,
