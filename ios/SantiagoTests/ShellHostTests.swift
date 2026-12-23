@@ -64,4 +64,31 @@ final class ShellHostTests: XCTestCase {
         try await Task.sleep(for: .seconds(1))
         XCTAssertNotNil(app.to, "the one that is followed goes on")
     }
+
+    /// A link or a widget takes the map's sheet from a trip: it is over too. Given a new start, it only loses its page.
+    func testATripOverTheMapEndsWithItsSheet() async throws {
+        let app = AppModel(), scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), place = AppPlace.currentLocation(CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391))
+        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().environment(app).environment(app.journeys))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func open() async throws {
+            app.page = .map
+            app.open(.journeys)
+            try await Task.sleep(for: .milliseconds(200))
+        }
+
+        app.to = place
+        try await open()
+        app.popToRoot()
+        for _ in 0..<500 where app.to != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(app.to)
+
+        try await open()
+        app.from = place
+        app.popToRoot()
+        app.searching = true
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotNil(app.from, "the search asks for where to")
+    }
 }

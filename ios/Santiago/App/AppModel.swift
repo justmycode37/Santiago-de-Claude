@@ -187,19 +187,10 @@ final class AppModel {
 
     /// A page is chosen: what was open on it is there again; chosen once more, its first screen.
     func show(_ to: AppPage) {
-        if page == to {
-            let had = to == .map && hasTripAnywhere
-            popToRoot()
-            // (its line would stay on the map, and the next search start from it. On Now and Explore `journeyLinks` ends it, once the page
-            // is gone)
-            if had, !hasTripAnywhere { journeys.close() }
-        }
+        if page == to { popToRoot() }
         page = to
         searching = false
     }
-
-    /// The trip's journeys, or the page of the one under way, are open on one of the pages.
-    private var hasTripAnywhere: Bool { paths.everywhere.contains { route in if case .tracking = route { true } else { route.isTrip } } }
 
     /// "Show on map": the trip that is open goes on over the map.
     func showOnMap() {
@@ -233,7 +224,11 @@ final class AppModel {
         page = back
     }
 
+    /// (a trip that was open there is over with it, unless it is being followed: `journeyLinks`)
     func popToRoot() { path.removeAll() }
+
+    /// A place was chosen as the start of a trip, and the search asks for where to.
+    var asksWhereTo: Bool { searching && from != nil && to == nil }
 
     /// Takes away all that lies over the map and the sheet, for whatever opens the app from outside: a link, a notification, the Live
     /// Activity, a file. A new page over everything is closed here too. Says whether there was anything.
