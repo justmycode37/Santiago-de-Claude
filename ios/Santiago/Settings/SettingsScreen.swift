@@ -139,7 +139,7 @@ struct SettingsScreen: View {
                 ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
         }
-        .sensoryFeedback(.selection, trigger: store.settings)
+        .haptic(.select, trigger: [AccessChoice(store.settings).rawValue, HillChoice(store.settings).rawValue, store.settings.appearance])
     }
 
     // MARK: Sections
@@ -172,6 +172,7 @@ struct SettingsScreen: View {
                                         isPresented: $confirmClearHistory, titleVisibility: .visible) {
                         Button("Clear search history", role: .destructive) {
                             withAnimation { search.history.clear(); historyCleared = true }
+                            Haptics.play(.success)
                             AccessibilityNotification.Announcement(String(localized: "Search history cleared.")).post()
                         }
                     }
@@ -274,6 +275,7 @@ struct SettingsScreen: View {
     }
 
     private func reset() {
+        Haptics.play(.success)
         var fresh = Settings()
         fresh.language = store.settings.language // (a choice of its own)
         withAnimation { store.settings = fresh }

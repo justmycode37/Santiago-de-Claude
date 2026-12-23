@@ -24,6 +24,13 @@ extension DebugScene {
         "settings-credits": { app, name in app.openSettings(at: name.isEmpty ? .credits : .acknowledgement(name)) },
         "settings-transport": { app, _ in app.openSettings(at: .transport) },
         "settings-developer": { app, _ in app.settings.settings.devOptions = true; app.openSettings(at: .developer) },
+        // each haptic after the other, to be read in the log (docs/design.md); haptics:off with the setting off
+        "haptics": { app, how in
+            app.settings.settings.haptics = how != "off"
+            app.openSettings(at: .developer)
+            try? await Task.sleep(for: .seconds(2))
+            for h in Haptic.all { Haptics.play(h); try? await Task.sleep(for: .milliseconds(400)) }
+        },
         // the app on another day: test-clock:2027-06-01T08:00
         "test-clock": { _, at in AppClock.shared.start(at: AppClock.parse(at) ?? AppClock.now.addingTimeInterval(86400)) },
         "addons": { app, _ in app.openSettings(at: .addons) },

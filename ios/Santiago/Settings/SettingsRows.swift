@@ -68,6 +68,7 @@ struct SettingStepper: View {
                 .contentTransition(.numericText(value: Double(value)))
                 .animation(.snappy, value: value)
         }
+        .haptic(.select, trigger: value)
         .accessibilityElement()
         .accessibilityLabel(title)
         .accessibilityValue("\(value) min")
@@ -130,7 +131,7 @@ struct SpeedSlider: View {
             } tick: { SliderTick($0) }
                 .tint(Palette.accent)
                 .accessibilityValue(Text(LocalizedStringKey(stops[index].label)))
-                .sensoryFeedback(.selection, trigger: index)
+                .haptic(.select, trigger: index)
         }
         .padding(.vertical, 6)
     }

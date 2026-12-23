@@ -72,13 +72,13 @@ What a touch changes answers in the hand, softly and always in the same way. Sai
 
 | Meaning | When | Feels like |
 |---|---|---|
-| `select` | another choice, tab, row, chip, step of a stepper, stop of our own | a tick |
-| `toggle(on)` | a switch of our own: star, light and dark, a layer's button | on a light tap, off a softer one |
+| `select` | another choice, tab, chip or step of a stepper; a search result is taken; something unfolds; the map goes where a button says | a tick |
+| `toggle(on)` | a switch of our own: star, light and dark, torch, first person | on a light tap, off a softer one |
 | `snap` | the side menu passes the point where it would open or close; the finger lets a sheet go at another height | a soft bump |
 | `lift` | a long press takes hold | a firm tap |
 | `swap` | from and to change places | a crisp tap |
-| `success` | saved, copied, added, found | the system's success |
-| `warning` | something is in the way: offline, off the route | the system's warning |
+| `success` | saved, copied, shared, added, removed for good, found by the camera | the system's success |
+| `warning` | something is in the way: a message says why | the system's warning |
 | `failure` | what was asked for did not work | the system's error |
 | `start` | a trip starts | one full tap |
 | `next` | the next step of a trip is on | a light, clear tap |
@@ -88,8 +88,9 @@ What a touch changes answers in the hand, softly and always in the same way. Sai
 - Only what a touch changes. What changes by itself is silent, but for the live events of a trip under way.
 - A trigger that can also change by itself is no trigger: `Haptics.play` in the button's action then.
 - A button that only opens a page has the page's motion for an answer; scrolling has none.
-- The system's own controls are felt by themselves and get nothing from us: switches, sliders, pickers and date wheels, pull to refresh, context menus, swipe actions.
-- A message that says how something ended (`searchNotices`, `journeyNotices`) is what is felt, not the button before it as well.
+- The system's own controls are felt by themselves and get nothing from us: switches, wheels and calendars, pull to refresh, context menus, swipe actions.
+  What is chosen in a menu, a segmented control or with a stepper is ours to say.
+- A message that says how something ended (`SearchStore.flash`, `JourneyStore.say`) is what is felt, not the button before it as well. One that only says what to do next is a `.hint`, and silent.
 - Never two at once: of two at the same moment the one that says more is felt (`HapticGate`).
 - Before a finger's movement that may need one, `Haptics.prepare(_:)`.
 - Settings › Haptic feedback (`Settings.haptics`) silences all but `getOff`, which has a switch of its own (`Settings.alightBuzz`): who plays it asks that one.
@@ -107,4 +108,5 @@ What a touch changes answers in the hand, softly and always in the same way. Sai
 | the trip was planned anew and goes on | `success` |
 | the destination is reached | `arrived` |
 
-The simulator has none. `log stream --level debug --predicate 'category == "haptics"'` says what would be felt, and Testing tools › Haptics plays each.
+The simulator has none. `log stream --level debug --predicate 'category == "haptics"'` says what would be felt, the scenes `haptics` and `haptics:off` play
+each once, and so does Testing tools › Haptics on an iPhone, by a tap.
