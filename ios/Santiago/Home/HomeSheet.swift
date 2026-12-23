@@ -32,6 +32,9 @@ struct HomeSheet: View {
             if let role = search.pickingOnMap { MapPickHint(role: role) } else { WhereField(isSearching: isSearching, focused: $focused, leave: leaveSearch) }
         }
         .toolbar(.hidden, for: .navigationBar)
+        #if DEBUG
+        .onAppear { PerfMeter.homeAppeared() }
+        #endif
         .task { search.attach(app) }
         .onChange(of: app.path) { old, path in
             search.mapReturn?.moved(from: old, to: path, willReturn: vehicles.stopFollowing)

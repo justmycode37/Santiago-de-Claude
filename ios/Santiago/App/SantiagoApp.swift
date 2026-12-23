@@ -7,10 +7,16 @@ struct SantiagoApp: App {
     @State private var search = SearchStore()
 
     init() {
+        #if DEBUG
+        PerfMeter.appInitStart()
+        #endif
         let app = AppModel()
         _app = State(initialValue: app)
         // (made here and not by a view: iOS may start the app in the background, for a button of the Live Activity)
         live = LiveServices(app: app)
+        #if DEBUG
+        PerfMeter.appInitEnd()
+        #endif
     }
 
     var body: some Scene {

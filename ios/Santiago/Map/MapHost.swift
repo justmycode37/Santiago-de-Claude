@@ -932,6 +932,9 @@ extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
         guard fullyRendered else { return }
+        #if DEBUG
+        PerfMeter.mapReady()
+        #endif
         view.lift()
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }

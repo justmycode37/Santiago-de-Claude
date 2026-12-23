@@ -83,6 +83,10 @@ final class NearbyDepartures {
                     stops[i].services = DepartureBoard.services(board, now: AppClock.now)
                     stops[i].failed = false
                     stops[i].asOf = nil
+                    #if DEBUG
+                    let count = stops.compactMap(\.services).reduce(0) { $0 + $1.count }
+                    if count > 0 { PerfMeter.departuresShown(stops: stops.count, services: count, stale: false) }
+                    #endif
                 } else if let old = kept[id], !DepartureBoard.services(old.board, now: AppClock.now).isEmpty {
                     stops[i].services = DepartureBoard.services(old.board, now: AppClock.now)
                     stops[i].asOf = old.at
