@@ -307,7 +307,8 @@ nonisolated struct GrpcWebFrameReader {
             let bytes = Data(buffer[(offset + 5)..<(offset + 5 + length)])
             if flag & 0x80 != 0 {
                 var trailers: [String: String] = [:]
-                for line in String(decoding: bytes, as: UTF8.self).split(whereSeparator: { $0 == "\r" || $0 == "\n" }) {
+                // `isNewline`: "\r\n" is one Character, equal to neither "\r" nor "\n".
+                for line in String(decoding: bytes, as: UTF8.self).split(whereSeparator: \.isNewline) {
                     guard let colon = line.firstIndex(of: ":") else { continue }
                     let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
                     trailers[key] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
