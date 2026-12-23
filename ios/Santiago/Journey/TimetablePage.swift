@@ -105,8 +105,7 @@ struct TimetableRow: View {
             }
             WrapLayout(spacing: 10, lineSpacing: 4) {
                 if row.cancelled { Text(verbatim: row.title).fontWeight(.semibold).foregroundStyle(Palette.alert) }
-                Text(verbatim: [row.state, row.changes].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
-                if let clock = row.boards { Text("Board \(clock)").monospacedDigit().foregroundStyle(.secondary) }
+                words
                 if let b = row.board { DelayText(minutes: b.late) }
                 JourneyRowFlags(row: row)
             }
@@ -120,5 +119,14 @@ struct TimetableRow: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
+    }
+
+    /// "Leave in 5 min · Direct · Board 19:07": what is to be done first, strong once it is time.
+    private var words: some View {
+        var rest = [row.changes]
+        if let clock = row.boards { rest.append(String(localized: "Board \(clock)")) }
+        let grey = Text(verbatim: (row.state == nil ? "" : " · ") + rest.joined(separator: " · ")).foregroundStyle(.secondary)
+        let state = Text(verbatim: row.state ?? "").fontWeight(row.soon ? .semibold : .regular).foregroundStyle(row.soon ? .primary : .secondary)
+        return Text("\(state)\(grey)").monospacedDigit().fixedSize(horizontal: false, vertical: true)
     }
 }

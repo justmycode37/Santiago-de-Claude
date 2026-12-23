@@ -25,6 +25,8 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     var title: String
     /// When it starts, on foot or from the platform: "09:32".
     var leave: String
+    /// It is time to go: it starts within a quarter of an hour, or the traveller is on it.
+    var soon: Bool
     var cancelled: Bool
     /// Left, or cancelled: dimmed.
     var gone: Bool
@@ -115,7 +117,7 @@ nonisolated extension JourneyTimeline {
         if let first, let dep, !c.onboard, !cancelled { board = .init(clock: SwissTime.clock(UInt32(dep)), late: late >= 2 ? late : 0, platform: QuayInfo(first, arrival: false)) }
         return JourneyRowModel(
             id: journey.id, title: cancelled ? String(localized: "Cancelled") : phrase.isEmpty ? SwissTime.clock(UInt32(max(0, t0))) : phrase,
-            leave: SwissTime.clock(UInt32(max(0, t0))), cancelled: cancelled,
+            leave: SwissTime.clock(UInt32(max(0, t0))), soon: !cancelled && (c.onboard || (-45..<900).contains(secs)), cancelled: cancelled,
             gone: cancelled || (!c.onboard && secs < -45), arrive: SwissTime.clock(UInt32(max(0, c.span.end ?? end))), chain: chain(showLong: true),
             duration: SwissTime.shortDuration(Int((t1 - t0).rounded())), changes: Self.changesText(rides.count), board: board, flag: notes.flag,
             alert: notes.alert.map { ($0.text, $0.severity) },
