@@ -212,7 +212,7 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Frame | 16.7 ms; 8.3 ms on a Pro, and there only under the finger (flights and following run at 60 Hz); late frames ≤ 1 % while moving |
 | World, main thread | ≤ 1.5 ms, no allocation |
 | World, GPU | ≤ 5 ms |
-| Triangles | ≤ 700,000 drawn in all (beyond, memoryless targets can fail), ≤ 300 draw calls: each part counts its own (`WorldContext.calls`), and of the buildings, who come after land, landmarks and stations, the farthest cells are left out (`BuildingDetail.within`) |
+| Triangles | ≤ 700,000 drawn in all (beyond, memoryless targets can fail), ≤ 900 draw calls (450 where the phone does not keep up; all of Zürich at zoom 14 takes 800, half a millisecond of the main thread): each part counts its own (`WorldContext.calls`), and of the buildings, who come after land, landmarks and stations, the farthest cells are left out (`BuildingDetail.within`) |
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
