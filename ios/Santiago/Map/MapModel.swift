@@ -91,6 +91,8 @@ final class MapModel {
     /// Something lies over the whole map (the sheet pulled all the way up, the AR camera): what moves on it stands still
     /// meanwhile. The shell sets it.
     var isCovered = false
+    /// Connections, or the trip that is followed, are drawn: other lines keep quiet. `JourneyMapLayer` sets it.
+    var showsJourney = false
     /// Nothing of the map can be seen: another page is on show, or the camera, a station or a piste map lies over the whole screen. The
     /// shell sets it.
     var isAway = false { didSet { if isAway != oldValue { host?.awayChanged() } } }
@@ -155,6 +157,9 @@ final class MapModel {
     func releaseCamera(_ owner: AnyObject) { if self.owner?.object.object === owner { self.owner = nil } }
 
     func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
+
+    /// The map goes along with something: the traveller's dot, a trip, a vehicle.
+    var isFollowing: Bool { follow != .none || owner?.object.object != nil }
 
     private func endFollowing() {
         guard let was = owner else { return }

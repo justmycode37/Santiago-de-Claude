@@ -100,10 +100,10 @@ final class StationScreenTests: XCTestCase {
     }
 
     func testTheNextChangeOfFloorIsAnnounced() throws {
-        let r = try way(), i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0) })
-        XCTAssertEqual(StationLabels.manoeuvre(r, step: i), i)
-        if i > 0 { XCTAssertEqual(StationLabels.manoeuvre(r, step: 0), i) }
-        XCTAssertNil(StationLabels.manoeuvre(r, step: r.steps.count - 1).flatMap { r.steps[$0].kind == .arrive ? nil : $0 })
+        let r = try way(), i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0, in: model.levels) })
+        XCTAssertEqual(StationLabels.manoeuvre(r, step: i, in: model.levels), i)
+        if i > 0 { XCTAssertEqual(StationLabels.manoeuvre(r, step: 0, in: model.levels), i) }
+        XCTAssertNil(StationLabels.manoeuvre(r, step: r.steps.count - 1, in: model.levels).flatMap { r.steps[$0].kind == .arrive ? nil : $0 })
         XCTAssertEqual([StationLabels.signed(-1), StationLabels.signed(0), StationLabels.signed(1.5)], ["−1", "0", "+1.5"])
         XCTAssertEqual(StationLabels.levelName(-1, model.levels), "−1 Underpass")
         XCTAssertEqual(StationGlyph.symbol(.escalator, down: true), StationGlyph.escalatorDown)
@@ -116,14 +116,14 @@ final class StationScreenTests: XCTestCase {
 
     func testTheWayInWords() throws {
         let r = try way(), min = max(1, Int((Double(r.seconds) / 60).rounded()))
-        XCTAssertEqual(StationSay.summary(r, layout: false), "\(r.length) m · \(min) min · 2 changes of floor")
+        XCTAssertEqual(StationSay.summary(r, in: model.levels, layout: false), "\(r.length) m · \(min) min · 2 changes of floor")
         XCTAssertEqual(StationSay.title(r, station: "Test", layout: false, picked: nil, label: nil), "The way to platform 1")
         XCTAssertEqual(StationSay.title(r, station: "Test", layout: true, picked: nil, label: nil), "Your walk through Test")
         XCTAssertEqual(StationSay.level(-1, in: model.levels), "Level −1, Underpass")
         XCTAssertEqual(StationSay.level(4, in: model.levels), "Level +4")
-        let i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0) }), s = r.steps[i]
+        let i = try XCTUnwrap(r.steps.firstIndex { StationLabels.changesFloor($0, in: model.levels) }), s = r.steps[i]
         XCTAssertEqual(StationSay.change(s), "Stairs down to −1")
-        XCTAssertEqual(StationSay.step(i, of: r), "Step \(i + 1) of \(r.steps.count) · level 0 → −1 · \(s.len) m")
+        XCTAssertEqual(StationSay.step(i, of: r, in: model.levels), "Step \(i + 1) of \(r.steps.count) · level 0 → −1 · \(s.len) m")
         XCTAssertNil(StationSay.notice(r))
     }
 
@@ -205,6 +205,38 @@ final class StationScreenTests: XCTestCase {
         XCTAssertEqual(StationRideSay(tram, travelClass: 2, wheelchair: false, shared: false, details: false).text, "Stopping position unavailable.")
     }
 
+    // MARK: - Floors
+
+    /// Some layouts have floors between two others (85011, 85030, 85091).
+    func testHalfFloorsAreFloors() {
+        let levels = [-1, -0.5, 0, 0.5, 1].map { Station3D.Level(id: $0, z: $0 * 4.5, name: "") }
+        XCTAssertEqual([-1, -0.5, 0.5, 0.4, 0.1, -3, 0.75].map { levels.floor(of: $0) }, [-1, -0.5, 0.5, 0.5, 0, -1, 1])
+        // whole floors only: as before
+        let whole = [levels[0], levels[2], levels[4]]
+        XCTAssertEqual([-1, -0.5, 0.5, 0.4, 1.2].map { whole.floor(of: $0) }, [-1, -1, 1, 0, 1])
+        var m = model
+        m.levels = levels
+        func step(_ kind: StationRouter.StepKind, _ from: Int, _ to: Int, _ level: Double, _ toLevel: Double) -> StationRouter.Step {
+            .init(kind: kind, from: from, to: to, level: level, toLevel: toLevel, dir: toLevel > level ? "up" : nil, len: 5, seconds: 5, text: "")
+        }
+        let r = StationRouter.Route(points: [.init(0, 0, 0), .init(5, 0, 0), .init(9, 0, 0.5), .init(14, 0, 0.5)], nodes: [], length: 14, seconds: 15,
+                                    steps: [step(.walk, 0, 1, 0, 0), step(.stairs, 1, 2, 0, 0.5), step(.walk, 2, 3, 0.5, 0.5), step(.arrive, 3, 3, 0.5, 0.5)],
+                                    dists: [0, 5, 9, 14], edges: [-1, -1, -1], fromDist: 0, toDist: 0)
+        XCTAssertEqual(m.floors(of: nil).map(\.id), [1, 0.5, 0, -0.5, -1])
+        XCTAssertEqual(m.floors(of: r).map(\.id), [0.5, 0])
+        let plan = StationPlan(model: m, solid: Station3D.Solid(key: "half", name: "", levels: levels), route: r)
+        XCTAssertEqual(levels.map { plan.onLevel($0.id) }, [false, false, true, true, false])
+        // half a floor up is a change of floor (Zurich Airport and Arosa: 0.5 to 1, Felsberg: -0.5 to -1)
+        let up = step(.stairs, 0, 1, 0.5, 1), down = step(.ramp, 0, 1, -0.5, -1)
+        XCTAssertTrue(StationLabels.changesFloor(up, in: levels)); XCTAssertEqual(StationLabels.arrow(up, in: levels), "↑")
+        XCTAssertTrue(StationLabels.changesFloor(down, in: levels)); XCTAssertEqual(StationLabels.arrow(down, in: levels), "↓")
+        XCTAssertFalse(StationLabels.changesFloor(up, in: whole))
+        var last = r
+        last.steps[1] = up
+        XCTAssertEqual(StationSay.changesOfFloor(last, in: levels).count, 1)
+        XCTAssertEqual(StationSay.step(1, of: last, in: levels), "Step 2 of 4 · level +0.5 → +1 · 5 m")
+    }
+
     // MARK: - Where you are
 
     func testThePositionInAStation() async {
@@ -222,6 +254,34 @@ final class StationScreenTests: XCTestCase {
         let said = await s.news(now: 8.1); XCTAssertEqual(said?.level, -1)
         let a = await s.sign("Gleis 1", now: 9), b = await s.sign("Gleis 1", now: 12), c = await s.sign("Gleis 1", now: 30)
         XCTAssertNotNil(a); XCTAssertNil(b, "the same sign a moment ago"); XCTAssertNotNil(c)
+    }
+
+    /// A model without floors: the position is shown as it comes.
+    func testAStationWithoutFloors() async {
+        var m = model
+        m.levels = []
+        let s = IndoorSession(m, day: "2026-12-08"), here = m.toCoordinate(XY(0, -40))
+        await s.start(of: try? way())
+        await s.here(level: 0)
+        await s.sign("Gleis 1", now: 1)
+        await s.pressure(950, t: 1.5)
+        await s.gps(latitude: here.latitude, longitude: here.longitude, accuracy: 6, course: nil, at: 2, now: 2)
+        let fix = await s.news(now: 2.1)
+        XCTAssertEqual(fix?.xy.y ?? 0, -40, accuracy: 1)
+        XCTAssertNil(fix?.level)
+    }
+
+    func testADisturbedCompassSaysNothing() async {
+        let s = IndoorSession(model, day: "2026-12-08"), here = model.toCoordinate(XY(0, -40))
+        func heading(at t: Double) async -> Double? {
+            await s.gps(latitude: here.latitude, longitude: here.longitude, accuracy: 6, course: 90, at: t, now: t)
+            return await s.news(now: t)?.heading
+        }
+        await s.compass(200, accuracy: -1, now: 1)
+        await s.compass(200, accuracy: 90, now: 1)
+        let without = await heading(at: 1); XCTAssertEqual(without, 90, "the way you go, by GPS")
+        await s.compass(200, accuracy: 12, now: 2)
+        let with = await heading(at: 2); XCTAssertEqual(with, 200)
     }
 
     /// The coaches of a train without its layout: sector A comes first, and each sector's letter once.

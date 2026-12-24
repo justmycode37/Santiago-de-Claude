@@ -1,5 +1,6 @@
 import MapKit
 import SwiftUI
+import Translation
 
 /// A place's card in the sheet, laid out as Santiago's on the web (src/app/place-sheet.ts `renderCard`, src/app/platforms.ts): its
 /// symbol, name and kind; a stop's neighbours and next departures, else hours, photo, address and the rest; at the bottom one filled
@@ -27,7 +28,7 @@ struct PlaceSheet: View {
                 if current.kind == .stop {
                     StopCardBoard(stop: current)
                 } else {
-                    if !details.facts.isEmpty { Text(verbatim: SearchWords.facts(details.facts)) }
+                    if !details.facts.isEmpty { PartsText(SearchWords.facts(details.facts)) }
                     if !details.summary.isEmpty { Text(verbatim: details.summary) }
                     PlaceCardPhoto(details: details)
                 }
@@ -92,7 +93,7 @@ struct PlaceSheet: View {
         let kind = c ?? (isNamedPin ? SearchStore.pinName : current.subtitle.map(HistoryRules.stableSubtitle))
         let metres = app.location.location.map { LatLon($0.coordinate).metres(to: LatLon(current.coordinate)) }
         let parts = [kind.map { SearchWords.line($0) }.flatMap { $0 == current.name ? nil : $0 }, metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : Text(verbatim: SearchWords.join(parts, stacked: typeSize.isAccessibilitySize))
+        return parts.isEmpty ? nil : Text(line: SearchWords.join(parts, stacked: typeSize.isAccessibilitySize))
     }
 
     @ViewBuilder private var attribution: some View {
@@ -207,6 +208,9 @@ private struct PlaceCardInfo: View {
     let place: AppPlace
     let details: PlaceDetails
     @State private var showsHours = false
+    /// What a city or a mapper wrote of it in another language.
+    @State private var foreign: String?
+    @State private var isTranslating = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -215,9 +219,15 @@ private struct PlaceCardInfo: View {
                     .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = address; Haptics.play(.success) } }
             }
             hours
-            fact("Fee", details.fee, symbol: "banknote")
+            fact("Fee", PlaceNotes.shown(details.fee), symbol: "banknote")
             fact("Floor", details.floor, symbol: "stairs")
-            fact("About", details.about, symbol: "info.circle")
+            fact("About", PlaceNotes.shown(details.about), symbol: "info.circle")
+            if let foreign {
+                // (iOS translates it when asked, as for an event)
+                Button { isTranslating = true } label: { rowLabel(symbol: "translate") { Text("Translate").foregroundStyle(Palette.accentInk) } }
+                    .buttonStyle(.row)
+                    .translationPresentation(isPresented: $isTranslating, text: foreign)
+            }
             fact("Run by", details.runBy, symbol: "building.2")
             if let tel = ContactText.telURL(details.phone) {
                 row("Phone", symbol: "phone") { Link(details.phone, destination: tel) }
@@ -235,6 +245,7 @@ private struct PlaceCardInfo: View {
             Button { PlaceLinks.openInMaps(place) } label: { rowLabel(symbol: "map") { Text("Open in Apple Maps").foregroundStyle(Palette.accentInk) } }
                 .buttonStyle(.row)
         }
+        .task(id: [details.fee, details.about, AppText.language.code]) { foreign = PlaceNotes.foreign([details.fee, details.about]) }
     }
 
     @ViewBuilder private func fact(_ label: LocalizedStringKey, _ value: String, symbol: String) -> some View {

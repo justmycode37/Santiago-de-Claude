@@ -34,7 +34,7 @@ final class VehicleLayer: MapLayer {
     private var link: CADisplayLink?
     private var drawnAt = 0.0, fastest = 0.0
     private var leaving: Task<Void, Never>?
-    private var spokenOnes: [String: SpokenVehicle] = [:]
+    private var spokenOnes: [String: SpokenVehicle] = [:], spokenOrder = SpokenOrder()
     private var drawnFrame: CFTimeInterval = -1
     /// The zoom the parts' pictures were drawn for: while the map zooms they are stretched, and drawn anew at rest.
     private var artZoom = 0.0
@@ -101,6 +101,10 @@ final class VehicleLayer: MapLayer {
     private var drawnFor: MapCameraFrame?, drawnPlace: CLLocationCoordinate2D?
 
     func cameraSettled(_ viewport: MapViewport) {
+        if let surface {
+            let c = surface.camera, follows = surface.host.model.isFollowing ? source.focusedVehicle ?? "" : nil
+            spokenOrder.rests(at: .init(center: c.center, zoom: c.zoom, heading: c.heading, pitch: c.pitch, metresPerPoint: c.metresPerPoint, follows: follows))
+        }
         if ground != nil, active, !source.vehicles.isEmpty, !wanted { leave(); return }
         wake()
         if link != nil { draw() }
@@ -172,6 +176,7 @@ final class VehicleLayer: MapLayer {
         link?.invalidate()
         link = nil
         spokenOnes = [:]
+        spokenOrder = SpokenOrder()
         glyphs.values.forEach { $0.remove() }
         glyphs = [:]
         placed = []
@@ -348,18 +353,19 @@ final class VehicleLayer: MapLayer {
 
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) { source.vehicleTapped(id) }
 
-    /// Those on the free part of the map, the nearest its middle first: one element each for as long as it is there, so
-    /// that VoiceOver stays with the one it is on.
+    /// Those on the free part of the map, the nearest its middle first when the map was last moved (`SpokenOrder`): one element
+    /// each for as long as it is there, so that VoiceOver stays with the one it is on.
     private func spoken(in container: UIView) -> [UIAccessibilityElement] {
         guard let surface, let origin = ground?.origin else { return [] }
         let free = surface.host.freeRect, middle = CGPoint(x: free.midX - origin.x, y: free.midY - origin.y), there = free.offsetBy(dx: -origin.x, dy: -origin.y)
-        let seen = source.vehicles.compactMap { v -> (vehicle: MapVehicle, far: Double)? in
-            guard let g = glyphs[v.id], g.isSeen, g.box.intersects(there) else { return nil }
-            return (v, hypot(g.box.midX - middle.x, g.box.midY - middle.y))
-        }.sorted { $0.far < $1.far }
+        var seen: [String: MapVehicle] = [:], far: [String: Double] = [:]
+        for v in source.vehicles {
+            guard let g = glyphs[v.id], g.isSeen, g.box.intersects(there) else { continue }
+            (seen[v.id], far[v.id]) = (v, hypot(g.box.midX - middle.x, g.box.midY - middle.y))
+        }
         let was = spokenOnes
         spokenOnes = [:]
-        return seen.map { v, _ in
+        return spokenOrder.take(far).compactMap { seen[$0] }.map { v in
             let e = was[v.id] ?? SpokenVehicle(v.id, of: self, in: container)
             e.accessibilityContainer = container
             e.accessibilityLabel = v.headsign.isEmpty ? v.line.label : String(localized: "\(v.line.label) to \(v.headsign)")

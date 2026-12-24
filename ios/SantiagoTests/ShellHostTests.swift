@@ -220,7 +220,7 @@ final class ShellHostTests: XCTestCase {
 }
 
 /// The elements VoiceOver goes through.
-private enum VoiceOverTree {
+enum VoiceOverTree {
     enum Part: CaseIterable { case now, map, explore, opened, menu, search }
 
     static func parts(in window: UIWindow) -> Set<Part> {
@@ -242,7 +242,7 @@ private enum VoiceOverTree {
         if o.accessibilityElementsHidden { return [] }
         if let v = o as? UIView, v.isHidden || v.alpha < 0.01 { return [] }
         if o.isAccessibilityElement { return [o] }
-        return ((o.accessibilityElements as? [NSObject]) ?? (o as? UIView)?.subviews ?? []).flatMap(elements)
+        return ((o.accessibilityElements as? [NSObject]) ?? (o as? UIView)?.subviews ?? []).flatMap { elements(of: $0) }
     }
 
     /// SwiftUI makes its elements only while something reads them, as VoiceOver does.

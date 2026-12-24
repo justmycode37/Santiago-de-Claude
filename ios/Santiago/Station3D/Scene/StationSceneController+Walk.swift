@@ -270,7 +270,7 @@ extension StationSceneController {
         let s = r.steps[i], p = (StationPlan.isWalk(s.kind) ? plan.smooth?.at(r.dists[s.from]) : nil) ?? r.points[s.from]
         aim(from: s.from)
         playT = play?.piece(ofStep: i)?.start ?? 0
-        setLift(s.kind == .elevator && stepper != nil ? s : nil, now: s.level.rounded())
+        setLift(s.kind == .elevator && stepper != nil ? s : nil, now: plan.levels.floor(of: s.level))
         look(from: eyePoint(p))
         cue(i)
     }
@@ -326,7 +326,7 @@ extension StationSceneController {
     }
 
     private func setLift(_ s: StationRouter.Step?, now level: Double = 0) {
-        let l = s.map { s -> Lift in let a = StationLabels.arrow(s); return Lift(arrow: a.isEmpty ? "↕" : a, now: StationLabels.signed(level.rounded()), to: StationLabels.levelName(s.toLevel, plan.levels)) }
+        let l = s.map { s -> Lift in let a = StationLabels.arrow(s, in: plan.levels); return Lift(arrow: a.isEmpty ? "↕" : a, now: StationLabels.signed(level), to: StationLabels.levelName(s.toLevel, plan.levels)) }
         if firstPerson {
             if let l {
                 if car.node.isHidden {

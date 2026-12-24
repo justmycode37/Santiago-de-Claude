@@ -40,6 +40,8 @@ nonisolated enum ExploreText {
         case .hike(let minutes, _): [String(localized: "Hike of \(Self.minutes(minutes))")]
         case .visit(let kind, let from, let until):
             [place(kind), from.map { String(localized: "opens \($0)") } ?? until.map { String(localized: "until \($0)") } ?? ""]
+        case .check(let kind): [place(kind), String(localized: "check the opening hours")]
+        case .sight(let kind): [place(kind)]
         }
         return facts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -114,6 +116,10 @@ nonisolated enum ExploreText {
         case "theme_park": "Theme park"
         case "viewpoint": "Viewpoint"
         case "tower": "Tower"
+        case "town": "Historic town"
+        case "park": "Park"
+        case "bridge": "Bridge"
+        case "fountain": "Fountain"
         default: "Attraction"
         }
     }
@@ -128,6 +134,10 @@ nonisolated enum ExploreText {
         case "theme_park": String(localized: "Theme park")
         case "viewpoint": String(localized: "Viewpoint")
         case "tower": String(localized: "Tower")
+        case "town": String(localized: "Historic town")
+        case "park": String(localized: "Park")
+        case "bridge": String(localized: "Bridge")
+        case "fountain": String(localized: "Fountain")
         default: String(localized: "Attraction")
         }
     }

@@ -275,7 +275,7 @@ struct JourneysScreen: View {
             VStack(alignment: .leading, spacing: 4) {
                 if let day = head.day { Text(verbatim: day).font(.headline) }
                 Text(verbatim: SwissTime.shortDuration(from: t.start, to: t.end)).font(.title.bold())
-                Text(verbatim: "\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)").monospacedDigit().foregroundStyle(.secondary)
+                Text(line: "\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)").monospacedDigit().foregroundStyle(.secondary)
                 Label("Walking directions", systemImage: "figure.walk").labelStyle(TightLabel()).foregroundStyle(Palette.accentInk).padding(.top, 6)
             }
             .padding(.vertical, 12)

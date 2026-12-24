@@ -25,7 +25,7 @@ struct JourneyRow: View {
             JourneyRowPair {
                 JourneyChainView(chain: row.chain)
             } trailing: {
-                Text(verbatim: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 3 : 1)
+                Text(line: "\(row.duration) · \(row.changes)").font(.subheadline).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? 3 : 1)
             }
             if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
             if row.board != nil || row.flag != nil || row.skipped != nil || row.crowd != nil {

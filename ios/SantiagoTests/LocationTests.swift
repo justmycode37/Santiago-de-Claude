@@ -46,6 +46,31 @@ final class LocationTests: XCTestCase {
         XCTAssertFalse(app.isStartRough)
     }
 
+    /// The journey and the day on skis each keep it going in the background, and neither ends it for the other.
+    func testTwoReasonsToGoOnInTheBackground() {
+        let l = known()
+        XCTAssertFalse(l.goesOnUnseen)
+        l.setTracking(.precise)
+        l.want([.record], for: "outdoors")
+        l.setTracking(.off)
+        XCTAssertTrue(l.goesOnUnseen, "the journey is over, the day is not")
+        l.setTracking(.ride)
+        l.want([.measure], for: "outdoors")
+        XCTAssertTrue(l.goesOnUnseen)
+        l.setTracking(.off)
+        XCTAssertFalse(l.goesOnUnseen)
+    }
+
+    func testEveryFixIsHeard() {
+        let l = known()
+        var heard: [Double] = [], first: [Double] = []
+        l.listen("a") { first.append($0.horizontalAccuracy) }
+        XCTAssertEqual(first, [6], "those of the last minutes too")
+        l.onFix = { heard.append($0.horizontalAccuracy) }
+        l.pretend(CLLocation(coordinate: bern, altitude: 540, horizontalAccuracy: 7, verticalAccuracy: 8, timestamp: Date()))
+        XCTAssertEqual([first, heard], [[6, 7], [7]])
+    }
+
     func testWhatTheScreenNeedsItFor() {
         let app = AppModel(location: known(), kante: KanteClient(baseURL: nil)), all = app.settings.settings
         defer { app.settings.settings = all }

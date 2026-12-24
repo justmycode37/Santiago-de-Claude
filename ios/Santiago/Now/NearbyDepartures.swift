@@ -287,7 +287,7 @@ struct NearbyDepartureRow: View {
             Text(verbatim: departure.towards).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 4 : 2).multilineTextAlignment(.leading)
             if let p = departure.platform {
                 if let planned = departure.plannedPlatform {
-                    Text(verbatim: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
+                    Text(line: "\(departure.noun) \(planned) → \(p)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert)
                         .accessibilityLabel(Text(verbatim: "\(departure.noun) \(p), \(String(localized: "not \(planned)"))"))
                 } else {
                     Text(verbatim: "\(departure.noun) \(p)").font(.subheadline).foregroundStyle(.secondary)

@@ -39,6 +39,10 @@ same holds for the stops' tags and the side of the road. After six seconds of di
 arrow follows the planned walk (`WayAhead`) and points straight at the target only without one. The chevrons lie on the ground only for a
 traveller who is on that walk (10 m, GPS to 12 m), and never on the way to a train: a straight line can lead over a platform's edge.
 
+The camera, ARKit and the compass run only while they are seen (`CameraState.runs`): not behind a picked photo, nor while the app is not in front.
+The marks are laid out as the picture lies, left to right in every language (`onPicture()`); their words keep the language's direction
+(`wordsOnPicture()`). VoiceOver passes the marks over: what matters of them is announced, and the card says it.
+
 None of it runs on the main actor, nor does matching what was read (`VehicleWatch`; up to 12 ms for one picture on a Mac, optimised). A hot phone (thermal state serious: 2.5×, critical: 5×) or Low Power Mode (2×) reads less often. The
 models are let go two minutes after the camera closes.
 

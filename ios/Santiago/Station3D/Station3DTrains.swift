@@ -24,6 +24,7 @@ private struct RideCard: View {
     let hasClass: Bool
 
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -56,7 +57,7 @@ private struct RideCard: View {
             if let s = say.source { Text(s).font(.caption2).foregroundStyle(.tertiary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .animation(.snappy, value: say)
+        .animation(still ? nil : .snappy, value: say)
     }
 
     private var classes: some View {
@@ -99,6 +100,7 @@ struct CoachStrip: View {
     var isBoarding = true
     var margin: CGFloat = 0
     @ScaledMetric(relativeTo: .footnote) private var unit: CGFloat = 1
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -121,7 +123,7 @@ struct CoachStrip: View {
                 guard let i = cars.first(where: \.mine)?.id else { return }
                 try? await Task.sleep(for: .milliseconds(300)) // (laid out, the card at rest)
                 if Task.isCancelled { return }
-                withAnimation(.snappy) { scroll.scrollTo(i, anchor: .center) }
+                withAnimation(still ? nil : .snappy) { scroll.scrollTo(i, anchor: .center) }
             }
         }
     }

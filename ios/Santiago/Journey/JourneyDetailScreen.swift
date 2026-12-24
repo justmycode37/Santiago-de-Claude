@@ -197,7 +197,7 @@ private struct JourneyHead: View {
         Text(verbatim: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
     }
     private var isCancelled: Bool { timeline.isCancelled(context) }
-    private func summary(_ s: String) -> some View { Text(verbatim: s).font(.subheadline).foregroundStyle(.secondary) }
+    private func summary(_ s: String) -> some View { Text(line: s).font(.subheadline).foregroundStyle(.secondary) }
 
     /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late.
     @ViewBuilder private func first(_ a: FirstAction) -> some View {

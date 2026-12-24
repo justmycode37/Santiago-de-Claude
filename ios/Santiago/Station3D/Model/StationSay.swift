@@ -13,12 +13,12 @@ nonisolated enum StationSay {
         return String(localized: "Level \(tag(id)), \(StationRouter.placeName(name))")
     }
 
-    static func changesOfFloor(_ r: Route) -> [Step] {
-        r.steps.filter { $0.kind != .walk && $0.kind != .arrive && $0.toLevel.rounded() != $0.level.rounded() }
+    static func changesOfFloor(_ r: Route, in levels: [Station3D.Level]) -> [Step] {
+        r.steps.filter { $0.kind != .walk && $0.kind != .arrive && levels.changes(in: $0) }
     }
     /// "240 m · 4 min · 2 changes of floor".
-    static func summary(_ r: Route, layout: Bool) -> String {
-        let n = changesOfFloor(r).count, m = r.length, min = max(1, Int((Double(r.seconds) / 60).rounded()))
+    static func summary(_ r: Route, in levels: [Station3D.Level], layout: Bool) -> String {
+        let n = changesOfFloor(r, in: levels).count, m = r.length, min = max(1, Int((Double(r.seconds) / 60).rounded()))
         if n == 1 { return String(localized: "\(m) m · \(min) min · 1 change of floor") }
         if n > 1 { return String(localized: "\(m) m · \(min) min · \(n) changes of floor") }
         return layout ? String(localized: "\(m) m · \(min) min · station walk") : String(localized: "\(m) m · \(min) min · all on one floor")
@@ -50,8 +50,8 @@ nonisolated enum StationSay {
     }
 
     /// "Step 2 of 6 · level 0 → −1 · 25 m".
-    static func step(_ i: Int, of r: Route) -> String {
-        let s = r.steps[i], a = tag(s.level), b = tag(s.toLevel), changes = s.toLevel.rounded() != s.level.rounded(), n = r.steps.count
+    static func step(_ i: Int, of r: Route, in levels: [Station3D.Level]) -> String {
+        let s = r.steps[i], a = tag(s.level), b = tag(s.toLevel), changes = levels.changes(in: s), n = r.steps.count
         if s.len > 0 {
             return changes ? String(localized: "Step \(i + 1) of \(n) · level \(a) → \(b) · \(s.len) m") : String(localized: "Step \(i + 1) of \(n) · level \(a) · \(s.len) m")
         }

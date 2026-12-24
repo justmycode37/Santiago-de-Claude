@@ -37,6 +37,8 @@ final class TrackingStore {
     struct ViaQuestion: Identifiable { var id: Int; var via: String; fileprivate var answer: (Bool) -> Void }
 
     var isTracking: Bool { journeyID != nil }
+    /// On a ride of the journey that is followed.
+    var isAboard: Bool { follower.flatMap { f in f.activeTrack(now: now).map { f.trip.steps[$0.i].kind == .ride && f.isBoarded($0, now: now) } } == true }
     /// Something is asked over the map (`TripQuestions`).
     var isAsking: Bool { leftOff != nil || question != nil || offer != nil }
     /// GPS is not available (denied or restricted): the trip is followed by its timetable.

@@ -72,6 +72,7 @@ struct OutdoorFacts: View {
     }
     let facts: [Fact]
     @ScaledMetric(relativeTo: .title3) private var width = 74.0
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: width), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 12) {
@@ -86,7 +87,7 @@ struct OutdoorFacts: View {
                 .accessibilityElement(children: .combine)
             }
         }
-        .animation(.default, value: facts.map(\.value))
+        .animation(still ? nil : .default, value: facts.map(\.value))
     }
 }
 
@@ -142,9 +143,10 @@ struct RoundButtonLabel: View {
 struct ShowAllButton: View {
     let count: Int
     @Binding var isOn: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        Button { withAnimation(.snappy) { isOn = true } } label: {
+        Button { withAnimation(still ? nil : .snappy) { isOn = true } } label: {
             Text("Show all \(count)").foregroundStyle(Palette.accentInk).frame(minHeight: 44)
         }
         .buttonStyle(.row)
