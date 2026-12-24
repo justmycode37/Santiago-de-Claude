@@ -88,8 +88,9 @@ enum ModelShader {
     }
 
     // The soft shade a vehicle has under it: it is what makes it stand on the ground.
-    struct Shade { float4 at [[position]]; float2 along; float2 half_ [[flat]]; float there [[flat]]; };
-    vertex Shade shadeVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]], const device ushort* which [[buffer(6)]]) {
+    struct Shade { float4 at [[position]]; float2 along; float2 half_ [[flat]]; float there [[flat]], isShip [[flat]]; };
+    vertex Shade shadeVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
+                             const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]]) {
         Coach c = coaches[which[i]];
         float3 a = t.at(c.rear), b = t.at(c.front), way = b - a;
         float len = max(length(way), 0.01);
@@ -98,13 +99,18 @@ enum ModelShader {
         Shade o;
         o.half_ = h;
         o.along = s * (h + 0.7);
+        // (nothing on land is as wide)
+        o.isShip = c.flags >> 16 && cars[(c.flags >> 16) - 1].size.y > 4.5;
         o.there = c.flags & (kDisc | kJoint) ? 0 : float(c.colour >> 24) / 255;
         float3 p = (a + b) / 2 + u * (o.along.x + (c.link > 0 ? c.link / 2 : 0)) + l * o.along.y + float3(0, 0, 0.06);
         o.at = forward(clipOf(w, p), p, c.before);
         return o;
     }
     fragment float4 shadeFragment(Shade in [[stage_in]], constant World& w [[buffer(0)]]) {
-        float2 d = max(abs(in.along) - in.half_ + 0.25, 0);
+        float2 at = abs(in.along), h = in.half_;
+        // A ship's gets narrow towards its bow and its stern.
+        if (in.isShip > 0) h.y *= 1 - 0.85 * pow(saturate(at.x / h.x * 1.6 - 0.6), 2.0);
+        float2 d = max(at - h + 0.25, 0);
         float dark = (1 - smoothstep(0.0, 0.95, length(d))) * (w.dark > 0 ? 0.5 : 0.3) * in.there;
         return float4(0, 0, 0, dark);
     }
