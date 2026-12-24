@@ -31,6 +31,10 @@ keeps its values for itself, widgets show a stop you choose for them, but not th
 it cannot pass the place on. Saved places are written there with their name and symbol, never with their position. A new text or value in
 `OutsideState` needs a way to do without it (`init(from:)`): after an update the widgets run before the app has written it.
 
+**After a restart**, until the first unlock, nothing in the group can be read ([architecture.md](architecture.md), "What is kept on the device"). The widgets
+then show empty shapes, write nothing, and ask again after 5 minutes; the app has them drawn again as soon as it is unlocked. Each stop's board has a
+key of its own, as two widgets may write at the same moment.
+
 **What it remembers.** The stop opened last and the widgets' boards go with "Clear search history". With "Remember searches" off they are
 kept only while a departures widget is placed. On a locked iPhone the names of starred places and of the stop opened last are hidden where
 iOS hides private content; Spotlight's list (an index of its own) cannot be read then.

@@ -50,6 +50,18 @@ nonisolated struct FareProfile: Codable, Equatable, Sendable {
         if full != nil || half != nil { p.saver = Saver(full: full, half: half) }
         return p
     }
+
+    /// One in which a value cannot be read: the others are.
+    struct Lossy: Decodable {
+        var profile = FareProfile()
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: FareProfile.CodingKeys.self)
+            func v<T: Decodable>(_ k: FareProfile.CodingKeys) -> T? { try? c.decodeIfPresent(T.self, forKey: k) }
+            (profile.age, profile.months, profile.groupSize) = (v(.age), v(.months), v(.groupSize))
+            (profile.hasHalfFare, profile.covered, profile.allUnder25) = (v(.hasHalfFare), v(.covered), v(.allUnder25))
+            (profile.seniorEligibility, profile.saver) = (v(.seniorEligibility), v(.saver))
+        }
+    }
 }
 
 nonisolated enum SwissDate {

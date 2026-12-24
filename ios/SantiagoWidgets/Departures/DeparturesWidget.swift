@@ -23,6 +23,8 @@ struct DeparturesEntry: TimelineEntry {
     var date: Date
     var shown: BoardShown
     var isRightToLeft = false
+    /// The iPhone has not been unlocked since its restart: grey bars, as before the first picture.
+    var isLocked = false
 }
 
 struct DeparturesTimeline: AppIntentTimelineProvider {
@@ -30,6 +32,13 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
     private func sample(_ now: Date) -> DeparturesEntry {
         let state = OutsideStore.shared.state
         return DeparturesEntry(date: now, shown: .sample(now: now, words: state.words), isRightToLeft: state.isRightToLeft)
+    }
+
+    /// Which stop, and in which language, cannot be read yet (`FirstUnlock`).
+    private var locked: DeparturesEntry {
+        var e = sample(.now)
+        (e.isLocked, e.shown.link) = (true, nil)
+        return e
     }
 
     /// The stop's picture at a moment: the one chosen for the widget, else the one opened last, which is nobody else's business on a locked screen.
@@ -47,11 +56,13 @@ struct DeparturesTimeline: AppIntentTimelineProvider {
     func snapshot(for settings: DeparturesSettings, in context: Context) async -> DeparturesEntry {
         let error = OutsideStore.shared.clockError
         if context.isPreview { return sample(.now) } // (the gallery; a widget that is placed never shows made-up trains)
+        guard OutsideStore.shared.isOpen else { return locked }
         let board: KeptBoard? = if let stop = stop(settings) { await board(of: stop, error: error) } else { nil }
         return entry(settings, board, OutsideStore.shared.state, moment(error))
     }
 
     func timeline(for settings: DeparturesSettings, in context: Context) async -> Timeline<DeparturesEntry> {
+        guard OutsideStore.shared.isOpen else { return Timeline(entries: [locked], policy: .after(.now.addingTimeInterval(OutsideStore.lockedS))) }
         let state = OutsideStore.shared.state, error = OutsideStore.shared.clockError
         // (the app draws the widgets again when a stop's board is opened there)
         guard let stop = stop(settings) else {
@@ -87,6 +98,7 @@ struct DeparturesView: View {
             default: BoardHomeView(shown: shown, isSmall: false, most: 4)
             }
         }
+        .redacted(reason: entry.isLocked ? .placeholder : [])
         .environment(\.layoutDirection, entry.isRightToLeft ? .rightToLeft : .leftToRight)
         .containerBackground(Palette.sheet, for: .widget)
         .widgetURL(shown.link?.url)

@@ -19,8 +19,8 @@ final class FareStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        trips = (defaults.data(forKey: Self.tripsKey).flatMap { try? JSONDecoder().decode([FareTrip].self, from: $0) } ?? []).filter { Self.counts($0) }
-        profile = (defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(FareProfile.self, from: $0) } ?? FareProfile()).cleaned()
+        trips = Stored.readBare(FareTrip.self, defaults: defaults, key: Self.tripsKey).filter { Self.counts($0) }
+        profile = Self.readProfile(defaults).cleaned()
     }
 
     enum Outcome: Equatable { case saved, duplicate, updated, unavailable }
@@ -112,7 +112,13 @@ final class FareStore {
         saveTrips()
     }
 
-    func clear() { (trips, canComeBack) = ([], []); saveTrips() }
+    func clear() {
+        (trips, canComeBack) = ([], [])
+        saveTrips()
+        // (and what was put aside; of a profile only what could be read stays, or the next start would put it aside again)
+        if defaults.object(forKey: Stored.damaged(Self.profileKey)) != nil { saveProfile() }
+        for key in [Self.tripsKey, Self.profileKey] { defaults.removeObject(forKey: Stored.damaged(key)) }
+    }
 
     /// What the suggestions say for the trips kept.
     func recommendation(now: Date = AppClock.now) -> FareRecommendation {
@@ -151,6 +157,14 @@ final class FareStore {
     // MARK: Saving
 
     nonisolated static func valid(_ v: Double?) -> Double? { v.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } }
+
+    /// What of it can be read; where that is not all, it is put aside as it was.
+    private static func readProfile(_ defaults: UserDefaults) -> FareProfile {
+        guard let data = defaults.data(forKey: profileKey) else { return FareProfile() }
+        if let whole = try? JSONDecoder().decode(FareProfile.self, from: data) { return whole }
+        defaults.set(data, forKey: Stored.damaged(profileKey))
+        return (try? JSONDecoder().decode(FareProfile.Lossy.self, from: data))?.profile ?? FareProfile()
+    }
 
     private func saveTrips() {
         if trips.isEmpty { defaults.removeObject(forKey: Self.tripsKey); return }

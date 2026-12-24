@@ -222,6 +222,43 @@ final class FaresTests: XCTestCase {
         XCTAssertTrue(s.trips.isEmpty)
     }
 
+    func testOneTripThatCannotBeReadLeavesTheOthers() {
+        let name = "santiago.tests.\(UUID().uuidString)", d = UserDefaults(suiteName: name)!, aside = Stored.damaged(FareStore.tripsKey)
+        let old = Data(#"[{"id":"a","from":"Bern","to":"Thun","date":"2026-12-01","fare":10},{"id":7},{"id":"b","from":"Thun","to":"Bern","date":"2026-12-02"}]"#.utf8)
+        d.set(old, forKey: FareStore.tripsKey)
+        let s = FareStore(defaults: d)
+        s.keeping = { true }
+        XCTAssertEqual(s.trips.map(\.id), ["a", "b"])
+        XCTAssertEqual(d.data(forKey: aside), old)
+        s.confirm(from: "A", to: "B", departure: EventDates.iso("2026-12-07T07:32:00+01:00")!, fare: 10, halfFare: nil)
+        XCTAssertEqual(FareStore(defaults: d).trips.count, 3)
+        XCTAssertEqual(d.data(forKey: aside), old)
+        s.clear()
+        XCTAssertNil(d.data(forKey: aside))
+        // an empty list is a good one; what is none is put aside whole
+        d.set(Data("[]".utf8), forKey: FareStore.tripsKey)
+        XCTAssertTrue(FareStore(defaults: d).trips.isEmpty)
+        XCTAssertNil(d.data(forKey: aside))
+        d.set(Data("nonsense".utf8), forKey: FareStore.tripsKey)
+        XCTAssertTrue(FareStore(defaults: d).trips.isEmpty)
+        XCTAssertNotNil(d.data(forKey: aside))
+    }
+
+    func testOneValueOfTheProfileThatCannotBeReadLeavesTheOthers() {
+        let name = "santiago.tests.\(UUID().uuidString)", d = UserDefaults(suiteName: name)!, aside = Stored.damaged(FareStore.profileKey)
+        let old = Data(#"{"age":"old","months":3,"hasHalfFare":true,"saver":{"full":800}}"#.utf8)
+        d.set(old, forKey: FareStore.profileKey)
+        let p = FareStore(defaults: d).profile
+        XCTAssertNil(p.age)
+        XCTAssertEqual(p.months, 3)
+        XCTAssertEqual(p.hasHalfFare, true)
+        XCTAssertEqual(p.saver?.full, 800)
+        XCTAssertEqual(d.data(forKey: aside), old)
+        FareStore(defaults: d).clear()
+        XCTAssertEqual(FareStore(defaults: d).profile, p)
+        XCTAssertNil(d.data(forKey: aside), "gone, also after the next start")
+    }
+
     func testRouteFareIsTheLatestTripOnTheRoute() {
         let s = store()
         s.confirm(from: "Bern", to: "Zürich HB", departure: EventDates.iso("2026-12-01T07:32:00+01:00")!, fare: 50, halfFare: 25)

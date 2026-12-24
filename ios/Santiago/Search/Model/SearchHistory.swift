@@ -419,6 +419,14 @@ nonisolated enum Stored {
         return box.items.compactMap(\.value)
     }
 
+    /// The same for a list that is kept bare, `[...]`. Where one item cannot be read, the list is put aside as it was, and the others stay.
+    static func readBare<T: Decodable>(_ type: T.Type, defaults: UserDefaults, key: String) -> [T] {
+        guard let data = defaults.data(forKey: key) else { return [] }
+        let items = try? JSONDecoder().decode([Lossy<T>].self, from: data), good = items?.compactMap(\.value) ?? []
+        if good.count != items?.count { defaults.set(data, forKey: damaged(key)) }
+        return good
+    }
+
     static func damaged(_ key: String) -> String { key + ".damaged" }
 
     static func write<T: Codable>(_ items: [T], defaults: UserDefaults, key: String) {

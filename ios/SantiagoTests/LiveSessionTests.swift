@@ -19,6 +19,8 @@ final class LiveSessionTests: XCTestCase {
         func name(_ categories: Set<UNNotificationCategory>) { buttons = categories.flatMap { $0.actions.map(\.title) } }
         func authorize() async -> Bool { true }
         func add(_ r: UNNotificationRequest) { pending[r.identifier] = r }
+        /// (iOS takes a moment)
+        func book(_ r: UNNotificationRequest) async { try? await Task.sleep(for: .milliseconds(20)); add(r) }
         func remove(_ ids: [String]) { for id in ids { pending[id] = nil } }
         func pendingIDs() async -> [String] { Array(pending.keys) }
         var stops: [String] { pending.keys.filter { $0.hasPrefix(TripReminders.stopPrefix) } }
@@ -656,12 +658,22 @@ final class LiveSessionTests: XCTestCase {
         let t = try XCTUnwrap(app.journeys.timelines["a"])
         _ = await reminders.toggleLeave(t, journey: app.journeys.keepable(t))
         let content = try XCTUnwrap(notices.pending[TripReminders.leaveID]).content
-        reminders.answer(content, ReminderCenter.Action.snooze.rawValue)
+        await reminders.answer(content, ReminderCenter.Action.snooze.rawValue)
         XCTAssertEqual(try XCTUnwrap(reminders.rules.leave).at, AppClock.now.timeIntervalSince1970 + 300, accuracy: 3)
         restart()
         XCTAssertTrue(reminders.rules.isLeaveSet(t))
         reminders.takeBack(try XCTUnwrap(reminders.rules.leave))
         XCTAssertNil(notices.pending[TripReminders.leaveID])
+    }
+
+    /// "5 more minutes" pressed before the first unlock: only the time that is left is waited.
+    func testAnAnswerHeardLateCountsFromWhenItWasGiven() async throws {
+        list("a", in: 4)
+        let t = try XCTUnwrap(app.journeys.timelines["a"])
+        _ = await reminders.toggleLeave(t, journey: app.journeys.keepable(t))
+        await reminders.answer(try XCTUnwrap(notices.pending[TripReminders.leaveID]).content, ReminderCenter.Action.snooze.rawValue, ago: 100)
+        XCTAssertEqual(try XCTUnwrap(notices.pending[TripReminders.leaveID]?.trigger as? UNTimeIntervalNotificationTrigger).timeInterval, 200, accuracy: 2)
+        XCTAssertEqual(try XCTUnwrap(reminders.rules.leave).at, AppClock.now.timeIntervalSince1970 + 200, accuracy: 3)
     }
 
     func testOnePutOffBesideAnotherIsKnownAfterARestart() async throws {
@@ -672,7 +684,7 @@ final class LiveSessionTests: XCTestCase {
         list("b", in: 300)
         let b = try XCTUnwrap(app.journeys.timelines["b"])
         _ = await reminders.toggleLeave(b, journey: nil)
-        reminders.answer(content, ReminderCenter.Action.snooze.rawValue)
+        await reminders.answer(content, ReminderCenter.Action.snooze.rawValue)
         XCTAssertNotNil(notices.pending[TripReminders.snoozedID])
         restart()
         XCTAssertTrue(reminders.rules.isLeaveSet(a))
@@ -694,17 +706,17 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(reminders.rules.isLeaveSet(t))
         var got: ReminderCenter.Answer?
         reminders.acted = { got = $0 }
-        reminders.answer(content, ReminderCenter.Action.start.rawValue)
+        await reminders.answer(content, ReminderCenter.Action.start.rawValue)
         XCTAssertEqual(got?.action, .start)
         XCTAssertEqual(got?.trip, TripReminders.tripID(t))
         XCTAssertEqual(got?.journey, journey)
         // five minutes more, and it can be started then as well
         got = nil
-        reminders.answer(content, ReminderCenter.Action.snooze.rawValue)
+        await reminders.answer(content, ReminderCenter.Action.snooze.rawValue)
         XCTAssertNil(got)
         let again = try XCTUnwrap(notices.pending[TripReminders.leaveID])
         XCTAssertEqual(try XCTUnwrap(again.trigger as? UNTimeIntervalNotificationTrigger).timeInterval, 300, accuracy: 2)
-        reminders.answer(again.content, UNNotificationDefaultActionIdentifier)
+        await reminders.answer(again.content, UNNotificationDefaultActionIdentifier)
         XCTAssertEqual(got?.journey, journey)
     }
 
@@ -772,7 +784,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(live.reminders.shown(TripReminders.offID, said.content.categoryIdentifier), [.banner, .sound, .list])
         XCTAssertEqual(app.journeys.timelines["a"]?.rides.first?.trouble(), .cancelled)
         // a tap leads to it
-        live.reminders.answer(said.content, UNNotificationDefaultActionIdentifier)
+        await live.reminders.answer(said.content, UNNotificationDefaultActionIdentifier)
         XCTAssertFalse(app.searching)
         XCTAssertEqual(app.path, [.journeys, .journeyDetail("a")])
     }
@@ -828,7 +840,7 @@ final class LiveSessionTests: XCTestCase {
         await until("it says so again") { notices.pending[TripReminders.offID] != nil }
         XCTAssertNil(notices.pending[TripReminders.leaveID])
         let said = try XCTUnwrap(notices.pending[TripReminders.offID])
-        live.reminders.answer(said.content, UNNotificationDefaultActionIdentifier)
+        await live.reminders.answer(said.content, UNNotificationDefaultActionIdentifier)
         await until("it is open") { app.path == [.journeys, .journeyDetail("a")] }
         XCTAssertEqual(app.journeys.journeys.map(\.id), ["a", "b"])
         XCTAssertEqual(app.journeys.timeline?.rides.first?.trouble(), .cancelled)
@@ -900,7 +912,7 @@ final class LiveSessionTests: XCTestCase {
         list("a", in: 60)
         _ = await live.reminders.toggleLeave(try XCTUnwrap(app.journeys.timelines["a"]), journey: nil)
         app.searching = true
-        live.reminders.answer(try XCTUnwrap(notices.pending[TripReminders.leaveID]).content, UNNotificationDefaultActionIdentifier)
+        await live.reminders.answer(try XCTUnwrap(notices.pending[TripReminders.leaveID]).content, UNNotificationDefaultActionIdentifier)
         XCTAssertFalse(app.searching)
         XCTAssertEqual(app.path, [.journeys, .journeyDetail("a")])
     }

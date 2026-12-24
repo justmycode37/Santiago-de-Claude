@@ -284,6 +284,7 @@ final class AppModel {
     }
 
     func answeredLocation() {
+        Addons.keepNone() // (before the next line: with it the device counts as used)
         UserDefaults.standard.set(true, forKey: "santiago.onboarded")
         askingLocation = false
     }

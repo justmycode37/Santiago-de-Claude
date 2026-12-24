@@ -235,6 +235,27 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(SportRecorder(.ski, defaults: defaults, folder: folder).history, s.recorder.history)
     }
 
+    /// A history that cannot be read is not an empty one: it is put aside before a new one is written, and goes with "Delete".
+    func testAHistoryThatCannotBeReadIsPutAside() async throws {
+        let s = await store(here: Here(nil)), file = folder.appendingPathComponent("ski-history.json"), bad = Data("nonsense".utf8)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try bad.write(to: file)
+        s.position(Out.fix(Self.top, seconds: 0), simulated: false)
+        await wait("the area") { s.loaded["test"] != nil }
+        let r = SportRecorder(.ski, defaults: defaults, folder: folder)
+        r.isOn = true
+        XCTAssertTrue(r.history.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), bad)
+        for f in Out.fixes(SportPoint(8.012, 46.0171), SportPoint(8.012, 46.0063), 10) { r.record(f, in: s.loaded["test"], simulated: false) }
+        r.save()
+        XCTAssertFalse(r.history.isEmpty)
+        XCTAssertEqual(SportRecorder(.ski, defaults: defaults, folder: folder).history, r.history)
+        func aside() throws -> [URL] { try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("ski-history-damaged-") } }
+        XCTAssertEqual(try aside().map { try Data(contentsOf: $0) }, [bad])
+        r.delete()
+        XCTAssertEqual(try aside(), [])
+    }
+
     /// Only near a run or lift, only while the switch is on; and again as you come back.
     func testTheDayIsMeasuredWhereThereAreRuns() async {
         let s = await store(here: Here(nil)), hill = SportPoint(8.012, 46.009), south = SportPoint(8, 45.985)
