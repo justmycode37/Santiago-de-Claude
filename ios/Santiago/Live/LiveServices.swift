@@ -76,7 +76,7 @@ final class LiveServices {
             return
         }
         if let t = tracking.trip, TripReminders.tripID(t) == a.trip { return openTracking() }
-        if let j = app.journeys.all.first(where: { j in app.journeys.timelines[j.id].map(TripReminders.tripID) == a.trip }) {
+        if let j = app.journeys.allOpen.first(where: { j in app.journeys.timelines[j.id].map(TripReminders.tripID) == a.trip }) {
             app.path = [.journeys, .journeyDetail(j.id)]
             show(j, isStarted: a.action == .start)
         } else if let journey = a.journey {
