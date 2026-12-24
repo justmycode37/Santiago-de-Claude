@@ -8,11 +8,14 @@ nonisolated struct FunicularTracks: Sendable {
     /// `middles`: how many metres along each the middle of the loop is.
     struct Line: Sendable { var right: [CLLocationCoordinate2D], left: [CLLocationCoordinate2D], middles: (right: Double, left: Double) = (0, 0) }
     let lines: [Line]
+    /// The lower and the upper end of every funicular, with a loop or without.
+    let ends: [(low: CLLocationCoordinate2D, high: CLLocationCoordinate2D)]
 
-    /// A line each: up to the loop, its right track, its left one, and on, as encoded polylines (precision 6) with spaces between.
+    /// A line each: up to the loop, its right track, its left one, and on, as encoded polylines (precision 6) with spaces between; or one with both ends, the lower one first.
     init(text: String) {
-        lines = text.split(separator: "\n").compactMap { l in
-            let p = l.split(separator: " ").map { Polyline.decode(String($0), precision: 6) }
+        let all = text.split(separator: "\n").map { l in l.split(separator: " ").map { Polyline.decode(String($0), precision: 6) } }
+        ends = all.compactMap { p in p.count == 1 && p[0].count == 2 ? (p[0][0], p[0][1]) : nil }
+        lines = all.compactMap { p in
             guard p.count == 4, p.allSatisfy({ $0.count > 1 }) else { return nil }
             let m = p.map { LiveGeo.lengthKm($0) * 1000 }
             return Line(right: p[0] + p[1].dropFirst() + p[3].dropFirst(), left: p[0] + p[2].dropFirst() + p[3].dropFirst(), middles: (m[0] + m[1] / 2, m[0] + m[2] / 2))
@@ -28,6 +31,19 @@ nonisolated struct FunicularTracks: Sendable {
 
     /// How far beside the track a way of it may lie, metres; and how far beyond its end, where the survey leaves out the last metres in a station.
     private static let beside = 12.0, beyond = 40.0
+
+    /// Whether one goes up that is on its way from `a` to `b`, a few metres or all of it; nil: there is no funicular here. For where no heights are known.
+    func climbs(from a: CLLocationCoordinate2D, to b: CLLocationCoordinate2D) -> Bool? {
+        var best = 300.0, up: Bool?
+        for (low, high) in ends where abs(low.latitude - a.latitude) < 0.05 && abs(low.longitude - a.longitude) < 0.07 {
+            let away = LiveGeo.project(a, onSegment: low, high).d
+            guard away < best else { continue }
+            let d = LiveGeo.xy(b, from: a), h = LiveGeo.xy(high, from: low), along = d.x * h.x + d.y * h.y
+            best = away
+            up = along == 0 ? nil : along > 0
+        }
+        return up
+    }
 
     /// The way on the track of its own side; as it is where it is none of these.
     func lay(_ way: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] { line(way).points }

@@ -17,7 +17,7 @@ struct MapIcon: Equatable {
     private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 1200; return c }()
 
     func image(_ theme: MapTheme) -> UIImage {
-        let id = "\(key)|\(size.width)x\(size.height)|\(theme.dark)|\(theme.satellite)" as NSString
+        let id = "\(key)|\(size.width)x\(size.height)|\(theme.dark)|\(theme.satellite)|\(theme.strong)" as NSString
         if let hit = Self.cache.object(forKey: id) { return hit }
         let full = CGSize(width: size.width + 2 * bleed, height: size.height + 2 * bleed)
         let image = UIGraphicsImageRenderer(size: full).image { r in

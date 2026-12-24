@@ -2,7 +2,8 @@
 """Makes Santiago/Resources/Data/Map/funiculars.txt: where both cars of a funicular really go, so that they pass each other in the loop half way (`FunicularTracks`).
 
 From the app's own `rails.bin` (swisstopo's swissTLM3D, see make-rails.py; run this after it). A line of the file is a funicular with one loop, from one end to the other: the track up to the loop, the
-loop's right track, its left one, and the track after it, as encoded polylines (precision 6) with spaces between.
+loop's right track, its left one, and the track after it, as encoded polylines (precision 6) with spaces between. After those a line for every funicular, with a loop or without: its lower end and its
+upper one, so that the flat map, which knows no heights, has their cars the right way round, too.
 
 Usage: python3 ios/scripts/make-funiculars.py       (a second)
 """
@@ -26,9 +27,9 @@ def numbers(b):
 def funiculars():
     raw = zlib.decompress((DATA / 'rails.bin').read_bytes()[12:], -15); at, block = 8, []
     while at < len(raw): n, = struct.unpack_from('<I', raw, at); block.append(raw[at + 4:at + 4 + n]); at += 4 + n
-    x, y = (list(accumulate(numbers(block[k]))) for k in (2, 3)); i = 0
+    x, y = (list(accumulate(numbers(block[k]))) for k in (2, 3)); z = list(accumulate(numbers(block[4]))); i = 0
     for n, kind in zip(numbers(block[0]), block[1]):
-        if kind & FUNICULAR: yield list(zip(y[i:i + n], x[i:i + n]))
+        if kind & FUNICULAR: yield list(zip(y[i:i + n], x[i:i + n], z[i:i + n]))
         i += n
 
 
@@ -47,7 +48,7 @@ def encoded(q):
     return out
 
 
-lines = list(funiculars()); ends = defaultdict(list)
+high = list(funiculars()); lines = [[p[:2] for p in l] for l in high]; ends = defaultdict(list)
 for n, l in enumerate(lines): ends[l[0]].append((n, l)); ends[l[-1]].append((n, l[::-1]))
 
 
@@ -77,4 +78,15 @@ for p in sorted(ends):
     right, left = (both[0], both[1]) if side[0] > side[1] else (both[1], both[0])
     out.append(' '.join(map(encoded, (head, right, left, tail))))
     print('%.4f %.4f  %5.0f m, loop %3.0f m at %.2f' % (p[0] / 1e6, p[1] / 1e6, length(head) + length(right) + length(tail), length(right), (length(head) + length(right) / 2) / (length(head) + length(right) + length(tail))))
-(DATA / 'funiculars.txt').write_text('\n'.join(out) + '\n'); print(len(out), 'funiculars,', (DATA / 'funiculars.txt').stat().st_size, 'bytes')
+# What hangs together is one: from its lowest place to its highest (heights are in steps of 5 cm).
+whose = {}
+def root(p):
+    while whose.setdefault(p, p) != p: p = whose[p]
+    return p
+for l in lines: whose[root(l[0])] = root(l[-1])
+parts = defaultdict(list)
+for l, h in zip(lines, high): parts[root(l[0])] += h
+ups = [(min(q, key=lambda p: p[2]), max(q, key=lambda p: p[2])) for q in parts.values()]
+ups = sorted((a[:2], b[:2]) for a, b in ups if (b[2] - a[2]) / 20 > 5 and math.hypot(*metres(a, b)) > 30)
+loops = len(out); out += map(encoded, ups)
+(DATA / 'funiculars.txt').write_text('\n'.join(out) + '\n'); print(loops, 'with a loop,', len(ups), 'in all,', (DATA / 'funiculars.txt').stat().st_size, 'bytes')
