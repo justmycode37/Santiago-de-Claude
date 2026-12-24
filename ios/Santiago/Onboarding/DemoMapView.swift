@@ -1,197 +1,192 @@
-import MapKit
+import MapLibre
 import SwiftUI
 
-/// The tour's map: Bern from the side with its houses standing up, the way and you on it. A display link moves you and the
-/// camera, so it runs as smoothly as the screen does (docs/onboarding.md, "The demo").
+/// The tour's map (`makeTrip` in src/onboarding.ts): Bern from the side with its houses standing up, the way, the stops and you on it. It
+/// is one of its own, on the ground of the app's. A display link moves you and the camera, so it runs as smoothly as the screen does.
 struct DemoMapView: UIViewRepresentable {
     let player: DemoPlayer
-    let reduceMotion: Bool
 
-    func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView()
-        let look = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .default)
-        look.pointOfInterestFilter = .excludingAll
-        map.preferredConfiguration = look
-        map.isUserInteractionEnabled = false
-        map.showsCompass = false
-        map.delegate = context.coordinator
-        map.accessibilityElementsHidden = true
-        let ride = DemoRoute.track.coordinates(from: DemoRoute.rideStart - 30, to: DemoRoute.rideEnd + 26)
-        for (line, color, edge, width) in [(ride, DemoLine.tram9, DemoLine.onTram9, 7.0),
-                                           (DemoRoute.walk1.coordinates(), UIColor(Palette.walk), UIColor(Palette.onAccent), 7.0),
-                                           (DemoRoute.walk3.coordinates(), UIColor(Palette.walk), UIColor(Palette.onAccent), 7.0)] {
-            for (c, w) in [(edge, width + 4), (color, width)] {
-                let part = DemoLine(coordinates: line, count: line.count)
-                (part.color, part.width) = (c, w)
-                map.addOverlay(part, level: .aboveRoads)
-            }
-        }
-        map.addAnnotations([
-            DemoStop("Hirschengraben", DemoRoute.coordinate(DemoRoute.track.at(DemoRoute.rideStart))),
-            DemoStop("Bern, Bahnhof", DemoRoute.coordinate(DemoRoute.track.at(DemoRoute.rideEnd))),
-            DemoStop(String(localized: "Main entrance"), DemoRoute.coordinate(DemoRoute.walk3Points.last!)),
-            context.coordinator.you,
-        ])
-        context.coordinator.run(map)
-        return map
-    }
-
-    func updateUIView(_ map: MKMapView, context: Context) { context.coordinator.turning = !reduceMotion }
-    static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) { coordinator.end() }
-    func makeCoordinator() -> Coordinator { Coordinator(player) }
-
-    final class Coordinator: NSObject, MKMapViewDelegate {
-        let you = MKPointAnnotation()
-        var turning = true
-        private let player: DemoPlayer
-        private weak var map: MKMapView?
-        private weak var puck: DemoPuckView?
-        private var link: CADisplayLink?
-        private var last: CFTimeInterval?
-        private var shown: DemoFrame?
-        /// Before the demo: the camera goes slowly round the square.
-        private var turn = 0.0
-
-        init(_ player: DemoPlayer) {
-            self.player = player
-            you.coordinate = player.frame.you
-        }
-
-        func run(_ map: MKMapView) {
-            self.map = map
-            let link = CADisplayLink(target: self, selector: #selector(step))
-            link.add(to: .main, forMode: .common)
-            self.link = link
-            move()
-        }
-
-        func end() { link?.invalidate(); link = nil }
-
-        @objc private func step(_ link: CADisplayLink) {
-            let dt = last.map { link.timestamp - $0 } ?? 0
-            last = link.timestamp
-            player.tick(dt)
-            if !player.playing, turning { turn += min(dt, 0.1) * 2.5 }
-            move()
-        }
-
-        private func move() {
-            guard let map else { return }
-            guard player.playing else {
-                shown = nil
-                let middle = DemoRoute.coordinate((x: 5, y: -150))
-                return map.camera = MKMapCamera(lookingAtCenter: middle, fromDistance: 760, pitch: 60, heading: 30 + turn)
-            }
-            let f = player.frame
-            guard f != shown else { return }
-            shown = f
-            you.coordinate = f.you
-            puck?.show(tram: f.asTram)
-            map.camera = MKMapCamera(lookingAtCenter: f.center, fromDistance: f.distance, pitch: 54, heading: f.heading.truncatingRemainder(dividingBy: 360))
-        }
-
-        func mapViewDidFinishRenderingMap(_ map: MKMapView, fullyRendered: Bool) { if fullyRendered { player.mapReady() } }
-
-        func mapView(_ map: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
-            let r = MKPolylineRenderer(overlay: overlay)
-            if let line = overlay as? DemoLine { (r.strokeColor, r.lineWidth) = (line.color.resolvedColor(with: map.traitCollection), line.width) }
-            (r.lineCap, r.lineJoin) = (.round, .round)
-            return r
-        }
-
-        func mapView(_ map: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
-            if annotation === you {
-                let v = DemoPuckView(annotation: annotation, reuseIdentifier: nil)
-                puck = v
-                v.show(tram: player.playing && player.frame.asTram)
-                return v
-            }
-            return DemoStopView(annotation: annotation, reuseIdentifier: nil)
-        }
-    }
+    func makeUIView(context: Context) -> DemoMap { DemoMap(player, isDark: context.environment.colorScheme == .dark) }
+    func updateUIView(_ map: DemoMap, context: Context) {}
+    static func dismantleUIView(_ map: DemoMap, coordinator: ()) { map.end() }
 }
 
-private final class DemoLine: MKPolyline {
-    /// Bern's tram 9 in its own yellow (docs/line-colours.md), with dark on it.
-    static let tram9 = UIColor(hex: 0xFDC300), onTram9 = UIColor(hex: 0x14161A)
-    var color = UIColor.white
-    var width = 6.0
-}
+final class DemoMap: UIView, MLNMapViewDelegate {
+    private let player: DemoPlayer
+    private let map: GroundMap
+    private let stops: [(view: UIView, at: CLLocationCoordinate2D)]
+    private let puck = DemoPuck()
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval?
+    private var eye = DemoEye()
+    private var frameNow: DemoFrame
+    private static let pitch = 54.0
 
-private final class DemoStop: NSObject, MKAnnotation {
-    let title: String?
-    let coordinate: CLLocationCoordinate2D
-    init(_ title: String, _ coordinate: CLLocationCoordinate2D) { (self.title, self.coordinate) = (title, coordinate) }
-}
-
-/// A stop: the white dot with its dark ring, and its name.
-private final class DemoStopView: MKAnnotationView {
-    override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        frame = CGRect(x: 0, y: 0, width: 16, height: 16)
-        layer.cornerRadius = 8
-        layer.borderWidth = 4
-        layer.borderColor = DemoLine.onTram9.cgColor
-        backgroundColor = .white
-        displayPriority = .required
-        let name = UILabel()
-        name.text = annotation?.title ?? nil
-        name.font = .systemFont(ofSize: 13, weight: .semibold)
-        name.textColor = .label
-        name.sizeToFit()
-        let plate = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-        plate.frame = CGRect(x: 0, y: 0, width: name.bounds.width + 16, height: name.bounds.height + 8)
-        plate.layer.cornerRadius = plate.bounds.height / 2
-        plate.clipsToBounds = true
-        name.center = CGPoint(x: plate.bounds.midX, y: plate.bounds.midY)
-        plate.contentView.addSubview(name)
-        plate.center = CGPoint(x: 8, y: -plate.bounds.height / 2 - 5)
-        addSubview(plate)
-    }
-
-    @available(*, unavailable) required init?(coder: NSCoder) { nil }
-}
-
-/// You: a dot on foot, tram 9's badge while riding.
-private final class DemoPuckView: MKAnnotationView {
-    private let dot = UIView(frame: CGRect(x: 0, y: 0, width: 24, height: 24))
-    private let badge = UILabel()
-    private var tram: Bool?
-
-    override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        frame = CGRect(x: 0, y: 0, width: 64, height: 36)
-        displayPriority = .required
-        zPriority = .max
-        (layer.shadowOpacity, layer.shadowRadius, layer.shadowOffset) = (0.35, 4, CGSize(width: 0, height: 2))
-        let middle = CGPoint(x: 32, y: 18)
-        dot.backgroundColor = UIColor(Palette.accent)
-        (dot.layer.cornerRadius, dot.layer.borderWidth, dot.layer.borderColor) = (12, 4, UIColor.white.cgColor)
-        dot.center = middle
-        let text = NSMutableAttributedString(attachment: NSTextAttachment(image: UIImage(
-            systemName: "tram.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold))!.withTintColor(DemoLine.onTram9)))
-        text.append(NSAttributedString(string: " 9", attributes: [.font: UIFont.systemFont(ofSize: 17, weight: .heavy), .foregroundColor: DemoLine.onTram9]))
-        badge.attributedText = text
-        badge.textAlignment = .center
-        badge.bounds = CGRect(x: 0, y: 0, width: 58, height: 34)
-        badge.center = middle
-        badge.backgroundColor = DemoLine.tram9
-        badge.clipsToBounds = true
-        (badge.layer.cornerRadius, badge.layer.borderWidth, badge.layer.borderColor) = (17, 3, UIColor.white.cgColor)
-        addSubview(dot)
-        addSubview(badge)
-        badge.alpha = 0
+    init(_ player: DemoPlayer, isDark: Bool) {
+        self.player = player
+        frameNow = player.frame
+        let size = CGRect(x: 0, y: 0, width: 402, height: 740)
+        map = GroundMap(frame: size, styleJSON: Self.style(isDark: isDark))
+        let track = DemoRoute.track
+        stops = [("Hirschengraben", track.at(DemoRoute.rideStart), true), ("Bern, Bahnhof", track.at(DemoRoute.rideEnd), false),
+                 (String(localized: "Main entrance"), DemoRoute.walk3.at(DemoRoute.walk3.total), false)]
+            .map { (UIHostingConfiguration { DemoStop(name: $0.0, isLeft: $0.2) }.margins(.all, 0).makeContentView(), DemoRoute.coordinate($0.1)) }
+        super.init(frame: size)
+        clipsToBounds = true
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        map.delegate = self
+        map.compassView.isHidden = true
+        (map.logoView.isHidden, map.attributionButton.isHidden) = (true, true)
+        addSubview(map)
+        for v in stops.map(\.view) + [you] { addSubview(v) }
+        map.onFrame = { [weak self] in self?.place() }
+        let link = CADisplayLink(target: self, selector: #selector(step))
+        link.add(to: .main, forMode: .common)
+        self.link = link
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
-    func show(tram: Bool) {
-        guard tram != self.tram else { return }
-        let first = self.tram == nil
-        self.tram = tram
-        let (on, off): (UIView, UIView) = tram ? (badge, dot) : (dot, badge)
-        let change = { (on.alpha, off.alpha) = (1, 0); (on.transform, off.transform) = (.identity, CGAffineTransform(scaleX: 0.4, y: 0.4)) }
-        if first || UIAccessibility.isReduceMotionEnabled { return change() }
-        UIView.animate(springDuration: 0.45, bounce: 0.3, animations: change)
+    private lazy var you: UIView = UIHostingConfiguration { DemoPuckView(puck: puck) }.margins(.all, 0).makeContentView()
+
+    func end() { link?.invalidate(); link = nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard map.frame != bounds else { return }
+        map.frame = bounds
+        look()
     }
+
+    @objc private func step(_ link: CADisplayLink) {
+        let dt = min(0.1, last.map { link.timestamp - $0 } ?? 0)
+        last = link.timestamp
+        player.tick(dt)
+        frameNow = player.frame
+        if player.reduceMotion { eye.look(at: frameNow) } else if player.elapsed > 0 { eye.follow(frameNow, after: dt) }
+        if puck.isTram != frameNow.asTram { puck.isTram = frameNow.asTram }
+        look()
+    }
+
+    private func look() {
+        let c = DemoRoute.coordinate(eye.center)
+        let to = MLNMapCamera(lookingAtCenter: c, altitude: MLNAltitudeForZoomLevel(frameNow.zoom, Self.pitch, c.latitude, map.bounds.size), pitch: Self.pitch,
+                              heading: (eye.bearing.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360))
+        map.setCamera(to, animated: false)
+        place()
+    }
+
+    private func place() {
+        for s in stops { s.view.center = map.convert(s.at, toPointTo: self) }
+        you.center = map.convert(DemoRoute.coordinate(frameNow.you), toPointTo: self)
+        for v in stops.map(\.view) + [you] where v.bounds.width != 1 { v.bounds = CGRect(x: 0, y: 0, width: 1, height: 1) }
+    }
+
+    // MARK: The style: the app's ground, on it the houses and the ways
+
+    private static func style(isDark: Bool) -> String {
+        let ground = (isDark ? MapStyle.dark : .light).json
+        guard var style = (try? JSONSerialization.jsonObject(with: Data(ground.utf8))) as? [String: Any], var layers = style["layers"] as? [[String: Any]],
+              var sources = style["sources"] as? [String: Any] else { return ground }
+        if let houses = layers.first(where: { $0["type"] as? String == "fill" && $0["source-layer"] as? String == "building" })?["source"] {
+            layers.append(["id": "tour-houses", "type": "fill-extrusion", "source": houses, "source-layer": "building", "minzoom": 15, "paint": [
+                "fill-extrusion-color": isDark ? "#3a3d47" : "#e9e6e0", "fill-extrusion-opacity": 0.94,
+                "fill-extrusion-height": ["coalesce", ["get", "render_height"], ["get", "height"], 15] as [Any]] as [String: Any]])
+        }
+        func add(_ id: String, _ line: [CLLocationCoordinate2D], _ color: String, _ width: Double, edge: String, _ edgeWidth: Double) {
+            sources[id] = ["type": "geojson", "data": ["type": "Feature", "properties": [String: Any](),
+                                                       "geometry": ["type": "LineString", "coordinates": line.map { [$0.longitude, $0.latitude] }] as [String: Any]] as [String: Any]] as [String: Any]
+            for (part, c, w) in [("case", edge, edgeWidth), ("line", color, width)] {
+                layers.append(["id": "\(id)-\(part)", "type": "line", "source": id, "layout": ["line-cap": "round", "line-join": "round"],
+                               "paint": ["line-color": c, "line-width": w] as [String: Any]])
+            }
+        }
+        add("tour-ride", DemoRoute.track.coordinates(from: DemoRoute.rideStart - 30, to: DemoRoute.rideEnd + 26), DemoLook.tramHex, 6.5, edge: isDark ? "#1c1c1e" : "#ffffff", 11)
+        for (id, walk) in [("tour-walk1", DemoRoute.walk1Points), ("tour-walk3", DemoRoute.walk3Points)] { add(id, walk.map(DemoRoute.coordinate), "#ffd34b", 7, edge: "#14161a", 10) }
+        (style["layers"], style["sources"]) = (layers, sources)
+        return (try? JSONSerialization.data(withJSONObject: style)).flatMap { String(data: $0, encoding: .utf8) } ?? ground
+    }
+
+    // MARK: Whether it is there: drawn whole, and with a tile (without a network it is drawn too, empty)
+
+    private var hasTile = false
+
+    func mapViewDidFinishRenderingMap(_ mapView: MLNMapView, fullyRendered: Bool) { if fullyRendered, hasTile { player.mapReady() } }
+    func mapViewDidBecomeIdle(_ mapView: MLNMapView) { if hasTile { player.mapReady() } }
+
+    nonisolated func mapView(_ mapView: MLNMapView, tileDidTriggerAction operation: MLNTileOperation, x: Int, y: Int, z: Int, wrap: Int, overscaledZ: Int, sourceID: String) {
+        guard operation == .endParse, sourceID.hasPrefix("base") else { return }
+        Task { @MainActor [weak self] in self?.hasTile = true }
+    }
+
+    func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? { MapPictures.image(imageName) }
+}
+
+/// The demo's tram, red as on the web.
+enum DemoLook {
+    static let tramHex = "#d6001c", tram = Color(hex: 0xD6001C), ink = Color(hex: 0x14161A)
+}
+
+/// A stop: the white dot with its dark ring, and its name beside it (`.ob-stop`).
+private struct DemoStop: View {
+    let name: String, isLeft: Bool
+
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1)
+            .overlay { Circle().fill(.white).strokeBorder(DemoLook.ink, lineWidth: 3).frame(width: 14, height: 14) }
+            .overlay(alignment: isLeft ? .trailing : .leading) {
+                Text(verbatim: name).font(.web(13, 600)).foregroundStyle(.white).fixedSize().padding(EdgeInsets(top: 4, leading: 9, bottom: 4, trailing: 9))
+                    .background(DemoLook.ink, in: RoundedRectangle(cornerRadius: 9))
+                    .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+                    .offset(x: isLeft ? -13 : 13, y: -1)
+            }
+            .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+@Observable
+private final class DemoPuck { var isTram = false }
+
+/// You (`.ob-puck`): the blue dot, which becomes the tram's badge once the app knows you are on it.
+private struct DemoPuckView: View {
+    let puck: DemoPuck
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var beats = false
+
+    var body: some View {
+        ZStack {
+            ZStack {
+                Circle().fill(Palette.you).frame(width: 41, height: 41).scaleEffect(still ? 1 : beats ? 1.25 : 0.45).opacity(still ? 0.22 : beats ? 0 : 0.4)
+                    .animation(still ? nil : .easeOut(duration: 1.8).repeatForever(autoreverses: false), value: beats)
+                Circle().fill(Palette.you).strokeBorder(.white, lineWidth: 3.5).frame(width: 22, height: 22).shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+            }
+            .scaleEffect(puck.isTram ? 0.4 : 1)
+            .animation(move, value: puck.isTram)
+            .opacity(puck.isTram ? 0 : 1)
+            .animation(fade, value: puck.isTram)
+            HStack(spacing: 4) {
+                Icon(WebIcon.Tour.tram, size: 20, line: 2)
+                Text(verbatim: "9").font(.web(17, 700))
+            }
+            .foregroundStyle(.white)
+            .padding(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 11))
+            .frame(height: 36)
+            .background {
+                Capsule().inset(by: -3).fill(.white).shadow(color: .black.opacity(0.4), radius: 5, y: 3)
+                Capsule().fill(DemoLook.tram)
+            }
+            .fixedSize()
+            .scaleEffect(puck.isTram ? 1 : 0.3)
+            .animation(move, value: puck.isTram)
+            .opacity(puck.isTram ? 1 : 0)
+            .animation(fade, value: puck.isTram)
+        }
+        .frame(width: 1, height: 1)
+        .environment(\.layoutDirection, .leftToRight)
+        .onAppear { beats = true }
+    }
+
+    private var move: Animation? { still ? nil : WebCurve.spring.animation(0.6) }
+    private var fade: Animation? { still ? nil : .easeInOut(duration: 0.5) }
 }

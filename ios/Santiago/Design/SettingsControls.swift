@@ -162,6 +162,18 @@ struct SetGroup<Content: View>: View {
     }
 }
 
+/// A card with words to be read, a paragraph each.
+struct SetProse<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) { content }.type(15, line: 21).foregroundStyle(Palette.barText).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+            .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20))
+    }
+}
+
 /// A row (`.set-row`): its tile, its words, and what it sets at the end. With a switch the whole row turns it: `SetSwitch`; one that leads
 /// further is a `Button` round it with `.buttonStyle(.setRow)` and `SetChevron` at its end.
 struct SetRow<Accessory: View>: View {
@@ -202,6 +214,8 @@ struct SetSwitch: View {
     let title: Text
     var note: Text?
     @Binding var isOn: Bool
+    @Environment(\.dimsSwitchRow) private var dimsRow
+    @Environment(\.isEnabled) private var isEnabled
 
     init(_ icon: WebIcon?, _ title: Text, note: Text? = nil, isOn: Binding<Bool>) { (self.icon, self.title, self.note, _isOn) = (icon, title, note, isOn) }
 
@@ -212,6 +226,7 @@ struct SetSwitch: View {
         .buttonStyle(SwitchPress())
         .haptic(trigger: isOn) { _, on in .toggle(on) }
         .accessibilityRepresentation { Toggle(isOn: $isOn) { title; if let note { note } } }
+        .opacity(dimsRow && !isEnabled ? 0.5 : 1)
     }
 }
 
@@ -234,12 +249,15 @@ private struct SwitchPress: ButtonStyle {
 
 private extension EnvironmentValues {
     @Entry var isSwitchPressed = false
+    /// A switch that cannot be turned dims its whole row, not only itself (`.ob .set-row`).
+    @Entry var dimsSwitchRow = false
 }
 
 private struct SwitchKnob: View {
     let isOn: Bool
     @Environment(\.isSwitchPressed) private var isPressed
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dimsSwitchRow) private var dimsRow
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -250,8 +268,13 @@ private struct SwitchKnob: View {
             }
             .animation(still ? nil : WebCurve.spring.animation(0.3), value: isOn)
             .animation(still ? nil : .easeInOut(duration: 0.2), value: isPressed)
-            .opacity(isEnabled ? 1 : 0.5)
+            .opacity(isEnabled || dimsRow ? 1 : 0.5)
     }
+}
+
+extension View {
+    /// Its switches, where they cannot be turned, dim their whole row.
+    func switchDimsRow() -> some View { environment(\.dimsSwitchRow, true) }
 }
 
 private extension Shape {

@@ -44,7 +44,6 @@ struct TopBar: View {
                 }
                 .padding(.trailing, Fab.size + 12)
                 TripQuestions()
-                SimulatedTime()
             }
         }
         .padding(.horizontal, 12)

@@ -1,194 +1,226 @@
 import SwiftUI
 
-/// The demo over its map (DemoMapView): a card on top with what the app tells you at that moment, the three acts and a button
-/// below. A finger on the picture, or on the button at its right edge, plays it twice as fast; with Reduce Motion each press
-/// of the button shows the next act as a still picture (docs/onboarding.md).
+/// The demo (`.ob-demo` in onboarding.css): its map with a card on top that says what the app tells you at that moment, under it the three
+/// acts and a button. A finger on the picture, or on the button at its right edge, plays it twice as fast; with Reduce Motion each press of the
+/// button shows the next act as a still picture.
 struct DemoPage: View {
     let player: DemoPlayer
+    /// The phone's own rooms above and below.
+    let safe: EdgeInsets
     let done: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        ZStack {
-            Color.clear
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in hold(true) }.onEnded { _ in hold(false) })
-                .accessibilityHidden(true)
-            if player.planVisible {
-                DemoPlan(failed: player.failed).transition(.opacity)
-            } else {
-                VStack(spacing: 0) {
-                    DemoCardView(card: player.card)
-                        .padding(.horizontal, 16).padding(.top, 8)
-                    Spacer()
-                    if !player.reduceMotion, !player.finished { holdButton }
+        VStack(spacing: 0) {
+            ZStack {
+                DemoMapView(player: player)
+                Color.clear.contentShape(Rectangle()).gesture(holds).accessibilityHidden(true)
+                DemoCardView(card: player.card, isShown: !player.planVisible).padding(EdgeInsets(top: safe.top + 12, leading: 12, bottom: 0, trailing: 12))
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                if !player.reduceMotion, !player.finished {
+                    HoldButton(player: player, hold: hold).gesture(holds).padding(.trailing, 10).frame(maxWidth: .infinity, alignment: .trailing)
+                        .opacity(player.planVisible ? 0 : 1)
+                        .animation(still ? nil : .easeInOut(duration: 0.4), value: player.planVisible)
                 }
-                .transition(.opacity)
+                if player.planVisible {
+                    DemoPlan(failed: player.failed, safe: safe).transition(still ? .identity : .opacity.animation(.easeInOut(duration: 0.8)))
+                }
+            }
+            .clipped()
+            TourActions(safe: safe, top: 12) {
+                HStack(spacing: 6) {
+                    act(1, "Walk to the stop")
+                    act(2, "Tram 9")
+                    act(3, "Walk to the station")
+                }
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+                if player.finished { TourButton("Continue", action: done) } else if player.reduceMotion {
+                    TourButton("Next", .soft) { player.next() }
+                } else { TourButton("Skip the demo", .soft, action: done) }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bar }
-        .animation(.easeOut(duration: 0.5), value: player.planVisible)
+        .background(Palette.spBg)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("The demo: a walk, a tram ride and a walk in Bern"))
         .haptic(.lift, trigger: player.holding) { $1 }
-        .onChange(of: player.arrived) { _, here in
-            if here { AccessibilityNotification.Announcement(String(localized: "You have arrived at the main station. Continue to the questions.")).post() }
+        .onChange(of: player.finished) { _, over in
+            guard over else { return }
+            AccessibilityNotification.Announcement(player.arrived ? String(localized: "You have arrived at the main station. Continue to the questions.")
+                : String(localized: "The demo can’t be shown here. Continue to the questions.")).post()
         }
     }
+
+    private var holds: some Gesture { DragGesture(minimumDistance: 0).onChanged { _ in hold(true) }.onEnded { _ in hold(false) } }
 
     private func hold(_ on: Bool) {
         let on = on && !player.reduceMotion && !player.planVisible && !player.finished
         if player.holding != on { player.holding = on }
     }
 
-    private var holdButton: some View {
-        HStack {
-            Spacer()
-            VStack(spacing: 3) {
-                Image(systemName: "forward.fill").font(.system(size: 17, weight: .semibold))
-                Text("Hold").font(.caption2.weight(.semibold))
-                Text(verbatim: "2×").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-            }
-            .frame(width: 58, height: 76)
-            .glassEffect(player.holding ? .regular.tint(Palette.accent.opacity(0.5)).interactive() : .regular.interactive(), in: .capsule)
-            .scaleEffect(player.holding ? 1.08 : 1)
-            .animation(.snappy, value: player.holding)
-            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in hold(true) }.onEnded { _ in hold(false) })
-            .accessibilityElement()
-            .accessibilityLabel("Hold to play twice as fast")
-            .accessibilityAddTraits(player.holding ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { hold(!player.holding) } // (VoiceOver cannot hold: a double tap switches it)
-        }
-        .padding(.trailing, 14).padding(.bottom, 20)
-    }
-
-    private var bar: some View {
-        VStack(spacing: 16) {
-            HStack(alignment: .top, spacing: 8) {
-                act(0, "Walk to the stop")
-                act(1, "Tram 9")
-                act(2, "Walk to the station")
-            }
-            .accessibilityHidden(true)
-            if player.finished {
-                TourButton("Continue", action: done)
-            } else if player.reduceMotion {
-                TourButton("Next") { player.next() }.disabled(!player.ready)
-            } else {
-                TourButton("Skip the demo", quiet: true, action: done)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: 520)
-        .glassEffect(.regular, in: .rect(cornerRadius: 32))
-        .padding(.horizontal, 12).padding(.bottom, 4)
-    }
-
+    /// Where the journey is (`.ob-acts`).
     private func act(_ i: Int, _ name: LocalizedStringKey) -> some View {
-        let now = player.act == i + 1 && !player.planVisible
-        return VStack(spacing: 6) {
-            Capsule().fill(.fill.secondary)
-                .overlay(alignment: .leading) {
-                    GeometryReader { geo in Capsule().fill(Palette.accent).frame(width: geo.size.width * player.progress[i]) }
-                }
-                .frame(height: 5)
-                .animation(.linear(duration: 0.25), value: player.progress[i])
-            Text(name).font(.caption.weight(now ? .bold : .regular)).foregroundStyle(now ? .primary : .secondary)
-                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity)
+        let isNow = player.act == i
+        return Text(name).type(12, isNow ? 600 : 400, line: 14.4).foregroundStyle(isNow ? Palette.barText : Palette.obDim).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10)
+            .overlay(alignment: .top) { Rectangle().fill(player.act >= i ? Palette.userBlue : Palette.spFill).frame(height: 3) }
+            .animation(still ? nil : .easeInOut(duration: 0.4), value: player.act)
     }
 }
 
-/// What the app says at a moment of the journey.
+/// `.ob-fast`
+private struct HoldButton: View {
+    let player: DemoPlayer
+    let hold: (Bool) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Icon(WebIcon.Tour.fast, size: 26)
+            Group { if player.holding { Text(verbatim: "2×").type(13, 700, line: 14.3) } else { Text("Hold").type(12, 600, line: 13.2) } }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .frame(minWidth: 58, minHeight: 68)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 20)
+            WebSurface(color: .clear, shape: shape, shadow: Self.shadow)
+            shape.fill(player.holding ? Palette.you : DemoLook.ink.opacity(0.62))
+        }
+        .scaleEffect(player.holding ? 1.08 : 1)
+        .animation(still ? nil : WebCurve.spring.animation(0.2), value: player.holding)
+        .accessibilityElement()
+        .accessibilityLabel(Text("Hold to play twice as fast"))
+        .accessibilityAddTraits(player.holding ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { hold(!player.holding) } // (VoiceOver cannot hold: a double tap switches it)
+    }
+
+    private static let shadow = WebShadow(light: ring, dark: ring), ring: [WebShadow.Layer] = [.init(x: 0, y: 0, blur: 0, spread: 1.5, color: 0xFFFFFF, opacity: 0.55)]
+}
+
+/// What the app says at a moment of the journey (`.ob-card`): dark by day, light at night.
 private struct DemoCardView: View {
     let card: DemoCard
+    /// (else the trip at a glance lies over it)
+    let isShown: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         let c = content
-        HStack(spacing: 14) {
-            Image(systemName: c.symbol)
-                .font(.system(size: 26, weight: .medium))
-                .frame(width: 36, height: 40)
-                .contentTransition(.symbolEffect(.replace))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: c.title).font(.headline)
-                Text(verbatim: c.note).font(.subheadline).foregroundStyle(.secondary)
+        HStack(spacing: 11) {
+            Icon(c.icon, size: 23, line: 2).foregroundStyle(.white).frame(width: 40, height: 40)
+                .background { Circle().fill(c.color).animation(still ? nil : .easeInOut(duration: 0.45), value: card) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: c.title).type(15.5, 700, line: 18.6, tracking: -0.155)
+                Text(verbatim: c.note).type(13, line: 16.25).opacity(0.8)
             }
-            .id(card)
-            .transition(.opacity)
-            Spacer(minLength: 0)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14)
-        .frame(maxWidth: 520)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
-        .animation(.easeInOut(duration: 0.25), value: card)
+        .foregroundStyle(scheme == .dark ? DemoLook.ink : .white)
+        .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 14))
+        .surface(scheme == .dark ? Color(hex: 0xF2F3F5) : DemoLook.ink, in: RoundedRectangle(cornerRadius: 20), shadow: Self.shadow)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
-        .onChange(of: card, initial: true) {
-            AccessibilityNotification.Announcement("\(content.title). \(content.note)").post()
+        .accessibilityHidden(!isShown)
+        .onChange(of: isShown ? card : nil, initial: true) { _, now in
+            if now != nil { AccessibilityNotification.Announcement("\(content.title). \(content.note)").post() }
         }
     }
 
-    private var content: (symbol: String, title: String, note: String) {
-        switch card {
-        case .walkToTram: return ("figure.walk", String(localized: "Walk to tram platform B"), String(localized: "Across Hirschengraben, 40 m. Tram 9 comes in 1 min"))
-        case .waiting: return ("clock.fill", String(localized: "Waiting for tram 9"), String(localized: "Bern, Hirschengraben, platform B"))
-        case .onTram: return ("tram.fill", String(localized: "You’re on tram 9"), String(localized: "The app noticed that you got on. Next stop: Bern, Bahnhof"))
-        case .getOff: return ("bell.fill", String(localized: "Bern, Bahnhof: get off here"), String(localized: "Then a short walk to the main entrance of the station"))
-        case .walkToStation: return ("figure.walk", String(localized: "Walk to the main entrance"), String(localized: "Across Bahnhofplatz and under the Baldachin, 100 m"))
-        case .arrived: return ("checkmark", String(localized: "You have arrived"), String(localized: "Bern main station, main entrance"))
+    private static let shadow = WebShadow(
+        light: [.init(x: 0, y: 8, blur: 24, spread: 0, color: 0, opacity: 0.28), .init(x: 0, y: 0, blur: 0, spread: 1.5, color: 0xFFFFFF, opacity: 0.92)],
+        dark: [.init(x: 0, y: 8, blur: 24, spread: 0, color: 0, opacity: 0.45), .init(x: 0, y: 0, blur: 0, spread: 1.5, color: 0x0B0D10, opacity: 1)])
+
+    private var content: (icon: WebIcon, color: Color, title: String, note: String) {
+        typealias I = WebIcon.Tour
+        return switch card {
+        case .walkToTram: (I.walk, Palette.you, String(localized: "Walk to tram platform B"), String(localized: "Across Hirschengraben, 40 m. Tram 9 comes in 1 min"))
+        case .waiting: (I.wait, Palette.obRail, String(localized: "Waiting for tram 9"), String(localized: "Bern, Hirschengraben, platform B"))
+        case .onTram: (I.tram, DemoLook.tram, String(localized: "You’re on tram 9"), String(localized: "The app noticed that you got on. Next stop: Bern, Bahnhof"))
+        case .getOff: (I.off, Palette.you, String(localized: "Bern, Bahnhof: get off here"), String(localized: "Then a short walk to the main entrance of the station"))
+        case .walkToStation: (I.walk, Palette.you, String(localized: "Walk to the main entrance"), String(localized: "Across Bahnhofplatz and under the Baldachin, 100 m"))
+        case .arrived: (I.off, Palette.you, String(localized: "You have arrived"), String(localized: "Bern main station, main entrance"))
         }
     }
 }
 
-/// The trip at a glance, over the map until it is there and long enough to be read: its legs come in one after the other.
+/// The trip at a glance (`.ob-plan`), over the map until it is there and long enough to be read: its legs come in one after the other. If the
+/// map does not come, it stays.
 private struct DemoPlan: View {
     let failed: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var shown = 0
+    let safe: EdgeInsets
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorScheme) private var scheme
+    @State private var isIn = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Your trip").font(.headline).foregroundStyle(.secondary)
-                Text("Hirschengraben to Bern main station").font(.largeTitle.bold()).padding(.top, 2).padding(.bottom, 28)
-                leg(0, "figure.walk", "Walk to the tram", "Across Hirschengraben to platform B, 40 m")
-                leg(1, "tram.fill", "Tram 9", "One stop to Bern, Bahnhof")
-                leg(2, "figure.walk", "Walk to the station", "Under the Baldachin to the main entrance, 100 m")
-                if failed {
-                    Label("The map for the demo could not be loaded.", systemImage: "wifi.slash").font(.subheadline).foregroundStyle(Palette.alert).padding(.top, 20)
+        GeometryReader { g in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Your trip").textCase(.uppercase).type(13, tracking: 0.26).foregroundStyle(Palette.obDim).padding(.bottom, 6).modifier(rise(1, 0))
+                    BalancedLines { Text("Hirschengraben to Bern main station").type(28, 700, line: 32.2, tracking: 0.28).foregroundStyle(Palette.barText) }
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.bottom, 26).modifier(rise(1.1, 0.15))
+                    leg(0, WebIcon.Tour.walk, "Walk to the tram", "Across Hirschengraben to platform B, 40 m")
+                    leg(1, WebIcon.Tour.tram, "Tram 9", "One stop to Bern, Bahnhof")
+                    leg(2, WebIcon.Tour.walk, "Walk to the station", "Under the Baldachin to the main entrance, 100 m")
+                    if failed {
+                        Text("The map for the demo could not be loaded.").type(15, line: 20.25).foregroundStyle(Palette.obDim).padding(.top, 30)
+                    } else {
+                        Capsule().fill(Palette.spFill).frame(height: 4)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(scheme == .dark ? Palette.accentInk : Palette.userBlue).scaleEffect(x: isIn || still ? 1 : 0, anchor: .leading)
+                                    .animation(still ? nil : WebCurve(0.3, 0.1, 0.3, 1).animation(4.2), value: isIn)
+                            }
+                            .clipShape(Capsule())
+                            .padding(.top, 34)
+                            .accessibilityHidden(true)
+                    }
                 }
+                .frame(maxWidth: 552, alignment: .leading)
+                .padding(24)
+                .frame(maxWidth: .infinity, minHeight: g.size.height)
             }
-            .frame(maxWidth: 460, alignment: .leading)
-            .padding(.horizontal, 28)
-            .frame(maxWidth: .infinity)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
         }
-        .defaultScrollAnchor(.center, for: .alignment)
-        .scrollBounceBehavior(.basedOnSize)
-        .background { Rectangle().fill(.regularMaterial).ignoresSafeArea() }
-        .task {
-            guard !reduceMotion else { return shown = 3 }
-            for i in 1...3 {
-                try? await Task.sleep(for: .milliseconds(i == 1 ? 250 : 550))
-                withAnimation(.smooth(duration: 0.6)) { shown = i }
-            }
-        }
+        .background(Palette.spBg)
+        .onAppear { isIn = true }
     }
 
-    private func leg(_ i: Int, _ symbol: String, _ title: LocalizedStringKey, _ note: LocalizedStringKey) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(spacing: 0) {
-                Image(systemName: symbol).font(.system(size: 26, weight: .medium)).frame(width: 40, height: 40)
-                if i < 2 { Capsule().fill(.tertiary).frame(width: 3, height: 26).padding(.vertical, 5) }
-            }
-            .accessibilityHidden(true)
+    private func rise(_ duration: Double, _ delay: Double) -> Rise { Rise(isIn: isIn || still, by: 16, still ? nil : WebCurve.spring.animation(duration).delay(delay)) }
+
+    private func leg(_ i: Int, _ icon: WebIcon, _ title: LocalizedStringKey, _ note: LocalizedStringKey) -> some View {
+        HStack(spacing: 14) {
+            Icon(icon, size: 25, line: 2).foregroundStyle(.white).frame(width: 46, height: 46).background(i == 1 ? DemoLook.tram : Palette.userBlue, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title3.weight(.semibold))
-                Text(note).foregroundStyle(.secondary)
+                Text(title).type(18, 600, line: 21.6).foregroundStyle(Palette.barText)
+                Text(note).type(15, line: 19.5).foregroundStyle(Palette.obDim)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityElement(children: .combine)
         }
-        .opacity(shown > i ? 1 : 0)
-        .offset(y: shown > i ? 0 : 14)
+        .padding(.bottom, i < 2 ? 26 : 0)
+        .overlay(alignment: .topLeading) {
+            if i < 2 { // (the line that joins it to the next grows down from it)
+                RoundedRectangle(cornerRadius: 2).fill(Palette.spFill).frame(width: 4).padding(EdgeInsets(top: 46, leading: 21, bottom: 2, trailing: 0))
+                    .scaleEffect(y: isIn || still ? 1 : 0, anchor: .top)
+                    .animation(still ? nil : .easeInOut(duration: 0.9).delay(1.2 + 0.8 * Double(i)), value: isIn)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .modifier(rise(1.1, 0.7 + 0.8 * Double(i)))
     }
+}
+
+/// Fades in on its way up.
+struct Rise: ViewModifier {
+    let isIn: Bool, way: CGFloat, animation: Animation?
+
+    init(isIn: Bool, by way: CGFloat, _ animation: Animation?) { (self.isIn, self.way, self.animation) = (isIn, way, animation) }
+
+    func body(content: Content) -> some View { content.opacity(isIn ? 1 : 0).offset(y: isIn ? 0 : way).animation(animation, value: isIn) }
 }
