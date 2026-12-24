@@ -61,6 +61,8 @@ def pack(cars, page=PAGE, pad=4):
 def corners(car, mesh, places, page=PAGE):
     """The mesh as the chip reads it: corners (n × 16 bytes) and their numbers."""
     rows = []
+    # (its corners are kept in millimetres from its middle, in 16 bits)
+    if car.length > 65: raise SystemExit(f'{car.v.id}/{car.name} is {car.length} m long: 65 m at most')
     for P, N, uv, kind, mat, sh in mesh.parts:
         n = len(P); r = np.zeros((n, 16), np.uint8); q = np.clip(np.round((P - [car.length / 2, 0, 0]) * 1000), -32767, 32767).astype('<i2'); r[:, 0:6] = q.view(np.uint8).reshape(n, 6); r[:, 6] = mat; r[:, 7] = np.clip(np.round(sh * 255), 0, 255); r[:, 8:11] = np.clip(np.round(N * 127), -127, 127).astype(np.int8).view(np.uint8)
         if kind == 'face': r[:, 12:16] = (np.clip(np.array([place(car, places, f, p) for f, p in zip(uv, P)]) / page, 0, 1) * 65535).round().astype('<u2').view(np.uint8).reshape(n, 4)
