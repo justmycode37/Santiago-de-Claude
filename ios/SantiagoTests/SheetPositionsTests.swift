@@ -12,7 +12,7 @@ struct SheetPositionsTests {
         let p = SheetPositions(.home, in: space)
         #expect(p.full == 126)
         #expect(abs(p.mid - (874 - 874 * 0.56)) < 0.01)
-        #expect(p.low == 874 - 30 - 68 - 34)
+        #expect(p.low == 742, "874 less the grip, 68 points and the home indicator")
         // in a low window what is there is shared out
         let low = SheetPositions(.home, in: SheetSpace(screen: CGSize(width: 800, height: 300), safeTop: 0))
         #expect(low.full <= low.mid && low.mid <= low.low)
