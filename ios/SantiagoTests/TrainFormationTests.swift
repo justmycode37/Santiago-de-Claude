@@ -305,6 +305,21 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertEqual(n, 2)
     }
 
+    /// One that took long is not thrown away as it comes, however many others were asked for meanwhile.
+    func testAnAnswerThatTookLongIsKept() async {
+        let cache = AnswerCache<String>(limit: 2, now: { [clock] in clock.now }), asked = Asked()
+        let (told, tell) = AsyncStream<Void>.makeStream()
+        let slow = Task { await cache.value("slow", keep: { _ in 100 }) { for await _ in told { break }; return await asked.ask("slow") } }
+        while await cache.count < 1 { await Task.yield() }
+        for id in ["a", "b", "a", "b"] { await ask(cache, id, of: asked) }
+        tell.yield(); tell.finish()
+        _ = await slow.value
+        await ask(cache, "slow", of: asked)
+        let times = await asked.times, n = await cache.count
+        XCTAssertEqual(times, ["slow": 1, "a": 1, "b": 1])
+        XCTAssertEqual(n, 2)
+    }
+
     /// Letting go: the answers go; a question still open is not asked twice, and its answer is kept.
     func testLettingGoKeepsWhatIsWaitedFor() async {
         let cache = AnswerCache<String>(limit: 1, now: { [clock] in clock.now }), asked = Asked()

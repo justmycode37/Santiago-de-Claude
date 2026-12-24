@@ -42,6 +42,9 @@ actor AnswerCache<Value: Sendable> {
         let v = await task.value
         if items[id]?.id == mine {
             let s = keep(v)
+            // (it counts as used now, not when it was asked for: it may have taken long)
+            uses += 1
+            items[id]?.used = uses
             if s <= 0 { items[id] = nil } else { items[id]?.until = s.isFinite ? now().addingTimeInterval(s) : .distantFuture }
             tidy()
         }
