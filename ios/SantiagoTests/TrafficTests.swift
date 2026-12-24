@@ -106,8 +106,9 @@ import Testing
         await look([Self.train(4, east: -51.8, north: 12, sea: 540)])
         let hidden = try colour(0, 12, 1), open = try colour(-20, 10.4, 1)
         #expect(Self.saturation(open) > 0.5 && simd_distance(open, ground) > 0.2)
-        let pale = abs(Self.saturation(hidden) - Self.saturation(post))
-        #expect(simd_distance(hidden, post) > 0.03 && pale < 0.2 * Self.saturation(open), "\(post) \(hidden) \(open)")
+        // (half of the pixel is the post's, which is red itself)
+        let pale = Self.saturation(2 * hidden - post)
+        #expect(simd_distance(hidden, post) > 0.03 && pale < 0.3 * Self.saturation(open), "\(post) \(hidden) \(open)")
         // where two coaches meet there is a joint, and no ground
         #expect(Self.saturation(try colour(-26.3, 10.4, 1)) > 0.25)
         await look([Self.train(4, east: -51.8, north: 12, sea: 540), Self.train(4, east: -51.8, north: 12.5, sea: 540), Self.train(4, east: -51.8, north: 13, sea: 540)])
@@ -139,15 +140,19 @@ import Testing
         let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 18, 7)
         part.blend = { 1 }
         // (as high as a house, for a few degrees to show it)
-        traffic.begin(round: Self.bern)
-        traffic.add([Traffic.Coach(rear: SIMD3(-30, 12, 540), width: 3, front: SIMD3(-5, 12, 540), height: 40, colour: Traffic.colour(0xE3000F, 1))])
-        part.drive(traffic)
-        for _ in 0..<3 { await p.draw(camera) }
-        let f = try #require(p.renderer.frame), place = LocalFrame(Self.bern).place(SIMD2(-18, 13))
-        #expect(f.rise > 0.05 && f.rise < 0.6)
-        func red(_ up: Double) throws -> Double { Self.saturation(p.colour(try #require(f.point(f.metres(place, height: 540 + up))))) }
-        #expect(try red(34) > 0.4)
-        #expect(try red(34 / f.rise) < 0.2, "as high as if all had grown already")
+        func colours(_ coaches: [Traffic.Coach]) async throws -> (low: SIMD3<Double>, high: SIMD3<Double>) {
+            traffic.begin(round: Self.bern)
+            traffic.add(coaches)
+            part.drive(traffic)
+            for _ in 0..<3 { await p.draw(camera) }
+            let f = try #require(p.renderer.frame), place = LocalFrame(Self.bern).place(SIMD2(-18, 13))
+            #expect(f.rise > 0.05 && f.rise < 0.6)
+            func at(_ up: Double) throws -> SIMD3<Double> { p.colour(try #require(f.point(f.metres(place, height: 540 + up)))) }
+            return (try at(34), try at(34 / f.rise))
+        }
+        let empty = try await colours([]), with = try await colours([Traffic.Coach(rear: SIMD3(-30, 12, 540), width: 3, front: SIMD3(-5, 12, 540), height: 40, colour: Traffic.colour(0xE3000F, 1))])
+        #expect(simd_distance(with.low, empty.low) > 0.2)
+        #expect(simd_distance(with.high, empty.high) < 0.02, "as high as if all had grown already")
     }
 
     /// The big stations as the app has them, on a flat ground a little under their tracks.
@@ -191,21 +196,25 @@ import Testing
         // Places on its tracks with nothing else near them.
         let others = s.plan.platforms.flatMap { $0.rings.flatMap { $0 } } + s.plan.bodies.flatMap(\.points)
         let free = s.plan.tracks.filter { !$0.inStreet && !$0.onBridge }.compactMap { t -> SIMD3<Float>? in
-            t.line.first { p in others.allSatisfy { simd_distance(SIMD2($0.x, $0.y), SIMD2(p.x, p.y)) > 30 } }
+            // (the ground of these pictures is flat, and at its ends a track fades out)
+            t.line.dropFirst().dropLast().filter { p in abs(p.z) < 1.5 && others.allSatisfy { simd_distance(SIMD2($0.x, $0.y), SIMD2(p.x, p.y)) > 30 } }
+                .min { simd_length(SIMD2($0.x, $0.y)) < simd_length(SIMD2($1.x, $1.y)) }
         }
         let some = free.prefix(5)
         #expect(some.count == 5)
-        var gains: [Double] = []
+        var reds: [Double] = []
         for p in some {
             let rail = Double(p.z), place = s.row.frame.place(SIMD2(Double(p.x), Double(p.y)))
             let before = s.part.rail(at: place)?.before ?? 1.25, sea = Float(s.row.level + rail)
             // (30 cm over the rails, on the side that looks at us; the coach is measured from there)
             let at = SIMD3(Double(p.x), Double(p.y) - 1.5, rail + 0.3)
             let coach = Traffic.Coach(rear: SIMD3(-12, 1.5, sea), width: 3, front: SIMD3(12, 1.5, sea), height: 4, colour: Traffic.colour(0xE3000F, 1), before: before)
-            gains.append(Self.saturation(try await s.colour(at, pitch: 60, coach)) - Self.saturation(try await s.colour(at, pitch: 60, nil)))
+            let c = try await s.colour(at, pitch: 60, coach)
+            if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { s.picture.write("\(folder)/traffic-track-\(reds.count).png") }
+            // (red, whatever the colour of the ground under it)
+            reds.append(c.x - max(c.y, c.z))
         }
-        gains.sort()
-        #expect(gains[1] > 0.35, "\(gains)")
+        #expect(reds.min()! > 0.35, "\(reds)")
     }
 
     /// A platform's roof is a sheet through which a quarter of what is under it is seen: a train there is as pale as behind a wall.
