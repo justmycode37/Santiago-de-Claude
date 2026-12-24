@@ -2743,7 +2743,6 @@
 "Go to": "Talstation",
 "Leave {1}": "Ab {1}",
 "at the lift {1}": "am Lift {1}",
-"This lift is closed right now.": "Dieser Lift ist gerade geschlossen.",
 "Show the journey": "Verbindung zeigen",
 "Check which lifts are open": "Prüfen, welche Lifte offen sind",
 "Asks liftradar.eu.": "Fragt liftradar.eu ab.",
@@ -2756,7 +2755,7 @@
 "{1} of {2} lifts open today": "Heute {1} von {2} Liften offen",
 "Open:": "Offen:",
 "Closed:": "Geschlossen:",
-"What opens on the day you go is not known yet.": "Was an Ihrem Tag offen ist, ist noch nicht bekannt.",
+"What opens on the day you go is not known yet.": "Was an diesem Tag offen ist, ist noch nicht bekannt.",
 "infosnow via LiftRadar · {1}": "infosnow via LiftRadar · {1}",
 "Last way home: leave {1}": "Letzte Verbindung nach Hause: ab {1}",
 "Last way home": "Letzte Verbindung nach Hause",
@@ -2782,5 +2781,7 @@
 "then {1} h {2} min on foot": "dann {1} h {2} min zu Fuss",
 "Leave {1} · at the lift {2} · direct": "Ab {1} · am Lift {2} · direkt",
 "Leave {1} · at the lift {2} · {3} change": "Ab {1} · am Lift {2} · {3} Umstieg",
-"Leave {1} · at the lift {2} · {3} changes": "Ab {1} · am Lift {2} · {3} Umstiege"
+"Leave {1} · at the lift {2} · {3} changes": "Ab {1} · am Lift {2} · {3} Umstiege",
+"Closed as of {1}.": "Geschlossen, Stand {1}.",
+"Not every station could be compared.": "Nicht alle Talstationen konnten verglichen werden."
 }

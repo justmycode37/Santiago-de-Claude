@@ -2910,13 +2910,12 @@
 "Enter where you start from.": "Inserisca il punto di partenza.",
 "There is no timetable for that day yet.": "Per questo giorno non c’è ancora un orario.",
 "No way there by public transport today.": "Oggi non ci sono più collegamenti con i mezzi pubblici.",
-"You cannot be there by then. Try a later time.": "Impossibile arrivare per quell’ora. Scelga un orario più tardi.",
+"You cannot be there by then. Try a later time.": "Impossibile arrivare per quell’ora. Scelga un orario successivo.",
 "Plan from now": "Pianifica da adesso",
 "Best station to go to": "Migliore stazione a valle",
 "Go to": "Stazione a valle",
 "Leave {1}": "Partenza {1}",
 "at the lift {1}": "all’impianto {1}",
-"This lift is closed right now.": "Questo impianto è chiuso in questo momento.",
 "Show the journey": "Mostra il viaggio",
 "Check which lifts are open": "Verifica quali impianti sono aperti",
 "Asks liftradar.eu.": "Interroga liftradar.eu.",
@@ -2955,5 +2954,7 @@
 "then {1} h {2} min on foot": "poi {1} h {2} min a piedi",
 "Leave {1} · at the lift {2} · direct": "Partenza {1} · all’impianto {2} · diretto",
 "Leave {1} · at the lift {2} · {3} change": "Partenza {1} · all’impianto {2} · {3} cambio",
-"Leave {1} · at the lift {2} · {3} changes": "Partenza {1} · all’impianto {2} · {3} cambi"
+"Leave {1} · at the lift {2} · {3} changes": "Partenza {1} · all’impianto {2} · {3} cambi",
+"Closed as of {1}.": "Chiuso, stato alle {1}.",
+"Not every station could be compared.": "Non è stato possibile confrontare tutte le stazioni."
 }

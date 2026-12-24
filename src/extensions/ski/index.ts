@@ -77,9 +77,9 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
         (r.status === 'fulfilled' && Array.isArray(r.value?.lifts) && isFresh(r.value.updated_at) ? [r.value] : []));
       k.until = Math.min(keepUntil(Date.now(), details.map((d) => d.updated_at)), failed ? keepUntil(Date.now(), null) : Infinity);
       if (!details.length) return null;
-      const theirs = details.flatMap((d) => d.lifts.filter((l) => typeof l?.name === 'string'));
-      const open = matchLifts(a.lifts, theirs).map((idx) => (idx < 0 ? null : theirs[idx].status === 'open' ? true : theirs[idx].status === 'closed' ? false : null));
-      return { open, updated: details.map((d) => d.updated_at).sort((x, y) => Date.parse(x) - Date.parse(y))[0] };
+      const theirs = details.flatMap((d) => d.lifts.filter((l) => typeof l?.name === 'string').map((l) => ({ ...l, at: Date.parse(d.updated_at) })));
+      const match = matchLifts(a.lifts, theirs), open = match.map((idx) => (idx < 0 ? null : theirs[idx].status === 'open' ? true : theirs[idx].status === 'closed' ? false : null));
+      return { open, at: match.map((idx) => theirs[idx]?.at ?? 0), updated: details.map((d) => d.updated_at).sort((x, y) => Date.parse(x) - Date.parse(y))[0] };
     });
     kept.p = kept.p.catch(() => null).then((s) => {
       if (statusOf.get(id) !== kept) return s;

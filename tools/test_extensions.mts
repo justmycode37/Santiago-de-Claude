@@ -606,8 +606,11 @@ test('Ski day: which valley station, and which journey there', () => {
   ['near,far', 'big,small', 'small,big', 'one,two', 'soon,late', '']);
   const j = (dep: number, arr: number) => ({ dep, arr, transfers: 1 }), pick = (...a: Parameters<typeof DAY.pickTrip>) => ((x) => x && [x.trip.dep / 1000, x.trip.arr / 1000, !!x.j])(DAY.pickTrip(...a));
   eq([pick([j(100, 200), j(150, 260), j(250, 310)], null, 0, 300), pick([j(100, 200)], null, 120, 300), pick([j(100, 200)], 50, 0, 300),
-    pick([j(100, 200), j(150, 190)], null, 0, 0, true), pick([j(100, 200)], 60, 0, 0, true)],
-  [[150, 260, true], null, [250, 300, false], [150, 190, true], [0, 60, false]]);
+    pick([j(100, 200), j(150, 190)], null, 0, 500, true), pick([j(100, 200)], 60, 0, 500, true), pick([j(600, 700)], null, 0, 500, true)],
+  [[150, 260, true], null, [250, 300, false], [150, 190, true], [0, 60, false], null]);
+  // (closed only when no gondola there is open: Le Châble has two)
+  const v4a = real('4-vallees-verbier-la-tzoumaz-nendaz-veysonnaz-thyon'), other = v4a.lifts.findIndex((l) => l.n === 'Châble - Verbier'), says = (o: boolean | null) => v4a.lifts.map((_, i) => (i === v4[0].lift ? false : i === other ? o : null));
+  eq([true, false, null].map((o) => DAY.shutAt(v4a, v4[0], says(o))), [false, true, true]);
 });
 
 await testAsync('skiSeason, rideEnd & firstIn (sport-core / sport-area)', async () => {

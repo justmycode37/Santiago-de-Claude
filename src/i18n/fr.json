@@ -2665,7 +2665,7 @@
 "All ski areas": "Tous les domaines skiables",
 "From": "De",
 "Day": "Jour",
-"At the lift by": "À la remontée à",
+"At the lift by": "À la remontée pour",
 "Where from?": "D’où ?",
 "No place by that name.": "Aucun lieu de ce nom.",
 "The search does not answer right now.": "La recherche ne répond pas pour le moment.",
@@ -2680,7 +2680,6 @@
 "Go to": "Station de départ",
 "Leave {1}": "Départ {1}",
 "at the lift {1}": "à la remontée {1}",
-"This lift is closed right now.": "Cette remontée est fermée en ce moment.",
 "Show the journey": "Afficher le trajet",
 "Check which lifts are open": "Voir quelles remontées sont ouvertes",
 "Asks liftradar.eu.": "Interroge liftradar.eu.",
@@ -2719,5 +2718,7 @@
 "then {1} h {2} min on foot": "puis {1} h {2} min à pied",
 "Leave {1} · at the lift {2} · direct": "Départ {1} · à la remontée {2} · direct",
 "Leave {1} · at the lift {2} · {3} change": "Départ {1} · à la remontée {2} · {3} correspondance",
-"Leave {1} · at the lift {2} · {3} changes": "Départ {1} · à la remontée {2} · {3} correspondances"
+"Leave {1} · at the lift {2} · {3} changes": "Départ {1} · à la remontée {2} · {3} correspondances",
+"Closed as of {1}.": "Fermé, état à {1}.",
+"Not every station could be compared.": "Toutes les stations n’ont pas pu être comparées."
 }

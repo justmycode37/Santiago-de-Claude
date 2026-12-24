@@ -31,12 +31,15 @@ export function rankTrips<T extends { v: Valley; trip: Trip }>(list: T[], soones
   const less = (x: T) => +(x.v.km < most * .9), best = [...close].sort((a, b) => less(a) - less(b) || a.trip.changes - b.trip.changes)[0];
   return [best, ...byTime.filter((x) => x !== best)];
 }
+/** No lift known to go up from there: its own is closed, and none as big within reach (Le Châble has two gondolas) is open. */
+export const shutAt = (area: SkiArea, v: Valley, open: (boolean | null)[]): boolean => open[v.lift] === false
+  && !area.lifts.some((l, i) => open[i] && !l.j && rank(l.k) <= rank(area.lifts[v.lift].k) && distM(l.c[0], v.ll) <= REACH_M);
 type Going = { dep: number; arr: number; transfers: number };
-/** The one to take (s): leaving last to be there by `by`, but not before `from` (the morning, or now); `soonest`: there first. `walkS`: walking all the way. */
+/** The one to take (s): leaving last to be there by `by`, but not before `from` (the morning, or now); `soonest`: there first (`by`: the day's end). `walkS`: walking all the way. */
 export function pickTrip<J extends Going>(list: readonly J[], walkS: number | null, from: number, by: number, soonest = false): { j: J | null; trip: Trip } | null {
   const all = list.map((j) => ({ j: j as J | null, dep: j.dep, arr: j.arr, changes: j.transfers }));
   if (walkS != null) all.push({ j: null, dep: soonest ? from : by - walkS, arr: soonest ? from + walkS : by, changes: 0 });
-  const best = all.filter((x) => x.dep >= from && (soonest || x.arr <= by))
+  const best = all.filter((x) => x.dep >= from && x.arr <= by)
     .sort((a, b) => (soonest ? a.arr - b.arr || b.dep - a.dep : b.dep - a.dep || a.arr - b.arr))[0];
   return best ? { j: best.j, trip: { dep: best.dep * 1000, arr: best.arr * 1000, changes: best.changes } } : null;
 }
