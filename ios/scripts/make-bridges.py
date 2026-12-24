@@ -30,6 +30,8 @@ STRUCTURES = [None, "beam", "arch", "truss", "suspension", "cable-stayed"]
 RAIL, NARROW, MOTORWAY, ROAD, LANE, PATH, STAIRS, TRAM = range(8)
 # Metres a body reaches beyond what runs on it.
 MARGIN = {RAIL: 0.8, NARROW: 0.6, MOTORWAY: 0.5, ROAD: 0.45, LANE: 0.35, PATH: 0.15, STAIRS: 0.1, TRAM: 0.3}
+# A body is that far below what it carries at most, and never more than that above it (the least and the most of deck less body, metres).
+LOW, HIGHEST = -0.3, 1.1
 GAP, STEP, HIGH, TURN = 3.0, 4.0, 2.0, math.cos(math.radians(30))
 
 
@@ -249,6 +251,21 @@ def stations(line, step=STEP):
     return p, d / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)[:, None], at
 
 
+def over(points, body):
+    """How far points (x, y, height) lie above a body (x, y, height, left, right); not a number beside it and beyond its ends."""
+    a, b = body[:-1], body[1:]
+    v, u = b[:, :2] - a[:, :2], points[:, None, :2] - a[None, :, :2]
+    long = np.maximum(np.hypot(*v.T), 1e-9)
+    t = (u * v).sum(2) / long ** 2
+    k = np.clip(t, 0, 1)
+    j = np.argmin(np.hypot(*np.moveaxis(u - k[:, :, None] * v, 2, 0)), axis=1)
+    i = np.arange(len(points))
+    at, side = k[i, j], (v[j, 0] * u[i, j, 1] - v[j, 1] * u[i, j, 0]) / long[j]  # (to the left)
+    here = a[j] + (b[j] - a[j]) * at[:, None]
+    beyond = np.abs(t[i, j] - at) * long[j]
+    return np.where((beyond < 0.5) & (side < here[:, 3] + 0.3) & (-side < here[:, 4] + 0.3), points[:, 2] - here[:, 2], np.nan)
+
+
 def bodies(kinds, widths, lines):
     """- Returns: for each piece its body (or -1: its own), and the bodies: middle line (x, y, height, left, right), pieces."""
     from scipy.spatial import cKDTree
@@ -282,41 +299,50 @@ def bodies(kinds, widths, lines):
     for x, y, o in zip(a.tolist(), b.tolist(), off.tolist()):
         beside[x].append((of[y], o, y))
     first = np.concatenate([[0], np.cumsum(count)])
-    body, out = [-1] * len(lines), []
+    body, out, apart = [-1] * len(lines), [], 0
+    dense = functools.lru_cache(None)(lambda j: stations(lines[j], 1.0)[0])
     for members in groups.values():
         if len(members) == 1:
             continue
         left = set(members)
         while left:
             spine = max(left, key=lambda i: count[i])
-            line, covered = [], collections.Counter()
-            for x in range(first[spine], first[spine + 1]):
-                spans = [(-half[spine], half[spine], P[x, 2])]
-                for j, o, y in beside.get(x, ()):
-                    if find(j) == find(spine):
-                        spans.append((o - half[j], o + half[j], P[y, 2]))
-                        covered[j] += 0
-                lo, hi, z = *spans[0][:2], P[x, 2]
-                for s, e, h in sorted(spans, key=lambda v: min(abs(v[0]), abs(v[1]))):
-                    if s <= hi + GAP and e >= lo - GAP:
-                        lo, hi, z = min(lo, s), max(hi, e), min(z, h)
-                # (under the lowest of them: the others stand on it; `off` counts to the left)
-                line.append((P[x, 0], P[x, 1], z, hi, -lo))
             # (those it carries for most of their length need none of their own)
             on = collections.defaultdict(set)
             for x in range(first[spine], first[spine + 1]):
                 for j, o, y in beside.get(x, ()):
                     on[j].add(y)
             mine = [spine] + [j for j in left if j != spine and len(on[j]) >= 0.5 * count[j]]
-            line = np.array(line)
-            for c in (3, 4):  # (a lane that comes or goes does so within some metres)
-                v = line[:, c]
-                line[:, c] = np.maximum(v, np.convolve(np.pad(v, 1, mode="edge"), np.ones(3) / 3, "valid"))
-            if len(mine) > 1 or len(members) > 1:
+            while True:
+                line, there = [], set(mine)
+                for x in range(first[spine], first[spine + 1]):
+                    spans = [(-half[spine], half[spine], P[x, 2])] + [(o - half[j], o + half[j], P[y, 2]) for j, o, y in beside.get(x, ()) if j in there]
+                    lo, hi, z = *spans[0][:2], P[x, 2]
+                    for s, e, h in sorted(spans, key=lambda v: min(abs(v[0]), abs(v[1]))):
+                        if s <= hi + GAP and e >= lo - GAP:
+                            lo, hi, z = min(lo, s), max(hi, e), min(z, h)
+                    # (under the lowest of them: the others stand on it; `off` counts to the left)
+                    line.append((P[x, 0], P[x, 1], z, hi, -lo))
+                line = np.array(line)
+                for c in (3, 4):  # (a lane that comes or goes does so within some metres)
+                    v = line[:, c]
+                    line[:, c] = np.maximum(v, np.convolve(np.pad(v, 1, mode="edge"), np.ones(3) / 3, "valid"))
+                # What it would hide or leave in the air somewhere has a slab of its own, and it is made again without: the worst one first.
+                worst = [(max(LOW - np.nanmin(d), np.nanmax(d) - HIGHEST) if np.isfinite(d).any() else 0, j) for j in mine for d in [over(dense(j), line)]]
+                bad = max(worst)
+                if bad[0] <= 0 or len(mine) == 1:
+                    break
+                if bad[1] == spine:  # (too high over one of the others: the lowest one goes)
+                    lowest = min((P[y, 2] - P[x, 2], j) for x in range(first[spine], first[spine + 1]) for j, _, y in beside.get(x, ()) if j in there and j != spine)
+                    bad = lowest
+                mine.remove(bad[1])
+                apart += 1
+            if len(mine) > 1:
                 for j in mine:
                     body[j] = len(out)
                 out.append((line, mine))
             left -= set(mine)
+    print(f"{apart} pieces beside others are too much higher or lower for one body")
     return body, out
 
 
