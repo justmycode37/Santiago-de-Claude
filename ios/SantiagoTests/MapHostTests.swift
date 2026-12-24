@@ -549,16 +549,52 @@ struct MapHostTests {
         }
     }
 
-    /// The sheet comes up while the map flies somewhere far: the flight goes on, and its goal is in the middle of what is free in the end.
+    /// The sheet comes up right after the map was sent to a place: only the edge moves, and a sign goes with its place, not only once all is at rest.
+    @Test(arguments: [0.0, 50]) func signsGoWithTheMapWhileOnlyTheSheetMoves(pitch: Double) async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
+            layer.surface.setMarkers([marker("place")])
+            model.setCamera(center: Self.hb, zoom: 16, pitch: pitch, duration: 0)
+            let sign = try #require(layer.surface.markers["place"])
+            #expect(await until { sign.view != nil })
+            #expect(await until { host.isAtRest })
+            let start = host.view.point(for: Self.hb).y, settled = layer.settled
+            model.setCamera(center: Self.hb, zoom: 16, pitch: pitch, duration: 0) // (sent there: it goes with the sheet)
+            model.insets.bottom = 450
+            var goes = false
+            #expect(await until {
+                let now = host.view.point(for: Self.hb).y
+                if layer.settled == settled, start - now > 60, let v = sign.view, abs(v.center.y - now) < 20 { goes = true }
+                return goes || layer.settled > settled
+            })
+            #expect(goes, "it stands where it was until the map is at rest")
+        }
+    }
+
+    /// The sheet comes up while the map flies somewhere far: the flight goes on, and its goal is in the middle of what is free in the end,
+    /// and the sign that stands there goes with it.
     @Test func aFlightIsLetFinish() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
             let far = Self.c(7.44, 46.95)
+            layer.surface.setMarkers([marker("goal", far)])
+            let landing = host.freeRect.midY // (the flight ends in the middle of what is free as it begins)
             model.setCamera(center: far, zoom: 15)
             let lands = host.debugLands
             #expect(lands != nil)
             for foot in [300.0, 350, 400, 450] { model.insets.bottom = foot; #expect(host.debugLands == lands) }
-            #expect(await until { host.debugLands == nil && abs(host.view.point(for: far).y - host.freeRect.midY) < 2 && abs(host.frame.zoom - 15) < 0.01 })
+            #expect(await until { host.debugLands == nil })
+            // (it has landed, and only the edge moves now: until the map is at rest again)
+            let settled = layer.settled, sign = try #require(layer.surface.markers["goal"])
+            var goes = false
+            #expect(await until {
+                let now = host.view.point(for: far).y
+                if layer.settled == settled, landing - now > 60, let v = sign.view, abs(v.center.y - now) < 20 { goes = true }
+                return goes || layer.settled > settled
+            })
+            #expect(goes, "it stands where it was until the map is at rest")
+            #expect(await until { abs(host.view.point(for: far).y - host.freeRect.midY) < 2 && abs(host.frame.zoom - 15) < 0.01 })
         }
     }
 
