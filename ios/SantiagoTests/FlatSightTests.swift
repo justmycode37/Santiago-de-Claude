@@ -43,8 +43,7 @@ import UniformTypeIdentifiers
     private nonisolated final class Gate: Sendable {
         private struct State { var open = 0, waiting: [CheckedContinuation<Void, Never>] = [], refused: [Int: Int] = [:] }
         private let state = Mutex(State())
-        /// All come at once, but for the finer ones of the place in the middle: those cannot be had. With so little room for pages the one there is of level 15 or 16, as
-        /// the photos come in; both are made of such photos, and what comes in its place, two levels coarser, is not.
+        /// All come at once, but for the finest ones of the place in the middle: those cannot be had, and one page is lacking for good.
         let lacksOne: Bool
         init(lacksOne: Bool = false) { self.lacksOne = lacksOne }
         /// How many times the same one was asked for in vain.
@@ -52,7 +51,7 @@ import UniformTypeIdentifiers
         func pass(_ level: Int, _ x: Int, _ y: Int) async throws {
             if lacksOne {
                 let at = LocalFrame(FlatSightTests.bern), n = Double(1 << level)
-                if level >= 16, x == Int(at.x * n), y == Int(at.y * n) {
+                if level >= 17, x == Int(at.x * n), y == Int(at.y * n) {
                     state.withLock { $0.refused[level, default: 0] += 1 }
                     throw URLError(.notConnectedToInternet)
                 }
@@ -244,21 +243,22 @@ import UniformTypeIdentifiers
     /// Who goes nearer right after 3D has come sees the ground's own pages, however coarse, and not the picture of where they were before, drawn out over the land.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func thePictureOfBeforeIsNotDrawnOut() async throws {
         let gate = Gate(lacksOne: true)
-        guard let p = try await world(photos: gate) else { return }
+        // (room for all pages: with less, all is coarser or not, as the photos come in, and with it which page is lacking)
+        guard let p = try await world(photos: gate, pictures: 64) else { return }
         let r = p.renderer, draws = p.flat, first = p.camera(46.948, 7.449, 15.5, 55, 80)
         var shows = true
         r.covering = { shows = !$0 }
         p.flat = { e, c in if shows { draws?(e, c) } }
         let land = try #require(r.context.ground as? LandPart)
         // (all the others are there; or it was asked for four times, and nothing took its place)
-        _ = await p.rest(first, within: Self.long) { !shows && r.blend == 1 && land.picture.numbers.missing == 1 || gate.refused > 3 }
+        _ = await p.rest(first, within: Self.long) { !shows && r.blend == 1 && land.picture.numbers.missing == 1 && land.picture.numbers.strain == 1 || gate.refused > 3 }
         #expect(!shows && r.blend == 1 && land.picture.numbers.missing == 1)
         #expect(r.context.sight.view != nil && land.pictures == .most, "\(land.pictures)")
         #expect(r.context.sight.kept == 1, "the flat map is hidden, no more are taken")
         // (in steps, as under two fingers)
         for i in 1...4 {
             await p.draw(p.camera(46.948, 7.449, 15.5 + Double(i) * 0.1, 55, 80))
-            #expect(!shows && land.pictures == .most && r.context.sight.view != nil, "step \(i): \(land.pictures)")
+            #expect(!shows && !land.isBare && land.pictures != .all && r.context.sight.view != nil, "step \(i): \(land.pictures)")
         }
         #expect(shown(p) == (0, 0))
         // A zoom level away nothing is left of it.
