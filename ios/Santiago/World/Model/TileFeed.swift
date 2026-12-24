@@ -633,17 +633,22 @@ private nonisolated final class ShelfJournal: Sendable {
 
     private struct State {
         var pending: [TileKey: (gen: UInt64, kept: TileShelf.Kept)] = [:]
+        var latest: [TileKey: UInt64] = [:]
         var written: Set<TileKey> = []
         var gen: UInt64 = 0
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
+    /// Serializes disk mutations (write, remove, tidy) per folder so overlapping writes or remove-during-write never land out of order.
+    private let ioQueue = DispatchQueue(label: "santiago.shelf.io", qos: .utility)
 
     func read(_ k: TileKey) -> TileShelf.Kept? { state.withLock { $0.pending[k]?.kept } }
     func has(_ k: TileKey) -> Bool { state.withLock { $0.pending[k] != nil || $0.written.contains(k) } }
+    func isCurrent(_ k: TileKey, gen: UInt64) -> Bool { state.withLock { $0.latest[k] == gen } }
 
     func stage(_ k: TileKey, _ kept: TileShelf.Kept) -> UInt64 {
         state.withLock { s in
             s.gen &+= 1
+            s.latest[k] = s.gen
             s.pending[k] = (s.gen, kept)
             s.written.insert(k)
             return s.gen
@@ -656,9 +661,18 @@ private nonisolated final class ShelfJournal: Sendable {
         }
     }
 
-    func forget(_ k: TileKey) {
-        state.withLock { s in _ = s.written.remove(k) }
+    @discardableResult func forget(_ k: TileKey) -> UInt64 {
+        state.withLock { s in
+            s.gen &+= 1
+            s.latest[k] = s.gen
+            s.pending[k] = nil
+            _ = s.written.remove(k)
+            return s.gen
+        }
     }
+
+    func asyncIO(_ work: @escaping @Sendable () -> Void) { ioQueue.async(execute: work) }
+    func syncIO(_ work: () -> Void) { ioQueue.sync(execute: work) }
 }
 
 /// The decoded tiles of one source on the disk. An empty file: there is nothing there; one of a single byte: it could not be read.
@@ -755,37 +769,49 @@ nonisolated final class TileShelf: Sendable {
     }
 
     /// Removes a damaged or stale entry from disk, the journal, and the presence index.
+    /// Serializes against pending `writeAsync` tasks and bumps the key generation so stale writes never resurrect it.
     func remove(_ k: TileKey) {
-        try? FileManager.default.removeItem(at: file(k))
-        journal.forget(k)
+        let gen = journal.forget(k)
         _ = state.withLock { $0.index.remove(k) }
+        journal.syncIO {
+            guard journal.isCurrent(k, gen: gen) else { return }
+            try? FileManager.default.removeItem(at: file(k))
+            _ = state.withLock { $0.index.remove(k) }
+        }
     }
 
     /// Synchronous atomic write (used for mapped tiles that immediately reopen via mmap).
     func write(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool = false) {
-        writeNow(k, blob, isBroken: isBroken)
-    }
-
-    /// Non-blocking write: immediately visible via `journal`, persisted atomically on a background utility task.
-    func writeAsync(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool = false) {
         let kept: Kept = blob.map(Kept.tile) ?? (isBroken ? .broken : .empty)
         let gen = journal.stage(k, kept)
-        _ = state.withLock { $0.index.insert(k) }
-        Task.detached(priority: .utility) { [self] in
-            self.writeNow(k, blob, isBroken: isBroken)
+        journal.syncIO {
+            self.writeNow(k, blob, isBroken: isBroken, gen: gen)
             self.journal.complete(k, gen: gen)
         }
     }
 
-    private func writeNow(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool) {
+    /// Non-blocking write: immediately visible via `journal`, persisted atomically on the folder's serial utility queue.
+    func writeAsync(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool = false) {
+        let kept: Kept = blob.map(Kept.tile) ?? (isBroken ? .broken : .empty)
+        let gen = journal.stage(k, kept)
+        _ = state.withLock { $0.index.insert(k) }
+        journal.asyncIO { [self] in
+            self.writeNow(k, blob, isBroken: isBroken, gen: gen)
+            self.journal.complete(k, gen: gen)
+        }
+    }
+
+    private func writeNow(_ k: TileKey, _ blob: TileBlob?, isBroken: Bool, gen: UInt64) {
+        guard journal.isCurrent(k, gen: gen) else { return }
         let needDir = state.withLock { !$0.dirReady }
         if needDir {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             state.withLock { $0.dirReady = true }
         }
         try? (blob?.data ?? Data(count: isBroken ? 1 : 0)).write(to: file(k), options: .atomic)
+        let stillCurrent = journal.isCurrent(k, gen: gen)
         let full = state.withLock { s -> Bool in
-            s.index.insert(k)
+            if stillCurrent { s.index.insert(k) }
             s.written += blob?.bytes ?? 0
             guard s.written > limit / 10 else { return false }
             s.written = 0
@@ -805,8 +831,10 @@ nonisolated final class TileShelf: Sendable {
         guard total > limit else { return }
         var removed: [TileKey] = []
         for f in files.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 {
+            let parsed = Self.parseKey(f.url.lastPathComponent)
+            if let k = parsed, journal.read(k) != nil { continue }
             try? FileManager.default.removeItem(at: f.url)
-            if let k = Self.parseKey(f.url.lastPathComponent) { removed.append(k) }
+            if let k = parsed { removed.append(k) }
             total -= f.size
         }
         if !removed.isEmpty {
