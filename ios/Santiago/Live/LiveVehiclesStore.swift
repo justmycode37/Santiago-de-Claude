@@ -414,16 +414,24 @@ final class LiveVehiclesStore {
                 approach.isUnseen = false
             } else if approach.isOnItsWay(at: now) { return }
             cam = .along
-            app.map.goAlong(zoom: approach.zoom, by: self) { [weak self] in self?.followed() }
+            app.map.goAlong(zoom: approach.zoom, by: self) { [weak self] in
+                guard let self, case .along = cam else { return nil }
+                return followed()
+            }
         } else if let p = status(of: key, board: nil, isNew: false).place {
             cam = .glides
             guard let move = approach.next(at: now) else { return }
             app.map.setCamera(center: p, zoom: approach.zoom, duration: move == .atOnce ? 0 : 1, curve: move == .even ? .linear : .smooth, by: self)
-        } else if let t = trip?.trip, let at = VehicleStatus.stand(t, isNew: isNew(key)) {
+        } else if let trip, let t = trip.trip, let at = VehicleStatus.stand(t, age: engineNow() - trip.at, isNew: isNew(key)) {
             if case .stands(let was) = cam, was.isSame(as: at) { return }
             cam = .stands(at)
             app.map.setCamera(center: at, zoom: Self.nearZoom, duration: approach.isUnseen ? 0 : 0.9, by: self)
             approach.isUnseen = false
+        } else {
+            // Nobody knows where it is now (no network, or the last answers are from before the phone was put away): the map stays where it is.
+            if case .stands = cam { return }
+            cam = .none
+            approach.lose()
         }
     }
     /// How near the map goes to one that was chosen in a list.

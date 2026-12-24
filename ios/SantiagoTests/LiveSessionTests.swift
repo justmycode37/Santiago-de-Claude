@@ -626,6 +626,49 @@ final class LiveSessionTests: XCTestCase {
         vehicles.close("trip|2026-12-08")
     }
 
+    /// The train is followed, the phone goes into the pocket for more than two minutes and comes out again: the map stays where the train was until
+    /// it is known where it is now, and is there at once. It never shows the station it once started from.
+    func testAfterAWhileInThePocketTheMapIsAtTheTrain() async throws {
+        let a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: now - 900), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: now + 900)
+        func trip(at t: Double) -> Kante_V1_Trip {
+            .with {
+                ($0.tripID, $0.serviceDate, $0.calls) = ("trip", "2026-12-08", [a, b])
+                ($0.position.state, $0.position.seq, $0.position.nextSeq) = (.between, 1, 2)
+                ($0.position.dep, $0.position.arr, $0.position.t, $0.position.frac) = (UInt32(now - 900), UInt32(now + 900), UInt32(t), Float((t - now + 900) / 1800))
+            }
+        }
+        let ahead = EngineClock.ahead
+        defer { (EngineClock.ahead, Wire.trip) = (ahead, nil) }
+        Wire.trip = trip(at: now)
+        wire()
+        let host = app.map.hostView(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: Town.at(0, 3000), zoom: 15, duration: 0)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        let vehicles = LiveVehiclesStore(app: app, kante: wired), key = "trip|2026-12-08"
+        func east() -> Double { Town.en(host.frame.center).e }
+        vehicles.open(key)
+        vehicles.follow(key)
+        await until("the map is at the train") { abs(east() - 10_000) < 200 }
+
+        vehicles.setActive(false)
+        (EngineClock.ahead, Wire.trip) = (ahead + 300, nil)
+        vehicles.setActive(true)
+        for _ in 0..<60 {
+            XCTAssertEqual(east(), 10_000, accuracy: 200, "nothing new is known of it")
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        vehicles.setActive(false)
+        Wire.trip = trip(at: now + 300)
+        vehicles.setActive(true)
+        await until("the map is where the train is now") {
+            XCTAssertGreaterThan(east(), 9_800)
+            return abs(east() - 13_333) < 200
+        }
+        vehicles.close(key)
+    }
+
     func testAVehiclesTripIsNotAskedForWhileTheMapSleeps() {
         let vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil))
         vehicles.open("trip|2026-12-08")
@@ -743,11 +786,14 @@ final class LiveSessionTests: XCTestCase {
         return window
     }
 
-    /// An app that asks its engine over the `Wire`.
-    private func wire() {
+    private var wired: KanteClient {
         let wired = URLSessionConfiguration.ephemeral
         wired.protocolClasses = [Wire.self]
-        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: wired)))
+        return KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: wired))
+    }
+    /// An app that asks its engine over the `Wire`.
+    private func wire() {
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired)
         app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
     }

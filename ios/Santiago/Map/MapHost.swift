@@ -369,10 +369,10 @@ final class MapHost: NSObject {
     func goAlong(zoom: Double?, _ place: @escaping () -> CLLocationCoordinate2D?) {
         endFollow(.none)
         (move, lastFit) = (nil, nil)
-        let near = min(max(zoom ?? frame.zoom, MapZoom.min), MapZoom.max), pitch = model.in3D ? lie(at: near) : frame.pitch, wasAlong = along != nil
+        let near = min(max(zoom ?? frame.zoom, MapZoom.min), MapZoom.max), pitch = model.in3D ? lie(at: near) : frame.pitch
         along = nil
         // (from far away it flies there first)
-        if !wasAlong || dolly == nil, model.isSeen, let at = place(), view.window != nil {
+        if model.isSeen, let at = place(), view.window != nil {
             let far = LiveGeo.distM(frame.center, at) / max(frame.metresPerPoint * view.bounds.height, 1) > 3 || abs(near - frame.zoom) > 4
             if far { perform({ [unowned self] in Camera(center: place() ?? at, zoom: near, heading: frame.heading, pitch: pitch) }, duration: 1.2, curve: .smooth, fades: true) }
         }
