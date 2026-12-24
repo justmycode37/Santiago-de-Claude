@@ -30,7 +30,6 @@ struct SportWayScreen: View {
                 }
             }
         }
-        .sensoryFeedback(.selection, trigger: way?.chosen)
     }
 
     // MARK: Options
@@ -41,7 +40,7 @@ struct SportWayScreen: View {
         return VStack(spacing: 4) {
             ForEach(Array(way.options.enumerated()), id: \.offset) { i, r in
                 if isChoice {
-                    Button { store.choose(i) } label: { option(r, isOn: i == way.chosen) }
+                    Button { if i != way.chosen { Haptics.play(.select) }; store.choose(i) } label: { option(r, isOn: i == way.chosen) }
                         .buttonStyle(PressFade())
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(i == way.chosen ? .isSelected : [])
@@ -111,7 +110,7 @@ struct SportWayScreen: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(store.recorder.paces) { p in
-                        Button { store.pace = p } label: { Text(verbatim: p.shownName) }
+                        Button { if p.name != picked { Haptics.play(.select) }; store.pace = p } label: { Text(verbatim: p.shownName) }
                             .buttonStyle(.chip(on: p.name == picked))
                             .accessibilityLabel(Text(verbatim: p.label(sport)))
                             .accessibilityAddTraits(p.name == picked ? .isSelected : [])
@@ -121,7 +120,6 @@ struct SportWayScreen: View {
             .scrollClipDisabled()
             Text(verbatim: store.pace.label(sport)).font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
         }
-        .sensoryFeedback(.selection, trigger: picked)
     }
 }
 

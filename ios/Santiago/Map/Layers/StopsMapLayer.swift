@@ -21,7 +21,7 @@ final class StopsMapLayer: MapLayer {
             guard let self else { return }
             _ = store.index?.pack.count
             left = app.map.shownStops
-            openID = switch app.path.last { case .departures(let p), .place(let p): p.id; default: nil }
+            openID = switch app.mapPath.last { case .departures(let p), .place(let p): p.id; default: nil }
             draw()
         }
         Task { await store.load() }

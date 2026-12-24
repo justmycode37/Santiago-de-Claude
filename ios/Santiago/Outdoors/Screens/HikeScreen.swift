@@ -59,7 +59,7 @@ struct HikeScreen: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.fill.quaternary).frame(height: 150).accessibilityHidden(true)
         }
         WrapLayout(spacing: 8, lineSpacing: 8) {
-            Button("Reverse") { withAnimation(still ? nil : .default) { store.reverse() } }.buttonStyle(.chip())
+            Button("Reverse") { Haptics.play(.swap); withAnimation(still ? nil : .default) { store.reverse() } }.buttonStyle(.chip())
             if hike.isYours { Button("Delete") { deleting = hike }.buttonStyle(.chip()) }
         }
         OutdoorAttribution(text: hike.isYours ? Wanderland.ownNote : Wanderland.attribution)
@@ -94,7 +94,7 @@ struct HikeProfileChart: View {
             let end = profile.samples.last?.km ?? 0, step = max(end / 20, 0.01), at = touched?.km ?? 0
             touched = profile.nearest(km: min(end, max(0, direction == .increment ? at + step : at - step)))
         }
-        .sensoryFeedback(.selection, trigger: touched == nil)
+        .haptic(.select, trigger: touched == nil) { !$1 }
     }
 
     private static func metres(_ h: Double) -> String { "\(Int(h.rounded())) m" }

@@ -6,6 +6,7 @@ import Foundation
 final class TripActivity {
     private var activity: Activity<TripActivityAttributes>?
     private var pace = ActivityPace()
+    private var shift = ClockShift()
     /// The step looked at with "Next", and until when.
     private var ahead: (step: Int, until: ContinuousClock.Instant)?
     static let aheadS = 15.0
@@ -24,6 +25,8 @@ final class TripActivity {
         if activity?.activityState == .dismissed { return } // (swiped away: that is their wish until the next journey)
         var state = TripNow(f, g, now: now)
         if let a = ahead { if a.until > .now, let s = TripNow(ahead: a.step, of: f) { state = s } else { ahead = nil } }
+        // (its clocks run by the phone's, which may be off)
+        state = state.onPhone(ahead: shift.ahead(trip: now, phone: Date().timeIntervalSince1970))
         let clock = ProcessInfo.processInfo.systemUptime
         guard pace.isDue(state, now: clock) else { return }
         // (before the trip nobody tells it anything: it is as old as it should be)

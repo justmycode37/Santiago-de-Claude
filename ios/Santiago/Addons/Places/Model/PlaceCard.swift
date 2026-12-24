@@ -1,7 +1,7 @@
 import Foundation
 
-/// What a place's card says (src/app/map-places.ts `openPlace`): tags such as Free, Eurokey or Wheelchair accessible,
-/// and rows such as Address and Opening hours. Plain functions of the data, so they are tested.
+/// What a place's card says (src/app/map-places.ts `openPlace`): short facts such as Free, Eurokey or Wheelchair accessible, and what
+/// has a row. Search/PlaceSheet.swift shows them. Plain functions of the data, so they are tested.
 nonisolated enum PlaceCard {
     /// Short facts about the place, in English (the strings of the string catalog).
     static func tags(_ x: MapPlaceDetails) -> [String] {
@@ -22,24 +22,9 @@ nonisolated enum PlaceCard {
         return tags
     }
 
-    /// The card's rows as (label, value); labels are keys of the string catalog.
-    static func rows(_ x: MapPlaceDetails) -> [(label: String, value: String)] {
-        var rows: [(String, String)] = []
-        if let a = x.a { rows.append(("Address", a)) }
-        if let h = x.h { rows.append((h == "24/7" ? "Open" : "Opening hours", h == "24/7" ? "Day and night" : h)) }
-        if let ft = x.ft ?? (x.f == "mixed" ? x.pr.map { "\($0) for some of the toilets" } : nil) { rows.append(("Fee", ft)) }
-        if let l = x.l { rows.append(("Floor", l)) }
-        if let d = x.d { rows.append(("About", d)) }
-        if let o = x.o { rows.append(("Run by", o)) }
-        if let p = x.p, ContactText.telURL(p) != nil { rows.append(("Phone", ContactText.first(p))) }
-        if let u = x.u { rows.append(("Website", host(of: u))) }
-        return rows
-    }
-
-    /// "https://www.example.ch/page" → "example.ch"
-    static func host(of url: String) -> String {
-        guard let host = URL(string: url)?.host else { return url }
-        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    /// What the fee is for, or where only some of it costs, how much.
+    static func fee(_ x: MapPlaceDetails) -> String? {
+        x.ft ?? (x.f == "mixed" ? x.pr.map { String(localized: "\($0) for some of the toilets") } : nil)
     }
 
     /// The source line: "Source: OpenStreetMap".
@@ -50,24 +35,23 @@ nonisolated enum PlaceCard {
 }
 
 extension MapPlace {
-    /// The place as the app's shared place type, for `app.open(.place(…))`. The extra facts go in `info`: the keys of
-    /// the engine's PoiInfo (`opening_hours`, `phone`, `website`) where they exist, and `address`, `tags` (one per
-    /// line), `fee`, `floor`, `about`, `operator`, `source` besides.
+    /// The place as the app's shared place type, for `app.open(.place(…))`. What is known of it goes in `info`, under the keys the place
+    /// card reads (`PlaceInfo`).
     @MainActor func appPlace(sources: [String]) -> AppPlace {
         var info: [String: String] = [:]
         if let x = row.details {
-            if let h = x.h { info["opening_hours"] = h }
-            if let p = x.p { info["phone"] = p }
-            if let u = x.u { info["website"] = u }
-            if let a = x.a { info["address"] = a }
-            if let l = x.l { info["floor"] = l }
-            if let d = x.d { info["about"] = d }
-            if let o = x.o { info["operator"] = o }
-            if let ft = x.ft { info["fee"] = ft }
+            info[PlaceInfo.openingHours] = x.h
+            info[PlaceInfo.phone] = x.p
+            info[PlaceInfo.website] = x.u
+            info[PlaceInfo.address] = x.a
+            info[PlaceInfo.floor] = x.l
+            info[PlaceInfo.about] = x.d
+            info[PlaceInfo.runBy] = x.o
+            info[PlaceInfo.fee] = PlaceCard.fee(x)
             let tags = PlaceCard.tags(x)
-            if !tags.isEmpty { info["tags"] = tags.joined(separator: "\n") }
+            if !tags.isEmpty { info[PlaceInfo.facts] = tags.joined(separator: "\n") }
         }
-        if let s = PlaceCard.source(row.details, sources: sources) { info["source"] = s }
+        if let s = PlaceCard.source(row.details, sources: sources) { info[PlaceInfo.source] = s }
         return AppPlace(id: "place:\(id)", name: title, subtitle: row.name == nil ? row.details?.a : category.label,
                         coordinate: coordinate, kind: .poi, symbol: PlaceGlyph.symbol(category.glyph),
                         category: category.label, info: info.isEmpty ? nil : info)

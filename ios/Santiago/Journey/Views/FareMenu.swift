@@ -34,7 +34,7 @@ struct FareMenu: View {
             .accessibilityHint("Fare options")
         } else if shown != nil {
             Section("Standard second-class fare") {
-                Picker("Fare", selection: Binding(get: { half }, set: { fares.setHalfFare($0) })) {
+                Picker("Fare", selection: Binding(get: { half }, set: { Haptics.play(.select); fares.setHalfFare($0) })) {
                     if let full = quote?.text(halfFare: false) { Text(verbatim: "\(full.rate) · \(full.price)").tag(false) }
                     if let reduced = quote?.text(halfFare: true) { Text(verbatim: "\(reduced.rate) · \(reduced.price)").tag(true) }
                 }
@@ -88,7 +88,7 @@ private struct FareSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
         }
         .onAppear { amount = proposal(half: half) }
-        .sensoryFeedback(.success, trigger: outcome) { _, now in now == .saved || now == .updated }
+        .haptic(trigger: outcome) { felt($1) }
         .presentationDetents([.medium, .large])
     }
 
@@ -109,6 +109,10 @@ private struct FareSheet: View {
         let full = half ? kept?.fare ?? quote?.full : amount, reduced = half ? amount : kept?.halfFare ?? quote?.halfFare
         outcome = fares.confirm(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature, fare: full, halfFare: reduced)
         if let outcome { AccessibilityNotification.Announcement(said(outcome)).post() }
+    }
+
+    private func felt(_ outcome: FareStore.Outcome?) -> Haptic? {
+        switch outcome { case .saved, .updated: .success; case .duplicate: .warning; case .unavailable: .failure; case nil: nil }
     }
 
     private func said(_ o: FareStore.Outcome) -> String {

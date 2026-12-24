@@ -25,7 +25,7 @@ extension SearchStore {
 
     /// The pins as the map shows them: none while a trip has it, so that they do not lie on its route; they are back with the list.
     var mapPins: [SearchResult] {
-        for route in app?.path.reversed() ?? [] {
+        for route in app?.mapPath.reversed() ?? [] {
             switch route {
             case .place: return pins
             case .journeys, .journeyDetail, .tracking, .station3DWalk: return []
@@ -120,6 +120,10 @@ extension SearchStore {
         list = l
         areaOffered = false
         clearPins()
+        // (a list of places is one with the map, wherever it was asked for)
+        app?.page = .map
+        app?.popToRoot()
+        app?.searching = false
         app?.detent = .half
         if shouldFit { fit(PlaceList.toFit(l.places, view: context.view)) }
         guard let id, places.wantsDetails(found) else { return }

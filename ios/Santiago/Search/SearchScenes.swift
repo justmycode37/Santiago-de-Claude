@@ -36,6 +36,14 @@ enum SearchScenes {
         "place": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name) },
         "place-full": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .large },
         "place-stop": { app, _ in await card(app, "Bern, Zytglogge", stop: true) },
+        "place-map": { app, _ in // one of the add-on "Places on the map", with all it can say
+            var x = MapPlaceDetails()
+            (x.a, x.h, x.f, x.pr, x.w, x.tw, x.e, x.c) = ("Bahnhofplatz 10, 3011 Bern", "Mo-Su 05:00-24:00", "yes", "CHF 1.50", "yes", "yes", 1, 1)
+            (x.ft, x.l, x.d, x.o) = ("Shower CHF 12.00", "-1", "Beside the lifts to the platforms", "SBB")
+            let category = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+            app.open(.place(MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category).appPlace(sources: ["OpenStreetMap"])))
+            app.detent = .large
+        },
         "place-pin": { app, _ in store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) },
         "saved-bar": { _, _ in fill() },
         "saved-undo": { _, _ in
@@ -46,9 +54,9 @@ enum SearchScenes {
         "search-history": { _, _ in fill(); store?.page = .history },
     ]
 
-    /// In the scene "search-stand-in" the app's place search: one station, and no network.
+    /// In the scenes "search-stand-in" and "timetable-stand-in" the app's place search: one station, and no network.
     static var standIn: PlaceSearch? {
-        guard DebugScene.requested?.name == "search-stand-in" else { return nil }
+        guard ["search-stand-in", "timetable-stand-in"].contains(DebugScene.requested?.name) else { return nil }
         return PlaceSearch(engine: OneStation(), web: SearchWeb { _, _ in throw URLError(.notConnectedToInternet) }, memory: AnswerMemory(), pictures: WikidataMemory())
     }
 
@@ -67,7 +75,7 @@ enum SearchScenes {
         func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { throw KanteError(reason: .off) }
     }
 
-    private static func start(_ app: AppModel) { app.searching = true; app.detent = .large }
+    private static func start(_ app: AppModel) { app.searching = true }
 
     private static func type(_ app: AppModel, _ text: String) {
         start(app)
@@ -94,6 +102,12 @@ enum SearchScenes {
 
     static func place(_ title: String, _ sub: String, _ kind: SearchKind, _ lat: Double, _ lon: Double) -> HistoryPlace {
         HistoryPlace(title: title, sub: sub, kind: kind.rawValue, origin: "kante", lat: lat, lon: lon, kanteID: nil)
+    }
+
+    /// Nothing saved, as on the first day.
+    static func empty() {
+        guard let store else { return }
+        store.saved.list.forEach { store.saved.remove($0.id) }
     }
 
     /// Home, Work, a few stars and searches, when there are none.

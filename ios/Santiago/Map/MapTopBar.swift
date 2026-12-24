@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// What floats over the map at the top of the screen (Santiago's layout, docs/design.md): the trip's card while journeys or a
-/// journey are open, the followed journey's bar and what the app asks on the way (Live/TripPill.swift), and beside it the round
-/// buttons. The sheet stops below the card, and below the bar.
-struct TopBar: View {
+/// What stands over the map at the top of the screen: the trip's card while journeys or a journey are open, over the guide the bar of the
+/// trip, what the app asks on the way, and at the end the map's round buttons. The sheet stops below the card, and below the bar.
+struct MapTopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
     @Environment(\.accessibilityReduceMotion) private var still
@@ -13,6 +12,9 @@ struct TopBar: View {
     @State private var pill: CGFloat = 0
     @State private var question: CGFloat = 0
 
+    /// The guide is open; else the strip has the trip (App/Shell/Strip.swift).
+    private var isGuiding: Bool { if case .tracking? = app.mapPath.last { return tracking.isTracking }; return false }
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 8) {
@@ -21,7 +23,7 @@ struct TopBar: View {
                         TripCard()
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { card = $0 }
                             .transition(slide)
-                    } else if tracking.isTracking {
+                    } else if isGuiding {
                         TripPill()
                             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pill = $0 }
                             .transition(slide)
@@ -31,31 +33,18 @@ struct TopBar: View {
                 }
                 TripQuestions().onGeometryChange(for: CGFloat.self) { $0.size.height > 0 ? $0.frame(in: .global).maxY : 0 } action: { question = $0 }
             }
-            .opacity(app.menuOpen ? 0.2 : 1) // (glass on glass is not readable)
             .frame(maxWidth: .infinity)
-            // (the fan is wider than its buttons: it goes over what is beside it)
-            MapControls().fixedSize().frame(width: RoundGlassButton.size, alignment: .topTrailing)
+            MapControls()
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .animation(.smooth(duration: 0.35), value: app.path.last)
+        .animation(.smooth(duration: 0.35), value: app.mapPath.last)
         .animation(.smooth(duration: 0.35), value: tracking.isTracking)
         .onChange(of: edge, initial: true) { _, y in app.topCard = y }
-        .background { if app.menuOpen { closer } }
     }
 
     private var edge: CGFloat {
-        tracking.isAsking && question > 0 ? question : app.showsTrip ? card : tracking.isTracking ? pill : 0
+        tracking.isAsking && question > 0 ? question : app.showsTrip ? card : isGuiding ? pill : 0
     }
     private var slide: AnyTransition { still ? .opacity : .move(edge: .top).combined(with: .opacity) }
-
-    /// While the fan is open a tap beside it closes it.
-    private var closer: some View {
-        Color.clear.contentShape(Rectangle())
-            .frame(width: 4000, height: 4000)
-            .onTapGesture { withAnimation(still ? .easeOut(duration: 0.15) : .bouncy(duration: 0.35, extraBounce: 0.05)) { app.menuOpen = false } }
-            .accessibilityHidden(true)
-    }
 }
 
 /// The trip on glass over the map: where from, where to, when (`TripEditor`).

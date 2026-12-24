@@ -5,7 +5,7 @@ import Foundation
 /// only knows the stop, nothing is made up.
 nonisolated enum QuayText {
     /// A line's boarding points: trains and cable cars have platforms, boats piers, the rest bays.
-    enum Kind: Hashable, Sendable {
+    enum Kind: String, Codable, Sendable {
         case platform, bay, pier
 
         init(_ mode: LineMode) { self = mode == .train || mode == .cable ? .platform : mode == .boat ? .pier : .bay }

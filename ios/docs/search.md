@@ -28,7 +28,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 | File | What it does |
 |---|---|
 | `SearchStore` (+`Places`, +`Saved`) | The one store (environment): typing, picking, Enter; lists, pins, "Search this area"; stars, Home and Work |
-| `Home/HomeSheet`, `Home/WhereField` | The sheet's first screen: Santiago's field, which stays while the search takes the place of the departures |
+| `Now/NowPage`, `App/Shell/Strip` | The first page ([now.md](now.md)), and "Where to?" over the tabs, which is the search's field ([layout.md](layout.md)) |
 | `SearchContent`, `SearchRows`, `CategoryChips` | The search: nothing typed, typing, the rows with their star, swipes and menu |
 | `SavedPlacesBar`, `SavedPlacesScreen`, `SearchHistoryScreen` | Home, Work and stars as chips; edit, order, name and symbol; the history with its switch |
 | `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |
@@ -62,6 +62,8 @@ no source still missing can change it: a stop, town or address of the engine at 
 - **Language courses** open the events add-on and are offered while it is on. "Hikes" is offered while the Hiking add-on is on (`offersHikes`).
 - **A new build of the places data**: the index is read again by itself; the web asks to reload the page.
 - **Saved journeys** are kept by `JourneyStore.saved`; the search and the saved places list them (`SearchStore.savedTrips`).
+- **A place on the map** (the add-on's toilets, fountains, benches …) says on its card all the add-on knows: short facts in one line ("Fee CHF 1.00 · Eurokey"),
+  rows for fee, floor, about and who runs it, and the source. `MapPlace.appPlace` writes them under the keys of `PlaceInfo`, `PlaceDetails` reads them.
 - **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
 - **Starred places** have an order and a symbol of their own, and what is removed can be brought back for six seconds.
 - **Add-ons on a place's card** ("Ski route"): `PlaceAddons` in the environment, the web's slot `place.actions`. An add-on is a `PlaceAddon`
@@ -73,7 +75,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 
 For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search-start`, `search-first`, `search-newcomer`,
 `search:<text>`, `search-place`, `search-category`, `search-none`, `search-set-home`, `search-pick-on-map`, `list:<category>`,
-`list-open-now`, `list-search-area`, `place:<name>`, `place-full`, `place-stop`, `place-pin`, `saved-bar`, `saved-undo`,
+`list-open-now`, `list-search-area`, `place:<name>`, `place-full`, `place-stop`, `place-pin`, `place-map`, `saved-bar`, `saved-undo`,
 `saved-places`, `search-history`.
 
 ## Words
@@ -81,7 +83,8 @@ For `scripts/dev.sh shot` (`SearchScenes`, which also has the previews): `search
 Tables (kinds of place, modes, days) stay English in the model, because the search compares them; `SearchWords.string`, `.line` and
 `OpenText` put them into the app's language where they are shown. Sentences are made with `String(localized:)`; the kind in them comes
 from `KindWord.inSentence`, which keeps German nouns large. What the engine names in English ("Pharmacy", "Italian") is listed in
-`Model/PlaceKindWords`, from where the string catalog has it; a rare kind that is not there stays in English.
+`Model/PlaceKindWords`, from where the string catalog has it, and so is what the map calls its places (`scripts/check-strings.mjs` compares
+them with `src/map-layers.ts`); a rare kind that is not there stays in English.
 
 ## Tests
 

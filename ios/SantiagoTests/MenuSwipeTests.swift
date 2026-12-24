@@ -1,0 +1,83 @@
+import UIKit
+import XCTest
+@testable import Santiago
+
+/// Which movements of a finger bring the side menu in: across from anywhere on the page, but not where a row has to scroll.
+final class MenuSwipeTests: XCTestCase {
+    /// A finger at a place that goes a way, as the recognizer sees it when it decides.
+    private final class Finger: UIPanGestureRecognizer {
+        var at = CGPoint.zero, speed = CGPoint.zero
+        override func location(in view: UIView?) -> CGPoint { at }
+        override func velocity(in view: UIView?) -> CGPoint { speed }
+    }
+
+    private let menu = MenuState(), page = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 800)), finger = Finger()
+    private let chips = UIScrollView(frame: CGRect(x: 0, y: 100, width: 400, height: 50))
+    private lazy var swipe: MenuSwipe.Coordinator = {
+        let c = MenuSwipe.Coordinator()
+        (c.menu, c.isAllowed) = (menu, true)
+        return c
+    }()
+
+    override func setUp() {
+        chips.contentSize = CGSize(width: 900, height: 50)
+        page.addSubview(chips)
+        page.addGestureRecognizer(finger)
+    }
+
+    private func begins(_ x: CGFloat, _ y: CGFloat, _ dx: CGFloat, _ dy: CGFloat = 0) -> Bool {
+        (finger.at, finger.speed) = (CGPoint(x: x, y: y), CGPoint(x: dx, y: dy))
+        return swipe.gestureRecognizerShouldBegin(finger)
+    }
+
+    func testFromTheEdgeAndFromTheMiddle() {
+        XCTAssertTrue(begins(2, 400, 300))
+        XCTAssertTrue(begins(200, 400, 300, 40))
+        XCTAssertTrue(begins(380, 300, 300))
+    }
+
+    func testListsScrollAndTheOtherWayIsNotItsOwn() {
+        XCTAssertFalse(begins(200, 400, 60, 300), "down the list")
+        XCTAssertFalse(begins(200, 400, -300), "nothing to close")
+        swipe.isAllowed = false
+        XCTAssertFalse(begins(200, 400, 300), "the map moves, and an opened page goes back")
+    }
+
+    func testARowOfChipsGoesBackFirst() {
+        chips.contentOffset.x = 120
+        XCTAssertFalse(begins(200, 120, 300), "it still has something on that side")
+        chips.contentOffset.x = 0
+        XCTAssertTrue(begins(200, 120, 300), "it is at its beginning")
+    }
+
+    func testTheTabsKeepTheFinger() { XCTAssertFalse(begins(100, 760, 300)) }
+
+    func testOpenItGoesBackOutFromAnywhere() {
+        menu.open()
+        XCTAssertTrue(begins(300, 400, -300))
+        XCTAssertTrue(begins(100, 760, -300))
+        XCTAssertFalse(begins(200, 400, 300))
+    }
+
+    func testRightToLeftIsMirrored() {
+        swipe.isRightToLeft = true
+        XCTAssertTrue(begins(380, 400, -300))
+        XCTAssertFalse(begins(200, 400, 300))
+        chips.contentOffset.x = 0
+        XCTAssertFalse(begins(200, 120, -300), "the row ends on the other side")
+        chips.contentOffset.x = 500
+        XCTAssertTrue(begins(200, 120, -300))
+    }
+
+    func testItSaysWhenTheFingerPassesTheMiddle() {
+        menu.fingerDown()
+        menu.finger(moved: MenuProgress.width * 0.4, isRightToLeft: false)
+        XCTAssertFalse(menu.wouldOpen)
+        menu.finger(moved: MenuProgress.width * 0.6, isRightToLeft: false)
+        XCTAssertTrue(menu.wouldOpen)
+        menu.finger(moved: MenuProgress.width * 0.4, isRightToLeft: false)
+        XCTAssertFalse(menu.wouldOpen)
+        menu.fingerUp(speed: 2000, isRightToLeft: false)
+        XCTAssertTrue(menu.wouldOpen && menu.isOpen, "a flick opens it all the same")
+    }
+}

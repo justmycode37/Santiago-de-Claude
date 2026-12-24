@@ -123,7 +123,7 @@ private struct SportAreaContent: View {
                     Button { outdoors.open(m, of: area.info, openURL) } label: {
                         OutdoorRow(title: maps.count > 1 ? String(localized: "Piste map \(i + 1)") : String(localized: "Piste map"),
                                     detail: m.url.host()) {
-                            Image(systemName: m.isPicture ? "chevron.right" : "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            Image(systemName: m.isPicture ? "chevron.forward" : "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                                 .accessibilityLabel(m.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
                         }
                     }
