@@ -39,6 +39,9 @@ enum WorldScenes {
             NamePart.isOff = true
             await meter(app, at)
         },
+        // The live vehicles there; and what they cost while the map turns round and while it stands, drawn by the map and by the world (picture after 60 s).
+        "world-traffic": { app, at in await show(app, at, isLive: true) },
+        "world-traffic-meter": { app, at in await trafficMeter(app, at) },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
         "world-hide": { app, at in
@@ -92,6 +95,40 @@ enum WorldScenes {
         note.text = text(n) + "\n" + written + "\n" + own.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) " + String(format: "%.2f", $0.value / frames * 1000) }.joined(separator: ", ")
     }
 
+    private static func trafficMeter(_ app: AppModel, _ at: String) async {
+        await show(app, at, isLive: true)
+        label(app.map.hostView())
+        note.frame.size.height = 230
+        for _ in 0..<40 where LiveScenes.vehicles?.vehicles.isEmpty != false { try? await Task.sleep(for: .milliseconds(250)) }
+        try? await Task.sleep(for: .seconds(12))
+        guard let r = renderer(app) else { return }
+        let c = camera(at)
+        var lines: [String] = []
+        for isOff in [true, false] {
+            TrafficPart.isOff = isOff
+            app.map.hostView().heightsChanged()
+            try? await Task.sleep(for: .seconds(1.5))
+            for isTurning in [true, false] {
+                r.numbers = WorldNumbers()
+                r.numbers.on = true
+                _ = MapCost.take()
+                let busy = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), began = CACurrentMediaTime()
+                for i in 1...2 {
+                    if isTurning { app.map.setCamera(heading: c.heading + Double(i) * 180, duration: 3, curve: .linear) }
+                    try? await Task.sleep(for: .seconds(3))
+                }
+                let n = r.numbers, took = CACurrentMediaTime() - began, own = MapCost.take(), frames = Double(max(1, n.cpu.count))
+                r.numbers.on = false
+                let all = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - busy) / 1e6
+                func share(_ v: [Double]) -> String { [0.5, 0.95].map { String(format: "%.1f", WorldNumbers.share(v, $0) * 1000) }.joined(separator: "/") }
+                lines.append("\(isOff ? "MAP" : "WORLD") \(isTurning ? "turning" : "at rest") \(n.cpu.count) frames in " + String(format: "%.1f s, main %.0f ms a second", took, all / took)
+                    + (isTurning ? String(format: ", %.2f a frame", all / frames) : "") + "\n  gpu \(share(n.gpu)) world cpu \(share(n.cpu)) ms, "
+                    + own.filter { $0.key.hasPrefix("v ") }.sorted { $0.key < $1.key }.map { "\($0.key) " + String(format: "%.0f", $0.value * 1000 / took) }.joined(separator: ", ") + " ms/s")
+            }
+        }
+        note.text = "\(LiveScenes.vehicles?.vehicles.count ?? 0) vehicles known\n" + lines.joined(separator: "\n")
+    }
+
     private static func text(_ n: WorldNumbers) -> String {
         func ms(_ v: [Double], _ p: Double) -> String { String(format: "%.1f", WorldNumbers.share(v, p) * 1000) }
         func three(_ v: [Double]) -> String { [0.5, 0.95, 0.99].map { ms(v, $0) }.joined(separator: " / ") }
@@ -121,9 +158,9 @@ enum WorldScenes {
     private static let note = UILabel()
     private static var clock: Timer?
 
-    private static func show(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
+    private static func show(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard, isLive: Bool = false) async {
         app.detent = .peek
-        app.settings.settings.liveVehicles = false
+        app.settings.settings.liveVehicles = isLive
         app.map.style = style
         let host = app.map.hostView()
         let c = camera(at)

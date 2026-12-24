@@ -225,6 +225,10 @@ final class VehicleLayer: MapLayer {
         guard let origin = ground.origin else { return }
         let state = Self.signposts.beginInterval("draw"), start = CACurrentMediaTime()
         defer { Self.signposts.endInterval("draw", state) }
+        MapCost.time("v all") { draw(surface, ground, project, origin, start) }
+    }
+
+    private func draw(_ surface: MapSurface, _ ground: MapGround, _ project: MapProjection, _ origin: CGPoint, _ start: CFTimeInterval) {
         drawnAt = start
         (drawnFor, drawnPlace) = (surface.camera, ground.place)
         if !ground.content.affineTransform().isIdentity { ground.content.setAffineTransform(.identity) }
