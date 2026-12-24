@@ -288,6 +288,34 @@ struct WorldBudgetTests {
         #expect(Budget.light.land < Budget.triangles.land && Budget.light.trees < Budget.triangles.trees)
     }
 
+    /// A phone nobody has measured begins with few draws, and gets more only for frames that were full of them and had time to spare.
+    @Test func moreIsDrawnOnlyWhereThereIsTime() {
+        func run(_ b: inout Budget, _ n: Int, _ interval: Double = 1 / 60, draws: Int, gpu: Double = 0.004) { for _ in 0..<n { b.frame(interval: interval, due: 1 / 60, gpu: gpu, draws: draws) } }
+        var b = Budget(room: 0)
+        #expect(b.quality.calls == 450 && b.step == 0)
+        run(&b, 2000, draws: 150)
+        #expect(b.room == 450, "frames with little in them say nothing about more")
+        run(&b, 2000, draws: 440, gpu: 0.012)
+        #expect(b.room == 450, "just in time is no room")
+        run(&b, 200, draws: 440)
+        #expect(b.quality.calls == 600)
+        // Too much: back to what went well, with all else as it is, and long until the next try.
+        run(&b, 4, 1 / 25, draws: 590)
+        #expect(b.quality.calls == 450 && b.step == 0)
+        run(&b, 600, draws: 440)
+        #expect(b.room == 450)
+        run(&b, 200, draws: 440)
+        #expect(b.room == 600)
+        // (late with few: other things give way)
+        run(&b, 4, 1 / 25, draws: 100)
+        #expect(b.room == 600 && b.step == 1)
+        b.strain = .some
+        #expect(b.quality.calls == 450)
+        var all = Budget(room: 900)
+        run(&all, 2000, draws: 890)
+        #expect(all.quality.calls == Budget.calls)
+    }
+
     @Test func itEndsSomewhere() {
         var b = Budget()
         run(&b, 1000, 1 / 20)
