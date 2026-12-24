@@ -164,6 +164,7 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
             .onChange(of: app.map.visibleBounds, initial: true) { _, _ in showRegion() }
             .onChange(of: app.path) { old, new in follow(old, new) }
+            .onChange(of: app.to?.id) { _, _ in follow(app.path, app.path) }
             .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
             .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
@@ -174,7 +175,7 @@ struct OutdoorStores: ViewModifier {
     private func receive(_ url: URL) {
         let isOn = addons.isEnabled(.hiking)
         Task {
-            // (its page is in the sheet under them; what went wrong is said in an alert)
+            // (its page is in the sheet under them; what went wrong is said over it)
             await app.uncovered()
             if !isOn { app.openSettings(at: .addons) }
             await outdoors.hikes.receive(url, isOn: isOn)
@@ -191,8 +192,11 @@ struct OutdoorStores: ViewModifier {
         }
         let hikes = outdoors.hikes, isList = new.contains(.outdoor(.hikes))
         if !isList { hikes.closeList() }
-        if let shown = hikes.shown, !new.contains(.outdoor(.hike(shown.id))) { hikes.close() } else if hikes.isLoading, !new.contains(where: \.isHike) { hikes.close() }
+        // (the trail stays under the way to its start)
+        let isWanted = hikes.shown.map { new.contains(.outdoor(.hike($0.id))) || app.showsJourney && app.to?.id == hikes.start(of: $0).id }
+        if isWanted == false || hikes.isLoading && !isList { hikes.close() }
         if isList, !hikes.isListOpen { hikes.openList() }
+        if let area = outdoors.skiDay.area, !new.contains(.outdoor(.skiDay(area.id))) { outdoors.skiDay.close() }
     }
 
     /// The part of a journey that was tapped, or a way that is over.
@@ -205,7 +209,7 @@ struct OutdoorStores: ViewModifier {
         }
     }
 
-    /// A GPX file was opened: its page, over the list.
+    /// A hike is there, from the list or a GPX file: its card, over the list.
     private func showHike() {
         guard let hike = outdoors.hikes.shown, !app.path.contains(.outdoor(.hike(hike.id))) else { return }
         app.freeMap(ofList: true)
@@ -234,6 +238,7 @@ struct OutdoorStores: ViewModifier {
         switch r {
         case .area(let s, _), .lift(let s, _, _), .place(let s, _, _), .way(let s): return addons.isEnabled(s == .ski ? .ski : .mtb)
         case .hikes, .hike: return addons.isEnabled(.hiking)
+        case .skiDay: return addons.isEnabled(.ski)
         }
     }
 

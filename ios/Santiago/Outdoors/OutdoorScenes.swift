@@ -84,9 +84,10 @@ enum OutdoorScenes {
             app.detent = .full
             outdoors?.hikes.query = text.isEmpty ? "Gantrisch" : text
         },
+        "hikes-none": { app, _ in on(.hiking); app.open(.outdoor(.hikes)); outdoors?.hikes.query = "zzzz" },
         // hike:38.01, swisstopo's id
         "hike": { app, id in on(.hiking); hike(app, id) },
-        "hike-full": { app, id in on(.hiking); hike(app, id); app.detent = .full },
+        "hike-full": { app, id in on(.hiking); hike(app, id); await until { app.path.contains(where: \.isHike) }; app.detent = .full },
         // a GPX file opened from another app; "hike-opened:parts" has a stretch in the middle that was not walked, "hike-opened:tall" the sheet at its tallest
         "hike-opened": { app, parts in
             on(.hiking)
@@ -101,10 +102,28 @@ enum OutdoorScenes {
             await until { app.path.contains(where: \.isHike) }
             app.detent = .full
         },
+        // on the way: a fix every 100 m of the first 3 km
+        "hike-walked": { app, id in
+            on(.hiking)
+            hike(app, id)
+            await until { outdoors?.hikes.profile != nil }
+            guard let hikes = outdoors?.hikes, let hike = hikes.shown else { return }
+            let line = hike.coordinates, km = LiveGeo.cumKm(line), now = Date().timeIntervalSince1970 * 1000
+            for i in 0...30 { hikes.position(LiveFix(coordinate: LiveGeo.pointAt(line, km, km: Double(i) / 10), accuracy: 5, time: now - Double(30 - i) * 80_000)) }
+        },
+        // skiday: the areas; skiday-plan:first-grindelwald (--loc 46.624,8.041)
+        "skiday": { app, name in on(.ski); go(app, "", or: SportPoint(8.041, 46.624), zoom: 11); await skiDay(app); outdoors?.skiDay.query = name },
+        "skiday-plan": { app, id in on(.ski); await skiDay(app, id) },
+        "skiday-full": { app, id in on(.ski); await skiDay(app, id); app.detent = .full },
+        "skiday-lifts": { app, id in on(.ski); await skiDay(app, id); app.detent = .full; await until { outdoors?.skiDay.plan != nil }; outdoors?.skiDay.checkLifts() },
+        "skiday-from": { app, id in
+            on(.ski)
+            await skiDay(app, id, from: AppPlace(name: "Bern", coordinate: .init(latitude: 46.94883, longitude: 7.43913), kind: .pin))
+            app.detent = .full
+        },
         "hike-touched": { app, id in
             on(.hiking)
             hike(app, id)
-            app.detent = .full
             await until { outdoors?.hikes.profile != nil }
             if let p = outdoors?.hikes.profile, let end = p.samples.last?.km { outdoors?.hikes.touched = p.nearest(km: end * 0.4) }
         },
@@ -190,7 +209,15 @@ enum OutdoorScenes {
 
     private static func hike(_ app: AppModel, _ id: String) {
         app.open(.outdoor(.hikes))
-        app.open(.outdoor(.hike("s:" + (id.isEmpty ? "38.01" : id))))
+        outdoors?.hikes.open("s:" + (id.isEmpty ? "38.01" : id))
+    }
+
+    private static func skiDay(_ app: AppModel, _ id: String? = nil, from: AppPlace? = nil) async {
+        await until { outdoors?.ski.isOn == true }
+        await outdoors?.ski.ready()
+        outdoors?.skiDay.open(from: from.map { SportTripPlace($0) })
+        app.open(.outdoor(.skiDay(nil)))
+        if let id { app.open(.outdoor(.skiDay(id.isEmpty ? "first-grindelwald" : id))) }
     }
 }
 #endif

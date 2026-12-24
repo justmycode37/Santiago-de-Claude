@@ -43,8 +43,18 @@ extension SearchStore {
         setQuery("")
         page = nil
         if c.opensEvents { app?.open(.languageCourses); return }
-        if c.opensHikes { if offersHikes { app?.open(.outdoor(.hikes)) } else { app?.openSettings(at: .addons) }; return }
+        if c.opensHikes { return ofAddon(isOn: offersHikes) { _ in app?.open(.outdoor(.hikes)) } }
+        if c.opensSkiDay { return ofAddon(isOn: openSkiDay != nil) { openSkiDay?($0) } }
         load(c)
+    }
+
+    /// A list of an add-on's, in place of the trip that is open; while the add-on is off, where it is switched on.
+    private func ofAddon(isOn: Bool, _ open: (_ from: AppPlace?) -> Void) {
+        guard let app, isOn else { app?.openSettings(at: .addons); return }
+        let from = app.from
+        if app.isTripOpen { app.closeTrip() }
+        app.popToRoot()
+        open(from)
     }
 
     /// The category's places around the middle of the map, or (`inView`) only those in the part of it in view.

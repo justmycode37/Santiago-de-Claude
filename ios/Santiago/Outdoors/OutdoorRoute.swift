@@ -10,12 +10,23 @@ enum OutdoorRoute: Hashable {
     case way(Sport)
     case hikes
     case hike(String)
+    /// A day on skis: the areas to choose from, or the one chosen, by its id.
+    case skiDay(String?)
+
+    /// The heights its sheet has on the web.
+    var sheet: SheetKind {
+        switch self {
+        case .hikes, .hike: .hikes
+        case .skiDay: .skiDay
+        case .area, .lift, .place, .way: .place
+        }
+    }
 
     /// What a tap on the map opens: the next one takes its place, as pins do on Apple Maps.
     var isCard: Bool {
         switch self {
         case .area, .lift, .place: return true
-        case .way, .hikes, .hike: return false
+        case .way, .hikes, .hike, .skiDay: return false
         }
     }
 
@@ -23,7 +34,7 @@ enum OutdoorRoute: Hashable {
     var card: Sport? {
         switch self {
         case .area(let s, _), .lift(let s, _, _), .place(let s, _, _): return s
-        case .way, .hikes, .hike: return nil
+        case .way, .hikes, .hike, .skiDay: return nil
         }
     }
 
@@ -38,6 +49,7 @@ enum OutdoorRoute: Hashable {
 
 extension SheetRoute {
     var isHike: Bool { if case .outdoor(.hike) = self { return true } else { return false } }
+    var isSkiDay: Bool { if case .outdoor(.skiDay) = self { return true } else { return false } }
 }
 
 struct OutdoorDestination: View {
@@ -51,6 +63,7 @@ struct OutdoorDestination: View {
         case .way(let sport): SportWayScreen(sport: sport)
         case .hikes: HikesScreen()
         case .hike(let id): HikeScreen(id: id)
+        case .skiDay(let id): if let id { SkiDayScreen(id: id) } else { SkiAreasScreen() }
         }
     }
 }

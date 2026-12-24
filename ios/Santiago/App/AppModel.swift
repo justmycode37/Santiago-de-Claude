@@ -31,7 +31,8 @@ enum SheetRoute: Hashable {
         switch self {
         case .journeys, .tracking: .journey(isOne: false)
         case .journeyDetail: .journey(isOne: true)
-        case .place, .departures, .vehicle, .line, .outdoor: .place
+        case .place, .departures, .vehicle, .line: .place
+        case .outdoor(let route): route.sheet
         case .events, .languageCourses, .event, .stations3D, .station3D, .station3DWalk: nil
         }
     }
@@ -184,11 +185,13 @@ final class AppModel {
     /// Journeys, or one of them, are open: the trip's fields are at the top.
     var showsTrip: Bool { path.last?.isTrip == true }
 
-    /// The trip is over, with all that is open.
+    /// The trip is over, with all that is open; the ski day its journey was looked up for is there again.
     func closeTrip() {
         journeys.close()
-        path = []
+        path = underTrip
     }
+    /// What waits under a trip (the web keeps the sheet of its Ski day so).
+    var underTrip: [SheetRoute] { Array(path.prefix(while: \.isSkiDay)) }
 
     /// (a trip that was open is over with it, unless it is being followed: `journeyLinks`)
     func popToRoot() { path.removeAll() }

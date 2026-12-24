@@ -999,8 +999,8 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(s.minutes, Hike.minutes(km: s.shown?.km ?? 0, up: 0, down: 0))
         s.close()
         s.open("s:1.01")
-        await wait("the failure") { s.failed != nil }
-        XCTAssertEqual(s.failed, "s:1.01")
+        await wait("the failure") { s.message != nil }
+        XCTAssertEqual(s.message, "Could not load that route from swisstopo.")
 
         let offline = hikes()
         offline.query = "x"

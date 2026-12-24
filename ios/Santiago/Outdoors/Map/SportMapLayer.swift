@@ -306,10 +306,10 @@ extension MapIcon {
 
     /// The start of a hike (a ring in the accent) and its end (the other way round).
     static func hikeEnd(start: Bool) -> MapIcon {
-        MapIcon(key: "hike-\(start)", size: CGSize(width: 18, height: 18), bleed: 4) { g, r, _ in
-            let c = CGPoint(x: r.midX, y: r.midY), accent = UIColor(Palette.accent), ground = UIColor(Palette.onAccent)
-            MapDraw.shadow(g) { MapDraw.disc(g, c, 9, start ? accent : ground) }
-            MapDraw.disc(g, c, 6.5, start ? ground : accent)
+        MapIcon(key: "hike-\(start)", size: CGSize(width: 20, height: 20), bleed: 4) { g, r, _ in
+            let c = CGPoint(x: r.midX, y: r.midY), ink = UIColor(hex: HikeMapLayer.ink)
+            MapDraw.disc(g, c, 10, start ? ink : .white)
+            MapDraw.disc(g, c, 7, start ? .white : ink)
         }
     }
 
@@ -317,6 +317,6 @@ extension MapIcon {
     static let hikePoint = MapIcon(key: "hike-point", size: CGSize(width: 22, height: 22), bleed: 5) { g, r, _ in
         let c = CGPoint(x: r.midX, y: r.midY)
         MapDraw.shadow(g, blur: 4) { MapDraw.disc(g, c, 11, UIColor(Palette.onAccent)) }
-        MapDraw.disc(g, c, 8, UIColor(Palette.accent))
+        MapDraw.disc(g, c, 8, UIColor(hex: HikeMapLayer.ink))
     }
 }
