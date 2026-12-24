@@ -25,7 +25,7 @@ OSM_WORDS = {w: word for word, ways in {  # railway bridges of OpenStreetMap's w
     "shorter or lower in the survey": (37341059, 209620824, 219079750),
     "three metres of open air between two tunnels": (1191483567,)}.items() for w in ways}
 # Ends led on by more than 7.5 m and high over the land: looked at on swisstopo's aerial pictures (24 December 2026), they lie on their own road or track, or go into their tunnel. Others of that kind have a word in `BY_EYE` (make-bridges.py).
-LOOKED_AT = set("""08824C3C 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
+LOOKED_AT = set("""08824C3C 9FC48492 AA2C9097 6D289000 8D7E03BA 999020AB A3A1EE3D 0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D 23039F77 7D84E202 8586C97B B42C488F""".split())
 KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
@@ -214,6 +214,12 @@ def gaps(f, cache):
             if not w: bad.append(f"{name} {id8} ({built[i]}) hangs {fine:.1f} m over the land at {x:.0f}, {y:.0f} for {places.s[b - 1] - places.s[a]:.0f} m, and there is no deck")
         n = why.pop("there are")
         print(f"  {name}: {n} parts of ways hang more than {g.CHECKED} m over the land; without a deck: " + (", ".join(f"{n} {w}" for w, n in why.most_common()) or "none"))
+    # A deck is as high as the survey's own line of it (stairs and paths have their corners elsewhere in the tiles).
+    where = {int(v): l[i] for l in (road, rail) for i, v in enumerate(l.t["id"])}
+    off = np.array([g.apart(l, where[int(v)], winds=True) if int(v) in where and k not in (KINDS.index("path"), KINDS.index("stairs")) else 0 for v, k, l in zip(f["id"], f["way"], lines)])
+    wrong = np.flatnonzero(off > 1.3)
+    print(f"  of {(off > 0).sum()} decks of rails and roads {(off < 0.3).mean():.1%} are within 0.3 m of the survey's height, {len(wrong)} more than 1.3 m off it")
+    bad += [f"{f['id'][i]:08X} ({KINDS[f['way'][i]]}) at {lines[i][:, 0].mean():.0f}, {lines[i][:, 1].mean():.0f} is {off[i]:.1f} m off the survey's height" for i in wrong]
     # OpenStreetMap's: another survey, drawn by other people, so without heights: the land falls below the line from one end to the other.
     P, of = [], []
     ways = [e for e in json.loads((pathlib.Path(cache) / "osm.json").read_bytes())["elements"] if e["tags"].get("railway") in ("rail", "light_rail", "subway", "tram", "narrow_gauge", "funicular") and e["tags"].get("bridge", "no") != "no"]
