@@ -4,7 +4,7 @@ import XCTest
 final class SavePlaceTests: XCTestCase {
     private let app = XCUIApplication()
 
-    @MainActor private func open(_ scene: String?) {
+    @MainActor private func open(_ scene: String) {
         app.launchEnvironment["SANTIAGO_SCENE"] = scene
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
         app.launch()
@@ -17,35 +17,29 @@ final class SavePlaceTests: XCTestCase {
         sleep(2)
     }
 
-    /// Opened as anyone does it: by the side menu.
-    @MainActor private func openSavedPlaces() {
-        open(nil)
-        let menu = app.buttons["Menu"].firstMatch
-        XCTAssertTrue(menu.waitForExistence(timeout: 20))
-        menu.tap()
-        let row = app.buttons["Saved places"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        sleep(1)
-        row.tap()
-        XCTAssertTrue(app.navigationBars["Saved places"].waitForExistence(timeout: 10))
+    /// The search with nothing typed: Home, Work and the starred places are its first row. (Not by the side menu: while that is open the app
+    /// never counts as at rest, and each tap waits a minute for it.)
+    @MainActor private func openSearch() {
+        open("search-empty")
+        XCTAssertTrue(app.buttons["Add a place"].firstMatch.waitForExistence(timeout: 20))
     }
 
     @MainActor func testTheStarKeepsThePlaceAndTakesItAway() {
         continueAfterFailure = false
         let save = app.buttons["Save"].firstMatch, saved = app.buttons["Saved"].firstMatch
-        let kept = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Zytglogge'")).firstMatch
+        let kept = app.buttons["Zytglogge"].firstMatch
         openCard()
         if saved.exists { saved.tap() } // (left by a run that broke off)
         XCTAssertTrue(save.waitForExistence(timeout: 10))
         save.tap()
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
-        openSavedPlaces()
+        openSearch()
         XCTAssertTrue(kept.waitForExistence(timeout: 10))
         openCard()
         XCTAssertTrue(saved.waitForExistence(timeout: 10))
         saved.tap()
         XCTAssertTrue(save.waitForExistence(timeout: 10))
-        openSavedPlaces()
+        openSearch()
         XCTAssertFalse(kept.waitForExistence(timeout: 3))
     }
 
