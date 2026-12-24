@@ -766,6 +766,34 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(vehicles.vehicles.isEmpty, "turned off")
     }
 
+    /// The app starts on Now, and the map makes its picture behind it: no vehicles are asked for until somebody opens the map. A short look at another
+    /// page does not end them, a map that sleeps does.
+    func testNoVehiclesAreAskedForBeforeTheMapIsOpened() async {
+        let host = app.map.hostView(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.dozes = .seconds(600)
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: Town.at(0, 0), zoom: 15, duration: 0)
+        app.map.isAway = true
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        let vehicles = LiveVehiclesStore(app: app)
+        await until("the map is there") { app.map.viewport != nil && app.map.region != nil && app.map.zoom > 14.9 }
+        vehicles.update()
+        XCTAssertFalse(vehicles.isBusy || app.map.isAsleep)
+        app.map.isAway = false
+        vehicles.update()
+        XCTAssertTrue(vehicles.isBusy)
+        app.map.isAway = true
+        vehicles.update()
+        XCTAssertTrue(vehicles.isBusy, "a short look")
+        app.map.isAsleep = true
+        vehicles.update()
+        XCTAssertFalse(vehicles.isBusy)
+        app.map.isAsleep = false
+        vehicles.update()
+        XCTAssertFalse(vehicles.isBusy, "awake for another picture")
+    }
+
     func testAVehiclesTripIsNotAskedForWhileTheMapSleeps() {
         let vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil))
         vehicles.open("trip|2026-12-08")
