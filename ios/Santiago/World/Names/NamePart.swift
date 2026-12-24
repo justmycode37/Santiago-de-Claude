@@ -68,7 +68,9 @@ final class NamePart: WorldPart {
     /// Every name there is room for is there and has come in. (For pictures and tests.)
     var isSettled: Bool { !isBusy && coming == nil && drawn != nil }
     /// How many there are, without those that go.
-    var count: Int { drawn?.batch.names.count { $0.left == NameShader.Name.stays } ?? 0 }
+    var count: Int { places.count }
+    /// Where they stand: metres east and north of the map's middle as they were asked for, and above the sea.
+    var places: [SIMD3<Float>] { drawn?.batch.names.filter { $0.left == NameShader.Name.stays }.map { SIMD3($0.x, $0.y, $0.z) } ?? [] }
 
     /// The map has laid out its own signs, or vehicles have moved. - Returns: whether that is another picture
     func stand(beside signs: [WorldSign], labels: [CGRect], reserved: [CGRect] = []) -> Bool {

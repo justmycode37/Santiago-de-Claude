@@ -548,14 +548,19 @@ struct WorldNamesTests {
     /// A map that stands still: names come with their letters, take on the dark map's colours right after, stand where the land is, not where the map's middle is,
     /// and stay when memory is short and when another page lies over the map.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func namesComeToAMapAtRest() async throws {
-        // (one of them on a mountain so high that it is behind the eye)
+        // (one of them on a mountain so high that it is far above the screen, 80 metres in front of the eye)
         let middle = LocalFrame(Self.valley), part = NamePart()
         let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0), Self.quarter("FGHIJ", 0, 400)])) {
             $0.add(GridPart(Self.valley, height: 800, heights: { middle.metres($0).y > 200 ? 4500 : 800 }))
             $0.add(part)
         }
         let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
-        #expect(await p.rest(camera) { Self.letters(p, at: 0) > 0.4 && part.count == 1 })
+        func seen(_ grey: Double) -> String {
+            let f = p.renderer.frame
+            return "letters \(Self.letters(p, at: 0, grey: grey)), names at \(part.places), settled \(part.isSettled), plane \(f?.shift ?? -1), rise \(f?.rise ?? -1), eye \(f?.eye ?? .zero)"
+        }
+        let came = await p.rest(camera) { Self.letters(p, at: 0) > 0.4 && part.count == 1 }
+        #expect(came, "\(seen(0x76))")
         p.renderer.context.look = .dark
         #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 }, "the change is not forgotten")
         p.renderer.shrink()
@@ -566,7 +571,7 @@ struct WorldNamesTests {
             least = min(least, Self.letters(p, at: 0, grey: 0x9A))
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(least > 0.4 && part.count == 1, "in no frame without it: \(least)")
+        #expect(least > 0.4 && part.count == 1, "in no frame without it: \(least); \(seen(0x9A))")
         // Out of sight they go, and are there again after that.
         p.renderer.context.isSeen = false
         part.shrink()
