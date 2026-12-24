@@ -8,6 +8,7 @@ struct JourneysScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(SettingsStore.self) private var settings
+    @Environment(TrackingStore.self) private var tracking
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
     @Environment(SearchStore.self) private var search
@@ -285,7 +286,11 @@ struct JourneysScreen: View {
     @ViewBuilder private func menu(_ row: JourneyRowModel) -> some View {
         if let j = store.journey(id: row.id) {
             if !row.gone {
-                Button("Start journey", systemImage: "location") { store.select(j); app.open(.journeyDetail(j.id)); app.open(.tracking(j.id)) }
+                Button("Start journey", systemImage: "location") {
+                    store.select(j)
+                    if !store.isFollowed(j) { app.open(.journeyDetail(j.id)) }
+                    tracking.open(j)
+                }
             }
             if isPage { Button("Show on the map", systemImage: "map") { store.select(j); app.open(.journeyDetail(j.id)); app.showOnMap() } }
             JourneyKeepItems(journey: j, share: $share)

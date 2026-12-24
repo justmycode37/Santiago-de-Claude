@@ -25,6 +25,7 @@ struct StartPositionTests {
         #expect(start.duration(to: .now) >= .seconds(0.3))
         #expect(StartPosition.plansAgain(from: known, at: fix(47.38, age: 0)))
         #expect(!StartPosition.plansAgain(from: known, at: fix(46.9502, age: 0)), "20 m on: the same journeys")
+        #expect([46.955, 46.97].map { StartPosition.staysUseful(from: known, at: fix($0, age: 0)) } == [true, false], "560 m and 2.2 km")
     }
 
     @Test func whatCountsAsNow() {

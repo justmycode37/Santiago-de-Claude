@@ -354,12 +354,13 @@ final class JourneyStore {
     }
 
     /// A new position is there: a trip that was planned from one of before, or from a first guess, is planned again from the first good one.
+    /// Where that gets no answer the list from close by stays, and it is said; from further off nobody could follow it.
     func positionCame() {
         guard let old = vagueStart, app.location.isCurrent, let new = app.location.location else { return }
         vagueStart = nil
         guard followedID == nil, app.from == nil, app.to != nil, planKey == wantedKey, StartPosition.plansAgain(from: old, at: new) else { return }
         plan(keepSelection: app.path.contains { if case .journeyDetail = $0 { true } else { false } }, // (one that is being read stays)
-             back: nil, isAutomatic: phase == .loading ? isAutomatic : true)
+             back: StartPosition.staysUseful(from: old, at: new) ? kept : nil, isAutomatic: phase == .loading ? isAutomatic : true)
         asked = nil
     }
 
@@ -708,7 +709,10 @@ final class JourneyStore {
         guard asked == generation else { return }
         if isFailed {
             if canRetry { plan(keepSelection: false, back: nil, isAutomatic: true) }
-        } else if isListGone, await isStartKnown(), isListGone { plan(keepSelection: false, back: kept, isAutomatic: true) } else { refreshIfOld() }
+        } else if isListGone {
+            // (meanwhile they may have asked for another trip, or opened one of the list)
+            if await isStartKnown(), asked == generation, isListGone { plan(keepSelection: false, back: kept, isAutomatic: true) }
+        } else { refreshIfOld() }
     }
     /// The list is on top again, after one of its journeys or another page.
     func listIsBack() { if phase == .loaded { Task { await returned() } } }
@@ -729,9 +733,11 @@ final class JourneyStore {
     /// (where the traveller was when it was locked is not where they leave from now: without a new position the list stays)
     private func isStartKnown() async -> Bool {
         if app.from != nil { return true }
-        for _ in 0..<20 where !isHereNow { try? await Task.sleep(for: .milliseconds(500)) }
+        for _ in 0..<20 where !isHereNow { try? await Task.sleep(for: .seconds(startPace)) }
         return isHereNow
     }
+    /// How often a new position is looked for (tests look faster).
+    @ObservationIgnored var startPace = 0.5
 
     /// The network is back.
     func cameOnline() async { await returned() }
@@ -1330,7 +1336,10 @@ final class JourneyStore {
         if fareTasks[key] == nil, fareless.insert(key).inserted {
             fareTasks[key] = Task { [weak self, fetch] in
                 do {
-                    if let fare = try await FareQuote.ask(journey, fetch: fetch) { self?.fares[key] = fare }
+                    if let fare = try await FareQuote.ask(journey, fetch: fetch) {
+                        self?.fares[key] = fare
+                        self?.fareless.remove(key) // (`fares` has room for so many: one that had to go is asked for again)
+                    }
                 } catch { self?.fareless.remove(key) }
                 self?.fareTasks[key] = nil
             }

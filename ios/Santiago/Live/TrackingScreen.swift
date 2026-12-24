@@ -186,7 +186,7 @@ private struct TripButtons: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .animation(.snappy(duration: 0.3), value: tracking.camera.state)
-        .animation(.snappy(duration: 0.3), value: tracking.guidance?.replan)
+        .animation(.snappy(duration: 0.3), value: tracking.wantsReplan)
         .sheet(item: $shareSheet) { ActivityView(items: $0.items).presentationDetents([.medium, .large]) }
         .alert(Text("Couldn't share the journey"), isPresented: $shareFailed) {
             Button("OK", role: .cancel) {}
@@ -197,7 +197,7 @@ private struct TripButtons: View {
     private var title: LocalizedStringKey? {
         if tracking.isArrived { return "Done" }
         if tracking.isReplanning { return "Looking for another way…" }
-        return tracking.guidance?.replan == true ? "Find another way" : nil
+        return tracking.wantsReplan ? "Find another way" : nil
     }
     private func main() { if tracking.isArrived { onEnd() } else { tracking.replan() } }
 

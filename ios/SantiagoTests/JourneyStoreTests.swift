@@ -493,6 +493,28 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.plans.count, 2, "a good start stays")
     }
 
+    /// Its second plan gets no answer: the list from close by stays, one from another place does not.
+    func testTheListStaysWhereTheBetterPositionGetsNoAnswer() async {
+        func fix(_ lat: Double, age: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.44), altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
+        app.from = nil
+        for (lat, stays) in [(46.955, true), (46.97, false)] {
+            store.clear()
+            answer(Fx.direct("a", dep: 10))
+            fix(46.95, age: 3 * 3600)
+            await plan()
+            XCTAssertEqual(store.phase, .loaded)
+            engine.plan = { _ in throw KanteError(reason: .down) }
+            fix(lat, age: 0)
+            store.positionCame()
+            await store.settled()
+            XCTAssertEqual(store.phase, stays ? .loaded : .failed("Journeys unavailable right now."))
+            if stays {
+                XCTAssertEqual(store.journeys.map(\.id), ["a"])
+                XCTAssertEqual(store.notice?.text, "Couldn’t replan. Your journey stays as it was.")
+            }
+        }
+    }
+
     /// The journey that was followed when the app ended.
     func testAKeptJourneyIsFoundAgain() async throws {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
@@ -1207,6 +1229,26 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         await store.returned()
         XCTAssertEqual(engine.plans.count, 3, "a time was picked")
+    }
+
+    /// Every departure has left and nobody knows where they are now: nothing is planned from where the iPhone was locked.
+    func testAListThatHasGoneWaitsForANewPosition() async {
+        func fix(age: Double) { app.location.pretend(CLLocation(coordinate: bern.coordinate, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
+        store.startPace = 0.01
+        app.from = nil
+        fix(age: 600)
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        app.path = [.journeys]
+        engine.now = Date(kante: Fx.at(11))
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 1, "the list stays")
+        XCTAssertEqual(store.phase, .loaded)
+        fix(age: 0)
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 2)
     }
 
     /// A fix carries the phone's time, the app may be at another one (a test time, or the phone's clock is off).
