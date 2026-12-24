@@ -112,7 +112,9 @@ struct VehicleRosterTests {
     @Test func aDamagedFileIsRefused() throws {
         let fleet = try #require(Self.fleet), data = try #require(Self.file(fleet.cars[0].file))
         for bad in [Data(), Data("SVM1".utf8), data.prefix(100), Data("SVM2".utf8) + data.dropFirst(4)] { #expect(throws: (any Error).self) { try VehicleModel(bad) } }
-        let cut = try VehicleModel(data.prefix(data.count - 200)), last = cut.head.cars.count - 1
+        // (the last thing in a file is its last car's picture from above, before it are that car's shapes)
+        let whole = try VehicleModel(data), last = whole.head.cars.count - 1, cut = try VehicleModel(data.prefix(data.count - whole.head.cars[last].top[1] - 20))
+        #expect(throws: VehicleModel.Failure.self) { try cut.top(last) }
         #expect(throws: VehicleModel.Failure.self) { try cut.level(last, 1) }
         #expect(MemoryLayout<VehicleCorner>.stride == 16)
     }
@@ -198,7 +200,7 @@ struct VehicleRosterTests {
         traffic.begin(round: Self.bern)
         for i in 0..<200 { traffic.add(Self.coaches(kinds[i % kinds.count], east: Double(i % 8) * 60 - 260, north: Double(i / 8) * 14 - 120, sea: 540)) }
         part.drive(traffic)
-        _ = await p.rest(camera, within: 20) { part.models.kinds.count { $0.state == .there } >= min(kinds.count, 8) && !part.models.isMoving }
+        #expect(await p.rest(camera, within: 20) { part.models.kinds.count { $0.state == .there } >= min(kinds.count, 8) && !part.models.isMoving })
         var gpu: [Double] = [], cpu: [Double] = []
         let world = p.renderer.context
         for _ in 0..<40 {
@@ -209,8 +211,10 @@ struct VehicleRosterTests {
             cpu.append(Double(t.duration(to: .now).components.attoseconds) / 1e15)
         }
         #expect(world.triangles <= TrafficPart.most.triangles && world.calls <= TrafficPart.most.groups + 5, "\(world.triangles) triangles, \(world.calls) draws")
-        let (g, c) = (gpu.sorted()[20] * 1000, cpu.sorted()[20])
-        print("VEHICLES: \(traffic.coaches.count) cars \(part.counts), \(world.triangles) triangles, \(world.calls) draws, graphics \(g) ms, prepare \(c) ms")
+        #expect(part.counts.whole + part.counts.simple > 100, "\(part.counts)")
+        // (no limits for the times: a test is built without the optimizer, and not on a phone)
+        func times(_ v: [Double]) -> String { [20, 38].map { String(format: "%.2f", v.sorted()[$0]) }.joined(separator: " / ") }
+        print("VEHICLES: \(traffic.coaches.count) cars \(part.counts), \(world.triangles) triangles, \(world.calls) draws; half and 95 %: graphics \(times(gpu.map { $0 * 1000 })) ms, prepare \(times(cpu)) ms")
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/many.png") }
     }
 }
