@@ -117,7 +117,12 @@ that fails is left out), adds its `TileSource` to the feed, and draws in the pas
 `WorldMap` is what `MapHost` sees of it all (`MapWorld`); its layer is made anew for each style, the renderer stays.
 
 Shaders are text in Swift, made into programs as the app starts: the Mac needs no Metal toolchain to build the app. `WorldRenderTests` makes all of them on the Mac, so a
-mistake in one fails a test and is not first seen on a phone.
+mistake in one fails a test and is not first seen on a phone. All parts are built at once, and what two of them share (stations and stops) is made once.
+
+### Before the map is opened
+The app opens on Now. 0.4 s after that page is there the world is made behind it, and the map draws its first picture to the end, so that opening it shows 3D in the first frame (`MapHost.makeWorldAhead`).
+It is left until the map is opened in Low Power Mode, on a hot phone, for who has not looked at the map in the last five starts, and at the start after one in which the app went meanwhile (`WorldAhead`).
+The diary below is not open for it: 3D is not on the screen.
 
 ### The land
 A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 380,000 triangles
@@ -385,7 +390,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 | 429, or 503 with `Retry-After` | the service is asked nothing for as long as it says, five minutes at most |
 | Low Data Mode | buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
 | The map is flat again | loading stops at once; after 20 s, or with a memory warning, all of it goes, but for the coarse land that is in the app |
-| Another page is in front of the map (`MapModel.isAsleep`) | no frames, no loading, and at once all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again |
+| Another page is in front of the map (`MapModel.isAway`) | the picture is finished first, at 30 frames a second and for 16 s at most (`WorldRenderer.isWhole`). Then the map sleeps (`isAsleep`): no frames, no loading, and all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again. The first position, or another theme, wakes it for one picture |
 | 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
 | A damaged tile or model | it is left out, a tile for a day; the decoders check every length and every index before they read |
 | A frame lost on the graphics chip (`MTLCommandBufferError.memoryless`) | stored targets for half a minute, and one step less detail; then memoryless ones again; pages it was to copy are made again |
@@ -396,7 +401,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 
 - **The diary** (`WorldDiary`, written by `WorldWatch`): frames and how many were late, the most memory, how long the world took to come in and to be all there, tiles from the network and the disk, detail given up, lost
   frames, memory warnings, heat. It is about the last time in 3D, stays on the iPhone, and is a line to copy in Settings › About. Nothing is sent.
-- **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it, or the app is not in front any more. Is the mark still set at the next start of the same
+- **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it (what is made behind that has a mark of its own, `WorldAhead`), or the app is not in front any more. Is the mark still set at the next start of the same
   build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
   why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.
 - **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`), and the setting says so.

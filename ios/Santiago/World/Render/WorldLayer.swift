@@ -85,7 +85,7 @@ final class WorldMap: MapWorld {
         themeChanged(host.theme)
         r.wantsFrame = { [weak self] in
             // (not from within a frame: the map would take it as part of this one)
-            DispatchQueue.main.async { if let self, !self.isCovered { self.layerNow?.setNeedsDisplay() } }
+            DispatchQueue.main.async { if let self, !self.isCovered || self.renderer.isBehind { self.layerNow?.setNeedsDisplay() } }
         }
         r.isHeld = { [weak host] in host?.isHeld ?? false }
         r.covering = { [weak host] all in host?.showsFlat = !all }
@@ -120,7 +120,8 @@ final class WorldMap: MapWorld {
         }
         // (begun in the background, by a place or a notice, the app is ended without a word)
         watch.isAway = UIApplication.shared.applicationState == .background
-        if !host.model.isAway, !host.model.isAsleep { watch.wanted(CACurrentMediaTime()) }
+        r.isBehind = host.model.isAway
+        if !host.model.isAsleep { watch.wanted(CACurrentMediaTime()) }
         r.context.isCalm = UIAccessibility.isReduceMotionEnabled
         WorldParts.add(to: r)
         // (after the solid things and before the vehicles: seen through houses, not through a train)
@@ -207,7 +208,16 @@ final class WorldMap: MapWorld {
     }
 
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
-    func asleep(_ now: Bool) { if now { renderer.sleep() } else { layerNow?.setNeedsDisplay() } }
+    func asleep(_ now: Bool) {
+        guard now else { layerNow?.setNeedsDisplay(); return }
+        renderer.isBehind = false
+        renderer.sleep()
+    }
+    func behind(_ now: Bool) {
+        renderer.isBehind = now
+        layerNow?.setNeedsDisplay()
+    }
+    var isWhole: Bool { renderer.isWhole }
     func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }

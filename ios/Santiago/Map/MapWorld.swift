@@ -36,6 +36,10 @@ protocol MapWorld: AnyObject {
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool)
     /// The map sleeps behind another page (`MapModel.isAsleep`), or is seen again.
     func asleep(_ now: Bool)
+    /// Another page lies over a map that is awake still: what is missing in its picture comes all the same, until `isWhole`.
+    func behind(_ now: Bool)
+    /// All of the picture is there: the map may sleep, and is there in the first frame again.
+    var isWhole: Bool { get }
     /// A finger has stopped the camera on its way.
     func stop()
     /// The most the map may tilt now: with more, the camera would be inside a mountain.
@@ -47,6 +51,8 @@ protocol MapWorld: AnyObject {
 }
 
 extension MapWorld {
+    func behind(_ now: Bool) {}
+    var isWhole: Bool { true }
     func laidOut(_ signs: [WorldSign], reserved: [CGRect]) {}
     func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double { height(at: c) }

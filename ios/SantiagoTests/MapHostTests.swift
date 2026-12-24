@@ -95,6 +95,34 @@ struct MapHostTests {
         #expect(world.sleeps == [true, false], "and the world in 3D with it")
     }
 
+    /// Left before all of its picture had come, it goes on behind the other page until that is there: opened again, nothing is missing.
+    @Test func aMapSleepsOnceItsWorldIsWhole() async {
+        let world = World("one")
+        world.isWhole = false
+        host.world = world
+        model.in3D = true
+        host.dozes = .milliseconds(20)
+        model.isAway = true
+        #expect(world.behinds == [true])
+        try? await Task.sleep(for: .milliseconds(60))
+        #expect(!model.isAsleep && !host.view.map.isHidden)
+        world.isWhole = true
+        #expect(await until { model.isAsleep && host.view.map.isHidden })
+        model.isAway = false
+        #expect(world.behinds == [true, false] && world.sleeps == [true, false])
+    }
+
+    /// Without a network it never is: the map sleeps all the same.
+    @Test func aWorldThatIsNeverWholeDoesNotKeepTheMapAwake() async {
+        let world = World("one")
+        world.isWhole = false
+        host.world = world
+        model.in3D = true
+        host.dozes = .milliseconds(8)
+        model.isAway = true
+        #expect(await until { model.isAsleep && host.view.map.isHidden })
+    }
+
     /// A tilted map that jumps tells the world: the land there may be a thousand metres higher, and the place would not be in the middle.
     @Test func theWorldKnowsOfAJump() async throws {
         #expect(await until { layer.settled > 0 })
@@ -192,6 +220,8 @@ struct MapHostTests {
         var flights: [(to: CLLocationCoordinate2D, takes: Double)] = [], sleeps: [Bool] = []
         func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { flights.append((c, takes)) }
         func asleep(_ now: Bool) { sleeps.append(now) }
+        var isWhole = true, behinds: [Bool] = []
+        func behind(_ now: Bool) { behinds.append(now) }
         func stop() {}
         func themeChanged(_ t: MapTheme) {}
         func shapesChanged() {}
@@ -704,8 +734,7 @@ struct MapHostTests {
         #expect(model.moves == moves + 1)
     }
 
-    /// The first position comes when the map sleeps: it is woken for a picture of the place, and sleeps on. Not where the world covers it, which would
-    /// have no land there yet.
+    /// The first position comes when the map sleeps: it is woken for a picture of the place, in 3D too, and sleeps on.
     @Test(arguments: [false, true]) func theFirstPositionWakesAMapThatSleeps(inWorld: Bool) async {
         let name = "map-host-tests-first-\(inWorld)", defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
@@ -717,12 +746,14 @@ struct MapHostTests {
         screen.layoutIfNeeded()
         model.isAway = true
         #expect(await until { host.view.map.isHidden && model.isAsleep })
+        let world = World("world")
         if inWorld {
-            host.world = World("world")
+            host.world = world
             host.showsFlat = false
         }
         model.located(Self.hb)
-        #expect(host.view.map.isHidden == inWorld && model.isAsleep, "for the layers it sleeps on")
+        #expect(!host.view.map.isHidden && model.isAsleep, "for the layers it sleeps on")
+        #expect(world.behinds == (inWorld ? [true] : []), "the world gets its land there meanwhile")
         #expect(abs(host.frame.center.latitude - Self.hb.latitude) < 1e-4 && abs(host.frame.zoom - 15) < 0.05)
         #expect(await until { host.view.map.isHidden })
         model.located(Self.c(8.55, 47.38))

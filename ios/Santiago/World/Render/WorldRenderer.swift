@@ -55,7 +55,15 @@ final class WorldRenderer {
     /// Seconds the last frame took of the main thread.
     private(set) var cpu = 0.0
     /// Keeps the numbers of this iPhone, and says when it is too much for it.
-    var watch: WorldWatch?
+    var watch: WorldWatch? { didSet { watch?.isBehind = isBehind } }
+    /// Another page lies over the map, and what is missing is still being got. Such frames are few on purpose: they say nothing about the phone, and the diary is not open.
+    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0 } } }
+    /// Nothing of the picture is on its way: the world has taken the flat map's place, whole, or the map lies flat.
+    var isWhole: Bool {
+        guard !isLoading else { return false }
+        guard let camera, camera.pitch > WorldFrame.flat, isBuilt, !parts.isEmpty else { return true }
+        return blend == 1 && growing == 1 && !context.feed.isBusy && parts.allSatisfy(\.isReady)
+    }
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
     /// Seconds between the last two frames.
@@ -172,7 +180,7 @@ final class WorldRenderer {
         let step = last == 0 ? 0 : began - last
         last = began
         // (a frame that had time says nothing about whether the phone keeps up, nor does the first second, when all is made new)
-        if keepsUp, step > 0 {
+        if keepsUp, !isBehind, step > 0 {
             if hadTime { if isStill { budget.rest(min(step, 1)) } } else if blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, draws: context.calls, loads: context.feed.delivered > 0) }
         }
         if blend == 0 || step == 0 { cameAt = began }
@@ -366,13 +374,15 @@ final class WorldRenderer {
     }
 
     /// Another page lies over the map and it draws no more frames: nothing is loaded, and what can be had again goes. What is in the picture
-    /// stays, so that it is there again in the first frame, all of it.
+    /// stays, so that it is there again in the first frame, all of it. That is also what has come for a picture that was not whole yet.
     func sleep() {
         watch?.close()
         context.feed.rest()
         pausing?.cancel()
         last = 0
+        context.isSeen = blend > 0 || camera.map { $0.pitch > WorldFrame.flat } ?? false
         shrink()
+        context.isSeen = blend > 0
     }
 
     /// The map is flat: nothing more is loaded, and after a while what can be had again goes.

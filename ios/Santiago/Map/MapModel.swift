@@ -99,7 +99,13 @@ final class MapModel {
     var showsJourney = false
     /// Nothing of the map can be seen: another page is on show, or the camera, a station or a piste map lies over the whole screen. The
     /// shell sets it.
-    var isAway = false { didSet { if isAway != oldValue { host?.awayChanged() } } }
+    var isAway = false {
+        didSet {
+            guard isAway != oldValue else { return }
+            if !isAway { looksAtMap() }
+            host?.awayChanged()
+        }
+    }
     /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
     var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }
     /// The app is in the background (a followed trip goes on there). `MapHost` says so.
@@ -176,10 +182,20 @@ final class MapModel {
         let isScene = false
         #endif
         if Self.has3D, !isScene { start = WorldDiary.start(in: defaults) }
+        ahead.start(build: WorldDiary.app)
+        ahead.keep(in: defaults)
         in3D = Self.has3D && wants3D && start == .asChosen
         if start == .off { fall = .ended }
         return wants3D && start != .off
     }
+    /// Whether 3D is made before anybody looks at the map.
+    @ObservationIgnored private lazy var ahead = WorldAhead.last(in: defaults)
+    var mayMake3DAhead: Bool {
+        let p = ProcessInfo.processInfo
+        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical)
+    }
+    func makes3DAhead(_ now: Bool) { if ahead.making(now) { ahead.keep(in: defaults) } }
+    private func looksAtMap() { if ahead.looked() { ahead.keep(in: defaults) } }
     /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 

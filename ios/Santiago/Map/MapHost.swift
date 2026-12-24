@@ -105,7 +105,7 @@ final class MapHost: NSObject {
             return
         }
         refreshTheme()
-        makeWorld()
+        if model.isAway { makeWorldAhead() } else { makeWorld() }
         place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
         // (what covers the map is still being laid out: until something else is asked for this place is the middle of what is free)
         lastFit = ({ [unowned self] in Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)) }, .infinity)
@@ -480,10 +480,7 @@ final class MapHost: NSObject {
         lastFit?.until = .infinity
         guard LiveGeo.distM(was.center, c) > 100 || abs(was.zoom - 15) > 0.5 else { return }
         isDrawn = false
-        // (not where the world covers the flat map: it asks for no frames while nobody sees it, and its land there would not be loaded yet)
-        guard model.isAsleep, showsFlat else { return }
-        map.isHidden = false
-        fallAsleep()
+        wakeForPicture()
     }
 
     // MARK: The tilt
@@ -494,7 +491,31 @@ final class MapHost: NSObject {
     private func lie(at zoom: Double) -> Double { model.in3D ? tilt.pitch(at: zoom) : 0 }
 
     /// Only once it is wanted: a map that stays flat is MapLibre's alone.
-    private func makeWorld() { if model.in3D, world == nil { world = WorldMap(self, device: MTLCreateSystemDefaultDevice()) } }
+    private func makeWorld() {
+        ahead?.cancel()
+        ahead = nil
+        if model.in3D, world == nil { world = WorldMap(self, device: MTLCreateSystemDefaultDevice()) }
+    }
+
+    /// Under way until the page in front has been drawn.
+    private var ahead: Task<Void, Never>?
+    private static let afterFirst = Duration.milliseconds(400)
+    /// While another page is on show: nobody is to wait for it when the map is opened. Not in the way of the app's first picture.
+    private func makeWorldAhead() {
+        guard ahead == nil, world == nil, model.in3D, model.mayMake3DAhead else { return }
+        ahead = Task(priority: .utility) { [weak self] in
+            guard (try? await Task.sleep(for: Self.afterFirst)) != nil, let self, !isClosed else { return }
+            ahead = nil
+            // (begun in the background, by a place or a notice: once somebody is there, `cameBack`)
+            guard UIApplication.shared.applicationState != .background else { return }
+            makeWorld()
+            wakeForPicture()
+            tellAhead()
+        }
+    }
+
+    /// 3D is being made behind another page: were the app to go now, the next start leaves it.
+    private func tellAhead() { model.makes3DAhead(world != nil && model.isAway && !map.isHidden && !model.isBehind) }
 
     /// 3D was switched on or off.
     func tiltChanged() {
@@ -603,6 +624,7 @@ final class MapHost: NSObject {
         world?.themeChanged(now)
         if MapStyle(now) != ground {
             ground = MapStyle(now)
+            isDrawn = false
             pictures.withLock { $0 = PictureWatch() }
             view.cover(nil)
             style = nil
@@ -614,6 +636,7 @@ final class MapHost: NSObject {
         for s in surfaces { for a in s.markers.values { a.view?.update(theme: theme, heading: frame.heading, animated: false) } }
         for s in surfaces { s.layer?.themeChanged(theme) }
         namesSoon()
+        wakeForPicture()
     }
 
     let warmUp = MapWarmUp()
@@ -632,7 +655,11 @@ final class MapHost: NSObject {
     /// map is drawn to its end, so that it is there when its page is opened.)
     func awayChanged() {
         fallingAsleep?.cancel()
+        map.preferredFramesPerSecond = model.isAway ? Self.behind : .maximum
         guard model.isAway else {
+            // (it may not have been made, or not yet)
+            if isReady { makeWorld() }
+            world?.behind(false)
             guard model.isAsleep else { return }
             (map.isHidden, model.isAsleep) = (false, false)
             world?.asleep(false)
@@ -640,27 +667,48 @@ final class MapHost: NSObject {
             travellerChanged()
             return
         }
+        world?.behind(true)
         fallAsleep()
     }
+    /// Frames a second behind another page: the ones of that page come first.
+    private static let behind = MLNMapViewPreferredFramesPerSecond.lowPower
 
+    /// (what is missing is waited for 16 seconds at most: without a network it does not come)
     private func fallAsleep() {
         fallingAsleep?.cancel()
         fallingAsleep = Task { [weak self] in
-            for _ in 0..<8 {
-                guard let wait = self?.dozes, (try? await Task.sleep(for: wait)) != nil else { return }
-                if self?.isDrawn ?? true { break }
+            var whole = 0
+            for n in 0..<32 {
+                guard let doze = self?.dozes, (try? await Task.sleep(for: n == 0 ? doze : doze / 4)) != nil else { return }
+                // (twice: for a moment nothing is on its way between a tile and what is made of it)
+                whole = self?.isWhole ?? true ? whole + 1 : 0
+                if whole > 1 { break }
             }
             guard let self, !Task.isCancelled else { return }
             (map.isHidden, model.isAsleep) = (true, true)
             world?.asleep(true)
+            tellAhead()
         }
     }
 
+    /// The picture of where the map is has been drawn, in 3D where it is to be.
+    private var isWhole: Bool { isDrawn && ahead == nil && (!model.in3D || world?.isWhole ?? true) }
+
+    /// It sleeps, and shows something else from now on: one picture of that, and it sleeps again.
+    private func wakeForPicture() {
+        guard model.isAsleep else { return }
+        map.isHidden = false
+        world?.behind(true)
+        fallAsleep()
+    }
+
     @objc private func shortOfMemory() { spare = [] }
-    @objc private func wentBehind() { model.isBehind = true }
+    @objc private func wentBehind() { model.isBehind = true; tellAhead() }
     @objc private func cameBack() {
         model.isBehind = false
         refreshTheme(comingBack: true)
+        if isReady, model.isAway { makeWorldAhead() }
+        tellAhead()
         if !model.isAsleep { picturesSeen() }
     }
 
