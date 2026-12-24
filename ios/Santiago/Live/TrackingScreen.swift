@@ -20,7 +20,10 @@ struct TrackingScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
                         VStack(alignment: .leading, spacing: 20) {
-                            if let g = tracking.guidance { NowHead(guidance: g) }
+                            VStack(alignment: .leading, spacing: 8) {
+                                if let g = tracking.guidance { NowHead(guidance: g) }
+                                if let s = tracking.stale { QuietLine(text: Text(verbatim: s.text), symbol: s.isOffline ? "wifi.slash" : "clock.arrow.circlepath") }
+                            }
                             hint
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }

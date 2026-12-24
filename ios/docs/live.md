@@ -92,6 +92,8 @@ What is booked is kept on the device. If the app was ended on the way, it offers
 it again by its rides (or one with others before or after them), from the stop of its first ride, and the card says from where; "End" takes the alarms back, as does starting another one,
 and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they will still come.
 A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
+Without a network (a tunnel), or when no live times have come for 75 s, the page says so under what to do now, and the Live Activity too: "Offline · check times at the stop",
+"Live times unavailable" (`JourneyTimeline.stale`, as on a journey's page). Once the network is back they are asked for at once.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
 "Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
 (`FollowedTrip`: its ends, the via with what is left of the stay), never from the fields of the timetable page, which may be closed or on another

@@ -17,6 +17,14 @@ final class LiveTripNowTests: XCTestCase {
         TripNow(m.f, try XCTUnwrap(m.f.guidance(now: m.now)), now: m.now)
     }
 
+    /// In a tunnel the lock screen says it as well, before what may be cut off.
+    func testOldLiveTimesAreSaidFirst() throws {
+        var m = traveller()
+        for s in stride(from: 0.0, through: 100, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }
+        let g = try XCTUnwrap(m.f.guidance(now: m.now)), fresh = TripNow(m.f, g, now: m.now).detail, old = TripNow(m.f, g, stale: "Live times unavailable", now: m.now).detail
+        XCTAssertEqual(old, ["Live times unavailable", fresh].compactMap { $0 }.joined(separator: " · "))
+    }
+
     func testTheClockRunsDownToTheDepartureThenToTheArrival() throws {
         var m = traveller()
         for s in stride(from: 0.0, through: 100, by: 10) { m.fix(300 * s / 230, 0, start + 60 + s) }

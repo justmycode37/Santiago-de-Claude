@@ -21,9 +21,9 @@ final class TripActivity {
     }
 
     /// The followed journey as it is now. `isVisible`: only then may iOS be asked for a new one.
-    func show(_ f: TripFollower, _ g: Guidance, now: Double, isVisible: Bool) {
+    func show(_ f: TripFollower, _ g: Guidance, stale: String? = nil, now: Double, isVisible: Bool) {
         if activity?.activityState == .dismissed { return } // (swiped away: that is their wish until the next journey)
-        var state = TripNow(f, g, now: now)
+        var state = TripNow(f, g, stale: stale, now: now)
         if let a = ahead { if a.until > .now, let s = TripNow(ahead: a.step, of: f) { state = s } else { ahead = nil } }
         // (its clocks run by the phone's, which may be off)
         state = state.onPhone(ahead: shift.ahead(trip: now, phone: Date().timeIntervalSince1970))

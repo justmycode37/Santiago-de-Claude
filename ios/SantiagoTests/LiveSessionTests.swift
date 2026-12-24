@@ -92,13 +92,14 @@ final class LiveSessionTests: XCTestCase {
     ///   - ways: those through the 3D stations
     ///   - walk: the engine's
     private func restart(reopen: ((SharedJourney) async -> JourneyStore.Reopened)? = nil, ways: @escaping (Set<StationAsk>) async -> [StationAsk: StationWay] = { _ in [:] },
-                         walk: @escaping @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk = { _ in throw KanteError(reason: .down) }) {
+                         walk: @escaping @Sendable (Kante_V1_WalkRequest) async throws -> Kante_V1_Walk = { _ in throw KanteError(reason: .down) },
+                         online: @escaping () -> Bool = { true }) {
         let rides = rides!, clock = EngineClock()
         reminders = ReminderCenter(center: notices, defaults: defaults, now: { clock.now() })
         let engine = JourneyEngine(known: { nil }, ready: { nil }, plan: { _ in throw KanteError(reason: .down) }, walk: walk,
                                    trip: { await rides.trip($0) }, saveShare: { _ in throw KanteError(reason: .down) }, share: { _ in throw KanteError(reason: .down) })
         tracking = TrackingStore(app: app, live: LiveVehiclesStore(app: app, clock: clock), reminders: reminders, clock: clock, engine: engine, defaults: defaults, reopen: reopen,
-                                 stationWays: ways)
+                                 stationWays: ways, online: online)
     }
     /// The app was ended while the train `id` was followed, and is started again.
     private func leaveOff(_ id: String = "old", in minutes: Double = 5, reopen: @escaping (SharedJourney) async -> JourneyStore.Reopened) async {
@@ -352,6 +353,29 @@ final class LiveSessionTests: XCTestCase {
         // the app was ended and is open again, unanswered: heard as well
         await leaveOff("b", in: -27) { _ in .gone }
         XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound])
+    }
+
+    /// Into a tunnel: the page says that the times are old, and out of it they are asked for at once, whatever was asked for inside.
+    func testOutOfATunnelTheLiveTimesAreAskedForAtOnce() async throws {
+        var isOnline = true
+        restart(online: { isOnline })
+        list("a", in: 5)
+        await rides.tell(.with { t in
+            t.tripID = "trip-a"
+            t.liveInfo.state = .predicted
+        })
+        tracking.start(journeyID: "a")
+        await until("it is asked for") { await rides.asked.count == 1 }
+        await rides.answer()
+        await until("its live times are there") { tracking.trip?.hasHeard(ride: 0) == true }
+        XCTAssertNil(tracking.stale)
+        isOnline = false
+        await until("it is said") { tracking.stale == .init(text: "Offline · check times at the stop", isOffline: true) }
+        let asked = await rides.asked.count
+        XCTAssertEqual(asked, 1, "not half a minute later yet")
+        isOnline = true
+        await until("they are asked for") { await rides.asked.count == 2 }
+        await until("nothing is old") { tracking.stale == nil }
     }
 
     /// In a pocket and without an answer of the engine: the train has gone by its timetable, and they are still far from it on the way there.
