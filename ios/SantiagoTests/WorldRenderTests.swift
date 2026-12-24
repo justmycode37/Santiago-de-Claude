@@ -78,7 +78,7 @@ import Testing
         await p.draw(to)
         let isThere = try await p.rest(to) { try astray(fine) < 0.5 }
         #expect(isThere, "\(name)")
-        if before == fine { #expect(p.renderer.frame?.shift == before && p.renderer.frame?.raised == 0) }
+        if before == fine { #expect(p.renderer.frame?.shift == before && p.renderer.raised == 0) }
     }
 
     /// The numbers in the shaders' own structures lie where Swift puts them.
