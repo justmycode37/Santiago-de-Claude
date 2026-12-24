@@ -76,7 +76,7 @@ struct TrackingScreen: View {
         if tracking.gpsOff {
             hint("Location is off: the journey is followed by its timetable.", "Turn it on in Settings") { open(UIApplication.openSettingsURLString) }
         } else if tracking.gpsRough {
-            hint("Precise location is off: the journey is followed by its timetable.", "Allow it for now") { app.location.askForPrecise() }
+            hint("Precise location is off: the journey is followed by its timetable.", "Use exact location") { app.location.askForPrecise() }
         } else if reminders.isDenied, app.settings.settings.alightBuzz || app.settings.settings.tripNotice {
             hint("Notifications are off: with the app closed nothing tells you when to get off.", "Turn them on in Settings") { open(UIApplication.openNotificationSettingsURLString) }
         }

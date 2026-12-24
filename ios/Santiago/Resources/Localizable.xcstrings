@@ -5315,28 +5315,6 @@
         }
       }
     },
-    "Allow it for now": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vorerst erlauben"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’autoriser pour l’instant"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Consenti per ora"
-          }
-        }
-      }
-    },
     "Allow it in Settings to see where you are and plan from there.": {
       "localizations": {
         "de": {
@@ -49847,6 +49825,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Usa invece una foto"
+          }
+        }
+      }
+    },
+    "Use exact location": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genauen Standort verwenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser la position exacte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa la posizione esatta"
           }
         }
       }

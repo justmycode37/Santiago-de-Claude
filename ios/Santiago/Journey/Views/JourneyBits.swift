@@ -163,7 +163,7 @@ struct RoughStartNote: View {
         VStack(alignment: .leading, spacing: 10) {
             QuietLine(text: Text("Precise location is off: your start may be a few kilometres off."), symbol: "location.slash", color: Palette.warn)
             WrapLayout(spacing: 8, lineSpacing: 8) {
-                Button("Allow it for now") { app.location.askForPrecise(to: .plan) }.buttonStyle(.chip())
+                Button("Use exact location") { app.location.askForPrecise(to: .plan) }.buttonStyle(.chip())
                 Button("Choose a start") { app.tripSheet = .end(.from) }.buttonStyle(.chip())
             }
         }
