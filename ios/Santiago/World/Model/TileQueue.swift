@@ -29,8 +29,10 @@ nonisolated struct TileQueue: Sendable {
     private var failed: [Job: (tries: Int, until: Double)] = [:]
     /// Until when a source is asked nothing.
     private var pauses: [Int: Double] = [:]
-    /// Consecutive bare 503s per host; pauses the host starting at 2 s once three occur in a row.
+    /// Consecutive bare 503s per host; pauses the host starting at 2 s once three occur in a row (at most once per pause).
     private var hostUnavailable: [String: Int] = [:]
+    private var hostPauseBegan: [String: Double] = [:]
+    private var startedAt: [Job: Double] = [:]
 
     private func hostKey(for source: Int) -> String {
         if let h = host[source], !h.isEmpty { return h }
@@ -90,6 +92,7 @@ nonisolated struct TileQueue: Sendable {
         let rest = (fastPicked + slowPicked.dropFirst(reserved)).sorted(by: isBefore).prefix(max(0, room - reserved))
         let next = (keptSlow + rest).sorted(by: isBefore).map(\.job)
         running.formUnion(next)
+        for job in next { startedAt[job] = now }
         return next
     }
 
@@ -99,10 +102,13 @@ nonisolated struct TileQueue: Sendable {
     /// - Returns: whether it is still wanted
     @discardableResult mutating func finish(_ job: Job, _ outcome: Outcome, now: Double) -> Bool {
         running.remove(job)
+        let started = startedAt.removeValue(forKey: job) ?? now
         switch outcome {
         case .tile, .empty:
             failed[job] = nil
-            hostUnavailable[hostKey(for: job.source)] = 0
+            let key = hostKey(for: job.source)
+            hostUnavailable[key] = 0
+            hostPauseBegan[key] = nil
             return wishes.removeValue(forKey: job) != nil
         case .failed:
             let tries = (failed[job]?.tries ?? 0) + 1
@@ -113,10 +119,14 @@ nonisolated struct TileQueue: Sendable {
             let tries = (failed[job]?.tries ?? 0) + 1
             failed[job] = (tries, now + min(30, pow(2, Double(tries))))
             let key = hostKey(for: job.source)
-            let streak = (hostUnavailable[key] ?? 0) + 1
-            hostUnavailable[key] = streak
-            if streak >= 3 {
-                pauseHost(of: job.source, until: now + min(30, pow(2, Double(streak - 2))))
+            // Count at most one escalation per pause: ignore answers while paused or from requests started before the pause began.
+            if (pauses[job.source] ?? 0) <= now, started > (hostPauseBegan[key] ?? -.infinity) {
+                let streak = (hostUnavailable[key] ?? 0) + 1
+                hostUnavailable[key] = streak
+                if streak >= 3 {
+                    hostPauseBegan[key] = now
+                    pauseHost(of: job.source, until: now + min(30, pow(2, Double(streak - 2))))
+                }
             }
             return false
         case let .busy(seconds):
@@ -125,7 +135,10 @@ nonisolated struct TileQueue: Sendable {
         }
     }
 
-    mutating func cancelled(_ job: Job) { running.remove(job) }
+    mutating func cancelled(_ job: Job) {
+        running.remove(job)
+        startedAt[job] = nil
+    }
 
     /// When something that failed is to be asked for again.
     var nextTry: Double? {

@@ -283,6 +283,25 @@ import Testing
         q.finish(first, .unavailable, now: 16)
         #expect(!q.start(now: 16, upTo: 1, maxSlow: 0, matching: { $0.source == 0 }).isEmpty, "streak must reset after a tile succeeds")
 
+        // 2b. Burst of 16 simultaneous bare 503s counts as one pause (2 s), NOT 30 s; the next failure after that pause extends to 4 s.
+        var burst = TileQueue()
+        burst.host = [0: "3d.geo.admin.ch", 1: "3d.geo.admin.ch"]
+        burst.want(0, (0..<20).map { TileQueue.Wish(key: TileKey(12, $0, 0), rank: Float($0)) })
+        burst.want(1, [TileQueue.Wish(key: TileKey(11, 99, 0), rank: 50)])
+        let wave = burst.start(now: 100, upTo: 16, maxSlow: 0, matching: { $0.source == 0 })
+        #expect(wave.count == 16)
+        // All 16 in-flight requests return bare 503 together at t=100 (and even a straggler returning at t=102.1 must not escalate).
+        for job in wave.prefix(15) { burst.finish(job, .unavailable, now: 100) }
+        #expect(burst.start(now: 101, upTo: 4, maxSlow: 0, matching: { $0.source == 0 || $0.source == 1 }).isEmpty, "burst of 503s must pause host for 2 s")
+        // Straggler from the same pre-pause wave returning after t=102 must NOT escalate to 4 s.
+        burst.finish(wave[15], .unavailable, now: 102.1)
+        let afterTwoSec = burst.start(now: 102.2, upTo: 1, maxSlow: 0, matching: { $0.source == 1 })
+        #expect(afterTwoSec.count == 1, "16 simultaneous bare 503s must pause only 2 s, not escalate to 30 s")
+        // A NEW request started after the 2 s pause failing with bare 503 escalates to 4 s (until t=106.2).
+        burst.finish(afterTwoSec[0], .unavailable, now: 102.2)
+        #expect(burst.start(now: 105.5, upTo: 4, maxSlow: 0, matching: { $0.source == 0 || $0.source == 1 }).isEmpty, "next failure after 2 s pause must escalate to 4 s")
+        #expect(burst.start(now: 106.3, upTo: 1, maxSlow: 0, matching: { $0.source == 0 }).count == 1)
+
         // 3. WorldContext.lean updates feed.isConstrained immediately (even before the first LandPart.prepare frame).
         guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
         let leanFolder = FileManager.default.temporaryDirectory.appending(path: "load-firstlean-\(UUID().uuidString)")
