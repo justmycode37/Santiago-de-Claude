@@ -59,9 +59,10 @@ struct LocationPlanTests {
     @Test func afterABreakTheNextFixCounts() {
         var sieve = FixSieve()
         let at = LatLon(lat: 46.948, lon: 7.44)
-        #expect(sieve.passes(at, time: 1000, .coarse) && !sieve.passes(at, time: 1059, .coarse) && sieve.passes(at, time: 1060, .coarse))
-        #expect(sieve.passes(at, time: 500, .coarse))
-        #expect(!sieve.passes(at, time: 505, .ride) && sieve.passes(at, time: 505, nil), "back in front: each one")
+        func passes(_ time: Double, _ s: FixSpacing?) -> Bool { sieve.passes(at, time: time, s) }
+        #expect(passes(1000, .coarse) && !passes(1059, .coarse) && passes(1060, .coarse))
+        #expect(passes(500, .coarse))
+        #expect(!passes(505, .ride) && passes(505, nil), "back in front: each one")
     }
 
     /// A day on skis or a bike is a reason of its own, beside the journey's.
