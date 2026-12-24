@@ -23,8 +23,6 @@ final class TrackingStore {
     /// How far along the whole trip, 0…1.
     private(set) var share = 0.0
     private(set) var isArrived = false
-    /// Live times and position are followed already (from half an hour before the start).
-    private(set) var isLive = false
     /// The live times shown are old: without a network, in a tunnel, or because nothing has come for a while.
     private(set) var stale: StaleTimes?
     /// The step they are on. (`place` moves with every fix: a list of steps that read it would be built again every second.)
@@ -127,7 +125,8 @@ final class TrackingStore {
         self.online = online ?? { app.journeys.isOnline }
         camera = FollowCamera(app: app)
         reminders.heard = { [weak self] in self?.heard() }
-        camera.here = { [weak self] in self?.cameraHere }
+        camera.here = { [weak self] in self.flatMap { s in s.follower?.here(now: s.now) } }
+        camera.place = { [weak self] in self.flatMap { s in s.follower?.hereByClock(now: s.now) } }
         camera.course = { [weak self] in self.flatMap { s in s.follower?.course.fresh(now: s.now * 1000) } }
     }
 
@@ -191,6 +190,7 @@ final class TrackingStore {
 
     /// Follows `f`, a journey just started or planned on from where they are.
     private func begin(_ f: TripFollower, id: String) {
+        forgetFocus()
         (follower, planned, watch) = (f, f.trip, WalkWatch(f.trip))
         ids.insert(id)
         journeyID = id
@@ -261,9 +261,10 @@ final class TrackingStore {
         (loop, follower, planned, watch, own, near) = (nil, nil, nil, nil, nil, [:])
         (ids, ride, arrivedAt, feel) = ([], RideWatch(), nil, TripFeel())
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
-        (share, isByPosition, isArrived, isLive, isReplanning, wantsReplan) = (0, false, false, false, false, false)
+        (share, isByPosition, isArrived, isReplanning, wantsReplan) = (0, false, false, false, false)
         (currentStep, mapProgress, mapWays) = (nil, nil, [:])
         (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
+        forgetFocus()
         app.journeys.followedID = nil
         app.location.onFix = nil
         app.location.setTracking(.off)
@@ -317,10 +318,10 @@ final class TrackingStore {
         if guidance != g { guidance = g }
         set(\.wantsReplan, g?.replan == true)
         if place != at { place = at }
+        if currentStep != at?.i { forgetFocus() }
         set(\.currentStep, at?.i)
         set(\.isByPosition, f.activeTrack(now: now) != nil)
         set(\.isArrived, f.track?.arrived == true)
-        set(\.isLive, f.isLive(now: now))
         set(\.stale, staleTimes(f, now: now))
         set(\.riding, f.riding)
         set(\.firstUnboarded, f.firstUnboarded(now: now))
@@ -672,15 +673,34 @@ final class TrackingStore {
 
     // MARK: The map
 
-    private var cameraHere: FollowCamera.Here? {
-        let now = now
-        guard let f = follower, f.isLive(now: now), f.hasPosition(now: now), let p = f.shownPosition(now: now) else { return nil }
-        var here = FollowCamera.Here(position: p)
-        guard let h = f.heading(now: now), let t = f.track else { return here }
-        (here.onRide, here.bearing) = (h.onRide, h.bearing)
-        let st = f.trip.steps[t.i]
-        if h.onRide, let a = st.depAt?.coordinate, let b = st.arrAt?.coordinate { here.span = (LiveGeo.distM(a, b), st.stopAt.count) }
-        return here
+    /// "Back to where you are" has something to go to.
+    var canGoBack: Bool { isTracking && camera.state != .on && !gpsOff && !gpsRough }
+
+    /// The step the map looks at in place of them.
+    private(set) var focus: StepFocus?
+    /// A step on the map; nil: the map comes back to the traveller.
+    func look(at f: StepFocus?) {
+        guard let trip else { return }
+        focus = f
+        guard let f else {
+            app.journeys.focusedPart = nil
+            if camera.state != .on { camera.start() }
+            return
+        }
+        app.journeys.focusedPart = trip.part(ofStep: f.step)
+        camera.pause()
+        if app.detent == .large { app.detent = .half }
+        if let n = f.direction, case let all = trip.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
+            app.map.fit(all[n].coordinates, maxZoom: 18.5)
+        } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
+            app.map.show(at, zoom: 18)
+        } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: 17) }
+    }
+    /// The trip has gone on, or the map is somebody else's: it stays where it is.
+    func forgetFocus() {
+        guard focus != nil else { return }
+        focus = nil
+        app.journeys.focusedPart = nil
     }
 
     /// The vehicles of the ride under way and the next, at any zoom; the one they are on is ringed.

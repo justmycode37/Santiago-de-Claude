@@ -9,6 +9,7 @@ struct JourneysScreen: View {
     @Environment(JourneyStore.self) private var store
     @Environment(SettingsStore.self) private var settings
     @Environment(TrackingStore.self) private var tracking
+    @Environment(LiveVehiclesStore.self) private var vehicles: LiveVehiclesStore?
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
     @Environment(SearchStore.self) private var search
@@ -340,7 +341,7 @@ struct JourneysScreen: View {
     private func aim() {
         guard store.phase == .loading, let ends = store.asked else { return }
         store.aimed = nil
-        guard app.page == .map else { return }
+        guard !app.followsOnMap(vehicle: vehicles?.followedKey), app.page == .map else { return }
         JourneyMapLayer.fit(ends: ends, app: app)
         store.aimed = app.map.moves
     }
@@ -349,6 +350,7 @@ struct JourneysScreen: View {
     /// and not while a step has the camera; back from one it is shown whole again. A new trip's ends are seen already: it moves once more only where
     /// the way goes out of sight, and not once the traveller has moved it.
     private func fitSelected() {
+        guard !app.followsOnMap(vehicle: vehicles?.followedKey) else { return }
         let looksAtStep = store.focusedPart != nil && app.path.last != .journeys
         guard JourneyFit.shouldFit(last: store.fitted, key: fitKey, focused: looksAtStep), let j = store.selected else { return }
         let aimed = store.aimed

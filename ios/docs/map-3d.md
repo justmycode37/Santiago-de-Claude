@@ -320,6 +320,7 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
   the spot. The spot or the summit's line is in the same picture (`NamePicture`). The typeface is not in the app: it is fetched and kept like a tile.
   It has all of Latin-1 and Latin Extended-A; a letter it lacks is written without its accent.
 - **On the screen** all names lie in one picture (`NameAtlas`, 8 MB), and a frame draws them with one call: the shader puts each upright at its place, so nothing is done per name on the main thread.
+  Where finer land comes a name goes to its new height softly, in the shader too, in 0.3 s as the map's own signs do (`SignGround`; at once with Reduce Motion).
   Pictures of new names are copied into it by the graphics chip between two frames (`NameLoad`), so nothing is written where one on its way reads.
   They are drawn into the map's own pass after the world (`WorldPart.over`): at full sharpness whatever the world is drawn at, and under the map's own signs.
 - **Which are shown** is worked out by an actor (`NameMaker`, `NameBoard`) with a copy of the camera and of the land's heights, at most four times a second and once more at the end of a move; other colours at once. The map tells it where

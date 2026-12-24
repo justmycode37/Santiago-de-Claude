@@ -234,6 +234,17 @@ final class AppModel {
         page = back
     }
 
+    /// The map goes with the traveller, or with `vehicle`: a list that lies under them and changes leaves it alone.
+    func followsOnMap(vehicle: String?) -> Bool {
+        mapPath.contains {
+            switch $0 {
+            case .tracking: true
+            case .vehicle(let key): key == vehicle
+            default: false
+            }
+        }
+    }
+
     /// (a trip that was open there is over with it, unless it is being followed: `journeyLinks`)
     func popToRoot() { path.removeAll() }
 
