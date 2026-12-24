@@ -256,14 +256,14 @@ nonisolated struct RideHeightsTests {
 /// The store of the ways that are ridden on, over a land of the test's own.
 struct WorldRidesTests {
     private final class World: RideWorld {
-        var ridesVersion = SIMD3(1, 0, 0), is = RideUnder(land: [TileKey(14, 0, 0)]), sea = 500.0
+        var ridesVersion = SIMD3(1, 0, 0), what = RideUnder(land: [TileKey(14, 0, 0)]), sea = 500.0
         /// How much it climbs to the east, metres a metre.
         var climb = 0.0
         var hasLand = true, squares: [MercatorRect] = []
         func under(_ square: MercatorRect) -> (what: RideUnder, make: @Sendable () -> RideGround)? {
             squares.append(square)
             let sea = sea, climb = climb
-            return hasLand ? (`is`, { RideHeightsTests.ground { sea + climb * $0 } }) : nil
+            return hasLand ? (what, { RideHeightsTests.ground { sea + climb * $0 } }) : nil
         }
     }
     private let world = World()
