@@ -344,6 +344,22 @@ struct MapHostTests {
         model.remove(other)
     }
 
+    /// Land hides the more important one of two signs on one spot: the other is there.
+    @Test func aSignBehindLandLeavesItsRoom() async throws {
+        #expect(await until { layer.settled > 0 })
+        let world = World("one"), hill = Self.c(8.5403, 47.3779)
+        world.land = { abs($0.longitude - hill.longitude) < 1e-5 }
+        host.world = world
+        model.setCamera(pitch: 50, duration: 0)
+        #expect(await until { host.frame.pitch > 40 })
+        func sign(_ id: String, _ at: CLLocationCoordinate2D, _ importance: Double) -> MapMarker { marker(id, at) { ($0.band, $0.importance, $0.rank) = (.places, importance, .place) } }
+        layer.surface.setMarkers([sign("bar", Self.hb, 5), sign("bike", hill, 0)])
+        let bar = try #require(layer.surface.markers["bar"]), bike = try #require(layer.surface.markers["bike"])
+        #expect(await until { bar.isThere && bar.view != nil })
+        #expect(!bike.isThere)
+        host.world = nil
+    }
+
     /// No sign on who the map is from; it comes when the map is moved on.
     @Test func noSignLiesOnTheCredit() async throws {
         #expect(await until { layer.settled > 0 })
@@ -393,9 +409,10 @@ struct MapHostTests {
         #expect(model.moves == moves + 1)
     }
 
-    /// The first position comes when the map sleeps: it is woken for a picture of the place, and sleeps on.
-    @Test func theFirstPositionWakesAMapThatSleeps() async {
-        let name = "map-host-tests-first", defaults = UserDefaults(suiteName: name)!
+    /// The first position comes when the map sleeps: it is woken for a picture of the place, and sleeps on. Not where the world covers it, which would
+    /// have no land there yet.
+    @Test(arguments: [false, true]) func theFirstPositionWakesAMapThatSleeps(inWorld: Bool) async {
+        let name = "map-host-tests-first-\(inWorld)", defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         defer { defaults.removePersistentDomain(forName: name) }
         let model = MapModel(defaults: defaults), host = model.hostView()
@@ -405,8 +422,12 @@ struct MapHostTests {
         screen.layoutIfNeeded()
         model.isAway = true
         #expect(await until { host.view.map.isHidden && model.isAsleep })
+        if inWorld {
+            host.world = World("world")
+            host.showsFlat = false
+        }
         model.located(Self.hb)
-        #expect(!host.view.map.isHidden && model.isAsleep, "for the layers it sleeps on")
+        #expect(host.view.map.isHidden == inWorld && model.isAsleep, "for the layers it sleeps on")
         #expect(abs(host.frame.center.latitude - Self.hb.latitude) < 1e-4 && abs(host.frame.zoom - 15) < 0.05)
         #expect(await until { host.view.map.isHidden })
         model.located(Self.c(8.55, 47.38))

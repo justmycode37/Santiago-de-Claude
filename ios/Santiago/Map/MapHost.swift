@@ -278,7 +278,8 @@ final class MapHost: NSObject {
         move(center: c, zoom: 15, distance: nil, heading: 0, pitch: 0, duration: 0, curve: .smooth)
         guard LiveGeo.distM(was.center, c) > 100 || abs(was.zoom - 15) > 0.5 else { return }
         isDrawn = false
-        guard model.isAsleep else { return }
+        // (not where the world covers the flat map: it asks for no frames while nobody sees it, and its land there would not be loaded yet)
+        guard model.isAsleep, showsFlat else { return }
         map.isHidden = false
         fallAsleep()
     }
@@ -635,7 +636,13 @@ final class MapHost: NSObject {
         }
         // (at least one each time)
         guard !makeLater || CACurrentMediaTime() < until else { return }
-        if let world, a.marker.goesBehindLand, world.isHidden(a.seenAt, above: Self.stands) { a.goes(behind: true, at: 0); hides = true; return }
+        if let world, a.marker.goesBehindLand, world.isHidden(a.seenAt, above: Self.stands) {
+            a.goes(behind: true, at: 0)
+            hides = true
+            // (the room it was given is another's)
+            if a.marker.band == .places { namesSoon() }
+            return
+        }
         let v = spare.popLast() ?? MarkerView()
         v.take(a)
         v.update(theme: theme, heading: frame.heading, animated: false)
