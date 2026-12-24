@@ -35,6 +35,9 @@ enum Palette {
     static let walk = Color(light: 0x444444, dark: 0xE5E5E5)
     static let marker = walk
 
+    /// Small print (sources): quieter than what it stands under, and still to be read. (`.secondary` has 3.4 : 1 by day, `.tertiary` 1.7 : 1.)
+    static let small = Color(light: 0x666666, dark: 0xA0A0A0, strong: (0x444444, 0xC8C8C8))
+
     /// Late, cancelled, not possible.
     static let alert = Color(light: 0xD70015, dark: 0xFF6961, strong: (0x9E0010, 0xFFABA6))
     /// A tight change, a notice.

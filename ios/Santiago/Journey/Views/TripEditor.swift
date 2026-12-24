@@ -110,7 +110,7 @@ struct TripEditor: View {
             .accessibilityAddTraits(.isButton)
             if let clear {
                 Button(action: clear) {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.tertiary).frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(PressFade())
                 .accessibilityLabel(end == .via ? "Remove the via stop" : "Clear the destination")
