@@ -919,10 +919,10 @@ final class VehicleGlyph {
             let ha: Double, hb: Double, isUnder: Bool, from: Double?, to: Double?, before: Float
             if let heights, let world = s.world {
                 let rear = heights.at(lies.along[i].0, now: now), front = heights.at(lies.along[i].1, now: now)
-                isUnder = rear.under && front.under
+                isUnder = rear.under || front.under
                 if i < under.count { under[i] = isUnder }
                 (from, to) = (rear.sea, front.sea)
-                if rear.under || front.under || !s.fills || !seen.contains(i) { (before, ahead) = (0, nil) } else {
+                if isUnder || !s.fills || !seen.contains(i) { (before, ahead) = (0, nil) } else {
                     // (its rear is where the front of the one behind it is)
                     let toward = SIMD2(sin(h), cos(h)), next = Self.before(world.stand(at: b, toward: toward, v.hop.mode, under: false), front.sea)
                     before = max(ahead ?? Self.before(world.stand(at: a, toward: toward, v.hop.mode, under: false), rear.sea), next)
