@@ -67,16 +67,16 @@ struct WorldLineTests {
         func land(_ s: Double) -> Double { s <= 1000 ? 500 : s >= 3000 ? 560 : 500 + 900 * sin((s - 1000) / 2000 * .pi) + (s - 1000) * 0.03 }
         /// The same by the place: the line goes east from the middle.
         func at(_ c: CLLocationCoordinate2D) -> Double { land(LocalFrame(Self.bern).metres(c).x) }
-        let z = l.heights(l.corners.map { land($0.along) }) { at($0) }
+        let z = l.heights(l.corners.map { land($0.along) }) { c, _, _ in at(c) }
         for (c, h) in zip(l.corners, z) {
             let h = try #require(h)
             if c.tunnel == nil { #expect(h == land(c.along)) } else { #expect(abs(h - (500 + (c.along - 1000) * 0.03)) <= WorldLines.cover + 0.1 && h <= land(c.along)) }
         }
         #expect(l.corners.contains { abs($0.along - 1000) < 0.1 } && l.corners.contains { abs($0.along - 3000) < 0.1 })
         // one portal beyond the land that is known: level from the other
-        let half = l.heights(l.corners.map { $0.along > 2000 ? nil : land($0.along) }) { LocalFrame(Self.bern).metres($0).x > 2000 ? nil : at($0) }
+        let half = l.heights(l.corners.map { $0.along > 2000 ? nil : land($0.along) }) { c, _, _ in LocalFrame(Self.bern).metres(c).x > 2000 ? nil : at(c) }
         #expect(zip(l.corners, half).allSatisfy { $0.along > 3000 ? $1 == nil : $1 != nil })
-        let none = l.heights(l.corners.map { land($0.along) }) { _ in nil }
+        let none = l.heights(l.corners.map { land($0.along) }) { _, _, _ in nil }
         #expect(zip(l.corners, none).allSatisfy { ($0.tunnel == nil) == ($1 != nil) }, "a gap, not a line over the hill")
     }
 
@@ -85,10 +85,28 @@ struct WorldLineTests {
         let way = [Self.at(0, 0), Self.at(4000, 0)]
         func land(_ c: CLLocationCoordinate2D) -> Double { let s = LocalFrame(Self.bern).metres(c).x; return s <= 1001 ? 500 : s >= 2999 ? 560 : 2500 }
         for trim in [0...share, share...1] {
-            let l = Self.corners(WorldLine(ways: [way], trim: trim, tunnels: [0.25...0.75])), z = l.heights(l.corners.map { land(WorldLines.place($0.at)) }) { land($0) }
+            let l = Self.corners(WorldLine(ways: [way], trim: trim, tunnels: [0.25...0.75])), z = l.heights(l.corners.map { land(WorldLines.place($0.at)) }) { c, _, _ in land(c) }
             #expect(l.corners.contains { abs($0.along - share * 4000) < 0.1 && $0.tunnel != nil })
             for (c, h) in zip(l.corners, z) where c.tunnel != nil { #expect(abs(try #require(h) - (500 + (c.along - 1000) * 0.03)) <= WorldLines.cover + 0.2, "\(c.along)") }
         }
+    }
+
+    /// A bridge right up to a tunnel in a cliff of 60 m, a second tunnel 6 m behind the first: no step up to the top of the rock.
+    @Test func aTunnelBeginsAtTheEndOfItsBridge() throws {
+        let l = Self.corners(WorldLine(ways: [[Self.at(0, 0), Self.at(2000, 0)]], tunnels: [0.5...0.6, 0.603...1])), frame = LocalFrame(Self.bern)
+        func height(_ s: Double) -> Double { s < 999.9 ? 500 : s > 1200.1 && s < 1205.9 ? 520 : 560 }
+        var asked: [Double] = []
+        let z = l.heights(l.corners.map { height($0.along) }) { c, toward, line in
+            asked.append(frame.metres(c).x)
+            #expect(line == 0 && abs(toward.y) <= 0.01 * abs(toward.x))
+            return height(frame.metres(c).x)
+        }
+        #expect(zip(asked, [990.0, 1203, 1203, 2000]).allSatisfy { abs($0 - $1) < 0.1 } && asked.count == 4, "\(asked)")
+        let near = zip(l.corners, z).filter { abs($0.0.along - 1000) < 30 }
+        #expect(near.count > 4)
+        for (c, h) in near { #expect(try abs(#require(h) - 500) < 4, "\(c.along)") }
+        let second = zip(l.corners, z).first { $0.0.along > 1205 }
+        #expect(try abs(#require(second?.1) - 520) < 1)
     }
 
     // MARK: Drawn
@@ -164,7 +182,8 @@ struct WorldLineTests {
         let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(GridPart(Self.bern, height: 540)); $0.add(part) }
         let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60)
         func isBlue(_ north: Double, up: Double = 0) throws -> Bool {
-            let f = try #require(p.renderer.frame), c = p.colour(try #require(f.point(f.metres(Self.at(-60, north), height: 540 + up))))
+            let f = try #require(p.renderer.frame), spot = f.point(f.metres(Self.at(-60, north), height: 540 + up))
+            let c = p.colour(try #require(spot))
             return c.z > 0.9 && c.x < 0.1
         }
         part.lines = [Self.line(WorldLine(ways: [[Self.at(-300, -40), Self.at(300, -40)]]))]
