@@ -59,7 +59,7 @@ struct SportWayScreen: View {
     private func option(_ r: SportRoute, isOn: Bool?) -> some View {
         HStack(spacing: 12) {
             // (where the dots of the steps are)
-            GradeDot(ink: r.usesWays ? sport.ink(r.hardest) : r.liftCount > 0 ? .lift : .walk).frame(width: dot)
+            SportDot(sport: sport, grade: r.hardest, kind: r.usesWays ? .way : r.liftCount > 0 ? .lift : .walk).frame(width: dot)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: SportText.minutes(r.seconds)).font(isOn == nil ? .title2.bold() : .headline).monospacedDigit().contentTransition(.numericText())
                 Text(verbatim: SportText.label(r, sport)).font(.subheadline).foregroundStyle(.secondary)
@@ -133,7 +133,7 @@ struct SportStepRow: View {
         HStack(spacing: 12) {
             Group {
                 switch step.kind {
-                case .way: GradeDot(ink: sport.ink(step.grade))
+                case .way: SportDot(sport: sport, grade: step.grade)
                 case .lift: Image(systemName: "cablecar")
                 case .walk: Image(systemName: "figure.walk")
                 }

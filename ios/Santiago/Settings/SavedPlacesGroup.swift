@@ -10,7 +10,7 @@ struct SavedPlacesGroup: View {
     @State private var hasFailed = false
 
     var body: some View {
-        SetHead("Saved places")
+        SetHead("Saved places").opens(.saved)
         SetGroup {
             ForEach([SavedRole.home, .work], id: \.self) { role($0, search.saved.get($0)) }
             ForEach(search.saved.favs) { fav($0) }

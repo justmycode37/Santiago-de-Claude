@@ -54,15 +54,15 @@ enum HillChoice: String, CaseIterable, Identifiable {
 
 /// Where Settings can be opened at (`AppModel.openSettings`): one of its sections, or a page of its own.
 enum SettingsPlace: Hashable {
-    case access, speed, display, about
-    case language, addons, addon(Addon), privacy, credits, acknowledgement(String), fares, tripHistory, travelProfile, events, mapLayers
+    case saved, access, speed, transport, display, about
+    case language, addons, addon(Addon), privacy, credits, acknowledgement(String), fares, tripHistory, travelProfile, events
     #if DEBUG
     case developer, drawWalk, haptics
     #endif
 
     var isSection: Bool {
         switch self {
-        case .access, .speed, .display, .about: return true
+        case .saved, .access, .speed, .transport, .display, .about: return true
         #if DEBUG
         case .developer: return true
         #endif
@@ -77,10 +77,10 @@ struct SettingsDestination: View {
 
     var body: some View {
         switch place {
-        case .access, .speed, .display, .about: EmptyView() // (sections of the first page)
+        case .saved, .access, .speed, .transport, .display, .about: EmptyView() // (sections of the first page)
         case .language: LanguageScreen()
         case .addons: AddonsScreen()
-        case .addon(let addon): AddonDetailScreen(addon: addon)
+        case .addon(let addon): AddonsScreen(first: addon)
         case .privacy: PrivacyScreen()
         case .credits: AcknowledgementsScreen()
         case .acknowledgement(let name): if let item = Acknowledgement.named(name) { AcknowledgementScreen(item: item) }
@@ -88,7 +88,6 @@ struct SettingsDestination: View {
         case .tripHistory: TripHistoryScreen()
         case .travelProfile: FareProfileScreen()
         case .events: EventsScreen()
-        case .mapLayers: MapLayersScreen()
         #if DEBUG
         case .developer: EmptyView()
         case .drawWalk: DrawWalkScreen()
@@ -245,7 +244,7 @@ struct SettingsScreen: View {
             SpeedSlider(kmh: s.walkKmh).padding(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
             SetSwitch(WebIcon.Settings.adjustToHowIWalk, Text("Adjust to how I walk"), note: Text("Use my measured pace."), isOn: s.autoSpeed).setLine()
         }
-        SetDetails("Walking map credits") {
+        SetDetails(foot: "Walking map credits") {
             SetFoot("Walking routes follow paths from © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).")
         }
         SetPrivate("Pace stays on this device and is deleted when switched off.")
@@ -254,7 +253,7 @@ struct SettingsScreen: View {
     /// At least one of them stays on.
     @ViewBuilder private var transport: some View {
         let on = Set(store.settings.modes ?? TransportMode.allCases)
-        SetHead("Transport types")
+        SetHead("Transport types").opens(.transport)
         SetGroup {
             ForEach(TransportMode.allCases) { mode in
                 SetSwitch(mode.settingIcon, Text(LocalizedStringKey(mode.label)), isOn: Binding(get: { on.contains(mode) }, set: { want in
@@ -350,7 +349,7 @@ struct SettingsScreen: View {
     #endif
 }
 
-private extension View {
+extension View {
     /// Where `AppModel.openSettings(at:)` scrolls to: 8 pt above the words of the head.
     func opens(_ place: SettingsPlace, above: CGFloat = 20) -> some View {
         overlay(alignment: .top) { Color.clear.frame(height: 1).id(place).padding(.top, above).accessibilityHidden(true) }

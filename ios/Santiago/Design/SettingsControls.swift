@@ -99,40 +99,33 @@ struct SetFoot: View {
     }
 }
 
-/// Small print that opens (`details.set-foot`), with the iPhone's own triangle.
+/// Words that open what is under them (the web's `details`), with the iPhone's own triangle: a line to tap, or small print that nobody else has
+/// to know of (`details.set-foot`).
 struct SetDetails<Content: View>: View {
-    let title: Text
-    @ViewBuilder let content: Content
-    @State private var isOpen = false
+    private let title: LocalizedStringKey, given: Binding<Bool>?, content: Content
+    @State private var own = false
 
-    init(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) { (self.title, self.content) = (Text(title), content()) }
+    init(_ title: LocalizedStringKey, isOpen: Binding<Bool>, @ViewBuilder content: () -> Content) { (self.title, given, self.content) = (title, isOpen, content()) }
+    init(foot title: LocalizedStringKey, @ViewBuilder content: () -> Content) { (self.title, given, self.content) = (title, nil, content()) }
 
     var body: some View {
+        let isFoot = given == nil, isOpen = given?.wrappedValue ?? own
         VStack(alignment: .leading, spacing: 0) {
-            Button { isOpen.toggle() } label: {
-                HStack(spacing: 5) {
-                    Triangle().fill(Palette.barSecondary).frame(width: 9, height: 9).rotationEffect(.degrees(isOpen ? 180 : 90))
-                    title.type(13, line: 18.2).foregroundStyle(Palette.barSecondary)
+            Button { if let given { given.wrappedValue.toggle() } else { own.toggle() } } label: {
+                HStack(spacing: isFoot ? 5 : 7) {
+                    Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 8, y: 4.5), CGPoint(x: 0, y: 9)]) }.fill().frame(width: 8, height: 9).rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .flipsForRightToLeftLayoutDirection(true)
+                    if isFoot { Text(title).type(13, line: 18.2) } else { Text(title).type(14, line: 19.6) }
                 }
-                .contentShape(Rectangle().inset(by: -13))
+                .frame(minHeight: isFoot ? nil : 44).contentShape(Rectangle().inset(by: isFoot ? -13 : 0))
             }
-            .buttonStyle(.words)
-            .accessibilityValue(isOpen ? Text("Open") : Text("Closed"))
+            .buttonStyle(.feltPlain)
+            .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
             if isOpen { content }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
-    }
-
-    private struct Triangle: Shape {
-        func path(in r: CGRect) -> Path {
-            Path { p in
-                p.move(to: CGPoint(x: r.midX, y: r.minY))
-                p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
-                p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-                p.closeSubpath()
-            }
-        }
+        .foregroundStyle(isFoot ? Palette.barSecondary : Palette.barText)
+        .frame(maxWidth: isFoot ? .infinity : nil, alignment: .leading)
+        .padding(isFoot ? EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16) : EdgeInsets())
     }
 }
 
@@ -232,9 +225,16 @@ struct SetSwitch: View {
 
 /// The web's switch (`.switch`), for a `Toggle` that stands elsewhere.
 struct WebSwitch: ToggleStyle {
+    /// Without its label, which stands beside it.
+    var isAlone = false
+
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
-            HStack(spacing: 14) { configuration.label.frame(maxWidth: .infinity, alignment: .leading); SwitchKnob(isOn: configuration.isOn) }.contentShape(Rectangle())
+            HStack(spacing: 14) {
+                if !isAlone { configuration.label.frame(maxWidth: .infinity, alignment: .leading) }
+                SwitchKnob(isOn: configuration.isOn)
+            }
+            .contentShape(Rectangle().inset(by: isAlone ? -7 : 0))
         }
         .buttonStyle(SwitchPress())
         .haptic(trigger: configuration.isOn) { _, on in .toggle(on) }

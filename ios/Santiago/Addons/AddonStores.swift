@@ -66,7 +66,7 @@ struct AddonStores: ViewModifier {
             .task(id: addons.isEnabled(.events)) { if addons.isEnabled(.events) { await events.load() } }
             .task {
                 #if DEBUG
-                DebugScene.stores = (fares, pace)
+                DebugScene.stores = (addons, fares, pace)
                 #endif
                 fares.keeping = { [addons, app] in addons.isEnabled(.fares) && app.settings.settings.fareTracking }
                 refreshMap()

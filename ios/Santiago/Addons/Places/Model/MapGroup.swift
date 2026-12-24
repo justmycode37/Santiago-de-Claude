@@ -91,6 +91,9 @@ extension Settings {
         let hidden = mapHidden.filter { $0 != group.rawValue } + (on ? [] : [group.rawValue])
         mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
     }
+
+    /// All or none of the groups of places; the events stay as they are.
+    nonisolated mutating func showPlaces(_ on: Bool) { for group in MapGroup.placeGroups { show(group, on) } }
 }
 
 /// Glyph names of the web app's icon set (src/map-layers.ts GLYPHS) → SF Symbols. (Its star, for sights, is none here: a star saves a place.)
