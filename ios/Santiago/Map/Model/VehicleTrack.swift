@@ -9,6 +9,9 @@ nonisolated struct VehicleTrack {
     let body: Double, reach: Double
     let width: Double
     private var low: SIMD2<Double>, high: SIMD2<Double>
+    /// The corners round each eight stretches between two points: what is far away is left out by them.
+    private var boxes: [(low: SIMD2<Double>, high: SIMD2<Double>)] = []
+    private static let eight = 8
 
     /// `line`: from its rear, in metres on a plane.
     init?(_ line: [SIMD2<Double>], body: Double, width: Double) {
@@ -30,6 +33,12 @@ nonisolated struct VehicleTrack {
         reach = lengths[lengths.count - 1]
         self.body = min(body, reach)
         self.width = width
+        boxes.reserveCapacity(points.count / Self.eight + 1)
+        for from in stride(from: 0, to: points.count - 1, by: Self.eight) {
+            var box = (low: points[from], high: points[from])
+            for k in from + 1...min(from + Self.eight, points.count - 1) { box = (pointwiseMin(box.low, points[k]), pointwiseMax(box.high, points[k])) }
+            boxes.append(box)
+        }
     }
 
     private static func length(_ v: SIMD2<Double>) -> Double { (v.x * v.x + v.y * v.y).squareRoot() }
@@ -44,17 +53,40 @@ nonisolated struct VehicleTrack {
         return (points[k] - points[k - 1]) / (lengths[k] - lengths[k - 1])
     }
 
-    func isNear(_ o: VehicleTrack, _ room: Double) -> Bool {
-        low.x - room <= o.high.x && o.low.x - room <= high.x && low.y - room <= o.high.y && o.low.y - room <= high.y
+    /// Which of `tracks` may meet at all: pairs of one kind whose corners come close, in the order of the list. The corners lie side
+    /// by side in memory, so that hundreds of vehicles are told apart in some microseconds, sooner than a grid is filled.
+    static func close(_ tracks: [(kind: Int, track: VehicleTrack)]) -> [(Int, Int)] {
+        let corners = tracks.map { t in
+            let room = t.track.width / 2
+            return (low: SIMD4(t.track.low.x - room, t.track.low.y - room, -t.track.high.x - room, -t.track.high.y - room),
+                    high: SIMD4(t.track.high.x + room, t.track.high.y + room, -t.track.low.x + room, -t.track.low.y + room), kind: t.kind)
+        }
+        var all: [(Int, Int)] = []
+        for i in corners.indices {
+            let a = corners[i]
+            for j in corners.indices.dropFirst(i + 1) where corners[j].kind == a.kind && Swift.all(a.low .<= corners[j].high) { all.append((i, j)) }
+        }
+        return all
     }
 
-    /// How far `p` is from the stretch `a`…`b` of it, and where along it that is.
-    private func distance(_ p: SIMD2<Double>, _ a: Double, _ b: Double) -> (d: Double, s: Double) {
-        var best = Double.infinity, place = a, k = LiveGeo.segAt(lengths, a)
-        while k < points.count, lengths[k - 1] < b || k == 1 {
+    /// How far `p` is from the stretch `a`…`b` of it, and where along it that is. `near`: the part it was nearest to the last time,
+    /// where it most likely is again; it only saves looking at what is further away.
+    private func distance(_ p: SIMD2<Double>, _ a: Double, _ b: Double, _ near: inout Int) -> (d: Double, s: Double) {
+        func on(_ k: Int) -> (d: Double, s: Double) {
             let from = points[k - 1], v = points[k] - from, l = lengths[k] - lengths[k - 1], q = p - from
-            let s = min(min(l, b - lengths[k - 1]), max(max(0, a - lengths[k - 1]), (q.x * v.x + q.y * v.y) / l)), r = q - v * (s / l), d = r.x * r.x + r.y * r.y
-            if d < best { (best, place) = (d, lengths[k - 1] + s) }
+            let s = min(min(l, b - lengths[k - 1]), max(max(0, a - lengths[k - 1]), (q.x * v.x + q.y * v.y) / l)), r = q - v * (s / l)
+            return (r.x * r.x + r.y * r.y, lengths[k - 1] + s)
+        }
+        let start = LiveGeo.segAt(lengths, a)
+        var best = Double.infinity, place = a, k = start
+        let most = near >= start && near < points.count && (lengths[near - 1] < b || near == 1) ? on(near).d + 1e-6 : .infinity
+        while k < points.count, lengths[k - 1] < b || k == 1 {
+            if k == start || (k - 1) % Self.eight == 0 {
+                let n = (k - 1) / Self.eight, box = boxes[n], out = pointwiseMax(pointwiseMax(box.low - p, p - box.high), .zero)
+                if out.x * out.x + out.y * out.y > min(best, most) + 1e-6 { k = (n + 1) * Self.eight + 1; continue }
+            }
+            let it = on(k)
+            if it.d < best { (best, place, near) = (it.d, it.s, k) }
             k += 1
         }
         return (best.squareRoot(), place)
@@ -63,9 +95,9 @@ nonisolated struct VehicleTrack {
     /// The first place on the stretch `a`…`b` of this one that is within `r` metres of the stretch `c`…`d` of another.
     private func first(_ a: Double, _ b: Double, _ o: VehicleTrack, _ c: Double, _ d: Double, within r: Double) -> (s: Double, there: Double)? {
         guard b > a, d > c else { return nil }
-        var s = a
+        var s = a, near = 0
         while true {
-            let n = o.distance(at(s), c, d)
+            let n = o.distance(at(s), c, d, &near)
             if n.d < r { return (s, n.s) }
             if s >= b { return nil }
             // (nothing is nearer than that: what is far away takes a few looks)
@@ -93,10 +125,10 @@ nonisolated struct VehicleTrack {
         let near = (width + o.width) / 2 - 0.1, on = near * 0.55
         var at = a, touch: Contact?, found: Contact?
         while let hit = first(at, b, o, c, d, within: near) {
-            var s = hit.s, there = hit.there, least = Double.infinity, low = Double.infinity, high = -Double.infinity
+            var s = hit.s, there = hit.there, part = 0, least = Double.infinity, low = Double.infinity, high = -Double.infinity
             let turn = { let u = direction(s), v = o.direction(there); return u.x * v.x + u.y * v.y }()
             while true {
-                let p = self.at(s), n = o.distance(p, c, d)
+                let p = self.at(s), n = o.distance(p, c, d, &part)
                 guard n.d < near else { break }
                 there = n.s
                 let w = o.at(there) - p, u = direction(s), side = w.x * u.y - w.y * u.x
@@ -123,7 +155,6 @@ nonisolated struct VehicleTrack {
     }
 
     func meeting(_ o: VehicleTrack) -> Meeting? {
-        guard isNear(o, (width + o.width) / 2) else { return nil }
         let a = contact(0, reach, o, 0, o.body), b = o.contact(0, o.reach, self, 0, body)
         if a?.deep == true || b?.deep == true { return Meeting(a: a?.deep == true ? a : nil, b: b?.deep == true ? b : nil) }
         if let c = contact(body, reach, o, o.body, o.reach), c.deep, let d = o.contact(o.body, o.reach, self, body, reach), d.deep { return Meeting(a: c, b: d, ahead: true) }
