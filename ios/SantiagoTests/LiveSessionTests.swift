@@ -831,6 +831,35 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(next?.id, "b")
     }
 
+    /// The list was asked for again, and the live times gave the journey another id: "Start" on it leads back to the trip, which goes on as it is.
+    func testStartOnTheFollowedJourneyDoesNotBeginAgain() async throws {
+        Wire.journey = journey("a", in: 5)
+        wire()
+        restart()
+        app.journeys.plan()
+        await app.journeys.settled()
+        tracking.open(try XCTUnwrap(app.journeys.journey(id: "a")))
+        XCTAssertEqual(app.mapPath.last, .tracking("a"))
+        tracking.start(journeyID: "a")
+        XCTAssertEqual(tracking.journeyID, "a")
+        app.popToRoot()
+
+        Wire.journey.id = "a2"
+        await app.journeys.refresh()
+        let new = try XCTUnwrap(app.journeys.journey(id: "a"))
+        XCTAssertEqual(new.id, "a2")
+        XCTAssertTrue(tracking.follows("a2"))
+        tracking.open(new)
+        XCTAssertEqual(app.mapPath.last, .tracking("a"), "the page of the trip")
+        tracking.start(journeyID: "a2")
+        XCTAssertEqual(tracking.journeyID, "a", "not begun again")
+
+        list("b", in: 20)
+        XCTAssertFalse(tracking.follows("b"))
+        tracking.open(try XCTUnwrap(app.journeys.journey(id: "b")))
+        XCTAssertEqual(app.mapPath.last, .tracking("b"), "another one is started")
+    }
+
     func testATripLeftWhileItWasFollowedIsOverWithIt() async throws {
         let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live)
         defer { window.isHidden = true }

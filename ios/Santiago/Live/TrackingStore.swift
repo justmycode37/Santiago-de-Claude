@@ -140,8 +140,12 @@ final class TrackingStore {
 
     // MARK: Start and stop
 
-    /// Whether a screen for journey `id` shows what is followed now.
-    func follows(_ id: String) -> Bool { ids.contains(id) }
+    /// Whether a screen for journey `id` shows what is followed now. (The journey can have another id on the list by now: its live times gave it one.)
+    func follows(_ id: String) -> Bool { ids.contains(id) || (isTracking && app.journeys.journey(id: id).map(app.journeys.isFollowed) == true) }
+    /// "Start" on journey `j` of the list: the trip's page as it is where it is followed already, else it is followed from now on.
+    func open(_ j: Journey) {
+        if let journeyID, app.journeys.isFollowed(j) { app.showGuide(journeyID) } else { app.open(.tracking(j.id)) }
+    }
 
     /// Starts following a journey (the one followed already goes on as it was).
     func start(journeyID id: String) {

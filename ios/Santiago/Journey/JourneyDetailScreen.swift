@@ -101,7 +101,7 @@ struct JourneyDetailScreen: View {
     private func content(_ j: Journey, _ t: JourneyTimeline, _ c: SheetContext) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             if isPage { PageTitle(title).padding(.bottom, -18) }
-            JourneyHead(timeline: t, context: c, shared: store.shared, offline: !store.isOnline)
+            JourneyHead(timeline: t, context: c, shared: store.shared)
             let notices = t.notices()
             if !notices.isEmpty {
                 VStack(alignment: .leading, spacing: 8) { ForEach(Array(notices.enumerated()), id: \.offset) { StepNoteView(note: $1) } }
@@ -172,13 +172,13 @@ private struct JourneyHead: View {
     let timeline: JourneyTimeline
     let context: SheetContext
     let shared: SharedJourney?
-    let offline: Bool
 
     @Environment(JourneyStore.self) private var store
+    @Environment(TrackingStore.self) private var tracking
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let head = timeline.head(context), stale = store.stale(offline: offline)
+        let head = timeline.head(context), stale = staleTimes
         VStack(alignment: .leading, spacing: 8) {
             if let shared {
                 VStack(alignment: .leading, spacing: 2) {
@@ -199,9 +199,16 @@ private struct JourneyHead: View {
                     LeaveBell(timeline: timeline, now: context.now)
                 }
             }
-            if let stale { QuietLine(text: Text(line: stale), symbol: offline ? "wifi.slash" : "clock.arrow.circlepath") }
+            if let stale { QuietLine(text: Text(line: stale.text), symbol: stale.isOffline ? "wifi.slash" : "clock.arrow.circlepath") }
             if shared != nil, store.sharedBySender != nil { QuietLine(text: Text(verbatim: JourneyTimeline.senderNote), symbol: "info.circle") }
         }
+    }
+
+    /// The live times are old. For the journey that is followed as its trip's page has it: that one asks for them, and knows of the network first.
+    private var staleTimes: TrackingStore.StaleTimes? {
+        if tracking.isTracking, store.isFollowed(timeline.journey) { return tracking.stale }
+        let isOffline = !store.isOnline
+        return store.stale(offline: isOffline).map { .init(text: $0, isOffline: isOffline) }
     }
 
     private func times(_ s: String) -> some View {
@@ -246,6 +253,7 @@ private struct JourneyActions: View {
 
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
+    @Environment(TrackingStore.self) private var tracking
     @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
 
@@ -316,7 +324,7 @@ private struct JourneyActions: View {
     }
 
     private func shareIt() { share = .init { await store.share(journey) } }
-    private func start() { app.open(.tracking(journey.id)) }
+    private func start() { tracking.open(journey) }
     private func open(_ id: String) {
         guard case .journeyDetail = app.path.last else { return }
         Haptics.play(.select)
