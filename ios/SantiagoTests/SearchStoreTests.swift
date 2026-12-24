@@ -300,6 +300,10 @@ final class SearchStoreTests: XCTestCase {
         XCTAssertNil(store.list)
         XCTAssertNil(store.openName)
         XCTAssertEqual(app.path, [])
+        app.open(.outdoor(.hikes))
+        XCTAssertEqual(store.openName, String(localized: "Hikes"))
+        store.clear(.to)
+        XCTAssertEqual(app.path, [])
         XCTAssertTrue(app.searching)
         XCTAssertEqual(store.query, "")
     }
