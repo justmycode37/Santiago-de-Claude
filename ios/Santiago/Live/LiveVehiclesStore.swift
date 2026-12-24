@@ -1,0 +1,476 @@
+import CoreLocation
+import MapKit
+import Observation
+import SwiftUI
+
+/// The live vehicles on the map (src/app/live-vehicles.ts): from zoom 14 when Settings has them on, the engine's stream
+/// (`StreamVehicles`) when it has one, else `Vehicles` every 15 s; while a journey is tracked, only the vehicles of its rides
+/// at any zoom. Each vehicle is moved on every fraction of a second along its hop's way (`VehicleMotion`), so it glides
+/// between the engine's answers.
+@Observable
+final class LiveVehiclesStore {
+    /// The vehicles of the last answers, for the map (`VehicleLayer`).
+    private(set) var vehicles: [MapVehicle] = []
+    /// No answer for `VehicleLook.dimAfter`: drawn faded.
+    private(set) var isStale = false
+    /// Where each is shown now: moved on by the map on every frame, and here once a second for the card and the camera.
+    let layout = VehicleLayout()
+    /// The vehicle whose card is open (`tripID|serviceDate`).
+    var selectedKey: String?
+    /// The one tapped on the map: followed as near as the map is.
+    private(set) var tappedKey: String?
+    /// The vehicle the camera follows.
+    private(set) var followedKey: String? { didSet { if followedKey != oldValue { update() } } }
+    /// The line whose vehicles alone are shown, at any zoom, within the part of the map it was found in.
+    private(set) var line: LineSearch.Group?
+    /// The trip of the vehicle whose card is open, or that is followed.
+    private(set) var trip: Trip?
+
+    /// What `GetTrip` says of a vehicle, asked again every 30 s.
+    struct Trip {
+        let key: String
+        var trip: Kante_V1_Trip?
+        /// On the engine's clock.
+        var at = 0.0
+        var failure: VehicleStatus.Failure?
+        fileprivate let opened = ContinuousClock.now
+    }
+    /// The vehicle you are on while a trip is followed: ringed like the followed one, without moving the camera.
+    var mineKey: String?
+    /// How many vehicles are known (for the card's "not on the map").
+    var knownCount: Int { vehicles.count }
+
+    // MARK: Tuning
+
+    /// From this zoom in vehicles are shown.
+    static let minZoom = VehicleLook.minZoom
+    /// At most this many are shown (the nearest the middle of the view).
+    static let cap = 300
+    static let pollSeconds = 15.0
+    /// How often the camera that follows one is moved on, and whether the answers still come is looked at.
+    static let tickSeconds = 1.0
+
+    // MARK: Internals
+
+    @ObservationIgnored private let app: AppModel
+    @ObservationIgnored private let kante: KanteClient
+    /// The vehicles as the engine last said them, for the card.
+    @ObservationIgnored private var answers: [String: Kante_V1_Vehicle] = [:]
+    /// engine time − this device's clock (s), as the last answer says it; the engine's clock never goes back.
+    @ObservationIgnored private let clock: EngineClock
+    @ObservationIgnored private var lastAnswer: Date?
+    /// The last time the stream itself said something (the polls meanwhile do not count: they would hide a silent stream).
+    @ObservationIgnored private var lastStreamAnswer: Date?
+    @ObservationIgnored private var watched: Set<String>?
+    @ObservationIgnored private var watchedView: LiveBox?
+    @ObservationIgnored private var box: LiveBox?
+    @ObservationIgnored private var mode = ""
+    @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var tickTask: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var camTask: Task<Void, Never>?
+    /// What the camera does for the one followed: goes along with it, glides after where its times have it, stands where it starts or ended.
+    private enum Cam { case none, along, glides, stands(CLLocationCoordinate2D) }
+    @ObservationIgnored private var cam = Cam.none
+    @ObservationIgnored private var approach = VehicleApproach()
+    @ObservationIgnored private var tripTask: Task<Void, Never>?
+    @ObservationIgnored private var active = true
+    @ObservationIgnored private let makes = VehicleMakes()
+    @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
+
+    /// - Parameter kante: nil: the engine the app asks
+    init(app: AppModel, kante: KanteClient? = nil, clock: EngineClock = EngineClock()) {
+        self.clock = clock
+        self.app = app
+        self.kante = kante ?? app.kante
+    }
+
+    // MARK: What is wanted
+
+    /// Whether the map shows them now: Settings has them on and the map is seen and close enough, or a journey's rides are watched.
+    private var wanted: Bool {
+        // (those of a followed trip, too, are for the map alone. Awake behind another page it is only making its picture: nothing begins for that, and what is
+        // under way goes on until it sleeps, for a short look at another page)
+        guard active, !app.map.isAsleep, !app.map.isAway || box != nil else { return false }
+        return watched != nil || line != nil || followedKey != nil || app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.zoom >= Self.minZoom
+    }
+
+    /// Called whenever the map has moved, Settings changed or the app came back: the stream or poll is kept, moved to the
+    /// new box, or stopped.
+    func update() {
+        // (the card is on the map's page: nobody reads it while the map sleeps)
+        if app.map.isAsleep { tripTask?.cancel(); tripTask = nil } else if !app.map.isAway, tripTask == nil, let trip { ask(trip.key) }
+        guard wanted else {
+            if box != nil || !vehicles.isEmpty { stop() }
+            return
+        }
+        let trips = line == nil ? watched : nil, view: LiveBox
+        if let b = line?.box { view = LiveBox(south: b.south, west: b.west, north: b.north, east: b.east) } else if let trips, !trips.isEmpty, let v = watchedView { view = v } else if let r = app.map.region {
+            view = LiveBox(LiveRegion(latitude: r.center.latitude, longitude: r.center.longitude, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta))
+        } else { return }
+        let mode = line.map { "line:\($0.id)" } ?? trips.map { "trips:" + $0.sorted().joined(separator: ",") } ?? (app.settings.settings.liveVehicles ? "map" : "one:\(followedKey ?? "")")
+        if mode == self.mode, let box, box.contains(view) { return } // still covered: the stream or poll goes on as it is
+        if mode != self.mode { stop() } else { cancelFetching() }
+        self.mode = mode
+        let padded = VehicleMotion.pad(view, line != nil ? 0 : trips != nil ? 0.3 : 0.35)
+        guard padded.isAskable else { box = nil; return }
+        box = padded
+        generation += 1
+        let id = generation
+        streamTask = Task { [weak self] in await self?.runStream(padded, id) }
+        startTicking()
+    }
+
+    /// The app goes to the background (no point in moving vehicles nobody sees) or comes back.
+    func setActive(_ on: Bool) {
+        guard on != active else { return on ? update() : () }
+        active = on
+        if on {
+            update()
+            if followedKey != nil {
+                approach.isUnseen = true
+                moveCamera()
+            }
+        } else {
+            stop()
+            // (a followed journey keeps the app running: nothing here is of use to it)
+            tripTask?.cancel()
+            camTask?.cancel()
+            (tripTask, camTask) = (nil, nil)
+        }
+    }
+    /// Something is asked for or moved again and again.
+    var isBusy: Bool { [streamTask, pollTask, tickTask, tripTask, camTask].contains { $0 != nil } }
+
+    /// Only the vehicles of these trips (`tripID|serviceDate`), at any zoom, in or around `view`; nil: the map's again.
+    func watch(trips: Set<String>?, view: LiveBox? = nil) {
+        guard watched != trips || watchedView != view else { return }
+        watched = trips
+        watchedView = view
+        if line != nil { return }
+        if trips == nil { mode = ""; stop() }
+        update()
+    }
+
+    /// Shows a line's vehicles alone ("Tram 6" in the search); nil: the map's again.
+    func show(line group: LineSearch.Group?) {
+        guard line?.id != group?.id else { return }
+        line = group
+        lineAnswered = false
+        stop()
+        update()
+    }
+    /// Those of the line shown: as they were found until its first answer, then as last heard (none after a while without the map: those found may be long gone).
+    var lineVehicles: [Kante_V1_Vehicle] { lineAnswered ? vehicles.compactMap { answers[$0.id] } : line?.vehicles ?? [] }
+    private var lineAnswered = false
+
+    private func cancelFetching() {
+        streamTask?.cancel()
+        pollTask?.cancel()
+        streamTask = nil
+        pollTask = nil
+    }
+
+    func stop() {
+        cancelFetching()
+        tickTask?.cancel()
+        tickTask = nil
+        generation += 1
+        clear()
+        box = nil
+        mode = ""
+        lastAnswer = nil
+        lastStreamAnswer = nil
+    }
+
+    // MARK: The stream, and polling while it is down
+
+    private func runStream(_ box: LiveBox, _ id: Int) async {
+        // (the stream tells of now only: at a simulated time the vehicles are polled)
+        if AppClock.shared.isSimulated { startPolling(box, id); return }
+        var fails = 0
+        while id == generation, !Task.isCancelled {
+            let started = AppClock.now
+            let consumer = Task { [weak self] in
+                guard let self else { return }
+                var request = Kante_V1_StreamVehiclesRequest()
+                request.bbox = box.proto
+                do {
+                    for try await answer in kante.streamVehicles(request) {
+                        guard id == generation else { return }
+                        fails = 0
+                        stopPolling()
+                        lastStreamAnswer = AppClock.now
+                        apply(answer)
+                    }
+                } catch {
+                    // (refused or failed: polled meanwhile, and asked again)
+                }
+            }
+            // a stream that is open but brings nothing for `StreamWatch.stallAfter` counts as broken
+            let watchdog = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    guard let self, !Task.isCancelled else { return }
+                    if StreamWatch.stalled(lastStream: lastStreamAnswer, started: started, now: AppClock.now) { consumer.cancel(); return }
+                }
+            }
+            await withTaskCancellationHandler { await consumer.value } onCancel: { consumer.cancel() }
+            watchdog.cancel()
+            guard id == generation, !Task.isCancelled else { return }
+            fails += 1
+            startPolling(box, id) // (stopped again by the stream's first answer)
+            try? await Task.sleep(for: .seconds(min(60, 2 * pow(2, Double(min(fails - 1, 5))))))
+        }
+    }
+
+    private func startPolling(_ box: LiveBox, _ id: Int) {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, id == generation else { return }
+                var request = Kante_V1_VehiclesRequest()
+                request.bbox = box.proto
+                if let answer = try? await kante.vehicles(request), id == generation, !Task.isCancelled { apply(answer) }
+                try? await Task.sleep(for: .seconds(Self.pollSeconds))
+            }
+        }
+    }
+
+    private func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    // MARK: Answers
+
+    private func apply(_ answer: Kante_V1_VehiclesResponse) {
+        let now = AppClock.now
+        lastAnswer = now
+        if line != nil, !lineAnswered { lineAnswered = true }
+        let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
+        clock.note(engine: t, device: now.timeIntervalSince1970)
+        var list = answer.vehicles.filter { v in
+            if v.tripKey == followedKey { return true }
+            if let line { return v.hasLine && LineSearch.key(v.line) == line.id }
+            return watched?.contains(v.tripKey) ?? app.settings.settings.liveVehicles
+        }
+        // the nearest the view's middle first, as many as a phone draws smoothly (the one followed is never left out)
+        if list.count > Self.cap, let c = app.map.region?.center {
+            let kx = cos(c.latitude * .pi / 180)
+            func near(_ v: Kante_V1_Vehicle) -> Double {
+                if v.tripKey == followedKey || v.tripKey == selectedKey { return -1 }
+                let p = (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate
+                return pow((p.longitude - c.longitude) * kx, 2) + pow(p.latitude - c.latitude, 2)
+            }
+            list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
+        }
+        for v in list { answers[v.tripKey] = v }
+        vehicles = MapVehicle.merge(vehicles, list.map { v in
+            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name,
+                                                                                  near: (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate, trip: v.tripKey),
+                       line: ShownLine(v.line, to: v.headsign), headsign: v.headsign,
+                       live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable, extra: v.extra)
+        })
+        let keys = Set(vehicles.map(\.id))
+        answers = answers.filter { keys.contains($0.key) }
+        if isStale { isStale = false }
+        tick()
+    }
+
+    private func clear() {
+        answers = [:]
+        layout.keep([])
+        if !vehicles.isEmpty { vehicles = [] }
+        if isStale { isStale = false }
+    }
+
+    // MARK: Moving
+
+    private func startTicking() {
+        guard tickTask == nil else { return }
+        tickTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.tickSeconds))
+                guard let self, !Task.isCancelled else { return }
+                tick()
+            }
+        }
+    }
+
+    /// The engine's clock now (unix s), never going back.
+    func engineNow() -> Double { clock.now(device: AppClock.now.timeIntervalSince1970) }
+
+    private func tick() {
+        guard let last = lastAnswer else { clear(); return }
+        let age = AppClock.now.timeIntervalSince(last)
+        if age > VehicleLook.dropAfter { clear(); return }
+        if isStale != (age > VehicleLook.dimAfter) { isStale.toggle() }
+        layout.step(vehicles, at: engineNow(), clock: CACurrentMediaTime()) { _ in false } // (the map does the rest)
+    }
+
+    // MARK: A vehicle
+
+    /// The vehicle as the engine last said it, for its card.
+    func vehicle(_ key: String) -> Kante_V1_Vehicle? { answers[key] }
+
+    /// Where the one followed is drawn in the frame to come: the camera is there.
+    private func followed() -> CLLocationCoordinate2D? {
+        guard let key = followedKey, let v = vehicles.first(where: { $0.id == key }) else { return nil }
+        let clock = CACurrentMediaTime()
+        layout.step(one: v, at: engineNow(), clock: clock)
+        return layout.middle(of: key, clock: clock)
+    }
+
+    /// Where it is shown now.
+    func coordinate(of key: String) -> CLLocationCoordinate2D? { layout.shown[key]?.coordinate }
+
+    /// Its card opens: its trip is asked for now and every 30 s, until `close(_:)`.
+    func open(_ key: String) {
+        selectedKey = key
+        guard trip?.key != key else { return }
+        trip = Trip(key: key)
+        ask(key)
+    }
+    private func ask(_ key: String) {
+        tripTask?.cancel()
+        tripTask = nil
+        guard active else { return }
+        let parts = key.split(separator: "|", maxSplits: 1).map(String.init), kante = kante
+        guard parts.count == 2 else { return }
+        tripTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    let t = try await kante.trip(.with { $0.id = parts[0]; $0.date = parts[1] })
+                    guard let self, !Task.isCancelled, trip?.key == key else { return }
+                    (trip!.trip, trip!.at, trip!.failure) = (t, engineNow(), nil)
+                } catch {
+                    guard let self, !Task.isCancelled, trip?.key == key else { return }
+                    let why = (error as? KanteError)?.reason
+                    trip!.failure = why == .refused ? .refused : why == .off ? .off : .down
+                }
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+    func close(_ key: String) {
+        if tappedKey == key { tappedKey = nil }
+        guard selectedKey == key else { return }
+        selectedKey = nil
+        if followedKey == key { stopFollowing() }
+        tripTask?.cancel()
+        (tripTask, trip) = (nil, nil)
+    }
+
+    /// What its card says of it now, and where it is by its times where the live map does not have it. `board`: the stop it is looked at from.
+    func status(of key: String, board: UInt32?) -> VehicleStatus.Said { status(of: key, board: board, isNew: isNew(key)) }
+    private func status(of key: String, board: UInt32?, isNew: Bool) -> VehicleStatus.Said {
+        let t = trip?.key == key ? trip : nil, v = coordinate(of: key) == nil ? nil : answers[key]
+        let known = VehicleStatus.Known(vehicle: v, age: isStale ? 1 : 0, trip: t?.trip, tripAt: t?.at ?? 0, failure: t?.failure, board: board, isNew: isNew)
+        return VehicleStatus.said(known, now: engineNow())
+    }
+    private func isNew(_ key: String) -> Bool { trip.map { $0.key != key || ContinuousClock.now - $0.opened < .seconds(1.5) } ?? true }
+
+    /// Follows a vehicle with the camera, in the middle of what the sheet leaves free, until `stopFollowing()` or the traveller moves or turns the
+    /// map; a pinch or a tilt keeps it.
+    func follow(_ key: String) {
+        app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.endFollowing() }
+        followedKey = key
+        cam = .none
+        approach = VehicleApproach(zoom: tappedKey == key ? nil : max(app.map.zoom, Self.nearZoom), moves: app.map.moves)
+        moveCamera()
+    }
+    private func moveCamera() {
+        camTask?.cancel()
+        camTask = nil
+        guard active else { return }
+        camTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let map = self?.app.map else { return }
+                if !map.isSeen {
+                    self?.approach.isUnseen = true
+                    await map.comesInSight()
+                    continue
+                }
+                self?.followCamera()
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+    }
+
+    func stopFollowing() {
+        endFollowing()
+        app.map.releaseCamera(self)
+    }
+    private func endFollowing() {
+        camTask?.cancel()
+        (camTask, followedKey, cam) = (nil, nil, .none)
+    }
+
+    /// Looks now and then at what is known of where it is; the camera itself goes with it in every frame (`MapModel.goAlong`).
+    private func followCamera() {
+        guard active, let key = followedKey else { return }
+        let now = CACurrentMediaTime()
+        approach.moved(app.map.moves, at: now)
+        if vehicles.contains(where: { $0.id == key }) {
+            // (the host puts what it goes along with where it belongs by itself)
+            if case .along = cam { approach.isUnseen = false; return }
+            if approach.isUnseen {
+                if let p = followed() { app.map.setCamera(center: p, zoom: approach.zoom, duration: 0, by: self) }
+                approach.isUnseen = false
+            } else if approach.isOnItsWay(at: now) { return }
+            cam = .along
+            app.map.goAlong(zoom: approach.zoom, by: self) { [weak self] in
+                guard let self, case .along = cam else { return nil }
+                return followed()
+            }
+        } else if let p = status(of: key, board: nil, isNew: false).place {
+            cam = .glides
+            guard let move = approach.next(at: now) else { return }
+            app.map.setCamera(center: p, zoom: approach.zoom, duration: move == .atOnce ? 0 : 1, curve: move == .even ? .linear : .smooth, by: self)
+        } else if let trip, let t = trip.trip, let at = VehicleStatus.stand(t, age: engineNow() - trip.at, isNew: isNew(key)) {
+            if case .stands(let was) = cam, was.isSame(as: at) { return }
+            cam = .stands(at)
+            app.map.setCamera(center: at, zoom: Self.nearZoom, duration: approach.isUnseen ? 0 : 0.9, by: self)
+            approach.isUnseen = false
+        } else {
+            // Nobody knows where it is now (no network, or the last answers are from before the phone was put away): the map stays where it is.
+            if case .stands = cam { return }
+            cam = .none
+            approach.lose()
+        }
+    }
+    /// How near the map goes to one that was chosen in a list.
+    private static let nearZoom = 16.0
+}
+
+extension LiveVehiclesStore: VehicleSource {
+    var focusedVehicle: String? { followedKey ?? mineKey }
+    var openVehicle: String? { selectedKey }
+    var showsAtAnyZoom: Bool { watched != nil || line != nil || followedKey != nil }
+
+    /// The map's own knowledge, once it is read: where the trams halt, and the tunnels.
+    func know(_ stops: StopIndex?, _ tunnels: RailTunnels?) {
+        if let marks = stops?.pack.detail.tramMarks {
+            layout.bodies.stopMark = { p, line in
+                guard let m = marks["\(Int((p.longitude * 1e5).rounded())),\(Int((p.latitude * 1e5).rounded()))"]?[line], m.count == 2 else { return nil }
+                return CLLocationCoordinate2D(latitude: Double(m[1]) / 1e5, longitude: Double(m[0]) / 1e5)
+            }
+        }
+        sectorsAt = stops?.pack.detail.sectors ?? [:]
+        if let tunnels { layout.tunnels = tunnels }
+    }
+
+    func sectors(at p: CLLocationCoordinate2D) -> [(letter: String, coordinate: CLLocationCoordinate2D)] {
+        (sectorsAt["\(Int((p.longitude * 1e5).rounded())),\(Int((p.latitude * 1e5).rounded()))"]?.points ?? []).map {
+            ($0.letter, CLLocationCoordinate2D(latitude: Double($0.y) / 1e5, longitude: Double($0.x) / 1e5))
+        }
+    }
+
+    func vehicleTapped(_ id: String) {
+        (selectedKey, tappedKey) = (id, id)
+        if case .vehicle? = app.mapPath.last { app.paths[.map].removeLast() }
+        app.open(.vehicle(id))
+    }
+}

@@ -1,0 +1,324 @@
+import CoreLocation
+import SwiftUI
+
+/// The chosen journey on the map (src/app/journey-map.ts): rides along their rails and roads in the colour the line is
+/// known by, walks as dots, their stops, the platform where each ride is boarded, a pin at the end. It is drawn while the sheet
+/// shows the journeys, a journey or its tracking; the step the traveller looks at keeps its colour and the others fade, and
+/// so does what lies behind them on the way.
+final class JourneyMapLayer: MapLayer {
+    private let app: AppModel, tracking: TrackingStore
+    private var surface: MapSurface?
+    private var drawing = JourneyMapDrawing()
+    private var parts: JourneyMapParts? { drawing.parts }
+    /// What is drawn is the journey they are on.
+    private var isFollowed = false
+    /// The rides' tunnels, by their line's id, and the journey they are of.
+    private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = "", journeyID = ""
+    /// The world in 3D draws the journey: the flat map knows no tunnels, and its signs are what they were.
+    private var is3D: Bool { surface?.host.world != nil }
+    private var focus: Int?
+    private var endName = ""
+    /// The stop on the way that was asked for, and the trip of the friend who is joined.
+    private var via: (name: String, coordinate: CLLocationCoordinate2D)?
+    private var friend: [[CLLocationCoordinate2D]] = []
+    /// What the map's model has been told (read there, this layer would draw again for its own news).
+    private var isShowing = false
+    /// You are where it starts: your dot is there, and no pin.
+    private var isAtStart = false
+
+    init(app: AppModel, tracking: TrackingStore) {
+        self.app = app
+        self.tracking = tracking
+    }
+
+    func attach(to surface: MapSurface) {
+        self.surface = surface
+        surface.observe { [weak self] in self?.read() }
+        surface.observe { [weak self] in // (by itself as well: they go on every second, the journey stays)
+            guard let self, advance() else { return }
+            drawMarkers()
+        }
+        surface.observe { [weak self] in // (read by itself: a new position draws nothing again)
+            guard let self, let here = app.location.location?.coordinate else { return }
+            position = here
+            if atStart != isAtStart { drawMarkers() }
+        }
+    }
+
+    func detach() { surface = nil }
+    func cameraSettled(_ viewport: MapViewport) {
+        _ = advance() // (from nearer, less of the way can be seen)
+        findTunnels()
+        drawMarkers()
+    }
+
+    /// The chosen journey while the sheet shows journeys; the followed one over its own screen, and whatever else the sheet shows.
+    private var shown: Journey? {
+        let selected = app.journeys.selected, path = app.mapPath
+        if let followed = tracking.trip?.journey, Self.showsFollowed(path, hasSelected: selected != nil) { return followed }
+        return path.contains { route in if case .tracking = route { true } else { route.isTrip } } ? selected : nil
+    }
+
+    /// While a trip is followed its line stays on the map, whatever else is open but journeys of the planner's.
+    nonisolated static func showsFollowed(_ path: [SheetRoute], hasSelected: Bool) -> Bool {
+        let top = path.last { route in if case .tracking = route { true } else { route.isTrip } }
+        return top?.isTrip != true || !hasSelected
+    }
+
+    private var position: CLLocationCoordinate2D?
+    private var atStart: Bool { parts?.start.flatMap { start in position.map { LiveGeo.distM($0, start) <= 60 } } ?? false }
+
+    private func read() {
+        let journey = shown
+        if isShowing != (journey != nil) {
+            isShowing.toggle()
+            app.map.showsJourney = isShowing
+        }
+        // (what the planner has beside the followed journey may be another trip's by now)
+        isFollowed = journey != nil && journey?.id == tracking.trip?.journey.id
+        let isPlanned = journey.flatMap { app.journeys.journey(id: $0.id) } != nil
+        focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : nil
+        endName = (isFollowed ? tracking.trip?.destination : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
+        via = !isPlanned ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
+        friend = !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
+        if let journey {
+            var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
+            // (not `mapProgress`, which would have all of this read again every second: `advance` follows that)
+            if isFollowed { (progress, rerouted) = (tracking.follower?.mapProgress(now: tracking.now), tracking.mapWays) }
+            drawing.show(journey, rerouted: rerouted, progress: progress)
+            _ = drawing.go(to: progress, metresPerPoint: surface?.camera.metresPerPoint ?? 0)
+            if isFollowed, let parts {
+                app.map.keeper.journey(journey.id) {
+                    MapKept.journey(rides: parts.lines.filter { $0.kind == .ride }.map(\.coordinates), walks: parts.lines.filter { $0.kind != .ride }.map(\.coordinates),
+                                    stops: parts.stops.filter(\.end).map(\.coordinate))
+                }
+            }
+        } else { drawing.show(nil) }
+        journeyID = journey?.id ?? ""
+        findTunnels()
+        surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
+        drawLines()
+        drawMarkers()
+    }
+
+    /// Draws the way behind them up to where they are. True: what stands along it looks different too.
+    private func advance() -> Bool {
+        // (behind another page the map would not come to rest, and in the background nothing is drawn)
+        let p = tracking.mapProgress, isAway = app.map.isAway, isBehind = app.map.isBehind // (all read each time, or their news would not come)
+        guard isFollowed, !isAway, !isBehind, let surface else { return false }
+        let was = parts?.lines ?? [], new = drawing.go(to: p, metresPerPoint: surface.camera.metresPerPoint)
+        guard new.lines else { return new.marks }
+        drawLines()
+        // (a tunnel's portals fade once they are passed)
+        return new.marks || zip(was, parts?.lines ?? []).contains { a, b in
+            (tunnels[a.id] ?? []).contains { t in [t.lowerBound, t.upperBound].contains { ($0 <= a.passed) != ($0 <= b.passed) } }
+        }
+    }
+
+    /// Where the rides go underground: looked up once for each journey, away from the main thread.
+    private func findTunnels() {
+        let journey = journeyID
+        guard is3D, journey != tunnelled else { return }
+        (tunnels, tunnelled) = ([:], journey)
+        let rides = parts?.lines.filter { $0.kind == .ride } ?? []
+        guard !rides.isEmpty else { return }
+        Task(priority: .utility) { [weak self] in
+            let found = await Self.tunnels(of: rides)
+            guard let self, tunnelled == journey, !found.isEmpty else { return }
+            tunnels = found
+            drawLines()
+            drawMarkers()
+        }
+    }
+
+    @concurrent private nonisolated static func tunnels(of rides: [JourneyMapParts.Line]) async -> [String: [ClosedRange<Double>]] {
+        guard let t = await RailTunnels.load() else { return [:] }
+        var out: [String: [ClosedRange<Double>]] = [:]
+        for l in rides { if let mode = l.mode, case let s = t.stretches(of: l.coordinates, mode), !s.isEmpty { out[l.id] = s } }
+        return out
+    }
+
+    private func drawLines() {
+        guard let parts else { surface?.setShapes([]); return }
+        var shapes = friend.enumerated().map { n, line in
+            MapShape(id: "friend\(n)", geometry: .line(line), stroke: Self.friendInk, width: .init([(10, 4), (17, 6)]), alpha: 1, dash: [1.6, 1.4], cap: .butt, band: .journey, order: 0)
+        }
+        for l in parts.lines {
+            func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, cap: CGLineCap = .round) {
+                shapes += l.pieces.map { p in
+                    MapShape(id: "\(l.id)\(name)\(p.id)", geometry: .line(l.coordinates), stroke: color, width: width,
+                             alpha: JourneyMapParts.strength(done: p.isDone, step: l.step, focus: focus, dim: dim, on: on),
+                             dash: dash, cap: cap, band: .journey, trim: p.trim, tunnels: tunnels[l.id] ?? [], on: l.way, order: order)
+                }
+            }
+            switch l.kind {
+            case .ride:
+                let bg = l.color?.bg ?? LineColors.plain.bg
+                if JourneyMapParts.edge(bg, dark: false) != nil || JourneyMapParts.edge(bg, dark: true) != nil {
+                    add("edge", Self.edge(bg), .init([(10, 9), (17, 10.5)]), dim: 0.5, order: 1)
+                }
+                add("line", UIColor(hex: bg), .init([(10, 6.5), (17, 8)]), order: 2)
+            // walks are dots, fainter below ground and where the way is only a guess
+            case .walk: add("line", Self.walk, Self.dots, order: 4, dash: Self.apart)
+            case .under: add("line", Self.walk, Self.dots, on: 0.5, order: 4, dash: Self.apart)
+            case .guess: add("line", Self.walk, Self.dots, on: 0.6, order: 4, dash: Self.apart)
+            // under a roof a thin line joins them
+            case .covered: add("roof", Self.walk, .init([(14.9, 0), (15, 1), (17, 1.5)]), on: 0.6, order: 3, cap: .butt)
+            }
+        }
+        surface?.setShapes(shapes)
+    }
+
+    /// The outline of a line that needs one, light and dark: one colour for each line, so that an unchanged outline is equal to the last one.
+    private static func edge(_ bg: UInt32) -> UIColor {
+        if let hit = edges[bg] { return hit }
+        let c = UIColor { JourneyMapParts.edge(bg, dark: $0.userInterfaceStyle == .dark).map { UIColor(hex: $0) } ?? .clear }
+        edges[bg] = c
+        return c
+    }
+    private static var edges: [UInt32: UIColor] = [:]
+    private static let walk = UIColor(Palette.walk), dots = ZoomCurve([(10, 3.5), (17, 6)]), apart = [0.01, 1.75]
+    private static let friendInk = UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? 0x8E8E8E : 0x767676) }
+
+    private func drawMarkers() {
+        guard let surface else { return }
+        guard let parts, let view = surface.viewport else { surface.setMarkers([]); return }
+        let z = view.zoom, box = view.bounds.padded(0.2)
+        var out: [MapMarker] = []
+        func strength(_ step: Int, _ done: Bool = false, dim: Double = 0.4) -> Double { JourneyMapParts.strength(done: done, step: step, focus: focus, dim: dim) }
+
+        for (n, s) in parts.stops.enumerated() where (s.next || z >= s.showAt) && box.contains(s.coordinate) {
+            let radius = (ZoomCurve(s.end ? [(9, 4), (14, 5), (17, 5.5)] : [(9, 2), (14, 3), (17, 3.5)]).value(at: z) * 2).rounded() / 2
+            var m = MapMarker(id: "stop\(n)", coordinate: s.coordinate, icon: .rideStop(s.color, radius: radius, stroke: s.end ? 2.5 : 2))
+            m.band = .stops
+            m.order = s.end ? 0.9 : s.next ? 0.8 : 0.4
+            m.alpha = strength(s.step, s.done)
+            m.spoken = s.name
+            // (the pin at the end has the name of the stop it stands at)
+            let hasPin = parts.end.map { LiveGeo.distM($0, s.coordinate) < 80 } ?? false
+            if let name = s.name, !hasPin, !s.done, z >= 14 || s.end || s.next {
+                m.name = name
+                m.nameStyle = MapNameStyle(size: s.end ? 14 : s.next ? 13 : 12, weight: s.end || s.next ? .semibold : .medium, maxWidth: 150, lines: 2,
+                                           sides: s.end ? [.below, .above, .right, .left] : s.next ? [.right, .left, .above] : [.below, .above, .right, .left])
+                m.importance = -1000 + (s.end ? 0 : s.next ? 1 : 2) + (focus == nil || focus == s.step ? 0 : 3)
+            }
+            out.append(m)
+        }
+        if z >= 13 {
+            for s in parts.signs where !s.label.isEmpty && box.contains(s.coordinate) {
+                var m = MapMarker(id: "sign\(s.step)", coordinate: s.coordinate, icon: .board(s.label, noun: s.noun))
+                m.band = is3D ? .pins : .stops // (in the world no café covers it, and vehicles make room)
+                m.order = 1
+                m.alpha = strength(s.step)
+                m.spoken = "\(s.noun) \(s.label)"
+                out.append(m)
+            }
+        }
+        if z >= 14 {
+            for (n, p) in parts.portals.enumerated() where box.contains(p.coordinate) {
+                var m = MapMarker(id: "portal\(n)", coordinate: p.coordinate, icon: .portal)
+                m.band = .journey
+                m.order = 0.6
+                m.alpha = strength(p.step)
+                out.append(m)
+            }
+            // (a ride's only in the world in 3D, where its line goes into the mountain there)
+            for l in is3D && view.pitch > WorldFrame.flat ? parts.lines : [] {
+                for t in tunnels[l.id] ?? [] {
+                    for (n, s) in [t.lowerBound, t.upperBound].enumerated() where s > 0 && s < 1 {
+                        guard let at = MapOutline.part(of: l.coordinates, 0...s).last, box.contains(at) else { continue }
+                        var m = MapMarker(id: "portal\(l.id).\(t.lowerBound).\(n)", coordinate: at, icon: .portal)
+                        m.band = .journey
+                        m.order = 0.6
+                        m.alpha = strength(l.step, s <= l.passed)
+                        out.append(m)
+                    }
+                }
+            }
+        }
+        if z >= 15.5 {
+            // which way the walk goes, once there is room between its dots
+            let every = 70 * MapZoom.metresPerPoint(zoom: z, latitude: view.center.latitude)
+            for l in parts.lines where l.kind == .walk || l.kind == .under {
+                for a in JourneyMapParts.arrows(l.coordinates, every: every, in: box) {
+                    var m = MapMarker(id: "arrow\(l.id).\(a.n)", coordinate: a.coordinate, icon: .chevron)
+                    m.band = .journey
+                    m.rotation = a.bearing
+                    m.alpha = strength(l.step, a.share <= l.passed)
+                    out.append(m)
+                }
+            }
+        }
+        if z >= 15, let door = parts.door {
+            var m = MapMarker(id: "door", coordinate: door, icon: .door)
+            m.band = .stops
+            out.append(m)
+        }
+        if z >= 16 {
+            for (n, l) in parts.levels.enumerated() where box.contains(l.coordinate) {
+                var m = MapMarker(id: "level\(n)", coordinate: l.coordinate, icon: .level(l))
+                m.band = .stops
+                m.order = 0.5
+                m.alpha = strength(l.step, l.done)
+                m.spoken = Self.spoken(l)
+                out.append(m)
+            }
+        }
+        isAtStart = atStart
+        if let start = parts.start, !isAtStart {
+            var m = MapMarker(id: "start", coordinate: start, icon: .start)
+            m.band = .stops
+            m.order = 0.7
+            m.spoken = String(localized: "Starting point")
+            out.append(m)
+        }
+        if let via {
+            var m = MapMarker(id: "via", coordinate: via.coordinate, icon: .pin(symbol: "smallcircle.filled.circle"))
+            m.name = via.name
+            m.nameStyle = MapNameStyle(size: 13, weight: .bold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
+            m.importance = -1500
+            out.append(m)
+        }
+        if let end = parts.end {
+            var m = MapMarker(id: "end", coordinate: end, icon: .end)
+            m.name = endName
+            m.spoken = endName
+            m.nameStyle = MapNameStyle(size: 13, weight: .semibold, maxWidth: 140, lines: 2, sides: [.below, .right, .left])
+            m.importance = -2000
+            out.append(m)
+        }
+        surface.setMarkers(out)
+    }
+
+    private static func spoken(_ l: JourneyMapParts.Level) -> String {
+        let way = switch l.way {
+        case .stairs: String(localized: "Stairs")
+        case .escalator: String(localized: "Escalator")
+        case .lift: String(localized: "Lift")
+        case .ramp: String(localized: "Ramp")
+        }
+        let floor = SignedNumber.spoken(l.level)
+        return l.up ? String(localized: "\(way) up to level \(floor)") : String(localized: "\(way) down to level \(floor)")
+    }
+
+    /// Shows a journey, or one step of it, in the free part of the map.
+    static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
+        let segments = JourneyGeometry.segments(of: journey)
+        let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
+        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: padding(app)) } else { app.map.fit(step, maxZoom: 17) }
+    }
+
+    /// A trip that is not planned yet: its ends, with room for a way that goes round.
+    static func fit(ends: [CLLocationCoordinate2D], app: AppModel) {
+        app.map.fit(ends, maxZoom: 17, padding: padding(app) + 24)
+    }
+
+    /// The whole journey is seen well already.
+    static func shows(_ journey: Journey, app: AppModel) -> Bool {
+        app.map.shows(JourneyGeometry.segments(of: journey).flatMap(\.coordinates), maxZoom: 17, padding: padding(app))
+    }
+
+    /// Between the trip's card and the sheet the free part is low, and nothing stands in it: the way fills it, with room for the pin and the names.
+    /// Without the card the whole journey stays clear of the buttons at the side.
+    private static func padding(_ app: AppModel) -> CGFloat { app.showsTrip ? 38 : 72 }
+}

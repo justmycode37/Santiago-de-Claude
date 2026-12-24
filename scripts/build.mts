@@ -23,7 +23,7 @@ const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-
 const SCRIPTS = ['src/translate.ts'], SERVICE_WORKER = 'src/sw/sw.ts';
 const WORKERS = {
   lines: 'src/app/lines-worker.ts', buildings: 'src/app/buildings-worker.ts',
-  platforms: 'src/app/platforms-worker.ts', ppocr: 'src/ppocr-worker.ts',
+  platforms: 'src/app/platforms-worker.ts', ppocr: 'src/ppocr-worker.ts', yolox: 'src/yolox-worker.ts',
 } as const;
 const at = (rel: string) => path.join(ROOT, rel), outPath = (rel: string) => path.join(DIST, rel);
 const readText = (rel: string) => fs.readFileSync(at(rel), 'utf8'), readBin = (rel: string) => fs.readFileSync(at(rel));

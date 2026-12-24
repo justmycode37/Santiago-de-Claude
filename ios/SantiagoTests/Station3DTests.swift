@@ -1,0 +1,323 @@
+// LOGIC_TEST
+import XCTest
+@testable import Santiago
+
+/// The station model, its router (checked against the web app's router on the same made-up station), the train
+/// formation, the coach choice and the play-through's clock.
+final class Station3DTests: XCTestCase {
+    private static let day = "2026-12-08"
+    private static let model: Station3D.Model = {
+        try! StationScriptPayload.decode(Station3D.Model.self, from: Data(Station3DFixture.script.utf8))
+    }()
+    private var F: Station3D.Model { Self.model }
+    private let prefs = StationRouter.Prefs(day: Station3DTests.day)
+    private let p1 = StationRouter.Endpoint.stop(.init(uic: "0000001", ref: "1"))
+    private let p3 = StationRouter.Endpoint.stop(.init(uic: "0000001", ref: "3"))
+    private let entrance = StationRouter.Endpoint.entrance("Station square")
+
+    private func route(_ a: StationRouter.Endpoint, _ b: StationRouter.Endpoint, _ p: StationRouter.Prefs? = nil) throws -> StationRouter.Route {
+        try XCTUnwrap(StationRouter.route(F, from: a, to: b, prefs: p ?? prefs))
+    }
+
+    // MARK: - Scripts and the model
+
+    func testPayloadOfAnAssignmentScript() throws {
+        let js = "// comment = {not this}\n// another\n(window.X = window.X || {})[\"k\"] = {\"a\":\"} = {\",\"b\":[1,{\"c\":\"\\\"}\"}]};\n"
+        let data = try StationScriptPayload.payload(of: Data(js.utf8))
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertEqual(obj?["a"] as? String, "} = {")
+        XCTAssertEqual((obj?["b"] as? [Any])?.count, 2)
+    }
+
+    func testPayloadOfAnIndexScript() throws {
+        let js = "// Generated\nwindow.STATION3D_INDEX = {\"8507000\":\"bern\"};"
+        let obj = try JSONSerialization.jsonObject(with: StationScriptPayload.payload(of: Data(js.utf8))) as? [String: String]
+        XCTAssertEqual(obj, ["8507000": "bern"])
+        XCTAssertThrowsError(try StationScriptPayload.payload(of: Data("var x = 3;".utf8)))
+        XCTAssertThrowsError(try StationScriptPayload.payload(of: Data("x = {\"a\": 1".utf8)))
+    }
+
+    func testModelDecodes() {
+        XCTAssertEqual(F.key, "_fixture")
+        XCTAssertEqual(F.levels.map(\.id), [-1, 0, 1])
+        XCTAssertEqual(F.graph.nodes.count, 21)
+        XCTAssertEqual(F.stops.count, 5)
+        XCTAssertEqual(F.platformRefs, ["1", "2", "3", "4"])
+        XCTAssertEqual(F.z(-0.5), -2.5, accuracy: 1e-9)
+        XCTAssertEqual(F.z(0.5), 3, accuracy: 1e-9)
+        // the local frame round-trips
+        let c = F.toCoordinate(Station3D.XY(100, -50))
+        let back = F.toLocal(c)
+        XCTAssertEqual(back.x, 100, accuracy: 1e-6)
+        XCTAssertEqual(back.y, -50, accuracy: 1e-6)
+    }
+
+    func testClosureDays() {
+        let c = Station3D.Closure(from: "2026-12-01", until: "2026-12-14")
+        XCTAssertFalse(c.active(on: "2026-11-30"))
+        XCTAssertTrue(c.active(on: "2026-12-01"))
+        XCTAssertTrue(c.active(on: "2026-12-13"))
+        XCTAssertFalse(c.active(on: "2026-12-14"))
+        XCTAssertTrue(Station3D.Closure().active(on: "2030-01-01"))
+    }
+
+    // MARK: - The catalogue
+
+    func testCatalogMapsStationIDs() {
+        XCTAssertEqual(Station3DCatalog.uic(of: "st:Parentch:1:sloid:7000"), "8507000")
+        XCTAssertEqual(Station3DCatalog.modelKey(for: "st:Parentch:1:sloid:7000"), "bern")
+        XCTAssertEqual(Station3DCatalog.modelKey(for: "8503000"), "zurich")
+        XCTAssertEqual(Station3DCatalog.modelKey(for: "8587349"), "zurich")
+        XCTAssertEqual(Station3DCatalog.modelKey(for: "Zürich HB"), "zurich")
+        XCTAssertEqual(Station3DCatalog.modelKey(for: "Genève"), "geneve")
+        XCTAssertEqual(Station3DCatalog.modelKey(for: "Bern Brünnen Westside"), "bruennen")
+        XCTAssertEqual(Station3DCatalog.modelKey(for: "luzern"), "luzern")
+        XCTAssertTrue(Station3DCatalog.hasModel(stationID: "8500010"))
+        XCTAssertTrue(Station3DCatalog.hasModel(stationID: "Olten"))
+        XCTAssertFalse(Station3DCatalog.hasModel(stationID: "Nowhere"))
+        XCTAssertGreaterThanOrEqual(Station3DCatalog.entries.count, 235)
+        XCTAssertEqual(Station3DCatalog.index.keys, Set(Station3DCatalog.entries.map(\.key)))
+        // a station without a model has its layout
+        XCTAssertNil(Station3DCatalog.modelKey(for: "8500016"))
+        XCTAssertEqual(Station3DCatalog.viewKey(for: "8500016"), "rail-8500016")
+        XCTAssertEqual(Station3DCatalog.viewKey(for: "8507000"), "bern")
+        XCTAssertNil(Station3DCatalog.viewKey(for: "8599999"))
+    }
+
+    /// Read ahead off the main thread, once; whoever only looks whether they are there does not read them.
+    func testTheListsAreThereOnceReadAhead() async throws {
+        let reads = Reads(), shelf = Station3DCatalog.Shelf {
+            reads.add()
+            return .init(models: [.init(key: "bern", name: "Bern", uic: "8507000")], uics: ["8507000": "bern"], layouts: [])
+        }
+        XCTAssertNil(shelf.ready)
+        XCTAssertEqual(reads.onMain, [])
+        await shelf.warm()
+        let i = try XCTUnwrap(shelf.ready)
+        XCTAssertTrue(i === shelf.index)
+        XCTAssertEqual(reads.onMain, [false])
+        XCTAssertEqual(Station3DCatalog.entry(for: "8507000", in: i)?.name, "Bern")
+        XCTAssertNil(Station3DCatalog.entry(for: "8503000", in: i))
+    }
+    nonisolated private final class Reads: @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [Bool] = []
+        var onMain: [Bool] { lock.withLock { all } }
+        func add() { lock.withLock { all.append(Thread.isMainThread) } }
+    }
+
+    func testNewListsAreChecked() throws {
+        let old = Station3DCatalog.Lists(models: [.init(key: "bern", name: "Bern", uic: "8507000")], uics: ["8507000": "bern"], layouts: [])
+        let l = try XCTUnwrap(Station3DCatalog.merged(uics: ["8507000": "bern", "8500001": "new-one", "x": "bern", "8500002": "../../etc"], layouts: ["8500016", "zz"], into: old))
+        XCTAssertEqual(l.uics, ["8507000": "bern", "8500001": "new-one"])
+        XCTAssertEqual(l.layouts, ["8500016"])
+        XCTAssertEqual(l.models.map(\.name), ["Bern"])
+        XCTAssertNil(Station3DCatalog.merged(uics: [:], layouts: [], into: old))
+    }
+
+    // MARK: - Platform names
+
+    func testPlatformKey() {
+        XCTAssertEqual(StationRouter.platformKey("7A-D"), "7")
+        XCTAssertEqual(StationRouter.platformKey("Gleis 7"), "7")
+        XCTAssertEqual(StationRouter.platformKey("12 Sektor B"), "12")
+        XCTAssertEqual(StationRouter.platformKey("Kante H"), "H")
+        XCTAssertEqual(StationRouter.platformKey("K 1"), "K1")
+        XCTAssertEqual(StationRouter.platformKey("Steg"), "STEG")
+        XCTAssertEqual(StationRouter.platformKey("–"), "")
+    }
+
+    func testRefSectors() {
+        XCTAssertEqual(StationRouter.refSectors("7A-D"), .range("A", "D"))
+        XCTAssertEqual(StationRouter.refSectors("7 B"), .list(["B"]))
+        XCTAssertEqual(StationRouter.refSectors("7BC"), .list(["B", "C"]))
+        XCTAssertNil(StationRouter.refSectors("7"))
+        XCTAssertNil(StationRouter.refSectors("K1"))
+    }
+
+    // MARK: - Routes (expected values from the web app's router on the same station)
+
+    func testEntranceToPlatform() throws {
+        let r = try route(entrance, p1)
+        XCTAssertEqual(r.nodes, [0, 2, 3, 4, 5, 6, 10])
+        XCTAssertEqual(r.steps.map(\.text), ["Take the stairs down to the underpass", "Walk 40 m through the underpass",
+                                             "Turn right and take the stairs up to platform 1", "Platform 1"])
+        XCTAssertEqual(r.steps.map(\.kind), [.stairs, .walk, .stairs, .arrive])
+        XCTAssertEqual(r.seconds, 59)
+        XCTAssertEqual(r.length, 61)
+        XCTAssertTrue(r.relaxed.isEmpty)
+        XCTAssertEqual(r.points.count, r.dists.count)
+        XCTAssertEqual(r.edges.count, r.points.count - 1)
+    }
+
+    func testPlatformToPlatformBothWays() throws {
+        let a = try route(p3, p1), b = try route(p1, p3)
+        XCTAssertEqual(a.nodes, [7, 4, 5, 6, 10])
+        XCTAssertEqual(b.nodes, [10, 6, 5, 4, 7])
+        XCTAssertEqual(a.steps[1].turn, .right)
+        XCTAssertEqual(b.steps[1].turn, .left)
+        XCTAssertEqual(a.length, b.length)
+        XCTAssertEqual(a.seconds, 50)
+        XCTAssertEqual(a.fromAssumed?.text, "from the stairs")
+    }
+
+    func testForgivingRefsAndUnknownEnds() throws {
+        for ref in ["Gleis 1", "1A-C", "1 "] {
+            XCTAssertEqual(StationRouter.route(F, from: entrance, to: .stop(.init(uic: "0000001", ref: ref)), prefs: prefs)?.nodes.last, 10, ref)
+        }
+        for ref in ["Kante A", "a", "A"] {
+            let r = try route(p3, .stop(.init(uic: "0000002", ref: ref)))
+            XCTAssertEqual(r.nodes.last, 1)
+            XCTAssertEqual(r.steps.last?.text, "Bay A")
+        }
+        XCTAssertNil(StationRouter.route(F, from: entrance, to: .stop(.init(uic: "0000001", ref: "99")), prefs: prefs))
+        XCTAssertNil(StationRouter.route(F, from: .entrance("Nowhere"), to: p1, prefs: prefs))
+        XCTAssertNil(StationRouter.route(F, from: .node(999), to: p1, prefs: prefs))
+        let same = try route(.node(5), .node(5))
+        XCTAssertTrue(same.same)
+        XCTAssertEqual(same.steps.map(\.kind), [.arrive])
+        XCTAssertEqual(same.length, 0)
+    }
+
+    func testOneWayEscalator() throws {
+        let up = try route(.node(14), .node(18))
+        XCTAssertEqual(up.steps.map(\.kind), [.escalator, .walk, .arrive])
+        XCTAssertEqual(up.steps[0].text, "Take the escalator up to the overpass")
+        XCTAssertEqual(up.seconds, 49)
+        let down = try route(.node(18), .node(14))
+        XCTAssertEqual(down.nodes, [18, 17, 20, 19, 14])
+        XCTAssertEqual(down.steps[1].text, "Take the lift down to platform 1/2")
+        XCTAssertFalse(down.steps.contains { $0.kind == .escalator })
+    }
+
+    func testNoEscalatorsTakesTheLift() throws {
+        var p = prefs
+        p.noEscalators = true
+        let r = try route(.node(14), .node(18), p)
+        XCTAssertFalse(r.steps.contains { $0.kind == .escalator })
+        XCTAssertTrue(r.steps.contains { $0.kind == .elevator })
+        XCTAssertTrue(r.relaxed.isEmpty)
+    }
+
+    func testStepFreeAndWheelchair() throws {
+        var p = prefs
+        p.stepFree = true
+        let r = try route(p3, p1, p)
+        XCTAssertEqual(r.nodes, [9, 8, 4, 5, 6, 11, 12])
+        XCTAssertEqual(r.steps.map(\.text), ["Take the lift down to the underpass", "Walk 30 m through the underpass",
+                                             "Turn left and take the ramp up to platform 1", "Platform 1"])
+        XCTAssertEqual(r.seconds, 102)
+        XCTAssertTrue(r.relaxed.isEmpty)
+        XCTAssertEqual(r.fromAssumed?.text, "from the lift")
+        var w = prefs
+        w.wheelchair = true
+        let rw = try route(p3, p1, w)
+        XCTAssertEqual(rw.relaxed, [.wheelchair])
+        XCTAssertEqual(rw.notice, "No wheelchair-accessible way here: this route has a steep slope.")
+    }
+
+    func testSectorAim() throws {
+        let b = try route(p3, .stop(.init(uic: "0000001", ref: "1B")))
+        XCTAssertEqual(b.toSectors, ["B"])
+        XCTAssertEqual(b.steps.last?.text, "Platform 1, sector B")
+        XCTAssertEqual(b.seconds, 57)
+        let c = try route(p3, .stop(.init(uic: "0000001", ref: "1", sector: "C")))
+        XCTAssertEqual(c.steps[3].text, "Walk 30 m along platform 1 to sector C")
+        XCTAssertEqual(c.seconds, 73)
+    }
+
+    func testSectorTimes() throws {
+        let st = try XCTUnwrap(StationRouter.sectorTimes(F, from: p1, to: entrance, prefs: prefs))
+        XCTAssertEqual(st.best, "B")
+        XCTAssertEqual(st.sectors.map(\.name), ["A", "B", "C"])
+        XCTAssertEqual(st.sectors.map(\.seconds), [84, 67, 82])
+        XCTAssertEqual(st.sectors.map(\.via), ["ramp", "stairs", "stairs"])
+        XCTAssertEqual(st.spreadSeconds, 17)
+    }
+
+    func testClosedStairsAreAvoided() throws {
+        var m = F
+        let i = try XCTUnwrap(m.graph.edges.firstIndex { $0.a == 6 && $0.b == 10 })
+        m.key = "_fixture_closed"
+        m.graph.edges[i].closed = Station3D.Closure(until: "2027-01-10", note: nil)
+        let r = try XCTUnwrap(StationRouter.route(m, from: p3, to: p1, prefs: prefs))
+        XCTAssertFalse(r.nodes.contains(10) && r.nodes.contains(6) && r.nodes.firstIndex(of: 6)! + 1 == r.nodes.firstIndex(of: 10))
+        XCTAssertEqual(r.closed.first?.kind, "stairs")
+        XCTAssertTrue(r.notice?.contains("reopens on 10 Jan") ?? false, r.notice ?? "")
+        // after the closure, the stairs again
+        let later = try XCTUnwrap(StationRouter.route(m, from: p3, to: p1, prefs: StationRouter.Prefs(day: "2027-02-01")))
+        XCTAssertEqual(later.nodes, [7, 4, 5, 6, 10])
+    }
+
+    func testPointAlongTheRoute() throws {
+        let r = try route(entrance, p1)
+        let start = r.point(at: 0), end = r.point(at: 1e6)
+        XCTAssertEqual(start, r.points.first)
+        XCTAssertEqual(end, r.points.last)
+        let mid = r.point(at: Double(r.length) / 2)
+        XCTAssertEqual(mid.level, -1, accuracy: 0.01)   // half way it is in the underpass
+    }
+
+    // MARK: - What is kept
+
+    func testTheValueNotUsedForTheLongestGoesFirst() {
+        var kept = RecentValues<Int>(limit: 2)
+        kept["a"] = 1; kept["b"] = 2
+        XCTAssertEqual(kept["a"], 1)
+        kept["c"] = 3
+        XCTAssertNil(kept["b"]); XCTAssertEqual(kept["a"], 1); XCTAssertEqual(kept["c"], 3)
+        kept["c"] = 4
+        XCTAssertEqual(kept.count, 2, "the same name takes no second place")
+        kept["a"] = nil
+        kept["d"] = 5
+        XCTAssertEqual(kept["c"], 4); XCTAssertEqual(kept["d"], 5)
+        kept.letGo { $0 == "c" }
+        XCTAssertEqual(kept.count, 1); XCTAssertEqual(kept["c"], 4)
+        kept.letGo()
+        XCTAssertEqual(kept.count, 0)
+        kept["e"] = 6; kept["f"] = 7; kept["g"] = 8
+        XCTAssertEqual(kept.count, 2); XCTAssertNil(kept["e"])
+    }
+
+    /// Four prepared graphs are kept; short of memory, only that of the station on screen.
+    func testFewPreparedGraphsAreKept() {
+        func station(_ key: String) -> Station3D.Model { var m = F; m.key = key; return m }
+        defer { StationRouter.letGo() }
+        let first = StationRouter.prepare(station("s0"))
+        for i in 1...3 { _ = StationRouter.prepare(station("s\(i)")) }
+        XCTAssertTrue(StationRouter.prepare(station("s0")) === first, "used again: the newest")
+        let second = StationRouter.prepare(station("s1"))
+        _ = StationRouter.prepare(station("s4")) // (s2 goes)
+        XCTAssertTrue(StationRouter.prepare(station("s0")) === first)
+        XCTAssertTrue(StationRouter.prepare(station("s1")) === second)
+        for i in 5...7 { _ = StationRouter.prepare(station("s\(i)")) }
+        XCTAssertTrue(StationRouter.prepare(station("s1")) === second)
+        XCTAssertFalse(StationRouter.prepare(station("s0")) === first)
+
+        StationRouter.letGo(keeping: "s1")
+        XCTAssertTrue(StationRouter.prepare(station("s1")) === second)
+        StationRouter.letGo(keeping: "s") // (another station, however its name begins)
+        XCTAssertFalse(StationRouter.prepare(station("s1")) === second)
+    }
+
+    // MARK: - The play-through
+
+    func testPlayThrough() throws {
+        let r = try route(p3, p1, StationRouter.Prefs(stepFree: true, day: Self.day))
+        for eye in [false, true] {
+            let play = StationPlay(r, firstPerson: eye, height: F.z)
+            XCTAssertEqual(play.pieces.count, r.steps.count - 1)
+            let start = try XCTUnwrap(play.pose(at: 0)), end = try XCTUnwrap(play.pose(at: play.duration + 10))
+            XCTAssertEqual(start.step, 0)
+            XCTAssertEqual(start.point.level, r.points[0].level, accuracy: 1e-9)
+            XCTAssertEqual(end.point, r.points.last)
+            XCTAssertEqual(end.along, r.dists.last!, accuracy: 1e-6)
+            // half way through the lift ride: half way between the floors, and it goes nowhere in plan
+            let lift = try XCTUnwrap(r.steps.firstIndex { $0.kind == .elevator }), piece = try XCTUnwrap(play.piece(ofStep: lift))
+            let p = try XCTUnwrap(play.pose(at: (piece.start + piece.end) / 2))
+            XCTAssertEqual(p.point.level, -0.5, accuracy: 0.01)
+            XCTAssertNil(p.direction)
+            XCTAssertGreaterThanOrEqual(piece.end - piece.start, eye ? 3 : 2.5)
+        }
+    }
+}

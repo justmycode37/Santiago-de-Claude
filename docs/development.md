@@ -119,7 +119,8 @@ does not change would be a round trip at every start, as `config.js` was, a 404 
   server is reached, of the tab's build still, the tab is left to the network; of a newer build, the file is not
   fetched and the tab is told as above. That cache may hold a newer build's file, fetched by a tab of that build: the
   copy then runs with it, as a page from the browser's cache would. The start files are what the page names (MapLibre's worker among them, by its preload);
-  the app's own workers (`lines-worker-<hash>.js`, `buildings-worker-<hash>.js`, `ppocr-worker-<hash>.js`) and the parts loaded later (the 3D view,
+  the app's own workers (`lines-worker-<hash>.js`, `buildings-worker-<hash>.js`, `ppocr-worker-<hash>.js`,
+  `yolox-worker-<hash>.js`) and the parts loaded later (the 3D view,
   Scan) work offline only if an earlier visit used them, and the worker kept them then. Someone who used the app
   before this worker came has a copy from the second visit after it (the first is still answered by the worker before);
   a first visit has one once the worker has started. The build stops when `index.html` names a plain script or

@@ -1,0 +1,266 @@
+import Foundation
+import Observation
+
+/// "Good for today" and "For the weekend" at work: chooses (`ExploreQuestion`), asks how long it takes to what is shown, and chooses again where that
+/// turns out too long. What has been shown stays for the day.
+@Observable
+final class ExploreStore {
+    /// When to leave for a suggestion from a point, and how long it takes. Throws while nobody can say.
+    typealias Ask = (_ to: Suggestion, _ from: SportPoint, _ at: JourneyTimeQuery) async throws -> ExploreTravel
+
+    /// What the choice depends on besides the time.
+    struct Circumstances {
+        var here: SportPoint
+        /// The traveller's own position; else the middle of the map.
+        var isPosition: Bool
+        var kinds: Set<Suggestion.Kind>
+        var isBarrierFree: Bool
+        /// The kinds chosen in "Events for you".
+        var tags: Set<String> = []
+        var events: [CommunityEvent]
+        /// What journeys are planned with, in a word: other settings, other times.
+        var options = 0
+    }
+
+    private(set) var data = ExploreData()
+    private(set) var today: [Suggestion] = []
+    /// The weekend to come, what is left of it; on a Sunday evening, tomorrow.
+    var later: [Suggestion] { laterDays.flatMap { byDay[Self.key($0)] ?? [] } }
+    var isLaterWeekend: Bool { laterDays.contains { [1, 7].contains(SwissTime.calendar.component(.weekday, from: $0)) } }
+    private var laterDays: [Date] = []
+    private var byDay: [String: [Suggestion]] = [:]
+    private(set) var isReady = false
+    /// Nobody could be asked how long it takes.
+    private(set) var isUnanswered = false
+    /// "Near" is near the middle of the map.
+    private(set) var isAroundMap = false
+
+    /// Questions to the engine each time the page is looked at.
+    static let mostAsks = 14
+    /// How long an answer holds (s); one for which to leave soon, and that one once one has moved so far (m).
+    static let holds = 3600.0, soonHolds = 240.0, movedHolds = 60.0, movedM = 100.0
+    /// Nearer than this (m) and sooner than that (s) one is still at the same place: no new questions on every step or in a train.
+    static let sameM = 300.0, sameS = 300.0
+    /// Nearer than this (km) there is a way for sure.
+    static let besideKm = 1.0
+    /// Further away than this (m) the day's choice is made anew.
+    static let elsewhereM = 5000.0
+    /// So many for a day of the weekend, and for the only one that is left.
+    static let ofADay = 2, ofTheOnlyDay = 3
+    /// So many ski areas are asked about their lifts in an hour, and not before this hour: until then few are open, and that says nothing about the day.
+    static let mostAreas = 4, liftHour = 9
+    /// On a Sunday with fewer than this and later than that, tomorrow's are shown.
+    static let few = 3, lateHour = 14
+
+    /// `from`: where one was.
+    private struct Answer {
+        var travel: ExploreTravel?
+        var at: Date
+        var from: SportPoint
+        /// It would take away a row that can be read: that one stays as it is while the page is in front.
+        var isLate = false
+    }
+    private struct Lifts { var open: Int?; var at: Date; var isLate = false }
+    /// By day and suggestion.
+    @ObservationIgnored private var answers: [String: Answer] = [:]
+    @ObservationIgnored private var lifts: [String: Lifts] = [:]
+    @ObservationIgnored private var kept: [String: [String]] = [:]
+    @ObservationIgnored private var place: (at: SportPoint, since: Date, isPosition: Bool)?
+    /// Where the day's choice was made.
+    @ObservationIgnored private var home: SportPoint?
+    @ObservationIgnored private var options = 0
+    @ObservationIgnored private var hasData = false
+    /// The rows that can be read since the page came to the front, by day.
+    @ObservationIgnored private var front: [String: Set<String>] = [:]
+    private let read: () async -> ExploreData
+    /// So long a row waits in grey for its answer; then it can be read and tapped without.
+    @ObservationIgnored var patience: Duration
+    /// Lets that time pass; a test says itself when it is over.
+    @ObservationIgnored var wait: (ContinuousClock.Instant) async -> Void = { try? await Task.sleep(until: $0) }
+
+    init(patience: Duration = .seconds(4), read: @escaping () async -> ExploreData = { await ExploreData.bundled.value }) { (self.patience, self.read) = (patience, read) }
+
+    /// The page is no longer in front: what turned out to have no way there may go.
+    func leave() {
+        front = [:]
+        for key in answers.keys { answers[key]?.isLate = false }
+        for area in lifts.keys { lifts[area]?.isLate = false }
+    }
+
+    /// The lists' data, without a suggestion.
+    func load() async {
+        guard !hasData else { return }
+        let all = await read()
+        guard !hasData else { return }
+        (data, hasData) = (all, true)
+    }
+
+    /// Chooses for this moment. Cancelled with the task it runs in: what was known by then stays.
+    /// - Parameter openLifts: how many lifts of a ski area are open, where somebody says so.
+    func update(_ c: Circumstances, now: Date, openLifts: ((String) async -> Int?)? = nil, ask: @escaping Ask) async {
+        await load()
+        guard !Task.isCancelled else { return }
+        settle(c, now)
+        var left = Self.mostAsks
+        // (before seven, as of seven)
+        let start = max(now, Self.clock(7, now))
+        let list = await fill(c, start, asked: now, leaving: start > now ? start : nil, count: ExploreQuestion.most, without: [], left: &left, openLifts, ask) { self.today = $0 }
+        guard let list else { return }
+        var days = Self.weekend(after: now)
+        if days.isEmpty, list.count < Self.few, now >= Self.clock(Self.lateHour, now) { days = [Self.morning(1, now)] }
+        laterDays = days
+        var seen = Set(list.map(\.id)), kinds: Set<Suggestion.Kind> = []
+        for day in days {
+            // (whether lifts are open is said for today only)
+            let more = await fill(c, day, asked: now, leaving: day, count: days.count > 1 ? Self.ofADay : Self.ofTheOnlyDay, without: seen, last: kinds, left: &left, nil, ask) { found in
+                self.byDay[Self.key(day)] = found.map { s in
+                    var s = s
+                    s.day = day
+                    return s
+                }
+            }
+            guard let more else { return }
+            seen.formUnion(more.map(\.id))
+            kinds = Set(more.map(\.kind))
+        }
+    }
+
+    /// Eight in the morning, so many days on.
+    private static func morning(_ days: Int, _ now: Date) -> Date { SwissTime.calendar.date(byAdding: .day, value: days, to: clock(8, now)) ?? now }
+
+    /// Saturday and Sunday, what is still to come of them this week; none on a Sunday.
+    static func weekend(after now: Date) -> [Date] {
+        let sunday = (8 - SwissTime.calendar.component(.weekday, from: now)) % 7 // (1 is a Sunday)
+        return [sunday - 1, sunday].filter { $0 > 0 }.map { morning($0, now) }
+    }
+
+    private static func clock(_ hour: Int, _ day: Date) -> Date { SwissTime.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day }
+    private static func key(_ day: Date) -> String { "\(OpeningHours.WallClock(day).dayNumber)" }
+
+    /// To about 100 m: nobody needs to know more.
+    private static func rounded(_ p: SportPoint) -> SportPoint { SportPoint((p.lon * 1000).rounded() / 1000, (p.lat * 1000).rounded() / 1000) }
+
+    /// To be asked, or asked again: it has left, or it leaves soon and the answer is some minutes old or from somewhere else.
+    private func isDue(_ key: String, _ now: Date, _ here: SportPoint) -> Bool {
+        guard let a = answers[key] else { return true }
+        guard !a.isLate else { return false }
+        let age = abs(now.timeIntervalSince(a.at))
+        guard age > 0, let t = a.travel else { return false }
+        return t.isGone(now) || (t.isSoon(now) && (age >= Self.soonHolds || (age >= Self.movedHolds && SportGeo.distM(a.from, here) > Self.movedM)))
+    }
+
+    /// Forgets what no longer holds: another place, other settings.
+    private func settle(_ c: Circumstances, _ now: Date) {
+        let here = Self.rounded(c.here)
+        if let p = place {
+            let m = SportGeo.distM(p.at, here)
+            if p.isPosition != c.isPosition || (m > Self.sameM && abs(now.timeIntervalSince(p.since)) > Self.sameS) || m > Self.elsewhereM {
+                place = (here, now, c.isPosition)
+                answers = [:]
+            }
+        } else {
+            place = (here, now, c.isPosition)
+        }
+        if home.map({ SportGeo.distM($0, here) > Self.elsewhereM }) ?? true { (home, kept) = (here, [:]) }
+        if options != c.options { (options, answers) = (c.options, [:]) }
+        answers = answers.filter { abs(now.timeIntervalSince($0.value.at)) < Self.holds }
+        lifts = lifts.filter { abs(now.timeIntervalSince($0.value.at)) < Self.holds }
+        isAroundMap = !c.isPosition
+    }
+
+    /// The suggestions of a day; each choice is on show while the next one is worked out, those that may still go as grey rows for a while. nil: cancelled.
+    private func fill(_ c: Circumstances, _ start: Date, asked: Date, leaving: Date?, count: Int, without: Set<String>, last: Set<Suggestion.Kind> = [], left: inout Int, _ openLifts: ((String) async -> Int?)?,
+                      _ ask: @escaping Ask, show: @escaping ([Suggestion]) -> Void) async -> [Suggestion]? {
+        let day = Self.key(start), here = place?.at ?? c.here
+        let patient = ContinuousClock.now + patience
+        var answered: [String] = []
+        while true {
+            let known = answers.filter { $0.key.hasPrefix(day + "|") && !$0.value.isLate }.map { (String($0.key.dropFirst(day.count + 1)), $0.value.travel.map { $0.isGone(asked) ? $0.withoutTime : $0 }) }
+            let q = ExploreQuestion(now: start, here: here, kinds: c.kinds, data: data, events: c.events, tags: c.tags, openLifts: openLifts == nil ? [:] : lifts.compactMapValues { $0.isLate ? nil : $0.open },
+                                    isBarrierFree: c.isBarrierFree, travel: Dictionary(uniqueKeysWithValues: known.compactMap { id, t in t.map { (id, $0) } }),
+                                    kept: kept[day] ?? [], without: without, last: last)
+            let list = Self.inPlace(await Self.choose(q, count), kept[day] ?? [])
+            guard !Task.isCancelled else { return nil }
+            let lost = answered.filter { id in front[day]?.contains(id) == true && !list.contains { $0.id == id } }
+            answered = []
+            if !lost.isEmpty {
+                for id in lost { answers["\(day)|\(id)"]?.isLate = true }
+                continue
+            }
+            kept[day] = list.map(\.id)
+
+            let unknown = list.filter { isDue("\(day)|\($0.id)", asked, c.here) }.prefix(max(0, left))
+            let isLiftTime = openLifts != nil && asked >= Self.clock(Self.liftHour, asked)
+            let areas = isLiftTime ? list.filter { $0.kind == .ski && lifts[$0.key] == nil }.map(\.key).prefix(max(0, Self.mostAreas - lifts.count)) : []
+            // (after a failure one question is enough to see whether there is a network again)
+            let some = isUnanswered ? unknown.prefix(1) : unknown
+            let open = ContinuousClock.now >= patient ? [] : Set(some.filter { $0.travel == nil && $0.km >= Self.besideKm }.map(\.id)).union(list.filter { $0.kind == .ski && areas.contains($0.key) }.map(\.id)).subtracting(front[day] ?? [])
+            show(list.map { s in
+                var s = s
+                s.isAsked = open.contains(s.id)
+                return s
+            })
+            front[day, default: []].formUnion(list.map(\.id).filter { !open.contains($0) })
+            isReady = true
+            guard !unknown.isEmpty || !areas.isEmpty else { return list }
+            left -= some.count
+            let waiting = open.isEmpty ? nil : Task {
+                await wait(patient)
+                guard !Task.isCancelled else { return }
+                show(list)
+                front[day, default: []].formUnion(open)
+            }
+            async let states = Self.states(Array(areas), openLifts)
+            let got = await Self.times(some.map { ($0, $0.query(leaving: leaving, now: asked)) }, Self.rounded(c.here), ask)
+            let found = await states
+            waiting?.cancel()
+            answered = got.map(\.0)
+            guard !Task.isCancelled else { return nil }
+            for (area, n) in found { lifts[area] = Lifts(open: n, at: asked, isLate: n == 0 && front[day]?.contains("ski:\(area)") == true) }
+            var failed = false
+            for (id, r) in got {
+                switch r {
+                case .success(let t): answers["\(day)|\(id)"] = Answer(travel: t, at: asked, from: c.here)
+                // (the engine does not take this question: not again for a while)
+                case .failure(let e as KanteError) where e.reason == .refused: answers["\(day)|\(id)"] = Answer(travel: nil, at: asked, from: c.here)
+                case .failure: failed = true
+                }
+            }
+            if !some.isEmpty { isUnanswered = failed }
+            if failed && areas.isEmpty {
+                show(list)
+                front[day, default: []].formUnion(open)
+                return list
+            }
+            if failed { left = 0 }
+        }
+    }
+
+    /// What stays keeps its row; what is new comes where something has gone.
+    static func inPlace(_ list: [Suggestion], _ before: [String]) -> [Suggestion] {
+        var rows = [Suggestion?](repeating: nil, count: list.count), new: [Suggestion] = []
+        for s in list { if let i = before.firstIndex(of: s.id), i < rows.count { rows[i] = s } else { new.append(s) } }
+        var next = new.makeIterator()
+        return rows.compactMap { $0 ?? next.next() }
+    }
+
+    @concurrent
+    private static func choose(_ q: ExploreQuestion, _ count: Int) async -> [Suggestion] { q.choose(count) }
+
+    /// All asked at the same time.
+    private static func times(_ list: [(Suggestion, JourneyTimeQuery)], _ here: SportPoint, _ ask: @escaping Ask) async -> [(String, Result<ExploreTravel, any Error>)] {
+        let asks = list.map { s, at in (s.id, Task { try await ask(s, here, at) }) }
+        return await withTaskCancellationHandler {
+            var out: [(String, Result<ExploreTravel, any Error>)] = []
+            for (id, a) in asks { out.append((id, await a.result)) }
+            return out
+        } onCancel: { asks.forEach { $0.1.cancel() } }
+    }
+
+    private static func states(_ areas: [String], _ open: ((String) async -> Int?)?) async -> [(String, Int?)] {
+        guard let open else { return [] }
+        var out: [(String, Int?)] = []
+        for a in areas where !Task.isCancelled { out.append((a, await open(a))) }
+        return out
+    }
+}

@@ -1,0 +1,326 @@
+import CoreLocation
+import Foundation
+
+// What the traveller has to do now and next (src/app/live-line.ts `liveParts`): "Walk to Platform 7 · 120 m · S1 in 4 min",
+// "Get off at Bern · Next stop", "Missed S1? It left at 12:04". The tracking screen, the Live Activity and the notifications
+// all say this; no view decides what is said.
+
+nonisolated struct Guidance: Sendable, Equatable {
+    /// `trouble`: the journey no longer works as it is; `gps`: by the position; `estimated`: by the timetable.
+    enum Kind: Sendable { case trouble, gps, estimated }
+    enum Action: Sendable { case walk, wait, ride, alight, arrived, ended, offRoute, missed, cancelled, skipped, noTime }
+    struct Move: Sendable, Hashable { var kind: QuayText.Kind; var from: String; var to: String }
+    struct Change: Sendable, Equatable { var line: ShownLine; var place: String; var at: Double? }
+    /// When the ride a trouble is about left, or was to leave.
+    enum Departure: Sendable, Equatable { case left(Double), wasDue(Double), leaves(Double) }
+
+    var kind: Kind
+    var action: Action
+    /// Where to: "Platform 7", "Bern".
+    var place: String?
+    /// How far it still is, m.
+    var metres: Double?
+    /// The other name of where it goes: the platform of a stop still far away.
+    var second: String?
+    var line: ShownLine?
+    /// Where the line goes; `section`: only this part of the train goes there.
+    var toward: String?
+    var section = false
+    /// When the ride leaves, and in words: "in 4 min", "leaving now".
+    var leavesAt: Double?
+    var leaves: String?
+    var departure: Departure?
+    var late = 0
+    var moved: Move?
+    /// "Head toward the front of the bus", "Continue straight".
+    var cue: String?
+    /// On board: the stops still to come, when it is there, the next of them, and the ride after a change.
+    var stops: Int?
+    var arrivesAt: Double?
+    var nextStop: String?
+    var change: Change?
+    /// By the timetable, without a position.
+    var timetable = false
+    /// Whether to hurry; nil when there is time.
+    var hurry: LiveText.RunOrWait?
+    /// "Replan" is offered.
+    var replan = false
+    /// The stop to get off at is the next: said and felt once per ride (`key`).
+    var alight = false
+    /// What makes it the same thing to say, whatever its distance and times.
+    var key: String
+    /// The step it is about.
+    var step: Int?
+
+    init(kind: Kind, action: Action, key: String, step: Int? = nil) { (self.kind, self.action, self.key, self.step) = (kind, action, key, step) }
+
+    // MARK: In words
+
+    /// The first line: what to do, or what is wrong.
+    var title: String {
+        let place = place ?? "", line = line?.label ?? ""
+        return switch action {
+        case .walk: place.isEmpty ? String(localized: "Walk to your destination") : String(localized: "Walk to \(place)")
+        case .wait: place
+        case .ride, .alight: String(localized: "Get off at \(place)")
+        case .arrived: String(localized: "You have arrived")
+        case .ended: String(localized: "This journey has ended")
+        case .offRoute: String(localized: "Off the route")
+        case .missed: String(localized: "Missed \(line)?")
+        case .cancelled: String(localized: "\(line) is cancelled")
+        case .skipped: String(localized: "\(line) no longer stops at \(place)")
+        case .noTime: String(localized: "Not enough time to change at \(place)")
+        }
+    }
+
+    /// Their stop is near enough to get up for: on a ride without a stop between, "Next stop" is true for the whole of it.
+    func isSoonOff(now: Double) -> Bool { action == .alight && (arrivesAt.map { $0 - now <= Self.soonS } ?? true) }
+    static let soonS = 300.0
+
+    var stopsText: String? { stops.flatMap { $0 == 1 ? String(localized: "Next stop") : $0 > 1 ? String(localized: "\($0) stops") : nil } }
+    var towardText: String? { toward.map { section ? String(localized: "Board the section for \($0)") : String(localized: "to \($0)") } }
+    var movedText: String? { moved.map { "\(Self.sign($0.kind, $0.from)) → \($0.to)" } }
+    var departureText: String? {
+        switch departure {
+        case .left(let t): String(localized: "It left at \(Self.clock(t))")
+        case .wasDue(let t): String(localized: "It was due at \(Self.clock(t))")
+        case .leaves(let t): String(localized: "It leaves at \(Self.clock(t))")
+        case nil: nil
+        }
+    }
+    var changeText: String? {
+        guard let c = change else { return nil }
+        return c.at.map { String(localized: "Change to \(c.line.label) at \(c.place), \(Self.clock($0))") } ?? String(localized: "Change to \(c.line.label) at \(c.place)")
+    }
+
+    /// Everything else, in order.
+    var details: [String] {
+        if kind == .trouble {
+            return [metres.map { String(localized: "\(JourneyTimeline.distance($0)) away") }, action == .noTime ? line?.label : nil, departureText].compactMap { $0 }
+        }
+        return [metres.map(JourneyTimeline.distance), second, line?.label, towardText, leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? SwissTime.delay(late) : nil, movedText,
+                timetable ? String(localized: "Timetable") : nil, cue, nextStop.map { String(localized: "Next stop \($0)") }, changeText].compactMap { $0 }
+    }
+    /// All of it, for VoiceOver.
+    var spoken: String { SignedNumber.spoken(([title] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · ")) }
+
+    static func clock(_ t: Double) -> String { SwissTime.clock(UInt32(max(0, t))) }
+    /// "Platform 7", "Bay B", "Pier 2".
+    static func sign(_ kind: QuayText.Kind, _ label: String) -> String {
+        switch kind {
+        case .platform: String(localized: "Platform \(label)")
+        case .pier: String(localized: "Pier \(label)")
+        case .bay: String(localized: "Bay \(label)")
+        }
+    }
+}
+
+nonisolated extension TripFollower {
+    /// The boarding points of a stop, for which end of the bus to leave by.
+    typealias Edges = (_ stop: Kante_V1_StopCall) -> [PlatformEdge]
+
+    /// A stop's name without the town where the ride stays in it: "Bern, Zytglogge" → "Zytglogge" (`rideStopLabel` of src/geo.ts).
+    static func stopLabel(_ name: String, from: String, to: String) -> String {
+        guard let r = from.range(of: ", "), r.lowerBound > from.startIndex else { return name }
+        let town = String(from[..<r.upperBound])
+        return to.hasPrefix(town) && name.hasPrefix(town) ? String(name.dropFirst(town.count)) : name
+    }
+
+    static let hurryLeadS = 1200.0
+
+    /// What to do now; nil where there is nothing to say.
+    func guidance(now: Double, edges: Edges = { _ in [] }) -> Guidance? {
+        let t = hasPosition(now: now) ? track : nil
+        if let trouble = trouble(t, now: now) { return trouble }
+        if let t { return t.arrived ? arrived() : byPosition(t, now: now, edges: edges) }
+        return byTimetable(now: now, edges: edges) ?? (now > trip.end + Self.endedS ? Guidance(kind: .estimated, action: .ended, key: "ended") : nil)
+    }
+    /// Over this long after its end (s).
+    static let endedS = 120.0
+
+    private func arrived() -> Guidance { Guidance(kind: .gps, action: .arrived, key: "arrived", step: trip.steps.count - 1) }
+
+    // MARK: What is wrong
+
+    private func trouble(_ t: TrackState?, now: Double) -> Guidance? {
+        func off(_ action: Guidance.Action, _ key: String, step: Int? = nil, line: ShownLine? = nil) -> Guidance {
+            var g = Guidance(kind: .trouble, action: action, key: key, step: step)
+            (g.line, g.replan) = (line, true)
+            return g
+        }
+        if let t, t.off {
+            var g = off(.offRoute, "off")
+            g.metres = t.d
+            return g
+        }
+        if let t, let m = t.missed {
+            let n = trip.steps[m].ride!, r = trip.rides[n]
+            var g = off(.missed, "missed|\(n)", step: m, line: r.line)
+            let at = trip.steps[m].t0 ?? 0
+            g.departure = isGone(n, now: now) ? .left(at) : .wasDue(at)
+            return g
+        }
+        for (i, st) in trip.steps.enumerated() where st.kind == .ride && (t == nil || i >= t!.i) {
+            let n = st.ride!, r = trip.rides[n]
+            guard let what = r.trouble(aboard: riding.contains(n)), now < st.t1 ?? 0 || (what == .to && t?.i == i) else { continue }
+            var g = off(what == .cancelled ? .cancelled : .skipped, "\(what)|\(n)", step: i, line: r.line)
+            if what != .cancelled { g.place = (what == .from ? r.from : r.to).stopName }
+            return g
+        }
+        let walking = t.map { $0.arrived ? false : steps($0.i).kind != .ride && !steps($0.i).isFinal && steps($0.i).nextRide != nil } ?? false
+        // (standing at the via with its stay not over: the change after it is still to be made)
+        let staying = walking && trip.via != nil && viaStayLeft(t!, now: now) > 0
+        if let n = brokenChange(from: t.map { $0.i + (walking && !staying ? 1 : 0) } ?? 0, now: now) {
+            let r = trip.rides[n], dep = r.from.live(arrival: false) ?? 0
+            var g = off(.noTime, "time|\(n)", step: step(ofRide: n), line: r.line)
+            g.place = r.from.stopName
+            g.departure = dep > now ? .leaves(dep) : isGone(n, now: now) ? .left(dep) : .wasDue(dep)
+            return g
+        }
+        return nil
+    }
+    private func steps(_ i: Int) -> JourneyStep { trip.steps[i] }
+
+    private func viaStayLeft(_ t: TrackState, now: Double) -> Double {
+        guard let a = trip.viaArrival(place: t.snap.place, now: now), a.i <= t.i else { return 0 }
+        let g = surePlace(now: now)
+        return Double(trip.viaAhead(place: g.place, here: g.here, now: now)?.stayS ?? 0)
+    }
+
+    /// The first ride ahead that cannot be reached in time by the live times.
+    private func brokenChange(from: Int, now: Double) -> Int? {
+        for (i, st) in trip.steps.enumerated() where i >= from {
+            if st.kind == .change {
+                let a = trip.rides[st.from!], b = trip.rides[st.next!], stay = Double(trip.viaStay(at: i))
+                guard a.to.hasForecast(arrival: true) || b.from.hasForecast(arrival: false), let arr = a.to.live(arrival: true), let dep = b.from.live(arrival: false) else { continue }
+                let there = stay > 0 ? trip.viaArrival(place: track?.snap.place, now: now).flatMap { $0.i == i ? $0.t : nil } : nil
+                if now < dep || now < arr || now < (there ?? arr) + stay, let s = trip.spare(at: i, place: track?.snap.place, now: now), s.seconds < 0 { return st.next }
+            } else if st.kind == .walk, let s = trip.viaSpare(at: i, place: track?.snap.place, now: now), s.level == .missed, let n = trip.viaOnward(i) {
+                let there = st.via == .to ? trip.endAt(i, place: track?.snap.place, now: now) : i > 0 ? trip.endAt(i - 1, place: track?.snap.place, now: now) : nil
+                if now < trip.rides[n].from.live(arrival: false) ?? 0 || now < (there ?? 0) + Double(trip.via?.stayS ?? 0) { return n }
+            }
+        }
+        return nil
+    }
+
+    // MARK: On the way
+
+    private func leaves(_ n: Int, now: Double) -> String {
+        let t = trip.rides[n].from.live(arrival: false) ?? now, m = Int(((t - now) / 60).rounded())
+        if m < 0, !isGone(n, now: now) { return String(localized: "due \(Guidance.clock(t)) · no departure reported yet") }
+        return m > 0 ? String(localized: "in \(m) min") : m == 0 ? String(localized: "leaving now") : String(localized: "left \(-m) min ago")
+    }
+    /// "Platform 7 A–D"; nil where only the stop is known.
+    private func sign(_ n: Int) -> String? {
+        let q = QuayInfo(trip.rides[n], arrival: false)
+        return q.label.isEmpty ? nil : Guidance.sign(q.kind, q.sectors.isEmpty ? q.label : "\(q.label) \(q.sectors)")
+    }
+    private func boardingPlace(_ n: Int) -> String { sign(n) ?? trip.rides[n].from.stopName }
+
+    /// Fills in the ride to board.
+    private func board(_ g: inout Guidance, _ n: Int) {
+        let r = trip.rides[n], split = TrainSplit(legs: r.legs), q = QuayInfo(r, arrival: false)
+        (g.line, g.toward, g.section, g.leavesAt) = (r.line, split?.destination ?? r.headsign, split != nil, r.from.live(arrival: false))
+        g.late = r.from.lateMinutes(arrival: false)
+        g.moved = q.planned.map { .init(kind: q.kind, from: $0, to: q.label) }
+    }
+
+    /// Waiting where the ride is boarded, or on the way there (`left` m).
+    private func boarding(_ n: Int, step i: Int, left: Double?, now: Double) -> Guidance {
+        let waiting = left.map { $0 < 30 } ?? true, far = left.map { $0 > 400 } ?? false, sign = sign(n), stop = trip.rides[n].from.stopName
+        var g = Guidance(kind: .gps, action: waiting ? .wait : .walk, key: "\(waiting ? "wait" : "walk")|\(n)", step: i)
+        g.place = far ? stop : sign ?? stop
+        if !waiting { g.metres = left }
+        if far { g.second = sign }
+        board(&g, n)
+        g.leaves = leaves(n, now: now)
+        return g
+    }
+
+    private func waitsToBoard(_ i: Int, kmIn: Double, now: Double) -> Bool {
+        !movedOff(i, kmIn: kmIn) && (now < trip.steps[i].t0 ?? 0 || !isGone(trip.steps[i].ride!, now: now))
+    }
+    /// The first step whose boarding is still ahead of them.
+    func firstUnboarded(now: Double) -> Int {
+        guard let t = activeTrack(now: now), t.missed == nil else { return 0 }
+        return t.i + (trip.steps[t.i].kind == .ride && !waitsToBoard(t.i, kmIn: t.kmIn, now: now) ? 1 : 0)
+    }
+
+    private func byPosition(_ t: TrackState, now: Double, edges: Edges) -> Guidance {
+        let i = t.i, st = trip.steps[i], left = max(0, layout.lens[i] - t.kmIn) * 1000 + t.aside
+        if st.kind == .ride {
+            if waitsToBoard(i, kmIn: t.kmIn, now: now) { return boarding(st.ride!, step: i, left: nil, now: now) }
+            let km = ridingPlace(t, now: now).kmIn, r = trip.rides[st.ride!], kms = layout.steps[i].stops
+            return onRide(i, ahead: r.stops.indices.filter { kms.indices.contains($0) && kms[$0] > km + 0.03 && !r.stops[$0].skipped }.map { r.stops[$0] }, kind: .gps, now: now, edges: edges)
+        }
+        var cue: String?
+        if !t.snap.guess, let way = st.parts, st.reroute == nil, st.lines.count == 1 {
+            if t.kmIn < 0.012, i > 0, trip.steps[i - 1].kind == .ride, let t1 = trip.steps[i - 1].t1, abs(now - t1) < 45, let p = position, let end = trip.steps[i - 1].arrAt?.coordinate,
+               LiveGeo.distM(p, end) < 15 {
+                cue = busEnd(i - 1, now: now, edges: edges).map { $0 == .front ? String(localized: "Head toward the front of the bus") : String(localized: "Head toward the back of the bus") }
+            } else if t.kmIn >= 0.012, t.kmIn <= 0.035, WalkCues.continuesStraight(way, metres: t.kmIn * 1000, fixes: recent, now: now * 1000) { cue = String(localized: "Continue straight") }
+        }
+        guard !st.isFinal, let n = st.nextRide else {
+            var g = Guidance(kind: .gps, action: .walk, key: "walk|end|\(i)", step: i)
+            (g.place, g.metres, g.cue) = (st.toName, left, cue)
+            return g
+        }
+        var g = boarding(n, step: i, left: left, now: now)
+        if left >= 30 {
+            g.cue = cue
+            let stay = trip.via == nil ? 0 : viaStayLeft(t, now: now), s = (trip.rides[n].from.live(arrival: false) ?? now) - now - stay
+            if s > -30, s <= Self.hurryLeadS { g.hurry = LiveText.runOrWait(leftS: s, walkS: st.reroute.map { left * $0.sPerM } ?? left / (options.walkKmh / 3.6)) }
+            if g.hurry?.level == .ok { g.hurry = nil }
+        }
+        return g
+    }
+
+    /// `ahead`: the stops still to come, without those left out.
+    private func onRide(_ i: Int, ahead: [Kante_V1_StopCall], kind: Guidance.Kind, now: Double, edges: Edges) -> Guidance {
+        let st = trip.steps[i], r = trip.rides[st.ride!], n = ahead.count, end = n <= 1, from = r.from.stopName, dest = r.to.stopName
+        var g = Guidance(kind: kind, action: end ? .alight : .ride, key: "\(end ? "alight" : "ride")|\(st.ride!)", step: i)
+        (g.place, g.line) = (Self.stopLabel(dest, from: from, to: dest), r.line)
+        (g.stops, g.arrivesAt, g.late, g.timetable, g.alight) = (n, r.to.live(arrival: true), r.to.lateMinutes(arrival: true), kind == .estimated, end)
+        if n > 1 { g.nextStop = Self.stopLabel(ahead[0].stopName, from: from, to: dest) }
+        if end {
+            g.cue = busEnd(i, now: now, edges: edges).map {
+                $0 == .front ? String(localized: "When you get off, head toward the front of the bus") : String(localized: "When you get off, head toward the back of the bus")
+            }
+            if trip.steps.indices.contains(i + 1), trip.steps[i + 1].kind == .change, let m = trip.steps[i + 1].nextRide {
+                g.change = .init(line: trip.rides[m].line, place: boardingPlace(m), at: trip.rides[m].from.live(arrival: false))
+            }
+        }
+        return g
+    }
+
+    /// Which end of the bus of step `i` the walk after it goes on from.
+    private func busEnd(_ i: Int, now: Double, edges: Edges) -> WalkCues.BusEnd? {
+        let r = trip.rides[trip.steps[i].ride!], leg = r.legs[r.legs.count - 1]
+        guard trip.steps.indices.contains(i + 1), trip.steps[i + 1].isFoot, trip.steps[i + 1].reroute == nil, trip.steps[i + 1].lines.count == 1, let way = trip.steps[i + 1].parts,
+              let live = r.live[r.legs.count - 1].fresh(now: Date(timeIntervalSince1970: now)), live.tripID == leg.tripID, live.serviceDate == leg.serviceDate else { return nil }
+        return WalkCues.busExit(live, arrival: r.to, edges: edges(r.to), walk: way)
+    }
+
+    // MARK: Without a position
+
+    private func byTimetable(now: Double, edges: Edges) -> Guidance? {
+        if let i = trip.steps.firstIndex(where: { $0.kind == .ride && $0.t0.map { now >= $0 } == true && now <= $0.t1 ?? 0 }) {
+            let r = trip.rides[trip.steps[i].ride!]
+            return onRide(i, ahead: r.stops.dropFirst().filter { !$0.skipped && ($0.live(arrival: true) ?? $0.live(arrival: false) ?? 0) > now }, kind: .estimated, now: now, edges: edges)
+        }
+        let next = trip.steps.firstIndex { $0.kind == .ride && ($0.t0 ?? 0) > now }
+        let walk = trip.steps.firstIndex { $0.isFoot && ($0.t0 ?? .infinity) <= now && now < $0.t1 ?? 0 }
+        if let walk, trip.steps[walk].via == .to || next == nil {
+            var g = Guidance(kind: .estimated, action: .walk, key: "walk|end|\(walk)", step: walk)
+            (g.place, g.timetable) = (trip.steps[walk].via == .to ? trip.steps[walk].toName : trip.destination, true)
+            return g
+        }
+        guard let next else { return nil }
+        let n = trip.steps[next].ride!
+        var g = Guidance(kind: .estimated, action: walk == nil ? .wait : .walk, key: "\(walk == nil ? "wait" : "walk")|\(n)", step: walk ?? next)
+        (g.place, g.second) = (trip.rides[n].from.stopName, sign(n))
+        board(&g, n)
+        (g.leaves, g.timetable) = (g.leavesAt.map(Guidance.clock), true)
+        return g
+    }
+}
