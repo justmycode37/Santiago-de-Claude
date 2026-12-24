@@ -35,7 +35,8 @@ final class TimetableTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("Zürich HB")
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB' AND label CONTAINS 'Train'")).firstMatch
+        // (of the list the search found: the page under it has one of that name as well)
+        let row = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB' AND label CONTAINS 'Train'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(says("Zürich HB"))

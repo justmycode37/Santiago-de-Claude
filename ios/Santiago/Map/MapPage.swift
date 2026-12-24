@@ -89,9 +89,9 @@ struct MapPage: View {
 /// The map view in SwiftUI.
 struct MapCanvas: UIViewRepresentable {
     let map: MapModel
-    /// Another page is on show: its markers are not VoiceOver's then. (`accessibilityHidden` around it does not reach them.)
+    /// Another page is on show.
     var isBehind = false
 
     func makeUIView(context: Context) -> MapCanvasView { map.hostView().view }
-    func updateUIView(_ view: MapCanvasView, context: Context) { view.accessibilityElementsHidden = isBehind }
+    func updateUIView(_ view: MapCanvasView, context: Context) { view.isBehind = isBehind }
 }

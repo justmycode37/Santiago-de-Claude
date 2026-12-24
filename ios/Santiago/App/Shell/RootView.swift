@@ -62,8 +62,10 @@ struct RootView: View {
         return content()
             .opacity(isShown ? 1 : 0)
             .allowsHitTesting(isShown && !app.searching)
-            .accessibilityHidden(app.isBehind(p)) // (and within the page: OutOfReach, MapCanvas)
+            .accessibilityElement(children: .contain) // (one thing to hide, whatever the page is made of)
+            .accessibilityHidden(app.isBehind(p)) // (and within the page: PageBehind, MapCanvasView)
             .animation(.easeOut(duration: 0.16), value: isShown)
+            .zIndex(isShown ? 1 : 0) // (what is tapped or read at a point is the front page's, whatever lies behind)
     }
 }
 
