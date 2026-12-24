@@ -35,7 +35,8 @@ struct TopBar: View {
             case .trip: TripPill().modifier(EndsAt()).padding(.top, -2).transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
             if app.searching {
-                SearchContent().padding(.bottom, 12).transition(.opacity)
+                // (above the tick on the keyboard)
+                SearchContent().padding(.bottom, 34).transition(.opacity)
             } else {
                 Group {
                     if let pick = search.pickingOnMap { MapPickHint(pick: pick) }

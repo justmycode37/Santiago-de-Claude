@@ -17,7 +17,7 @@ Portrait only.
 
 | | Where | File |
 |---|---|---|
-| the search | "Where to?" becomes a field at the top, what is found lies under it over the map | `TopBar`, `Search/SearchContent` |
+| the search | "Where to?" becomes a field at the top, what is found lies under it over the map; the tick on the keyboard (Safari has it for the web), or a tap on the map, leaves it | `TopBar`, `Search/SearchContent` |
 | the trip's card: from, vias, to, when, options | at the top, while a trip is open | `TripForm` |
 | journeys, one of them, the guide of a trip | the sheet, `SheetKind.journey` | `Journey/`, `Live/` |
 | a place, a list of places, a vehicle, a hike | the sheet, `SheetKind.place` | `Search/PlaceSheet`, `PlaceListView` … |
