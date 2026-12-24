@@ -151,8 +151,8 @@ final class NowModelTests: XCTestCase {
 
     // MARK: What a card says
 
-    private func shown(asked: Double? = 0, from: LatLon? = nil, failed: Bool = false, here: LatLon?? = nil, isOnline: Bool = true, now: Double = 60, none: Bool = false) -> NowShown {
-        NowShown.of(none ? [] : [option(1000, 1900)], asked: asked, from: from ?? bern, failed: failed, here: here ?? bern, isOnline: isOnline, now: now)
+    private func shown(asked: Double? = 0, from: LatLon? = nil, failed: Bool = false, here: LatLon?? = nil, place: HereLook.Place = .looking, isOnline: Bool = true, now: Double = 60, none: Bool = false) -> NowShown {
+        NowShown.of(none ? [] : [option(1000, 1900)], asked: asked, from: from ?? bern, failed: failed, here: here ?? bern, place: place, isOnline: isOnline, now: now)
     }
     private var bus: NowOption { option(1000, 1900) }
 
@@ -170,7 +170,17 @@ final class NowModelTests: XCTestCase {
         XCTAssertEqual(shown(from: LatLon(lat: 47.3779, lon: 8.5403), isOnline: false), .noInternet)
     }
 
+    /// Kilometres off perhaps, nobody knows when to leave: not from an answer of a minute ago either, nor without a network.
+    func testFromARoughPlaceNoMinutesArePromised() {
+        let rough = HereLook.Place.rough(bern, within: 4000)
+        XCTAssertEqual(shown(here: .some(nil), place: rough), .rough)
+        XCTAssertEqual(shown(here: .some(nil), place: rough, isOnline: false), .rough)
+        XCTAssertEqual(shown(asked: nil, here: .some(nil), place: rough, none: true), .rough)
+        XCTAssertEqual(shown(place: rough), .option(bus, note: nil, isDim: false), "known exactly after all")
+    }
+
     func testWithoutAnAnswer() {
+        XCTAssertEqual(shown(asked: nil, here: .some(nil), place: .missing, none: true), .notFound)
         XCTAssertEqual(shown(asked: nil, here: .some(nil), none: true), .finding)
         XCTAssertEqual(shown(asked: nil, none: true), .searching)
         XCTAssertEqual(shown(asked: nil, failed: true, none: true), .failed)

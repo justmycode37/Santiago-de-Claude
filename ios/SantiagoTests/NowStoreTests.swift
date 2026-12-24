@@ -170,6 +170,26 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(answers.asked.count, 2)
     }
 
+    /// "Precise Location" is switched off: neither is anything asked, nor do the answers of before say when to leave.
+    func testWithoutPreciseLocationNoCardSaysWhenToLeave() async {
+        let s = newStore()
+        s.update()
+        await s.refresh()
+        app.location.changed(.authorizedWhenInUse, isPrecise: false)
+        fix(46.9490, 7.4390, accuracy: 4000)
+        pass(2)
+        s.update()
+        await s.refresh()
+        XCTAssertNil(s.here)
+        XCTAssertEqual(s.cards.map { s.shown($0, now: answers.now.timeIntervalSince1970) }, [.rough, .rough])
+        XCTAssertEqual(answers.asked.count, 2)
+        app.location.changed(.authorizedWhenInUse, isPrecise: true)
+        fix(46.9490, 7.4390)
+        await s.refresh()
+        XCTAssertEqual(answers.asked.count, 4)
+        guard case .option = s.shown(s.cards[0], now: answers.now.timeIntervalSince1970) else { return XCTFail("known again") }
+    }
+
     func testAnswersKeptFromBeforeSayTheirTimeUntilThereIsAFix() async {
         let s = newStore()
         s.update()
@@ -334,6 +354,29 @@ final class NowStoreTests: XCTestCase {
     }
 
     // MARK: Where you are
+
+    /// Without a fix the page rests for longer and longer, but one that comes is noticed at once.
+    func testAGoodFixEndsTheRest() async {
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        fix(46.95, 7.44, accuracy: 3000)
+        let began = ContinuousClock.now, rest = Task { [app] in await app!.location.rest(20) }
+        try? await Task.sleep(for: .milliseconds(200))
+        fix(46.95, 7.44, accuracy: 2000)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(app.location.goodFix)
+        let last = ContinuousClock.now
+        fix(46.95, 7.44)
+        await rest.value
+        XCTAssertGreaterThan(last - began, .milliseconds(390), "a rough one is no reason")
+        XCTAssertLessThan(ContinuousClock.now - last, .seconds(5))
+        // and the page that is left does not wait for one
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        let left = Task { [app] in await app!.location.rest(20) }, at = ContinuousClock.now
+        try? await Task.sleep(for: .milliseconds(100))
+        left.cancel()
+        await left.value
+        XCTAssertLessThan(ContinuousClock.now - at, .seconds(5))
+    }
 
     func testAGoodFixIsRecentAndClose() {
         func isGood(_ accuracy: Double, _ age: Double) -> Bool {

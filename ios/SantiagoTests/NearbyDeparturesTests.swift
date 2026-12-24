@@ -5,8 +5,8 @@ import XCTest
 /// The boards of the stops near you: what is there while a new one is asked for, and when none comes.
 @MainActor final class NearbyDeparturesTests: XCTestCase {
     private final class Stops: StopDirectory {
-        var names = ["a"]
-        func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] { names.map { NearbyStop(id: $0, name: $0, coordinate: c, distance: 10) } }
+        var names = ["a"], metres: [String: Double] = [:]
+        func nearestStops(to c: CLLocationCoordinate2D, count: Int) async -> [NearbyStop] { names.map { NearbyStop(id: $0, name: $0, coordinate: c, distance: metres[$0] ?? 10) } }
     }
     /// Answers when it is told to.
     private actor Boards {
@@ -97,6 +97,67 @@ import XCTest
         await m.refresh(near: bern, directory: stops)
         await m.refresh(near: nil, directory: stops, force: true)
         XCTAssertEqual(shown(m), "live", "without one later: the stops of before")
+    }
+
+    // MARK: Where the traveller is
+
+    private func location(isPrecise: Bool = true) -> LocationService {
+        let l = LocationService()
+        l.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: -1, verticalAccuracy: -1, timestamp: .now)) // (the simulator's own is left aside)
+        l.changed(.authorizedWhenInUse, isPrecise: isPrecise)
+        return l
+    }
+    private func fix(_ l: LocationService, accuracy: Double) {
+        l.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: .now))
+    }
+
+    /// "Precise Location" is off: the stops of the circle are there at once, and it is said that it is no more than that.
+    func testARoughPlaceShowsTheStopsInItsCircle() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(isPrecise: false), finder = HereFinder()
+        (stops.names, stops.metres) = (["a", "b"], ["a": 900, "b": 5000])
+        fix(l, accuracy: 4000)
+        var rests: [Double] = []
+        let page = Task { await m.run(finder, l, directory: { self.stops }) { rests.append($0); if rests.count == 5 { withUnsafeCurrentTask { $0?.cancel() } } } }
+        await page.value
+        XCTAssertEqual(m.stops.map(\.id), ["a"], "b lies outside of it")
+        XCTAssertEqual(shown(m), "live")
+        XCTAssertTrue(m.isRough)
+        XCTAssertEqual(rests, Array(repeating: NearbyDepartures.every, count: 5), "nobody looks every second")
+        // and exactly, once that is allowed
+        l.changed(.authorizedWhenInUse, isPrecise: true)
+        fix(l, accuracy: 10)
+        await m.refresh(finder, l, directory: stops)
+        XCTAssertEqual(m.stops.map(\.id), ["a", "b"])
+        XCTAssertFalse(m.isRough)
+    }
+
+    /// In a cellar: every second for half a minute, then it is said and looked for less often. A good place is taken at once.
+    func testWithoutAnyPlaceItSaysSoAfterHalfAMinute() async {
+        var clock = 1000.0, rests: [Double] = [], said: Double?
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() }), l = location(), finder = HereFinder(now: { clock })
+        let page = Task {
+            await m.run(finder, l, directory: { self.stops }) {
+                rests.append($0)
+                clock += $0
+                if finder.place == .missing, said == nil { said = clock - $0 - 1000 }
+                if clock > 1100 { self.fix(l, accuracy: 10) }
+                if m.isStarted { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        await page.value
+        XCTAssertEqual(said, 30)
+        XCTAssertEqual(rests.prefix { $0 == 1 }.count, 30)
+        XCTAssertEqual(rests.dropFirst(30).prefix { $0 == 15 }.count, 5)
+        XCTAssertEqual(finder.place, .exact)
+        XCTAssertEqual(shown(m), "live")
+        // lost again on the way, with a rough one after a while: the stops of before are nearer than that
+        fix(l, accuracy: 4000)
+        clock += 100
+        finder.update(l)
+        clock += 100
+        await m.refresh(finder, l, directory: stops, force: true)
+        XCTAssertTrue(finder.place.isRough)
+        XCTAssertFalse(m.isRough)
     }
 
     func testAfterAFailureItIsAskedAtOnce() async {

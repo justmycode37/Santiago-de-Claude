@@ -27,6 +27,9 @@ final class NowStore {
     /// "Precise Location" is off for the app: kilometres off, "here" says nothing about when to leave.
     var isRough: Bool { app.location.isAuthorized && !app.location.isPrecise }
 
+    /// What is known of it else.
+    let finder: HereFinder
+
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let search: SearchStore
     @ObservationIgnored private let engine: JourneyEngine
@@ -47,9 +50,10 @@ final class NowStore {
     @ObservationIgnored private var askedLess = false
 
     init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: @autoclosure @escaping @Sendable () -> Shelter = .bundled, defaults: UserDefaults = .standard, savedJourneys: SavedJourneyStore? = nil,
-         now: @escaping () -> Date = { AppClock.now }, online: (() -> Bool)? = nil) {
+         finder: HereFinder? = nil, now: @escaping () -> Date = { AppClock.now }, online: (() -> Bool)? = nil) {
         (self.app, self.search, self.shelter, self.defaults, self.now) = (app, search, shelter, defaults, now)
         self.savedJourneys = savedJourneys
+        self.finder = finder ?? HereFinder()
         self.engine = engine ?? JourneyEngine(app.kante)
         self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
         kept = .read(defaults)
@@ -69,11 +73,12 @@ final class NowStore {
             update(inOrder: isBack)
             isBack = false
             await refresh()
-            try? await Task.sleep(for: .seconds(here == nil && app.location.isAuthorized && !isRough ? 1 : NowOption.movingRestS))
+            await app.location.rest(app.location.isAuthorized ? HereLook.pauseS(finder.place) : HereLook.restS)
         }
     }
 
     private func look() {
+        finder.update(app.location)
         let found = app.location.goodFix.map { LatLon($0.coordinate) }
         if let a = found, let b = here, a.metres(to: b) < 10 { return }
         if found != here { here = found }
@@ -81,7 +86,7 @@ final class NowStore {
 
     /// What the card says now.
     func shown(_ c: Card, now: Double) -> NowShown {
-        .of(c.options, asked: c.asked, from: c.from, failed: c.failed, here: here, isOnline: isOnline, now: now)
+        .of(c.options, asked: c.asked, from: c.from, failed: c.failed, here: here, place: finder.place, isOnline: isOnline, now: now)
     }
 
     /// When a connection can be reached no more, after `now`: another one takes its place.

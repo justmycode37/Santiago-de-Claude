@@ -8,7 +8,7 @@ extension LocationService {
 
     /// Until the task ends `goodFix` does not run out, also while the phone lies still (`StillHere`). `who`: the page, as in `want`.
     func keepFixGood(for who: String) async {
-        var still = StillHere()
+        var still = StillHere(), renewed = -Double.infinity
         defer { want([], for: who) }
         while !Task.isCancelled {
             lookAtFix()
@@ -18,8 +18,25 @@ extension LocationService {
                 isAsking = true
                 want([.way], for: who)
                 if anew { renew() }
-            } else { want([], for: who) }
+            } else {
+                want([], for: who)
+                // (a rough place comes a few times an hour only, and a train goes far meanwhile)
+                let now = ProcessInfo.processInfo.systemUptime
+                if isAuthorized, !isPrecise, fixAge.map({ $0 > 300 }) ?? true, now - renewed >= 60 { renewed = now; renew() }
+            }
             try? await Task.sleep(for: .seconds(isAsking ? 1 : 15))
+        }
+    }
+
+    /// Waits so many seconds; where there is no `goodFix`, only until one comes.
+    func rest(_ seconds: Double) async {
+        lookAtFix()
+        guard !hasGoodFix else { try? await Task.sleep(for: .seconds(seconds)); return }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { try? await Task.sleep(for: .seconds(seconds)) }
+            group.addTask { @MainActor in for await isGood in Observations({ self.hasGoodFix }) where isGood { return } }
+            await group.next()
+            group.cancelAll()
         }
     }
 }
