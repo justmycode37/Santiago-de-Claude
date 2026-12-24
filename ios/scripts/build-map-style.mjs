@@ -72,7 +72,8 @@ const ON_PHOTOS = {
 async function sourcesOf(style) {
   const sources = {};
   for (const [id, s] of Object.entries(style.sources)) {
-    if (!s.url) { sources[id] = { ...s, attribution: "© swisstopo" }; continue; }
+    // (the photos: where there are any, from their WMTS's capabilities)
+    if (!s.url) { sources[id] = { ...s, ...(s.type === "raster" && { bounds: [5.14, 45.4, 11.47, 48.23] }), attribution: "© swisstopo" }; continue; }
     const t = await json(s.url); // (in the style itself: one answer less to wait for at every start)
     const template = t.tiles[0].replace(/^https:\/\/vectortiles\d+\./, "https://vectortiles.");
     sources[id] = { type: s.type, tiles: [template], minzoom: t.minzoom, maxzoom: t.maxzoom, bounds: t.bounds, attribution: "© swisstopo" };
