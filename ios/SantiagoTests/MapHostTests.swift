@@ -285,8 +285,8 @@ struct MapHostTests {
         s.host.cameBack()
         if used { #expect(await until { s.host.world != nil }) } else { try? await Task.sleep(for: .milliseconds(600)) }
         #expect((s.host.world != nil) == used && made == (used ? 2 : 1))
-        // It was there, and nobody came to look: not once more at each return.
-        #expect(await until { s.model.isAsleep })
+        // It was there, and nobody came to look: not once more at each return. (`isAsleep` stays while the map is woken for a picture.)
+        #expect(await until { s.host.view.map.isHidden && !s.ahead.isMaking })
         s.host.wentBehind()
         s.host.cameBack()
         try? await Task.sleep(for: .milliseconds(600))
