@@ -170,6 +170,9 @@ struct ExplorePage: View {
     private func keepUpToDate() async {
         guard isShown else { return }
         await events.load()
+        #if DEBUG
+        if ExploreScenes.isWaiting { store.patience = .seconds(3600) }
+        #endif
         let ask = ExploreStore.engine(app), ski = outdoors.ski
         var openLifts: ((String) async -> Int?)?
         if asksLifts { openLifts = { (id: String) async -> Int? in await ski.openLifts(id) } }
@@ -245,8 +248,8 @@ private struct SuggestionRow: View {
     /// The words need the whole width.
     private var isLarge: Bool { typeSize >= .xxLarge }
     private var name: some View { Text(verbatim: ExploreText.name(suggestion)).foregroundStyle(.primary) }
-    private var facts: String { ExploreText.facts(suggestion, now: AppClock.now) }
-    private var way: String? { ExploreText.way(suggestion) }
+    private var facts: String { NumberUnit.tied(ExploreText.facts(suggestion, now: AppClock.now)) }
+    private var way: String? { ExploreText.way(suggestion).map(NumberUnit.tied) }
     private var leave: (word: String, time: String?)? { ExploreText.leave(suggestion, now: AppClock.now) }
 
     /// "Museum · opens 10:00 · 32 min away" on one line; where that has no room each on its own, without a dot at the end.
@@ -376,6 +379,9 @@ extension ExploreData.Trip {
 extension ExploreStore {
     /// Asks the engine as the journeys do, with the traveller's settings.
     static func engine(_ app: AppModel) -> Ask {
+        #if DEBUG
+        if ExploreScenes.isWaiting { return { _, _, _ in try await Task.sleep(for: .seconds(3600)); return .none } }
+        #endif
         let engine = JourneyEngine(app.kante)
         return { to, from, at in
             let settings = app.settings.settings

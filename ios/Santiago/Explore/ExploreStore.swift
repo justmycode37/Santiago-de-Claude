@@ -74,7 +74,7 @@ final class ExploreStore {
     @ObservationIgnored private var front: [String: Set<String>] = [:]
     private let read: () async -> ExploreData
     /// So long a row waits in grey for its answer; then it can be read and tapped without.
-    private let patience: Duration
+    @ObservationIgnored var patience: Duration
 
     init(patience: Duration = .seconds(4), read: @escaping () async -> ExploreData = { await ExploreData.bundled.value }) { (self.patience, self.read) = (patience, read) }
 
