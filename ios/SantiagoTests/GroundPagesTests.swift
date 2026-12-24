@@ -260,6 +260,27 @@ import Testing
         #expect(some.lacking == 1 && some.strain == 1, "\(some.lacking) \(some.strain)")
     }
 
+    /// As long as the land's heights are not known far more pages are wanted, and all becomes coarser. That does not stay so once they are.
+    @Test func allIsSharpAgainOnceTheLandIsKnown() throws {
+        var p = GroundPages(count: 33), n = 0
+        let f = Self.frame(15.5, pitch: 55, bearing: 80)
+        func rest(_ heights: (Double, Double)) {
+            for _ in 0..<2000 {
+                n += 1
+                p.choose(f, sharp: 2, count: n, bounds: Self.swiss) { _ in heights }
+                if let w = p.wishes.first { if p.take(w.key, count: n) != nil { p.made(w.key, at: 0) } } else if !p.moving { return }
+            }
+            Issue.record("it never comes to rest")
+        }
+        rest((150, 4700))
+        let coarse = p.strain
+        rest((500, 550))
+        let tries = p.landIsKnown()
+        #expect(coarse > 1.1 && tries)
+        rest((500, 550))
+        #expect(p.strain == 1 || p.wanted * 4 >= p.layers.count * 3, "strain \(p.strain), \(p.wanted) wanted")
+    }
+
     /// The pool never grows. When more is wanted than fits, all of it gets a little less sharp until it does, and no page on the screen is thrown out.
     @Test func theMemoryIsFixed() {
         var p = GroundPages(count: 24)

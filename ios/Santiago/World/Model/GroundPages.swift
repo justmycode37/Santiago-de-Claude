@@ -173,6 +173,10 @@ nonisolated struct GroundPages: Sendable {
         }
     }
 
+    /// The land is better known than when there was too much: what was too little then need not be now. (As long as nothing is known of it, it may be anywhere up to the highest
+    /// mountain, and far more pages are wanted.) - Returns: whether that is to be tried, in another frame
+    mutating func landIsKnown() -> Bool { tight = (0, 0, tight.view); return strain > 1 }
+
     private mutating func sort() { wishes.sort { (lost[$0.key] == nil ? 0 : 1, $0.rank) < (lost[$1.key] == nil ? 0 : 1, $1.rank) } }
 
     /// What comes in the place of a page that cannot be had, with nothing above it but something far too coarse: the next one above it that can. nil: that is there.

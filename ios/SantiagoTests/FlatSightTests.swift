@@ -97,8 +97,9 @@ import UniformTypeIdentifiers
     private static func isRed(_ p: SIMD2<Double>) -> Bool { (Int((p.x / side).rounded(.down)) + Int((p.y / side).rounded(.down))) & 1 == 0 }
 
     /// - Returns: the world over that map, with nothing but the coarsest land; nil: this chip cannot take such pictures
-    private func world(photos: Gate? = nil) async throws -> WorldPicture? {
-        let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)) }), gpu = p.renderer.gpu
+    /// - Parameter pictures: MB for the ground's pictures
+    private func world(photos: Gate? = nil, pictures: Int = 24) async throws -> WorldPicture? {
+        let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: pictures << 20)) }), gpu = p.renderer.gpu
         await p.renderer.context.sight.build()
         guard p.renderer.context.sight.isPossible else {
             // (every phone's can: there a mistake in the program must not pass for a chip without it)
@@ -227,6 +228,17 @@ import UniformTypeIdentifiers
             if max(c.x, c.z) < 0.42 { bare += 1 }
         } }
         return (Double(flat) / Double(all), bare)
+    }
+
+    /// The land's heights come after the first frames, in which far too many pages are wanted: the ground is as sharp in the end as there is room for.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: 1...4) func theGroundIsNotCoarserThanItNeedBe(_ run: Int) async throws {
+        guard let p = try await world(photos: Gate(lacksOne: true), pictures: 48) else { return }
+        let land = try #require(p.renderer.context.ground as? LandPart), camera = p.camera(46.948, 7.449, 15.5, 55, 80)
+        #expect(await p.rest(camera, within: Self.long) {
+            let q = land.picture.pages
+            return q.lacking <= 1 && q.bare == 0 && !q.moving && (q.strain == 1 || q.wanted * 4 >= q.layers.count * 3)
+        }, "\(land.picture.numbers)")
+        p.renderer.context.feed.rest()
     }
 
     /// Who goes nearer right after 3D has come sees the ground's own pages, however coarse, and not the picture of where they were before, drawn out over the land.
