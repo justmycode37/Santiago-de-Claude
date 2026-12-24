@@ -1,7 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#344d77"/>
+  <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#ececec"/></linearGradient>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
   <g id="glyph">
-    <path d="M256 422 157.5 280.5A120 120 0 1 1 354.5 280.5Z" fill="#fff"/>
-    <circle cx="256" cy="212" r="50" fill="#ffd34b"/>
+    <rect x="239" y="115" width="34" height="290" rx="17" fill="#151515"/>
+    <path d="M150 150H330L385 196L330 242H150Z" fill="#176b87" stroke="#176b87" stroke-width="22" stroke-linejoin="round"/>
+    <path d="M362 280H235L190 313L235 346H362Z" fill="#65b5ce" stroke="#65b5ce" stroke-width="18" stroke-linejoin="round"/>
   </g>
 </svg>
