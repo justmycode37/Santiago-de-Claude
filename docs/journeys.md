@@ -745,6 +745,41 @@ opens the two fields.
 Location refused says what to do for the phone and browser it is on (the Android app: Android's settings, with a
 button to them), at start as from "Show my location" (`sayBlocked()`).
 
+## The last way home: `lastConnection()` (`src/last-connection.ts`), `src/app/last-way-home.ts`
+
+In the evening, with a [Home saved](search-history.md#saved-places), the app says when the last sensible connection home
+leaves. The time is when to leave where you are, the walk to the stop included.
+
+**Which one is the last.** An evening belongs to its day from 17:00 and goes on to 04:00 the next morning
+(`eveningOf()`). The engine is asked for the way home that arrives by 05:00, and of its answer the last one counts that
+
+- has a first ride that leaves before 04:00 (a first train at 04:30 is no way home, a night bus at 02:10 is),
+- is not cancelled and has no change that is already missed, and
+- takes at most an hour longer than the quickest one of the answer (not a night spent at a station).
+
+The number of changes does not matter; of two that leave together, the one with fewer changes counts. Weekends need no
+rule of their own: the night network is in the timetable. A night connection that leaves before 04:00 but is home only
+after 05:00 (a long way on a Saturday night) is not found; the one before it is named instead.
+
+**Where it shows.**
+
+- **The home sheet**, under Home and Work: "Leave by 00:06", from half an hour before "Leave in 23 min", then "Time to
+  leave", and once its first ride has left "Left at 00:11". A tap plans that journey (once it is time to leave: the way
+  home from now).
+- **A warning** half an hour before, once, and again when the time has become more than 5 min earlier (a cancellation,
+  another place): "Last way home: leave by 00:06", with "Show"; or "The last way home has already left, at 23:11" where
+  the one it told of is cancelled and the one before is gone. Only while the app is open.
+- **An open journey** that arrives in the evening: "Last way home from there" below its last stop, or a notice at the top
+  when it arrives after that one has left.
+
+**When it says nothing.** No Home saved; no position; home less than 500 m away, or no longer a walk than the maximum
+walk of Settings; faster than 5 m/s (riding); the way home is planned already; following a trip that has not arrived.
+
+**What it asks.** `lastConnection()` plans once, and asks for up to three pages before it where it holds only cancelled
+connections or those of the next morning ("Less outside" adds one request to the first). The home sheet's and the
+open journey's answer are each kept for 10 min or until you have moved 500 m, and for a minute from the warning until half
+an hour after its first ride has left (delays), or when the engine could not be reached. Changed routing settings ask again.
+
 ## When the engine cannot answer
 
 | Where | What it says |

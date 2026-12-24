@@ -158,6 +158,8 @@ export function journeyOf(j: ApiJourney): Journey {
 interface Offers { list: ApiJourney[]; walk: ApiJourney | null }
 const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled);
 const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);
+/** Neither cancelled nor with a connection missed. */
+export const runs = (j: ApiJourney) => !cancelled(j) && !missed(j);
 const byDeparture = (a: Journey, b: Journey) => a.dep - b.dep;
 const planCost = (j: ApiJourney, arriveBy?: boolean) => (arriveBy ? -j.dep : j.arr) + j.transfers * 180;
 const cheapest = <T extends ApiJourney>(js: T[], arriveBy?: boolean) =>

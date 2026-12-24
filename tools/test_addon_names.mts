@@ -33,6 +33,7 @@ const { journeyEl } = installSheetMocks(body, el, {
   'trip-ends.ts': { dropVia: nothing, blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: (v: unknown) => { viaSet.push(v); },
     topUiBottom: () => 0, sameEnds: G.sameEnds, showDestinationJourney: (d: object) => ((S.journey.dest = d), true),
     closeTimeSheet: nothing, updateWhenChip: nothing, openVia: nothing, rememberMode: nothing },
+  'last-way-home.ts': { wayBack: () => null },
   'platforms.ts': { platformKey: () => '', addMapTap: () => nothing, platformPopup, PLATFORMS: new Map([['8599999', { mode: 'train', name: STATION }]]) },
   'terrain.ts': { overDraped: () => undefined },
   'pill.ts': { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, keepShown: nothing, leaveFromHere: nothing, nearTrips: async () => null, renderBar: nothing,

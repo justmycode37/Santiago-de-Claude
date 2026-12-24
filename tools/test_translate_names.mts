@@ -86,6 +86,7 @@ if (isEntry(import.meta.url)) {
     'search.ts': { destMarker: dest, startMarker: { remove: nothing, setLngLat: nothing, _map: null }, inputs: { from: {} }, wrap: null },
     'trip-ends.ts': { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing, dropVia: nothing,
       closeTimeSheet: nothing, updateWhenChip: nothing, openVia: nothing, rememberMode: nothing, topUiBottom: () => 0 },
+    'last-way-home.ts': { wayBack: () => null },
     'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
     'pill.ts': { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, keepShown: nothing, leaveFromHere: nothing, nearTrips: async () => near, renderBar: nothing,
       renderJourney: (conn: object, title: string) => Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, title) }), retryJourney: nothing,
