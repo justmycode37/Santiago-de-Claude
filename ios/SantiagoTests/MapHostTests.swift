@@ -248,7 +248,8 @@ struct MapHostTests {
         let stop = try #require(layer.surface.markers["stop"]), chosen = try #require(layer.surface.markers["chosen"]), world = World("one")
         host.world = world
         #expect(await until { stop.nameSide != nil && chosen.nameSide != nil })
-        #expect(host.firstLabels.count == 2)
+        // (the chosen one's sign and name, and who the map is from)
+        #expect(host.firstLabels.count == 3 && host.firstLabels.contains(host.view.credit.frame))
         world.labels = [host.view.bounds]
         host.labelsMoved()
         #expect(await until { stop.nameSide == nil })
