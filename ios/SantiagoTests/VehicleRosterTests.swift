@@ -91,7 +91,7 @@ nonisolated struct VehicleRosterTests {
         }
         let (stoos, by) = try turns("others-stoos"), axles = try #require(stoos.head.cars[0].turns)
         #expect(axles.x.count == 4 && zip(axles.x, axles.x.dropFirst()).allSatisfy { abs($1 - $0) > 3 } && axles.z > 1.5 && by[0] == [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4]], "\(axles) \(by)")
-        let (bus, none) = try turns("post-solo")
+        let (bus, none) = try turns("bus-post")
         #expect(bus.head.cars.allSatisfy { $0.turns == nil } && none.joined().allSatisfy { $0 == [0] })
     }
 
@@ -191,7 +191,8 @@ nonisolated struct VehicleRosterTests {
         // and so is a corner there is none of
         func packed(_ raw: [UInt8]) -> [UInt8] {
             var out = [UInt8](repeating: 0, count: 1000)
-            return Array(out.prefix(compression_encode_buffer(&out, 1000, raw, raw.count, nil, COMPRESSION_ZLIB)))
+            let n = compression_encode_buffer(&out, 1000, raw, raw.count, nil, COMPRESSION_ZLIB)
+            return Array(out.prefix(n))
         }
         var raw = [UInt8](repeating: 0, count: 108)
         #expect(try VehicleModel(file(packed(raw))).levels() == [[Array(repeating: 0, count: 54), Array(repeating: 0, count: 54)]])
