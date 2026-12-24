@@ -60,7 +60,7 @@ nonisolated struct RideTrack: Sendable {
                     var c = states[j].cost + own
                     if let s, let last = states[j].last {
                         // (what is steeper than any railway is a step)
-                        let steep = s.kind.isDisjoint(with: [.funicular, .rack]) ? 0.15 : 0.6
+                        let steep = s.kind.contains(.funicular) ? 1.2 : s.kind.contains(.rack) ? 0.6 : 0.15
                         c += climb * max(0, abs(s.sea - last.sea) - steep * WayHeights.step * Double(i - last.at))
                     }
                     if let was = states[j].spot, let s { c += was.line == s.line ? 0 : change } else if (states[j].spot == nil) != (s == nil) { c += 2 }
@@ -83,6 +83,12 @@ nonisolated struct RideTrack: Sendable {
             if let s = states[at].spot { (sea[i], kinds[i]) = (s.sea, s.kind) }
             at = Int(states[at].from)
         }
+        // Where a funicular's way goes on beyond the end of the survey, the nearest place of the track is that end: no height of its own.
+        if mode == .funicular {
+            func isLevel(_ a: Double, _ b: Double) -> Bool { a.isNaN || b.isNaN || abs(a - b) < 0.05 }
+            if let j = places.indices.dropLast().first(where: { !isLevel(sea[$0], sea[$0 + 1]) }), j < 8 { for k in 0...j { sea[k] = .nan } }
+            if let j = places.indices.dropFirst().last(where: { !isLevel(sea[$0], sea[$0 - 1]) }), places.count - j < 8 { for k in j..<places.count { sea[k] = .nan } }
+        }
         // Gaps: in a tunnel, or short, straight from one track to the next; at an end of a tunnel's way as high as the last one known.
         var i = 0
         while i < places.count {
@@ -91,6 +97,11 @@ nonisolated struct RideTrack: Sendable {
             while j < places.count, sea[j].isNaN { j += 1 }
             let isDeep = tunnels.map { t in t.isUnder(places[(i + j) / 2], places[min(places.count - 1, (i + j) / 2 + 1)], mode) } ?? false
             let a = i > 0 ? sea[i - 1] : nil, b = j < places.count ? sea[j] : nil
+            // (it goes on climbing to its very end, in the station)
+            if mode == .funicular, j - i <= 8, a == nil || b == nil {
+                if let a, i > 4, !sea[i - 5].isNaN { for k in i..<j { (sea[k], kinds[k]) = (a + (a - sea[i - 5]) / 4 * Double(k - i + 1), .inside) }; i = j; continue }
+                if let b, j + 4 < places.count, !sea[j + 4].isNaN { for k in i..<j { (sea[k], kinds[k]) = (b - (sea[j + 4] - b) / 4 * Double(j - k), .inside) }; i = j; continue }
+            }
             if let l = a ?? b, let r = b ?? a, isDeep || j - i <= 30 {
                 for k in i..<j { (sea[k], kinds[k]) = (l + (r - l) * Double(k - i + 1) / Double(j - i + 1), isDeep ? .under : []) }
             }
@@ -111,6 +122,8 @@ nonisolated struct RideGround: Sendable {
 }
 
 nonisolated enum RideProfile {
+    /// Whether it goes on rails or a road: not what hangs from a rope, and no boat. These keep the heights they had (`MapWorld.height(at:toward:_:under:)`).
+    static func isOnGround(_ m: Kante_V1_Mode) -> Bool { switch m { case .boat, .cableway, .lift: false; default: true } }
     /// How steep they climb at most, metres a metre, where the survey does not say that it is steeper.
     static func steepest(_ m: Kante_V1_Mode) -> Double { switch m { case .rail: 0.04; case .tram, .metro: 0.08; case .funicular, .rack: 0.5; default: 0.15 } }
 
@@ -145,16 +158,42 @@ nonisolated enum RideProfile {
         // What lies far off from what is round it (the land over a portal, a wall, a hole the survey of the land has) counts less.
         for _ in 0..<3 { over = solve(want, sure.indices.map { sure[$0] < 5 ? sure[$0] * min(1, 0.4 / max(0.01, abs(want[$0] - over[$0]))) : sure[$0] }, stiff) }
         var h = zip(base, over).map(+)
-        // As steep as the survey is over 200 m, and a little more.
-        let most = steepest(t.mode)
-        let steep = h.indices.map { k -> Double in let a = max(0, k - 20), b = min(n - 1, k + 20); return b > a ? min(1.2, max(most, abs(base[b] - base[a]) / (Double(b - a) * step) * 1.15)) : most }
+        // As steep as the survey is over 200 m (a funicular's: over 40 m, its slope changes at once), and a little more; without one, as a good part of the land and decks it goes over near here is: a single step in them is none of the road's.
+        let most = steepest(t.mode), slopes = h.indices.dropLast().map { k in abs((t.sea[k].isNaN || t.sea[k + 1].isNaN ? want[k + 1] + base[k + 1] - want[k] - base[k] : base[k + 1] - base[k]) / step) }
+        let steep = h.indices.map { k -> Double in
+            guard onRails || window.contains(k), n > 1 else { return most }
+            if !t.sea[k].isNaN, t.mode != .funicular { let a = max(0, k - 20), b = min(n - 1, k + 20); return min(1.3, max(most, abs(base[b] - base[a]) / (Double(b - a) * step) * 1.15)) }
+            let isSurveyed = !t.sea[k].isNaN, reach = isSurveyed ? 4 : 10, near = slopes[max(0, k - reach)...min(n - 2, k + reach)]
+            return min(1.3, max(most, (isSurveyed ? near.max()! : near.sorted()[near.count * 2 / 3]) * 1.15))
+        }
         var up = h, down = h
         for k in 1..<max(1, n) { up[k] = min(up[k], up[k - 1] + min(steep[k], steep[k - 1]) * step); down[k] = max(down[k], down[k - 1] - min(steep[k], steep[k - 1]) * step) }
         for k in stride(from: n - 2, through: 0, by: -1) { up[k] = min(up[k], up[k + 1] + min(steep[k], steep[k + 1]) * step); down[k] = max(down[k], down[k + 1] - min(steep[k], steep[k + 1]) * step) }
         h = zip(up, down).map { ($0 + $1) / 2 }
         // (in a cut that the land knows nothing of it is under the ground as well)
-        let under = h.indices.map { k in t.kinds[k].contains(.under) || !base[k].isNaN && onRails && window.contains(k) && isCovered(t, g, k, h[k]) }
+        let under = h.indices.map { k in
+            if t.kinds[k].contains(.under) { return !window.contains(k) || !isOpen(t, g, k, h[k]) }
+            return !base[k].isNaN && onRails && window.contains(k) && isCovered(t, g, k, h[k])
+        }
         return (h.map(Float.init), under)
+    }
+
+    /// How high each place of a part is by itself, as parts of vehicles are laid while their way is not known yet: on a station's rails, a deck, in a tunnel straight from portal to portal, else on the land; nil: not known.
+    static func apart(_ t: RideTrack, _ g: RideGround, in part: Range<Int>, _ tunnels: RailTunnels?, _ deep: TunnelHeights?) -> [Double?] {
+        let onRails = RideTrack.runsOnRails(t.mode)
+        var deep = deep
+        func way(_ p: CLLocationCoordinate2D, _ toward: SIMD2<Double>) -> Double? {
+            if onRails, let r = g.rails(p) { return r }
+            var deck: (sea: Double, beside: Double)?
+            g.decks(p, toward, onRails) { h, beside in if beside < deck?.beside ?? .infinity { deck = (h, beside) } }
+            return deck?.sea ?? g.land(p)?.sea
+        }
+        return part.map { k in
+            let p = t.places[k]
+            // (nil: the land at a far portal is not among what is here)
+            if onRails, tunnels?.isUnder(t.places[max(0, k - 2)], t.places[min(t.places.count - 1, k + 2)], t.mode) == true { return deep?.height(at: p, t.mode, version: 0, way: way) }
+            return way(p, t.toward[k])
+        }
     }
 
     /// How far what is drawn at a place on a known track lies above the survey.
@@ -167,6 +206,8 @@ nonisolated enum RideProfile {
         if let deck { return (deck.up, 20) }
         // (a bridge that is not drawn, or a hall: the land is another thing's)
         if !kind.isDisjoint(with: [.bridge, .inside]) { return (0, 5) }
+        // (a funicular lies on its own bed all the way, also over a street that no deck is drawn over, and climbs too steeply for land that is some metres off)
+        if t.mode == .funicular { return (0, 5) }
         // (land above it is a cut or a portal the land knows nothing of. Land below it, for a long way, is what it is drawn on: the survey may know a newer dam; what is short counts little)
         guard let l = g.land(p), l.sea - sea < max(1.5, 2.5 * l.off), sea - l.sea < max(6, 2.5 * l.off) else { return (0, 0.05) }
         return (l.sea - sea, 1)
@@ -178,6 +219,10 @@ nonisolated enum RideProfile {
         if let r = g.rails(t.places[i]), abs(r - h) < 1 { return false }
         return true
     }
+
+    /// Whether a track that the survey has in a tunnel lies open in what is drawn: no train fits under land that is less than 3 m over its rails. So it is at Zürich Stadelhofen, whose track 3 the survey
+    /// and OpenStreetMap have under the promenade, open to the platform on one side.
+    private static func isOpen(_ t: RideTrack, _ g: RideGround, _ i: Int, _ h: Double) -> Bool { g.land(t.places[i]).map { $0.off < 1.5 && $0.sea - h < 3 } ?? false }
 
     /// Without a survey: the land and the decks, as one line that takes the fewest steps. What goes under a bridge stays under it.
     private static func free(_ t: RideTrack, _ g: RideGround, _ part: Range<Int>, _ onRails: Bool) -> [Double] {

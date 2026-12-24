@@ -29,8 +29,7 @@ nonisolated struct RailTracks: Sendable {
         guard word(file, 4) == 1, case let size = word(file, 8), size > 8, size < 64 << 20,
               let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == size else { return nil }
         let isWhole = raw.withUnsafeBytes { read($0) }
-        guard isWhole else { return nil }
-        sort()
+        guard isWhole, sort() else { return nil }
     }
 
     private mutating func read(_ all: UnsafeRawBufferPointer) -> Bool {
@@ -55,15 +54,18 @@ nonisolated struct RailTracks: Sendable {
         let n = word(0), m = word(4)
         guard n > 0, n < 1 << 20, m >= 2 * n, m < 1 << 23 else { return false }
         next()
+        guard !isBroken else { return false }
         starts.reserveCapacity(n + 1)
-        for _ in 0..<n { let k = number(); guard k > 1, k < 1 << 20 else { return false }; starts.append(starts[starts.count - 1] + Int32(k)) }
+        for _ in 0..<n { let k = number(); guard k > 1, k <= m - Int(starts[starts.count - 1]) else { return false }; starts.append(starts[starts.count - 1] + Int32(k)) }
         guard Int(starts[n]) == m else { return false }
         next()
+        guard !isBroken, end - at == n else { return false }
         kinds = (0..<n).map { _ in Kind(rawValue: byte()) }
         points = [SIMD3<Int32>](repeating: .zero, count: m)
         let there = [5_000_000...12_000_000, 45_000_000...48_500_000, 0...100_000]
         for axis in 0..<3 {
             next()
+            guard !isBroken else { return false }
             var v = 0
             for i in 0..<m { v += number(); guard there[axis].contains(v) else { return false }; points[i][axis] = Int32(v) }
         }
@@ -72,20 +74,24 @@ nonisolated struct RailTracks: Sendable {
 
     private static func key(_ x: Int32, _ y: Int32) -> UInt64 { UInt64(UInt32(bitPattern: x)) << 32 | UInt64(UInt32(bitPattern: y)) }
 
-    private mutating func sort() {
+    /// false: pieces that go across the whole country, as only a damaged file has them.
+    private mutating func sort() -> Bool {
+        let most = points.count * 4 + 100
         squares.reserveCapacity(points.count * 5 / 4)
         for l in kinds.indices { for p in starts[l]..<starts[l + 1] - 1 {
             let a = points[Int(p)], b = points[Int(p) + 1], low = simd_min(a, b), high = simd_max(a, b)
+            guard squares.count + (Int(high.x / Self.wide - low.x / Self.wide) + 1) * (Int(high.y / Self.tall - low.y / Self.tall) + 1) <= most else { return false }
             for x in low.x / Self.wide...high.x / Self.wide { for y in low.y / Self.tall...high.y / Self.tall { squares.append(Entry(square: Self.key(x, y), line: Int32(l), point: p)) } }
         } }
         squares.sort { ($0.square, $0.point) < ($1.square, $1.point) }
+        return true
     }
 
     /// The nearest place of each line no more than `room` metres from here that runs in this direction or against it. - Parameter toward: metres east and north, of any length
     func near(_ c: CLLocationCoordinate2D, toward: SIMD2<Double>, room: Double, into out: inout [Spot]) {
         out.removeAll(keepingCapacity: true)
+        guard room >= 0, room < 10_000, abs(c.latitude) < 80, abs(c.longitude) < 180 else { return }
         let m = SIMD2(cos(c.latitude * .pi / 180), 1) * 0.111_320, q = SIMD2(c.longitude * 1e6, c.latitude * 1e6), far = simd_length(toward), reach = SIMD2(room, room) / m
-        guard abs(q.x) < 1e8, abs(q.y) < 9e7 else { return }
         for x in Int32((q.x - reach.x) / Double(Self.wide))...Int32((q.x + reach.x) / Double(Self.wide)) { for y in Int32((q.y - reach.y) / Double(Self.tall))...Int32((q.y + reach.y) / Double(Self.tall)) {
             let k = Self.key(x, y)
             var low = 0, up = squares.count
@@ -103,9 +109,8 @@ nonisolated struct RailTracks: Sendable {
         } }
     }
 
-    /// The app's own, read once, away from the main thread; nil without an app round this.
-    static func load() async -> RailTracks? { await all.value }
-    private static let all = Task.detached(priority: .utility) {
+    /// The app's own, read away from the main thread each time: some 12 MB, for whoever needs it to keep. nil without an app round this.
+    @concurrent static func load() async -> RailTracks? {
         (Bundle.main.url(forResource: "rails", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "rails", withExtension: "bin"))
             .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(RailTracks.init)
     }

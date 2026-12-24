@@ -268,9 +268,13 @@ One smooth line for each way a vehicle goes on (`MapWorld.heights(of:near:)`, `R
 - **Which track** (`RideTrack`, once for a way): of the surveyed tracks beside it, every 5 m, those that make one line all the way, with as few changes and no jumps up or down. So a train under a station is not on the
   tracks over it, though they may lie nearer. The engine's ways lie 0.3 m beside the survey in the middle, 1.5 m at most in 99 of 100 places in Bern, Zürich and Zug: they are not moved sideways.
 - **How high** (`RideProfile`): the survey's height, and on top how far what is drawn lies above or below it: a station's rails, a bridge's deck, the land. That is led along without a step, and no steeper than such vehicles climb
-  (trains 4 %, trams and metros 8 %, others and rack railways as the survey says). Land that lies over a track is not climbed: the train is under the ground there.
+  (trains 4 %, trams and metros 8 %, roads 15 %, all of them more where the survey, or most of the land near by, is steeper). Land that lies over a track is not climbed: the train is under the ground there. Nor is every tunnel of the survey one here: where the drawn land is less than 3 m over the rails (Stadelhofen, track 3) the train is in the open.
 - **Without a survey** (buses): the decks and the land as the line with the fewest steps, so what goes under a bridge stays under it.
-- Made away from the main thread, 1.5 km to both sides, again when other land comes, and glided to within half a second (`WorldRides`). `RideHeightsTests` walks real rides, 550 km, over the real land.
+- **Funiculars** lie on their survey all the way, never on the land or the street under them, and climb on at the same slope to the end of both stations and beyond, so a car tilts with its track there too. Their two cars go over
+  one line in the engine's data: `FunicularTracks` gives each its own track of the loop half way, the right one in the way it goes, on the flat map as well (`make-funiculars.py`, 43 of them, 9 KB).
+- **Not for** cable cars, lifts and ships (`RideProfile.isOnGround`), nor for trains when the survey is missing: they keep the heights of their places.
+- **Made** away from the main thread (`WorldRides`), for each kilometre of a way that somebody is on, 1.5 km to both sides of its middle; again when other land, rails or bridges come under it, and glided to within half a second.
+  What nobody asks for goes after 20 s, the survey (12 MB, read with the first ride in 3D) with the last of it. `RideHeightsTests` walks real rides over the real land.
 
 ### Nature
 Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km. They are **soft figures as if of clay** (`TreeShape`): plump crowns of two or three

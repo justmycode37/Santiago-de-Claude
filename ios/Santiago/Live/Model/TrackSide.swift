@@ -2,16 +2,19 @@ import CoreLocation
 import Foundation
 
 /// Lays a vehicle's way where it really drives. The engine's ways are the middle lines of OpenStreetMap's tracks and roads,
-/// each found for a line's usual run, so two things are off:
+/// each found for a line's usual run, so three things are off:
 /// - a train whose platform is another one that day is laid on the usual track, right through the train that stands there.
 ///   The boarding points of the two stops are the day's own, and lie less than 3 m from the track they belong to: a way
 ///   that ends further beside its boarding point is led over to that platform's track before the station.
 /// - buses in both directions drive on the one line of the road: each keeps to its right half.
+/// - both cars of a funicular go over the same track of the loop half way: each has one for itself (`FunicularTracks`).
 nonisolated struct TrackSide: Hashable, Sendable {
     /// The boarding points at the way's start and end, for a train.
     var from: Spot?, to: Spot?
     /// Metres to the right of the line.
     var right = 0.0
+    /// A funicular's car, which passes the other one.
+    var passes = false
 
     struct Spot: Hashable, Sendable {
         var latitude: Double, longitude: Double
@@ -25,6 +28,7 @@ nonisolated struct TrackSide: Hashable, Sendable {
         switch mode {
         case .rail: from == nil && to == nil ? nil : TrackSide(from: from.map(Spot.init), to: to.map(Spot.init))
         case .bus, .onDemand: TrackSide(right: lane)
+        case .funicular: TrackSide(passes: true)
         default: nil
         }
     }
@@ -46,7 +50,8 @@ nonisolated struct TrackSide: Hashable, Sendable {
         return (d >= island && d < next ? d + edge : d - edge) * (e < 0 ? -1 : 1)
     }
 
-    func lay(_ line: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
+    func lay(_ line: [CLLocationCoordinate2D], on funiculars: @autoclosure () -> FunicularTracks = .app) -> [CLLocationCoordinate2D] {
+        if passes { return funiculars().lay(line) }
         guard line.count > 1 else { return line }
         let zero = line[0]
         var p = line.map { SIMD2(LiveGeo.xy($0, from: zero)) }
