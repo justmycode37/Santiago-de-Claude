@@ -962,11 +962,9 @@ final class LiveSessionTests: XCTestCase {
         defer { Wire.vehicles = nil }
         (Wire.vehicles, Wire.vehiclesFailed) = (nil, 0)
         wire()
-        let host = app.map.hostView(), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        host.view.frame = screen.bounds
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
         app.map.setCamera(center: Town.at(0, 0), zoom: 15, duration: 0)
-        screen.addSubview(host.view)
-        screen.layoutIfNeeded()
         let vehicles = LiveVehiclesStore(app: app, kante: wired)
         await until("it is lost") {
             vehicles.update()
@@ -974,6 +972,24 @@ final class LiveSessionTests: XCTestCase {
         }
         XCTAssertTrue(vehicles.vehicles.isEmpty)
         Wire.vehicles = .with { $0.vehicles = [.with { ($0.tripID, $0.serviceDate, $0.from, $0.to) = ("tram", "2026-12-08", Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0))) }] }
+        await until("they are there") { vehicles.vehicles.map(\.id) == ["tram|2026-12-08"] }
+        vehicles.stop()
+    }
+
+    /// At another time there is no stream, only questions. When the map opens in the same moment as the time is changed, it is begun, given up and begun again before anything has run: still somebody asks.
+    func testAtAnotherTimeTheyAreAskedForAlsoWhenItBeginsTwiceAtOnce() async {
+        defer { AppClock.shared.stop(); Wire.vehicles = nil }
+        AppClock.shared.start(at: AppClock.now.addingTimeInterval(86_400))
+        Wire.vehicles = .with { $0.vehicles = [.with { ($0.tripID, $0.serviceDate, $0.from, $0.to) = ("tram", "2026-12-08", Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0))) }] }
+        wire()
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        app.map.setCamera(center: Town.at(0, 0), zoom: 15, duration: 0)
+        await until("the map is there") { app.map.region != nil && app.map.zoom > 14.9 }
+        let vehicles = LiveVehiclesStore(app: app, kante: wired)
+        vehicles.update()
+        vehicles.stop()
+        vehicles.update()
         await until("they are there") { vehicles.vehicles.map(\.id) == ["tram|2026-12-08"] }
         vehicles.stop()
     }

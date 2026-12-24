@@ -226,7 +226,8 @@ final class LiveVehiclesStore {
     }
 
     private func startPolling(_ box: LiveBox, _ id: Int) {
-        guard pollTask == nil else { return }
+        // (`runStream` of a box that was given up before it had begun still comes here: it would take the place of the one that is wanted, and nobody would ask)
+        guard !Task.isCancelled, id == generation, pollTask == nil else { return }
         pollTask = Task { [weak self] in
             var fails = 0
             while !Task.isCancelled {
