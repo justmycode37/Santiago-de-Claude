@@ -464,6 +464,13 @@ final class ExploreTests: XCTestCase {
         }
     }
 
+    func testOneOfTwoBesideEachOther() {
+        let q = question(at("2027-01-14T11:00")) { q in
+            q.data.trips = [trip("pit", "24/7", km: 12), sight("park", "town", km: 12.1), sight("town", "town", km: 14)]
+        }
+        XCTAssertEqual(q.choose().count, 2, "\(ids(q))")
+    }
+
     /// The first day in Bern and in Thun, in winter, with no add-on on: a mix, all of it reached in the day.
     func testAFirstDay() {
         for p in [bern, SportPoint(7.6280, 46.7580)] {

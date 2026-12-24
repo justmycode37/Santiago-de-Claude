@@ -332,6 +332,7 @@ nonisolated struct ExploreQuestion: Sendable {
 
     /// A trip is one from here on (km); a town, a park or a bridge may be nearer.
     static let tripKm = 8.0, sightKm = 0.3
+    private static let besideM = 300.0
 
     /// What is much the same for a day out: one of each before a second one of any.
     enum Sort: CaseIterable, Sendable {
@@ -344,7 +345,7 @@ nonisolated struct ExploreQuestion: Sendable {
             case "castle": .castle
             case "zoo", "aquarium": .animals
             case "town": .town
-            case "viewpoint" where t.isOutside: .viewpoint
+            case "viewpoint", "tower": .viewpoint
             case "park", "bridge", "fountain": .stroll
             default: .other
             }
@@ -370,7 +371,10 @@ nonisolated struct ExploreQuestion: Sendable {
             let these = mixed.compactMap { s in near[s].flatMap { $0.indices.contains(turn) ? $0[turn] : nil } }
             return these.filter(\.isSure) + these.filter { !$0.isSure }
         }
-        return list.filter { kept.contains($0.id) } + list.filter { !kept.contains($0.id) }
+        // (the bear pit and the bear park are one way: of two beside each other the first)
+        return (list.filter { kept.contains($0.id) } + list.filter { !kept.contains($0.id) }).reduce(into: []) { all, s in
+            if !all.contains(where: { SportGeo.distM($0.at, s.at) < Self.besideM }) { all.append(s) }
+        }
     }
 
     /// Open for an hour once one is there, by its own hours; where these cannot be read, in the middle of the day.

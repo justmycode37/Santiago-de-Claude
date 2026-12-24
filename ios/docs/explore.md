@@ -31,7 +31,7 @@ only where the other kinds have nothing. In the ski season skiing comes first, e
 - **Mountain biking**: May to October, two hours of light left.
 - **Hikes**: 1 to 5 hours, nothing difficult, a stop near both ends, back half an hour before sunset, not longer to reach than to walk. Below the height that is usually free of snow in that month: a
   rule of thumb (`snowFree`), not a snow report.
-- **Day trips**: at most 90 minutes away. One of each sort (museums, castles, zoos, towns, viewpoints, and as one sort parks, bridges and fountains) before a second one of any, in turn one with a door and one in the open.
+- **Day trips**: at most 90 minutes away. One of each sort (museums, castles, zoos, towns, viewpoints, and as one sort parks, bridges and fountains) before a second one of any, in turn one with a door and one in the open; of two within 300 m only one.
   - With a door: from 8 km away, open for an hour once one is there, by its own opening hours (below). Where these cannot be read, or say nothing of holidays on a day that is one, if only in some cantons (26 December), the row says "check the opening hours",
     comes after those that are open and is suggested for the middle of the day only.
   - In the open: with an hour of daylight; a viewpoint one walks up to only where there is usually no snow; parks, bridges and fountains at most 30 minutes away. That nobody shuts them is all the app knows, so the row says what it is and never "open".

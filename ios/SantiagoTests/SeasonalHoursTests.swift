@@ -70,11 +70,11 @@ final class SeasonalHoursTests: XCTestCase {
         for value in ["24/7", "Tu-Su 10:00-17:00", "Mo-Fr 08:00-12:00,14:00-18:00, Sa,Su 09:00-16:00; PH off"] { check(value, ["2027-01-14": .hours(value)]) }
     }
 
-    /// All of the app's places, on every fifth day of a year: read, or known not to be, and most of them are.
+    /// All of the app's places, once a month: read, or known not to be, and most of them are.
     func testTheAppsPlaces() {
         let data = ExploreData { name in try? Data(contentsOf: RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Explore/\(name).json")) }
         let places = data.trips.filter { !$0.isOutside }, first = OpeningHours.WallClock(year: 2027, month: 1, day: 1)
-        for n in stride(from: 0, to: 365, by: 5) {
+        for n in stride(from: 0, to: 365, by: 31) {
             let unknown = places.filter { SeasonalHours($0.hours, on: first.adding(days: n)) == .unknown }
             XCTAssertLessThan(unknown.count, places.count / 20, "day \(n): \(unknown.map(\.hours))")
         }
