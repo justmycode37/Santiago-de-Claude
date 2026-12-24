@@ -9,6 +9,8 @@ nonisolated enum StartPosition {
     static let roughM = 500.0
     /// Nearer than this to the old start, the journeys are the same ones.
     static let movedM = 100.0
+    /// Nearer than this to the old start its journeys are still of use where no new ones come.
+    static let nearM = 1000.0
 
     /// - Parameter isPrecise: without "Precise Location" none is exact: it is as good as it gets.
     static func isCurrent(_ l: CLLocation?, isPrecise: Bool = true, now: Date = Date()) -> Bool {
@@ -18,6 +20,9 @@ nonisolated enum StartPosition {
 
     /// Whether a trip planned from the old position is planned again from the new one.
     static func plansAgain(from old: CLLocation, at new: CLLocation) -> Bool { new.distance(from: old) >= movedM }
+
+    /// Whether the journeys from the old position stay where those from the new one cannot be had.
+    static func staysUseful(from old: CLLocation, at new: CLLocation) -> Bool { new.distance(from: old) < nearM }
 
     /// Waits until `isCurrent` says so, or the time is up; whether it does then. Looks every 100 ms and counts the looks, not the clock:
     /// while the app is busy (just opened, say) a position that has come could otherwise be too late before anybody has looked.

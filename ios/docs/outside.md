@@ -23,7 +23,7 @@ a sheet over the main one must be closed there too, otherwise what was asked for
 
 **From where you are.** iOS keeps the last position while the iPhone is locked, so it can be hours old. What starts at your position waits
 up to 5 seconds for one of now (`StartPosition`). Without one the trip is planned from the last one known, the app says so, and it is
-planned once more at the first good position if that is 100 m or more away (`JourneyStore.positionCame`). The nearest stop says when
+planned once more at the first good position if that is 100 m or more away (`JourneyStore.positionCame`; without an answer the list stays, if it is from less than 1 km away). The nearest stop says when
 the position is old or not exact.
 
 **App group.** The app and its extensions share `group.app.omniroute.santiago`. A build that is not signed for it still runs: the app

@@ -354,12 +354,13 @@ final class JourneyStore {
     }
 
     /// A new position is there: a trip that was planned from one of before, or from a first guess, is planned again from the first good one.
+    /// Where that gets no answer the list from close by stays, and it is said; from further off nobody could follow it.
     func positionCame() {
         guard let old = vagueStart, app.location.isCurrent, let new = app.location.location else { return }
         vagueStart = nil
         guard followedID == nil, app.from == nil, app.to != nil, planKey == wantedKey, StartPosition.plansAgain(from: old, at: new) else { return }
         plan(keepSelection: app.path.contains { if case .journeyDetail = $0 { true } else { false } }, // (one that is being read stays)
-             back: nil, isAutomatic: phase == .loading ? isAutomatic : true)
+             back: StartPosition.staysUseful(from: old, at: new) ? kept : nil, isAutomatic: phase == .loading ? isAutomatic : true)
         asked = nil
     }
 
