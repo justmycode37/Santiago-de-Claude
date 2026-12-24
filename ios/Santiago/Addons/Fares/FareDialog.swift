@@ -418,7 +418,7 @@ struct FareInput: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).type(13, 600, line: 18.85).accessibilityHidden(true)
-            TextField(text: $text, prompt: nil) { Text(label) }
+            TextField(text: $text, prompt: Text(verbatim: "")) { Text(label) }
                 .type(16, 600, line: 23.2).foregroundStyle(Palette.barText)
                 .keyboardType(isWhole ? .numberPad : .decimalPad)
                 .modifier(Box())

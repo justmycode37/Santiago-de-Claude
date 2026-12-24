@@ -92,6 +92,7 @@ enum JourneyScenes {
         "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .mid },
         "journey-more": { app, trip in showsMore = true; await one(app, trip) },
         "journey-fare": { app, trip in // with trip history on, unfolded
+            DebugScene.stores?.addons.install(.fares)
             app.settings.settings.fareTracking = true
             (showsMore, unfolded) = (true, ["fare"])
             await one(app, trip)

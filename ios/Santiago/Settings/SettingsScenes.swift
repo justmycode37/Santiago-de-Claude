@@ -46,7 +46,7 @@ extension DebugScene {
         "tour-access": { app, _ in OnboardingScreen.firstPage = .access; app.showOnboarding = true },
         "events": { app, _ in app.openSettings(at: .events) },
         "event": { app, id in app.open(.event(id.isEmpty ? "witikon-language-cafe" : id)) },
-        "language-courses": { app, _ in app.open(.languageCourses) },
+        "language-courses": { app, _ in stores?.addons.install(.events); app.open(.languageCourses) },
         // fares, fares:trips (four weeks of dummy trips), fares:history, fares:profile
         "fares": { app, which in
             stores?.fares.setDummy(false)

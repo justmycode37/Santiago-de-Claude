@@ -171,7 +171,7 @@ On the Mac (`scripts/test-logic.sh`): `OutdoorsSkiRouterTests`, `OutdoorsBikeRou
 Scenes (`OutdoorScenes`, for `scripts/dev.sh shot`). Each turns on its own add-on and turns the other two off; they read the site, so give them `--wait 12`:
 
 - Skis: `ski-map`, `ski-map-near`, `ski-signs`, `ski-area[-full]`, `ski-busy`, `ski-lift`, `ski-place`, `ski-pin`, `ski-here`, `ski-way[-full]`, `ski-no-start`,
-  `piste-map`, `ski-trip`, `ski-trip-down` (in the season and while the lifts run), `ski-settings`
+  `piste-map`, `ski-trip`, `ski-trip-down` (in the season), `ski-settings`
 - Bikes: `mtb-map`, `mtb-area`, `mtb-lift`, `mtb-way`
 - Hikes: `hikes`, `hikes-search`, `hike[-full]`, `hike-touched`, `hike-opened`
 

@@ -321,7 +321,11 @@ private struct SkiDayPlan: View {
 /// "3 of 5 lifts open", and which when it is opened (`.sd-lifts`).
 private struct SkiDayLifts: View {
     let open: [String], closed: [String], isThatDay: Bool, credit: Text
+    #if DEBUG
+    @State private var isOpen = OutdoorScenes.unfoldsLifts
+    #else
     @State private var isOpen = false
+    #endif
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {

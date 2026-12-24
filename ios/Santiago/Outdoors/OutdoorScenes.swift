@@ -7,6 +7,8 @@ enum OutdoorScenes {
     /// The app's stores, once they are in the environment.
     weak static var outdoors: Outdoors?
     weak static var addons: Addons?
+    /// Ski day says from the start which lifts are open.
+    static var unfoldsLifts = false
 
     static let all: [String: DebugScene.Run] = [
         // ski-map:46.02,7.75,12
@@ -88,7 +90,7 @@ enum OutdoorScenes {
         // hike:38.01, swisstopo's id
         "hike": { app, id in on(.hiking); hike(app, id) },
         "hike-full": { app, id in on(.hiking); hike(app, id); await until { app.path.contains(where: \.isHike) }; app.detent = .full },
-        // a GPX file opened from another app; "hike-opened:parts" has a stretch in the middle that was not walked, "hike-opened:tall" the sheet at its tallest
+        // a GPX file opened from another app (on the way with --loc 46.918,7.4014); "hike-opened:parts" has a stretch in the middle that was not walked, "hike-opened:tall" the sheet at its tallest
         "hike-opened": { app, parts in
             on(.hiking)
             guard let hikes = outdoors?.hikes, let documents = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return }
@@ -102,20 +104,11 @@ enum OutdoorScenes {
             await until { app.path.contains(where: \.isHike) }
             app.detent = .full
         },
-        // on the way: a fix every 100 m of the first 3 km
-        "hike-walked": { app, id in
-            on(.hiking)
-            hike(app, id)
-            await until { outdoors?.hikes.profile != nil }
-            guard let hikes = outdoors?.hikes, let hike = hikes.shown else { return }
-            let line = hike.coordinates, km = LiveGeo.cumKm(line), now = Date().timeIntervalSince1970 * 1000
-            for i in 0...30 { hikes.position(LiveFix(coordinate: LiveGeo.pointAt(line, km, km: Double(i) / 10), accuracy: 5, time: now - Double(30 - i) * 80_000)) }
-        },
         // skiday: the areas; skiday-plan:first-grindelwald (--loc 46.624,8.041)
         "skiday": { app, name in on(.ski); go(app, "", or: SportPoint(8.041, 46.624), zoom: 11); await skiDay(app); outdoors?.skiDay.query = name },
         "skiday-plan": { app, id in on(.ski); await skiDay(app, id) },
         "skiday-full": { app, id in on(.ski); await skiDay(app, id); app.detent = .full },
-        "skiday-lifts": { app, id in on(.ski); await skiDay(app, id); app.detent = .full; await until { outdoors?.skiDay.plan != nil }; outdoors?.skiDay.checkLifts() },
+        "skiday-lifts": { app, id in on(.ski); unfoldsLifts = true; await skiDay(app, id); app.detent = .full; await until { outdoors?.skiDay.plan != nil }; outdoors?.skiDay.checkLifts() },
         "skiday-from": { app, id in
             on(.ski)
             await skiDay(app, id, from: AppPlace(name: "Bern", coordinate: .init(latitude: 46.94883, longitude: 7.43913), kind: .pin))
@@ -163,7 +156,7 @@ enum OutdoorScenes {
 
     private static func lift(_ app: AppModel, _ sport: Sport, _ id: String, _ name: String) async {
         guard let a = await load(sport, id), let i = a.lifts.firstIndex(where: { $0.name?.contains(name) == true }) ?? a.lifts.indices.first else { return }
-        app.map.fit(a.lifts[i].path.map(\.coordinate), maxZoom: 14)
+        app.map.fit(a.lifts[i].path.map(\.coordinate), maxZoom: 14, animated: false)
         let path = a.lifts[i].path
         app.open(.outdoor(.lift(sport, id, i, at: path[path.count / 2])))
     }
@@ -176,6 +169,8 @@ enum OutdoorScenes {
             return
         }
         guard let a = await load(.ski, zermattID), let lift = a.lifts.first(where: { $0.name?.contains("Sunnegga") == true }) else { return }
+        // (tomorrow morning: the lifts run)
+        app.journeys.query = .picked(arriveBy: false, SwissTime.calendar.date(bySettingHour: 10, minute: 30, second: 0, of: AppClock.now.addingTimeInterval(86400))!)
         app.from = AppPlace(name: "Sunnegga", coordinate: lift.top.coordinate, kind: .pin)
         app.to = await DebugScene.place("Bern", app)
         app.open(.journeys)
