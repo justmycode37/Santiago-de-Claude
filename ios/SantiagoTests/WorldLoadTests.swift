@@ -1,6 +1,9 @@
 // LOGIC_TEST
+import CoreGraphics
+import CoreLocation
 import Foundation
 import os
+import simd
 import Testing
 @testable import Santiago
 
@@ -204,5 +207,86 @@ import Testing
         feed2.want(s2, (0..<6).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float($0)) })
         for _ in 0..<200 where got2 < 6 { try await Task.sleep(for: .milliseconds(5)); feed2.deliver() }
         #expect(got2 == 6 && feed2.counts.disk == 6 && feed2.counts.failed == 0)
+    }
+
+    // MARK: Piece 2 — Availability bitmaps + middle-first ranking
+
+    /// Bundled `world-index.bin` covers major Swiss hubs, rejects corrupt headers, and degrades to nil on unknown release dates.
+    @Test func worldIndexCoversSwissHubsAndRejectsInvalidData() throws {
+        #expect(WorldIndex(Data()) == nil)
+        #expect(WorldIndex(Data("BAD!".utf8) + Data(count: 64)) == nil)
+        let idx = try #require(WorldIndex.app)
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let lauterbrunnen = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let sb3 = BuildingSets.built.sets[0]
+        for place in [bern, zurich, lauterbrunnen] {
+            let cell = try #require(sb3.cell(at: place))
+            #expect(idx.hasBuilding(set: sb3.name, day: sb3.day, x: Int(cell.key.x), y: Int(cell.key.y)) == true)
+            let lk = LandGrid.key(14, place)
+            #expect(idx.hasLand(lk, day: DatedSet.land.now.day) == true)
+        }
+        // Unknown release date degrades cleanly to nil so future swisstopo updates still load from the network.
+        let bernCell = try #require(sb3.cell(at: bern))
+        #expect(idx.hasBuilding(set: sb3.name, day: 20990101, x: Int(bernCell.key.x), y: Int(bernCell.key.y)) == nil)
+        #expect(idx.hasLand(LandGrid.key(14, bern), day: 20990101) == nil)
+        #expect(idx.hasTree(x: 220, y: 816, day: 20990101) == nil)
+    }
+
+    /// `BuildingChoice.wishes` skips known-absent Alpine cells (cutting >50% of 403s in Lauterbrunnen) and ranks screen-center cells ahead of edge cells.
+    @Test func buildingChoiceFiltersAbsentCellsAndRanksMiddleFirst() throws {
+        let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
+        let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1)
+        let corners = BuildingChoice.seen(f, reach: BuildingChoice.reach, low: 150)
+        var rawCount = 0
+        for s in BuildingSets.built.sets {
+            let ground = BuildingChoice.Ground(s, f, land: 800)
+            s.each(in: corners) { x, y in if ground.away(x, y).eye <= BuildingChoice.reach { rawCount += 1 } }
+        }
+        let filtered = BuildingChoice.wishes(f, BuildingSets.built.sets, .init(most: .max), reach: BuildingChoice.reach, land: 800) { _ in false }
+        #expect(rawCount > 500)
+        #expect(filtered.count < rawCount / 2, "expected index to eliminate >50% of absent cells (\(filtered.count) vs \(rawCount))")
+
+        // Verify screen-center cell beats edge cell at similar distance in Bern.
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let bCam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let bf = WorldFrame(bCam, anchor: LocalFrame(bern), shift: 540, rise: 1)
+        let wishes = BuildingChoice.wishes(bf, [BuildingSets.built.sets[0]], .init(most: .max), reach: BuildingChoice.reach, land: 540) { _ in false }
+        let sb3 = BuildingSets.built.sets[0], ground = BuildingChoice.Ground(sb3, bf, land: 540)
+        var centerSample: (away: Double, rank: Float)?, edgeSample: (away: Double, rank: Float)?
+        for w in wishes where w.rank < 25_000 {
+            let away = ground.away(Int(w.key.x), Int(w.key.y)).eye
+            guard away > 1500, away < 2000 else { continue }
+            let mid = ground.midpoint(Int(w.key.x), Int(w.key.y))
+            guard let pt = bf.point(mid) else { continue }
+            let nx = abs(Double(pt.x) / Double(bf.size.width) * 2 - 1)
+            if nx < 0.15 { centerSample = (away, w.rank) } else if nx > 0.8 { edgeSample = (away, w.rank) }
+        }
+        let c = try #require(centerSample), e = try #require(edgeSample)
+        #expect(c.rank / Float(c.away) < e.rank / Float(e.away) * 0.85, "center cell should have strictly lower rank/distance ratio than edge cell")
+    }
+
+    /// `BuildingSource` and `TreeSource` return `nil` for cells proven absent in `world-index.bin`, preventing 403 fetches.
+    @Test func sourcesSkipAbsentCellsInWorldIndex() throws {
+        let idx = try #require(WorldIndex.app)
+        let sb3 = BuildingSets.built.sets[0]
+        let bSrc = BuildingSource(sets: .built)
+        let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
+        let present = try #require(sb3.cell(at: lauter))
+        #expect(bSrc.url(TileKey(sb3.level, Int(present.key.x), Int(present.key.y))) != nil)
+        // Find an absent cell near Lauterbrunnen (high-altitude rock without buildings).
+        var absentKey: TileKey?
+        sb3.each(round: lauter, radius: 5000) { x, y in
+            if absentKey == nil, idx.hasBuilding(set: sb3.name, day: sb3.day, x: x, y: y) == false {
+                absentKey = TileKey(sb3.level, x, y)
+            }
+        }
+        let absent = try #require(absentKey)
+        #expect(bSrc.url(absent) == nil)
+        // Absent tree tile outside vegetation (e.g. grid corner 0,0) returns nil.
+        let tSrc = TreeSource()
+        #expect(tSrc.url(TileKey(TreeGrid.level, 0, 0)) == nil)
+        #expect(tSrc.url(TreeGrid.key(CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))) != nil)
     }
 }

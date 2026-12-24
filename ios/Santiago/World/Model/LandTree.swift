@@ -68,6 +68,7 @@ nonisolated struct LandTree: Sendable {
     /// How much there is of the fine strokes on rock: they go and come within half a second.
     private(set) var strokes: Float = 1
     private var last = (x: 0.0, y: 0.0, time: -1.0)
+    private var panDir = SIMD2<Double>.zero
 
     private var stack: [TileKey] = []
 
@@ -81,9 +82,18 @@ nonisolated struct LandTree: Sendable {
     private mutating func measure(_ f: WorldFrame) {
         let x = f.anchor.x + f.eye.x * f.anchor.metre, y = f.anchor.y - f.eye.y * f.anchor.metre, step = f.time - last.time
         // (after a rest nothing is known yet; twice in one moment says nothing)
-        if step > 0.25 || last.time < 0 { haste = 0 } else if step > 0.001 {
-            let (dx, dy) = (x - last.x, y - last.y), now = (dx * dx + dy * dy).squareRoot() / f.anchor.metre / step / max(50, f.eye.z)
+        if step > 0.25 || last.time < 0 {
+            haste = 0
+            panDir = .zero
+        } else if step > 0.001 {
+            let d = SIMD2((x - last.x) / f.anchor.metre, -(y - last.y) / f.anchor.metre)
+            let len = simd_length(d)
+            let now = len / step / max(50, f.eye.z)
             haste += (now - haste) * min(1, step * 12)
+            if len / step > 15 {
+                let dir = d / max(len, 1e-6)
+                panDir = simd_length_squared(panDir) < 0.01 ? dir : simd_normalize(panDir * 0.8 + dir * 0.2)
+            } else { panDir *= 0.85 }
         } else { return }
         last = (x, y, f.time)
     }
@@ -104,6 +114,7 @@ nonisolated struct LandTree: Sendable {
         let fine: Float = isLight ? 0 : 1
         if strokes != fine { strokes += max(-0.04, min(0.04, fine - strokes)); moving = true }
         let off = max(0.25, error * strain), eye = frame.eye, anchor = frame.anchor, rise = frame.rise
+        let index = WorldIndex.app, landDay = DatedSet.land.now.day, hasPan = simd_length_squared(panDir) > 0.04
         let roots = LandGrid.bounds(Self.first)
         for y in roots.y { for x in roots.x {
             let k = TileKey(Self.first, x, y)
@@ -136,9 +147,22 @@ nonisolated struct LandTree: Sendable {
                 }
                 let b = square.box(frame, x == 0 ? 0 : 0.5, y == 0 ? 0 : slot.waist, x == 0 ? 0.5 : 1, y == 0 ? slot.waist : 1, low, high), d = b.away(eye)
                 guard b.isSeen(frame, d) else { continue }
-                if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child) {
+                if level < Self.last, d < next, !empty.contains(child), LandGrid.exists(child), index?.hasLand(child, day: landDay) != false {
                     if there != nil { stack.append(child); continue }
-                    wishes.append(TileQueue.Wish(key: child, rank: TileQueue.rank(away: d) * Float(level) / 18))
+                    let mid = (b.low + b.high) * 0.5
+                    let side: Double
+                    if let pt = frame.point(mid) {
+                        let nx = abs(Double(pt.x) / Double(frame.size.width) * 2 - 1)
+                        let ny = abs(Double(pt.y) / Double(frame.size.height) * 2 - 1)
+                        side = min(1, max(nx, ny))
+                    } else { side = 1 }
+                    var ahead = 0.0
+                    if hasPan {
+                        let to = SIMD2(mid.x - eye.x, mid.y - eye.y)
+                        let len = simd_length(to)
+                        if len > 1 { ahead = simd_dot(to / len, panDir) }
+                    }
+                    wishes.append(TileQueue.Wish(key: child, rank: TileQueue.rank(away: d, side: side, ahead: ahead) * Float(level) / 18))
                 }
                 own |= 1 << q
             }

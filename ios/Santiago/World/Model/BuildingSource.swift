@@ -55,7 +55,11 @@ nonisolated struct BuildingSource: TileSource {
     var lost: @Sendable () -> Void = {}
     let name = "buildings", limit = 150_000_000, isSlow = true
     var version: Int { sets.day * 100 + BuildingMesh.version }
-    func url(_ k: TileKey) -> URL? { sets.cell(k).flatMap { URL(string: $0.url) } }
+    func url(_ k: TileKey) -> URL? {
+        guard let set = sets.set(of: k) else { return nil }
+        if WorldIndex.app?.hasBuilding(set: set.name, day: set.day, x: Int(k.x), y: Int(k.y)) == false { return nil }
+        return URL(string: BuildingCell(set, Int(k.x), Int(k.y)).url)
+    }
     func proof(_ k: TileKey) -> URL? { sets.set(of: k).flatMap { URL(string: $0.base + "tileset.json") } }
     func refused(_ k: TileKey) { lost() }
     func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? {

@@ -50,6 +50,7 @@ final class TreePart: WorldPart {
     private var wishes: [TileQueue.Wish] = [], wanted: Set<TileKey> = [], told = 0.0
     private var mapWishes: [TileKey: Float] = [:], mapWanted: Set<TileKey> = [], mapTold = 0.0
     private var seen: [Seen] = [], draws: [Draw] = []
+    private var lastMotion = (x: 0.0, y: 0.0, time: -1.0), panDir = SIMD2<Double>.zero
     private var placing = 0
     private weak var gpu: WorldGPU?
     private weak var world: WorldContext?
@@ -112,6 +113,7 @@ final class TreePart: WorldPart {
         triangles = 0
         let full = Self.reach, top = world.quality.isLight ? 0.6 : 1, land = world.ground as? LandPart
         let ground = world.height(at: frame.middle) ?? 0
+        updateMotion(frame)
         // (from high above there is none near enough)
         if frame.rise > 0.01, frame.eye.z - frame.up(ground) < full { look(frame, ground, full, gpu.ring.frame) }
         var moving = false
@@ -160,10 +162,26 @@ final class TreePart: WorldPart {
         return moving
     }
 
+    private func updateMotion(_ f: WorldFrame) {
+        let x = f.anchor.x + f.eye.x * f.anchor.metre, y = f.anchor.y - f.eye.y * f.anchor.metre, dt = f.time - lastMotion.time
+        if dt > 0.25 || lastMotion.time < 0 {
+            panDir = .zero
+        } else if dt > 0.001 {
+            let d = SIMD2((x - lastMotion.x) / f.anchor.metre, -(y - lastMotion.y) / f.anchor.metre)
+            let len = simd_length(d)
+            if len / dt > 15 {
+                let dir = d / max(len, 1e-6)
+                panDir = simd_length_squared(panDir) < 0.01 ? dir : simd_normalize(panDir * 0.8 + dir * 0.2)
+            } else { panDir *= 0.85 }
+        } else { return }
+        lastMotion = (x, y, f.time)
+    }
+
     /// The tiles within `reach` that may be on the screen: those that are there, and those to be loaded.
     private func look(_ frame: WorldFrame, _ ground: Double, _ reach: Double, _ count: Int) {
         let anchor = frame.anchor, eye = frame.eye, k = TreeGrid.key(anchor.place(SIMD2(eye.x, eye.y))), size = TreeGrid.rect(k)
         let across = max(1, Int((reach / (size.width / anchor.metre)).rounded(.up))), down = max(1, Int((reach / (size.height / anchor.metre)).rounded(.up)))
+        let index = WorldIndex.app, treeDay = DatedSet.trees.now.day, hasPan = simd_length_squared(panDir) > 0.04
         for y in Int(k.y) - down...Int(k.y) + down {
             let row = TreeGrid.rect(TileKey(TreeGrid.level, Int(k.x), y)), north = (anchor.y - row.north) / anchor.metre, h = row.height / anchor.metre
             let dy = max(0, north - h - eye.y, eye.y - north)
@@ -173,6 +191,7 @@ final class TreePart: WorldPart {
                 let key = TileKey(TreeGrid.level, x, y)
                 guard dx * dx + dy * dy < reach * reach, TreeGrid.exists(key) else { continue }
                 let g = groves[key]
+                if g == nil, let index, index.hasTree(x: x, y: y, day: treeDay) == false { continue }
                 // (before a tile is there its height is not known: that of the land in its middle)
                 let low = g.map { Double($0.low) } ?? ground - 200, high = g.map { Double($0.low + $0.range + $0.tallest) } ?? ground + 400
                 let a = SIMD3(west, north - h, frame.up(low)), b = SIMD3(west + w, north, frame.up(high)), away = simd_length(simd_max(simd_max(a - eye, eye - b), .zero))
@@ -180,7 +199,22 @@ final class TreePart: WorldPart {
                 if let g {
                     g.used = count
                     seen.append(Seen(grove: g, away: away, place: SIMD4(Float(west - eye.x), Float(north - eye.y), Float(w), Float(h))))
-                } else if !nothing.contains(key) { wishes.append(TileQueue.Wish(key: key, rank: TileQueue.rank(away: away) * 1.5)) }
+                } else if !nothing.contains(key) {
+                    let mid = (a + b) * 0.5
+                    let side: Double
+                    if let pt = frame.point(mid) {
+                        let nx = abs(Double(pt.x) / Double(frame.size.width) * 2 - 1)
+                        let ny = abs(Double(pt.y) / Double(frame.size.height) * 2 - 1)
+                        side = min(1, max(nx, ny))
+                    } else { side = 1 }
+                    var ahead = 0.0
+                    if hasPan {
+                        let to = SIMD2(mid.x - eye.x, mid.y - eye.y)
+                        let len = simd_length(to)
+                        if len > 1 { ahead = simd_dot(to / len, panDir) }
+                    }
+                    wishes.append(TileQueue.Wish(key: key, rank: TileQueue.rank(away: away, side: side, ahead: ahead) * 1.5))
+                }
             }
         }
     }
@@ -318,6 +352,10 @@ nonisolated struct TreeSource: TileSource {
     var version: Int { dated.start.day * 100 + 1 }
     func proof(_ key: TileKey) -> URL? { dated.proof }
     func refused(_ key: TileKey) { dated.lost(web) }
-    func url(_ k: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/\(dated.now.day)/10/\(k.x)/\(k.y).i3dm") }
+    func url(_ k: TileKey) -> URL? {
+        let day = dated.now.day
+        if k.level == TreeGrid.level, WorldIndex.app?.hasTree(x: Int(k.x), y: Int(k.y), day: day) == false { return nil }
+        return URL(string: "https://3d.geo.admin.ch/ch.swisstopo.vegetation.3d/v1/\(day)/10/\(k.x)/\(k.y).i3dm")
+    }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try TreeFile(data, key).blob() }
 }
