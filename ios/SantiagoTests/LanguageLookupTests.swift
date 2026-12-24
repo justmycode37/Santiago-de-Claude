@@ -141,6 +141,28 @@ import Testing
         store.use("de")
     }
 
+    /// From one language to another and back, at once or a moment later: the clean-up after the one never takes the other's words.
+    @Test func thereAndBack() async throws {
+        let google = Google(), files = LanguageFiles(folder: folder), strings = [AppString(key: "Settings"), AppString(key: "Tram")]
+        let store = LanguageStore(files: files, strings: strings) { try await google.answer($0) }
+        let codes = ["ar", "ja"]
+        for round in 0..<12 {
+            let code = codes[round % 2], language = try #require(AppLanguage.of(code))
+            store.use(code)
+            // (every fourth time the next one is chosen before this one is through)
+            if round % 4 == 3 { try await Task.sleep(for: .milliseconds(round)); continue }
+            try await wait { store.state == .ready && files.isWritten(language) && AppText.string("Settings") == "‹Settings›" }
+            store.use(codes[(round + 1) % 2])
+            for _ in 0..<round { await Task.yield() }
+            store.use(code)
+            try await wait { store.state == .ready && files.isWritten(language) && AppText.string("Settings") == "‹Settings›" }
+            try await Task.sleep(for: .milliseconds(30))
+            #expect(AppText.language == language && files.isWritten(language), "round \(round)")
+            #expect(FileManager.default.fileExists(atPath: AppText.bundle.bundlePath) && AppText.string("Tram") == "‹Tram›", "round \(round)")
+        }
+        store.use("de")
+    }
+
     /// Google does not answer: asked again after ever longer pauses, and not at all offline or out of sight, until the app is back.
     @Test func theWordsAreAskedForAgainLessAndLess() async throws {
         #expect((1...4).map(LanguageStore.pause) == [.seconds(20), .seconds(40), .seconds(80), .seconds(160)])

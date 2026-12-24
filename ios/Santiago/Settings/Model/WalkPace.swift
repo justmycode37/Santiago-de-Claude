@@ -104,6 +104,10 @@ nonisolated struct PaceData: Codable, Equatable, Sendable {
     var notice: Notice?
     /// The walks were logged in the developer options, so they count however few or short they are.
     var dev = false
+
+    /// Without what the developer options made. (Logged walks took the place of the measured ones: with `dev` they are all of them,
+    /// and enough of them would change the speed by the usual rules too.)
+    var measured: PaceData { PaceData(walks: dev ? [] : walks, notice: notice?.sample == true ? nil : notice) }
 }
 
 /// Deciding which stop of the slider fits the pace.
@@ -178,9 +182,10 @@ final class WalkPace {
     @ObservationIgnored private var ownSpeed: Double?
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, tools: Bool = TestingTools.areIn) {
         self.defaults = defaults
-        data = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(PaceData.self, from: $0) } ?? PaceData()
+        let kept = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(PaceData.self, from: $0) } ?? PaceData()
+        data = tools ? kept : kept.measured
     }
 
     /// At the start: a notice about a speed that is no longer the one in use has nothing to say.

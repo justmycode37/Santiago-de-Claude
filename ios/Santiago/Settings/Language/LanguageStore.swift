@@ -10,6 +10,7 @@ final class LanguageStore {
 
     private(set) var state: State = .ready
     @ObservationIgnored private let files: LanguageFiles
+    @ObservationIgnored private let shelf: LanguageShelf
     /// The texts to ask for; nil for the app's (`appStrings`).
     @ObservationIgnored private let given: [AppString]?
     @ObservationIgnored private let send: @Sendable (URLRequest) async throws -> (Data, URLResponse)
@@ -33,6 +34,7 @@ final class LanguageStore {
     init(files: LanguageFiles = .standard, strings: [AppString]? = nil, send: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil,
          isReachable: (() -> Bool)? = nil, sleep: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.files = files
+        shelf = LanguageShelf(files: files)
         self.sleep = sleep
         let watch = isReachable == nil ? ConnectionWatch() : nil
         connection = watch
@@ -86,11 +88,14 @@ final class LanguageStore {
 
     /// Asks for what is missing.
     private func load(_ language: AppLanguage) async -> Came {
-        let files = files, given = given, send = send
-        let (kept, strings, isWritten) = await Task.detached { (files.texts(language), given ?? Self.appStrings, files.isWritten(language)) }.value
+        let send = send
+        let (kept, strings, bundle, isWritten) = await shelf.kept(language, given)
+        guard !Task.isCancelled else { return .all }
         var texts = TranslationText.tidy(kept, language), isSaved = true
         // (kept by a version that did not tidy them, or that ended before their folder was whole)
         if texts != kept || !texts.isEmpty && !isWritten { isSaved = await show(texts, strings, language) }
+        else { use(bundle, for: language) } // (a newer one than `use(_:)` found, when it was still being written)
+        guard !Task.isCancelled else { return .all }
         var empty = Set<String>()
         // (a second round for the few whose answer lost a number; not for the empty ones, which Google sends when it is asked much)
         for _ in 0..<2 {
@@ -132,20 +137,23 @@ final class LanguageStore {
         }
         guard isSaved else { state = .failed; return .notAll }
         state = .ready
-        await Task.detached { files.removeOthers(than: language) }.value
+        // (nobody chooses another language between the look at `isCancelled` and this: both are on the main actor)
+        let others = files.setAsideOthers(than: language)
+        if !others.isEmpty { Task.detached(priority: .utility) { for url in others { try? FileManager.default.removeItem(at: url) } } }
         return empty.contains { empties[$0, default: 0] < Self.emptyTries } ? .someEmpty : .all
     }
 
     /// False where they could not be kept, on a full disk: what was there before stays in use.
     private func show(_ texts: [String: String], _ strings: [AppString], _ language: AppLanguage) async -> Bool {
-        let files = files
-        let (isSaved, bundle) = await Task.detached { () -> (Bool, Bundle) in
-            let isSaved = (try? files.save(texts, strings, language)) != nil
-            return (isSaved, files.bundle(language))
-        }.value
-        guard !Task.isCancelled else { return isSaved }
-        AppText.shared.table = .init(language: language, bundle: bundle)
+        let (isSaved, bundle) = await shelf.save(texts, strings, language)
+        if !Task.isCancelled { use(bundle, for: language) }
         return isSaved
+    }
+
+    /// (the same folder again would only draw everything anew)
+    private func use(_ bundle: Bundle, for language: AppLanguage) {
+        guard AppText.language != language || AppText.bundle.bundlePath != bundle.bundlePath else { return }
+        AppText.shared.table = .init(language: language, bundle: bundle)
     }
 
     // MARK: The system's part
@@ -177,6 +185,23 @@ final class LanguageStore {
             defaults.set(tag.map { [$0] }, forKey: system)
             defaults.set(tag, forKey: ours)
         }
+    }
+}
+
+/// Reads and writes the languages' folders one after the other: when a language is chosen again while its last words are still
+/// being written, it is read after that.
+private actor LanguageShelf {
+    private let files: LanguageFiles
+    init(files: LanguageFiles) { self.files = files }
+
+    /// What is kept of the language, all texts there are, the strings files, and whether they hold what is kept.
+    func kept(_ language: AppLanguage, _ given: [AppString]?) -> ([String: String], [AppString], Bundle, Bool) {
+        (files.texts(language), given ?? LanguageStore.appStrings, files.bundle(language), files.isWritten(language))
+    }
+
+    func save(_ texts: [String: String], _ strings: [AppString], _ language: AppLanguage) -> (Bool, Bundle) {
+        let isSaved = (try? files.save(texts, strings, language)) != nil
+        return (isSaved, files.bundle(language))
     }
 }
 

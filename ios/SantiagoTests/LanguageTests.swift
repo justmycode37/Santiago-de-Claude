@@ -214,4 +214,20 @@ struct LanguageTests {
         #expect(throws: (any Error).self) { try files.save(["Settings": "three"], strings, ar) }
         #expect(shown() == "two" && files.texts(ar) == ["Settings": "two"])
     }
+
+    /// The languages no longer in use go in one step: one that is opened is either whole or not there at all.
+    @Test func theOtherLanguagesAreSetAsideWhole() throws {
+        let files = LanguageFiles(folder: .temporaryDirectory.appending(path: "languages-\(UUID().uuidString)")), strings = [AppString(key: "Settings")]
+        let ar = try #require(AppLanguage.of("ar")), ja = try #require(AppLanguage.of("ja"))
+        #expect(files.setAsideOthers(than: ar).isEmpty, "nothing was ever written")
+        for l in [ar, ja] { try files.save(["Settings": l.code], strings, l) }
+        let aside = files.setAsideOthers(than: ja)
+        defer { for url in aside + [files.folder] { try? FileManager.default.removeItem(at: url) } }
+        #expect(!files.isWritten(ar) && files.texts(ar).isEmpty)
+        #expect(files.isWritten(ja) && files.bundle(ja).localizedString(forKey: "Settings", value: nil, table: nil) == "ja")
+        let gone = try #require(aside.first)
+        #expect(aside.count == 1 && FileManager.default.fileExists(atPath: gone.appending(path: "1.lproj/Localizable.strings").path(percentEncoded: false)),
+                "whole, for whoever still shows it")
+        #expect(files.setAsideOthers(than: ja).isEmpty)
+    }
 }

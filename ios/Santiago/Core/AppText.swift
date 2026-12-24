@@ -85,10 +85,13 @@ nonisolated struct LanguageFiles: Sendable {
         TranslationText.fileNames.allSatisfy { FileManager.default.fileExists(atPath: url.appending(path: $0).path(percentEncoded: false)) }
     }
 
-    /// Only the language in use is kept.
-    func removeOthers(than language: AppLanguage) {
-        for url in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where url.lastPathComponent != language.code {
-            try? FileManager.default.removeItem(at: url)
+    /// Only the language in use is kept: puts the others aside, at once, for whoever then deletes them. (Deleted here one file after
+    /// the other, a language could be chosen again meanwhile and be opened half gone.)
+    func setAsideOthers(than language: AppLanguage) -> [URL] {
+        let files = FileManager.default
+        return ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent != language.code }.compactMap { url in
+            let aside = files.temporaryDirectory.appending(path: "language-\(UUID().uuidString)", directoryHint: .isDirectory)
+            return (try? files.moveItem(at: url, to: aside)).map { aside }
         }
     }
 
