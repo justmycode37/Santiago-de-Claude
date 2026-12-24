@@ -142,4 +142,23 @@ nonisolated enum MapFit {
         let zoom = Swift.max(MapZoom.min, Swift.min(maxZoom, zx, zy))
         return (CLLocationCoordinate2D(latitude: latitude(mercatorY: y), longitude: (box.west + box.east) / 2), zoom)
     }
+
+    /// The box is seen already, about as large as it could be: the camera need not move for it.
+    /// - Parameters:
+    ///   - center: in the middle of the free part, north up and flat
+    ///   - width: of the free part, all of it
+    ///   - padding: what `camera(for:)` would leave free inside it
+    static func holds(_ box: GeoBox, at center: CLLocationCoordinate2D, zoom: Double, width: Double, height: Double, padding: Double, maxZoom: Double) -> Bool {
+        let world = MapZoom.tile * pow(2, zoom), y = mercatorY(center.latitude)
+        let across = Swift.max(center.longitude - box.west, box.east - center.longitude) / 360 * world
+        let down = Swift.max(mercatorY(box.south) - y, y - mercatorY(box.north)) * world
+        guard across <= width / 2 - nearEdge, down <= height / 2 - nearEdge else { return false }
+        return camera(for: box, width: width - 2 * padding, height: height - 2 * padding, maxZoom: maxZoom).zoom - zoom <= 0.6
+    }
+    /// Points that stay free at the edges of what is seen well.
+    private static let nearEdge = 16.0
+
+    /// So far away that the map is there at once: a flight would ask for tiles of zooms nobody stops at.
+    /// - Parameter screens: how many heights of the map away, as it is now
+    static func isFar(screens: Double, zooms: Double) -> Bool { screens > 3 || abs(zooms) > 3 }
 }

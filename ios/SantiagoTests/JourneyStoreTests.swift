@@ -435,6 +435,26 @@ final class JourneyStoreTests: XCTestCase {
         store.followedID = nil
     }
 
+    /// The map goes to the ends of a trip the traveller asked for, not for one the app plans again by itself.
+    func testTheMapHearsOfATripAsItIsAskedFor() async {
+        func lat() -> [Double]? { store.asked?.map(\.latitude) }
+        answer(Fx.direct("a", dep: 10))
+        store.plan()
+        XCTAssertEqual(store.phase, .loading)
+        XCTAssertEqual(lat(), [46.94, 47.38])
+        await store.settled()
+        await store.refresh()
+        XCTAssertNil(lat(), "the times again")
+        store.query = JourneyTimeQuery(arriveBy: false, date: Date(kante: Fx.at(5)))
+        store.plan()
+        XCTAssertNil(lat(), "the same way at another time")
+        await store.settled()
+        store.via = JourneyVia(place: JourneyEnd(AppPlace(id: "o", name: "Olten", coordinate: .init(latitude: 47.35, longitude: 7.9), kind: .address)), stayS: 0)
+        store.plan()
+        XCTAssertEqual(lat(), [46.94, 47.35, 47.38])
+        await store.settled()
+    }
+
     /// Planned from the place the iPhone was locked at: once more from the first position of now, and only once.
     func testATripFromAnOldPositionIsPlannedAgain() async {
         func fix(_ lat: Double, age: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.44), altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
@@ -447,6 +467,7 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.plans.count, 1, "still the old position")
         fix(46.80, age: 0)
         store.positionCame()
+        XCTAssertNil(store.asked, "nobody asked for it")
         await store.settled()
         XCTAssertEqual(engine.plans.count, 2)
         XCTAssertNotEqual(engine.plans.first?.from, engine.plans.last?.from, "it starts at the new one")

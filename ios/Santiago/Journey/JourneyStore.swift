@@ -68,6 +68,11 @@ final class JourneyStore {
     var stepWanted: StepFocus?
     /// What the map was last fitted to (`JourneyFit`); nil once a step had the camera.
     @ObservationIgnored var fitted: String?
+    /// The ends of a trip that was just asked for, and the stop on the way: the map goes there while it is planned. nil: it is the same way again, or the app plans
+    /// by itself (back in front, a better position).
+    @ObservationIgnored private(set) var asked: [CLLocationCoordinate2D]?
+    /// The map went to those ends, and nobody has moved it since if `MapModel.moves` is still this.
+    @ObservationIgnored var aimed: Int?
     /// More journeys before and after these can be asked for.
     var canEarlier: Bool { result?.earlier != nil }
     var canLater: Bool { result?.later != nil }
@@ -348,6 +353,7 @@ final class JourneyStore {
         vagueStart = nil
         guard followedID == nil, app.from == nil, app.to != nil, planKey == wantedKey, StartPosition.plansAgain(from: old, at: new) else { return }
         plan(keepSelection: app.path.contains { if case .journeyDetail = $0 { true } else { false } }) // (one that is being read stays)
+        asked = nil
     }
 
     private var isFailed: Bool { if case .failed = phase { return true } else { return false } }
@@ -371,6 +377,7 @@ final class JourneyStore {
         task?.cancel()
         wentBack = false
         generation += 1
+        asked = nil
         if !keepSelection { tripNumber += 1; onboardJourney = nil }
         // (another trip than the link's, or the friend's; from another start it is still the friend's that is joined)
         if let was = linkKey, was != tripKey { if join != nil, tripKey.differsOnlyInStart(from: was) { linkKey = tripKey } else { forgetLink() } }
@@ -410,6 +417,9 @@ final class JourneyStore {
         let trip = JourneyTrip(from: start, to: end, query: query, via: join == nil ? via : nil, options: settings.planOptions, lessOutside: settings.lessOutside,
                                wanted: restoring ?? shared, friend: join?.friend)
         phase = .loading
+        // (the same way at another time: the map shows it already)
+        let isSameWay = plannedFrom.map { JourneyEnd($0).isSame(as: start) } == true && plannedTo.map { JourneyEnd($0).isSame(as: end) } == true && plannedVia == trip.via
+        if !keepSelection, !isAutomatic, !isSameWay { asked = [start, trip.via?.place, end].compactMap { $0?.coordinate } }
         let planned = Planned(from: from, to: to, own: (app.origin ?? from, own, trip.via), detour: detour)
         task = Task { [weak self] in await self?.run(trip, planned, keep: keep, back: back, extraMin: settings.extraChangeMin) }
     }

@@ -52,13 +52,23 @@ final class MapCanvasView: UIView {
         curtain?.removeFromSuperview()
         let c: UIView
         if let color { c = UIView(); c.backgroundColor = color } else if let picture = map.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
+        hang(c, over: map, atMost: 1.5)
+    }
+
+    /// The map goes far away at once: what is seen now, its markers too, fades into what is there.
+    func fade() {
+        guard curtain == nil, let picture = snapshotView(afterScreenUpdates: false) else { return }
+        hang(picture, over: credit, atMost: 0.6)
+    }
+
+    private func hang(_ c: UIView, over v: UIView, atMost seconds: Double) {
         c.frame = bounds
         c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         c.isUserInteractionEnabled = false
-        insertSubview(c, aboveSubview: map)
+        insertSubview(c, aboveSubview: v)
         curtain = c
         Task { [weak self, weak c] in // (with a slow network better a part of the map than none)
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: .seconds(seconds))
             if let self, let c, curtain === c { lift() }
         }
     }

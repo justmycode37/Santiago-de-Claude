@@ -65,6 +65,11 @@ app.map.follow = .location                     // .none, .location, .heading
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
   (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
   2D again. `MapModel.has3D` is false until the world in 3D is in: the map opens flat, and "3D" only tilts it.
+- `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
+  stops at. For a second after it the same is fitted again when the sheet comes up.
+- A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
+  where it is not seen well from there (`MapModel.shows`), and not once the traveller has moved the map (`MapModel.moves`).
+- The map draws its first picture behind Now and sleeps then. The first position moves it, and wakes it for one more picture (`MapHost.open`).
 - With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do).
 
 A camera that follows something has the map for itself, until anything else moves it: the traveller's finger, the locate and

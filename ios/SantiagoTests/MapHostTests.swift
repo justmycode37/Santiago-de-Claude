@@ -235,6 +235,40 @@ struct MapHostTests {
         #expect(await until { trip.map(at).allSatisfy { CGRect(x: 0, y: 60, width: 402, height: 414).contains($0) } })
     }
 
+    /// What was fitted before the sheet came up is fitted again to what is left; not once a finger has moved the map.
+    @Test func aFitGoesOnWithTheSheet() async {
+        #expect(await until { layer.settled > 0 })
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 20, right: 0)
+        let trip = [Self.c(8.50, 47.30), Self.c(8.52, 47.44)]
+        model.fit(trip, maxZoom: 17)
+        #expect(model.shows(trip, maxZoom: 17) && !model.shows([Self.c(8.50, 47.30), Self.c(8.9, 47.44)], maxZoom: 17))
+        model.insets.bottom = 480
+        #expect(await until { model.shows(trip, maxZoom: 17) })
+        let moves = model.moves
+        model.gesture(.pan)
+        #expect(model.moves == moves + 1)
+    }
+
+    /// The first position comes when the map sleeps: it is woken for a picture of the place, and sleeps on.
+    @Test func theFirstPositionWakesAMapThatSleeps() async {
+        let name = "map-host-tests-first", defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = MapModel(defaults: defaults), host = model.hostView()
+        host.dozes = .milliseconds(20)
+        host.view.frame = screen.bounds
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        model.isAway = true
+        #expect(await until { host.view.map.isHidden && model.isAsleep })
+        model.located(Self.hb)
+        #expect(!host.view.map.isHidden && model.isAsleep, "for the layers it sleeps on")
+        #expect(abs(host.frame.center.latitude - Self.hb.latitude) < 1e-4 && abs(host.frame.zoom - 15) < 0.05)
+        #expect(await until { host.view.map.isHidden })
+        model.located(Self.c(8.55, 47.38))
+        #expect(host.view.map.isHidden, "only the first one moves it")
+    }
+
     @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)

@@ -48,6 +48,23 @@ struct MapZoomTests {
         #expect(point.zoom == 16)
     }
 
+    @Test func whatIsSeenWellNeedsNoMove() {
+        let ends = GeoBox(west: 7.40, south: 46.94, east: 7.48, north: 46.96), at = MapFit.camera(for: ends, width: 280, height: 380, maxZoom: 17)
+        func holds(_ b: GeoBox, _ zoom: Double = at.zoom) -> Bool { MapFit.holds(b, at: at.center, zoom: zoom, width: 402, height: 500, padding: 38, maxZoom: 17) }
+        #expect(holds(ends))
+        #expect(holds(GeoBox(west: 7.39, south: 46.93, east: 7.48, north: 46.97)), "a way that goes round a little")
+        #expect(!holds(GeoBox(west: 7.34, south: 46.94, east: 7.48, north: 46.96)) && !holds(GeoBox(west: 7.40, south: 46.80, east: 7.48, north: 46.96)), "out of sight")
+        #expect(!holds(ends, at.zoom - 1), "much too small")
+        // both ends at one place: as near as it goes
+        let here = GeoBox(west: 7.4, south: 46.9, east: 7.4, north: 46.9)
+        #expect(MapFit.holds(here, at: here.center, zoom: 17, width: 402, height: 500, padding: 38, maxZoom: 17))
+    }
+
+    @Test func farAwayTheMapIsThereAtOnce() {
+        #expect(!MapFit.isFar(screens: 2.9, zooms: -2.9))
+        #expect(MapFit.isFar(screens: 3.1, zooms: 0) && MapFit.isFar(screens: 0, zooms: 3.1) && MapFit.isFar(screens: 0, zooms: -7))
+    }
+
     @Test func boxes() {
         let pts = [CLLocationCoordinate2D(latitude: 46, longitude: 8), CLLocationCoordinate2D(latitude: 47, longitude: 7)]
         #expect(GeoBox(pts) == GeoBox(west: 7, south: 46, east: 8, north: 47))
