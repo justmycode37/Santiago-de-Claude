@@ -62,8 +62,7 @@ final class HeldBlur: UIVisualEffectView {
         defer { UIView.setAnimationsEnabled(animates) }
         let a = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
             guard let self else { return }
-            let s = isStill || isAlwaysDark ? "" : UserDefaults.standard.string(forKey: "santiago.m-style") ?? ""
-            effect = UIBlurEffect(style: s == "ultra" ? .systemUltraThinMaterial : s == "regular" ? .regular : isDark ? .dark : .light)
+            effect = UIBlurEffect(style: isDark ? .dark : .light)
         }
         a.pausesOnCompletion = true
         return a

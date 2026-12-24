@@ -6,15 +6,14 @@ import Foundation
 nonisolated enum MenuVeil {
     /// The blur's radius all over, and at the words, in points.
     static var soft: CGFloat { knob("soft", 4) }
-    static var strong: CGFloat { knob("strong", 18) }
-    /// What a blur takes from the colours of the page is given back to them.
-    static var saturation: Double { Double(knob("sat", 1.3)) }
-    /// How much of the page's own colour lies under the words: as much as they need to be read over a picture.
-    static var tint: CGFloat { knob("tint", 0.3) }
+    static var strong: CGFloat { knob("strong", 16) }
+    /// How much of the page's own colour lies under the words besides, as much as they need to be read. (The system's blurs lift the colours
+    /// and bring some light or dark with them, the dark one all that is needed.)
+    static func tint(isDark: Bool) -> CGFloat { isDark ? knob("tint-d", 0) : knob("tint", 0.2) }
 
     /// All of it so far round the words, then softly less until there is nothing.
-    static var room: CGFloat { knob("room", 10) }
-    static var reach: CGFloat { knob("reach", 90) }
+    static var room: CGFloat { knob("room", 8) }
+    static var reach: CGFloat { knob("reach", 48) }
 
     static func knob(_ n: String, _ d: CGFloat) -> CGFloat { UserDefaults.standard.string(forKey: "santiago.m-" + n).flatMap { Double($0) }.map { CGFloat($0) } ?? d }
 

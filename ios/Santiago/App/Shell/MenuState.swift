@@ -51,25 +51,10 @@ final class MenuState {
     #endif
 }
 
-/// The page behind the menu is out of VoiceOver's way, and softly out of focus, with all of its colours (`MenuVeil`).
+/// The page behind the menu is out of VoiceOver's way.
 struct UnderMenu: ViewModifier {
     let menu: MenuState
-    @Environment(\.accessibilityReduceTransparency) private var isOpaque
-
-    func body(content: Content) -> some View {
-        content.accessibilityHidden(menu.isOpen).modifier(Soft(menu: menu, isOn: !isOpaque && !MenuPart.blur.isLeftOut))
-    }
-
-    /// (`progress` is read here alone: the page is not made again for a frame of the movement)
-    private struct Soft: ViewModifier {
-        let menu: MenuState
-        let isOn: Bool
-
-        func body(content: Content) -> some View {
-            let share = isOn ? MenuVeil.parts(menu.progress).soft : 0
-            content.saturation(1 + (MenuVeil.saturation - 1) * share).blur(radius: MenuVeil.soft * share, opaque: true)
-        }
-    }
+    func body(content: Content) -> some View { content.accessibilityHidden(menu.isOpen) }
 }
 
 /// What the menu is made of while it moves. In the scene "menu-meter" each can be left out, to see what it costs
