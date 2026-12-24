@@ -227,7 +227,7 @@ made by `scripts/build-platforms.sh` from the web app's data) and is read once, 
 The map is to look like Santiago's, not like Apple Maps: a pale ground with few names, and on it what matters to a traveller.
 
 - The ground is swisstopo's light base map as on the web, in the app's colours (`ground-colours.json`: name, light, dark), without its
-  stops, or its satellite pictures with names, where rails are white: red is trouble. The choice is kept, as the web app's `mapView`.
+  stops, or its satellite pictures with names, where rails are white: red is trouble. Our names are white there too, with the dark edge of swisstopo's. The choice is kept, as the web app's `mapView`.
 - A station is a small square, a stop a dot, both in the accent with the name beside them in the same colour.
 - The way ends at a filled drop with a hole and starts at an outlined one (`MapIcon.end`, `.start`); a drop with a glyph is
   something found.
