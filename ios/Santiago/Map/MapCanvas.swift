@@ -104,8 +104,16 @@ final class MapHandle: UIView {
         isUserInteractionEnabled = false
         isAccessibilityElement = true
         accessibilityTraits = .adjustable
-        accessibilityLabel = String(localized: "Map")
-        accessibilityHint = String(localized: "Swipe up or down to zoom, with three fingers to move the map.")
+    }
+
+    // (asked for each time: the app's language can change while the map is there)
+    override var accessibilityLabel: String? {
+        get { String(localized: "Map") }
+        set {}
+    }
+    override var accessibilityHint: String? {
+        get { String(localized: "Swipe up or down to zoom, with three fingers to move the map.") }
+        set {}
     }
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
