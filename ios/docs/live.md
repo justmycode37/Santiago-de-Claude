@@ -57,7 +57,13 @@ with "Always" ([documentation](https://developer.apple.com/documentation/coreloc
 ([documentation](https://developer.apple.com/documentation/corelocation/cllocationmanager/desiredaccuracy)); whether the app stays awake then is written nowhere, and has to be seen on an iPhone.
 `CLBackgroundActivitySession` is Apple's newer way for apps with "While Using"; it is not used, as `allowsBackgroundLocationUpdates` set in the foreground is documented to do the same.
 
-**The screen** stays on while they walk, wait, change and are soon to get off (`keepsScreenOn`). On a ride with more than three minutes to go, and in Low Power Mode, the phone locks as it always does.
+Awake is not busy: out of sight and before its last half an hour, the trip is looked at every 15 s instead of every second (`pauseS`), and at once when it goes live or an alarm comes.
+
+**The screen** stays on from five minutes before the start, while they walk, wait, change and are soon to get off (`keepsScreenOn`). On a ride with more than three minutes to go the phone locks as
+it always does; in Low Power Mode also while they wait.
+
+**The network** comes and goes in tunnels (`NetworkWatch`). "Offline" is said after 10 s without one. Once it is back the live times are asked for at once, at least 5 s after the last time;
+what is under way then is waited for.
 
 With **location off** the app gets no time at all once the phone is locked. The page says what that means, and the alarm for their stop what its time goes by: "planned 12:04", or "last known: 12:09"
 where a delay had been heard of.
@@ -120,7 +126,7 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 ## Unlike the web
 
 - "Get off" comes again where the train is much later than it said; on the web it comes once.
-- The screen may go off on a long ride; on the web it stays on, as nothing goes on there without it.
+- The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
 - The buzz for "get off" waits until the stop is less than five minutes away; the web buzzes as soon as it is the next one, on a nonstop train at its departure.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
 - The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.

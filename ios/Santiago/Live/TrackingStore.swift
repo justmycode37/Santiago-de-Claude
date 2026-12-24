@@ -154,12 +154,6 @@ final class TrackingStore {
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
         app.location.onFix = { [weak self] l in self?.fix(l) }
         app.location.start()
-        loop = Task { [weak self] in
-            while !Task.isCancelled {
-                self?.tick()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
         tick()
         camera.start()
         Task { [reminders, wantsNotices] in
@@ -169,6 +163,21 @@ final class TrackingStore {
     }
     /// What is said on the way is wanted, in one way or the other.
     var wantsNotices: Bool { settings.tripNotice || settings.alightBuzz }
+
+    /// Looks again every second, less often where nobody sees it and nothing happens yet.
+    private func goRound() {
+        loop?.cancel()
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                try? await Task.sleep(for: .seconds(self?.pauseS ?? 1))
+            }
+        }
+    }
+    private var pauseS: Double {
+        guard let f = follower, anotherWayBy == nil else { return 1 }
+        return f.pauseS(isHidden: isHidden, alarms: [reminders.rules.leave?.at, reminders.rules.snoozed?.at].compactMap(\.self), now: now)
+    }
 
     /// Follows `f`, a journey just started or planned on from where they are.
     private func begin(_ f: TripFollower, id: String) {
@@ -187,6 +196,7 @@ final class TrackingStore {
         // (the planner may not have had the ways through the stations yet: its walks are this trip's own from here on)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && !f.trip.steps[$0].isStations }
         run("stations") { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
+        goRound()
     }
 
     // MARK: After the app was ended
@@ -349,6 +359,7 @@ final class TrackingStore {
         if on { reminders.rules.hidden(f, now: now) } else {
             reminders.run(reminders.rules.shown())
             nextPoll = nil
+            goRound() // (it may be in a longer pause)
             tick()
         }
     }

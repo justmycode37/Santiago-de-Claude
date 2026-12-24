@@ -15,6 +15,10 @@ nonisolated enum GpsMode: Sendable, Equatable {
     static let coarseAheadS = 3600.0
     /// A ride counts as long while there is more than this left of it.
     static let rideLeftS = 180.0, rideLeftKm = 1.5
+    /// The screen stays on from this long before the start.
+    static let screenAheadS = 300.0
+    /// Between two looks at a trip that has yet to begin, out of sight.
+    static let idleS = 15.0
 }
 
 nonisolated extension TripFollower {
@@ -35,18 +39,39 @@ nonisolated extension TripFollower {
         return t1 - now > GpsMode.rideLeftS && layout.lens[t.i] - t.kmIn > GpsMode.rideLeftKm
     }
 
+    /// How long until it is looked at again. The app is awake for up to an hour before the trip, for its sake alone: with the phone in a pocket
+    /// that is not every second, but at once when the trip goes live and when an alarm comes.
+    func pauseS(isHidden: Bool, alarms: [Double] = [], now: Double) -> Double {
+        guard isHidden, let from = liveFrom, now < from else { return 1 }
+        return min(GpsMode.idleS, max(0.1, alarms.filter { $0 > now }.reduce(from, min) - now))
+    }
+
     /// Following ends by itself: this long after arriving, or once the trip is long over.
     static let arrivedS = 600.0
     func isOver(arrivedAt: Double?, now: Double) -> Bool { now > trip.end + T.liveS || arrivedAt.map { now - $0 > Self.arrivedS } == true }
-    /// The screen stays on while they walk, change and are soon to get off, until they are there, or shortly after the trip should have ended. On a
-    /// ride with a while to go the phone locks as it always does: it is in a pocket or on the table, and the alarm for their stop comes there too.
-    /// (On purpose not as on the web, where the screen stays on all along: there nothing goes on once it is off.)
-    /// - Parameter isSaving: Low Power Mode is on
+    /// The screen stays on from five minutes before the start, while they walk, wait, change and are soon to get off, until they are there, or shortly
+    /// after the trip should have ended. On a ride with a while to go the phone locks as it always does: it is in a pocket or on the table, and the
+    /// alarm for their stop comes there too. (On purpose not as on the web, where the screen stays on all along, from half an hour before the
+    /// start: there nothing goes on once it is off.)
+    /// - Parameter isSaving: Low Power Mode is on: the phone locks while they wait as well
     func keepsScreenOn(isSaving: Bool = false, now: Double) -> Bool {
-        guard !isSaving, isLive(now: now), track?.arrived != true, now <= trip.end + Self.endedS else { return false }
+        guard now >= trip.start - GpsMode.screenAheadS, isLive(now: now), track?.arrived != true, now <= trip.end + Self.endedS else { return false }
+        if isSaving, isWaiting(now: now) { return false }
         if hasPosition(now: now), let track { return !hasLongToRide(track, now: now) }
         // (without a position by the clock)
         guard let i = timeProgress(now: now)?.i, trip.steps[i].kind == .ride, let t1 = trip.steps[i].t1 else { return true }
         return t1 - now <= GpsMode.rideLeftS
+    }
+    /// They have yet to set off, or stand where they board next.
+    private func isWaiting(now: Double) -> Bool {
+        if let t = activeTrack(now: now) {
+            let st = trip.steps[t.i]
+            if st.kind == .ride { return t.missed == nil && !isBoarded(t, now: now) }
+            return (now < trip.start && t.km <= T.atStopKm) || (st.nextRide != nil && layout.lens[t.i] - t.kmIn < 0.03)
+        }
+        // (without a position by the clock)
+        guard let p = timeProgress(now: now) else { return true }
+        let st = trip.steps[p.i]
+        return st.kind == .ride ? now >= st.t1 ?? .infinity : st.nextRide != nil && layout.lens[p.i] - p.kmIn < 0.001
     }
 }
