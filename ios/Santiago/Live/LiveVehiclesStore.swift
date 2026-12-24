@@ -21,6 +21,13 @@ final class LiveVehiclesStore {
     private(set) var tappedKey: String?
     /// The vehicle the camera follows.
     private(set) var followedKey: String? { didSet { if followedKey != oldValue { update() } } }
+    /// The ride of a journey whose vehicle it is, if it is one's: a card over the map says so (`FollowCard`), and none is open in the sheet.
+    private(set) var ride: FollowedRide?
+    struct FollowedRide: Equatable {
+        let key: String, line: ShownLine, headsign: String
+        /// The stop it is boarded at.
+        let board: UInt32?
+    }
     /// The line whose vehicles alone are shown, at any zoom, within the part of the map it was found in.
     private(set) var line: LineSearch.Group?
     /// The trip of the vehicle whose card is open, or that is followed.
@@ -395,6 +402,19 @@ final class LiveVehiclesStore {
         }
     }
 
+    /// The vehicle of a journey's ride, tapped in its steps (`toggleRide` in src/app/vehicle-follow.ts): again, and it is let go.
+    func toggle(_ ride: FollowedRide) {
+        guard self.ride?.key != ride.key else { return stopFollowing() }
+        go(with: ride)
+        app.detent = .low
+    }
+    /// (a train that goes on as another is another vehicle)
+    func go(with ride: FollowedRide) {
+        open(ride.key)
+        follow(ride.key)
+        self.ride = ride
+    }
+
     func stopFollowing() {
         endFollowing()
         app.map.releaseCamera(self)
@@ -402,6 +422,10 @@ final class LiveVehiclesStore {
     private func endFollowing() {
         camTask?.cancel()
         (camTask, followedKey, cam) = (nil, nil, .none)
+        if let was = ride {
+            ride = nil
+            close(was.key)
+        }
     }
 
     /// Looks now and then at what is known of where it is; the camera itself goes with it in every frame (`MapModel.goAlong`).
@@ -465,6 +489,7 @@ extension LiveVehiclesStore: VehicleSource {
     }
 
     func vehicleTapped(_ id: String) {
+        ride = nil // (its own card takes over)
         (selectedKey, tappedKey) = (id, id)
         if case .vehicle? = app.path.last { app.path.removeLast() }
         app.open(.vehicle(id))

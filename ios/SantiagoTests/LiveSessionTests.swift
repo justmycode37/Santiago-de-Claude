@@ -744,6 +744,30 @@ final class LiveSessionTests: XCTestCase {
         vehicles.close("trip|2026-12-08")
     }
 
+    /// A tap on a ride of the journey: the map goes along, the sheet makes room; a second tap or a finger on the map ends all of it.
+    func testARideIsFollowedOverTheMap() {
+        let vehicles = LiveVehiclesStore(app: app, kante: KanteClient(baseURL: nil))
+        func ride(_ key: String) -> LiveVehiclesStore.FollowedRide { .init(key: key, line: ShownLine(Kante_V1_Line(), to: "Zug"), headsign: "Zug", board: 1) }
+        app.detent = .full
+        vehicles.toggle(ride("trip|2026-12-08"))
+        XCTAssertEqual(app.detent, .low)
+        XCTAssertEqual([vehicles.followedKey, vehicles.selectedKey, vehicles.ride?.key], ["trip|2026-12-08", "trip|2026-12-08", "trip|2026-12-08"])
+        // (it goes on as another train)
+        vehicles.go(with: ride("next|2026-12-08"))
+        XCTAssertEqual([vehicles.followedKey, vehicles.ride?.key], ["next|2026-12-08", "next|2026-12-08"])
+        vehicles.toggle(ride("next|2026-12-08"))
+        XCTAssertNil(vehicles.followedKey)
+        XCTAssertNil(vehicles.selectedKey)
+        XCTAssertNil(vehicles.ride)
+        XCTAssertFalse(vehicles.isBusy)
+        // something else takes the camera
+        vehicles.toggle(ride("trip|2026-12-08"))
+        app.map.takeCamera(self, losesTo: []) {}
+        XCTAssertNil(vehicles.ride)
+        XCTAssertNil(vehicles.selectedKey)
+        app.map.releaseCamera(self)
+    }
+
     /// The train is followed, the phone goes into the pocket for more than two minutes and comes out again: the map stays where the train was until
     /// it is known where it is now, and is there at once. It never shows the station it once started from.
     func testAfterAWhileInThePocketTheMapIsAtTheTrain() async throws {

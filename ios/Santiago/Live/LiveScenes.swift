@@ -57,6 +57,14 @@ enum LiveScenes {
             guard let v = vehicles?.vehicles.first(where: { $0.live }) ?? vehicles?.vehicles.first else { return }
             app.open(.vehicle(v.id))
         },
+        // the same as the vehicle of a journey's ride: its card over the map
+        "follow-ride": { app, _ in
+            app.settings.settings.liveVehicles = true
+            app.map.show(CLLocationCoordinate2D(latitude: 46.9482, longitude: 7.4420), zoom: 16, animated: false)
+            for _ in 0..<60 where vehicles?.vehicles.isEmpty != false { try? await Task.sleep(for: .milliseconds(250)) }
+            guard let all = vehicles, let v = all.vehicles.first(where: { $0.live }) ?? all.vehicles.first else { return }
+            all.toggle(.init(key: v.id, line: v.line, headsign: v.headsign, board: nil))
+        },
         "vehicle-trace": { app, _ in if let vehicles { await VehicleTrace.run(app, vehicles) } },
         "vehicle-full": { app, _ in await all["vehicle"]!(app, ""); app.detent = .full },
         "line": { app, text in

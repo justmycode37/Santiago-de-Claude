@@ -6,6 +6,7 @@ struct TopBar: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(TrackingStore.self) private var tracking
+    @Environment(LiveVehiclesStore.self) private var vehicles
     @Environment(\.accessibilityReduceMotion) private var still
 
     enum Shown { case nothing, form, trip }
@@ -16,6 +17,8 @@ struct TopBar: View {
         // (the trip under way is a tap away from everywhere)
         return tracking.isTracking ? .trip : .form
     }
+    /// The vehicle the map goes along with has its card there, and the trip's makes way.
+    private var ride: LiveVehiclesStore.FollowedRide? { app.searching || app.editsVia ? nil : vehicles.ride }
     /// A single journey pulled all the way up lies over the card (`sheet-over-search`).
     private var isUnderSheet: Bool { if case .journeyDetail = app.inSheet { app.detent == .full && !app.searching } else { false } }
 
@@ -24,6 +27,7 @@ struct TopBar: View {
             LocationCard()
             switch shown {
             case .nothing: EmptyView()
+            case .form where ride != nil: EmptyView()
             case .form:
                 TripForm()
                     .modifier(EndsAt())
@@ -32,7 +36,14 @@ struct TopBar: View {
                     .animation(.easeOut(duration: 0.15), value: isUnderSheet)
                     .allowsHitTesting(!isUnderSheet)
                     .accessibilityHidden(isUnderSheet)
-            case .trip: TripPill().modifier(EndsAt()).padding(.top, -2).transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+            case .trip: TripPill().modifier(EndsAt(isLast: ride == nil)).padding(.top, -2).transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+            if let ride {
+                FollowCard(ride: ride)
+                    .modifier(EndsAt())
+                    .padding(.trailing, Fab.size + 12)
+                    .onDisappear { if shown == .nothing { app.topBar = 0 } }
+                    .transition(.opacity)
             }
             if app.searching {
                 // (above the tick on the keyboard)
@@ -60,9 +71,10 @@ struct TopBar: View {
 
     /// Says where what is at the top ends: the sheet stops below it.
     private struct EndsAt: ViewModifier {
+        var isLast = true
         @Environment(AppModel.self) private var app
         func body(content: Content) -> some View {
-            content.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { app.topBar = $0 }
+            content.onGeometryChange(for: CGFloat?.self) { [isLast] in isLast ? $0.frame(in: .global).maxY : nil } action: { if let end = $0 { app.topBar = end } }
         }
     }
 }
