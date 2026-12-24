@@ -331,6 +331,7 @@ struct TripHistoryScreen: View {
                         .confirmationDialog(Text("Remove all confirmed trips from this device?"), isPresented: $clearAll, titleVisibility: .visible) {
                             Button("Clear all trips", role: .destructive) {
                                 withAnimation { fares.clear() }
+                                search.closeNotice() // (its "Undo" is of what is erased now)
                                 Haptics.play(.success)
                                 AccessibilityNotification.Announcement(String(localized: "Trip history cleared.")).post()
                             }

@@ -68,8 +68,8 @@ final class NearbyDepartures {
     /// Something is shown, or was looked for.
     var isStarted: Bool { anchor != nil }
 
-    /// A stop had no answer at the last try: the next one does not wait.
-    var hasFailed: Bool { stops.contains(where: \.failed) }
+    /// How old the answers may be as the page comes back or the connection changes, in seconds. A stop without one is asked at once.
+    var backAfter: Double { stops.contains(where: \.failed) ? 0 : Self.justS }
 
     /// "Try again" at a stop without departures: it is shown as looked for until the answer is there.
     func again(_ s: Stop, near c: CLLocationCoordinate2D?, directory: StopDirectory?) async {
@@ -181,7 +181,7 @@ struct NearbyDeparturesView: View {
             guard isOnShow else { return }
             // (a moment for the new fix: the last one may be from another town)
             if app.location.isAuthorized { _ = await StartPosition.wait { app.location.goodFix != nil } }
-            var after = model.hasFailed ? 0 : NearbyDepartures.justS
+            var after = model.backAfter
             while !Task.isCancelled {
                 await model.refresh(near: app.location.goodFix?.coordinate, directory: app.stops, after: after)
                 after = NearbyDepartures.every

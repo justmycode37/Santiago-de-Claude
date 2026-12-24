@@ -560,4 +560,20 @@ final class SearchHistoryTests: XCTestCase {
         h.restore(gone)
         XCTAssertEqual(titles(SearchHistory(defaults: d).log.list), "Thun")
     }
+
+    func testWhatWasErasedStaysErased() {
+        let d = defaults(), h = SearchHistory(defaults: d), thun = place("Thun", (7.6296, 46.7548))
+        h.record(place: thun, now: t0)
+        h.record(place: place("Bern", (7.4391, 46.9488)), now: t0 + min)
+        let gone = h.remove(place: thun)
+        h.clear()
+        h.restore(gone)
+        XCTAssertTrue(h.log.entries.isEmpty)
+        XCTAssertTrue(SearchHistory(defaults: d).log.entries.isEmpty)
+        h.record(place: thun, now: t0 + 2 * min)
+        let last = h.remove(place: thun)
+        h.isOn = { false }
+        h.restore(last)
+        XCTAssertTrue(h.log.entries.isEmpty, "searches are not remembered any more")
+    }
 }

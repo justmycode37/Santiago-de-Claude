@@ -110,7 +110,8 @@ final class SearchStore {
             return self?.page != nil
         }
         history.isOn = { [weak app] in app?.settings.settings.searchHistory ?? true }
-        history.whenCleared = {
+        history.whenCleared = { [weak self] in
+            self?.closeNotice() // (its "Undo" may be of what is erased now)
             PlaceImages.forget()
             NowKept.forget()
             OutsideMemory.clear()
@@ -533,7 +534,8 @@ extension SavedTrips {
         }, remove: { [weak app] id in
             guard let saved = app?.journeys.saved, let e = saved.list(now: AppClock.now).first(where: { $0.id == id }) else { return nil }
             saved.remove(id, now: AppClock.now)
-            return { saved.restore(e, now: AppClock.now) }
+            // (saved again meanwhile: it is back already)
+            return { saved.restore(e, now: AppClock.now) || saved.list(now: AppClock.now).contains { SavedJourneyLog.same($0.j, e.j) } }
         })
     }
 }

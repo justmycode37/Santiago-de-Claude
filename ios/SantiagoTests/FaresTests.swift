@@ -201,10 +201,25 @@ final class FaresTests: XCTestCase {
         XCTAssertEqual(s.trips, before)
         s.restore(gone)
         XCTAssertEqual(s.trips.count, 3, "once is enough")
+        XCTAssertNil(s.remove(id: "none"))
+    }
+
+    func testWhatWasClearedStaysCleared() throws {
+        let s = store()
+        for to in ["Basel SBB", "Luzern"] { s.confirm(from: "Bern", to: to, departure: EventDates.iso("2026-12-01T07:32:00+01:00")!, fare: 40, halfFare: 20) }
+        let gone = try XCTUnwrap(s.remove(id: s.trips[0].id))
         s.clear()
         s.restore(gone)
-        XCTAssertEqual(s.trips.map(\.to), ["Luzern"], "its place in the list is gone")
-        XCTAssertNil(s.remove(id: "none"))
+        XCTAssertTrue(s.trips.isEmpty)
+    }
+
+    func testNothingComesBackWhileNoTripsAreKept() throws {
+        let s = store()
+        s.confirm(from: "Bern", to: "Thun", departure: EventDates.iso("2026-12-01T07:32:00+01:00")!, fare: 40, halfFare: 20)
+        let gone = try XCTUnwrap(s.remove(id: s.trips[0].id))
+        s.keeping = { false }
+        s.restore(gone)
+        XCTAssertTrue(s.trips.isEmpty)
     }
 
     func testRouteFareIsTheLatestTripOnTheRoute() {

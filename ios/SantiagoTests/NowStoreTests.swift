@@ -318,6 +318,21 @@ final class NowStoreTests: XCTestCase {
         XCTAssertEqual(search.history.log.list, before)
     }
 
+    func testUndoOfWhatWasSavedAgainSaysNothing() throws {
+        let home = try XCTUnwrap(search.saved.get(.home))
+        var back = 0
+        search.removeSaved(home) { back += 1 }
+        search.saved.setRole(.home, home.p)
+        search.undo()
+        XCTAssertEqual(back, 1)
+        XCTAssertNil(search.notice)
+        search.removeSaved(try XCTUnwrap(search.saved.get(.home))) { back += 1 }
+        search.saved.setRole(.home, place("New street", 46.96, 7.46))
+        search.undo()
+        XCTAssertEqual(back, 1, "another Home has its place")
+        XCTAssertNotNil(search.notice, "that is said")
+    }
+
     // MARK: Where you are
 
     func testAGoodFixIsRecentAndClose() {

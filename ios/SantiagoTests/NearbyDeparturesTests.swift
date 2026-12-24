@@ -104,11 +104,12 @@ import XCTest
         await boards.fail(true)
         await m.refresh(near: bern, directory: stops)
         XCTAssertEqual(shown(m), "unavailable")
-        XCTAssertTrue(m.hasFailed)
         await boards.fail(false)
-        await m.refresh(near: bern, directory: stops, after: 0)
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(shown(m), "unavailable", "it was asked only just now")
+        await m.refresh(near: bern, directory: stops, after: m.backAfter)
         XCTAssertEqual(shown(m), "live")
-        XCTAssertFalse(m.hasFailed)
+        XCTAssertEqual(m.backAfter, NearbyDepartures.justS, "an answer that has only just come is not asked for again")
     }
 
     func testTryAgainLooksForItUntilTheAnswerIsThere() async {

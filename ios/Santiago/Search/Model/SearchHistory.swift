@@ -334,6 +334,8 @@ final class SearchHistory {
     @ObservationIgnored var isOn: () -> Bool = { true }
     /// Whatever else would tell of the searches goes with them (the pictures in memory).
     @ObservationIgnored var whenCleared: () -> Void = {}
+    /// The entries taken out one by one since the last clearing, by their ids.
+    @ObservationIgnored private var canComeBack: Set<String> = []
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -364,15 +366,29 @@ final class SearchHistory {
 
     /// Both say what was taken out, for `restore`.
     @discardableResult
-    func remove(_ id: String) -> [HistoryEntry] { defer { save() }; return log.remove(id) }
+    func remove(_ id: String) -> [HistoryEntry] { taken(log.remove(id)) }
     @discardableResult
-    func remove(place: HistoryPlace) -> [HistoryEntry] { defer { save() }; return log.remove(place: place) }
-    /// "Undo"
-    func restore(_ gone: [HistoryEntry]) { log.restore(gone); save() }
+    func remove(place: HistoryPlace) -> [HistoryEntry] { taken(log.remove(place: place)) }
+
+    private func taken(_ gone: [HistoryEntry]) -> [HistoryEntry] {
+        canComeBack.formUnion(gone.map(\.id))
+        save()
+        return gone
+    }
+
+    /// "Undo". Nothing comes back once everything was cleared, nor while searches are not remembered.
+    func restore(_ gone: [HistoryEntry]) {
+        let back = gone.filter { canComeBack.contains($0.id) }
+        guard isOn(), !back.isEmpty else { return }
+        canComeBack.subtract(back.map(\.id))
+        log.restore(back)
+        save()
+    }
 
     /// Forgets everything.
     func clear() {
         log.entries = []
+        canComeBack = []
         defaults.removeObject(forKey: Self.key)
         defaults.removeObject(forKey: Stored.damaged(Self.key))
         whenCleared()
