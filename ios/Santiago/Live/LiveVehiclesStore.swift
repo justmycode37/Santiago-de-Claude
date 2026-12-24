@@ -268,7 +268,8 @@ final class LiveVehiclesStore {
         }
         for v in list { answers[v.tripKey] = v }
         vehicles = MapVehicle.merge(vehicles, list.map { v in
-            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
+            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name,
+                                                                                  near: (v.hasPoint && !v.point.isZero ? v.point : v.from).coordinate, trip: v.tripKey),
                        line: ShownLine(v.line, to: v.headsign), headsign: v.headsign,
                        live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable, extra: v.extra)
         })

@@ -272,7 +272,7 @@ struct VehicleLayoutTests {
     }
 
     @Test func aMakeIsFoundOnce() {
-        let makes = VehicleMakes(), a = makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "9")
+        let makes = VehicleMakes(roster: { nil }), a = makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "9")
         #expect(a == .of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "9") && a == makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "9"))
         #expect(makes.of(mode: .tram, category: "T", operator: "BERNMOBIL", name: "6") != a)
     }

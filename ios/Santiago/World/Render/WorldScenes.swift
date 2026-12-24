@@ -154,7 +154,7 @@ enum WorldScenes {
         LiveVehiclesStore.crowd = at.split(separator: ",").dropFirst(5).first.flatMap { Int($0) }
         await show(app, at, isLive: true)
         label(app.map.hostView())
-        note.frame.size.height = 230
+        note.frame.size.height = 300
         for _ in 0..<40 where LiveScenes.vehicles?.vehicles.isEmpty != false { try? await Task.sleep(for: .milliseconds(250)) }
         try? await Task.sleep(for: .seconds(12))
         guard let r = renderer(app) else { return }
@@ -177,7 +177,7 @@ enum WorldScenes {
                 r.numbers.on = false
                 let all = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - busy) / 1e6
                 func share(_ v: [Double]) -> String { [0.5, 0.95].map { String(format: "%.1f", WorldNumbers.share(v, $0) * 1000) }.joined(separator: "/") }
-                lines.append("\(isOff ? "MAP" : "WORLD") \(isTurning ? "turning" : "at rest") \(n.cpu.count) frames in " + String(format: "%.1f s, main %.0f ms a second", took, all / took)
+                lines.append("\(isOff ? "MAP" : "WORLD") \(isTurning ? "turning" : "at rest") \(n.cpu.count) frames, at most \(n.calls) draws and \(n.triangles / 1000)k triangles, in " + String(format: "%.1f s, main %.0f ms a second", took, all / took)
                     + (isTurning ? String(format: ", %.2f a frame", all / frames) : "") + "\n  gpu \(share(n.gpu)) world cpu \(share(n.cpu)) ms, "
                     + own.filter { $0.key.hasPrefix("v ") || $0.key == "render" }.sorted { $0.key < $1.key }.map { "\($0.key) " + String(format: "%.0f", $0.value * 1000 / took) }.joined(separator: ", ") + " ms/s")
             }
