@@ -200,7 +200,7 @@ final class GroundMaker {
             for s in sources { feed.want(s, []) }
         }
         // (the graphics chip is done with these)
-        for i in leaving.indices.reversed() where leaving[i].frame <= world.gpu.ring.finished { free.append(leaving.remove(at: i).buffer); seen = -1 }
+        for i in leaving.indices.reversed() where leaving[i].frame <= world.gpu.ring.finished { free.append(leaving.remove(at: i).buffer) }
 
         // (what nobody wants any more is given up)
         for (k, t) in making where !wishes.contains(where: { $0.key == k }) { t.cancel() }
@@ -227,7 +227,7 @@ final class GroundMaker {
         }
 
         let due = seen != version || (isNew && (frame.time - asked > 0.08 || wanted.isEmpty))
-        if due {
+        if due, !isBusy {
             (asked, seen, looked) = (frame.time, version, now)
             missing.removeAll(keepingCapacity: true)
             for w in wishes.prefix(48) {
@@ -245,6 +245,7 @@ final class GroundMaker {
             }
             if tiles.count > 400 { for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used }).prefix(tiles.count - 300) { tiles[k] = nil } }
         }
+        if due, isBusy { return true }
         if isNew, !due { world.soon(0.09) }
         // (a buffer that comes back when its frame is done may be what the next page waits for)
         return !leaving.isEmpty && !wishes.isEmpty
@@ -263,7 +264,6 @@ final class GroundMaker {
         while let first = ready.first {
             if wishes.contains(where: { $0.key == first.key }) { return (first.key, first.buffer) }
             free.append(ready.removeFirst().buffer)
-            seen = -1
         }
         return nil
     }
@@ -278,7 +278,6 @@ final class GroundMaker {
             let (ok, seconds) = await Self.unpackPage(shelf, key, to)
             let isWhole = !Task.isCancelled
             if turn == self.turn { making[key] = nil }
-            seen = -1
             if turn == self.turn, isWhole, ok {
                 if took.count < 1000 { took.append(seconds) }
                 ready.append((key, buffer, rank))
@@ -315,7 +314,6 @@ final class GroundMaker {
                 making[key] = nil
                 workerLoad[worker] = max(0, workerLoad[worker] - 1)
             }
-            seen = -1 // (there is room for the next one)
             if turn == self.turn, isWhole {
                 ready.append((key, buffer, rank))
                 if let rawCopy, let cacheShelf {

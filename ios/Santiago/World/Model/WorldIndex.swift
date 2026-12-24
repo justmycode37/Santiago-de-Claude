@@ -11,12 +11,14 @@ nonisolated final class WorldIndex: Sendable {
         let kind: Kind, tag: Int, level: Int, rawSize: Int, range: Range<Int>
     }
 
-    private struct LandTable: Sendable {
+    struct LandTable: Sendable {
         let x0: Int, y0: Int, w: Int, h: Int
         let flags: [UInt32]
         let offsets: [UInt32]
-        /// Packed 4 × UInt32 per rect: startX, startY, endX, endY (inclusive).
+        /// Packed 4 × UInt32 per rect: startX, startY, endX, endY (inclusive), sorted by startY per bucket/level slice.
         let rects: [UInt32]
+        /// Prefix max of endY within each bucket/level slice for O(log N) binary-search lookup.
+        let prefixMaxEndY: [UInt32]
 
         init?(_ raw: [UInt8]) {
             guard raw.count >= 16 else { return nil }
@@ -35,8 +37,31 @@ nonisolated final class WorldIndex: Sendable {
             let offsets = (0..<offsetsCount).map { u32(16 + flagsBytes + $0 * 4) }
             let totalRects = Int(offsets[offsetsCount - 1])
             guard raw.count == headerEnd + totalRects * 16 else { return nil }
-            let rects = (0..<(totalRects * 4)).map { u32(headerEnd + $0 * 4) }
-            (self.x0, self.y0, self.w, self.h, self.flags, self.offsets, self.rects) = (x0, y0, w, h, flags, offsets, rects)
+            var rects = (0..<(totalRects * 4)).map { u32(headerEnd + $0 * 4) }
+            var prefixMaxEndY = [UInt32](repeating: 0, count: totalRects)
+            for slot in 0..<(offsetsCount - 1) {
+                let from = Int(offsets[slot]), to = Int(offsets[slot + 1])
+                guard from < to else { continue }
+                if to - from > 1 {
+                    var slice: [(UInt32, UInt32, UInt32, UInt32)] = []
+                    slice.reserveCapacity(to - from)
+                    for i in from..<to {
+                        let o = i * 4
+                        slice.append((rects[o], rects[o + 1], rects[o + 2], rects[o + 3]))
+                    }
+                    slice.sort { ($0.1, $0.0) < ($1.1, $1.0) }
+                    for (idx, r) in slice.enumerated() {
+                        let o = (from + idx) * 4
+                        rects[o] = r.0; rects[o + 1] = r.1; rects[o + 2] = r.2; rects[o + 3] = r.3
+                    }
+                }
+                var bestEndY: UInt32 = 0
+                for i in from..<to {
+                    bestEndY = max(bestEndY, rects[i * 4 + 3])
+                    prefixMaxEndY[i] = bestEndY
+                }
+            }
+            (self.x0, self.y0, self.w, self.h, self.flags, self.offsets, self.rects, self.prefixMaxEndY) = (x0, y0, w, h, flags, offsets, rects, prefixMaxEndY)
         }
 
         func contains(_ k: TileKey) -> Bool {
@@ -50,11 +75,19 @@ nonisolated final class WorldIndex: Sendable {
             if level == 10 { return true }
             let slot = b * 8 + (level - 11)
             let from = Int(offsets[slot]), to = Int(offsets[slot + 1])
+            guard from < to else { return false }
             let x = UInt32(k.x), y = UInt32(k.y)
-            var i = from
+            // Binary search first rect whose prefixMaxEndY >= y, then scan only rects with startY <= y.
+            var lo = from, hi = to
+            while lo < hi {
+                let mid = (lo + hi) >> 1
+                if prefixMaxEndY[mid] < y { lo = mid + 1 } else { hi = mid }
+            }
+            var i = lo
             while i < to {
                 let o = i * 4
-                if x >= rects[o] && x <= rects[o + 2] && y >= rects[o + 1] && y <= rects[o + 3] { return true }
+                if rects[o + 1] > y { break }
+                if x >= rects[o] && x <= rects[o + 2] && y <= rects[o + 3] { return true }
                 i += 1
             }
             return false
@@ -185,11 +218,11 @@ nonisolated final class WorldIndex: Sendable {
         return bits[idx >> 3] & (1 << (idx & 7)) != 0
     }
 
-    /// Whether a terrain tile at levels 10…18 exists in the bundled index; nil outside those levels or if `day` or `version` differs.
-    func hasLand(_ k: TileKey, day: Int = 20250101, version: String = landVersion) -> Bool? {
-        guard k.level >= 10, k.level <= 18, version == Self.landVersion, let s = sections[.land], s.tag == day else { return nil }
+    /// Returns the warmed terrain availability table for lock-free repeated queries within one `LandTree.choose` pass; nil if unwarmed or mismatched.
+    func landTable(day: Int = 20250101, version: String = landVersion) -> LandTable? {
+        guard version == Self.landVersion, let s = sections[.land], s.tag == day else { return nil }
         let loadedState: (loaded: Bool, table: LandTable?) = cache.withLock { ($0.landLoaded, $0.land) }
-        if loadedState.loaded { return loadedState.table?.contains(k) }
+        if loadedState.loaded { return loadedState.table }
         if Thread.isMainThread {
             warmInBackground()
             return nil
@@ -198,7 +231,13 @@ nonisolated final class WorldIndex: Sendable {
         cache.withLock { c in
             if !c.landLoaded { c.land = loaded; c.landLoaded = true }
         }
-        return loaded?.contains(k)
+        return loaded
+    }
+
+    /// Whether a terrain tile at levels 10…18 exists in the bundled index; nil outside those levels or if `day` or `version` differs.
+    func hasLand(_ k: TileKey, day: Int = 20250101, version: String = landVersion) -> Bool? {
+        guard k.level >= 10, k.level <= 18 else { return nil }
+        return landTable(day: day, version: version)?.contains(k)
     }
 
     /// The app's bundled index, mapped into memory and warmed off the main thread; nil when not present.

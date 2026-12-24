@@ -688,22 +688,22 @@ nonisolated final class TileShelf: Sendable {
         self.journal = ShelfJournal.forFolder(self.folder)
         let myFolder = self.folder
         let mine = myFolder.lastPathComponent
-        if FileManager.default.fileExists(atPath: myFolder.path) {
-            Task.detached(priority: .userInitiated) { [weak self] in
-                var found: Set<TileKey> = []
-                if let names = try? FileManager.default.contentsOfDirectory(atPath: myFolder.path) {
-                    found.reserveCapacity(names.count)
-                    for n in names { if let k = Self.parseKey(n) { found.insert(k) } }
-                }
-                let scanned = found
-                self?.state.withLock { s in
-                    s.index.formUnion(scanned)
-                    s.indexReady = true
-                    s.dirReady = true
-                }
+        // Never touch the filesystem on the calling (main) thread: scan asynchronously in the background.
+        Task.detached(priority: .userInitiated) { [weak self] in
+            var found: Set<TileKey> = []
+            let exists: Bool
+            if let names = try? FileManager.default.contentsOfDirectory(atPath: myFolder.path) {
+                exists = true
+                found.reserveCapacity(names.count)
+                for n in names { if let k = Self.parseKey(n) { found.insert(k) } }
+            } else {
+                exists = false
             }
-        } else {
-            state.withLock { $0.indexReady = true }
+            let scanned = found
+            self?.state.withLock { s in
+                if exists { s.index.formUnion(scanned); s.dirReady = true }
+                s.indexReady = true
+            }
         }
         // (what an older version of the app wrote goes, not in the frame that asks for this)
         Task.detached(priority: .utility) {
