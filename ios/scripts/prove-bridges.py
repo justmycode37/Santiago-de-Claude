@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Checks `Resources/Data/Map/bridges.bin`, as `make-bridges.py` has written it: that it reads back whole, that all of the country's bridges are in it, that known ones have their height and
-length, that the ends where no other piece goes on lie on swisstopo's land (its height service), and that the bridges a landmark or a station stands for are there.
+length, that the ends where no other piece goes on lie on swisstopo's land (its height service), that those `make-bridges.py` has led on (`bridge-ends.json`) end at the land and go through nothing, and that the
+bridges a landmark or a station stands for are there.
 
-Usage: python ios/scripts/prove-bridges.py [--ends]        (numpy; some seconds, or a minute with the ends)
+Usage: python ios/scripts/prove-bridges.py [--ends]        (numpy; some seconds, or some minutes with the ends)
 """
 import argparse, collections, json, math, pathlib, struct, sys, zlib
 import numpy as np
-from swiss_land import land, metres
+from concurrent.futures import ThreadPoolExecutor
+from swiss_land import crossed, heading, land, metres, strip, surface, things
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
+LED = ROOT / "ios/scripts/bridge-ends.json"
+# Ends led on by more than 7.5 m and high over the land: looked at on swisstopo's aerial pictures (24 December 2026), they lie on their own road or track, or go into their tunnel. Others of that kind have a word in `BY_EYE` (make-bridges.py).
+LOOKED_AT = set("""0108B8A8 05B7E63E 19471239 252539E5 5D44D3B0 77905DC4 850A59A3 87D60F3C 97525700 9BF4CCAF A49B6933 B21E3D4A B39E553C BA2E13C1 BFFAC7A4 CB3EE1E9 E5A95E3A E610E22F FD30C79D""".split())
 KINDS, STRUCTURES = ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"], ["-", "beam", "arch", "truss", "suspension", "cable-stayed"]
 # Name, place, kind, structure, metres above the sea of the deck there (swissTLM3D as the web app's bridges have it), and how far that may be off.
 KNOWN = [("Kornhausbrücke, Bern", 7.44848, 46.95061, (3,), 2, 545, 5), ("rails over the Aare, Bern", 7.44119, 46.95257, (0,), 2, 540, 2), ("Landwasserviadukt", 9.67598, 46.68095, (1,), 2, 1052.5, 2.5),
@@ -92,18 +97,62 @@ def heights(f):
 
 
 def ends(f):
-    """Every end where no other piece goes on: its place in LV95 and its height, the way on from there (the last 6 m's), how it climbs, and how long the piece is."""
+    """Every end where no other piece goes on: piece, end (0, 1), and `heading`: its place in LV95 and its height, the way on from there, how it climbs, and how long the piece is."""
     out = []
     for i, (a, b) in enumerate(zip(f["first"][:-1], f["first"][1:])):
         l = np.column_stack([*metres(f["line"][a:b, 0], f["line"][a:b, 1]), f["line"][a:b, 2]])
-        for e in (0, 1):
-            if not f["joined"][i] >> e & 1:
-                q = l if e else l[::-1]
-                s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))])
-                d = q[-1] - [np.interp(max(0, s[-1] - 6), s, q[:, c]) for c in range(3)]
-                run = max(1e-6, math.hypot(*d[:2]))
-                out.append((*q[-1], *d[:2] / run, max(-0.1, min(0.1, d[2] / run)), s[-1]))
+        out += [(i, e, *heading(l if e else l[::-1])) for e in (0, 1) if not f["joined"][i] >> e & 1]
     return np.array(out)
+
+
+def led_right(f, free, rows):
+    """The ends that were led on, as the file has them: each at the land, as steep as a way is, and through no house and over nothing that lies deeper. An end that could be led on and has no word why it is not counts, too.
+    - Returns: what is wrong, one line each"""
+    bad, by_name, of = [], collections.defaultdict(list), {}
+    for n, (i, e) in enumerate(free[:, :2].astype(int)): by_name[f"{f['id'][i]:08X}", e].append(n)
+    for id8, e, x, y, by, word in rows:
+        # (two pieces may have the same first eight digits)
+        n = min(by_name[id8.upper(), e], key=lambda n: abs(math.hypot(free[n, 2] - x, free[n, 3] - y) - by), default=None)
+        if n is None or abs(math.hypot(free[n, 2] - x, free[n, 3] - y) - by) > 0.4: bad.append(f"{id8} {e} is not {by} m from {x:.0f}, {y:.0f}")
+        else: of[n] = by, word
+    on = np.array([n for n, (by, _) in of.items() if by], int)
+    by = np.array([of[n][0] for n in on])
+    piece, under = free[on, 0].astype(int), surface(free[on, 2:4]) - free[on, 4]
+    grows = np.bincount(piece, by, len(f["way"]))
+    t = np.arange(16)
+    old = free[on, 2:4] - free[on, 5:7] * by[:, None]
+    below = (free[on, 4:5] + free[on, 7:8] * (t - by[:, None])) - surface((old[:, None] + free[on, None, 5:7] * t[None, :, None]).reshape(-1, 2)).reshape(len(on), -1)
+    print(f"  {len(on)} are led on, by {np.median(by):.1f} m and at most {by.max():.1f}; they end {np.median(-under):.2f} m over the land, at most {np.nanmax(under):.2f} m under and {np.nanmax(-under):.2f} m over it")
+
+    def through(k):
+        n = on[k]
+        ring = strip(old[k], free[n, 5:7], by[k], f["width"][piece[k]])
+        return [what for what, at in crossed(ring, old[k], free[n, 2:4], things(ring)) if what == "house" or np.interp(at, t, below[k]) > 2.6]
+
+    with ThreadPoolExecutor(4) as p: met = list(p.map(through, range(len(on))))
+    high = []
+    for k, n in enumerate(on):
+        i, kind = piece[k], KINDS[f["way"][piece[k]]]
+        why = [w for w, no in (("under the land", not under[k] <= 0.3), ("still in the air", under[k] < -2.5), ("stairs", kind == "stairs"), ("a long path", kind == "path" and by[k] > 5.05), ("steep", abs(free[n, 7]) > 0.22),
+                               ("longer than the piece was", grows[i] > free[n, 8] - grows[i] + 0.1)) if no] + [f"through a {w}" if w == "house" else f"over {w}" for w in dict.fromkeys(met[k])]
+        name = f"{f['id'][i]:08X} {free[n, 1]:.0f}, {kind} at {free[n, 2]:.0f}, {free[n, 3]:.0f}, led {by[k]:.1f} m"
+        if why: bad.append(f"{name}: {', '.join(why)}" + (f" ({under[k]:.1f} m)" if under[k] > 0.3 else ""))
+        new = below[k][:int(by[k]) + 1]
+        if by[k] > 7.5 and (new > 4).mean() >= 0.5:
+            high.append(f"{name}, {new.max():.0f} m over the land")
+            if name[:8] not in LOOKED_AT: bad.append(f"{high[-1]}: nobody has looked at it")
+    print(f"  long ones high over the land, all looked at but those named below: {len(high)}" + "".join("\n    " + h for h in high))
+    # An end may hang in the air over water or where a ramp was never finished, but not a few metres before its own bank without a word why.
+    over = free[:, 4] - land(free[:, 2:4])
+    maybe = np.flatnonzero(over > 1)
+    over[maybe] = free[maybe, 4] - surface(free[maybe, 2:4])
+    hang = np.flatnonzero(over > 2.55)
+    comes = surface((free[hang, None, 2:4] + free[hang, None, 5:7] * t[None, 1:, None]).reshape(-1, 2)).reshape(len(hang), -1) >= free[hang, 4:5] + free[hang, 7:8] * t[1:] - 0.45
+    without = [n for n in hang[comes.any(1)] if n not in of]
+    words = collections.Counter(w for b, w in of.values() if not b)
+    print(f"  {len(hang)} hang more than 2.5 m over the land; to {comes.any(1).sum()} of them it comes up within 15 m, left with a word: " + ", ".join(f"{n} {w}" for w, n in words.most_common()))
+    bad += [f"{f['id'][int(free[n, 0])]:08X} {free[n, 1]:.0f} at {free[n, 2]:.0f}, {free[n, 3]:.0f} ends before its bank, and no word why" for n in without]
+    return bad
 
 
 if __name__ == "__main__":
@@ -155,17 +204,13 @@ if __name__ == "__main__":
             if there: print(f"  {m['id']} stands for {len(there)} of them")
     if a.ends:
         free = ends(f)
-        over = free[:, 2] - land(free[:, :2])
+        over = free[:, 4] - land(free[:, 2:4])
         known = ~np.isnan(over)
         d = np.abs(over[known])
-        print(f"  {len(free)} ends meet the land: half within {np.median(d):.2f} m of it, nine tenths within {np.quantile(d, 0.9):.2f} m, {np.mean(d < 2.5) * 100:.1f} % within 2.5 m")
+        print(f"  {len(free)} ends meet the land ({(~known).sum()} where it has no height): half within {np.median(d):.2f} m of it, nine tenths within {np.quantile(d, 0.9):.2f} m, {np.mean(d < 2.5) * 100:.1f} % within 2.5 m")
         if known.mean() < 0.95 or np.median(d) > 0.6 or np.mean(d < 2.5) < 0.95: bad.append("ends off the land")
-        # An end may hang in the air over water or where a ramp was never finished, but not a few metres before its own bank (`led_on` in make-bridges.py; what is left are pieces shorter than the hole, and ends before another bridge).
-        hang, t = free[over > 2.5], np.arange(1, 16)
-        there = land((hang[:, None, :2] + hang[:, None, 3:5] * t[None, :, None]).reshape(-1, 2)).reshape(len(hang), -1) >= hang[:, 2:3] + hang[:, 5:6] * t - 0.6
-        gap = there.any(1)
-        long = gap & (t[there.argmax(1)] <= hang[:, 6])
-        print(f"  {len(hang)} hang more than 2.5 m over the land; to {gap.sum()} of them it comes up within 15 m, {long.sum()} of these longer than that hole")
-        if long.sum() > 60: bad.append("bridges that end before their bank")
+        wrong = led_right(f, free, json.loads(LED.read_text()))
+        for w in wrong[:40]: print("   ", w)
+        if wrong: bad.append(f"{len(wrong)} ends led on wrongly, or not")
     print("all as it should be" if not bad else "NOT RIGHT: " + "; ".join(bad))
     sys.exit(bool(bad))
