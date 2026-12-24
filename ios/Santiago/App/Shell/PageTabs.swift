@@ -99,6 +99,7 @@ struct PageTabs: View {
     private var slide: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .local)
             .onChanged { d in
+                if !isHeld { Haptics.prepare(.select) }
                 let x = min(max(d.location.x, Self.slot.width / 2), Self.width - Self.slot.width / 2)
                 let half = 43 + (still ? 0 : min(abs(d.velocity.width) / 60, 14))
                 withAnimation(still ? nil : .interactiveSpring(duration: isHeld ? 0.14 : 0.25)) {
