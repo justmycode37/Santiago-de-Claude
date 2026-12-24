@@ -95,6 +95,7 @@ final class JourneyMapLayer: MapLayer {
             }
         } else { drawing.show(nil) }
         journeyID = journey?.id ?? ""
+        findTracks()
         findTunnels()
         surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
         drawLines()
@@ -112,6 +113,18 @@ final class JourneyMapLayer: MapLayer {
         // (a tunnel's portals fade once they are passed)
         return new.marks || zip(was, parts?.lines ?? []).contains { a, b in
             (tunnels[a.id] ?? []).contains { t in [t.lowerBound, t.upperBound].contains { ($0 <= a.passed) != ($0 <= b.passed) } }
+        }
+    }
+
+    /// Its trains go over the points to their platforms, and the line with them: looked up away from the main thread, once for each way.
+    private func findTracks() {
+        let rides = drawing.takeNew()
+        guard !rides.isEmpty else { return }
+        Task { [weak self] in
+            let lines = await TrackWays.app.lines(rides)
+            guard let self, drawing.lay(lines, of: rides) else { return }
+            drawLines()
+            drawMarkers()
         }
     }
 
