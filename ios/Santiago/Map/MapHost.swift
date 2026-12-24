@@ -357,6 +357,8 @@ final class MapHost: NSObject {
         var isTheirs = false
     }
     private var along: Along?
+    /// The camera is with it now, frame by frame (no finger has the map, no flight).
+    var leads: Bool { along != nil && dolly != nil }
     /// Seconds the camera takes over to what it goes along with.
     private static let over = 0.9
 
