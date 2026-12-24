@@ -216,7 +216,7 @@ final class OutdoorsSkiDayTests: XCTestCase {
         w.now = Self.noon - 2 * 3600
         s.checkLifts()
         await wait("the lifts") { if case .known = s.lifts { true } else { false } }
-        XCTAssertEqual(s.lifts, .known(open: ["West"], closed: ["East"], isThatDay: false, source: "infosnow via LiftRadar · 09:10"))
+        XCTAssertEqual(s.lifts, .known(open: ["West"], closed: ["East"], isThatDay: false, asOf: Self.noon - 10200))
         XCTAssertNil(s.closedSince(c))
         s.close()
         XCTAssertNil(s.plan)

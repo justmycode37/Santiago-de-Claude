@@ -60,8 +60,8 @@ final class SkiDayStore {
         case ask
         case looking, unknown
         /// Those that ran before today say nothing of today.
-        case notYet(source: String)
-        case known(open: [String], closed: [String], isThatDay: Bool, source: String)
+        case notYet(asOf: Date)
+        case known(open: [String], closed: [String], isThatDay: Bool, asOf: Date)
     }
 
     private let store: SportStore
@@ -229,7 +229,7 @@ final class SkiDayStore {
     }
 
     /// When a journey leaves and arrives as the journeys say it (s since 1970), with the walks at both ends.
-    func times(_ c: SkiDay.Choice) -> (leave: Double, arrive: Double) { c.trip.journey.map(Self.times) ?? (c.trip.dep, c.trip.arr) }
+    func times(_ c: SkiDay.Choice) -> (leave: Double, arrive: Double) { c.trip.journey.map { Self.times($0) } ?? (c.trip.dep, c.trip.arr) }
     static func times(_ j: Journey) -> (leave: Double, arrive: Double) {
         let t = JourneyTimeline(j, destination: "")
         return (t.start, t.end)
@@ -246,10 +246,9 @@ final class SkiDayStore {
         guard liftStates.answered.contains(id) else { return .looking }
         guard let s = status, s.open.contains(where: { $0 != nil }) else { return .unknown }
         let open = SkiDay.openToday(s, now: now), used = zip(open, s.at).compactMap { $0 == nil ? nil : $1 }
-        func source(_ t: Date) -> String { "infosnow via LiftRadar · \(SwissTime.clock(t))" }
-        guard let oldest = used.min() else { return .notYet(source: source(s.updated)) }
+        guard let oldest = used.min() else { return .notYet(asOf: s.updated) }
         func names(_ isOpen: Bool) -> [String] { zip(plan.area.lifts, open).compactMap { l, o in o == isOpen && !l.goesOn ? l.name : nil } }
-        return .known(open: names(true), closed: names(false), isThatDay: SwissTime.date(plan.by) == SwissTime.date(now), source: source(oldest))
+        return .known(open: names(true), closed: names(false), isThatDay: SwissTime.date(plan.by) == SwissTime.date(now), asOf: oldest)
     }
 
     /// "Check which lifts are open".
