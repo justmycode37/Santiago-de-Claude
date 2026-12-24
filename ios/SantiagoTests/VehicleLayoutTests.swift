@@ -92,6 +92,105 @@ struct VehicleLayoutTests {
         #expect(x[1] - x[2] > 39.5)
     }
 
+    // MARK: Out of each other's way
+
+    private func train(_ id: String, _ hop: VehicleHop, _ category: String = "S") -> MapVehicle {
+        var hop = hop
+        hop.mode = .rail
+        return MapVehicle(id: id, hop: hop, make: .of(mode: .rail, category: category, operator: "", name: id), line: ShownLine(category: category, number: id), headsign: "")
+    }
+
+    /// The least distance between the middle lines of the coaches of two that are to be seen (m).
+    private func apart(_ a: VehicleLayout.Placed, _ b: VehicleLayout.Placed) -> Double {
+        var least = Double.infinity
+        for i in a.seen { for j in b.seen {
+            guard let p = a.cars?[i], let q = b.cars?[j] else { continue }
+            for k in 0...4 {
+                let t = Double(k) / 4, c = CLLocationCoordinate2D(latitude: p.0.latitude + (p.1.latitude - p.0.latitude) * t, longitude: p.0.longitude + (p.1.longitude - p.0.longitude) * t)
+                least = min(least, LiveGeo.project(c, onSegment: q.0, q.1).d)
+            }
+        } }
+        return least
+    }
+
+    /// Plays two for `seconds` and gives the least distance between them, and how far each front got.
+    private func play(_ list: [MapVehicle], seconds: Double, from: Double = 0) throws -> (least: Double, last: [VehicleLayout.Placed]) {
+        let layout = VehicleLayout()
+        var least = Double.infinity, last: [VehicleLayout.Placed] = []
+        for k in 0...Int(seconds * 10) {
+            let t = from + Double(k) / 10
+            layout.step(list, at: t, clock: t)
+            last = layout.place(list, clock: t) { _, _ in .yes }
+            if last.count == 2 { least = min(least, apart(last[0], last[1])) }
+        }
+        return (least, last)
+    }
+
+    /// Round a bend the one behind waits for the one that stands at the stop, though the straight lines through them differ.
+    @Test func behindOneAnotherRoundABend() throws {
+        let bend = (0...20).map { k in let a = Double(k) / 20 * .pi / 2; return at(300 * sin(a), 300 * (1 - cos(a))) }
+        let path = HopWayData(path: Polyline.encode(bend, precision: Polyline.hopPrecision)), end = bend[20]
+        var stands = VehicleHop(from: end, to: end, dep: 500, arr: 0, nextSeq: 5, point: end)
+        stands.behind = path
+        let comes = VehicleHop(from: bend[0], to: end, dep: 0, arr: 40, nextSeq: 5, way: path)
+        #expect(try play([train("a", stands), train("b", comes)], seconds: 80).least > 1.5)
+    }
+
+    @Test func atACrossingOneWaits() throws {
+        let a = VehicleHop(from: at(-600), to: at(600), dep: 0, arr: 80, nextSeq: 2, way: way(at(-600), at(600)))
+        let b = VehicleHop(from: at(0, -600), to: at(0, 600), dep: 0, arr: 82, nextSeq: 2, way: way(at(0, -600), at(0, 600)))
+        let run = try play([train("a", a), train("b", b)], seconds: 140)
+        #expect(run.least > 1.4)
+        // and both arrive
+        for p in run.last { #expect(p.shown.f == 1 && p.speed < 0.5, "\(p.vehicle.id) \(p.speed)") }
+    }
+
+    @Test func thoseThatComeTowardsEachOtherKeepToTheirSide() throws {
+        let a = VehicleHop(from: at(-600), to: at(600), dep: 0, arr: 80, nextSeq: 2, way: way(at(-600), at(600)))
+        let b = VehicleHop(from: at(600), to: at(-600), dep: 0, arr: 80, nextSeq: 2, way: way(at(600), at(-600)))
+        let layout = VehicleLayout(), list = [train("a", a), train("b", b)]
+        var least = Double.infinity, before: [String: Double] = [:], side = 0.0
+        for k in 0...800 {
+            let t = Double(k) / 10
+            layout.step(list, at: t, clock: t)
+            let p = layout.place(list, clock: t) { _, _ in .yes }
+            least = min(least, apart(p[0], p[1]))
+            for v in p { // no jump to the side
+                let y = LiveGeo.xy(try #require(v.cars?.last?.1), from: zero).y
+                #expect(abs(y - (before[v.vehicle.id] ?? y)) < 0.3)
+                before[v.vehicle.id] = y
+            }
+            if abs(t - 40) < 0.05 { side = try #require(before["a"]) }
+        }
+        #expect(least > 2.8)
+        #expect(side > 1, "trains keep to the left")
+        #expect(abs(before["a"] ?? 9) < 0.1, "and go back to their line")
+    }
+
+    /// The way back begins where the way there ends: it does not lie on itself.
+    @Test func aTrainThatTurnsRoundIsAsLongAsBefore() throws {
+        let stop = at(0), back = VehicleHop(from: stop, to: stop, dep: 100, arr: 0, nextSeq: 2, point: stop,
+                                            onward: OnwardHop(nextSeq: 3, to: at(-2000), dep: 100, arr: 200, way: way(stop, at(-2000))), mode: .rail)
+        var hop = back
+        hop.behind = way(at(-2000), stop)
+        func ends(_ v: VehicleHop, _ before: VehicleHop?) throws -> (Double, Double) {
+            let l = try #require(VehicleBodies().body(v, share: 0, length: 300, before: before))
+            return (east(l[0]), east(l[l.count - 1]))
+        }
+        let stands = try ends(hop, nil)
+        #expect(abs(stands.0 + 150) < 2 && abs(stands.1 - 150) < 2, "\(stands)")
+        var leaves = VehicleHop(from: stop, to: at(-2000), dep: 100, arr: 200, nextSeq: 3, way: way(stop, at(-2000)), mode: .rail)
+        leaves.behind = hop.behind
+        let gone = try ends(leaves, nil)
+        #expect(abs(gone.0 - 150) < 2 && abs(gone.1 + 150) < 2, "\(gone)")
+    }
+
+    @Test func nearerIsWhatIsLowerWhereTheyMeet() {
+        let far = [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 50)], near = [CGPoint(x: 50, y: 40), CGPoint(x: 200, y: 115)]
+        #expect(VehicleLook.nearer(near, far)! > 0 && VehicleLook.nearer(far, near)! < 0)
+        #expect(VehicleLook.nearer(far, [CGPoint(x: 150, y: 0), CGPoint(x: 160, y: 9)]) == nil)
+    }
+
     @Test func oneAnAnswerLeavesOutStaysForTwoMore() {
         let hop = VehicleHop(from: at(0), to: at(100), dep: 0, arr: 60, nextSeq: 1), a = tram("a", hop), b = tram("b", hop)
         var l = MapVehicle.merge([a, b], [a])
@@ -112,7 +211,8 @@ struct VehicleLayoutTests {
         // a dot grows until the vehicle itself is drawn
         #expect(VehicleLook.dotScale(13) == 0.6 && VehicleLook.dotScale(14.5) > VehicleLook.dotScale(14) && VehicleLook.dotScale(VehicleLook.bodyZoom) == 1)
         let bus = VehicleMake.of(mode: .bus, category: "B", operator: "", name: "10")
-        #expect(VehicleLook.width(bus, zoom: 15, pointsPerMetre: 0.6) == 5)
+        #expect(VehicleLook.width(bus, zoom: 15, pointsPerMetre: 0.6) == 2.5)
+        #expect(VehicleLook.width(bus, zoom: 17, pointsPerMetre: 2.4) == 3.3 * 2.4, "no wider than its lane")
         #expect(VehicleLook.width(bus, zoom: 19, pointsPerMetre: 10) == 25.5)
         #expect(!VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: false))
         #expect(VehicleLook.due(since: 0.1, pointsPerSecond: 3, tilted: false, free: true))
