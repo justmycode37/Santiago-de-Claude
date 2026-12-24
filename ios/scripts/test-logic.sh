@@ -50,19 +50,39 @@ cd "$work"
 # The whole output goes to a file; shown are what failed (or, when it did not build, the errors) and both summaries: the
 # XCTest one comes long before the end, so a plain `tail` would hide it.
 log="$work/test.log"; ok=0
+# Those that draw the world or wait for its tiles run after all the others, one by one. They live on the main thread: all at once each of them only waits for the
+# others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
+# (a suite is asked for by its own name too, without a test's after it: skipped there, all of its tests are)
+one='(FlatSight|GroundShelf|Station|Traffic|TrafficModels|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests(/|$)'
+xctests() { grep -aEo "Executed [0-9]+ tests?" "$log" | tail -1 | grep -Eo "[0-9]+" || echo 0; }
+both() {
+  local ok=0 ran all which
+  swift test "$@" --skip "$one" || ok=$?
+  # (it did not build: there is nothing new to run)
+  [ $ok = 0 ] || grep -aq "Test run with" "$log" || return $ok
+  ran=$(xctests)
+  swift test --skip-build --no-parallel "$@" --skip "^(?!.*$one)" || ok=$?
+  # None may be left out by both.
+  case $# in 0) which=. ;; 2) [ "$1" = --filter ] || return $ok; which=$2 ;; *) return $ok ;; esac
+  ran=$((ran + $(xctests) + $(grep -aEo "Test run with [0-9]+" "$log" | awk '{ n += $4 } END { print n + 0 }')))
+  all=$(swift test list --skip-build 2>/dev/null | which="$which" perl -ne '$n++ if /$ENV{which}/; END { print $n + 0 }')
+  [ "$ran" = "$all" ] || { echo "error: $ran tests ran, there are $all"; return 1; }
+  return $ok
+}
+export -f both xctests; export one log
 # Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
 # (whichever place is free first; 75 is lockf's word for a taken one)
 while :; do
   for n in 1 2; do
-    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 swift test "$@" > "$log" 2>&1 || ok=$?
+    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 bash -c 'both "$@"' both "$@" > "$log" 2>&1 || ok=$?
     [ $ok = 75 ] || break 2
   done
   sleep 3
 done
-grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
-grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
-grep -E "Test run with" "$log" | tail -1 || true
+grep -aE "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
+grep -aE "Executed [0-9]+ tests?" "$log" | grep -av "Executed 0 tests" | tail -1 || true
+grep -aE "Test run with" "$log" || true
 # (a test that this Mac cannot do passes without having looked at anything: it says so)
 grep -aE "^NOT TESTED" "$log" | sort | uniq -c || true
 [ $ok = 0 ] || echo "FAILED ($ok), all of it: $log"

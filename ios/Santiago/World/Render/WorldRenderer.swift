@@ -57,7 +57,7 @@ final class WorldRenderer {
     /// Keeps the numbers of this iPhone, and says when it is too much for it.
     var watch: WorldWatch? { didSet { watch?.isBehind = isBehind } }
     /// Another page lies over the map, and what is missing is still being got. Such frames are few on purpose: they say nothing about the phone, and the diary is not open.
-    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0 } } }
+    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0; if isBehind { growing = 1 } } } }
     /// Nothing of the picture is on its way: the world has taken the flat map's place, whole, or the map lies flat. (With the flat map's picture on the land it may be
     /// shown, but is not whole: some of the ground's own is still to come.)
     var isWhole: Bool {
@@ -66,10 +66,15 @@ final class WorldRenderer {
         guard let camera, camera.pitch > WorldFrame.flat, isBuilt, !parts.isEmpty else { return true }
         return blend == 1 && growing == 1 && (context.ground?.pictures ?? .all) == .all && !context.feed.isBusy && parts.allSatisfy(\.isReady)
     }
-    /// There is no more to be had without the network.
-    var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy }
+    /// There is no more to be had without the network, and all that has come is in the picture. (What falls asleep before that is thrown away.)
+    var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy && context.ground?.isAtWork != true }
     /// All is built that can be, and the map has drawn a frame since: before, nobody has asked for anything.
     private var hasBegun: Bool { !isLoading && building == 0 && camera != nil }
+    /// Nothing more happens without somebody who looks. (Without a network it still comes in with what it has where the land is good enough, a few seconds later: `WorldEntry.waits`.)
+    /// - Parameter alone: nothing more comes from the network
+    func isDone(alone: Bool) -> Bool { isWhole || alone && hasWhatThereIs && !comesIn }
+    /// It is on its way into the flat map's place, or will be when it has waited long enough.
+    private var comesIn = false
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
     /// Seconds between the last two frames.
@@ -197,7 +202,7 @@ final class WorldRenderer {
         // (before anything big is made: a phone that has no room for it is to know so the next time)
         if wanted || asks && isLoading { watch?.wanted(began) }
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else {
-            (last, isComing, takesSight) = (0, false, false)
+            (last, isComing, comesIn, takesSight) = (0, false, false, false)
             context.sight.leave()
             entry.ends()
             if blend == 0, !wanted, !isLoading { watch?.close() }
@@ -236,8 +241,8 @@ final class WorldRenderer {
         // (and all parts are built: without its lines, names and stations the map would lose them for a moment)
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isBuilt) && (blend > 0 || isClear && (isComing || comes(began, camera)) || hasSight), goal = isShown ? 1.0 : 0.0
         if blend == 0 {
-            // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on)
-            if isShown, !isComing { growing = fades && isTilted && !context.isCalm ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
+            // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on. Behind another page nobody sees it grow: it stands)
+            if isShown, !isComing { growing = fades && isTilted && !context.isCalm && !isBehind ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
             isComing = isShown
         }
         again = again || isShown && growing < 1
@@ -246,11 +251,12 @@ final class WorldRenderer {
         if goal == 0, covers { wait = 3 }
         if goal == 0 || !hides, covers { cover(false) }
         if wait > 0 { wait -= 1; again = true } else if blend != goal {
-            let by = fades ? min(step, 0.05) / Self.fade : 1
+            let by = fades && !isBehind ? min(step, 0.05) / Self.fade : 1
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
             again = again || blend != goal
             if blend == 0 { left() }
         }
+        comesIn = blend == 0 ? wanted && isBuilt && isClear && context.ground?.isThere == true : blend != goal || growing < 1
         reach(isClear: isClear)
         // (as long as its picture is needed the flat map goes on under the world)
         let pictures = context.ground?.pictures ?? .all, sight = context.sight

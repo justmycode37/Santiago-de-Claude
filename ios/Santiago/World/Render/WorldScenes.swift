@@ -41,7 +41,7 @@ enum WorldScenes {
             let c = camera(at), wait = at.split(separator: ",").dropFirst(5).first.flatMap { Double($0) } ?? 6
             app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: c.pitch, duration: 0)
             try? await Task.sleep(for: .seconds(wait))
-            let host = app.map.hostView(), wasAsleep = app.map.isAsleep, began = CACurrentMediaTime()
+            let host = app.map.hostView(), wasAsleep = app.map.isAsleep, stalls = Stalls(), began = CACurrentMediaTime()
             app.page = .map
             var came: [String] = [], isThere: Set<String> = []
             func look(_ what: String, _ now: Bool) {
@@ -61,9 +61,20 @@ enum WorldScenes {
                 }
                 try? await Task.sleep(for: .milliseconds(4))
             }
+            Logger(subsystem: "app.omniroute.santiago", category: "Stages").notice("main thread after the tap: \(stalls.end(), privacy: .public)")
             label(host)
             note.text = "opened after \(wait) s, \(wasAsleep ? "asleep" : "awake")\n" + came.joined(separator: "\n")
             Logger(subsystem: "app.omniroute.santiago", category: "World").notice("OPENED after \(wait) s, \(wasAsleep ? "asleep" : "awake", privacy: .public): \(came.joined(separator: ", "), privacy: .public); most \(most.app) MB, graphics \(most.graphics) MB")
+        },
+        // Now lies still while the world is made behind it: how many frames that gets, and how long the main thread stands still for them. In the log, second by second.
+        "world-quiet": { app, _ in
+            app.page = .now
+            var said: [String] = []
+            for _ in 0..<8 {
+                let was = renderer(app)?.gpu.ring.frame ?? 0, ticks = await NowScroll.run(isStill: true)
+                said.append("\((renderer(app)?.gpu.ring.frame ?? 0) - was) of the world, main: \(ticks)\(app.map.isAsleep ? ", asleep" : "")")
+            }
+            Logger(subsystem: "app.omniroute.santiago", category: "World").notice("QUIET \(said.joined(separator: " | "), privacy: .public)")
         },
         // Now is scrolled while the world is made behind it, and once more when that is long done: the frames of both, in the log.
         "world-behind": { app, _ in
@@ -254,36 +265,58 @@ nonisolated enum TileCount {
     }
 }
 
+/// The times the main thread missed 50 ms or more, from now on.
+private final class Stalls: NSObject {
+    private let began = CACurrentMediaTime()
+    private var link: CADisplayLink?, last = CACurrentMediaTime(), all: [String] = []
+    override init() {
+        super.init()
+        link = CADisplayLink(target: self, selector: #selector(tick))
+        link?.add(to: .main, forMode: .common)
+    }
+    @objc private func tick() {
+        let now = CACurrentMediaTime()
+        if now - last >= 0.05 { all.append("\(Int((last - began) * 1000))–\(Int((now - began) * 1000)) ms") }
+        last = now
+    }
+    func end() -> String {
+        link?.invalidate()
+        return all.isEmpty ? "never still" : all.joined(separator: ", ")
+    }
+}
+
 /// Scrolls the page in front for four seconds as a finger does: UIKit's run loop is in its own mode meanwhile, and what the map hears of it is what it hears then.
 private final class NowScroll: NSObject {
     private let page: UIScrollView, top: CGFloat
     private var last: CFTimeInterval?, began = CACurrentMediaTime(), steps: [Double] = [], due = 1 / 60.0
-    private init(_ page: UIScrollView) { (self.page, top) = (page, page.contentOffset.y) }
+    private let isStill: Bool
+    private init(_ page: UIScrollView, isStill: Bool) { (self.page, top, self.isStill) = (page, page.contentOffset.y, isStill) }
 
+    /// - Parameter isStill: no finger, one second: only the frames are counted
     /// - Returns: frames, how many came late (half a frame or more), and the longest
-    static func run() async -> String {
+    static func run(isStill: Bool = false) async -> String {
         func all(_ v: UIView) -> [UIScrollView] { v.isHidden ? [] : [v as? UIScrollView].compactMap { $0 } + v.subviews.flatMap(all) }
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         guard let page = window.map(all)?.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else { return "no page" }
-        let s = NowScroll(page), link = CADisplayLink(target: s, selector: #selector(tick))
+        let s = NowScroll(page, isStill: isStill), link = CADisplayLink(target: s, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
-        await withCheckedContinuation { done in
+        if isStill { try? await Task.sleep(for: .seconds(1)) } else { await withCheckedContinuation { done in
             // (not from within the main queue: it would stand still for as long)
             CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
                 CFRunLoopRunInMode(CFRunLoopMode(RunLoop.Mode.tracking.rawValue as CFString), 4, false)
                 done.resume()
             }
             CFRunLoopWakeUp(CFRunLoopGetMain())
-        }
+        } }
         link.invalidate()
-        page.contentOffset.y = s.top
+        if !isStill { page.contentOffset.y = s.top }
         let late = s.steps.filter { $0 > s.due * 1.5 }.count
         return "\(s.steps.count) frames, \(late) late, longest \(Int((s.steps.max() ?? 0) * 1000)) ms"
     }
     @objc private func tick(_ l: CADisplayLink) {
         if let last { steps.append(l.timestamp - last) }
         (last, due) = (l.timestamp, l.duration)
-        page.contentOffset.y = top + 300 * (1 - cos((CACurrentMediaTime() - began) * 2.5))
+        if !isStill { page.contentOffset.y = top + 300 * (1 - cos((CACurrentMediaTime() - began) * 2.5)) }
     }
 }
 #endif

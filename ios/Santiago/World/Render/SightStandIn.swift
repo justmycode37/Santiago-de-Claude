@@ -74,7 +74,9 @@ final class SightStandIn: NSObject, MLNMapViewDelegate {
                 let frame = Frame()
                 self.frame = frame
                 view.framebufferOnly = false
+                let began = CACurrentMediaTime()
                 guard isAlong, let shown = view.currentDrawable?.texture else { return }
+                WorldStages.took("stand-in: waits for the screen's picture", since: began)
                 // (one from before that line cannot be copied: another frame, or a map that is whole would never tell)
                 guard !shown.isFramebufferOnly else { return mapView.triggerRepaint() }
                 let camera = MapCamera(context), device = commands.device
