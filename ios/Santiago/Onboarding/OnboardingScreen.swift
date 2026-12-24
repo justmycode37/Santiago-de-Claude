@@ -95,7 +95,7 @@ struct OnboardingScreen: View {
 
     private var closeButton: some View {
         Button { close() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 28, height: 28) }
-            .buttonStyle(.glass)
+            .buttonStyle(.feltGlass)
             .buttonBorderShape(.circle)
             .tint(.primary)
             .padding(.trailing, 16).padding(.top, 4)
@@ -123,7 +123,7 @@ struct OnboardingScreen: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.feltPlain)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
@@ -136,7 +136,6 @@ struct OnboardingScreen: View {
         } actions: {
             TourButton("Continue") { go(.access) }
         } back: { go(.welcome) }
-            .haptic(.select, trigger: store.settings.walkKmh)
     }
 
     // MARK: Question 2: access needs
@@ -190,7 +189,7 @@ struct OnboardingScreen: View {
         }
         .overlay(alignment: .topLeading) {
             Button(action: back) { Image(systemName: "chevron.backward").font(.system(size: 17, weight: .semibold)).frame(width: 28, height: 28) }
-                .buttonStyle(.glass)
+                .buttonStyle(.feltGlass)
                 .buttonBorderShape(.circle)
                 .tint(.primary)
                 .padding(.leading, 16).padding(.top, 4)
