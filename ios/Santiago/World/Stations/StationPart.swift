@@ -44,13 +44,12 @@ final class StationPart: WorldPart, WorldRails {
         let apart: Set<UInt64>
         /// The surveyed buildings each station draws itself.
         let keys: [Int: [UInt64]]
-        let letters: StationLetters?
     }
     private let source: @Sendable () -> StationFile?, landmarks: @Sendable () -> Set<UInt64>
     private var read: Read?
     var file: StationFile? { read?.file }
-    private var letters: StationLetters? { read?.letters }
-    private var picture: (any MTLTexture)?
+    private let alphabet: StationAlphabet
+    private var picture: (any MTLTexture)? { alphabet.picture }
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, tail: (any MTLRenderPipelineState)?, well: (any MTLRenderPipelineState)?
     private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
     private var sheet: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
@@ -73,26 +72,24 @@ final class StationPart: WorldPart, WorldRails {
     /// Stops wait for land that is at most this far off, metres.
     private static let rough = 12.0
 
-    init(file: @escaping @Sendable () -> StationFile? = { .bundled() }, apart: @escaping @Sendable () -> Set<UInt64> = { StationPart.landmarks() }, onLand: Bool = false) {
-        (source, landmarks, self.onLand) = (file, apart, onLand)
+    init(file: @escaping @Sendable () -> StationFile? = { .bundled() }, apart: @escaping @Sendable () -> Set<UInt64> = { StationPart.landmarks() }, onLand: Bool = false, alphabet: StationAlphabet = StationAlphabet()) {
+        (source, landmarks, self.onLand, self.alphabet) = (file, apart, onLand, alphabet)
     }
     @concurrent nonisolated private static func open(_ file: @Sendable () -> StationFile?, _ apart: @Sendable () -> Set<UInt64>) async -> Read? {
-        file().map { f in Read(file: f, apart: apart(), keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }, letters: StationLetters()) }
+        file().map { f in Read(file: f, apart: apart(), keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }) }
     }
 
-    @concurrent nonisolated private static func draw(_ l: StationLetters?, _ device: any MTLDevice) async -> sending (any MTLTexture)? { l?.texture(device) }
-
     /// The stops of trams, buses and boats.
-    static func stops() -> StationPart { StationPart(file: { .bundled("stops") }, apart: { [] }, onLand: true) }
+    static func stops(_ alphabet: StationAlphabet = StationAlphabet()) -> StationPart { StationPart(file: { .bundled("stops") }, apart: { [] }, onLand: true, alphabet: alphabet) }
 
     /// What the landmarks in the app stand for.
     nonisolated static func landmarks() -> Set<UInt64> {
-        guard let list = LandmarkPart.bundled("landmarks.json").flatMap({ try? LandmarkIndex($0) }) else { return [] }
+        guard let list = LandmarkPart.app else { return [] }
         return Set(list.landmarks.flatMap(\.replaces).map { BuildingMesh.key($0) }).subtracting([0])
     }
 
     func build(_ gpu: WorldGPU) async throws {
-        async let library = gpu.library(GroundShader.source + StationShader.source)
+        async let library = gpu.library(GroundShader.source + StationShader.source), drawn: Void = alphabet.make(gpu.device)
         read = await Self.open(source, landmarks)
         guard read != nil else { return }
         let l = try await library
@@ -103,7 +100,7 @@ final class StationPart: WorldPart, WorldRails {
         async let shadow = gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
         (self.solid, self.fading, self.tail, self.well) = try await (solid, fading, tail, well)
         (self.letter, self.glass, self.wire, self.sheet, self.shadow) = try await (letter, glass, wire, sheet, shadow)
-        picture = await Self.draw(letters, gpu.device)
+        await drawn
         self.gpu = gpu
         draws.reserveCapacity(256); near.reserveCapacity(64); measured.reserveCapacity(256)
     }
@@ -260,7 +257,7 @@ final class StationPart: WorldPart, WorldRails {
 
     private func bring(_ row: Int, _ read: Read, _ gpu: WorldGPU, _ land: [LandSheet]?, _ version: Int) async {
         let file = read.file
-        guard let made = await Self.make(row, file, read.letters?.letters ?? [:], read.apart, land) else { broken.insert(row); return }
+        guard let made = await Self.make(row, file, alphabet.letters, read.apart, land) else { broken.insert(row); return }
         guard let mesh = made.mesh else { early[row] = version; return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
         sizes[row] = head.bytes

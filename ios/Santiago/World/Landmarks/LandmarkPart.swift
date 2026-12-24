@@ -32,7 +32,11 @@ final class LandmarkPart: WorldPart {
     /// Points a landmark has to be high on the screen, and a level may be off.
     private static let smallest = 12.0, off = 0.6
 
-    init(files: @escaping Files = LandmarkPart.bundled) { self.files = files }
+    /// - Parameter files: nil: the app's
+    init(files: Files? = nil) { (self.files, isApp) = (files ?? Self.bundled, files == nil) }
+    private let isApp: Bool
+    /// The list of those in the app: the land, the stations and the landmarks themselves read it once between them, away from the main thread.
+    nonisolated static let app = bundled("landmarks.json").flatMap { try? LandmarkIndex($0) }
 
     /// From the app: `Resources/Landmarks`.
     nonisolated static let bundled: Files = { name in
@@ -43,7 +47,7 @@ final class LandmarkPart: WorldPart {
 
     func build(_ gpu: WorldGPU) async throws {
         async let library = gpu.library(LandmarkShader.source)
-        guard let index = try await Self.index(files) else { return }
+        guard let index = try await Self.index(isApp ? nil : files) else { return }
         let l = try await library
         async let solid = gpu.pipeline(l, "landmarkVertex", "landmarkFragment"), fading = gpu.pipeline(l, "landmarkVertex", "landmarkFading")
         (self.solid, self.fading) = try await (solid, fading)
@@ -51,7 +55,10 @@ final class LandmarkPart: WorldPart {
         list = index.landmarks.map(Standing.init)
     }
 
-    @concurrent private nonisolated static func index(_ files: Files) async throws -> LandmarkIndex? { try files("landmarks.json").map { try LandmarkIndex($0) } }
+    @concurrent private nonisolated static func index(_ files: Files?) async throws -> LandmarkIndex? {
+        guard let files else { return app }
+        return try files("landmarks.json").map { try LandmarkIndex($0) }
+    }
 
     /// The materials' tones for light, dark or pictures from above. A buffer of its own each time: the last frame may still read the old one.
     private func tone(_ look: WorldLook, _ gpu: WorldGPU) {
