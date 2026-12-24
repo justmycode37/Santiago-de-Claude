@@ -22,7 +22,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |
 | `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
-| `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and `.journeyNotices()` (`notice` at the foot of the sheet) |
+| `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and the bar of a `notice` (shown by `.notices()` in App/Shell/Notices.swift) |
 | `Views/PlacePicker.swift` | One end of the trip, with a `SearchStore.makeSession` of its own, or by a tap on the map (`SearchStore.pickOnMap(.trip(…))`) |
 | `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s while it is looked at (nothing opened over it, `isLookedAt`; `BoardTurn`; clocks: `Ticking` in App/Shell/WhileShown.swift) |
 | `JourneyScenes.swift` | The scenes for pictures (DEBUG) |

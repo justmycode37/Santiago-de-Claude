@@ -1,18 +1,18 @@
 import SwiftUI
 
 extension View {
-    /// Shows what the search says for a moment ("Home saved", "“Gym” removed · Undo") `foot` points over the bottom of a screen.
-    func searchNotices(isOn: Bool = true, foot: CGFloat = 12) -> some View { modifier(SearchNotices(isOn: isOn, foot: foot)) }
+    /// Shows what the search says for a moment ("Home saved", "“Gym” removed · Undo") `foot` points over the bottom of a screen of its own.
+    /// (page and map sheet: `notices`, with those of the journeys)
+    func searchNotices(foot: CGFloat = 12) -> some View { modifier(SearchNotices(foot: foot)) }
 }
 
 private struct SearchNotices: ViewModifier {
-    let isOn: Bool
     let foot: CGFloat
     @Environment(SearchStore.self) private var search
     @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
-        let notice = isOn ? search.notice : nil
+        let notice = search.notice
         content
             .overlay(alignment: .bottom) {
                 if let notice {

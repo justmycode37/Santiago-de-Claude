@@ -190,6 +190,7 @@ private struct ShellNotices: ViewModifier {
     func body(content: Content) -> some View {
         let strip = app.showsStrip(isUnderWay: tracking.isTracking) ? app.stripHeight : 0
         let foot = app.searching ? strip + 16 : ShellSize.tabs + ShellSize.gap + strip + 10 - app.footInset
-        content.searchNotices(isOn: isOn, foot: foot).journeyNotices(isOn: isOn, foot: foot)
+        content
+            .notices(isOn: isOn, foot: foot)
     }
 }
