@@ -108,11 +108,13 @@ nonisolated struct VehicleRoster: Sendable {
     /// The formations that run on a line, each as often as it is likely: its operator's, or neutral ones of that kind.
     func names(mode: Kante_V1_Mode, category: String, operator owner: String, name: String, in here: Set<String>) -> [String] {
         let kind = Self.kind(mode), cat = category.uppercased(), line = Self.number(name, category: category)
-        func fits(_ r: Rule) -> Bool {
+        func fits(_ r: Rule, _ kind: String) -> Bool {
             (r.mode?.contains(kind) ?? true) && (r.cat?.contains(cat) ?? true) && (r.line?.contains(line) ?? true) && (r.in.map { !here.isDisjoint(with: $0) } ?? true)
         }
-        let own = operators[Self.fold(owner)].flatMap { rules[$0]?.first(where: fits) }
-        return (own ?? rules[""]?.first(where: fits))?.use ?? []
+        let own = operators[Self.fold(owner)].flatMap { rules[$0] } ?? []
+        // (a railway's rules are for its rack trains, too: the timetable calls the same trains now this, now that)
+        let its = own.first { fits($0, kind) } ?? (mode == .rack ? own.first { fits($0, "rail") } : nil)
+        return (its ?? rules[""]?.first { fits($0, kind) })?.use ?? []
     }
 
     func make(_ formation: String) -> VehicleMake? { makes[formation] }

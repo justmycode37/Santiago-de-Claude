@@ -75,6 +75,15 @@ struct VehicleRosterTests {
         #expect(try #require(fleet.make("pulled")).looks.dropLast().map(\.isJoined) == [true, false])
     }
 
+    /// The timetable calls some trains of a railway "rack" that run on rails and racks alike: they are that railway's all the same.
+    @Test func aRackTrainIsItsRailwaysOwn() throws {
+        let fleet = try #require(Self.fleet)
+        for owner in ["Matterhorn Gotthard Bahn (bvz)", "Zentralbahn", "VerticAlp SA"] {
+            let looks = fleet.names(mode: .rack, category: "R", operator: owner, name: "", in: []).compactMap(fleet.make).flatMap(\.looks)
+            #expect(!looks.isEmpty && !looks.contains { fleet.cars[$0.car].id.hasPrefix("neutral-") }, "\(owner)")
+        }
+    }
+
     @Test func aLineIsItsNumberAlone() {
         #expect(VehicleRoster.number("IC3", category: "IC") == "3" && VehicleRoster.number("IC 3", category: "IC") == "3" && VehicleRoster.number("3", category: "IC") == "3")
         #expect(VehicleRoster.number("S", category: "S") == "S" && VehicleRoster.number("10", category: "B") == "10" && VehicleRoster.number("m2", category: "M") == "2")
