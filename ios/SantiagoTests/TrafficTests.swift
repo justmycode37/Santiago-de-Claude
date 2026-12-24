@@ -159,13 +159,21 @@ import Testing
     @MainActor private struct Station {
         let row: StationFile.Row, plan: WorldStationPlan, mesh: WorldStationMesh, part: StationPart, traffic = TrafficPart(), list = Traffic(), picture: WorldPicture
 
-        init(_ name: String) async throws {
+        /// - Parameters:
+        ///   - at: the smallest one round a place, instead of the one of that name
+        ///   - under: how far under its level the ground is
+        ///   - off: how far off the land may be at a place
+        init(_ name: String = "", at: CLLocationCoordinate2D? = nil, under: Double = 3, off: ((CLLocationCoordinate2D) -> Double)? = nil) async throws {
             let file = try StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")))
-            let i = try #require(file.rows.indices.first { try file.plan($0).name == name }), row = file.rows[i]
+            let round = at.map { at in file.rows.indices.filter { LiveGeo.distM(file.rows[$0].place, at) < file.rows[$0].reach }.min { file.rows[$0].reach < file.rows[$1].reach } }
+            let i = try #require(try round ?? file.rows.indices.first { try file.plan($0).name == name }), row = file.rows[i]
             (self.row, plan, part) = (row, try file.plan(i), StationPart(file: { file }))
             mesh = WorldStationMesh(plan, reach: Float(row.reach))
             let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { [part, traffic] in
-                $0.add(GridPart(row.place, height: row.level - 3))
+                // (the grid's post stands out of the picture)
+                let ground = GridPart(row.frame.place(SIMD2(0, -900)), height: row.level - under)
+                ground.isOff = off
+                $0.add(ground)
                 $0.add(part)
                 $0.add(traffic)
             }
@@ -212,6 +220,39 @@ import Testing
             let c = try await s.colour(at, pitch: 60, coach)
             if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { s.picture.write("\(folder)/traffic-track-\(reds.count).png") }
             // (red, whatever the colour of the ground under it)
+            reds.append(c.x - max(c.y, c.z))
+        }
+        #expect(reds.min()! > 0.35, "\(reds)")
+    }
+
+    /// Whichever of two stations is asked first; of tracks above each other only the first counts.
+    @Test func ofTwoStationsTheLargerCounts() {
+        func one(_ found: [(height: Double, before: Float)]) -> [Double] { StationPart.one(of: found).map { [$0.height, Double($0.before)] } ?? [] }
+        #expect(one([]) == [])
+        #expect(one([(430, 1.25)]) == [430, 1.25])
+        #expect(one([(430, 1.25), (430.5, 4)]) == [430, 4])
+        #expect(one([(430.5, 4), (430, 1.25)]) == [430.5, 4])
+        #expect(one([(430, 1.25), (438, 4)]) == [430, 1.25])
+    }
+
+    /// The stations at both ends of the Polybahn have the track over the street between them, and each counts as nearer by as much as the land may be off at its own place: a car there does by the larger of both.
+    @MainActor @Test(arguments: [true, false]) func whereTwoStationsHaveATrackItIsAllThere(isUpper: Bool) async throws {
+        let way = try FunicularTracksTests.all().line(Polyline.decode(FunicularTracksTests.up, precision: Polyline.hopPrecision)), length = way.lengthKm * 1000
+        func on(_ m: Double) throws -> CLLocationCoordinate2D { try #require(way.point(atKm: m / 1000)) }
+        let ends = (try on(0), try on(length)), looksAt = try on(90)
+        // (nothing is off where the camera looks: the world waits for the land there)
+        let s = try await Station(at: try on(length - 20), under: 60) { p in LiveGeo.distM(p, looksAt) > 12 && (LiveGeo.distM(p, ends.1) < LiveGeo.distM(p, ends.0)) == isUpper ? 3 : 0 }
+        var reds: [Double] = []
+        for m in [80.0, 90, 100] {
+            let place = try on(m), frame = s.row.frame, middle = frame.metres(place)
+            #expect(await s.picture.rest(s.picture.camera(place.latitude, place.longitude, 18.5, 60)) { s.part.drawn.count { $0.height(at: place) != nil } == 2 && s.part.numbers.coming == 0 })
+            let (a, b) = (try on(m - 4.4), try on(m + 4.4)), (ra, rb, r) = (try #require(s.part.rail(at: a)), try #require(s.part.rail(at: b)), try #require(s.part.rail(at: place)))
+            #expect(r.before > 3.5, "1.3 times the 3 metres")
+            let p = frame.metres(a) - middle, q = frame.metres(b) - middle
+            let coach = Traffic.Coach(rear: SIMD3(Float(p.x), Float(p.y), Float(ra.height)), width: 2.2, front: SIMD3(Float(q.x), Float(q.y), Float(rb.height)), height: 3.4, colour: Traffic.colour(0xE3000F, 1), before: max(ra.before, rb.before))
+            // (40 cm over the rails, on the side that looks at us)
+            let c = try await s.colour(SIMD3(middle.x, middle.y - 1.15, r.height + 0.4 - s.row.level), pitch: 60, coach)
+            if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { s.picture.write("\(folder)/traffic-two-\(isUpper)-\(Int(m)).png") }
             reds.append(c.x - max(c.y, c.z))
         }
         #expect(reds.min()! > 0.35, "\(reds)")
