@@ -311,6 +311,32 @@ final class ShellHostTests: XCTestCase {
         app.show(.explore)
         try await expect([.opened], "back on the opened page")
     }
+
+    /// A card has two layouts with buttons of the same names (`MapSheet`): VoiceOver finds those of the one that is seen.
+    func testOnlyTheLayoutOfACardThatIsSeenIsThereForVoiceOver() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let app = AppModel(), live = LiveServices(app: app), search = SearchStore()
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        app.page = .map
+        window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
+            .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(live))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(700))
+        app.open(.place(AppPlace(name: "Zytglogge", coordinate: .init(latitude: 46.9480, longitude: 7.4478), kind: .pin)))
+
+        // (the tall one has "Share" too)
+        for (detent, there) in [(PresentationDetent.half, ["Close", "Directions", "Share"]), (.peek, ["Close", "Directions"]), (.half, ["Close", "Directions", "Share"])] {
+            app.detent = detent
+            var found: [String] = []
+            for _ in 0..<40 where found != there {
+                try await Task.sleep(for: .milliseconds(100))
+                found = VoiceOverTree.labels(in: window).filter { ["Close", "Directions", "Share"].contains($0) }.sorted()
+            }
+            XCTAssertEqual(found, there, "\(detent)")
+        }
+    }
 }
 
 /// The elements VoiceOver goes through.
@@ -331,6 +357,8 @@ enum VoiceOverTree {
             }
         })
     }
+
+    static func labels(in window: UIWindow) -> [String] { elements(of: window).compactMap(\.accessibilityLabel) }
 
     private static func elements(of o: NSObject) -> [NSObject] {
         if o.accessibilityElementsHidden { return [] }
