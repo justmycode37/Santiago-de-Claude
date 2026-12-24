@@ -507,7 +507,7 @@
     }
     .search-wrap > * { pointer-events: auto; }
     body.following:not(.searching, .via-edit, .pin-armed, .pin-dragging) .search-wrap { display: none; } /* under way: the progress pill takes its place, but while you add a via */
-    body.vehicle-following:not(.searching, .pin-armed, .pin-dragging) .search-wrap { display: none; } /* following a vehicle: its card takes the place (vehicle-follow.ts) */
+    body.vehicle-following:not(.searching, .via-edit, .pin-armed, .pin-dragging) .search-wrap { display: none; } /* following a vehicle: its card takes the place (vehicle-follow.ts) */
     /* A short screen: the raised journey sheet takes the card's place (sheet.ts, overSearch) */
     body.journey-mode.sheet-over-search .search-wrap { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
     body.journey-mode.sheet-over-search .search-wrap > * { pointer-events: none; }
@@ -1681,7 +1681,7 @@
       padding: 8px 8px 8px 10px; border-radius: 18px; background: var(--surface);
       box-shadow: var(--shadow), 0 0 0 .5px var(--hair);
     }
-    .follow-card[hidden], body.searching .follow-card { display: none; }
+    .follow-card[hidden], body.searching .follow-card, body.via-edit .follow-card { display: none; }
     .follow-card .fc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
     .follow-card .fc-text b { font-size: 15px; line-height: 19px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .follow-card .fc-text small { font-size: 13px; line-height: 17px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

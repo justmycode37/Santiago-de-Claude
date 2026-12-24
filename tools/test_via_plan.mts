@@ -1088,6 +1088,14 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   check(!LOC.gpsOn(), '28p. (no GPS there)');
   await add(W);
   check(start()?.case === 'from', '28p. some metres before you get off: from where you are');
+
+  await board(250);
+  following(true);
+  pick();
+  clock = STEPS.journeyEnd() + 100000;
+  TE.setVia(W);
+  await add({ ...W, stayS: 600 }); // (changed before the first plan is there)
+  deepEq([start()?.case, S.journey.origin?.label, ...state()], ['from', 'Bern, Kornhausplatz', null, ''], '28q. off the vehicle without GPS: from the stop you got off at, not the start picked');
   following(false);
 }
 

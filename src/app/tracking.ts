@@ -303,6 +303,9 @@ export function aboardNow(now = nowMs()): Aboard | null {
   const next = calls.find(([, x]) => x > k && !s.stops[x].skipped);
   return next ? { leg: s.legs[n], last: s.stops[k], lastSeq: calls.findLast(([, x]) => x <= k)![0], nextSeq: next[0] } : null; // (null: as good as where you get off)
 }
+/** Without GPS, not on a vehicle: the stop where you got off last by the live times (or are about to). */
+export const gotOffAt = (now = nowMs()): StopCall | null =>
+  (gpsOn() ? null : journey.steps.findLast((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 <= now)?.s.to) ?? null;
 export const sayViaLeftOut = () =>
   void (journey.via && showToast([{ asIs: journey.via.title }, 'is too close to the start or destination to route through it. Planned without it this time.'], 6000));
 export function viaDone(onBoard = false): boolean {

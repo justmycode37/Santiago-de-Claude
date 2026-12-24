@@ -14,7 +14,7 @@ import { speedOf } from '../gps-filter.ts';
 import { buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
 import { currentTheme } from '../theme.ts';
 import { painted, quickLine } from './quick-line.ts';
-import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone, aboardNow, type Aboard } from './tracking.ts';
+import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone, aboardNow, gotOffAt, type Aboard } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
@@ -682,24 +682,25 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   }
 }
 /** What is planned next leaves now, and from where you are once you are on the trip, whatever start and time were picked. */
-export function leaveFromHere(on?: Aboard | null) {
+export function leaveFromHere(atStop = false) {
   journey.query = { mode: 'dep', date: '', time: '' };
-  if (!searchState.tripStart || !(on || (tracking.track && gpsOn() && userLngLat))) return;
+  if (!searchState.tripStart || !(atStop || (tracking.track && gpsOn() && userLngLat))) return;
   searchState.tripStart = null;
   setField('from', '');
   startMarker.remove();
 }
-let viaPlan: { req: number; on: Aboard | null; back: () => void } | null = null;
-/** Under way, plans again as the via changed from `was`: on from the vehicle you are on, else from where you are. With no way on, the journey
+let viaPlan: { req: number; on: Aboard | null; stop: StopCall | null; back: () => void } | null = null;
+/** Under way, plans again as the via changed from `was`: on from the vehicle you are on, else from where you are (without GPS: where you got off). With no way on, the journey
  *  stays as it was. False when you are neither on a vehicle nor following the trip. */
 export function replanVia(was: JourneyVia | null, origin?: JourneyOrigin): boolean {
   // (changed again before the last such plan is there: no journey is on show to tell the vehicle by)
   const last = !journey.conn && viaPlan?.req === journey.req ? viaPlan : null, on = last ? last.on : aboardNow();
   if (!last && !on && !(journey.conn && bodyCls.contains('following'))) return false;
   const back = last?.back ?? ((kept) => () => (setVia(was, false), kept()))(keepShown());
-  if (!last && (on || nowMs() >= journeyStart())) leaveFromHere(on);
-  void startJourney(journey.dest!, true, on ? { ll: ll(on.last.quay?.pos), label: stopName(on.last) } : origin, undefined, undefined, back, on);
-  viaPlan = { req: journey.req, on, back };
+  const begun = !last && (!!on || nowMs() >= journeyStart()), stop = last ? last.stop : on?.last ?? (begun ? gotOffAt() : null);
+  if (begun) leaveFromHere(!!stop);
+  void startJourney(journey.dest!, true, stop ? { ll: ll(stop.quay?.pos), label: stopName(stop) } : origin, undefined, undefined, back, on);
+  viaPlan = { req: journey.req, on, stop, back };
   return true;
 }
 export function retryJourney() {
