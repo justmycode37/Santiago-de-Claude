@@ -11,6 +11,7 @@ nonisolated enum LandShader {
         float3 p;                  // metres round the eye
         float2 lean;               // of the way up, to the east and to the north
         float fine [[flat]];       // how much there is of the fine strokes on rock
+        float skirt;               // more than 0: on the strip that hangs from a tile's edge
     };
     struct LandPoint { LandOut out; float cut [[clip_distance]] [2]; };
 
@@ -27,6 +28,7 @@ nonisolated enum LandShader {
         LandPoint all;
         thread LandOut& o = all.out;
         o.p = p;
+        o.skirt = v.x & 0x8000 ? 1 : 0;
         o.fine = t.morph.w;
         o.at = clipOf(w, p);
         o.lean = mix(float2(v.lean), float2(v.above), m) / 127 * t.heights.z;
@@ -99,22 +101,26 @@ nonisolated enum LandShader {
 
     fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) {
         float3 up = float3(in.lean, sqrt(max(0.0, 1 - dot(in.lean, in.lean))));
-        float away = length(in.p), near = 1 - smoothstep(400.0, 900.0, away), wall = 1 - smoothstep(0.34, 0.72, up.z);
-        // (at the top and the foot of a wall `lean` is half that of the flat land beside it, and a kerb there ran down the wall in zigzags: near by the triangle's own slope counts too)
+        float away = length(in.p), near = 1 - smoothstep(400.0, 900.0, away), wall = (1 - smoothstep(0.34, 0.72, up.z)) * w.rise;
+        // (at the top and the foot of a wall `lean` is half that of the flat land beside it, and a kerb there ran down the wall in zigzags: near by the triangle's own slope counts too,
+        // but not on a tile's skirt, which has the ground's colour to hide a gap)
         float3 face = cross(dfdx(in.p), dfdy(in.p));
-        wall = max(wall, near * (1 - smoothstep(0.2, 0.5, abs(face.z) / max(1e-12, length(face))))) * w.rise;
+        float edge = w.satellite > 0 || in.skirt > 1e-4 ? 0 : near * (1 - smoothstep(0.2, 0.5, abs(face.z) / max(1e-12, length(face)))) * w.rise;
         // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
-        float4 ground = groundPicture(g, pages, in.p, 1 + 23 * wall);
+        float4 ground = groundPicture(g, pages, in.p, 1 + 23 * max(wall, edge));
+        // (a weir is steep, too, and stays water; a wall by the water does not mirror the sky)
+        wall = max(wall, edge * (1 - ground.a));
+        ground.a *= 1 - wall;
         float pixel = max(length(dfdx(in.p)), length(dfdy(in.p)));
         if (wall > 0 && w.satellite == 0) {
             float3 rock = w.dark > 0 ? float3(0.165, 0.168, 0.172) : float3(0.955, 0.958, 0.962);
-            // (a wall by a railway is no rock: near by it has the tone of the ground)
-            rock = mix(rock, g.plain.rgb, near);
+            // (a wall by a railway is no rock: near by it has the tone of the ground. In the dark halfway, or a cliff would be as black as the plain)
+            rock = mix(rock, g.plain.rgb, w.dark > 0 ? 0.5 * near : near);
             if (pixel < 34 * 0.12) {
                 float3 at = float3(groundMetres(g, in.p), (in.p.z + g.high) / max(0.05, w.rise));
                 float2 to = abs(up.xy) / max(1e-3, abs(up.x) + abs(up.y));
                 float strokes = rockStrokes(at, saturate((to - 0.25) * 2), pixel, in.fine);
-                rock *= w.dark > 0 ? 1 + 0.22 * strokes : 1 - 0.1 * strokes;
+                rock = w.dark > 0 ? rock + 0.036 * strokes : rock * (1 - 0.1 * strokes);
             }
             ground.rgb = mix(ground.rgb, rock, wall);
         }
