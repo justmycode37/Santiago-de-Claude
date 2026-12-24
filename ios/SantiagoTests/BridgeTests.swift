@@ -9,7 +9,7 @@ import Testing
 struct BridgeTests {
     struct Piece {
         var way: UInt8
-        var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0
+        var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0, isCut = false, isOpenBelow = false
         var line: [SIMD3<Double>]
     }
     struct Body {
@@ -29,7 +29,7 @@ struct BridgeTests {
             let p = l.map { frame.place(SIMD2($0.x, $0.y)) }
             return [steps(p.map { Int(($0.longitude * 4e6).rounded()) }), steps(p.map { Int(($0.latitude * 4e6).rounded()) }), steps(l.map { Int(($0.z * 100).rounded()) })]
         }
-        var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 }, pieces.map(\.structure), pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
+        var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) | ($0.isOpenBelow ? 128 : 0) }, pieces.map(\.structure), pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
         all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 }] + columns(bodies.flatMap(\.line))
         all += [steps(bodies.flatMap { b in b.line.map { _ in Int(b.left * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
         let raw = Data(word(UInt32(pieces.count)) + word(UInt32(bodies.count)) + all.flatMap { word(UInt32($0.count)) + $0 })
@@ -250,6 +250,70 @@ struct BridgeTests {
         #expect(bare(.roads, [SIMD2(0, 300), SIMD2(0, 300), SIMD2(3, 300)]) == [1..<3], "one of three metres is one all the same")
     }
 
+    /// Where no map has a bridge (Feldstrasse in Zug) the rails over the underpass are the deck's: the ground's picture has them only before and behind it, and the road below is no tunnel any more.
+    @Test func whatAnUnknownBridgeLeavesOnTheLand() throws {
+        let deck = Piece(way: 0, width: 3, isCut: true, line: [SIMD3(-10, 0, 424.5), SIMD3(10, 0, 424.5)]), i = try Self.index([deck]), square = BridgeIndex.key(Self.middle, 14), cuts = i.cuts(in: square)
+        #expect(cuts == [0] && i.cuts(in: TileKey(14, Int(square.x) + 1, Int(square.y))) == [])
+        func left(_ ways: BridgeFile.Ways, _ line: [SIMD2<Double>]) -> [ClosedRange<Double>]? { i.left(ways, by: cuts, line.count) { Self.frame.place(line[$0]) } }
+        let rails = try #require(left(.rails, [SIMD2(-100, 0.5), SIMD2(0, 0.5), SIMD2(100, 0.5)]))
+        #expect(rails.count == 2 && rails[0].lowerBound == 0 && rails[1].upperBound == 2, "\(rails)")
+        // They go on for 2.5 m below the deck's edge (it begins 10 m from the middle): a gap was seen between the two.
+        #expect(abs(rails[0].upperBound - 0.925) < 0.012 && abs(rails[1].lowerBound - 1.075) < 0.012, "\(rails)")
+        let many = try #require(left(.rails, stride(from: -100.0, through: 100, by: 1).map { SIMD2($0, 0) }))
+        #expect(many.count == 2 && abs(many[0].upperBound - 92.5) < 1.2 && abs(many[1].lowerBound - 107.5) < 1.2, "\(many)")
+        #expect(left(.rails, [SIMD2(-8, 0), SIMD2(8, 0)]) == [], "all of it is on the deck")
+        #expect(left(.rails, [SIMD2(-100, 6), SIMD2(100, 6)]) == nil, "the track beside it is not")
+        #expect(left(.roads, [SIMD2(-100, 0), SIMD2(100, 0)]) == nil && left(.rails, [SIMD2(0, -50), SIMD2(0, 50)]) == nil)
+        // A bridge the maps know of is left out by its own name (`bare`).
+        #expect(try Self.index([Piece(way: 0, line: deck.line)]).cuts(in: square) == [])
+    }
+
+    /// Below such a deck an underpass is a road on the land; but only there, and only one that is no real tunnel: the motorway's at Seelisberg, 249 m below a road over a brook, was drawn across the land for 2 km.
+    @Test func onlyWhatPassesBelowIsOpen() throws {
+        func index(_ isOpenBelow: Bool) throws -> BridgeIndex {
+            try Self.index([0, 8].map { Piece(way: 0, width: 3, isCut: true, isOpenBelow: isOpenBelow, line: [SIMD3(-10, $0, 424.5), SIMD3(10, $0, 424.5)]) })
+        }
+        func open(_ i: BridgeIndex, _ line: [SIMD2<Double>]) -> [ClosedRange<Double>] { i.open(below: i.cuts(in: BridgeIndex.key(Self.middle, 14)), line.count) { Self.frame.place(line[$0]) } }
+        let i = try index(true)
+        #expect(open(i, [SIMD2(0, -10), SIMD2(0, 18)]) == [0...1], "from one portal to the other")
+        #expect(open(i, [SIMD2(30, -50), SIMD2(30, 50)]) == [], "it is beside them")
+        // 2 km of it: from 4 m before the one to 4 m behind the other, and what is between the two.
+        let long = open(i, [SIMD2(0, -1000), SIMD2(0, 1000)])
+        #expect(long.count == 1 && abs(long[0].lowerBound * 2000 - 996) < 1.5 && abs(long[0].upperBound * 2000 - 1012) < 1.5, "\(long)")
+        #expect(open(try index(false), [SIMD2(0, -1000), SIMD2(0, 1000)]) == [], "one far below the land stays a tunnel")
+    }
+
+    /// Feldstrasse in Zug: a train goes straight over the road, 6.9 m above it, on each of the tracks, and one on the road stays below.
+    @Test func feldstrasseHasItsBridge() throws {
+        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        // (the middle of the crossing; the tracks run to the north and a little to the east)
+        let place = CLLocationCoordinate2D(latitude: 47.17995, longitude: 8.51651)
+        // (the paths beside them have decks of their own)
+        let decks = i.cuts(in: BridgeIndex.key(place, 16)).filter { k in i.file.pieces[k].way == .rail && i.file.points[i.file.pieces[k].points].contains { let p = BridgeFile.place($0); return hypot((p.latitude - place.latitude) * 111_320, (p.longitude - place.longitude) * 75_700) < 30 } }
+        #expect(decks.count >= 4, "\(decks.count) tracks")
+        for k in decks {
+            let r = i.file.pieces[k].points, a = i.file.points[r.lowerBound], b = i.file.points[r.upperBound - 1], p = BridgeFile.place(BridgeFile.Point((a.x + b.x) / 2, (a.y + b.y) / 2, 0)), along = SIMD2(Double(b.x - a.x) * 0.68, Double(b.y - a.y))
+            let s = try #require(i.on(.rails, at: p, toward: along))
+            #expect(abs(i.height(s, at: p) { _ in 417.6 } - 424.5) < 0.4)
+            #expect(i.carries(.roads, at: p, toward: SIMD2(along.y, -along.x)) == nil)
+        }
+    }
+
+    /// In the app's file the road below Feldstrasse's tracks is open, and nothing that lies far below the land: the motorway at Seelisberg, a railway near Bellinzona, the tram at Schwamendingen, the railway at Zürich's airport.
+    @Test func realTunnelsStayClosed() throws {
+        let i = BridgeIndex(try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))))
+        func open(_ lat: Double, _ lon: Double) -> Int {
+            // (eight lines of 100 m through the place, whichever way the tunnel runs)
+            let f = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon)), cuts = i.cuts(in: BridgeIndex.key(CLLocationCoordinate2D(latitude: lat, longitude: lon), 14))
+            return (0..<8).count { k in
+                let d = SIMD2(cos(Double(k) * .pi / 8), sin(Double(k) * .pi / 8)) * 50
+                return !i.open(below: cuts, 2) { f.place($0 == 0 ? -d : d) }.isEmpty
+            }
+        }
+        #expect(open(47.17995, 8.51651) > 0)
+        for (lat, lon) in [(46.9606, 8.5266), (46.1449, 8.9894), (47.4060, 8.5636), (47.4511, 8.5647)] { #expect(open(lat, lon) == 0, "\(lat), \(lon)") }
+    }
+
     /// Two tracks side by side lie on one body, which carries them: it is under both, and theirs has no underside of its own.
     @Test func twoTracksShareABody() throws {
         let a = [SIMD3(-100, 2, 540.0), SIMD3(100, 2, 540)], b = a.map { SIMD3($0.x, -2, 540.3) }
@@ -262,7 +326,7 @@ struct BridgeTests {
     @Test func theAppsFileIsThere() throws {
         let f = try #require(BridgeFile(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))), i = BridgeIndex(f)
         #expect(f.pieces.count > 55_000 && f.bodies.count > 1000)
-        for (lat, lon, way, height, off) in [(46.95061, 7.44848, .road, 545.0, 5.0), (46.68095, 9.67598, .narrow, 1052.5, 2.5), (47.38508, 8.51704, .road, 411, 5)] as [(Double, Double, BridgeFile.Way, Double, Double)] {
+        for (lat, lon, way, height, off) in [(46.95061, 7.44848, .road, 545.0, 5.0), (46.68095, 9.67598, .narrow, 1052.5, 2.5), (47.38508, 8.51704, .road, 411, 5), (46.94845, 7.45875, .road, 520, 1)] as [(Double, Double, BridgeFile.Way, Double, Double)] {
             var best = Double.infinity, found = 0.0
             i.each(at: CLLocationCoordinate2D(latitude: lat, longitude: lon), room: 2) { s in if f.pieces[s.piece].way == way, s.beside < best { (best, found) = (s.beside, s.height) } }
             #expect(abs(found - height) < off, "\(found) for \(height)")
@@ -277,11 +341,34 @@ struct BridgeTests {
             }
         }
         #expect(lost == 0)
-        // A bridge ends at the land, not at its abutment some metres before: a motorway in Basel is led on by 6 m (swisstopo's height service has 259.8 m there). A staircase that would go on through a house is as the survey has it.
-        for (id, lon, lat, height) in [(0x7BA6B00A, 7.6133635, 47.558942, 259.8), (0x1E416D49, 8.57524325, 47.41466975, 429.97)] as [(UInt32, Double, Double, Double)] {
+        // A bridge ends at the land, not at its abutment some metres before: a motorway in Basel goes on over a last piece of 13 m, which swisstopo's 3D tiles lack (its height service has 259.8 m at the end). A staircase that would go on through a house is as the survey has it.
+        for (id, lon, lat, height) in [(0x0CD610E8, 7.6133662, 47.5589384, 259.8), (0x1E416D49, 8.57524325, 47.41466975, 429.97)] as [(UInt32, Double, Double, Double)] {
             let piece = try #require(f.pieces.first { $0.id == id }), end = f.points[piece.points.upperBound - 1], at = BridgeFile.place(end), metre = 111_320.0
             #expect(!piece.goesOn.last && hypot((at.longitude - lon) * metre * cos(lat * .pi / 180), (at.latitude - lat) * metre) < 0.3, "\(id)")
             #expect(Double(end.z) / 100 > height - 0.3 && Double(end.z) / 100 < height + 0.7, "\(end.z)")
         }
+        // A funicular is too steep for that: its decks go on along its own track, as at Andermatt's and Les Marécottes' (2.1 m over the land before, to which the app brought the deck down while the car stayed up).
+        for id in [0x55A7E568, 0x574BE3B4] as [UInt32] {
+            let piece = try #require(f.pieces.first { $0.id == id })
+            #expect(piece.goesOn == BridgeFile.Ends(first: true, last: true), "\(id)")
+        }
+    }
+
+    /// What the towns with the most bridges cost: all within 1,500 m and the long ones within 6 km, which is as far as they are drawn. That is all round, more than any picture has. (The world draws 700,000 triangles at most.)
+    @Test(arguments: [("Zürich HB", 47.3787, 8.5390), ("Bern", 46.9489, 7.4391), ("Basel", 47.5474, 7.5896)]) func theTownsStayLight(name: String, lat: Double, lon: Double) throws {
+        func triangles(_ data: Data) throws -> (near: Int, far: Int) {
+            let i = BridgeIndex(try #require(BridgeFile(data))), at = LocalFrame(CLLocationCoordinate2D(latitude: lat, longitude: lon))
+            var near = 0, far = 0
+            for (k, c) in i.cells {
+                let dx = max(0, max(c.rect.west - at.x, at.x - c.rect.east)) / at.metre, dy = max(0, max(c.rect.north - at.y, at.y - c.rect.south)) / at.metre, away = (dx * dx + dy * dy).squareRoot()
+                for isLong in [true, false] where away < (isLong ? 6000 : 1500) {
+                    let n = BridgeMesh(i, k, isLong: isLong) { _, _ in c.low - 6 }.indices.count / 3
+                    if away < 1500 { near += n } else { far += n }
+                }
+            }
+            return (near, far)
+        }
+        let n = try triangles(try RepoFiles.data("ios/Santiago/Resources/Data/Map/bridges.bin"))
+        #expect(n.near + n.far < 115_000, "\(n)")
     }
 }

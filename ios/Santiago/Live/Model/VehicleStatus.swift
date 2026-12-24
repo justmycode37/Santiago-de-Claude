@@ -79,7 +79,11 @@ nonisolated enum VehicleStatus {
         func on(_ k: Int) -> Int? { at.indices.contains(k) && path.indices.contains(at[k]) ? at[k] : nil }
         if p.state == .at { return on(i).map { path[$0] } ?? here }
         guard let next = p.nextSeq, let j = trip.calls.firstIndex(where: { Int($0.seq) == next }), j > i else { return nil }
-        if let a = on(i), let b = on(j), b > a { return LiveLine(Array(path[a...b])).point(atShare: p.frac) }
+        if let a = on(i), let b = on(j), b > a {
+            // (a funicular's car is where the map draws it)
+            let way = Array(path[a...b]), line = trip.line.mode == .funicular ? FunicularTracks.app.line(way) : LiveLine(way)
+            return line.point(atShare: VehicleMotion.onRope(p.frac, nil, line))
+        }
         return LiveLine([here, trip.calls[j].quay.pos.coordinate]).point(atShare: p.frac)
     }
 

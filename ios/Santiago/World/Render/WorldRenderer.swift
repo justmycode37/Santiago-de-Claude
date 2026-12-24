@@ -27,8 +27,8 @@ final class WorldRenderer {
     var isBuilt: Bool { compose != nil && waiting.isEmpty && building == 0 }
     private var building = 0
     private var targets: Targets?
-    /// 0 while the flat map is seen, 1 once the world is all there is.
-    private(set) var blend = 0.0 { didSet { context.isSeen = blend > 0 } }
+    /// 0 while the flat map is seen, 1 once the world is all there is. (Set here only, and by tests.)
+    var blend = 0.0 { didSet { context.isSeen = blend > 0 } }
     /// The share of the targets this frame is drawn into.
     private var part = SIMD2<Float>(1, 1)
     private var drawn = false

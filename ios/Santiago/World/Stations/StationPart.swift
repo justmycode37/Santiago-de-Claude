@@ -52,7 +52,7 @@ final class StationPart: WorldPart, WorldRails {
     private var picture: (any MTLTexture)? { alphabet.picture }
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, tail: (any MTLRenderPipelineState)?, well: (any MTLRenderPipelineState)?
     private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
-    private var sheet: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
+    private var sheet: (any MTLRenderPipelineState)?, cover: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private var gpu: WorldGPU?
     private weak var world: WorldContext?
 
@@ -97,9 +97,9 @@ final class StationPart: WorldPart, WorldRails {
         async let tail = gpu.pipeline(l, "stationVertex", "stationTail", blend: .over), well = gpu.pipeline(l, "wellVertex", "wellFragment")
         async let letter = gpu.pipeline(l, "letterVertex", "letterFragment", blend: .over), glass = gpu.pipeline(l, "stationVertex", "glassFragment", blend: .over)
         async let wire = gpu.pipeline(l, "wireVertex", "wireFragment", blend: .over), sheet = gpu.pipeline(l, "stationVertex", "sheetFragment")
-        async let shadow = gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
+        async let cover = gpu.pipeline(l, "stationVertex", "sheetCover", blend: .unseen), shadow = gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
         (self.solid, self.fading, self.tail, self.well) = try await (solid, fading, tail, well)
-        (self.letter, self.glass, self.wire, self.sheet, self.shadow) = try await (letter, glass, wire, sheet, shadow)
+        (self.letter, self.glass, self.wire, self.sheet, self.cover, self.shadow) = try await (letter, glass, wire, sheet, cover, shadow)
         await drawn
         self.gpu = gpu
         draws.reserveCapacity(256); near.reserveCapacity(64); measured.reserveCapacity(256)
@@ -291,9 +291,16 @@ final class StationPart: WorldPart, WorldRails {
     }
 
     func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? {
-        for s in tracks { if let h = s.rails?.height(at: p) { return (h, s.before) } }
-        return nil
+        Self.one(of: tracks.compactMap { s in s.rails?.height(at: p).map { ($0, s.before) } })
     }
+
+    /// Two stations beside each other both draw the track between them, each as much nearer as the land is off at its own place: what stands on it does by the larger, or its lower part is hidden behind the other's.
+    nonisolated static func one(of found: [(height: Double, before: Float)]) -> (height: Double, before: Float)? {
+        found.first.map { f in (f.height, found.reduce(f.before) { abs($1.height - f.height) < 2 ? max($0, $1.before) : $0 }) }
+    }
+
+    /// Of all that are up.
+    var drawn: [StationRails] { tracks.compactMap(\.rails) }
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
@@ -347,7 +354,7 @@ final class StationPart: WorldPart, WorldRails {
     var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double) {
         let details = near.reduce(0) { n, s in
             let m = s.station.mesh
-            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 2) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
+            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 3) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
         }
         return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
     }
@@ -366,6 +373,9 @@ final class StationPart: WorldPart, WorldRails {
             details(e, frame, shadow, \.panes, copies: 4) { _ in 1 }
             details(e, frame, tail, \.tails) { $0.tails }
             if let picture { e.setFragmentTexture(picture, index: 4); details(e, frame, letter, \.letters) { $0.detail } }
+        case .moving:
+            e.setDepthStencilState(world.gpu.nearest)
+            details(e, frame, cover, \.panes) { _ in 1 }
         case .glass:
             details(e, frame, glass, \.glass) { $0.detail }
             details(e, frame, wire, \.wires) { $0.detail }

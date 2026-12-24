@@ -30,15 +30,6 @@ enum StationShader {
         int well [[flat]];
     };
 
-    /// As if it stood this much higher, metres, but only for what hides what: the land is drawn simpler than it is, flattens the steps between
-    /// platforms and tracks, and would poke through. The way a ray saves by that depends on the ray alone: so a station's own things, and
-    /// vehicles that do the same, keep their order. (`Place.c`: `StationPart.before`, more where the land is still coarse)
-    inline float4 forward(float4 at, float3 p, float by) {
-        float d = length(p), nearer = min(by * d / max(-p.z, 0.02 * d), 4 * by);
-        at.z *= d / max(d - nearer, d * 0.5);
-        return at;
-    }
-
     inline Out cornerOut(Corner c, constant World& w, constant Place& place) {
         Out o;
         o.p = place.at(float3(c.x, c.y, c.z) * place.b);
@@ -182,6 +173,9 @@ enum StationShader {
         float3 n = normalize(in.n);
         return sheetOf(w, dot(n, in.p) > 0 ? -n : n, in.p);
     }
+
+    /// All four samples, for the depth (`WorldPass.moving`).
+    fragment void sheetCover() {}
 
     struct Shadow { float4 at [[position]]; float much; };
     /// The soft shadow of such a roof on the platform, as the houses' canopies have it: four times, each a little to another side. (`v`: how high over the platform)
