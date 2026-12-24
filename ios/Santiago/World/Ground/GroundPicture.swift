@@ -163,8 +163,8 @@ final class GroundPicture {
     var isReady: Bool { pages.wanted > 0 && pages.lacking * 5 <= pages.wanted }
     /// All of them, and each fully shown.
     var isWhole: Bool { pages.wanted > 0 && pages.lacking == 0 && !pages.moving }
-    /// Pages are being made, wait to be copied, or are missing and can be had.
-    var isAtWork: Bool { maker.isAtWork || pages.isWaiting }
+    /// Pages are being made, wait to be copied, still fade in, or are missing and can be had.
+    var isAtWork: Bool { maker.isAtWork || pages.isWaiting || pages.moving }
     /// Somewhere nothing of it is there yet, or only far too coarsely.
     var isBare: Bool { pages.wanted == 0 || pages.bare > 0 }
     var numbers: (wanted: Int, missing: Int, strain: Double) { (pages.wanted, pages.lacking, pages.strain) }

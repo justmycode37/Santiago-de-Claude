@@ -170,20 +170,36 @@ final class GroundMaker {
     }
 
     /// The tiles a page is made of: four photos, or one of the map and one of its relief.
-    private func needs(_ kind: Kind, _ page: TileKey) -> [TileQueue.Job] {
-        if kind == .photo { return (0..<4).map { TileQueue.Job(source: sources[0], key: GroundPages.child(page, $0)) } }
-        let k = page.level > 14 ? GroundPages.parent(page, up: Int(page.level) - 14) : page
-        // (there is no relief worth drawing further out)
-        return page.level < 10 ? [TileQueue.Job(source: sources[1], key: k)] : [TileQueue.Job(source: sources[1], key: k), TileQueue.Job(source: sources[2], key: k)]
+    private func needs(_ kind: Kind, _ page: TileKey) -> [TileQueue.Job] { (0..<count(kind, page)).map { need(kind, page, $0) } }
+    // (there is no relief worth drawing further out)
+    private func count(_ kind: Kind, _ page: TileKey) -> Int { kind == .photo ? 4 : page.level < 10 ? 1 : 2 }
+    private func need(_ kind: Kind, _ page: TileKey, _ i: Int) -> TileQueue.Job {
+        if kind == .photo { return TileQueue.Job(source: sources[0], key: GroundPages.child(page, i)) }
+        return TileQueue.Job(source: sources[1 + i], key: page.level > 14 ? GroundPages.parent(page, up: Int(page.level) - 14) : page)
     }
 
     /// Pages are being made, or wait to be copied.
     var isAtWork: Bool { !making.isEmpty || !ready.isEmpty }
 
-    /// That page cannot be had for now: one of its tiles was asked for in vain.
+    /// That page cannot be had for now: one of its tiles was asked for in vain, and it was not drawn at an earlier visit either.
     func lacks(_ kind: Kind, _ page: TileKey, _ feed: TileFeed) -> Bool {
-        !sources.isEmpty && needs(kind, page).contains { feed.hasFailed($0) && tiles[$0] == nil && !nothing.contains($0) }
+        // (asked for every page that is missing, and those above it, in each frame)
+        guard feed.hasFailures, !sources.isEmpty else { return false }
+        let isLost = (0..<count(kind, page)).contains { i in
+            let job = need(kind, page, i)
+            return tiles[job] == nil && !nothing.contains(job) && feed.hasFailed(job)
+        }
+        return isLost && !mayBeKept(kind, page)
     }
+    /// It was drawn before and is on the disk, or that is not known yet.
+    private func mayBeKept(_ kind: Kind, _ page: TileKey) -> Bool {
+        guard kind != .photo, cacheFolder != nil, !cacheMissed.contains(page) else { return false }
+        // (no shelf: which bridges it leaves out, or how it is drawn, is being read)
+        guard let shelf = shelf(kind, page) else { return true }
+        return shelf.isOnDisk(page) != false
+    }
+    /// Where a page is kept. Those below `BridgePart.level` look the same with and without bridges and share a shelf, also while it is not known which bridges there are.
+    private func shelf(_ kind: Kind, _ page: TileKey) -> TileShelf? { pageShelf(for: kind, usesDecks: kind.look != kind.coarse && page.level >= BridgePart.level) }
 
     func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool) -> Bool {
         let feed = world.feed, count = world.gpu.ring.frame
@@ -215,16 +231,12 @@ final class GroundMaker {
         for w in wishes.prefix(48) { hash.combine(w.key) }
         let now = hash.finalize(), isNew = seen != version || looked != now
 
-        // Pages below BridgePart.level render identically with or without decks, so they always share the bridge-free coarse shelf even while `awaitsDecks` holds.
-        let coarseShelf = pageShelf(for: kind, usesDecks: false)
-        let fineShelf = kind.look != kind.coarse ? pageShelf(for: kind, usesDecks: true) : coarseShelf
-        func shelf(for key: TileKey) -> TileShelf? { key.level < BridgePart.level ? coarseShelf : fineShelf }
         let maxWorkers = 4
         if !free.isEmpty, making.count < maxWorkers {
             for w in wishes {
                 if free.isEmpty || making.count >= maxWorkers { break }
                 if making[w.key] != nil || ready.contains(where: { $0.key == w.key }) { continue }
-                let pageShelf = shelf(for: w.key)
+                let pageShelf = shelf(kind, w.key)
                 if let pageShelf, !cacheMissed.contains(w.key), pageShelf.isOnDisk(w.key) != false {
                     makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
                     continue
@@ -241,7 +253,7 @@ final class GroundMaker {
         if due, !isBusy {
             missing.removeAll(keepingCapacity: true)
             for w in wishes.prefix(48) {
-                if let pageShelf = shelf(for: w.key), !cacheMissed.contains(w.key) {
+                if let pageShelf = shelf(kind, w.key), !cacheMissed.contains(w.key) {
                     let onDisk = pageShelf.isOnDisk(w.key)
                     if onDisk == true { continue }
                     if onDisk == nil { scanning = true; continue }

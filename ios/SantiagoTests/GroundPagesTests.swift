@@ -144,7 +144,7 @@ import Testing
                 making.removeAll { m in !p.wishes.contains { $0.key == m.key } }
                 for m in making where m.ready <= n && never(m.key) { failed.insert(m.key) }
                 making.removeAll { failed.contains($0.key) }
-                for w in p.wishes.prefix(32) where making.count < 4 && !failed.contains(w.key) && !making.contains(where: { $0.key == w.key }) { making.append((w.key, n + 6)) }
+                for w in p.wishes where making.count < 4 && !failed.contains(w.key) && !making.contains(where: { $0.key == w.key }) { making.append((w.key, n + 6)) }
                 if let next = making.firstIndex(where: { $0.ready <= n }), p.take(making[next].key, count: n) != nil {
                     made.append(making[next].key)
                     p.made(making.remove(at: next).key, at: f.time, count: n)
