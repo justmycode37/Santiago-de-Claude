@@ -98,7 +98,7 @@ private struct TripStrip: View {
     @State private var asks = false
 
     var body: some View {
-        let isLarge = typeSize.isAccessibilitySize // (then the badge stands over the words, and nothing of them is cut)
+        let isLarge = typeSize.isAccessibilitySize // (then the badge stands over the words, which get a line more)
         let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
         HStack(spacing: 0) {
             Button { app.showGuide(trip.id) } label: {
@@ -106,8 +106,8 @@ private struct TripStrip: View {
                     if let line = trip.line { LineBadge(line, icon: true) } else { Image(systemName: trip.symbol).font(.title3).frame(width: 30) }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: trip.title).font(.body.weight(.semibold)).foregroundStyle(trip.isAlert ? Palette.alert : .primary)
-                            .lineLimit(isLarge ? 4 : 2).minimumScaleFactor(0.85).contentTransition(.numericText())
-                        if !trip.detail.isEmpty { Text(line: trip.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(isLarge ? 3 : 1) }
+                            .lineLimit(isLarge ? 3 : 2).minimumScaleFactor(0.85).contentTransition(.numericText())
+                        if !trip.detail.isEmpty { Text(line: trip.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
