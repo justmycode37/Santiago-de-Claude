@@ -616,6 +616,10 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
             j = a + int(np.nanargmax(places.over[a:b]))
             left.append([name, f"{l.t['id'][i]:08X}", round(places.p[j, 0], 1), round(places.p[j, 1], 1), round(places.s[b - 1] - places.s[a], 1), round(float(places.over[j]), 1), w])
         print(f"{name}: {len(new)} parts of ways hang over the land without a bridge and get one ({sum(bridge_gaps.run(n[3])[-1] for n in new) / 1000:.1f} km); left: " + (", ".join(f"{n} {w}" for w, n in collections.Counter(no.values()).most_common()) or "none"))
+    # (where a bridge was led on straight and its road turns, the road's own line is a little beside it)
+    twice = {n - len(lines) for n, _, _ in bridge_gaps.doubles([*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)], [n >= len(lines) for n in range(len(lines) + len(out))])}
+    out = [o for n, o in enumerate(out) if n not in twice]
+    print(f"{len(twice)} of them would lie on another deck and are left out")
     over = {}
     while True:
         joined = joins([*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)])[len(lines):]
@@ -637,10 +641,18 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
     out += bridge_gaps.single([m[2] for m in more])
     print(f"{len(more)} ends of funiculars go on along the track to the land, by {np.median([bridge_gaps.run(m[2][3])[-1] - bridge_gaps.ONTO for m in more]):.1f} m")
     named = lambda: ([*ids, *(n[0] for n in out)], [*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)])
-    out += (more := bridge_gaps.linked(road, *(now := named()[1:]), joins(*now)))
-    print(f"{len(more)} roads that ended in the air beside another one on a bridge are joined to it along the survey's link")
+    links = 0
+    while more := bridge_gaps.linked(road, *(now := named()[1:]), joins(*now)): out, links = out + more, links + len(more)
     more, no = bridge_gaps.onward(rail, road, *(now := named()), joins(*now[1:]), {(int(i, 16), e) for i, e in BY_EYE})
     out += (more := bridge_gaps.single(more))
+    # (one may only reach what the last step has led on, or what `make` leads on to close a joint)
+    def closed():
+        k, w, l = named()[1:]
+        j = joins(k, w, l)
+        for i, e, q in bridge_gaps.open_gaps(k, l, j): l[i] = np.concatenate([l[i], [q]] if e else [[q], l[i]])
+        return k, w, l, j
+    while late := bridge_gaps.linked(road, *closed()): out, links = out + late, links + len(late)
+    print(f"{links} roads that ended in the air beside another one on a bridge are joined to it along the survey's link")
     print(f"{len(more)} ends in the air go on along their way to the land, by {np.median([bridge_gaps.run(m[3])[-1] for m in more]):.1f} m; left: " + ", ".join(f"{n} {w}" for w, n in collections.Counter(m[5] for m in no).most_common()))
     left += [["rail" if k in (RAIL, NARROW, TRAM) else "road", f"{i:08X}", round(float(q[0]), 1), round(float(q[1]), 1), long, round(over, 1), w] for i, k, q, long, over, w in no]
     # (and what a landmark has in its own model)
