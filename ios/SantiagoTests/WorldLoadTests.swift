@@ -298,9 +298,11 @@ import Testing
         let afterTwoSec = burst.start(now: 102.2, upTo: 1, maxSlow: 0, matching: { $0.source == 1 })
         #expect(afterTwoSec.count == 1, "16 simultaneous bare 503s must pause only 2 s, not escalate to 30 s")
         // A NEW request started after the 2 s pause failing with bare 503 escalates to 4 s (until t=106.2).
-        burst.finish(afterTwoSec[0], .unavailable, now: 102.2)
-        #expect(burst.start(now: 105.5, upTo: 4, maxSlow: 0, matching: { $0.source == 0 || $0.source == 1 }).isEmpty, "next failure after 2 s pause must escalate to 4 s")
-        #expect(burst.start(now: 106.3, upTo: 1, maxSlow: 0, matching: { $0.source == 0 }).count == 1)
+        if let afterTwo = afterTwoSec.first {
+            burst.finish(afterTwo, .unavailable, now: 102.2)
+            #expect(burst.start(now: 105.5, upTo: 4, maxSlow: 0, matching: { $0.source == 0 || $0.source == 1 }).isEmpty, "next failure after 2 s pause must escalate to 4 s")
+            #expect(burst.start(now: 106.3, upTo: 1, maxSlow: 0, matching: { $0.source == 0 }).count == 1)
+        }
 
         // 3. WorldContext.lean updates feed.isConstrained immediately (even before the first LandPart.prepare frame).
         guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
@@ -423,10 +425,11 @@ import Testing
     // MARK: Piece 2 — Availability bitmaps + middle-first ranking
 
     /// Bundled `world-index.bin` covers major Swiss hubs, rejects corrupt headers, and degrades to nil on unknown release dates.
-    @Test func worldIndexCoversSwissHubsAndRejectsInvalidData() throws {
+    @Test func worldIndexCoversSwissHubsAndRejectsInvalidData() async throws {
         #expect(WorldIndex(Data()) == nil)
         #expect(WorldIndex(Data("BAD!".utf8) + Data(count: 64)) == nil)
         let idx = try #require(WorldIndex.app)
+        await idx.warm()
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
         let lauterbrunnen = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
@@ -445,7 +448,8 @@ import Testing
     }
 
     /// `BuildingChoice.wishes` skips known-absent Alpine cells (cutting >50% of 403s in Lauterbrunnen) and ranks screen-center cells ahead of edge cells.
-    @Test func buildingChoiceFiltersAbsentCellsAndRanksMiddleFirst() throws {
+    @Test func buildingChoiceFiltersAbsentCellsAndRanksMiddleFirst() async throws {
+        await WorldIndex.app?.warm()
         let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
         let cam = MapCamera(middle: lauter, zoom: 14.2, pitch: 60, bearing: 180, size: CGSize(width: 402, height: 874))
         let f = WorldFrame(cam, anchor: LocalFrame(lauter), shift: 800, rise: 1)
@@ -481,8 +485,9 @@ import Testing
     }
 
     /// `BuildingSource` and `TreeSource` return `nil` for cells proven absent in `world-index.bin`, preventing 403 fetches.
-    @Test func sourcesSkipAbsentCellsInWorldIndex() throws {
+    @Test func sourcesSkipAbsentCellsInWorldIndex() async throws {
         let idx = try #require(WorldIndex.app)
+        await idx.warm()
         let sb3 = BuildingSets.built.sets[0]
         let bSrc = BuildingSource(sets: .built)
         let lauter = CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091)
