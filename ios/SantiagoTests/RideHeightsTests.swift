@@ -299,7 +299,8 @@ struct WorldRidesTests {
         let a = CLLocationCoordinate2D(latitude: 47 + Double(n) * 0.001, longitude: 8), points = stride(from: 0, through: metres, by: 100).map { LiveGeo.offset(a, east: $0, north: 0) }
         return RideWay(behind: nil, now: EncodedPath(Polyline.encode(points, precision: Polyline.hopPrecision)), next: nil, mode: mode, length: LiveLine(points).lengthKm * 1000, back: 0)
     }
-    private func rides(idle: Double = 20) -> WorldRides { WorldRides(idle: idle, fresh: 600) { WorldRides.Files() } }
+    /// (none goes because of other tests, which may keep the main thread for a minute)
+    private func rides(idle: Double = 600) -> WorldRides { WorldRides(idle: idle, fresh: 600) { WorldRides.Files() } }
     /// Counted by looks, not by the clock: other tests keep the main thread for many seconds at a time.
     private func until(_ looks: Int = 1500, _ what: () -> Bool) async -> Bool {
         for _ in 0..<looks { if what() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
