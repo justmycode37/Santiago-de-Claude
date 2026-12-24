@@ -19,11 +19,20 @@ struct JourneyFare: View {
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(FareStore.self) private var fares
-    @State private var isOpen = false
+    @State private var isOpen: Bool
     /// What was typed in place of the fare that is known.
     @State private var typed: String?
     @State private var isAsking = false
     @State private var status: String?
+
+    init(journey: Journey) {
+        self.journey = journey
+        #if DEBUG
+        _isOpen = State(initialValue: JourneyScenes.unfolded.contains("fare"))
+        #else
+        _isOpen = State(initialValue: false)
+        #endif
+    }
 
     private var half: Bool { fares.profile.hasHalfFare == true }
     private var quote: FareQuote? { store.fares[journey.ridesKey] }

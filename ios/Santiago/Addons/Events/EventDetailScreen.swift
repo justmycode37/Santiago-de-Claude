@@ -78,8 +78,8 @@ struct EventDetailScreen: View {
             Text(LocalizedStringKey(event.cat.label)).textCase(.uppercase).type(13, 700, tracking: 0.52).foregroundStyle(color.mix(with: Palette.barText, by: 0.55, in: .device))
             Text(verbatim: event.title).type(28, 700, line: 32.2, tracking: -0.28).padding(.top, 6).padding(.bottom, 18).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 0) {
-                row(WebIcon.EventPage.when, PartsText(event.whenLine), isOver ? Text("This event is over") : nil)
-                row(WebIcon.EventPage.where, Text(verbatim: event.venue), event.venue.localizedStandardContains(event.city) ? nil : Text(verbatim: event.city))
+                row(WebIcon.EventPage.time, PartsText(event.whenLine), isOver ? Text("This event is over") : nil)
+                row(WebIcon.EventPage.place, Text(verbatim: event.venue), event.venue.localizedStandardContains(event.city) ? nil : Text(verbatim: event.city))
                 row(WebIcon.EventPage.cost, Text(verbatim: EventPhrases.text(event.cost)), Text(verbatim: EventPhrases.text(event.attendance)))
             }
             .padding(EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14))

@@ -19,7 +19,12 @@ enum OutdoorScenes {
         "ski-area": { app, id in on(.ski); await area(app, .ski, id) },
         "ski-area-full": { app, id in on(.ski); await area(app, .ski, id); app.detent = .full },
         "ski-lift": { app, name in on(.ski); await lift(app, .ski, zermattID, name.isEmpty ? "Sunnegga" : name) },
-        "ski-place": { app, _ in on(.ski); if let a = await load(.ski, zermattID), !a.places.isEmpty { app.open(.outdoor(.place(.ski, a.id, 0)), at: a.places[0].point.coordinate) } },
+        "ski-place": { app, _ in
+            on(.ski)
+            guard let at = await load(.ski, zermattID)?.places.first?.point.coordinate else { return }
+            app.map.setCamera(center: at, zoom: 15, duration: 0)
+            app.open(.outdoor(.place(.ski, zermattID, 0)), at: at)
+        },
         // a spot held on the slopes: the pin's card
         "ski-pin": { app, _ in
             on(.ski)

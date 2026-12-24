@@ -93,6 +93,11 @@ enum JourneyScenes {
         },
         "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .mid },
         "journey-more": { app, trip in showsMore = true; await one(app, trip) },
+        "journey-fare": { app, trip in // with trip history on, unfolded
+            app.settings.settings.fareTracking = true
+            (showsMore, unfolded) = (true, ["fare"])
+            await one(app, trip)
+        },
         "journey-direction": { app, trip in step = StepFocus(step: 0, direction: 1); await one(app, trip); app.detent = .mid },
         "journey-half": { app, trip in await one(app, trip); app.detent = .mid },
         "journey-shared": { app, trip in

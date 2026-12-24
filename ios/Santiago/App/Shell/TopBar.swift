@@ -92,8 +92,8 @@ private struct TripAsks: ViewModifier {
 }
 
 extension AppModel {
-    /// The home sheet is up: nothing else is in the sheet, and nothing is typed or picked.
-    func isHomeOpen(_ search: SearchStore) -> Bool { inSheet == nil && panel == nil && !showsCourses && !searching && search.list == nil && search.pickingOnMap == nil && !askingLocation }
+    /// The home sheet is up: nothing else is in the sheet or stands on the map, and nothing is typed or picked.
+    func isHomeOpen(_ search: SearchStore) -> Bool { inSheet == nil && panel == nil && bubble == nil && !showsCourses && !searching && search.list == nil && search.pickingOnMap == nil && !askingLocation }
     /// The guide of the trip under way is what the sheet shows.
     func isGuiding(_ tracking: TrackingStore) -> Bool { if case .tracking = inSheet { tracking.isTracking } else { false } }
 }

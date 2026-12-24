@@ -152,7 +152,7 @@ const GROUPS = [
   }],
   ["Event", "src/extensions/events: the kinds of events", 2, events],
   ["EventPage", "src/extensions/events: the rows of an event's page", 2.4, Object.fromEntries([...read("src/extensions/events/index.ts").matchAll(/evRow\('([^']+)'/g)]
-    .map(([, svg], i) => [["when", "where", "cost"][i], `<svg viewBox="0 0 24 24">${svg}</svg>`]))],
+    .map(([, svg], i) => [["time", "place", "cost"][i], `<svg viewBox="0 0 24 24">${svg}</svg>`]))],
   ["Hike", "src/extensions/hiking: a hike's card, beside those of a place's", 2.2, (({ file, swap, trash }) => ({ file, swap, trash }))(constant("src/extensions/hiking/index.ts", "ICON", { svg: path, GLYPH: "" }))],
   ["Sport", "src/extensions/ski and mtb: on the slopes and the trails", 2, {
     ski: constant("src/extensions/ski/index.ts", "SKIER"), bike: constant("src/extensions/mtb/index.ts", "BIKE"), map: constant("src/extensions/ski/index.ts", "MAP_ICON"),

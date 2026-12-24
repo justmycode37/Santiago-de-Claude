@@ -21,7 +21,7 @@ struct EventsScreen: View {
             SetFind("Search events", text: $query)
         } content: {
             SetGroup {
-                SetChoice(WebIcon.EventPage.when.on(Palette.navy), Text("Date"), value: $date, choices: EventDateFilter.allCases.map { ($0, Text(LocalizedStringKey($0.label))) })
+                SetChoice(WebIcon.EventPage.time.on(Palette.navy), Text("Date"), value: $date, choices: EventDateFilter.allCases.map { ($0, Text(LocalizedStringKey($0.label))) })
                 SetChoice(WebIcon.K.list.on(Palette.navy), Text("Sort by"), value: $order, choices: [(.nearest, Text("Nearest first")), (.soonest, Text("Soonest first"))])
                     .setLine()
             }

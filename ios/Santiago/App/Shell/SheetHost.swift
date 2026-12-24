@@ -61,6 +61,7 @@ struct SheetHost: View {
         .onChange(of: wanted, initial: true) { _, now in
             if let now { shown = now } else if !isHome { covers(0) }
         }
+        .onChange(of: isHome) { _, isHome in if !isHome, wanted == nil { covers(0) } }
         .onChange(of: panel == nil) { _, isGone in if isGone { app.sheetHeight = cover } }
         .onChange(of: search.list, initial: true) { _, now in if let now { list = now } }
     }
