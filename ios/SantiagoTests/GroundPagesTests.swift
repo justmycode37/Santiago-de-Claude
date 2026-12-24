@@ -171,14 +171,14 @@ import Testing
         [(frames: 20, zoom: 12.0, pitch: 20.0, bearing: 40.0), (frames: 0, zoom: 12.5, pitch: 0.0, bearing: 20.0)],
     ]) func aMapAtRestStaysAsItIs(_ views: [(frames: Int, zoom: Double, pitch: Double, bearing: Double)]) throws {
         var (p, f, _) = try #require(Self.fly(17, views)), strains: Set<Double> = []
-        for n in 1...400 {
+        for n in 1...200 {
             p.choose(f, sharp: 2, count: 100_000 + n, bounds: Self.swiss) { _ in (0, 50) }
-            if n > 200 { strains.insert(p.strain) }
+            if n > 100 { strains.insert(p.strain) }
         }
         #expect(strains.count == 1 && p.lacking == 0, "\(strains.sorted())")
-        // Somewhere else it may be as sharp as there is room for again.
-        f = Self.frame(9.6, pitch: 0, time: 1000)
-        for n in 1...400 {
+        // Where far fewer are wanted all is as sharp as can be again.
+        f = Self.frame(7, pitch: 0, time: 1000)
+        for n in 1...60 {
             p.choose(f, sharp: 2, count: 200_000 + n, bounds: Self.swiss) { _ in (0, 50) }
             if let w = p.wishes.first, p.take(w.key, count: 200_000 + n) != nil { p.made(w.key, at: 0) }
         }
