@@ -866,11 +866,11 @@ final class VehicleGlyph {
         guard s.fills else { return 1 }
         let come = min(1, (CACurrentMediaTime() - born) / Self.comes)
         if come < 1 { isComing = true }
-        return (s.alpha(v, faded: 0.55) * 4).rounded() / 4 * come
+        return VehicleLook.inWorld(v, isAside: s.isAside(v.id), isStale: s.stale).share * come
     }
 
-    /// Whether it steps back from another one, or has not been heard of: hidden, that is all the same but for the first.
-    private func flags(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> UInt32 { s.isAside(v.id) ? Traffic.Coach.aside : s.stale || !v.live ? Traffic.Coach.faded : 0 }
+    /// Whether it steps back from another one, or nothing is heard of any: hidden, that is all the same but for the first.
+    private func flags(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> UInt32 { VehicleLook.inWorld(v, isAside: s.isAside(v.id), isStale: s.stale).flags }
 
     /// How much nearer to the eye than it is one end of a part counts as being. The line of its ride is smooth and the drawn land is not: where that lies a little over the line, a train would sink into it,
     /// and what has sunk would be drawn as hidden. (What lies much higher is another way that goes over it.)

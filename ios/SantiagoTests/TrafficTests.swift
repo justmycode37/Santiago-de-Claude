@@ -130,6 +130,35 @@ import Testing
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/traffic-\(isDark).png") }
     }
 
+    /// Pale is what is hidden, and nothing else: one from the timetable only is as solid in the open as one with live data, and as pale as that behind a post.
+    @MainActor @Test func withoutLiveDataItIsSolidInTheOpen() async throws {
+        let part = TrafficPart(), traffic = Traffic()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
+            $0.add(GridPart(Self.bern, height: 540))
+            $0.add(part)
+        }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 18, 60)
+        part.blend = { 1 }
+        func colours(isLive: Bool, isStale: Bool = false) async throws -> (open: SIMD3<Double>, hidden: SIMD3<Double>) {
+            let hop = VehicleHop(from: Self.bern, to: Self.bern, dep: 0, arr: 1, nextSeq: 1, way: nil, mode: .rail)
+            let v = MapVehicle(id: "a", hop: hop, make: .of(mode: .rail, category: "IC", operator: "", name: "8"), line: ShownLine(category: "IC", number: "8"), headsign: "", live: isLive)
+            let look = VehicleLook.inWorld(v, isAside: false, isStale: isStale)
+            traffic.begin(round: Self.bern)
+            traffic.add(Self.train(4, east: -51.8, north: 12, sea: 540, there: look.share, flags: look.flags))
+            part.drive(traffic)
+            for _ in 0..<3 { await p.draw(camera) }
+            func at(_ east: Double, _ north: Double) throws -> SIMD3<Double> {
+                p.colour(try #require(p.renderer.frame.flatMap { f in f.point(f.metres(LocalFrame(Self.bern).place(SIMD2(east, north)), height: 541)) }))
+            }
+            return (try at(-20, 10.4), try at(0, 12))
+        }
+        let live = try await colours(isLive: true), planned = try await colours(isLive: false), unheard = try await colours(isLive: true, isStale: true)
+        #expect(simd_distance(planned.open, live.open) < 0.02 && simd_distance(planned.hidden, live.hidden) < 0.02, "\(planned) \(live)")
+        #expect(Self.saturation(planned.open) > 0.5 && simd_distance(planned.open, planned.hidden) > 0.2, "\(planned)")
+        // (while nothing is heard of any they fade, before they go)
+        #expect(simd_distance(unheard.open, live.open) > 0.1 && simd_distance(unheard.hidden, live.hidden) < 0.02)
+    }
+
     /// While the map is being tilted all heights grow together, or a house would come up through a tram that is there already.
     @MainActor @Test func itGrowsWithTheTown() async throws {
         let part = TrafficPart(), traffic = Traffic()
