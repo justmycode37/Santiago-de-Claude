@@ -194,7 +194,7 @@ struct AddonPreferences: View {
                 Text("You see events matching any option you turn on, and language courses with “New to Switzerland”. With all off, you see every event.")
             }
         case .places:
-            let shown = MapGroup.placeGroups.filter { !store.settings.mapHidden.contains($0.rawValue) }.count
+            let shown = MapGroup.placeGroups.filter(store.settings.shows).count
             Section {
                 NavigationLink(value: SettingsPlace.mapLayers) {
                     SettingValue(title: "Map layers", value: Text("\(shown) of \(MapGroup.placeGroups.count)"), symbol: "square.3.layers.3d")
@@ -219,12 +219,8 @@ struct AddonPreferences: View {
         }
     }
 
-    /// A switch for a map group: on = not in `mapHidden`.
+    /// A switch for a map group.
     private func layerBinding(_ group: MapGroup) -> Binding<Bool> {
-        Binding(get: { !store.settings.mapHidden.contains(group.rawValue) }, set: { on in
-            var hidden = store.settings.mapHidden.filter { $0 != group.rawValue }
-            if !on { hidden.append(group.rawValue) }
-            store.settings.mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
-        })
+        Binding { store.settings.shows(group) } set: { store.settings.show(group, $0) }
     }
 }

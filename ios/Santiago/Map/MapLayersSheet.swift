@@ -46,6 +46,7 @@ private struct MapLayers: View {
 
     var body: some View {
         @Bindable var app = app
+        @Bindable var settings = app.settings
         let map = app.map
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -60,7 +61,9 @@ private struct MapLayers: View {
             }
             .padding(.bottom, 10)
             Toggle("Look across in 3D", isOn: Binding { map.is3D } set: { if $0 != map.is3D { map.toggle3D() } }).frame(minHeight: 52)
+            Toggle("Live vehicles", isOn: $settings.settings.liveVehicles).frame(minHeight: 52)
             if addons.isEnabled(.events) || addons.isEnabled(.places) { Toggle("Events and places", isOn: $app.overlaysOn).frame(minHeight: 52) }
+            if app.overlaysOn, addons.isEnabled(.places) { PlaceGroupsList(store: app.settings) }
             if let here = outdoors.mapHere { // (of the slopes you are on)
                 Button {
                     if here.map.isPicture { outdoors.nextMap = here } else { openURL(here.map.url) } // (over everything, once this sheet has gone)

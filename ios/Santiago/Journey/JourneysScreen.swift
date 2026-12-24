@@ -65,11 +65,17 @@ struct JourneysScreen: View {
         .onChange(of: app.location.location, initial: true) { store.positionCame() }
         .onAppear {
             onFoot = store.selected?.isWalkOnly == true
-            if isNew { (isNew, store.fitted) = (false, nil) }
+            if isNew {
+                (isNew, store.fitted) = (false, nil)
+                aim()
+            }
             fitSelected()
             store.listIsBack()
         }
-        .onChange(of: store.tripNumber) { _, _ in showOthers = false }
+        .onChange(of: store.tripNumber) { _, _ in
+            showOthers = false
+            aim()
+        }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }
         .onChange(of: app.path.last) { _, last in if last == .journeys { fitSelected() } }
@@ -319,13 +325,24 @@ struct JourneysScreen: View {
     /// What the map is fitted to once the journeys are in: the trip and the chosen journey's rides.
     private var fitKey: String? { store.phase == .loaded ? JourneyFit.key(trip: store.tripNumber, journey: store.selected) : nil }
 
+    /// The map goes to a new trip's ends as soon as it is asked for, so that what is there comes while the engine plans.
+    private func aim() {
+        guard store.phase == .loading, let ends = store.asked else { return }
+        store.aimed = nil
+        guard app.page == .map else { return }
+        JourneyMapLayer.fit(ends: ends, app: app)
+        store.aimed = app.map.moves
+    }
+
     /// The map shows the chosen journey whole: for a new trip and for another journey, not for a refresh of the times
-    /// and not while a step has the camera; back from one it is shown whole again.
+    /// and not while a step has the camera; back from one it is shown whole again. A new trip's ends are seen already: it moves once more only where
+    /// the way goes out of sight, and not once the traveller has moved it.
     private func fitSelected() {
         let looksAtStep = store.focusedPart != nil && app.path.last != .journeys
         guard JourneyFit.shouldFit(last: store.fitted, key: fitKey, focused: looksAtStep), let j = store.selected else { return }
-        store.fitted = fitKey
-        guard app.page == .map else { return }
+        let aimed = store.aimed
+        (store.fitted, store.aimed) = (fitKey, nil)
+        guard app.page == .map, JourneyFit.moves(aimed: aimed, now: app.map.moves, isSeen: JourneyMapLayer.shows(j, app: app)) else { return }
         JourneyMapLayer.fit(j, app: app)
     }
 }

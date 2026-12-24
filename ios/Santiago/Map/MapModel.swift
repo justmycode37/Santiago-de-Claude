@@ -123,7 +123,7 @@ final class MapModel {
     var follow: MapFollow = .none {
         didSet {
             guard follow != oldValue else { return }
-            if follow != .none { viewChosen = true; endFollowing() }
+            if follow != .none { viewChosen = true; moves += 1; endFollowing() }
             host?.followChanged()
         }
     }
@@ -140,6 +140,9 @@ final class MapModel {
     // MARK: Moving it
 
     enum Curve { case smooth, linear }
+
+    /// Counts what sends the camera somewhere: fingers, the buttons on the map, a search, a journey. (Not one that follows something, second by second.)
+    @ObservationIgnored private(set) var moves = 0
 
     @ObservationIgnored private var owner: (object: Weak, losesTo: Set<MapGesture>, onLost: () -> Void)?
     private struct Weak { weak var object: AnyObject? }
@@ -180,8 +183,14 @@ final class MapModel {
 
     func fit(_ box: GeoBox, maxZoom: Double = 17, padding: CGFloat = 36, animated: Bool = true) {
         viewChosen = true
+        moves += 1
         endFollowing()
         run { $0.fit(box, maxZoom: maxZoom, padding: padding, duration: animated ? 0.6 : 0) }
+    }
+
+    /// `fit` would change nothing worth a move: all the points are seen, about as large as they could be.
+    func shows(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17, padding: CGFloat = 36) -> Bool {
+        GeoBox(points).map { host?.shows($0, maxZoom: maxZoom, padding: padding) ?? false } ?? false
     }
 
     /// Moves the camera; what is nil stays as it is. A camera that follows something calls it once a second with
@@ -192,7 +201,7 @@ final class MapModel {
     ///   - by: who follows something with it (`takeCamera`); without the camera it moves nothing
     func setCamera(center: CLLocationCoordinate2D? = nil, zoom: Double? = nil, distance: Double? = nil, heading: Double? = nil,
                    pitch: Double? = nil, duration: TimeInterval = 0.6, curve: Curve = .smooth, by follower: AnyObject? = nil) {
-        if let follower { guard hasCamera(follower) else { return } } else { endFollowing() }
+        if let follower { guard hasCamera(follower) else { return } } else { moves += 1; endFollowing() }
         viewChosen = true
         run { $0.move(center: center, zoom: zoom, distance: distance, heading: heading, pitch: pitch, duration: duration, curve: curve) }
     }
@@ -262,7 +271,7 @@ final class MapModel {
         guard Self.switzerland.contains(c) else { return }
         if !viewChosen {
             viewChosen = true
-            run { $0.move(center: c, zoom: 15, distance: nil, heading: 0, pitch: 0, duration: 0, curve: .smooth) }
+            run { $0.open(at: c) }
         }
         keeper.place(c, speed: speed)
         if Date().timeIntervalSince(savedAt) > 30 {
@@ -342,6 +351,7 @@ final class MapModel {
 
     func gesture(_ g: MapGesture) {
         viewChosen = true
+        moves += 1
         if owner?.losesTo.contains(g) == true { endFollowing() }
         gestureListeners.send(g)
     }
