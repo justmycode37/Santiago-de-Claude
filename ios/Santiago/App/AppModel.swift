@@ -2,8 +2,8 @@ import CoreLocation
 import Observation
 import SwiftUI
 
-/// What the bottom sheet shows. Each feature adds its own screens as cases and the view for them in
-/// `SheetDestination` (App/SheetDestination.swift).
+/// What opens on a page: in the sheet over the map, as a page of its own on Now and Explore. Each feature adds its own screens as cases
+/// and the view for them in `SheetDestination` (App/SheetDestination.swift).
 enum SheetRoute: Hashable {
     case place(AppPlace)
     case journeys
@@ -24,6 +24,27 @@ enum SheetRoute: Hashable {
     case line
     /// The ski, bike and hiking add-ons' screens.
     case outdoor(OutdoorRoute)
+    /// The lists of Explore.
+    case explore(ExploreList)
+    /// The stations that can be looked at in 3D.
+    case stations3D
+
+    /// Only makes sense with the map under it: it opens on the Map page, whichever is on show.
+    var needsMap: Bool {
+        switch self {
+        case .tracking, .vehicle, .line: return true
+        case .outdoor(let r): return r != .hikes
+        default: return false
+        }
+    }
+
+    /// The trip's: its journeys, or one of them.
+    nonisolated var isTrip: Bool {
+        switch self {
+        case .journeys, .journeyDetail: return true
+        default: return false
+        }
+    }
 }
 
 /// What opens from the trip's card.
@@ -32,7 +53,7 @@ enum TripSheet: Identifiable, Hashable {
     var id: Self { self }
 }
 
-/// The app's shared state: the sheet's navigation, the map, the trip's two ends and the services every
+/// The app's shared state: the pages and what is open on them, the map, the trip's two ends and the services every
 /// feature uses. Feature state (search results, journeys, live vehicles …) lives in each feature's own store,
 /// which is put into the environment in SantiagoApp.
 @Observable
@@ -47,25 +68,53 @@ final class AppModel {
     /// The map: what it shows and how to move it (docs/map.md).
     let map = MapModel()
 
-    /// The sheet's navigation stack (Apple Maps style: the map stays, the sheet changes).
-    var path: [SheetRoute] = []
-    /// How far the sheet is pulled up.
+    /// The page on show.
+    var page = AppPage.now
+    /// What is open on each page; the map's is in its sheet. There is one trip at a time: opened on a page, it leaves the others.
+    var paths = PagePaths<SheetRoute>() {
+        didSet {
+            var one = paths
+            one.keepOne(since: oldValue, \.isTrip)
+            if one != paths { paths = one }
+            if !mapPath.contains(where: \.isTrip) { tripCameFrom = nil }
+        }
+    }
+    /// The page the trip over the map was opened on ("Show on the map").
+    @ObservationIgnored private var tripCameFrom: AppPage?
+    /// What is open on the page on show.
+    var path: [SheetRoute] {
+        get { paths[page] }
+        set { paths[page] = newValue }
+    }
+    /// What is open over the map, also while another page is on show.
+    var mapPath: [SheetRoute] { paths[.map] }
+    /// How far the sheet over the map is pulled up.
     var detent: PresentationDetent = .half
+    /// Only the head of what is in the sheet shows.
+    var isPeeking: Bool { page == .map && detent == .peek }
     /// How much of the screen the sheet covers from below, in points; the map keeps clear of it.
     var sheetHeight: CGFloat = 0
-    /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (App/TopBar.swift); 0 without one.
+    /// How much of the screen the system keeps at its foot; none on an iPhone with a home button.
+    var footInset: CGFloat = 34
+    /// The keyboard is up over a page.
+    var hasKeyboard = false
+    /// How tall the strip over the tabs is (App/Shell/Strip.swift).
+    var stripHeight: CGFloat = 54
+    /// The lower edge of the trip's card, or of the bar under way, at the top of the screen (Map/MapTopBar.swift); 0 without one.
     var topCard: CGFloat = 0
     /// How high what to do now is while a journey is followed: the sheet's lowest height there leaves room for it.
     var nowHeight: CGFloat = 0
     /// What the trip's card opens, over the sheet: a place for one of its ends, the time or the options.
     var tripSheet: TripSheet?
-    /// The ••• button is fanned out.
-    var menuOpen = false
-    /// Events and places on the map, switched in the ••• menu; off at first, as on the web: a quiet map.
+    /// The side menu.
+    let menu = MenuState()
+    /// How the map looks and what is on it: the small sheet behind the layers button.
+    var showMapLayers = false
+    /// Events and places on the map, switched in that sheet; off at first, as on the web: a quiet map.
     var overlaysOn = UserDefaults.standard.bool(forKey: "santiago.overlaysOn") {
         didSet { UserDefaults.standard.set(overlaysOn, forKey: "santiago.overlaysOn") }
     }
-    /// Search has the sheet: the field is being typed in, or its list is open.
+    /// The search lies over the page.
     var searching = false
     /// The stops of the timetable by place (Map/StopStore.swift).
     let stops: StopDirectory? = StopStore()
@@ -74,8 +123,8 @@ final class AppModel {
     /// Where Settings opens; nil at its top.
     var settingsPlace: SettingsPlace?
     var showOnboarding = false
-    /// Asks for the tour (from Settings): the bottom sheet goes down first and the tour opens once it has gone, so the two
-    /// presentations never overlap.
+    /// Asks for the tour (from Settings): Settings go down first and the tour opens once they have gone, so that the two never overlap
+    /// (App/Shell/Covers.swift).
     var wantsOnboarding = false
     var showAR = false
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
@@ -131,28 +180,66 @@ final class AppModel {
         case .station3DWalk(let request): return station3D = request
         default: break
         }
-        path.append(route)
-        if detent == .peek { detent = .half }
+        let hadNone = mapPath.isEmpty
+        page = paths.open(route, needsMap: route.needsMap, on: page)
+        if page == .map { freeMap(ofList: false) }
+        if page == .map, hadNone || detent == .peek { detent = .half }
         searching = false
     }
 
-    /// Journeys, or one of them, are open: the trip's card is over the map.
-    var showsTrip: Bool {
-        switch path.last {
-        case .journeys, .journeyDetail: return true
-        default: return false
-        }
+    /// A page is chosen: what was open on it is there again; chosen once more, its first screen.
+    func show(_ to: AppPage) {
+        if page == to { popToRoot() }
+        page = to
+        searching = false
     }
 
+    /// "Show on map": the trip that is open goes on over the map.
+    func showOnMap() {
+        let before = page
+        freeMap(ofList: true)
+        paths.moveToMap(from: before)
+        if before != .map, mapPath.contains(where: \.isTrip) { tripCameFrom = before }
+        page = .map
+        detent = .half
+    }
+
+    /// Something else takes the map: a tap on it is no longer Home or Work, and with `ofList` the search's list goes from under it.
+    func freeMap(ofList: Bool) { whenMapIsTaken?(ofList) }
+    /// (the search's: SearchStore.attach)
+    @ObservationIgnored var whenMapIsTaken: ((_ ofList: Bool) -> Void)?
+
+    /// Journeys, or one of them, are open over the map: the trip's card is at its top.
+    var showsTrip: Bool {
+        mapPath.last?.isTrip == true
+    }
+
+    /// The trip over the map is closed: one that came from a page goes on there, any other is over.
+    func closeTrip() {
+        guard let back = tripCameFrom else {
+            journeys.close()
+            return paths[.map] = []
+        }
+        var now = paths
+        now.moveFromMap(to: back) { !$0.needsMap }
+        paths = now
+        page = back
+    }
+
+    /// (a trip that was open there is over with it, unless it is being followed: `journeyLinks`)
     func popToRoot() { path.removeAll() }
+
+    /// A place was chosen as the start of a trip, and the search asks for where to.
+    var asksWhereTo: Bool { searching && from != nil && to == nil }
 
     /// Takes away all that lies over the map and the sheet, for whatever opens the app from outside: a link, a notification, the Live
     /// Activity, a file. A new page over everything is closed here too. Says whether there was anything.
     @discardableResult
     func uncover() -> Bool {
         let hadPage = closeSearchPage()
-        let isCovered = hadPage || showSettings || showAR || showOnboarding || station3D != nil || pisteMap != nil || tripSheet != nil
-        (showSettings, showAR, station3D, pisteMap, tripSheet, menuOpen) = (false, false, nil, nil, nil, false)
+        let isCovered = hadPage || showSettings || showAR || showOnboarding || showMapLayers || station3D != nil || pisteMap != nil || tripSheet != nil
+        (showSettings, showAR, showMapLayers, station3D, pisteMap, tripSheet) = (false, false, false, nil, nil, nil)
+        menu.close()
         if showOnboarding {
             showOnboarding = false
             if location.authorization == .notDetermined { askingLocation = true }
@@ -168,11 +255,15 @@ final class AppModel {
         showSettings = true
     }
 
+    /// The first screen is there: what opens the app from outside can be carried out (Outside/AppRouter.swift).
+    private(set) var isUp = false
+
     /// The first start's card about the location is up (Onboarding/LocationCard.swift).
     var askingLocation = false
 
     /// The app is on the screen. The very first time it asks for the location with a card of its own.
     func started() {
+        isUp = true
         if location.isAuthorized {
             location.start()
         } else if location.authorization == .notDetermined, !UserDefaults.standard.bool(forKey: "santiago.onboarded") {
@@ -190,11 +281,30 @@ final class AppModel {
         guard AppClock.shared.era != clockEra else { return } // (the phone's clock was only corrected)
         clockEra = AppClock.shared.era
         showSettings = false
-        path.removeAll()
+        paths.clear()
         (from, to) = (nil, nil)
         journeys.clear()
         searching = false
         detent = .half
     }
     private(set) var clockEra = 0
+}
+
+extension AppModel {
+    /// The journeys of a link or a saved trip: on the page that waits for them, else on the one on show.
+    func showJourneys(_ routes: [SheetRoute]) {
+        let at = path.contains(.journeys) ? page : AppPage.allCases.first { paths[$0].contains(.journeys) } ?? page
+        paths[at] = routes
+    }
+
+    /// The guide of the trip that is under way.
+    func showGuide(_ id: String) {
+        if let i = mapPath.lastIndex(of: .tracking(id)) { paths[.map].removeSubrange((i + 1)...); page = .map } else { open(.tracking(id)) }
+    }
+
+    /// A trip from the start: both ends to choose.
+    func newTrip() {
+        journeys.end()
+        open(.journeys)
+    }
 }

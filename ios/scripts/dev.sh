@@ -4,8 +4,9 @@
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]
-#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [-- -key value …]
+#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
+#       --calm: Reduce Motion and Reduce Transparency are on for this picture
 #   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
 #   scripts/dev.sh gen                         the Xcode project again from project.yml
 #   scripts/dev.sh reboot                      restarts the simulators (a system prompt left open lies over every picture)
@@ -100,10 +101,10 @@ sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
   ok=$?; [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok ;;
 shot)
   scene="$1"; out="$2"; shift 2
-  look=light wait=8 loc=46.9490,7.4390 text=large lang=en args=()
+  look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= args=()
   while [ $# -gt 0 ]; do case "$1" in
     --dark) look=dark; shift ;; --wait) wait=$2; shift 2 ;; --loc) loc=$2; shift 2 ;;
-    --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
+    --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --calm) calm=1; shift ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
   esac; done
   [ -d "$app" ] || { echo "no build yet: scripts/dev.sh build" >&2; exit 1; }
   in_slot; id=$(device $SLOT)
@@ -116,6 +117,11 @@ shot)
   xcrun simctl install "$id" "$app" || exit 1
   xcrun simctl privacy "$id" grant location $bundle; xcrun simctl privacy "$id" grant motion $bundle 2>/dev/null
   xcrun simctl location "$id" set "$loc"
+  if [ -n "$calm" ]; then
+    calm_off() { for k in ReduceMotionEnabled EnhancedBackgroundContrastEnabled; do xcrun simctl spawn "$id" defaults delete com.apple.Accessibility $k 2>/dev/null; done; }
+    trap 'calm_off; rm -rf "$locks/sim-$SLOT"' EXIT
+    for k in ReduceMotionEnabled EnhancedBackgroundContrastEnabled; do xcrun simctl spawn "$id" defaults write com.apple.Accessibility $k -bool true; done
+  fi
   # (the default settings, "{}", whatever the last scene left there: another language, for one)
   pid=$(SIMCTL_CHILD_SANTIAGO_SCENE="$scene" xcrun simctl launch --terminate-running-process "$id" $bundle \
     -santiago.onboarded YES -santiago.settings.v1 '<7b7d>' -AppleLanguages "($lang)" ${args[@]+"${args[@]}"} | awk '{print $2}')
@@ -135,5 +141,5 @@ for f in t["frames"][:14]: print("  ",b["usedImages"][f["imageIndex"]].get("name
     xcrun simctl spawn "$id" launchctl stop com.apple.SpringBoard; sleep 6; xcrun simctl bootstatus "$id" >/dev/null
   fi
   xcrun simctl terminate "$id" $bundle 2>/dev/null; true ;;
-*) sed -n 2,16p "$0"; exit 2 ;;
+*) sed -n 2,17p "$0"; exit 2 ;;
 esac

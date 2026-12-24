@@ -72,9 +72,9 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
-            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"],
+            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"], "MenuMeter.swift": ["leg"],
             "WorldScenes.swift": ["text", "tried"], "StationShader.swift": ["source"], // (Metal)
-            "ShaderTimes.swift": ["report"],
+            "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = []
@@ -88,12 +88,29 @@ struct SourcesTests {
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
     }
 
+    /// A phone that lies still sends no fixes: a page that plans from `goodFix` asks for them while it is on show (Core/GoodFix.swift).
+    @Test func pagesThatPlanFromHereKeepTheFixGood() {
+        let pages = Self.app.filter { s in s.name.hasSuffix("Page.swift") && s.lines.contains { $0.contains(".goodFix") } }
+        #expect(Set(pages.map(\.name)).isSuperset(of: ["NowPage.swift", "ExplorePage.swift"]))
+        for s in pages { #expect(s.lines.contains { $0.contains("await app.location.keepFixGood(for:") }, "\(s.name)") }
+    }
+
     /// What was looked up already is shown as it is: as a key it would be looked up once more, and a "%" or "*" in it read as a sign.
     @Test func aTextIsLookedUpOnce() throws {
         try #require(Self.app.count > 100)
         for s in Self.app {
             for (i, line) in s.lines.enumerated() {
                 #expect(line.firstMatch(of: #/(?:SheetNote\(LocalizedStringKey\(|LocalizedStringKey\((?:why|message|text|\w+\.(?:text|partialNote|Message)\b))/#) == nil, "\(s.name):\(i + 1) shows a finished text: Text(verbatim:)")
+            }
+        }
+    }
+
+    /// What is felt is said by its meaning: `.haptic(_:trigger:)` and `Haptics.play(_:)`. docs/design.md, "Haptics".
+    @Test func hapticsAreSaidByTheirMeaning() throws {
+        try #require(Self.app.count > 100)
+        for s in Self.app where s.name != "Haptics.swift" {
+            for (i, line) in s.lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                #expect(!line.contains("sensoryFeedback") && !line.contains("FeedbackGenerator") && !line.contains("CHHapticEngine"), "\(s.name):\(i + 1)")
             }
         }
     }

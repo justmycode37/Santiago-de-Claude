@@ -35,9 +35,9 @@ struct AddonStores: ViewModifier {
     }
 
     /// The search's "Language courses" are open: the map shows those.
-    private var topic: EventTopic? { app.path.contains(.languageCourses) && !app.path.contains(.journeys) ? .language : nil }
+    private var topic: EventTopic? { app.mapPath.contains(.languageCourses) && !app.mapPath.contains(.journeys) ? .language : nil }
 
-    /// Shown while the ••• menu has them on, and not over a trip; the courses the search asked for always.
+    /// Shown while the layers button has them on, and not over a trip; the courses the search asked for always.
     private var overlays: Bool { app.overlaysOn && !app.showsJourney }
     private var placesOn: Bool { overlays && addons.isEnabled(.places) }
     private var eventsOn: Bool { (overlays || topic != nil) && addons.isEnabled(.events) }

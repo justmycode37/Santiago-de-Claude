@@ -33,7 +33,7 @@ struct EventsScreen: View {
                     let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
                         Text("Community events is off").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                        Button { withAnimation(.snappy) { addons.install(.events) } } label: {
+                        Button { Haptics.play(.success); withAnimation(.snappy) { addons.install(.events) } } label: {
                             Text("Turn on").foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
                         }
                             .buttonStyle(PressFade())
@@ -66,7 +66,8 @@ struct EventsScreen: View {
             }
         }
         .navigationTitle(topic == .language ? Text("Language courses") : Text("Events"))
-        .navigationBarTitleDisplayMode(.large)
+        // (small: under a page without a bar a large one lies over the search field, now and then)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -77,6 +78,7 @@ struct EventsScreen: View {
                 } label: { Image(systemName: "arrow.up.arrow.down") }
                     .tint(.primary)
                     .accessibilityLabel("Sort by")
+                    .haptic(.select, trigger: order)
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search events"))
@@ -172,7 +174,8 @@ struct EventsScreen: View {
             .padding(.vertical, 4)
         }
         .contentMargins(.horizontal, 20, for: .scrollContent)
-        .sensoryFeedback(.selection, trigger: store.settings.eventTags)
+        .haptic(.select, trigger: store.settings.eventTags)
+        .haptic(.select, trigger: date)
     }
 
     private func chip(_ title: LocalizedStringKey, _ on: Binding<Bool>) -> some View {

@@ -47,7 +47,7 @@ private struct OutdoorNotices: ViewModifier {
             .onAppear { (OutdoorScenes.outdoors, OutdoorScenes.addons) = (outdoors, addons) }
             #endif
             .alert(Text(verbatim: hikes.message ?? ""), isPresented: Binding { hikes.message != nil } set: { if !$0 { hikes.message = nil } }) { Button("OK") {} }
-            .fullScreenCover(item: Bindable(app).pisteMap) { PisteMapScreen(area: $0.area, map: $0.map, position: outdoors.ski.position) }
+            .haptic(.warning, trigger: hikes.message) { $1 != nil }
             .onChange(of: addons.isEnabled(.hiking), initial: true) { _, on in search.offersHikes = on }
             .onChange(of: outdoors.ski.welcome) { _, _ in welcome(outdoors.ski) }
             .onChange(of: outdoors.bike.welcome) { _, _ in welcome(outdoors.bike) }
@@ -58,8 +58,8 @@ private struct OutdoorNotices: ViewModifier {
     private func welcome(_ store: SportStore) {
         guard let text = store.welcome else { return }
         store.welcome = nil
-        search.flash(text)
+        search.flash(text, .hint)
     }
 
-    private func picked(_ store: SportStore, _ start: SportStart?) { if let start { search.flash(store.sport.startPicked(start.title)) } }
+    private func picked(_ store: SportStore, _ start: SportStart?) { if let start { search.flash(store.sport.startPicked(start.title), .done) } }
 }

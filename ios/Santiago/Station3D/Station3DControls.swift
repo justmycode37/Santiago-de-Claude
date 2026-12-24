@@ -82,15 +82,16 @@ struct Station3DControls: View {
         VStack(spacing: 10) {
             if let r = store.route, !r.same, settings.settings.firstPerson || store.state.firstPerson {
                 RoundGlassButton(store.state.firstPerson ? "eye.fill" : "eye", label: store.state.firstPerson ? "Leave first person" : "Walk it in first person", isOn: store.state.firstPerson) {
+                    Haptics.play(.toggle(!store.state.firstPerson))
                     Task { await store.toggleFirstPerson() }
                 }
                 .glassEffectID("eye", in: glass)
             }
             if store.user.visible {
-                RoundGlassButton(store.following ? "location.fill" : "location", label: "Follow my position", isOn: store.following) { store.follow() }
+                RoundGlassButton(store.following ? "location.fill" : "location", label: "Follow my position", isOn: store.following) { Haptics.play(.toggle(!store.following)); store.follow() }
                     .glassEffectID("follow", in: glass)
             }
-            RoundGlassButton("viewfinder", label: "Recentre") { store.controller?.recentre() }
+            RoundGlassButton("viewfinder", label: "Recentre") { Haptics.play(.select); store.controller?.recentre() }
                 .glassEffectID("recentre", in: glass)
         }
     }
@@ -123,7 +124,7 @@ struct Station3DControls: View {
     private var fan: some View {
         VStack(alignment: .trailing, spacing: 10) {
             ForEach(store.floors) { l in
-                let on = store.state.floor == l.id, pick = { store.show(floor: l.id) }
+                let on = store.state.floor == l.id, pick = { Haptics.play(.select); store.show(floor: l.id) }
                 line("floor \(l.id)", Text(StationRouter.placeName(l.name)), action: pick) {
                     Button(action: pick) { FloorTag(store: store, id: l.id) }
                         .buttonStyle(.plain)
@@ -133,7 +134,7 @@ struct Station3DControls: View {
                 }
             }
             if store.route != nil {
-                let all: () -> Void = { Task { await store.toggleAll() } }
+                let all: () -> Void = { Haptics.play(.select); Task { await store.toggleAll() } }
                 line("all", Text("Whole station"), action: all) {
                     Button(action: all) {
                         Image(systemName: "square.3.layers.3d").font(.system(size: 18, weight: .medium))
@@ -147,7 +148,6 @@ struct Station3DControls: View {
                 }
             }
         }
-        .sensoryFeedback(.selection, trigger: store.state.floor)
     }
 
     /// One line of the fan: its word on a small piece of glass, and its round button.

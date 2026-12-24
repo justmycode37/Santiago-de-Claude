@@ -26,7 +26,7 @@ app already, so adding downloads nothing: the web's "Downloading…", "Try again
 - `EventsScreen`: the list, nearest or soonest first, by date and search. The dates of a series (same name, same pin) are one row, at the next of them: "+4 dates". `EventsScreen(topic: .language)` is the search's "Language courses"
   (`SheetRoute.languageCourses`): while it is open the map shows the courses, at most six.
 - `EventDetailScreen`: picture, facts, the journey (arriving by the start of an event ahead), the calendar (the system's editor, which needs
-  no permission), a share of the web app's link, the iPhone's own translation for a text in another language.
+  no permission), a share of the web app's link, iOS's own translation for a text in another language.
 
 ## Places on the map
 

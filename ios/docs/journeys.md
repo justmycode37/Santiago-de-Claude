@@ -11,8 +11,9 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `Model/` | Pure logic, no UI, `nonisolated`, tested on the Mac (see below) |
 | `JourneyStore.swift` | `@Observable` state, reached as `app.journeys` and in the environment: the trip (`query`, `via`), its journeys, the chosen one, links, joining, live times, sharing, the fare |
 | `SavedJourneyStore.swift` | The journeys kept on the device (`app.journeys.saved`) |
-| `Views/TripEditor.swift` | The trip on the card at the top of the screen (`TripCard` in `App/TopBar.swift`): from, via, to, time, options. `TripSheets` presents what it opens (`app.tripSheet`) |
-| `JourneysScreen.swift` | The trip's journeys (`Views/JourneyRow`), saved ones, joining, every state without journeys |
+| `Views/TripEditor.swift` | The trip on the card at the top of the screen (`TripCard` in `Map/MapTopBar.swift`): from, via, to, time, options. `TripSheets` presents what it opens (`app.tripSheet`) |
+| `TimetablePage.swift` | What the timetable's page has of its own (see below): `PageBar`, `PageTitle`, `TimetableStart`, `TimetableRow` |
+| `JourneysScreen.swift` | The trip's journeys, over the map (`Views/JourneyRow`) and on the page (`isPage`), saved ones, joining, every state without journeys |
 | `JourneyDetailScreen.swift` | One journey: head, notices, the timeline (`Views/JourneyStepsView` on `Views/TimelineRail`), and at the bottom (`JourneyActions`) Start, round buttons for the ticket, sharing and saving, and ••• with the rest: join, calendar, AR, fare |
 | `Views/JourneyHeader.swift` | The head of both: the name, the round arrow, the round ✕; `ownHeader()` takes the navigation bar away and keeps the swipe back |
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
@@ -25,6 +26,19 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s |
 | `JourneyScenes.swift` | The scenes for pictures (DEBUG) |
 | `../Map/Layers/JourneyMapLayer.swift` | The chosen journey on the map |
+
+**On a page or over the map.** The same two screens, by `EnvironmentValues.page`. "Where to?" from Now and Explore opens the timetable: a large heading, the trip's
+ends on a card, chips for when, via and options, and the connections below, from when to when first. While no destination is chosen there are the saved
+places and the latest searches (`TimetableOffers`); picking one keeps the time that is set. A connection is a page too, and what needs the map goes there
+with the trip: the round map button, a step that is tapped (`store.stepWanted`), Start. Going back from the timetable ends the trip, as ✕ and pulling the sheet down do
+over the map (`JourneyLinks`, `PagePaths.isLeft`, `JourneyStore.close`); a trip that is being followed is not ended by either (`followedID`). One that came from
+a page with the round map button goes back there when it is closed over the map (`AppModel.closeTrip`).
+
+**One trip at a time.** Where a trip opens on a page it leaves the others (`PagePaths.keepOne`). A destination searched on another page than the trip's begins a new
+one: from where the traveller is, leaving now, by no stop on the way (`TripHost.isElsewhere`).
+
+**How old the list is.** Only the chosen journey is kept up to date live. Back on a list older than three minutes (from a journey, another page or another app) the
+journeys are asked for again without a word; until then, without an answer, or where pages were added to it, it says "As of 14:05" (`asOf`).
 
 The model, by what it answers:
 
@@ -53,7 +67,7 @@ The model, by what it answers:
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.
 - `returned()` when the app comes to the front (asks for the live times, plans a "Leave now" list again once all of it has left),
   `keepCopy()` when it goes away. The store does the same itself when the network is back.
-- `replan(_:part:kmIn:here:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as
+- `replan(_:place:here:isViaDone:)` from under way: leaving now, without the via once it is behind. Like a refresh it leaves the journeys as
   they were where no answer comes, and says so in `notice`.
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
@@ -63,7 +77,7 @@ The model, by what it answers:
   journeys (`Views/TripOffers`), the timeline their `part` with the trip's own end, and rows, head and "Leave in …" count from
   their times (`SheetContext.span`).
 - `JourneyPill`, the web's bar under way: `TripLine(timeline)` makes its line, `line.time(at: tracking.share)` says where on it the
-  traveller is. `TopBar` shows it (`Live/TripPill`) while a journey is followed, on other screens with a line about what to do now. Like the
+  traveller is. `MapTopBar` shows it (`Live/TripPill`) over the guide; elsewhere the strip has the trip. Like the
   trip's card it tells its lower edge in `app.topCard`: the map keeps clear of it, and the sheet stops below it.
 - Opened from a place, a board or an event the list has an arrow back to it, and the trip stays as it is; ✕ ends the trip.
 - `app.planTripAgain()` after anything the trip's card changed: from a journey it goes back to the list, whose journeys are other ones now.

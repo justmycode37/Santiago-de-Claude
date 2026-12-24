@@ -269,6 +269,18 @@ nonisolated struct HistoryLog: Sendable {
     }
 
     mutating func remove(_ id: String) { entries.removeAll { $0.id == id } }
+
+    /// Every entry that names the place, the trips from and to it too.
+    mutating func remove(place: HistoryPlace) {
+        func isIt(_ p: HistoryPlace) -> Bool { NowTargets.isSame(p, place) }
+        entries.removeAll { e in
+            switch e.item {
+            case .place(let p): isIt(p)
+            case .trip(let f, let t): isIt(f) || isIt(t)
+            case .category: false
+            }
+        }
+    }
 }
 
 /// The history as the app observes it, kept on the device (UserDefaults). Whether anything is kept is the settings'
@@ -311,6 +323,7 @@ final class SearchHistory {
     }
 
     func remove(_ id: String) { log.remove(id); save() }
+    func remove(place: HistoryPlace) { log.remove(place: place); save() }
 
     /// Forgets everything.
     func clear() {

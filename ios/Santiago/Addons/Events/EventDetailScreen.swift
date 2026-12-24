@@ -106,7 +106,7 @@ struct EventDetailScreen: View {
         }
     }
 
-    /// Whether the organiser's text is in another language than the app (the iPhone translates it, on the device).
+    /// Whether the organiser's text is in another language than the app (iOS translates it).
     static func isForeign(_ text: String) -> Bool {
         guard let language = NLLanguageRecognizer.dominantLanguage(for: text) else { return false }
         return language.rawValue != AppText.locale.language.languageCode?.identifier
@@ -166,6 +166,7 @@ struct EventDetailScreen: View {
 
     /// An event ahead is reached by its start.
     private func plan(_ event: CommunityEvent) {
+        if app.isElsewhere { app.beginAnew() }
         if let start = event.start, start > AppClock.now {
             app.journeys.query = .init(arriveBy: true, date: start)
         } else if app.to == nil {

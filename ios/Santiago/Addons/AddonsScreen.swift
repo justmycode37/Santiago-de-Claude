@@ -124,9 +124,8 @@ private struct AddonControl: View {
         } else if addons.isInstalled(addon) {
             Toggle(isOn: Binding(get: { addons.isEnabled(addon) }, set: { addons.setEnabled(addon, $0) })) { Text(verbatim: addon.name) }
                 .labelsHidden()
-                .sensoryFeedback(.selection, trigger: addons.isEnabled(addon))
         } else {
-            Button { addons.install(addon) } label: {
+            Button { Haptics.play(.success); addons.install(addon) } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.accentInk)
                     .frame(width: 34, height: 34)
@@ -151,7 +150,7 @@ private struct RemoveAddon: ViewModifier {
     func body(content: Content) -> some View {
         content.alert(addon.map { Text("Remove \($0.name)?") } ?? Text(verbatim: ""),
                       isPresented: Binding(get: { addon != nil }, set: { if !$0 { addon = nil } }), presenting: addon) { a in
-            Button("Remove", role: .destructive) { withAnimation { addons.remove(a) } }
+            Button("Remove", role: .destructive) { Haptics.play(.success); withAnimation { addons.remove(a) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("Everything it added goes. Its saved data stays on this device.")

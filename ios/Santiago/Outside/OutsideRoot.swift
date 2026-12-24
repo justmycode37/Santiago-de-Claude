@@ -36,7 +36,7 @@ private struct OutsideGate: View {
     var body: some View {
         Color.clear
             .onChange(of: Step(number: router.waiting?.number, isReady: router.isReady(app, search)), initial: true) { _, step in
-                if step.isReady { router.go(app, search, addons, outdoors.hikes) }
+                if step.isReady { router.go(app, search, addons, outdoors) }
             }
             // (read only while a link waits for its add-on)
             .onChange(of: router.forAddon == nil ? nil : Pages(on: addons.on, path: app.path)) { _, _ in router.addonsChanged(app, addons) }

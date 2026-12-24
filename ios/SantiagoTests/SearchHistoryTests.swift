@@ -463,6 +463,29 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(SavedPlaces(defaults: d).count, 0)
     }
 
+    // MARK: The timetable's offers
+
+    func testTheTimetableOffersSavedPlacesAndTheLatest() {
+        let d = defaults(), h = SearchHistory(defaults: d), s = SavedPlaces(defaults: d), now = SearchHistory.now() - 60 * min
+        let thun = place("Thun", (7.6296, 46.7548), kanteID: "st:8507100"), bern = place("Bern", (7.4391, 46.9490), kanteID: "st:8507000")
+        func said(_ start: HistoryPlace? = nil) -> String {
+            let o = TimetableOffers(saved: s, history: h, start: start)
+            return (o.saved.map(\.p.title) + ["|"] + o.recent.map(\.item.title)).joined(separator: " ")
+        }
+        XCTAssertTrue(TimetableOffers(saved: s, history: h).isEmpty)
+        h.record(place: thun, now: now)
+        h.record(.category(.init(key: "restaurants", label: "Restaurants")), now: now + min)
+        h.record(.trip(from: bern, to: thun), now: now + 2 * min)
+        h.record(place: zurich, now: now + 3 * min)
+        XCTAssertEqual(said(), "| Zürich HB Bern → Thun Thun")
+        s.setRole(.home, zurich)
+        XCTAssertEqual(said(), "Zürich HB | Bern → Thun Thun", "a saved place is offered once")
+        XCTAssertEqual(said(zurich), "| Thun", "nobody goes where the trip starts")
+        XCTAssertEqual(said(bern), "Zürich HB | Bern → Thun Thun")
+        for n in 0..<9 { h.record(place: place("Stop \(n)", (8 + Double(n) / 10, 47)), now: now + Double(4 + n) * min) }
+        XCTAssertEqual(TimetableOffers(saved: s, history: h).recent.count, TimetableOffers.recentShown)
+    }
+
     // MARK: The icon's shortcuts
 
     func testTheIconsShortcuts() {
@@ -483,5 +506,17 @@ final class SearchHistoryTests: XCTestCase {
         for other in ["#go=recent&id=", "#go=home", "#go=recent&id=a b", "#go=recent&id=abc&x=1"] { XCTAssertNil(RecentShortcut.id(in: other), other) }
         h.isOn = { false }
         XCTAssertEqual(labels(), "")
+    }
+
+    func testAPlaceIsForgottenInAllItsEntries() {
+        func p(_ name: String, _ lat: Double) -> HistoryPlace { HistoryPlace(title: name, sub: "", kind: "station", origin: "kante", lat: lat, lon: 7.4, kanteID: "st:\(name)") }
+        var log = HistoryLog()
+        log.record(.place(p("Bern", 46.9)), now: 1e12)
+        log.record(.place(p("Thun", 46.7)), now: 1e12)
+        log.record(.trip(from: p("Basel", 47.5), to: p("Thun", 46.7)), now: 1e12)
+        log.record(.trip(from: p("Thun", 46.7), to: p("Bern", 46.9)), now: 1e12)
+        log.record(.trip(from: p("Basel", 47.5), to: p("Bern", 46.9)), now: 1e12)
+        log.remove(place: p("Thun", 46.7))
+        XCTAssertEqual(Set(log.list.map(\.item.title)), ["Bern", "Basel → Bern"])
     }
 }

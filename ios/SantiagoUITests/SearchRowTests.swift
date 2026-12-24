@@ -10,9 +10,11 @@ final class SearchRowTests: XCTestCase {
         app.launchEnvironment["SANTIAGO_SCENE"] = "search-stand-in"
         app.launchArguments = ["-santiago.onboarded", "YES", "-AppleLanguages", "(en)"]
         app.launch()
+        let strip = app.buttons["Where to?"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 20))
+        strip.tap()
         let field = app.textFields["Destination: search places, food, shops and addresses"]
         XCTAssertTrue(field.waitForExistence(timeout: 20))
-        field.tap()
         field.typeText("Zürich HB")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zürich HB'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
