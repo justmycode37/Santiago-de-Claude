@@ -134,7 +134,7 @@ private struct SideMenuFoot: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack { newTrip.lineLimit(1).fixedSize(); Spacer(minLength: 12); tools }
-            VStack(alignment: .leading, spacing: 10) { newTrip.lineLimit(1).minimumScaleFactor(0.5); tools } // (large text, a narrow iPhone: as large as there is room on one line)
+            VStack(alignment: .leading, spacing: 10) { newTrip.labelStyle(.titleOnly).lineLimit(1).minimumScaleFactor(0.5); tools } // (large text, a narrow iPhone: as large as there is room on one line)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)

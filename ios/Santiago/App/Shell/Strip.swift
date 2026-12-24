@@ -133,6 +133,7 @@ private struct TripStrip: View {
         }
         .padding(.trailing, 4)
         .animation(.smooth(duration: 0.25), value: trip.title)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (larger it would cover half the page; the guide, a tap away, grows on)
     }
 }
 

@@ -72,6 +72,7 @@ private struct MapLayers: View {
                 Text(title).font(.subheadline.weight(.semibold))
             }
             .foregroundStyle(isOn ? Palette.accentInk : .primary)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 76)
             .background(Palette.quiet, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay { if isOn { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.accent, lineWidth: 2) } }
