@@ -127,7 +127,7 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 
 Its card opens, and the map goes along with it: from a list nearer, from a tap on the map as near as it is. It keeps to the middle of what the sheet leaves
 free. A pan or a turn of the map ends that, a pinch does not; "Follow" at the head of the card, which stays in sight, brings it back. Where the live map
-does not have it, the camera glides after where its times put it. Nothing is felt by itself.
+does not have it, the camera glides after where its times put it. From far away it flies there first (`VehicleApproach`). Nothing is felt by itself.
 
 `dev.sh shot vehicle-trace out.png --wait 45 -- -santiago.trace /path/file.csv` follows a real train while its card goes down and up, and writes where
 it and the ground are in each frame; `node ios/scripts/vehicle-trace.mjs file.csv` says how much that jumps.
