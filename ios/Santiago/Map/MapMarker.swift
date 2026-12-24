@@ -55,10 +55,8 @@ struct MapMarker: Identifiable, Equatable {
     var rank: MapTapRank?
     /// What VoiceOver says; nil: the name of one that can be tapped, nothing for another.
     var spoken: String?
-    /// A station's: its name is read first, and no vehicle's badge lies on it.
+    /// A railway station's: no vehicle's badge lies on its name.
     var isStation = false
-    /// Whether its name goes before the vehicles' badges.
-    var goesFirst: Bool { selected || isStation || band > .vehicles }
 
     static func == (a: MapMarker, b: MapMarker) -> Bool {
         a.id == b.id && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude && a.icon == b.icon

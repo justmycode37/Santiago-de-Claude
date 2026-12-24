@@ -405,9 +405,9 @@ final class VehicleLayer: MapLayer {
     }
 
     /// Where vehicles are close together their badges move along them until each has room, the open one's first; one without any
-    /// goes. So they do beside the names that go first on the map, a station's (`MapHost.firstLabels`). Then as many say where they go as have room beside all the badges.
+    /// goes. So they do beside the names of railway stations (`MapHost.stationNames`), and of nothing else on the map. Then as many say where they go as have room beside all the badges.
     private func makeRoom(_ now: CFTimeInterval, _ origin: CGPoint, isMoving: Bool) {
-        let names = (surface?.host.firstLabels ?? []).map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
+        let names = (surface?.host.stationNames ?? []).map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
         if names != roomNames { (roomNames, isRoomOld) = (names, true) }
         // (on the resting map ten times a second, and only after one of them has moved; and as long as one goes along its vehicle)
         guard isMoving || isRoomOld && now - roomAt >= 0.1 || now < roomAt || glyphs.values.contains(where: \.isSettling) else { return }
