@@ -151,7 +151,7 @@ struct SetGroup<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) { content }.padding(.vertical, 4).frame(maxWidth: .infinity)
-            .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20))
+            .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20, style: .circular))
     }
 }
 
@@ -163,7 +163,7 @@ struct SetProse<Content: View>: View {
         VStack(alignment: .leading, spacing: 10) { content }.type(15, line: 21).foregroundStyle(Palette.barText).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
-            .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20))
+            .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20, style: .circular))
     }
 }
 
@@ -373,9 +373,9 @@ struct SetSelect<Value: Hashable>: View {
                 Image(systemName: "chevron.up.chevron.down").font(.web(12, 600)).frame(width: 10)
             }
             .foregroundStyle(Palette.barText)
-            .padding(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 7))
+            .padding(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 9))
             .frame(minHeight: 32)
-            .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 6))
+            .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 6, style: .circular))
             .contentShape(Rectangle().inset(by: -6))
         }
         .haptic(.select, trigger: value)
@@ -396,7 +396,7 @@ struct SetStepper: View {
             button(WebIcon.Settings.minus, less, by: -step)
             button(WebIcon.Settings.plus, more, by: step)
         }
-        .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 10))
+        .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 10, style: .circular))
     }
 
     private func button(_ icon: WebIcon, _ label: LocalizedStringKey, by change: Int) -> some View {
@@ -412,7 +412,7 @@ struct SetStepper: View {
         private struct Look: ButtonStyle {
             @Environment(\.isEnabled) private var isEnabled
             func makeBody(configuration: Configuration) -> some View {
-                configuration.label.opacity(isEnabled ? 1 : 0.3).background(configuration.isPressed ? Palette.spFill : .clear, in: RoundedRectangle(cornerRadius: 10))
+                configuration.label.opacity(isEnabled ? 1 : 0.3).background(configuration.isPressed ? Palette.spFill : .clear, in: RoundedRectangle(cornerRadius: 10, style: .circular))
             }
         }
     }
@@ -516,7 +516,7 @@ struct SetRowStyle: PrimitiveButtonStyle {
 
     private struct Look: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View {
-            configuration.label.background(configuration.isPressed ? Palette.spFill : .clear, in: RoundedRectangle(cornerRadius: 20))
+            configuration.label.background(configuration.isPressed ? Palette.spFill : .clear, in: RoundedRectangle(cornerRadius: 20, style: .circular))
         }
     }
 }
