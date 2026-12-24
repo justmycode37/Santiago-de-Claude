@@ -17,23 +17,47 @@ nonisolated extension KanteClient: TrainEngine {
 }
 
 /// Answers kept for a while: the same question asked twice is one request; an answer not worth keeping is asked again.
+/// With every new answer those whose time is over go, and of more than `limit` the ones not asked for the longest.
 actor AnswerCache<Value: Sendable> {
-    private var items: [String: (id: UUID, task: Task<Value, Never>, until: Date?)] = [:]
+    /// `until`: nil while it is waited for.
+    private struct Item { let id: UUID; let task: Task<Value, Never>; var until: Date?; var used: Int }
+    private var items: [String: Item] = [:]
+    private var uses = 0
+    private let limit: Int
     private let now: @Sendable () -> Date
-    init(now: @escaping @Sendable () -> Date = { Date() }) { self.now = now }
+    init(limit: Int = 64, now: @escaping @Sendable () -> Date = { Date() }) { self.limit = max(1, limit); self.now = now }
+
+    /// How many answers there are, with those waited for.
+    var count: Int { items.count }
 
     /// `keep`: how many seconds the answer holds (0: not at all, infinity: as long as the app runs).
     func value(_ id: String, fresh: Bool = false, keep: @escaping @Sendable (Value) -> TimeInterval, make: @escaping @Sendable () async -> Value) async -> Value {
-        if !fresh, let hit = items[id], hit.until.map({ $0 > now() }) ?? true { return await hit.task.value }
+        uses += 1
+        if !fresh, let hit = items[id], hit.until.map({ $0 > now() }) ?? true {
+            items[id]?.used = uses
+            return await hit.task.value
+        }
         let mine = UUID(), task = Task { await make() }
-        items[id] = (mine, task, nil)
+        items[id] = Item(id: mine, task: task, until: nil, used: uses)
         let v = await task.value
         if items[id]?.id == mine {
             let s = keep(v)
             if s <= 0 { items[id] = nil } else { items[id]?.until = s.isFinite ? now().addingTimeInterval(s) : .distantFuture }
+            tidy()
         }
         return v
     }
+
+    private func tidy() {
+        let t = now()
+        items = items.filter { $0.value.until.map { $0 > t } ?? true }
+        let answered = items.filter { $0.value.until != nil }
+        guard answered.count > limit else { return }
+        for old in answered.sorted(by: { $0.value.used < $1.value.used }).prefix(answered.count - limit) { items[old.key] = nil }
+    }
+
+    /// Lets go of every answer; what is waited for stays.
+    func letGo() { items = items.filter { $0.value.until == nil } }
 }
 
 /// What is known of a train at a platform.
@@ -78,6 +102,13 @@ nonisolated final class TrainFormationStore: Sendable {
          get: @escaping @Sendable (URL) async throws -> (Data, Int) = TrainFormationStore.fetch) {
         self.engine = engine; self.get = get; self.now = now
         engineFormations = .init(now: now); tripFormations = .init(now: now); crowds = .init(now: now)
+    }
+
+    /// Lets go of what is known of the trains: it is asked for again.
+    func letGo() async {
+        await engineFormations.letGo()
+        await tripFormations.letGo()
+        await crowds.letGo()
     }
 
     static let session: URLSession = {

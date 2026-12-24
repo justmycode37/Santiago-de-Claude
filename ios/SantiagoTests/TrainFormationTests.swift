@@ -241,6 +241,74 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertTrue(down.retry)
     }
 
+    // MARK: - How long and how many answers are kept
+
+    /// Counts how often each question is worked out.
+    private actor Asked {
+        private(set) var times: [String: Int] = [:]
+        func ask(_ id: String) -> String { times[id, default: 0] += 1; return id }
+    }
+    private func ask(_ cache: AnswerCache<String>, _ id: String, of asked: Asked, keep: TimeInterval = 100) async {
+        let v = await cache.value(id, keep: { _ in keep }) { await asked.ask(id) }
+        XCTAssertEqual(v, id)
+    }
+
+    func testAnswersWhoseTimeIsOverGo() async {
+        let cache = AnswerCache<String>(now: { [clock] in clock.now }), asked = Asked()
+        await ask(cache, "short", of: asked, keep: 10)
+        await ask(cache, "long", of: asked, keep: .infinity)
+        await ask(cache, "none", of: asked, keep: 0)
+        var n = await cache.count
+        XCTAssertEqual(n, 2)
+        clock.now += 11
+        await ask(cache, "new", of: asked)
+        n = await cache.count
+        XCTAssertEqual(n, 2, "the short one is gone without having been asked for")
+        await ask(cache, "long", of: asked)
+        let times = await asked.times
+        XCTAssertEqual(times["long"], 1)
+    }
+
+    func testOfTooManyAnswersTheOneNotUsedForTheLongestGoes() async {
+        let cache = AnswerCache<String>(limit: 2, now: { [clock] in clock.now }), asked = Asked()
+        for id in ["a", "b", "a", "c", "a", "b"] { await ask(cache, id, of: asked) }
+        let times = await asked.times, n = await cache.count
+        XCTAssertEqual(times, ["a": 1, "b": 2, "c": 1])
+        XCTAssertEqual(n, 2)
+    }
+
+    /// Letting go: the answers go; a question still open is not asked twice, and its answer is kept.
+    func testLettingGoKeepsWhatIsWaitedFor() async {
+        let cache = AnswerCache<String>(limit: 1, now: { [clock] in clock.now }), asked = Asked()
+        await ask(cache, "done", of: asked)
+        let (told, tell) = AsyncStream<Void>.makeStream()
+        let first = Task { await cache.value("open", keep: { _ in 100 }) { for await _ in told { break }; return await asked.ask("open") } }
+        while await cache.count < 2 { await Task.yield() }
+        await cache.letGo()
+        var n = await cache.count
+        XCTAssertEqual(n, 1)
+        let second = Task { await cache.value("open", keep: { _ in 100 }) { await asked.ask("open") } }
+        tell.yield(); tell.finish()
+        _ = await (first.value, second.value)
+        await ask(cache, "open", of: asked)
+        await ask(cache, "done", of: asked)
+        let times = await asked.times
+        XCTAssertEqual(times, ["open": 1, "done": 2])
+        await cache.letGo()
+        n = await cache.count
+        XCTAssertEqual(n, 0)
+    }
+
+    func testTheStoreLetsGoOfItsAnswers() async {
+        engine.answer = .success(answer())
+        let s = store()
+        for _ in 0..<2 { _ = await s.formation(of: train("1")) }
+        XCTAssertEqual(engine.asked, 1)
+        await s.letGo()
+        _ = await s.formation(of: train("1"))
+        XCTAssertEqual(engine.asked, 2)
+    }
+
     func testFormationFromTheEngineElseByTrip() async {
         engine.answer = .success(answer())
         let s = store()
