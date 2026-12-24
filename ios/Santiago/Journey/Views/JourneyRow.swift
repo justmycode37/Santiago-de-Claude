@@ -4,7 +4,7 @@ import SwiftUI
 /// when and how long, its lines and the platform, and in grey what else is worth knowing.
 struct JourneyRow: View {
     let row: JourneyRowModel
-    /// It is the one on the map above the list.
+    /// It is the one on the map above the list: the map's symbol says so, and nothing else.
     var isOnMap = false
     /// The time scale of the ways to meet, shared by the rows.
     var scale: JoinScale?
@@ -20,7 +20,10 @@ struct JourneyRow: View {
                         .foregroundStyle(row.cancelled ? .secondary : .primary)
                         .contentTransition(.numericText())
                 } trailing: {
-                    Text(verbatim: row.duration).foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        if isOnMap { Image(systemName: "map").imageScale(.small) }
+                        Text(verbatim: row.duration).foregroundStyle(.secondary)
+                    }
                 }
                 JourneyRowPair {
                     JourneyChainView(chain: row.chain)
@@ -49,10 +52,9 @@ struct JourneyRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
-        // as a row that is pressed (`RowButtonStyle`)
-        .background { if isOnMap { Rectangle().fill(.fill.quaternary).padding(.horizontal, -20) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
+        .accessibilityValue(isOnMap ? Text("Shown on the map") : Text(verbatim: ""))
         .accessibilityInputLabels([row.leave, row.title])
         .accessibilityAddTraits(isOnMap ? .isSelected : [])
     }
