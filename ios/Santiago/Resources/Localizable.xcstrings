@@ -11272,6 +11272,28 @@
         }
       }
     },
+    "Contact": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontakt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contact"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contatti"
+          }
+        }
+      }
+    },
     "Contact %@ to enrol": {
       "localizations": {
         "de": {
@@ -38083,6 +38105,28 @@
         }
       }
     },
+    "Send us the link and we delete the journey.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senden Sie uns den Link, und wir löschen die Verbindung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyez-nous le lien et nous supprimons le trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mandaci il link e cancelliamo il viaggio."
+          }
+        }
+      }
+    },
     "Sent to others": {
       "localizations": {
         "de": {
@@ -52651,6 +52695,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mentre segui un viaggio, la schermata di blocco mostra il prossimo passo. Le notifiche ti dicono quando scendere, se perdi una corsa e se cambia un binario o una corsa è soppressa."
+          }
+        }
+      }
+    },
+    "Who is responsible": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wer verantwortlich ist"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui est responsable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi è responsabile"
           }
         }
       }

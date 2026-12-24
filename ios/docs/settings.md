@@ -83,6 +83,9 @@ leaves from %@, not from this stop.", "Continue", in German "Restaurant", in Ita
 `PrivacyScreen` says what stays on the iPhone, what the engine gets and every other host. **A new host in the code belongs there**
 (`PrivacyNotice`): `SourcesTests` fails until it is.
 
+Who is responsible, a "Contact" row in Settings › About and how to have a shared journey deleted come from `Model/AppContact.swift`. It is empty until the
+people who publish the app fill it in: until then none of the three shows, and `dev.sh archive` warns.
+
 Every host the app asks by itself (read in the code, December 2026). The App Store's answers ([app-store.md](app-store.md)) rest on this list.
 
 | Host | When | What goes there |

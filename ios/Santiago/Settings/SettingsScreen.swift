@@ -269,6 +269,9 @@ struct SettingsScreen: View {
             Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play") }.tint(.primary).id(SettingsPlace.about)
             NavigationLink(value: SettingsPlace.privacy) { SettingLabel(title: "Privacy", symbol: "hand.raised") }
             NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Acknowledgements", symbol: "heart") }
+            if AppContact.ours.isReachable, let mail = AppContact.ours.mail {
+                Link(destination: mail) { SettingValue(title: "Contact", value: Text(verbatim: AppContact.ours.email), symbol: "envelope") }.tint(.primary)
+            }
         }
     }
 
