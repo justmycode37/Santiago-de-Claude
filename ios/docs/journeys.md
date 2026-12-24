@@ -149,8 +149,6 @@ is a tap away. Names that stand for a place in stored trips ("Your location", "M
 
 ## Where it differs from the web app
 
-- **Line colours** are the operators' own (the web's table, `journey-line-colors.json`) on badges and on the map. A line the table
-  does not have is petrol, whatever its kind (the web: rose or navy). Walks are grey dots.
 - **Native additions**: "Add to calendar" (the system's own page, no permission needed), a word on the row where a train will be
   very full (how full each ride is stands with the ride), platform chips on a stop's board.
 - **The map** has no rides in tunnels drawn as such and no depth to a tilted walk: the journey's lines lie flat on the ground.
