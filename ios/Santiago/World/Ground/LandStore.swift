@@ -74,17 +74,16 @@ final class LandStore {
 
     /// Gives back the tiles that were of no use for longest, down to so many bytes: never one of the last frames, never one with a child that is there.
     private func drop(to size: Int, _ gpu: WorldGPU) {
-        while bytes > size {
-            let last = gpu.ring.frame - 8
-            let old = slots.filter { k, s in k.level > LandTree.first && uses[s.place] < last && !(0..<4).contains { slots[LandGrid.child(k, $0)] != nil } }.sorted { uses[$0.value.place] < uses[$1.value.place] }
-            guard !old.isEmpty else { return }
-            for (key, slot) in old where bytes > size {
-                slots[key] = nil
-                guard let place = places[slot.place] else { continue }
-                gpu.arena.give(place.slice, after: gpu.ring.frame)
-                bytes -= place.bytes
-                places[slot.place] = nil
-            }
+        guard bytes > size else { return }
+        let last = gpu.ring.frame - 8
+        // (one is of use whenever its children are, so they come before it)
+        let old = slots.filter { $0.key.level > LandTree.first && uses[$0.value.place] < last }.sorted { (uses[$0.value.place], -$0.key.level) < (uses[$1.value.place], -$1.key.level) }
+        for (key, slot) in old where bytes > size && !(0..<4).contains(where: { slots[LandGrid.child(key, $0)] != nil }) {
+            slots[key] = nil
+            guard let place = places[slot.place] else { continue }
+            gpu.arena.give(place.slice, after: gpu.ring.frame)
+            bytes -= place.bytes
+            places[slot.place] = nil
         }
     }
 
