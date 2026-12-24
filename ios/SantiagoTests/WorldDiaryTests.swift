@@ -50,13 +50,14 @@ struct WorldDiaryTests {
         watch.wanted(100)
         watch.frame(102, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: false)
         watch.frame(103, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
-        for _ in 0..<500 where watch.diary.loaded == nil { try await Task.sleep(for: .milliseconds(20)) }
+        await watch.settling?.value
         #expect(watch.diary.loaded == 3 && watch.diary.came == 3)
         let other = WorldWatch(defaults())
         other.wanted(100)
         other.frame(103, interval: nil, due: 1 / 60, budget: Budget(), lost: 0, feed: feed, isWhole: true)
+        let settling = try #require(other.settling)
         other.close()
-        try await Task.sleep(for: .seconds(1))
+        await settling.value
         #expect(other.diary.loaded == nil)
     }
 
@@ -119,8 +120,8 @@ struct WorldDiaryTests {
         // Nobody waits for ever.
         let never = Slow(), other = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(never) }
         let o = try #require(other)
-        o.renderer.fades = true
-        let came = await o.rest(camera, within: 12) { o.renderer.blend == 1 }
+        (o.renderer.fades, o.renderer.waits) = (true, 0.2)
+        let came = await o.rest(camera) { o.renderer.blend == 1 }
         #expect(came)
     }
 

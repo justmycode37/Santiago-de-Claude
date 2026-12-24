@@ -8,7 +8,9 @@ final class WorldWatch {
     private(set) var diary: WorldDiary
     private let defaults: UserDefaults
     private var patience = WorldPatience(), isOpen = false, isNew = true
-    private var openedAt = 0.0, savedAt = 0.0, askedAt: Double?, idle: Double?, settling: Task<Void, Never>?
+    private var openedAt = 0.0, savedAt = 0.0, askedAt: Double?, idle: Double?
+    /// Waits a moment whether the first picture is whole.
+    private(set) var settling: Task<Void, Never>?
     private var before = (network: 0, disk: 0)
 
     init(_ defaults: UserDefaults = .standard) { (self.defaults, diary) = (defaults, WorldDiary(build: WorldDiary.app)) }
