@@ -25,9 +25,10 @@ nonisolated extension [TileLog.Entry] {
 
 /// How long the ground takes to come (docs/map.md, "How fast the ground is there"): a map of its own over the app's, made anew for each round, with nothing
 /// of the app's layers on it. What counts is what is seen: a small picture of the map every few frames, held against the last one of the leg.
-/// `useful` is when 60 % of what had to change is as it stays, `full` when 97 % is. All in milliseconds from the moment the camera was sent.
+/// `useful` is when 60 % of what had to come is as it stays, `full` when 97 % is. All in milliseconds from the moment the camera was sent. Only what the ground's own colour
+/// does not show counts: else a map that is empty would be right wherever the land is pale.
 final class MapSpeed: NSObject {
-    private struct Leg { var name: String, useful, full, answer, parsed: Double?; var network = 0, cache = 0, parses = 0 }
+    private struct Leg { var name: String, useful, full, answer, parsed: Double?; var network = 0, cache = 0, parses = 0, counted = 0 }
     private typealias Look = (time: Double, pixels: [UInt8])
 
     private static let wide = 50, high = 108
@@ -39,8 +40,8 @@ final class MapSpeed: NSObject {
         screen = app.hostView().view
     }
 
-    /// Town, hills, a small place: each round has another, so that no round finds the tiles of the one before.
-    private static let places = [(46.9480, 7.4474), (47.3769, 8.5417), (47.5596, 7.5886), (46.5197, 6.6323), (47.0502, 8.3093), (47.4245, 9.3767)]
+    /// Each round has another town, so that no round finds the tiles of the one before; none where the simulator stands (Bern), as the map round there is kept (`MapKeep`).
+    private static let places = [(47.4995, 8.7240), (47.3769, 8.5417), (47.5596, 7.5886), (46.5197, 6.6323), (47.0502, 8.3093), (47.4245, 9.3767)]
 
     /// - Parameter rounds: with an empty cache and then again with what that has kept, each
     func run(rounds: Int) async {
@@ -95,7 +96,7 @@ final class MapSpeed: NSObject {
     private func leg(_ name: String, most: Double, _ go: () -> Void, of host: () -> MapHost) async {
         _ = TileLog.take()
         // (what was there before; a new map begins with nothing)
-        let before = name.hasSuffix("start") ? nil : Self.look(host().view)
+        let bare = Self.colour(MapStyle(host().theme).ground), before = name.hasSuffix("start") ? bare : Self.look(host().view)
         let began = CACurrentMediaTime()
         go()
         var looks: [Look] = [], quiet = began
@@ -105,9 +106,8 @@ final class MapSpeed: NSObject {
             if !Self.isIdle(host()) || looks.last.map({ was in (0..<Self.wide * Self.high).contains { !Self.same(was.pixels, p, $0) } }) ?? true { quiet = CACurrentMediaTime() }
             looks.append((CACurrentMediaTime() - began, p))
         }
-        guard let last = looks.last?.pixels, let first = before ?? looks.first?.pixels else { return }
-        // (what the ground's own colour covers from the start says nothing)
-        let counts = (0..<Self.wide * Self.high).filter { !Self.same(first, last, $0) }
+        guard let last = looks.last?.pixels, let first = before else { return }
+        let counts = (0..<Self.wide * Self.high).filter { !Self.same(first, last, $0) && !Self.same(last, bare, $0) }
         func share(_ p: [UInt8]) -> Double { counts.isEmpty ? 1 : Double(counts.count { Self.same(p, last, $0) }) / Double(counts.count) }
         // (as it stays: the last moment it was less)
         func since(_ least: Double) -> Double? {
@@ -116,13 +116,20 @@ final class MapSpeed: NSObject {
         }
         let log = TileLog.take(), net = log.of(.loadFromNetwork), kept = log.of(.loadFromCache), parses = log.of(.endParse)
         let l = Leg(name: name, useful: since(0.6), full: since(0.97), answer: (net + kept).map(\.time).max().map { $0 - began }, parsed: parses.map(\.time).max().map { $0 - began },
-                    network: net.count, cache: kept.count, parses: parses.count)
+                    network: net.count, cache: kept.count, parses: parses.count, counted: counts.count)
         legs.append(l)
         Logger(subsystem: "app.omniroute.santiago", category: "Meter").notice("\(Self.line(name, [l]), privacy: .public)")
     }
 
     private static func same(_ a: [UInt8], _ b: [UInt8], _ k: Int) -> Bool {
         (0..<3).allSatisfy { abs(Int(a[4 * k + $0]) - Int(b[4 * k + $0])) <= 9 }
+    }
+
+    /// A picture of nothing but this.
+    private static func colour(_ c: UIColor) -> [UInt8] {
+        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return [[UInt8]](repeating: [r, g, b, a].map { UInt8(($0 * 255).rounded()) }, count: wide * high).flatMap(\.self)
     }
 
     /// The map as it is on the screen, small.
@@ -140,7 +147,7 @@ final class MapSpeed: NSObject {
     private var report: String {
         var names: [String] = []
         for l in legs where !names.contains(l.name) { names.append(l.name) }
-        return "MAP SPEED ms, medians: useful / full (answers, parsed; network + cache, parses)\n" + names.map { n in Self.line(n, legs.filter { $0.name == n }) }.joined(separator: "\n")
+        return "MAP SPEED ms, medians: useful / full (answers, parsed; network + cache, parses; points that count)\n" + names.map { n in Self.line(n, legs.filter { $0.name == n }) }.joined(separator: "\n")
     }
 
     private static func line(_ name: String, _ legs: [Leg]) -> String {
@@ -149,7 +156,7 @@ final class MapSpeed: NSObject {
             return m.isFinite ? "\(Int(m * 1000))" : "–"
         }
         func count(_ v: [Int]) -> Int { v.sorted()[v.count / 2] }
-        return "\(name): \(middle(legs.map(\.useful))) / \(middle(legs.map(\.full))) (\(middle(legs.map(\.answer))), \(middle(legs.map(\.parsed))); \(count(legs.map(\.network))) + \(count(legs.map(\.cache))), \(count(legs.map(\.parses))))"
+        return "\(name): \(middle(legs.map(\.useful))) / \(middle(legs.map(\.full))) (\(middle(legs.map(\.answer))), \(middle(legs.map(\.parsed))); \(count(legs.map(\.network))) + \(count(legs.map(\.cache))), \(count(legs.map(\.parses))); \(count(legs.map(\.counted))))"
     }
 }
 #endif
