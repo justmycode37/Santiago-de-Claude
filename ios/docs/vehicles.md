@@ -18,17 +18,17 @@ Trains, trams, buses, boats and cabins on the map look like the real ones: their
 
 By the operator's name as the timetable has it, then line, region, category and kind of traffic: the rule that says the most wins. Several formations on one line share its trips by how likely each is; a trip's own key decides, so it looks the same every
 time and on every phone. Neither the timetable nor its live data says which train really comes: it is a likely one, not a promise.
-An operator that is not in the table gets a neutral, light grey vehicle of its kind (`neutral-…`), never somebody else's colours.
+An operator that is not in the table gets a neutral, light grey vehicle of its kind (`neutral-…`), never somebody else's colours. A rack railway's trains follow its rules for `rail` where it has none for `rack`: the timetable calls the same trains now this, now that.
 
 ## Drawing
 
-- **Near** (from 17 pixels a metre) a car has all of its shape, about 1,500–3,000 triangles; from 4.5 on a simpler one, about 300–500; further away it is the box of `TrafficShader` with the same pictures on it, 78 triangles or, below 12
+- **Near** (from 17 pixels a metre) a car has all of its shape, at most 3,000 triangles, half of the cars below 1,450; from 4.5 on a simpler one, at most 520; further away it is the box of `TrafficShader` with the same pictures on it, 78 triangles or, below 12
   pixels a metre, 38. At most 100,000 triangles for all of them together, with what is hidden and their shades (`TrafficPart.most`): the nearest get their shapes first, the others stay boxes. All cars that are alike are one draw.
 - **What is hidden** stays one draw of plain boxes in the lines' colours, half seen through, as before. So the line's colour is on the badge and on what is hidden, and the operator's on what is in the open.
 - **Pages** are 1024 × 1024 pixels, ASTC 6 × 6 (0.6 MB with their smaller levels), in one array of 12 to 60 layers; a frame copies one of them. Alpha says what is glass: that takes some of the sky, and a warm light in the dark.
   Colours are a little calmer than the paint (`ModelShader.calm`), so that a train fits into the white and the dark map.
 - **Loading** is all in the background, two files at a time, only what is in the picture. Until a file is there its cars are plain grey, then their colours come up within a quarter of a second. What nobody has seen for some seconds goes when its room is wanted.
-- **Joints** between two cars, or the bellows of a tram or bus, are a box of rubber from one into the other, as wide as the smaller of the two says (`join`).
+- **Joints** between two cars, or the bellows of a tram or bus, are a box of rubber from one into the other, as wide as the smaller of the two says (`join`). Where one of the two ends has a cab there is none: nobody walks from one train through its nose into the next, nor from an engine into its coaches (`VehicleMake.Look.isJoined`).
 - **Lamps** are white at the end that leads and red at the one that trails; where another car follows they are dark.
 - **A funicular's car** has its front uphill, whichever way it goes (`VehicleMake.facesUp`): the Polybahn's open platform is always at the upper end.
 - **The flat map** shows the cars from straight above (`top` in the file, a PNG of about 1 kB).
