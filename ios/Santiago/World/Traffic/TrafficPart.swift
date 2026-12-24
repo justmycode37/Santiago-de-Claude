@@ -28,7 +28,7 @@ final class TrafficPart: WorldPart {
 
     let models: TrafficModels
     private let roster: @Sendable () -> VehicleRoster?
-    private var isShrinking = false
+    private weak var world: WorldContext?
 
     init(roster: @escaping @Sendable () -> VehicleRoster? = { .shared }, files: @escaping TrafficModels.Files = TrafficModels.bundled) {
         self.roster = roster
@@ -69,17 +69,23 @@ final class TrafficPart: WorldPart {
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         (draw, isNew, world.vehicles) = (nil, false, 0)
         groups.removeAll(keepingCapacity: true)
-        if isShrinking { isShrinking = false; models.shrink(world) }
+        self.world = world
         guard !Self.isOff, let t = traffic, !t.coaches.isEmpty, t.coaches.count < 30_000 else { return false }
-        let n = t.coaches.count, ring = world.gpu.ring, now = frame.time, hasModels = models.table != nil && bodies != nil
-        guard let room = ring.room(2 * n, of: Traffic.Coach.self), let which = ring.room(5 * n + 2 * Self.most.groups + 16, of: UInt16.self) else { return false }
+        let n = t.coaches.count, ring = world.gpu.ring, now = frame.time, hasModels = bodies != nil
+        // (and what joins two of them: a shape of its own)
+        guard let room = ring.room(n + t.coaches.count { $0.link > 0 && $0.model != nil }, of: Traffic.Coach.self), let which = ring.room(5 * n + 2 * Self.most.groups + 16, of: UInt16.self) else { return false }
         if picks.count < n { (picks, spot, nears) = (Array(repeating: 0, count: n * 2), Array(repeating: 0, count: n * 2), Array(repeating: 0, count: n * 2)) }
         if lengths.count != models.levels.count * 2 { lengths = Array(repeating: 0, count: models.levels.count * 2); kindsSeen = Array(repeating: false, count: models.kinds.count) }
         for i in kindsSeen.indices { kindsSeen[i] = false }
         touched.removeAll(keepingCapacity: true)
 
         let eye = frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y))
-        t.order(from: t.zero.metres(eye)) { room.values[$0] = t.coaches[$1]; spot[$1] = Int32($0) }
+        t.order(from: t.zero.metres(eye)) {
+            var c = t.coaches[$1]
+            if let car = c.model, !hasModels || !models.has(car) { c.flags &= 0xffff }
+            room.values[$0] = c
+            spot[$1] = Int32($0)
+        }
 
         // Which are in the picture, and how large a metre of each is there, in pixels; 0: it is not.
         let place = frame.place(t.zero), c = frame.clip, pixels = Float(frame.focal * frame.scale * world.quality.resolution)
@@ -106,7 +112,7 @@ final class TrafficPart: WorldPart {
         counts = (0, 0, 0)
         for i in stride(from: n - 1, through: 0, by: -1) where picks[i] == -2 {
             counts.plain += 1
-            guard hasModels, let car = room.values[i].model, car < models.kindOf.count else { continue }
+            guard let car = room.values[i].model else { continue }
             kindsSeen[models.kindOf[car]] = true
             guard nears[i] > Float(Self.shaped), let l = models.levels[car] else { continue }
             let isWhole = nears[i] > Float(Self.whole) && whole + l.near.count / 3 < Self.most.whole, size = (isWhole ? l.near : l.middle).count / 3
@@ -124,7 +130,7 @@ final class TrafficPart: WorldPart {
             lengths[g] += 1
             picks[i] = Int32(g)
         }
-        for (k, isSeen) in kindsSeen.enumerated() where isSeen { _ = models.want(k, now, world) }
+        for (k, isSeen) in kindsSeen.enumerated() where isSeen { models.want(k, now, world) }
 
         // The numbers of each kind's coaches, one kind after the other. (Each list begins at a multiple of four bytes.)
         var at = 0
@@ -194,7 +200,7 @@ final class TrafficPart: WorldPart {
         let table = models.table ?? d.ring
         e.setVertexBuffer(table, offset: 0, index: 5)
         e.setFragmentBuffer(table, offset: 0, index: 5)
-        e.setFragmentTexture(models.texture, index: 4)
+        e.setFragmentTexture(models.texture ?? models.blank, index: 4)
         func boxes(_ runs: (near: Run, far: Run), _ hidden: Float) {
             var hidden = hidden
             e.setRenderPipelineState(program)
@@ -233,5 +239,12 @@ final class TrafficPart: WorldPart {
         e.setCullMode(.none)
     }
 
-    func shrink() { isShrinking = true }
+    func shrink() {
+        guard let world else { return }
+        // (asked for between two frames: the next one chooses anew)
+        draw = nil
+        groups.removeAll(keepingCapacity: true)
+        models.shrink(world)
+    }
+    func makeRoom(_ bytes: Int) { if let world { models.makeRoom(world) } }
 }

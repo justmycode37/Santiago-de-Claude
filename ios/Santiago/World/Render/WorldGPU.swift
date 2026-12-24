@@ -76,7 +76,7 @@ final class WorldRing {
         let gpu = Atomic<UInt64>(0)
         /// The chip's own memory was not enough for a frame, or a frame was lost for another reason.
         let overflowed = Atomic<Bool>(false), failures = Atomic<Int>(0)
-        /// The numbers of the frames that were lost since somebody asked.
+        /// The numbers of the frames that were lost.
         let lost = Mutex<[Int]>([])
     }
 
@@ -91,11 +91,11 @@ final class WorldRing {
     /// It is seen to: said again only when it happens again.
     func forgetOverflow() { done.overflowed.store(false, ordering: .relaxed) }
     var failures: Int { done.failures.load(ordering: .relaxed) }
-    private var told = 0
-    /// Frames that were lost since the last time: what they were to copy is not there.
-    func lost() -> [Int] {
+    /// Frames that were lost since this one asked the last time: what they were to copy is not there.
+    /// - Parameter told: how many it has been told of, 0 at first
+    func lost(_ told: inout Int) -> [Int] {
         guard failures != told else { return [] }
-        return done.lost.withLock { l in told += l.count; defer { l = [] }; return l }
+        return done.lost.withLock { l in defer { told = l.count }; return Array(l.dropFirst(told)) }
     }
     var buffer: any MTLBuffer { buffers[turn] }
 

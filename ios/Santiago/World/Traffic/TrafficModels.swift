@@ -29,6 +29,8 @@ final class TrafficModels {
         fileprivate(set) var slice: WorldArena.Slice?
         fileprivate var pages: [Int] = [], waiting: [[UInt8]] = [], head: VehicleModel.Head?
         fileprivate var seen = 0.0, tried = -Double.infinity
+        /// The frames that copied its pages.
+        fileprivate var made: [Int] = []
         /// Since when its colours come up; nil: they are there.
         fileprivate var born: Double?
         init(file: String) { (self.file, cars, names) = (file, [], []) }
@@ -41,10 +43,14 @@ final class TrafficModels {
     private var cars: [Car] = []
     private(set) var table: (any MTLBuffer)?
     private(set) var texture: (any MTLTexture)?
+    /// Stands in for it as long as there is none.
+    private(set) var blank: (any MTLTexture)?
     private var isStale = true
     /// Which layers of the texture are taken, and those given back that a frame on its way may still read.
     private var taken: [Bool] = [], leaving: [(layer: Int, frame: Int)] = []
     private var staging: [(buffer: any MTLBuffer, frame: Int)] = []
+    /// How many lost frames it knows of (`WorldRing.lost`), and which one copied the texture into a larger one.
+    private var told = 0, moved = 0
     private weak var gpu: WorldGPU?
 
     /// Layers at first and at most: one is 0.6 MB, and holds a whole tram or some coaches of a train.
@@ -64,6 +70,9 @@ final class TrafficModels {
 
     func build(_ gpu: WorldGPU, roster: VehicleRoster?) {
         self.gpu = gpu
+        let d = MTLTextureDescriptor()
+        (d.textureType, d.pixelFormat, d.usage) = (.type2DArray, .rgba8Unorm, .shaderRead)
+        blank = gpu.device.makeTexture(descriptor: d)
         guard let roster, gpu.device.supportsFamily(.apple2) else { return }
         var by: [String: Int] = [:]
         for (n, c) in roster.cars.enumerated() {
@@ -75,8 +84,6 @@ final class TrafficModels {
             cars.append(Car(size: SIMD4(Float(c.length), Float(c.width), Float(c.height), 0.4)))
         }
         levels = Array(repeating: nil, count: cars.count)
-        texture = make(Self.first)
-        taken = Array(repeating: false, count: Self.first)
         write()
     }
 
@@ -100,21 +107,22 @@ final class TrafficModels {
     /// Something is on its way, or its colours still come up: another frame has to follow.
     var isMoving: Bool { kinds.contains { $0.state == .copying || $0.born != nil } }
 
-    /// A car of this kind is in the picture. - Returns: whether it can be drawn as its model
-    func want(_ kind: Int, _ now: Double, _ world: WorldContext) -> Bool {
+    /// Whether there is a model of this car, or will be: without one it stays a plain shape in its line's colour.
+    func has(_ car: Int) -> Bool { table != nil && kindOf.indices.contains(car) && kinds[kindOf[car]].state != .broken }
+
+    /// A car of this kind is in the picture.
+    func want(_ kind: Int, _ now: Double, _ world: WorldContext) {
         let k = kinds[kind]
         k.seen = now
-        if k.state == .there { return true }
-        guard k.state == .none, now - k.tried > world.gpu.arena.pause, kinds.count(where: { $0.state == .loading }) < 2 else { return false }
+        guard k.state == .none, now - k.tried > world.gpu.arena.pause, kinds.count(where: { $0.state == .loading }) < 2 else { return }
         (k.state, k.tried) = (.loading, now)
         Task { [weak self, weak world, files, file = k.file] in
             let out = await Self.open(file, files)
             guard let self, let world else { return }
-            guard let out else { k.state = .broken; return }
+            guard let out else { k.state = .broken; world.feed.arrived(); return }
             arrived(k, out, world)
             world.feed.arrived()
         }
-        return false
     }
 
     /// How wide what joins a coach to the next one is, and from which height to which; as much wider and higher as the coach is drawn.
@@ -168,7 +176,7 @@ final class TrafficModels {
         leaving.removeAll { $0.frame <= done }
         var free = taken.indices.filter { !taken[$0] }
         if free.count < n, taken.count < Self.most {
-            grown = min(Self.most, max(taken.count * 2, taken.count + n))
+            grown = min(Self.most, max(Self.first, taken.count * 2, taken.count + n))
             taken += Array(repeating: false, count: grown - taken.count)
             free = taken.indices.filter { !taken[$0] }
         }
@@ -189,12 +197,14 @@ final class TrafficModels {
         if let s = k.slice { world.gpu.arena.give(s, after: world.gpu.ring.frame) }
         leaving += k.pages.map { ($0, world.gpu.ring.frame) }
         for n in k.cars { cars[n].page = -1; levels[n] = nil }
-        (k.slice, k.pages, k.waiting, k.head, k.born, k.state, isStale) = (nil, [], [], nil, nil, .none, true)
+        (k.slice, k.pages, k.waiting, k.made, k.head, k.born, k.state, isStale) = (nil, [], [], [], nil, nil, .none, true)
     }
 
     /// Copies one page of what has come: 0.6 MB are all a frame uploads.
-    /// - Returns: whether there is more
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
+        // What a lost frame was to copy is not there: it is read once more.
+        let gone = world.gpu.ring.lost(&told)
+        if !gone.isEmpty { for k in kinds where gone.contains(moved) || k.made.contains(where: gone.contains) { leave(k, world) } }
         for k in kinds where k.born != nil && frame.time - k.born! > 0.4 {
             // (the shaders' clock begins anew every hour: from here on it does not matter)
             k.born = nil
@@ -202,19 +212,20 @@ final class TrafficModels {
             isStale = true
         }
         defer { if isStale { write() } }
-        guard let k = kinds.first(where: { $0.state == .copying }), let head = k.head, !k.waiting.isEmpty, let old = texture, let e = commands.makeBlitCommandEncoder() else { return }
+        guard let k = kinds.first(where: { $0.state == .copying }), let head = k.head, !k.waiting.isEmpty, let e = commands.makeBlitCommandEncoder() else { return }
         defer { e.endEncoding() }
-        if grown > old.arrayLength {
+        if grown > texture?.arrayLength ?? 0 {
             guard let t = make(grown) else { return }
-            for l in 0..<old.mipmapLevelCount {
+            if let old = texture { for l in 0..<old.mipmapLevelCount {
                 let side = max(1, VehicleModel.page >> l)
                 for i in 0..<old.arrayLength { e.copy(from: old, sourceSlice: i, sourceLevel: l, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: side, height: side, depth: 1), to: t, destinationSlice: i, destinationLevel: l, destinationOrigin: MTLOrigin()) }
-            }
-            texture = t
+            } }
+            (texture, moved) = (t, world.gpu.ring.frame)
         }
         let i = k.pages.count - k.waiting.count, bytes = k.waiting[0]
         guard let texture, let b = room(bytes.count, world) else { return }
         k.waiting.removeFirst()
+        k.made.append(world.gpu.ring.frame)
         bytes.withUnsafeBytes { b.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         var at = 0
         for (l, n) in head.pages[i].levels.enumerated() where l < texture.mipmapLevelCount {
@@ -237,10 +248,16 @@ final class TrafficModels {
         return b
     }
 
-    /// What is not in the picture goes; all of it when nobody sees the world.
-    func shrink(_ world: WorldContext) {
+    /// What has not been seen for a while goes; all of it when nobody sees the world.
+    func makeRoom(_ world: WorldContext) {
         let now = kinds.map(\.seen).max() ?? 0
-        for k in kinds where k.state == .there && (!world.isSeen || now - k.seen > Self.idle) { leave(k, world) }
+        for k in kinds where !world.isSeen || now - k.seen > Self.idle { leave(k, world) }
+    }
+
+    /// The same, and with it what is only there for the copying. (Frames on their way keep the buffers and the texture they read.)
+    func shrink(_ world: WorldContext) {
+        makeRoom(world)
         staging = []
+        if !world.isSeen { (texture, taken, leaving, grown) = (nil, [], [], Self.first) }
     }
 }
