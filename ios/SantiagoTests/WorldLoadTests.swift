@@ -769,11 +769,20 @@ import Testing
 
             let store = LandStore()
             store.configureCache(folder: copyFolder)
-            store.put(parent, parentBlob, gpu, now: { 1 }) {}
-            for _ in 0..<200 where store.slots[parent]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+            // Put child BEFORE parent: a rejected corrupt baked file is deleted and child falls back to `putStandard` (buffered in `early`),
+            // whereas accepting a corrupt baked file would immediately upload it into `slots[child]`.
             store.put(child, childBlob, gpu, now: { 2 }) {}
+            for _ in 0..<200 where (FileManager.default.fileExists(atPath: target.path) || store.earlyCount == 0) && store.slots[child] == nil {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            #expect(!FileManager.default.fileExists(atPath: target.path), "corrupt baked file must be rejected and deleted")
+            #expect(store.slots[child] == nil, "corrupt baked geometry must never be uploaded to GPU")
+            #expect(store.earlyCount > 0 && store.isComing(child), "rejected baked child must fall back to putStandard and wait for parent")
+            store.put(parent, parentBlob, gpu, now: { 1 }) {}
             for _ in 0..<200 where store.slots[child]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
-            #expect(store.slots[child]?.sheet != nil)
+            let slot = try #require(store.slots[child])
+            let sheet = try #require(slot.sheet)
+            #expect(slot.parts.allSatisfy { Int($0.first) + Int($0.count) <= sheet.corners })
         }
 
         // 1. NaN in head[2] (points) must not trap `Int(head[2])`.

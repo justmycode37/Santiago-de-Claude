@@ -160,6 +160,7 @@ final class GroundMaker {
             styleHash = dark ? hashes.dark : hashes.light
             usesDecks = decks
         }
+        if usesDecks, decks == nil { return nil }
         let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) : 0
         let version = Self.cacheVersion(look: look, styleHash: styleHash, bridgeFingerprint: bridges, build: Self.appBuild)
         let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 20_000_000)

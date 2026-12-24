@@ -194,8 +194,7 @@ final class LandStore {
                                     self.bytes -= p.bytes
                                     self.places[current.place] = nil
                                 }
-                                self.empty.insert(key)
-                                for q in 0..<4 { self.early[LandGrid.child(key, q)] = nil; self.earlySheets[LandGrid.child(key, q)] = nil }
+                                self.nothing(at: key)
                                 self.version += 1
                                 done()
                             }
