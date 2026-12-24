@@ -31,12 +31,9 @@ enum JourneyScenes {
     static let all: [String: DebugScene.Run] = [
         // the list
         "journeys-full": { app, trip in await list(app, trip); app.detent = .full },
-        "journeys-via": { app, trip in
-            let olten = await DebugScene.place("Olten", app)
-            app.journeys.vias = olten.map { [JourneyVia(place: JourneyEnd($0), stayS: 900)] } ?? []
-            await list(app, trip)
-            app.detent = .full
-        },
+        "journeys-via": { app, trip in await vias(app, ["Olten"]); await list(app, trip); app.detent = .full },
+        "journeys-vias": { app, trip in await vias(app, ["Burgdorf", "Olten", "Aarau"]); await list(app, trip); app.detent = .full },
+        "journey-via": { app, trip in await vias(app, ["Olten"]); await one(app, trip); app.detent = .mid },
         "journeys-arrive": { app, trip in
             app.journeys.query = .picked(arriveBy: true, SwissTime.calendar.date(bySettingHour: 9, minute: 0, second: 0, of: AppClock.now.addingTimeInterval(86400))!)
             await list(app, trip)
@@ -49,6 +46,7 @@ enum JourneyScenes {
         "journeys-loading": { app, trip in await pretend(app, trip, .loading) },
         "journeys-none": { app, trip in await pretend(app, trip, .noRoute) },
         "journeys-busy": { app, trip in await pretend(app, trip, .failed(JourneyTrip.Message.unavailable)) },
+        "journeys-offline": { app, trip in await pretend(app, trip, .failed(JourneyTrip.Message.offline)) },
         "journeys-time": { app, trip in await list(app, trip); app.tripSheet = .time },
         "journeys-pick": { app, text in await list(app, ""); pick(.to, text) },
         "journeys-pick-from": { app, text in await list(app, ""); pick(.from, text) },
@@ -111,6 +109,12 @@ enum JourneyScenes {
                 app.detent = .mid
             }
         },
+        "journey-track-via": { app, trip in // its stop on the way is being changed
+            await vias(app, ["Olten"])
+            await all["journey-track"]!(app, trip)
+            try? await Task.sleep(for: .seconds(1)) // (what comes up in the sheet puts the trip's card away)
+            app.editsVia = true
+        },
         "journey-gone": { app, _ in app.open(.journeyDetail("nothing")) },
         // departures: a stop's number, and a platform after a slash
         "board": { app, stop in
@@ -123,6 +127,10 @@ enum JourneyScenes {
     private static func pick(_ end: SearchField, _ text: String) {
         SearchScenes.store?.begin(end)
         if !text.isEmpty { SearchScenes.store?.setQuery(text) }
+    }
+    private static func vias(_ app: AppModel, _ names: [String]) async {
+        app.journeys.vias = []
+        for name in names { if let p = await DebugScene.place(name, app) { app.journeys.vias.append(JourneyVia(place: JourneyEnd(p), stayS: 900)) } }
     }
     private static func ready(_ app: AppModel) async {
         for _ in 0..<80 where app.journeys.selected == nil || app.journeys.phase != .loaded { try? await Task.sleep(for: .milliseconds(250)) }

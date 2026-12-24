@@ -177,7 +177,7 @@ private struct ViaStopRow: View {
             let via = app.vias[n]
             HStack(spacing: 0) {
                 Button { change(.swap) { $0.swapAt(n, n == 0 ? 1 : n - 1) } } label: {
-                    Icon(WebIcon.K.up, size: 17, line: 2.2).rotationEffect(.degrees(n == 0 ? 180 : 0)).foregroundStyle(Palette.icon)
+                    Icon(n == 0 ? WebIcon.Station.down : WebIcon.Station.up, size: 17, line: 2.2).foregroundStyle(Palette.icon)
                         .frame(width: 32, height: 32).background(Palette.pressed, in: Circle())
                         .frame(width: 40, height: 40).contentShape(Rectangle().inset(by: -2))
                 }
