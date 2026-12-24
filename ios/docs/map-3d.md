@@ -395,7 +395,8 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 - **The diary** (`WorldDiary`, written by `WorldWatch`): frames and how many were late, the most memory, how long the world took to come in and to be all there, tiles from the network and the disk, detail given up, lost
   frames, memory warnings, heat. It is about the last time in 3D, stays on the iPhone, and is a line to copy in Settings › About. Nothing is sent.
 - **The mark.** While 3D is on the screen the diary says so (`isOpen`), from the first frame until the map is flat, another page lies over it, or the app is not in front any more. Is the mark still set at the next start of the same
-  build, the app was ended or crashed in 3D: the map begins flat, the setting is off and says why (`MapModel.startAgain`, `fall`). Switching it on again is all it takes.
+  build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
+  why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.
 - **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`), and the setting says so.
 
 ## Rules

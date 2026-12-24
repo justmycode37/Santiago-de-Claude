@@ -127,15 +127,19 @@ final class MapModel {
         fall = .slow
     }
 
-    /// At the start: the app was gone the last time while 3D was on the screen. Then the map begins flat.
-    func startAgain() -> Bool {
+    /// At the start, with the setting: was the app gone the last time while 3D was on the screen, the map begins flat.
+    /// - Returns: what the setting is from here on
+    func startAgain(_ wants3D: Bool) -> Bool {
+        var start = WorldDiary.Start.asChosen
         #if DEBUG
-        if DebugScene.requested != nil { return false } // (the app is ended in the middle of every scene)
+        let isScene = DebugScene.requested != nil // (the app is ended in the middle of every scene)
+        #else
+        let isScene = false
         #endif
-        guard Self.has3D, WorldDiary.fell(in: defaults) else { return false }
-        in3D = false
-        fall = .ended
-        return true
+        if Self.has3D, !isScene { start = WorldDiary.start(in: defaults) }
+        in3D = Self.has3D && wants3D && start == .asChosen
+        if start == .off { fall = .ended }
+        return wants3D && start != .off
     }
     /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
