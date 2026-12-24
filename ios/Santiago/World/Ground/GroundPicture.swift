@@ -72,7 +72,9 @@ final class GroundPicture {
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
         var left = isBusy ? 2 : Self.looks, late = false
         let version = store.version, metre = frame.anchor.metre
-        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }) { [self] k in
+        // Uncounted coarse covers are disabled while the flat map's sight covers the ground or in Low Data Mode.
+        let allowCovers = !world.lean && world.sight.counts <= 0
+        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }, covers: allowCovers) { [self] k in
             let old = heights[k]
             if let old, old.version == version { return (old.low, old.high) }
             let r = GroundPages.rect(k), half = r.width / metre / 2
