@@ -111,6 +111,8 @@ nonisolated struct TripReminders: Sendable, Equatable {
     private func isBeside(_ t: JourneyTimeline) -> Bool { snoozed?.isOf(t) == true }
     /// The one of the trip `id`, with the journey that is kept with it.
     func reminder(ofTrip id: String?) -> Leave? { [leave, snoozed].compactMap(\.self).first { $0.trip == id } }
+    /// When the notifications to leave come, not when to leave: the app is awake for them.
+    var alarms: [Double] { [leave, snoozed].compactMap { $0?.comes } }
     /// What the traveller has asked for and has not come yet, to be seen and taken back also once the trip's page is closed.
     func waiting(now: Double) -> [Leave] { [leave, snoozed].compactMap(\.self).filter { $0.isAuto != true && now < $0.ends }.sorted { $0.comes < $1.comes } }
     /// Whether the bell is worth showing: for a trip that can be made, or to take back one that is set.
