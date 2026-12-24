@@ -30,6 +30,49 @@ import Testing
         #expect(land.isThere && feed.counts.failed > 0 && feed.counts.network > 0)
     }
 
+    /// Bridges that are not in the picture give their memory back, those in it stay; all of them when nobody sees the world. Each comes again when it is looked at.
+    @Test func bridgesGiveTheirMemoryBack() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        // Two bridges 3 km apart, on flat land with a tile on every level down to the 12th.
+        let line = BridgeTests.across.line, file = try BridgeTests.file([BridgeTests.across, BridgeTests.Piece(way: 3, id: 2, line: line.map { $0 + SIMD3(3000, 0, 0) })])
+        let land = LandTests.tile(4, low: 500, high: 540) { _, _ in 520 }, folder = Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder) { url in
+            // (a tile that is missing is only believed when the file that is always there is)
+            guard url.path.hasSuffix(".terrain") else { return (Data(), 200) }
+            return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (land, 200) : (Data(), 403)
+        }
+        let bridges = BridgePart { BridgeFile(file) }, made = await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)); $0.add(bridges) }, p = try #require(made)
+        #expect(p.renderer.troubles == [])
+        // (from above the first to the west, from above the second to the east: the other one is behind)
+        let views = [(0.0, 270.0), (3000, 90)].map { v in let at = BridgeTests.frame.place(SIMD2(v.0, 0)); return p.camera(at.latitude, at.longitude, 17, 60, v.1) }
+        func look(_ i: Int, until: () -> Bool) async throws {
+            // (and until the land is known well enough for the world to be shown)
+            func isThere() -> Bool { p.renderer.blend == 1 && bridges.numbers.making == 0 && until() }
+            for _ in 0..<2000 where !isThere() { await p.draw(views[i]); try await Task.sleep(for: .milliseconds(4)) }
+            #expect(isThere(), "\(bridges.numbers), \(p.renderer.blend)")
+        }
+        try await look(0) { bridges.numbers.triangles > 0 }
+        let one = bridges.numbers
+        try await look(1) { bridges.numbers.bytes > one.bytes * 3 / 2 && bridges.numbers.triangles > 0 }
+        let both = bridges.numbers
+        p.renderer.shrink()
+        let seen = bridges.numbers
+        #expect(seen.squares == 1 && seen.triangles == both.triangles)
+        #expect(seen.bytes < both.bytes && seen.bytes > 0, "\(seen) \(both)")
+        // What was in the picture is still drawn, without being made again.
+        await p.draw(views[1])
+        #expect(bridges.numbers.triangles == both.triangles)
+        try await look(0) { bridges.numbers.triangles == one.triangles }
+        // Flat, nobody sees any of them. (The world stays for a few frames, until the flat map is back under it.)
+        for _ in 0..<9 where p.renderer.blend > 0 { await p.draw(p.camera(BridgeTests.middle.latitude, BridgeTests.middle.longitude, 17, 0)) }
+        #expect(p.renderer.blend == 0)
+        p.renderer.shrink()
+        let none = bridges.numbers
+        #expect(none.squares == 0 && none.triangles == 0 && none.bytes == 0)
+        try await look(0) { bridges.numbers.triangles == one.triangles }
+    }
+
     /// The trees of a tile that is given up while they are being placed take no memory.
     @Test func treesThatAreGivenUpLeaveNothing() async throws {
         guard Self.hasLand else { return }
