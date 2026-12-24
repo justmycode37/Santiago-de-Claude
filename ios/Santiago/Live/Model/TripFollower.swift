@@ -409,7 +409,7 @@ nonisolated struct TripFollower: Sendable {
         let at = timeProgress(now: now) ?? (i: 0, kmIn: 0, ended: false)
         guard layout.steps.indices.contains(at.i), case let line = layout.steps[at.i].line, let p = line.point(atKm: at.kmIn) else { return nil }
         var here = FollowCam.Here(position: p, bearing: FollowCam.lineBearing(line, atKm: at.kmIn))
-        if trip.steps[at.i].kind == .ride { (here.onRide, here.span) = (true, span(at.i)) } else if trip.steps[at.i].isFoot { here.bend = FollowCam.bend(line, fromKm: at.kmIn) }
+        if trip.steps[at.i].kind == .ride { if at.kmIn > 0 { (here.onRide, here.span) = (true, span(at.i)) } } else if trip.steps[at.i].isFoot { here.bend = FollowCam.bend(line, fromKm: at.kmIn) }
         return here
     }
 

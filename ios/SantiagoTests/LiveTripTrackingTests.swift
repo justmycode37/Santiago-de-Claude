@@ -112,6 +112,10 @@ final class LiveTripTrackingTests: XCTestCase {
         XCTAssertTrue(ride.onRide)
         XCTAssertEqual(try XCTUnwrap(ride.span).metres, 400, accuracy: 5)
         XCTAssertEqual(m.f.hereByClock(now: ARR + 60)?.onRide, false)
+        // (a trip that begins with a ride: until it leaves they are at the stop, on foot)
+        let a = T.stop(1, "a", "Bern", at(0, 0), at: DEP), b = T.stop(2, "b", "Zug", at(5000, 0), at: ARR), rides = Traveller([T.ride("a", a, b)], to: "Zug")
+        XCTAssertEqual(rides.f.hereByClock(now: DEP - 600)?.onRide, false)
+        XCTAssertEqual(rides.f.hereByClock(now: DEP + 100)?.onRide, true)
     }
 
     func testArrivedAtTheDoorAndStillInside() {
