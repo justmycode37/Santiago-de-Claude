@@ -14,7 +14,7 @@ struct PageBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            RoundGlassButton("arrow.backward", label: "Back", action: onBack)
+            RoundGlassButton("chevron.backward", label: "Back", action: onBack)
             Spacer(minLength: 0)
             if let onMap { RoundGlassButton("map", label: "Show on the map", action: onMap).transition(.opacity) }
         }

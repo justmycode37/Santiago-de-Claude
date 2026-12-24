@@ -194,7 +194,8 @@ is that near. Of two alike the upper one, then the one whose middle is nearer. A
 
 `VehicleLayer` draws what a `VehicleSource` knows; `LiveVehiclesStore` is one. The source says which vehicles there are, the
 engine's time, which one is followed or open. It owns a `VehicleLayout` (pure, tested), which the layer moves on: where each
-vehicle is, how its parts lie along the way, who waits behind whom.
+vehicle is, how its parts lie along the way, who waits behind whom. They are on until somebody
+turns them off (`Settings.liveVehicles`; the web has them off at first).
 
 | Zoom | What is drawn |
 |---|---|

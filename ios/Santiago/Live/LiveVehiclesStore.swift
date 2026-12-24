@@ -79,17 +79,20 @@ final class LiveVehiclesStore {
     @ObservationIgnored private let makes = VehicleMakes()
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
 
-    init(app: AppModel, kante: KanteClient = .shared, clock: EngineClock = EngineClock()) {
+    /// - Parameter kante: nil: the engine the app asks
+    init(app: AppModel, kante: KanteClient? = nil, clock: EngineClock = EngineClock()) {
         self.clock = clock
         self.app = app
-        self.kante = kante
+        self.kante = kante ?? app.kante
     }
 
     // MARK: What is wanted
 
     /// Whether the map shows them now: Settings has them on and the map is seen and close enough, or a journey's rides are watched.
     private var wanted: Bool {
-        guard active, !app.map.isAsleep else { return false } // (those of a followed trip, too, are for the map alone)
+        // (those of a followed trip, too, are for the map alone. Awake behind another page it is only making its picture: nothing begins for that, and what is
+        // under way goes on until it sleeps, for a short look at another page)
+        guard active, !app.map.isAsleep, !app.map.isAway || box != nil else { return false }
         return watched != nil || line != nil || followedKey != nil || app.settings.settings.liveVehicles && app.map.viewport != nil && app.map.zoom >= Self.minZoom
     }
 
@@ -97,7 +100,7 @@ final class LiveVehiclesStore {
     /// new box, or stopped.
     func update() {
         // (the card is on the map's page: nobody reads it while the map sleeps)
-        if app.map.isAsleep { tripTask?.cancel(); tripTask = nil } else if tripTask == nil, let trip { ask(trip.key) }
+        if app.map.isAsleep { tripTask?.cancel(); tripTask = nil } else if !app.map.isAway, tripTask == nil, let trip { ask(trip.key) }
         guard wanted else {
             if box != nil || !vehicles.isEmpty { stop() }
             return
