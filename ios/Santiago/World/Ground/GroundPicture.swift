@@ -49,7 +49,7 @@ final class GroundPicture {
     /// - Returns: whether another frame has to follow
     func prepare(_ frame: WorldFrame, _ world: WorldContext, _ store: LandStore, isBusy: Bool = false) -> Bool {
         if maker.decks == nil, let b = world.decks as? BridgePart { maker.decks = b.index }
-        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil)
+        let kind: GroundMaker.Kind = world.look.satellite ? .photo : .map(dark: world.look.isDark, decks: maker.decks != nil || world.awaitsDecks)
         if self.kind != kind {
             self.kind = kind
             // (what is there stays until the new picture has come, page by page)
@@ -79,12 +79,17 @@ final class GroundPicture {
             heights[k] = (out.0, out.1, version)
             return out
         }
-        var again = maker.prepare(kind, pages.wishes, frame, world, isBusy: isBusy) || pages.moving || late
+        var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
         // (its layer is taken before the table is written, so that this frame does not look for another page in it)
         if let next = maker.next(pages.wishes), let layer = pages.take(next.key, count: ring.frame) { (coming, again) = ((next.key, layer), true) }
         pages.fill(frame)
         write(frame, world)
         return again
+    }
+
+    /// The pages that can be made now: until it is known which bridges stand for themselves, only those that look the same with and without them. (Each would be drawn twice.)
+    static func due(_ wishes: [GroundPages.Wish], _ kind: GroundMaker.Kind, awaitsDecks: Bool) -> [GroundPages.Wish] {
+        awaitsDecks && kind != .photo ? wishes.filter { $0.key.level < BridgePart.level } : wishes
     }
 
     /// Copies what is ready into its layers.

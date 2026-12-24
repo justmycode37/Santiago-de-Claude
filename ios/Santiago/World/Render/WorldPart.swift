@@ -147,6 +147,8 @@ final class WorldContext {
     /// The stations' tracks, where some are drawn, and what carries a way over a valley.
     weak var rails: (any WorldRails)?
     weak var decks: (any WorldDecks)?
+    /// They are being built still: what looks different with them waits.
+    var awaitsDecks = false
     /// How much higher than it is something on the ground counts as being, for what hides what (`forward` in the shaders), metres: more
     /// while the land is only roughly known.
     func before(at p: CLLocationCoordinate2D) -> Float { Float(min(5, max(0.7, 1.3 * (ground?.off(at: p) ?? 4)))) }

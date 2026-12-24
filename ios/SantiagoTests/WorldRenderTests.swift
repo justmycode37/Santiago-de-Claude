@@ -77,7 +77,12 @@ import Testing
                 await withCheckedContinuation { here.append($0) }
             }
             var count: Int { here.count }
-            func goOn() async { for c in here.reversed() { c.resume(); try? await Task.sleep(for: .milliseconds(20)) } }
+            func goOn(_ r: WorldRenderer) async {
+                for (n, c) in here.reversed().enumerated() {
+                    c.resume()
+                    for _ in 0..<5000 where r.parts.count <= n { try? await Task.sleep(for: .milliseconds(2)) }
+                }
+            }
         }
         let meeting = Meeting(), device = try #require(MTLCreateSystemDefaultDevice())
         let r = try #require(WorldRenderer(device: device, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))))
@@ -85,9 +90,42 @@ import Testing
         for _ in 0..<2000 where meeting.count < 3 { try await Task.sleep(for: .milliseconds(5)) }
         try #require(meeting.count == 3, "each is being built while the others are")
         #expect(!r.isBuilt && r.parts.isEmpty)
-        await meeting.goOn()
+        await meeting.goOn(r)
         for _ in 0..<2000 where !r.isBuilt { try await Task.sleep(for: .milliseconds(5)) }
         #expect(r.parts.compactMap { ($0 as? Waits)?.name } == ["a", "b", "c"])
+    }
+
+    /// The bridges are known before the first frame with them, in which the ground comes first; until then its fine pages wait: they would be drawn twice.
+    @MainActor @Test func theGroundWaitsForTheBridges() async throws {
+        final class Late: WorldPart, WorldDecks {
+            var go: CheckedContinuation<Void, Never>?, isBroken = false
+            func build(_ gpu: WorldGPU) async throws { await withCheckedContinuation { go = $0 }; if isBroken { throw CocoaError(.featureUnsupported) } }
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+            func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? { nil }
+        }
+        for isBroken in [false, true] {
+            let device = try #require(MTLCreateSystemDefaultDevice()), late = Late()
+            let r = try #require(WorldRenderer(device: device, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))))
+            late.isBroken = isBroken
+            r.add(late)
+            #expect(r.context.awaitsDecks && r.context.decks == nil)
+            for _ in 0..<5000 where late.go == nil { try await Task.sleep(for: .milliseconds(2)) }
+            late.go?.resume()
+            for _ in 0..<5000 where r.context.awaitsDecks { try await Task.sleep(for: .milliseconds(2)) }
+            #expect(!r.context.awaitsDecks && (r.context.decks === late) == !isBroken)
+        }
+        let all = (14...18).map { GroundPages.Wish(key: TileKey($0, 0, 0), rank: 0) }
+        func levels(_ kind: GroundMaker.Kind, _ awaits: Bool) -> [Int] { GroundPicture.due(all, kind, awaitsDecks: awaits).map { Int($0.key.level) } }
+        #expect(levels(.map(dark: false, decks: true), true) == [14, 15, 16] && levels(.map(dark: false, decks: true), false).count == 5 && levels(.photo, true).count == 5)
+    }
+
+    /// The stations and the stops have the same letters: they are drawn once.
+    @MainActor @Test func theLettersAreDrawnOnce() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), alphabet = StationAlphabet()
+        async let a: Void = alphabet.make(device), b: Void = alphabet.make(device)
+        _ = await (a, b)
+        #expect(alphabet.made == 1 && alphabet.picture != nil && alphabet.letters["Z"] != nil)
     }
 
     /// The stations and the stops are drawn with the same programs: they are made once.

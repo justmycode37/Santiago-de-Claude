@@ -57,14 +57,19 @@ final class WorldRenderer {
     /// Keeps the numbers of this iPhone, and says when it is too much for it.
     var watch: WorldWatch? { didSet { watch?.isBehind = isBehind } }
     /// Another page lies over the map, and what is missing is still being got. Such frames are few on purpose: they say nothing about the phone, and the diary is not open.
-    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0 } } }
+    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0; if !isBehind { hurry() } } } }
     /// Nothing of the picture is on its way: the world has taken the flat map's place, whole, or the map lies flat. (With the flat map's picture on the land it may be
     /// shown, but is not whole: some of the ground's own is still to come.)
     var isWhole: Bool {
-        guard !isLoading else { return false }
+        // (also when one part cannot be built: the others are on their way still)
+        guard hasBegun else { return false }
         guard let camera, camera.pitch > WorldFrame.flat, isBuilt, !parts.isEmpty else { return true }
         return blend == 1 && growing == 1 && (context.ground?.pictures ?? .all) == .all && !context.feed.isBusy && parts.allSatisfy(\.isReady)
     }
+    /// There is no more to be had without the network.
+    var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy }
+    /// All is built that can be, and the map has drawn a frame since: before, nobody has asked for anything.
+    private var hasBegun: Bool { !isLoading && building == 0 && camera != nil }
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
     /// Seconds between the last two frames.
@@ -78,9 +83,13 @@ final class WorldRenderer {
         context = WorldContext(gpu: gpu, feed: feed)
         feed.arrived = { [weak self] in self?.wantsFrame() }
         WorldStages.reach("world made")
-        Task { await context.sight.build(); WorldStages.reach("sight built") }
-        Task { await build() }
+        builds = [Task { await context.sight.build(); WorldStages.reach("sight built") }, Task { await build() }]
     }
+
+    /// Begun behind another page they are not in a hurry, and all they begin is not either.
+    private var builds: [Task<Void, Never>] = []
+    /// The map is asked for: what is being built, and what that waits for, comes first from now on. (Swift lifts what somebody in a hurry waits for.)
+    private func hurry() { for t in builds { Task(priority: .userInitiated) { await t.value } } }
 
     /// Points the land in the middle may be off for the world to come in.
     private static let clear = 12.0
@@ -102,8 +111,9 @@ final class WorldRenderer {
         waiting.append((added, part))
         added += 1
         if let g = part as? any WorldGround { context.ground = g }
+        if part is any WorldDecks { context.awaitsDecks = true }
         // (once for all that are added together)
-        if waiting.count == 1 { Task { await buildParts() } }
+        if waiting.count == 1 { builds.append(Task { await buildParts() }) }
     }
 
     private func build() async {
@@ -142,18 +152,20 @@ final class WorldRenderer {
         await withTaskGroup(of: Void.self) { group in
             for (rank, part) in all { group.addTask { await self.build(part, rank) } }
         }
-        if building == 0 { gpu.allIsBuilt() }
+        if building == 0 { gpu.allIsBuilt(); builds = [] }
         // (none came: the frame that would close the diary)
         wantsFrame()
     }
     private func build(_ part: any WorldPart, _ rank: Int) async {
         let mark = signposts.beginInterval("build", "\(String(describing: type(of: part)), privacy: .public)")
-        defer { building -= 1; signposts.endInterval("build", mark) }
+        defer { building -= 1; if part is any WorldDecks { context.awaitsDecks = false }; signposts.endInterval("build", mark) }
         do {
             try await part.build(gpu)
             let at = ranks.firstIndex { $0 > rank } ?? ranks.count
             parts.insert(part, at: at)
             ranks.insert(rank, at: at)
+            // (before the next frame, in which the ground comes first)
+            if let d = part as? any WorldDecks { context.decks = d }
             WorldStages.reach("built \(type(of: part))")
             wantsFrame()
         } catch { giveUp("without \(type(of: part)): \(error)") }
@@ -209,7 +221,8 @@ final class WorldRenderer {
         for p in parts where p.prepare(frame, context) { again = true }
         makeRoom(began, isStill: isStill)
         // (with the flat map's picture on the land it is there as soon as there is land, however coarse: finer land and the ground's own pictures come in then)
-        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear && (isComing || comes(began, camera)) || hasSight), goal = isShown ? 1.0 : 0.0
+        // (and all parts are built: without its lines, names and stations the map would lose them for a moment)
+        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isBuilt) && (blend > 0 || isClear && (isComing || comes(began, camera)) || hasSight), goal = isShown ? 1.0 : 0.0
         if blend == 0 {
             // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on)
             if isShown, !isComing { growing = fades && isTilted && !context.isCalm ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
