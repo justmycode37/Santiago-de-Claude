@@ -36,6 +36,7 @@ struct MapSheet: View {
         guard isBelowCard else { return true }
         return PresentationDetent.hasHalf(low: isFollowing ? PresentationDetent.now(app.nowHeight) : 76, top: belowCard ?? .infinity, screen: screen)
     }
+    private var heights: Set<PresentationDetent> { hasHalf ? [lowest, .half, top] : [lowest, top] }
     private var resting: PresentationDetent { .resting(at: app.detent, lowest: lowest, top: top, hasHalf: hasHalf, isFollowing: isFollowing) }
 
     private var missing: CGFloat { max(0, app.footInset - given) }
@@ -63,8 +64,10 @@ struct MapSheet: View {
         .onChange(of: app.mapPath.first, initial: true) { _, now in if let now { first = now } }
         // (the rest of the app knows three heights: peek, half and large. The card and what to do now grow and shrink: any height but the
         // other two is the top one)
-        .presentationDetents(hasHalf ? [lowest, .half, top] : [lowest, top], selection: Binding { resting }
-            set: { if $0 != resting { rest($0 == lowest ? .peek : $0 == .half ? .half : .large) } })
+        .presentationDetents(heights, selection: Binding { resting } set: {
+            // (one that is no longer there is not where a finger has left it: the sheet is on its way from it by itself)
+            if $0 != resting, heights.contains($0) { rest($0 == lowest ? .peek : $0 == .half ? .half : .large) }
+        })
         .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? top : .half))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
