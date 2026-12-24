@@ -229,7 +229,7 @@ final class MapModel {
     /// Something was opened (a place): the map goes there, unless it is in sight already.
     /// - Parameter zoom: at least as near as this
     func reveal(_ c: CLLocationCoordinate2D, zoom least: Double) {
-        if !isInSight(c) { setCamera(center: c, zoom: max(zoom, least)) }
+        if !isInSight(c) { setCamera(center: c, zoom: max(host?.frame.zoom ?? zoom, least)) }
     }
 
     /// In the free part of the map, and it stays there: not on a map that goes along with something, nor while nobody has chosen what it shows, as
