@@ -73,7 +73,7 @@ final class ShellTests: XCTestCase {
 
     func testBackClosesOneAtATime() {
         app.leaveSearch = { [app] in app.searching = false }
-        (app.path, app.detent) = ([.journeys, .journeyDetail("a"), .events], .full)
+        (app.path, app.detent) = ([.journeys, .journeyDetail("a"), .event("e")], .full)
         app.menu = .views
         app.showSettings = true
         app.back()
