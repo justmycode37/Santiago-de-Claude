@@ -174,7 +174,7 @@ final class BridgePart: WorldPart, WorldDecks {
     func deck(at p: CLLocationCoordinate2D, toward: SIMD2<Double>, on way: WorldWay) -> (height: Double, before: Float)? {
         guard let index else { return nil }
         guard let s = index.on(way == .rail ? .rails : way == .road ? .roads : .paths, at: p, toward: toward) else { return nil }
-        return (s.height + index.gap(s) { self.world?.height(at: $0) }, 0.7)
+        return (index.height(s, at: p) { self.world?.height(at: $0) }, 0.7)
     }
 
     /// Squares: how many are there, and their triangles and bytes.

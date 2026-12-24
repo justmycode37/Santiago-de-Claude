@@ -90,7 +90,7 @@ nonisolated enum MapTapPicker {
 }
 
 /// Which names on the map have room: placed in order of importance, each where it covers no icon and no name before it.
-nonisolated enum MapLabelLayout {
+nonisolated struct MapLabelLayout {
     struct Item {
         /// Smaller goes first.
         var priority: Double
@@ -121,36 +121,59 @@ nonisolated enum MapLabelLayout {
     /// - Parameter reserved: room that no name gets
     static func place(_ items: [Item], taken: [CGRect] = [], reserved: [CGRect] = [], padding: CGFloat = 2) -> [Int?] {
         var out = [Int?](repeating: nil, count: items.count)
-        // (what is next to each other is in one square or in neighbours; those at the edge hold all beyond it too)
-        let cell: CGFloat = 80, side = 24, west = items.reduce(CGFloat.infinity) { min($0, $1.icon.minX) } - cell, north = items.reduce(CGFloat.infinity) { min($0, $1.icon.minY) } - cell
-        var grid = [[(rect: CGRect, owner: Int)]](repeating: [], count: side * side)
-        func square(_ v: CGFloat) -> Int { Int(max(0, min(CGFloat(side - 1), (v / cell).rounded(.down)))) }
-        func columns(_ r: CGRect) -> ClosedRange<Int> { square(r.minX - west)...square(r.maxX - west) }
-        func rows(_ r: CGRect) -> ClosedRange<Int> { square(r.minY - north)...square(r.maxY - north) }
-        func add(_ r: CGRect, _ i: Int) { for y in rows(r) { for x in columns(r) { grid[y * side + x].append((r, i)) } } }
-        func free(_ r: CGRect, _ i: Int) -> Bool {
-            let q = r.insetBy(dx: -padding, dy: -padding)
-            for y in rows(q) { for x in columns(q) { for o in grid[y * side + x] where o.owner != i && o.rect.intersects(q) { return false } } }
-            return true
-        }
-        func clear(_ r: CGRect, _ item: Item) -> Bool {
-            guard !taken.isEmpty, !item.isFirst else { return true }
-            let q = item.isShown ? r : r.insetBy(dx: -spare.width, dy: -spare.height)
-            return !taken.contains { $0.intersects(q) }
-        }
-        var written = 0
-        for r in reserved { add(r, -1) }
-        for (i, item) in items.enumerated() where !item.isOne { add(item.icon, i) }
-        for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) }) {
-            if items[i].isOne, written == most { continue }
-            let places = items[i].places
-            func fits(_ k: Int) -> Bool { free(places[k], i) && clear(places[k], items[i]) && (!items[i].isOne || free(items[i].icon, i)) }
-            let kept = items[i].stays.flatMap { places.indices.contains($0) && fits($0) ? $0 : nil }
-            guard let k = kept ?? places.indices.first(where: fits) ?? (items[i].always && !places.isEmpty ? 0 : nil) else { continue }
-            out[i] = k
-            add(places[k], i)
-            if items[i].isOne { add(items[i].icon, i); written += 1 }
-        }
+        var l = MapLabelLayout(from: CGPoint(x: items.reduce(.infinity) { min($0, $1.icon.minX) }, y: items.reduce(.infinity) { min($0, $1.icon.minY) }), taken: taken, padding: padding)
+        for r in reserved { l.stands(r, -1) }
+        for (i, item) in items.enumerated() where !item.isOne { l.stands(item.icon, i) }
+        for i in items.indices.sorted(by: { (items[$0].priority, $0) < (items[$1].priority, $1) }) where !(items[i].isOne && l.isFull) { out[i] = l.fit(items[i], i) }
         return out
+    }
+
+    // One after the other, for who has them in their order: what comes after the last that has room need not be looked at.
+
+    private let west: CGFloat, north: CGFloat, taken: [CGRect], padding: CGFloat
+    /// What is next to each other is in one square or in neighbours; those at the edge hold all beyond it too.
+    private var grid: [[(rect: CGRect, owner: Int)]]
+    private var written = 0
+    private static let cell: CGFloat = 80, side = 24
+
+    /// - Parameter from: the upper left corner of where the most are
+    init(from: CGPoint, taken: [CGRect] = [], padding: CGFloat = 2) {
+        (west, north, self.taken, self.padding) = (from.x - Self.cell, from.y - Self.cell, taken, padding)
+        grid = [[(rect: CGRect, owner: Int)]](repeating: [], count: Self.side * Self.side)
+    }
+
+    /// As many names of the ground are written as there may be.
+    var isFull: Bool { written >= Self.most }
+
+    /// An icon that is there whether its name is or not: all of them before the first name.
+    mutating func stands(_ icon: CGRect, _ owner: Int) { add(icon, owner) }
+
+    /// The place the item's name goes to; nil: it has no room. The most important first.
+    mutating func fit(_ item: Item, _ owner: Int) -> Int? {
+        let places = item.places
+        func fits(_ k: Int) -> Bool { isFree(places[k], owner) && isClear(places[k], item) && (!item.isOne || isFree(item.icon, owner)) }
+        let kept = item.stays.flatMap { places.indices.contains($0) && fits($0) ? $0 : nil }
+        guard let k = kept ?? places.indices.first(where: fits) ?? (item.always && !places.isEmpty ? 0 : nil) else { return nil }
+        add(places[k], owner)
+        if item.isOne { add(item.icon, owner); written += 1 }
+        return k
+    }
+
+    private static func square(_ v: CGFloat) -> Int { Int(max(0, min(CGFloat(side - 1), (v / cell).rounded(.down)))) }
+    private func columns(_ r: CGRect) -> ClosedRange<Int> { Self.square(r.minX - west)...Self.square(r.maxX - west) }
+    private func rows(_ r: CGRect) -> ClosedRange<Int> { Self.square(r.minY - north)...Self.square(r.maxY - north) }
+
+    private mutating func add(_ r: CGRect, _ i: Int) { for y in rows(r) { for x in columns(r) { grid[y * Self.side + x].append((r, i)) } } }
+
+    private func isFree(_ r: CGRect, _ i: Int) -> Bool {
+        let q = r.insetBy(dx: -padding, dy: -padding)
+        for y in rows(q) { for x in columns(q) { for o in grid[y * Self.side + x] where o.owner != i && o.rect.intersects(q) { return false } } }
+        return true
+    }
+
+    private func isClear(_ r: CGRect, _ item: Item) -> Bool {
+        guard !taken.isEmpty, !item.isFirst else { return true }
+        let q = item.isShown ? r : r.insetBy(dx: -Self.spare.width, dy: -Self.spare.height)
+        return !taken.contains { $0.intersects(q) }
     }
 }

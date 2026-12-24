@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import numpy as np
 import tool_lib
 tool_lib.http_get = functools.partial(tool_lib.http_get, ua="MapClient/1.0")
+from swiss_land import crossed, heading, land, metres, strip, surface, things
 from build_bridges import BASE, KEEP, TileFetch, deck_line, features, kind, local_proj, nearest_on, simplify, tile_leaves, top_surface, trim, width
 
 OUT = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
@@ -32,15 +33,17 @@ RAIL, NARROW, MOTORWAY, ROAD, LANE, PATH, STAIRS, TRAM = range(8)
 MARGIN = {RAIL: 0.8, NARROW: 0.6, MOTORWAY: 0.5, ROAD: 0.45, LANE: 0.35, PATH: 0.15, STAIRS: 0.1, TRAM: 0.3}
 # A body is that far below what it carries at most, and never more than that above it (the least and the most of deck less body, metres).
 LOW, HIGHEST = -0.3, 1.1
+# Metres an end may hang over the land (`BridgeMesh.most`: up to there the app brings it down), and how far it is led on to where the land comes up to it.
+HANGS, REACH = 2.5, 15
+# Roads and rails do not dive to their bank: from here on (their last 9 m would fall by a tenth more) they are led on, too, where the land reaches their height within so many metres.
+DIVES, SOON = 0.65, 8
+# Metres of room a road or a railway below has at least, or it is taken for one that meets this one.
+ROOM = 4.5
+# Ends that stay as they are though nothing in the data says so, by the piece's first eight digits and its end (0, 1): looked at one by one, with one word why.
+BY_EYE = {("67F56A09", 0): "motorway", ("B7E8B95D", 0): "ramp", ("BDC97270", 0): "bend", ("CC3E829B", 1): "house", ("BEF355FC", 0): "roundabout", ("DFCAEC1E", 1): "bend"}
+# What became of each hanging end the land comes up to: piece, end, its place in the survey (LV95), metres it is led on (0: left), and its kind or the word why not. `prove-bridges.py` reads it.
+ENDS, KIND_NAMES = ROOT / "ios/scripts/bridge-ends.json", ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"]
 GAP, STEP, HIGH, TURN = 3.0, 4.0, 2.0, math.cos(math.radians(30))
-
-
-def metres(lon, lat):
-    """LV95, by swisstopo's formula: a metre in the plan is a metre there."""
-    p, l = (np.asarray(lat) * 3600 - 169028.66) / 10000, (np.asarray(lon) * 3600 - 26782.5) / 10000
-    e = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3
-    n = 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3
-    return e, n
 
 
 def what(a):
@@ -373,6 +376,91 @@ def joins(kinds, widths, lines):
     return found.tolist()
 
 
+def led_on(ids, kinds, widths, lines, joined):
+    """The survey ends a bridge at its abutment, the land's model has a slope there: between them there is a hole of some metres. Ends that hang over the land are led on, as steep as they are, to where the land
+    crosses their height; those of roads and rails already when they hang so little that the app would bring them down. When in doubt an end stays as it is: a short gap is better than a deck through a house. So do those the land does not come up to, and those with a word in `bridge-ends.json`.
+    - Returns: by piece and end (0, 1), the metres"""
+    from scipy.spatial import cKDTree
+    ends = []
+    for i, l in enumerate(lines):
+        for e in (0, 1):
+            if not joined[i] >> e & 1:
+                ends.append((i, e, *heading(l if e else l[::-1])))
+    ends = np.array(ends)
+    over = ends[:, 4] - land(ends[:, 2:4])
+    print(f"{len(ends)} ends meet the land, for {np.isnan(over).sum()} of them it has no height")
+    # (the service answers in steps of 2 m: near the limit it is asked for what lies between them)
+    near = np.flatnonzero(over > -1)
+    over[near] = ends[near, 4] - surface(ends[near, 2:4])
+    ways = np.array(kinds)[ends[:, 0].astype(int)]
+    rides = (ways != PATH) & (ways != STAIRS)
+    these = over > np.where(rides, DIVES, HANGS)
+    hang, over, rides = ends[these], over[these], rides[these]
+    t = np.arange(REACH + 1)
+    under = surface((hang[:, None, 2:4] + hang[:, None, 5:7] * t[None, :, None]).reshape(-1, 2)).reshape(len(hang), -1)
+    high = under - hang[:, 4:5] - hang[:, 7:8] * t
+    # The metre at which each is led to the land, 0: none. Where it is all but level with them; or where it is 0.6 m lower, if that is not much further on.
+    def first(low):
+        c = high >= low
+        c[:, 0] = False
+        return np.where(c.any(1), c.argmax(1), 99)
+    last, level = first(-0.6), first(-0.1)
+    last = np.where(rides & (level <= np.maximum(SOON, last + 3)) & (level <= REACH), level, last)
+    last[(last == 99) | (over <= HANGS) & ((last > SOON) | (high[np.arange(len(hang)), np.minimum(last, REACH)] < 0.5 - over))] = 0
+    P, of = [], []
+    for i, l in enumerate(lines):
+        p, _, _ = stations(l, 1.0)
+        P.append(p); of.append(np.full(len(p), i))
+    P, of = np.concatenate(P), np.concatenate(of)
+    tree, wide = cKDTree(P[:, :2]), np.array(widths)
+
+    def why_not(h, u, by):
+        i, e = int(h[0]), int(h[1])
+        if (ids[i][:8], e) in BY_EYE: return BY_EYE[ids[i][:8], e]
+        if kinds[i] == STAIRS: return "stairs"
+        if abs(h[7]) > 0.2: return "steep"
+        if kinds[i] == PATH and by > 5: return "long path"
+        for a in np.arange(1, by + 1):
+            q = h[2:4] + h[5:7] * a
+            near = np.array([k for k in tree.query_ball_point(q, 8.0) if of[k] != i], int)
+            if len(near) and ((np.hypot(*(P[near, :2] - q).T) < wide[of[near]] / 2 + 0.3) & (np.abs(P[near, 2] - h[4] - h[7] * a) < 1.5)).any(): return "bridge"
+        # (and 30 cm to both sides of the new part)
+        a, by = h[2:4] - h[5:7] * 0.3, by + 0.6
+        ring = strip(a, h[5:7], by, widths[i])
+        # (what runs across at the deck's own height is the road along the bank)
+        for what, at in crossed(ring, a, a + h[5:7] * by, things(ring)):
+            if what == "house" or what != "water" and -ROOM < np.interp(at - 0.3, t, u) < -2.5: return what
+
+    up = np.flatnonzero(last)
+    last = last[up]
+    # (between two metres the land is not straight either: it is looked at every 5 cm, and the end is just before it, for at a cliff the 3 cm the file rounds by are half a metre of height)
+    a = last[:, None] - 1 + np.arange(21) / 20
+    fine = surface((hang[up, None, 2:4] + hang[up, None, 5:7] * a[:, :, None]).reshape(-1, 2)).reshape(a.shape) - hang[up, 4:5] - hang[up, 7:8] * a
+    found = [(hang[n], high[n], a[j, max(0, (fine[j] > 0).argmax() - 2)] if (fine[j] > 0).any() else a[j, -1]) for j, n in enumerate(up)]
+    with ThreadPoolExecutor(4) as p:
+        words = list(p.map(lambda f: why_not(*f), found))
+    grows = collections.defaultdict(list)
+    for (h, _, by), w in zip(found, words):
+        if not w: grows[int(h[0])].append((by, int(h[1])))
+    out, rows = {}, []
+    for (h, _, by), w in zip(found, words):
+        i, e = int(h[0]), int(h[1])
+        # (one that would more than double: only its shorter end, if that alone is not too long either)
+        if not w and sum(g[0] for g in grows[i]) > h[8] and (by > h[8] or (by, e) != min(grows[i])): w = "short"
+        by = max(0.1, round(by, 2))
+        if not w: out[i, e] = by
+        rows.append([ids[i][:8], e, round(h[2], 1), round(h[3], 1), 0 if w else by, w or KIND_NAMES[kinds[i]]])
+    ENDS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(rows)) + "\n]\n")
+    print(f"{(over > HANGS).sum()} hang more than {HANGS} m over it, {(over <= HANGS).sum()} of roads and rails more than {DIVES}; to {len(found)} it comes up within {REACH} or {SOON} m; {len(out)} are led on, by {np.median(list(out.values())):.1f} m and at most {max(out.values()):.1f}; left: "
+          + ", ".join(f"{n} {w}" for w, n in collections.Counter(r[5] for r in rows if not r[4]).most_common()))
+    for (i, e), by in out.items():
+        q = lines[i] if e else lines[i][::-1]
+        x, y, z, dx, dy, up, _ = heading(q)
+        q = np.concatenate([q, [[x + dx * by, y + dy * by, z + up * by]]])
+        lines[i] = q if e else q[::-1]
+    return out
+
+
 def settle(kinds, widths, lines, room=1.2):
     """Rails in a road are as high as the road: measured for themselves they are some decimetres over or under it."""
     from scipy.spatial import cKDTree
@@ -456,9 +544,24 @@ def make(all_, struct_of):
         flat.append(np.stack([e, n, p[5][:, 2]], axis=1))
     kinds, widths = [p[2] for p in all_], [p[3] for p in all_]
     print(f"{settle(kinds, widths, flat)} points of rails lie in a road")
-    all_ = [(*p[:5], np.column_stack([p[5][:, :2], l[:, 2]])) for p, l in zip(all_, flat)]
-    body, bods = bodies(kinds, widths, flat)
     joined = joins(kinds, widths, flat)
+    grown = led_on([p[1].strip("{") for p in all_], kinds, widths, flat, joined)
+
+    def longer(i):
+        """The survey's own, and a new end in the same direction."""
+        p = all_[i][5][:, :2]
+        k = np.array([math.cos(math.radians(p[0, 1])), 1]) * 111320
+        for e in (0, 1):
+            if (i, e) in grown:
+                q = p if e else p[::-1]
+                s = np.concatenate([[0], np.cumsum(np.hypot(*(np.diff(q, axis=0) * k).T))])
+                d = (q[-1] - [np.interp(max(0, s[-1] - 6), s, q[:, c]) for c in (0, 1)]) * k
+                q = np.concatenate([q, [q[-1] + d / math.hypot(*d) * grown[i, e] / k]])
+                p = q if e else q[::-1]
+        return p
+
+    all_ = [(*p[:5], np.column_stack([longer(i), l[:, 2]])) for i, (p, l) in enumerate(zip(all_, flat))]
+    body, bods = bodies(kinds, widths, flat)
     out = []
     for line, mine in bods:
         spine = mine[0]

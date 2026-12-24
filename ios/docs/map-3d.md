@@ -21,7 +21,7 @@ The whole world has one look: every shape, height and place is true, and every e
 - **A shader says how much of it a thing gets**: `softly(colour, share)` in place of `float4(colour, 1)`. Houses 1, landmarks 0.4 (their ornaments are finer than a wall), a station's walls and
   roofs 1, sheets of glass 0.6, bridges 1 without what is painted on their decks. Ground, tracks, platform edges, letters and trees have none: they are lines, or round already. Nobody has a softening of their own.
 - **One light for all**: landmarks and stations take the walls' and roofs' tones of the houses (`WorldLook`). In the dark lit roofs stand out from their walls.
-- Tried and left out: shade drawn from the depth picture (a rim round every outline) and corners cut off the houses themselves (many triangles, hardly to be seen).
+- Tried and left out: shade drawn from the depth picture (a rim round every outline), corners cut off the houses themselves (many triangles, hardly to be seen), and the same softness for retaining walls and cut edges of the land (hardly to be seen either).
 
 ## One map, two pictures
 
@@ -126,8 +126,12 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - Within a level the edges fit (≤ 0.12 m); between levels there are steps of up to 27 m, so skirts are as deep as the measured step.
 - **On walls steeper than 50° the shade comes from the heights, smoothed over some 8 m**, not from the mesh: there swisstopo's points alternate between the upper and the lower edge, each
   looks another way, and a cliff was a comb. swissALTI3D (2 m grid, Lauterbrunnen's western wall) has no such teeth. The shape is left alone. The picture of the ground is taken
-  up to 24 times softer there, or every line of the flat rock drawing would be a stripe from the top of the wall to its foot. In its place there is a plain light grey with
+  up to 24 times softer there, or every line of the flat rock drawing would be a stripe from the top of the wall to its foot. In its place there is one plain tone with
   strokes as a draughtsman has them, layers and short clefts, near by only. These strokes are **drawn, not measured**: they say "rock", not which rock.
+  Beyond 900 m the tone is a light grey (in the dark a lighter grey than the plain); from there to 400 m it goes over to the ground's own tone, for near by most walls stand among houses. In the dark it goes only halfway, or a cliff would be as black as the plain.
+- **Low walls**: nearer than 900 m, and in full within 400 m, the slope of the triangle itself counts as well. At a retaining wall's upper edge the smoothed slope is only half as steep, and
+  the kerb above it ran down the wall in zigzags (Spiez, behind the tracks). So the ragged edge the land has at such walls (22 of the 70 largest stations have 40 m or more of it) needs no cuts. Water stays water, however
+  steep, and has one colour there as on a lake (a weir, the Rhine Falls), a wall beside it does not mirror the sky, a tile's skirt is no wall, and satellite pictures are left as they are.
 - **Paths, trails and the dashes of tunnels are at most 1.5 m wide on the ground** (`GroundStyle.Layer.widest`). The flat map gives them points, which from close by were as wide as a road. From afar they are as the flat map has them, never under some 1.8 pixels of a page.
 - **Softer than the flat map** (`GroundStyle.soften`): roads and tracks bend within 12 m of a corner, streams within 10, shores and woods within 4, with round joins. The edge lines of roads are
   fine and fade away the further off a page is. From zoom 13.4 on a track is what the stations' modelled ones are, a pale bed of 3.5 m, nearer by with two rails, so there is no step where a station begins.
@@ -137,8 +141,10 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 - Woods, meadows and rock drawing on flat ground have the flat map's own strength, so the ground keeps its colours as the map tilts.
 
 - **Cuts** (`LandCut`): where swisstopo's land is wrong under a landmark, or older than it, the landmark's list has a polygon in which the land is never higher than `max` or never lower
-  than `min` (`ground` in `docs/landmarks.md`; first for the Sphinx, whose hollow pavilion had a hump of terrain in it). The mesh gets new points along the polygon and along a line 0.25 m
+  than `min` (`ground` in `docs/landmarks.md`; first for the Sphinx, whose hollow pavilion had a hump of terrain in it; at Zürich Stadelhofen for the hill that hung over track 3 under the promenade). The mesh gets new points along the polygon and along a line 0.25 m
   outside it, so it stays closed and the step is sharp. It is done as a tile is opened, away from the main thread, from level 13; the stored tile keeps swisstopo's heights, and tiles without a cut cost nothing.
+- **Known, left as it is**: swisstopo's buildings have some that lie in the ground (two water reservoirs behind Montebello); their roofs show as pale, ragged patches. Of 1,553 buildings round the landmarks 13 stand less than 1 m out of it.
+  Under Stadelhofen's promenade its path is painted on the lowered land, a pale strip beside track 3.
 
 - **In the dark the light draws, not the shade**: on black there is none to be seen. Slopes that look to the sun rise to the grey of the roofs, the steeper the lighter, ice a step more and slightly cool; the
   others stay near the black of the plain, and cliffs stand out on any side. The same ridges are to be seen as in the light picture.
@@ -202,12 +208,16 @@ in the app, so they are there first. `ios/docs/landmarks.md` has the method, the
 ### Bridges
 The terrain has no bridges: without them roads and rails dive into every valley. `scripts/make-bridges.py` reads the bridges of swissTLM3D once (60,857 pieces) and writes `Data/Map/bridges.bin` (1.3 MB, in the app, so there
 is nothing to load): the middle line of each piece with its height, its width, what runs on it, whether another piece goes on at its ends, and the first eight digits of its UUID. How it is built (arch, truss,
-ropes …) is OpenStreetMap's word, from the web's `bridges/`; where that has none, a bridge that is of stone for Wikidata (22, as Wiesen, Schmittentobel, Brusio) has arches. Nine bridges in ten have no such word and get a slab with piers. Pieces side by side at one height, two tracks or a road and its pavements, lie on one body (6,312 of them on 3,031 bodies); one that lies more than 0.3 m below the top of the body or 1.1 m above it stands on its own. Where the survey has several tracks with their points in one mesh (89 times, as at the Lorraine viaduct in Bern) each track is followed for itself; 515 pieces have no readable shape and are left out. `scripts/prove-bridges.py` reads the file back, looks at
-known bridges, at the height of each piece over its body (of 113,887 places one is off: a kink of the survey by Bellinzona, 0.5 m) and asks swisstopo's height service about the ends: half of them are within 7 cm of the land, 96 % within 2.5 m.
+ropes …) is OpenStreetMap's word, from the web's `bridges/`; where that has none, a bridge that is of stone for Wikidata (22, as Wiesen, Schmittentobel, Brusio) has arches. Nine bridges in ten have no such word and get a slab with piers. Pieces side by side at one height, two tracks or a road and its pavements, lie on one body (6,308 of them on 3,023 bodies); one that lies more than 0.3 m below the top of the body or 1.1 m above it stands on its own. Where the survey has several tracks with their points in one mesh (89 times, as at the Lorraine viaduct in Bern) each track is followed for itself; 515 pieces have no readable shape and are left out. `scripts/prove-bridges.py` reads the file back, looks at
+known bridges, at the height of each piece over its body (of 116,064 places one is off: a kink of the survey by Bellinzona, 0.5 m) and asks swisstopo's height service about all 120,017 ends (`--ends`): half of them are within 8 cm of the land, 98.1 % within 2.5 m. It also asks about each end that was led on (below).
 
 - **`BridgeMesh`** builds the bridges of a square of 1.7 km away from the main thread: a slab with a round edge, piers or a wall down to the land, arches where the bridge is one of arches (20 m each under rails, as
   viaducts of stone have them). Thickness, piers and arches are the usual ones for its kind, not measured; nothing else is made up. What hangs on ropes has no piers. No pier goes through another deck.
-- **Ends.** Where no other piece goes on, the last 9 m come to the land as it is drawn, without a step; one more than 2.5 m off the land stays at its height. Every such end is closed by a wall that goes
+- **Ends.** Where no other piece goes on, the last 9 m come to the land as it is drawn, without a step; one more than 2.5 m off the land stays at its height. Up they come by 0.6 m at most: a higher bank covers the end of the deck, and what drives there is on the bank. The survey ends a bridge at its abutment while the land's model still slopes up to there, which left holes of some metres before the bank (3,035 ends hung more than 2.5 m over the land), and 6,638 roads and rails that hung 0.65 to 2.5 m dived to it in their last metres, by a tenth and up to two fifths.
+  `make-bridges.py` leads 5,943 ends on, as steep as they are, to where the land crosses the deck's height: by 2 m in the middle, never into the land; within 15 m, or 8 m where a road or a railway only dived. **When in doubt an end stays as the survey has it: a short gap is better than a deck through a house.** So 725 are left: stairs, paths that need more than 5 m, ends steeper than 0.2, those with another bridge or a house in the way or a road or a railway
+  2.5 to 4.5 m below (with more room it is what the bridge crosses, as water is), and of a piece that would more than double the longer end (the houses are those of swisstopo's older map, a new one may be missing). Those led on by more than 7.5 m and high over the land were looked at on the aerial pictures; six are not right and stay (`BY_EYE`). `scripts/bridge-ends.json` has each end with its metres or the word why not.
+  `prove-bridges.py --ends` fails when one lies more than 0.3 m under the land, goes through something, is long and has not been looked at, or was left without a word, and when more than 10 roads and rails dive by over a tenth though their bank is near (it finds 3). 4,770 still do for a reason: 2,765 are short pieces that hang 0.65 m at most, 1,500 have no bank within 8 m, 415 a word, 90 are led on to 0.6 m over it.
+  Ends over water and ramps that were never finished stay as they are, too. Every such end is closed by a wall that goes
   down into the land, also where that falls away beside it.
 - **The ground's picture** leaves the bridges' own roads and rails out of its pages from level 17 on (0.4 m a pixel, up to some 1.5 km away), and what is under a bridge stays. Only what one of these decks carries is left
   out: where the file has no bridge, as for the 515, the road stays in the picture (`BridgeIndex.bare`). The deck has the road's or the track's colours painted on it. Further out the picture has them, as the flat map does; only
@@ -271,21 +281,31 @@ MapLibre's names lie under the world. So towns, quarters, summits with their hei
 - **What is written** comes from the flat map's own style: `NameStyle` reads the name layers of `ground-….json`, `WorldNames` applies them to the same vector tiles the ground
   is drawn from (one source, one folder on the disk). A name is worked out **for the zoom its place is seen at**: in the middle of the screen that is the map's zoom, so nothing
   changes when the map tilts; far away it is a smaller one, with fewer and smaller names, and coarser tiles.
+  Until a tile is there the names of a coarser one of the same place are read, and those that are seen stand until it is known what there is: also without a network.
 - **How it looks**: swisstopo's own letters (`NameGlyphs`, from the font files MapLibre reads too), set by the same rules (`NameWriting`): size, colour, halo, line breaks, side of
-  the spot. Drawn on a background thread, each once. The typeface is not in the app: it is fetched and kept like a tile.
+  the spot. The spot or the summit's line is in the same picture (`NamePicture`). The typeface is not in the app: it is fetched and kept like a tile.
   It has all of Latin-1 and Latin Extended-A; a letter it lacks is written without its accent.
-- **On the map** they are markers of the lowest rank (`Map/Layers/WorldNamesLayer.swift`). So they share one layout with the stops' names (`MapLabelLayout`: stops first, then by the
-  order of the style's layers), fade as those do, and cost a frame no more than being moved.
+- **On the screen** all names lie in one picture (`NameAtlas`, 8 MB), and a frame draws them with one call: the shader puts each upright at its place, so nothing is done per name on the main thread.
+  Pictures of new names are copied into it by the graphics chip between two frames (`NameLoad`), so nothing is written where one on its way reads.
+  They are drawn into the map's own pass after the world (`WorldPart.over`): at full sharpness whatever the world is drawn at, and under the map's own signs.
+- **Which are shown** is worked out by an actor (`NameMaker`, `NameBoard`) with a copy of the camera and of the land's heights, at most four times a second and once more at the end of a move; other colours at once. The map tells it where
+  its own signs and their names are (`MapWorld.laidOut`; while the camera moves it lays those out four times a second, too): those go first, then names by the order of the style's layers; where "© swisstopo" stands there is none. The answer is shown in the next frame in which no tile arrives, after 0.1 s in any, with a fade of 0.2 s.
 - **Room**: a name without room takes its spot or line with it. Those that stand somewhere in the middle of a quarter, a wood or a lake may go 13 points up or down for a stop's dot,
   and keep that place while it is free.
-- **How many**: 40 at most (`MapLabelLayout.most`), the most important first; names of streets and rivers come after those of places. While the map moves they are laid out four
-  times a second (MapLibre's own: three), between that they only move. One without room has no view.
+- **How many**: 40 at most (`MapLabelLayout.most`), the most important first; names of streets and rivers come after those of places.
 - **Vehicles go first**, once they are the world's (until then `MapWorld.labels` is empty and nobody asks for `MapHost.firstLabels`): the world decides which of their badges and signs are seen and says where (`MapWorld.labels`, `MapHost.labelsMoved`), names give way to those, and one that has gone comes
   back only with 8 points to spare. What is chosen and the traveller's own signs go before the vehicles (`MapHost.firstLabels`).
 - **Streets and rivers** have their name once, upright, at the middle of the longest line, streets from zoom 15 where the street is about as long as its name. Summits
   stand 14 points above their top on a thin line.
-- **Behind a mountain** names and stops fade out: `WorldFrame.hides` goes from the place towards the eye over the land's heights. A few are looked at in each frame (0.06 ms), all of
-  them within about a second, and all once more when the map has come to rest. The traveller, the journey's own signs and what is chosen are always seen. Buildings hide nothing.
+- **Behind a mountain** names and stops fade out: `WorldFrame.hides` goes from the place towards the eye over the land's heights. For names that is part of the
+  same answer; of the stops a few are looked at in each frame (0.06 ms), all of them within about a second, and once more when the map has come to rest. The traveller, the journey's own signs and what is chosen are always seen. Buildings hide nothing.
+
+- **What it costs**: measured in the simulator while the map turns (`world-meter:`, and `world-meter-bare:` without names), the main thread needs 0.004 to 0.005 ms for names in a usual frame, 0.05 to 0.06 ms at 95 % and
+  0.07 to 0.11 ms at 99 % (Bern station, Lauterbrunnen, Zürich station and all of Zürich, on a busy Mac; by the clock the same). What comes from the feed, collecting the map's signs and `laidOut` are in it.
+  The map's own layout of the stops' names, a few times a second, comes on top of that: 0.04 to 0.10 ms a frame on average. In five runs each over Zürich and Lauterbrunnen, just before that layout went on
+  during a move too, 0.50 % of the frames were late with names and 0.53 % without: no difference that can be told from the Mac's other work.
+- **Short of memory, or behind another page**: names that are seen stay, with the tiles they are from; out of sight all of it goes, picture and letters too. The list of names has a small buffer of its own, so that names
+  do not go when the world's big ones are full; and where the picture of all is full, a name stays as it was until there is room for its new look.
 
 Not there: numbers of roads, heights along contour lines, names along glaciers (all lie flat on the ground), and swisstopo's small pictures beside sights and waterfalls (their names are).
 
