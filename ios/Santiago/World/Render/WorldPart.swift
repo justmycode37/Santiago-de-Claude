@@ -28,6 +28,9 @@ protocol WorldPart: AnyObject {
     /// Draws. `WorldUniforms` is bound at buffer 0 of both stages, the ground's pictures at
     /// `WorldGround.bind`'s places; buffers from 2 and textures from 4 are the part's own.
     func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext)
+    /// Draws over the finished picture, into the map's own: at full sharpness, whatever the world is drawn at. `WorldUniforms` is bound at buffer 0 of
+    /// the vertices, but for `pixels`; there is no depth to test.
+    func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver)
     /// The system is short of memory, or the map is flat for a while: give back what can be had again.
     func shrink()
     /// Another part found no room in `WorldArena`: give back about so many bytes of what is kept for later, nothing that is in the picture.
@@ -37,8 +40,22 @@ protocol WorldPart: AnyObject {
 extension WorldPart {
     func build(_ gpu: WorldGPU) async throws {}
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
+    func over(_ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver) {}
     func shrink() {}
     func makeRoom(_ bytes: Int) {}
+}
+
+/// The map's picture, as what is drawn over the world needs it: pixels, pixels a point, and how far the world is there, 0…1.
+struct WorldOver { var pixels: SIMD2<Float>, scale: Float, blend: Float }
+
+/// How high the land is at a place, metres above the sea; nil where it is not known. For any thread.
+///
+/// A type of its own, not a plain closure: of a protocol's property that is one, the compiler (Swift 6.3) forgets that it is `@Sendable` when files are compiled together.
+/// It then took the extension's default for the land's own answer, and names stood on no land.
+nonisolated struct WorldHeights: Sendable {
+    private let height: @Sendable (CLLocationCoordinate2D) -> Double?
+    init(_ height: @escaping @Sendable (CLLocationCoordinate2D) -> Double?) { self.height = height }
+    func callAsFunction(_ p: CLLocationCoordinate2D) -> Double? { height(p) }
 }
 
 /// The land, for the other parts.
@@ -48,7 +65,7 @@ protocol WorldGround: AnyObject {
     /// Another number whenever a height may have become another.
     var version: Int { get }
     /// The same heights as they are now, to look at many of them away from the main thread.
-    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { get }
+    var heights: WorldHeights { get }
     /// How far off that height may still be, metres: finer land may be on its way. nil: it is not known at all.
     func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.

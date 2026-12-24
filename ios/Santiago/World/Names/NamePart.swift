@@ -2,7 +2,9 @@ import CoreGraphics
 import CoreLocation
 import Foundation
 import Metal
+import QuartzCore
 import simd
+import Synchronization
 
 /// Letters of swisstopo's typefaces from the service the flat map has them from: `level` is the typeface (`NameStyle.fonts`), `x` which 256.
 nonisolated struct GlyphSource: TileSource {
@@ -22,153 +24,529 @@ nonisolated struct GlyphSource: TileSource {
     }
 }
 
-/// A name's picture, drawn once and kept.
-nonisolated struct NamePicture: Equatable, Sendable {
-    struct Key: Hashable, Sendable { var text: String, look: NameLook }
-    var key: Key
-    var image: CGImage
-    /// Points, with the halo; and the halo's part of it on each side.
-    var size: CGSize, edge: Double
-
-    static func == (a: Self, b: Self) -> Bool { a.key == b.key }
-}
-
-/// Which names of the flat map stand in the world, and their pictures: found and drawn away from the main thread. What shows them (`WorldNamesLayer`) is the map's own:
-/// so they and the stops' names make room for each other.
+/// The names of swisstopo's map in the world in 3D, where the flat map with its own is hidden (docs/map-3d.md, "Names").
+///
+/// A few times a second it is worked out away from the main thread which names there are, how high the land under them is and which have room (`NameMaker`). The answer is one
+/// picture with all names in it and a list of where each stands; a frame then costs one draw, in which the graphics chip puts each name upright at its place.
 final class NamePart: WorldPart {
-    struct Shown: Sendable, Equatable { var name: WorldName, picture: NamePicture }
-    /// The names there are now; those whose letters are not there yet are missing.
-    var show: ([Shown]) -> Void = { _ in }
+    /// The vehicles' badges and signs seen this moment, points of the screen: names give way to them.
+    private var labels: [CGRect] = []
+    /// The map's own signs and their names: they go first.
+    private var signs: [WorldSign] = []
+    /// Points of the screen that no name gets: who the map is from stands there.
+    private var reserved: [CGRect] = []
 
-    private let maker = NameMaker()
-    private var tiles: Int?, letters: Int?
-    private var blobs: [TileKey: TileBlob] = [:], nothing: Set<TileKey> = []
-    private var glyphs: [TileKey: TileBlob] = [:], noGlyphs: Set<TileKey> = [], wantedGlyphs: Set<TileKey> = []
-    private var wanted: Set<TileKey> = []
-    private var version = 0, seen = -1, asked = 0.0, told = 0.0
-    private var seenFrom: View?, isBusy = false
-    /// What the names were last looked for: with the same there is nothing new.
-    private struct View: Equatable {
-        var latitude: Double, longitude: Double, zoom: Double, pitch: Double, bearing: Double, shift: Double
-        var isDark: Bool, satellite: Bool, land: Int
-    }
+    private var program: (any MTLRenderPipelineState)?
+    private var maker: NameMaker?
     private weak var world: WorldContext?
+    private var tiles: Int?, letters: Int?
+    private var blobs = NameStock(), glyphs = NameStock(), wantedGlyphs: Set<TileKey> = []
+    private var wanted: Set<TileKey> = []
+    /// Tiles the names are from: the wished ones, and coarser ones in place of those that are not there yet.
+    private var used: Set<TileKey> = []
+    private var version = 0, told = 0.0, isBusy = false, turn = NameTurn()
+    /// Another one after all of it has gone: an answer to an older question is not wanted any more.
+    private var generation = 0, isResting = false
 
-    /// Seconds between two looks at which names there are while the map moves.
-    private static let often = 0.3
+    /// The names that are drawn.
+    private var drawn: (batch: NameBatch, at: Double)?
+    private var coming: (batch: NameBatch, load: NameLoad?, since: Double)?
+    /// Pictures of names to be copied into the one they are all in.
+    private var loads = NameLoads<NameLoad>()
+
+    /// Seconds names wait at most for a frame in which no tile arrives.
+    private static let waits = 0.1
 
     /// The land goes first, without it there is no world to write on; a name is worth more than the ground further away.
     nonisolated static func rank(_ away: Double) -> Float { max(100, TileQueue.rank(away: away) * 0.7) }
 
+    #if DEBUG
+    /// None is shown (`WorldScenes`).
+    static var isOff = false
+    #endif
+
+    /// Every name there is room for is there and has come in. (For pictures and tests.)
+    var isSettled: Bool { !isBusy && coming == nil && drawn != nil }
+    /// How many there are, without those that go.
+    var count: Int { places.count }
+    /// Where they stand: metres east and north of the map's middle as they were asked for, and above the sea.
+    var places: [SIMD3<Float>] { drawn?.batch.names.filter { $0.left == NameShader.Name.stays }.map { SIMD3($0.x, $0.y, $0.z) } ?? [] }
+
+    /// The map has laid out its own signs, or vehicles have moved. - Returns: whether that is another picture
+    func stand(beside signs: [WorldSign], labels: [CGRect], reserved: [CGRect] = []) -> Bool {
+        guard signs != self.signs || labels != self.labels || reserved != self.reserved else { return false }
+        (self.signs, self.labels, self.reserved) = (signs, labels, reserved)
+        version += 1
+        return true
+    }
+
+    func build(_ gpu: WorldGPU) async throws {
+        program = try await gpu.pipeline(try await gpu.library(NameShader.source), "nameVertex", "nameFragment", blend: .over, into: .map)
+        maker = NameMaker(gpu.device)
+    }
+
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
-        self.world = world
-        guard !isBusy else { return false }
-        let now = View(latitude: frame.middle.latitude, longitude: frame.middle.longitude, zoom: frame.zoom, pitch: frame.pitch, bearing: frame.bearing, shift: frame.shift,
-                       isDark: world.look.isDark, satellite: world.look.satellite, land: world.ground?.version ?? 0)
-        guard now != seenFrom || seen != version else { return false }
-        // (a map that stands still has no other frame for it)
-        guard frame.time - asked > Self.often else { world.soon(Self.often - (frame.time - asked)); return false }
-        (asked, seenFrom, seen) = (frame.time, now, version)
-        let feed = world.feed
-        if tiles == nil {
-            tiles = feed.add(VectorSource(name: "base")) { [weak self] key, blob in
-                guard let self else { return }
-                if let blob { blobs[key] = blob } else { nothing.insert(key) }
-                version += 1
+        (self.world, isResting) = (world, false)
+        #if DEBUG
+        if Self.isOff { return false }
+        NameCost.frame()
+        #endif
+        return NameCost.time {
+            // (first which frames are done, then whether some were lost: so none is missed)
+            let ring = world.gpu.ring, finished = ring.finished, isOnItsWay = loads.look(finished: finished, failures: ring.failures)
+            // (never in a frame that has tiles to take in)
+            if let c = coming, world.feed.delivered == 0 || frame.time - c.since > Self.waits {
+                (coming, drawn) = (nil, (c.batch, frame.time))
+                // (not sooner: they may go where the names until now have theirs)
+                if let l = c.load { loads.add(l) }
             }
-            letters = feed.add(GlyphSource()) { [weak self] key, blob in
-                guard let self else { return }
-                if let blob { glyphs[key] = blob } else { noGlyphs.insert(key) }
-                version += 1
+            ask(frame, world)
+            return coming != nil || isOnItsWay || frame.time - (drawn?.at ?? -1) < NameShader.fade
+        }
+    }
+
+    /// The pictures of new names go into the one they are all in, between the frames: nothing is written to where one on its way reads.
+    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
+        guard loads.next != nil else { return }
+        NameCost.time {
+            // (one after the other: of two for the same place the later one counts)
+            while let l = loads.next, let e = commands.makeBlitCommandEncoder() {
+                for c in l.copies {
+                    e.copy(from: l.buffer, sourceOffset: c.offset, sourceBytesPerRow: c.spot.width * 4, sourceBytesPerImage: c.spot.width * c.spot.height * 4,
+                           sourceSize: MTLSize(width: c.spot.width, height: c.spot.height, depth: 1), to: l.picture, destinationSlice: 0, destinationLevel: 0,
+                           destinationOrigin: MTLOrigin(x: c.spot.x, y: c.spot.y, z: 0))
+                }
+                e.endEncoding()
+                loads.sent(in: world.gpu.ring.frame)
             }
         }
-        let wishes = WorldNames.tiles(frame), keys = Set(wishes.map(\.key))
-        if keys != wanted || frame.time - told > 1, let tiles {
-            (wanted, told) = (keys, frame.time)
-            feed.want(tiles, wishes.lazy.filter { self.blobs[$0.key] == nil && !self.nothing.contains($0.key) }.map { TileQueue.Wish(key: $0.key, rank: Self.rank($0.near)) })
-        }
-        if blobs.count > 120 { blobs = blobs.filter { keys.contains($0.key) } }
-        let there = wishes.compactMap { w in blobs[w.key].map { (w.key, $0) } }
-        // (none of the tiles is there yet: that does not say that there are no names. The first one that comes looks again)
-        guard !there.isEmpty || keys.isSubset(of: nothing) else { return false }
+    }
+
+    private func ask(_ frame: WorldFrame, _ world: WorldContext) {
+        guard !isBusy, coming == nil, let maker else { return }
+        let look = world.look, style = look.satellite ? "ground-satellite" : look.isDark ? "ground-dark" : "ground-light"
+        let now = NameTurn.Seen(latitude: frame.middle.latitude, longitude: frame.middle.longitude, zoom: frame.zoom, pitch: frame.pitch, bearing: frame.bearing, shift: frame.shift,
+                                style: style, version: version, land: world.ground?.version ?? 0)
+        guard let wait = turn.wait(now, frame.time) else { return }
+        // (at the end of a move once more, though no frame is due then)
+        guard wait <= 0 else { world.soon(wait); return }
+        turn.ask(now, frame.time)
         isBusy = true
-        let style = world.look.satellite ? "ground-satellite" : world.look.isDark ? "ground-dark" : "ground-light"
-        Task { [maker, glyphs, noGlyphs, land = world.ground?.heights] in
-            let (names, missing) = await maker.names(there, style, frame, glyphs, noGlyphs, land: land ?? { @Sendable _ in nil })
-            isBusy = false
-            if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty {
-                wantedGlyphs = missing
-                feed.want(letters, missing.map { TileQueue.Wish(key: $0, rank: Self.rank(0)) })
+        load(world.feed)
+        // (what it holds is let go where it is answered, not on the main thread)
+        blobs.ask()
+        glyphs.ask()
+        let heights = world.ground?.heights
+        let question = NameQuestion(NameMaker.Ask(frame: frame, style: style, tiles: blobs.there, nothing: blobs.none, letters: glyphs.there, noLetters: glyphs.none,
+                                                                                signs: signs, labels: labels, reserved: reserved, land: { heights?($0) }, shownAt: drawn?.at ?? frame.time,
+                                                                                generation: generation))
+        let work = Task.detached(priority: .medium) { await question.take(to: maker) }
+        Task { [weak self, weak world] in
+            let a = await work.value
+            guard let self else { return }
+            NameCost.time {
+                self.isBusy = false
+                self.blobs.answered()
+                self.glyphs.answered()
+                if let a, a.generation == self.generation {
+                    // (behind another page nothing is loaded: it is asked anew when the map is seen again)
+                    if let world, !self.isResting { self.want(a, world.feed) }
+                    if let b = a.batch { self.coming = (b, a.load, CACurrentMediaTime()) }
+                    if a.isShort { self.turn.again() }
+                }
+                // (it moved meanwhile, or something came: in a frame of its own)
+                world?.feed.arrived()
             }
-            show(names)
-            // (it moved meanwhile, or something came: in a frame of its own)
-            feed.arrived()
         }
-        return false
+    }
+
+    private func load(_ feed: TileFeed) {
+        guard tiles == nil else { return }
+        tiles = feed.add(VectorSource(name: "base")) { [weak self] key, blob in NameCost.time { self?.blobs.came(key, blob); self?.version += 1 } }
+        letters = feed.add(GlyphSource()) { [weak self] key, blob in NameCost.time { self?.glyphs.came(key, blob); self?.version += 1 } }
+    }
+
+    private func want(_ a: NameMaker.Answer, _ feed: TileFeed) {
+        used = a.used
+        if a.keys != wanted || turn.asked - told > 1, let tiles {
+            (wanted, told) = (a.keys, turn.asked)
+            feed.want(tiles, a.tiles.lazy.filter { !self.blobs.knows($0.key) }.map { TileQueue.Wish(key: $0.key, rank: Self.rank($0.near)) })
+        }
+        if blobs.there.count > 120 { blobs.keep(a.used) }
+        // (some may have come during the answer)
+        let missing = a.missing.filter { !glyphs.knows($0) }
+        if let letters, !missing.isEmpty || !wantedGlyphs.isEmpty {
+            wantedGlyphs = missing
+            feed.want(letters, missing.map { TileQueue.Wish(key: $0, rank: Self.rank(0)) })
+        }
     }
 
     func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
 
+    /// Over everything the world has drawn, as the flat map has its names; under the map's own signs.
+    func over(_ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext, _ map: WorldOver) {
+        #if DEBUG
+        if Self.isOff { return }
+        #endif
+        guard let program, let d = drawn, !d.batch.names.isEmpty else { return }
+        NameCost.time {
+            var place = frame.place(d.batch.middle)
+            var now = NameShader.Now(pixels: map.pixels, scale: map.scale, blend: map.blend, time: Float(frame.time - d.batch.since), began: Float(d.at - d.batch.since))
+            e.setRenderPipelineState(program)
+            e.setDepthStencilState(world.gpu.always)
+            e.setVertexBytes(&place, length: MemoryLayout<WorldPlace>.stride, index: 2)
+            e.setVertexBuffer(d.batch.buffer, offset: 0, index: 3)
+            e.setVertexBytes(&now, length: MemoryLayout<NameShader.Now>.stride, index: 4)
+            e.setFragmentTexture(d.batch.picture, index: 0)
+            e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.batch.names.count)
+            world.calls += 1
+        }
+    }
+
     func shrink() {
-        // (names that are seen stay, and so do the tiles they are from: without those the next look would find none)
-        blobs = world?.isSeen == true ? blobs.filter { wanted.contains($0.key) } : [:]
         // (what was still to come is asked for again, by a map at rest too)
-        (seenFrom, told) = (nil, -.infinity)
-        Task { [maker] in await maker.shrink() }
+        turn.again()
+        (told, isResting) = (-.infinity, true)
+        // Names that are seen stay, and so do the tiles they are from: without those the next answer would be that there are none.
+        if world?.isSeen == true {
+            blobs.keep(used)
+            Task { [maker] in await maker?.shrink() }
+            return
+        }
+        generation += 1
+        Task { [maker, generation] in await maker?.clear(for: generation) }
+        blobs.clear()
+        glyphs.clear()
+        (wanted, used, wantedGlyphs) = ([], [], [])
+        // (what a frame on its way still reads is kept by that one)
+        (drawn, coming, loads) = (nil, nil, NameLoads())
     }
 }
 
-/// Reads the tiles, chooses the names and draws them.
-private actor NameMaker {
+/// When names are asked for: a few times a second while something changes, other colours at once.
+nonisolated struct NameTurn {
+    /// What they are asked for: with the same there is nothing to ask.
+    struct Seen: Equatable {
+        var latitude: Double, longitude: Double, zoom: Double, pitch: Double, bearing: Double, shift: Double
+        var style: String, version: Int, land: Int
+    }
+    /// Seconds between two answers. (MapLibre's own names have 0.3.)
+    static let often = 0.25
+    private var seen: Seen?, style: String?
+    private(set) var asked = -1.0
+
+    /// Seconds until they are asked for, 0: now, nil: not at all.
+    func wait(_ now: Seen, _ time: Double) -> Double? { now == seen ? nil : now.style != style ? 0 : max(0, Self.often - (time - asked)) }
+    mutating func ask(_ now: Seen, _ time: Double) { (seen, style, asked) = (now, now.style, time) }
+    /// Once more, though nothing has changed: when it is their turn, not before.
+    mutating func again() { seen = nil }
+}
+
+/// Tiles, or letters, that have come, and those there are none of. A question holds them until its answer is there: one that came in between would have all of them copied, so it waits.
+nonisolated struct NameStock {
+    private(set) var there: [TileKey: TileBlob] = [:], none: Set<TileKey> = []
+    private var late: [(key: TileKey, blob: TileBlob?)] = [], isAsked = false
+
+    mutating func ask() { isAsked = true }
+    mutating func answered() {
+        isAsked = false
+        for (key, blob) in late { came(key, blob) }
+        late = []
+    }
+    mutating func came(_ key: TileKey, _ blob: TileBlob?) {
+        if isAsked { late.append((key, blob)) } else if let blob { there[key] = blob } else { none.insert(key) }
+    }
+    func knows(_ key: TileKey) -> Bool { there[key] != nil || none.contains(key) }
+    mutating func keep(_ keys: Set<TileKey>) { there = there.filter { keys.contains($0.key) } }
+    mutating func clear() { (there, none, late) = ([:], [], []) }
+}
+
+/// What is to be copied by a frame, each once and in its order. If a frame is lost, all that was not surely there yet is copied again.
+nonisolated struct NameLoads<Load> {
+    private var fresh: [Load] = [], onTheirWay: [(load: Load, frame: Int)] = [], failures = 0
+    var next: Load? { fresh.first }
+    mutating func add(_ l: Load) { fresh.append(l) }
+    /// - Parameters:
+    ///   - finished: the last frame the graphics chip is done with, looked at before
+    ///   - failures: how many frames were lost until now
+    /// - Returns: whether some were on their way: then another frame has to follow, on a map at rest too, to see that they have come
+    mutating func look(finished: Int, failures: Int) -> Bool {
+        let some = !onTheirWay.isEmpty
+        if failures != self.failures { (self.failures, fresh, onTheirWay) = (failures, onTheirWay.map(\.load) + fresh, []) }
+        onTheirWay.removeAll { $0.frame <= finished }
+        return some
+    }
+    /// The next one goes with this frame.
+    mutating func sent(in frame: Int) { onTheirWay.append((fresh.removeFirst(), frame)) }
+}
+
+/// What is asked, until it is answered: all it holds is let go before the answer is told, away from the main thread.
+nonisolated private final class NameQuestion: Sendable {
+    private let ask: Mutex<NameMaker.Ask?>
+    init(_ a: NameMaker.Ask) { ask = Mutex(a) }
+    func take(to maker: NameMaker) async -> NameMaker.Answer? {
+        guard let a = ask.withLock({ a in defer { a = nil }; return a }) else { return nil }
+        return await maker.make(a)
+    }
+}
+
+/// Names as they are drawn until the next ones: where each stands, and the picture they are all in.
+nonisolated struct NameBatch: @unchecked Sendable {
+    /// The least important first: it is drawn under the others.
+    var names: [NameShader.Name]
+    var middle: LocalFrame
+    /// What the names' times are counted from.
+    var since: Double
+    /// (Written by the graphics chip alone, between two frames: `NameLoad`.)
+    var picture: any MTLTexture
+    /// The names for the graphics chip, 56 bytes each. Theirs alone, not of the world's big buffers: those can be full, and names would be gone until there is room.
+    var buffer: any MTLBuffer
+}
+
+/// Pictures of names on their way into the one they are all in: they have to be there before the names that came with them are drawn.
+nonisolated struct NameLoad: @unchecked Sendable {
+    struct Copy: Sendable, Equatable { var offset: Int, spot: NameAtlas.Spot }
+    var picture: any MTLTexture, buffer: any MTLBuffer, copies: [Copy]
+}
+
+/// Reads the tiles, chooses the names, finds room for them and draws them.
+actor NameMaker {
+    struct Ask: Sendable {
+        var frame: WorldFrame, style: String
+        /// Tiles that are there, and those it is known of that there are none.
+        var tiles: [TileKey: TileBlob], nothing: Set<TileKey>
+        var letters: [TileKey: TileBlob], noLetters: Set<TileKey>
+        var signs: [WorldSign], labels: [CGRect], reserved: [CGRect] = [], land: @Sendable (CLLocationCoordinate2D) -> Double?
+        /// When the last ones came.
+        var shownAt: Double
+        /// Whoever asks has thrown away what was before this one.
+        var generation = 0
+    }
+    struct Answer: Sendable {
+        var tiles: [WorldNames.Wish], keys: Set<TileKey>
+        /// Those, and the coarser ones that stand in for them.
+        var used: Set<TileKey>
+        /// Letters that are not there.
+        var missing: Set<TileKey> = []
+        /// nil: the same as before.
+        var batch: NameBatch?, load: NameLoad?
+        var generation: Int
+        /// Not all had room in the picture, or there was no memory: to be asked again once others have faded away.
+        var isShort = false
+    }
+
+    private let device: any MTLDevice
     private var style: (name: String, style: NameStyle)?
     private var read: [TileKey: VectorTile] = [:]
     private var glyphs: [TileKey: NameGlyphs] = [:]
-    private var pictures: [NamePicture.Key: (picture: NamePicture, used: Int)] = [:]
-    private var count = 0
+    private var pictures: [NamePicture.Key: NamePicture] = [:]
 
-    /// Names shown at most: with more the map would be full of them long before.
+    /// A name that is seen, or goes.
+    private struct Standing { var name: WorldName, key: NamePicture.Key, style: String, side: Int, height: Double, came: Double, left: Double? }
+    private var standing: [String: Standing] = [:]
+    private struct Shape: Equatable { var id: String, key: NamePicture.Key, side: Int, height: Double, isLeaving: Bool }
+    private var last: [Shape] = [], number = 0, generation = 0
+
+    private var all: (any MTLTexture)?, atlas: NameAtlas
+    private var spots: [NamePicture.Key: (spot: NameAtlas.Spot, used: Int)] = [:]
+    /// Pictures that have their place and are not on their way there yet.
+    private var fresh: [NamePicture.Key: [UInt8]] = [:]
+
+    /// Names looked at, at most: with more the map would be full of them long before.
     private static let most = 220
-    /// Pixels a point: as sharp as the sharpest phone.
-    private static let scale = 3.0
+    private let wide: Int, high: Int
+    /// (with the names that come next)
+    private static let soon = -1.0
 
-    func shrink() { (read, pictures) = ([:], [:]) }
-
-    func names(_ tiles: [(TileKey, TileBlob)], _ styleName: String, _ frame: WorldFrame, _ letters: [TileKey: TileBlob], _ none: Set<TileKey>,
-               land: @Sendable (CLLocationCoordinate2D) -> Double?) -> ([NamePart.Shown], missing: Set<TileKey>) {
-        count += 1
-        if style?.name != styleName { style = GroundDrawing.file(styleName).flatMap { try? NameStyle($0) }.map { (styleName, $0) }; read = [:] }
-        guard let style = style?.style else { return ([], []) }
-        let keys = Set(tiles.map(\.0))
-        read = read.filter { keys.contains($0.key) }
-        for (key, blob) in tiles where read[key] == nil { read[key] = VectorSource.tile(blob, names: style.names, points: true) }
-        let all = WorldNames.names(tiles.compactMap { t in read[t.0].map { (t.0, $0) } }, style, frame, land: land)
-        var out: [NamePart.Shown] = [], missing: Set<TileKey> = []
-        for n in all.sorted(by: { $0.importance < $1.importance }).prefix(Self.most) {
-            let key = NamePicture.Key(text: n.text, look: n.look)
-            if pictures[key] == nil, let p = draw(key, letters, none, &missing) { pictures[key] = (p, count) }
-            guard let p = pictures[key]?.picture else { continue }
-            pictures[key]!.used = count
-            out.append(NamePart.Shown(name: n, picture: p))
-        }
-        if pictures.count > 700 { pictures = pictures.filter { count - $0.value.used < 20 } }
-        return (out, missing)
+    /// - Parameters: pixels of the picture they are all in: 8 MB, room for about three times the names that are shown at once
+    init(_ device: any MTLDevice, wide: Int = 2048, high: Int = 1024) {
+        (self.device, self.wide, self.high) = (device, wide, high)
+        atlas = NameAtlas(width: wide, height: high)
     }
 
-    /// nil: some of its letters are not there yet (`missing`), or it has none
-    private func draw(_ key: NamePicture.Key, _ letters: [TileKey: TileBlob], _ none: Set<TileKey>, _ missing: inout Set<TileKey>) -> NamePicture? {
-        guard let font = NameStyle.fonts.firstIndex(of: key.look.font) else { return nil }
-        var isWhole = true
-        for r in NameWriting.ranges(key.text) {
-            let k = TileKey(font, r, 0)
-            if glyphs[k] != nil || none.contains(k) { continue }
-            if let blob = letters[k] { glyphs[k] = blob.read(0, as: UInt8.self) { try? NameGlyphs(Data($0)) } } else { missing.insert(k); isWhole = false }
+    /// The names that are seen stay as they are.
+    func shrink() {
+        read = [:]
+        let stay = Set(standing.values.map(\.key))
+        pictures = pictures.filter { stay.contains($0.key) }
+    }
+
+    /// All of it goes. (Questions and this may come in another order than they were sent in: what is newer counts.)
+    func clear(for new: Int) {
+        guard new > generation else { return }
+        generation = new
+        (read, glyphs, pictures, spots, fresh, standing, last) = ([:], [:], [:], [:], [:], [:], [])
+        (all, atlas) = (nil, NameAtlas(width: wide, height: high))
+    }
+
+    /// nil: it was asked before all was thrown away
+    func make(_ a: Ask) -> Answer? {
+        clear(for: a.generation)
+        guard a.generation == generation else { return nil }
+        let f = a.frame, wishes = WorldNames.tiles(f)
+        let keys = Set(wishes.map(\.key)), gaps = wishes.map(\.key).filter { a.tiles[$0] == nil && !a.nothing.contains($0) }
+        let coarser = Dictionary(grouping: gaps, by: { WorldNames.parent($0) { a.tiles[$0] != nil } })
+        var out = Answer(tiles: wishes, keys: keys, used: keys.union(coarser.keys.compactMap(\.self)), generation: generation)
+        if style?.name != a.style { style = GroundDrawing.file(a.style).flatMap { try? NameStyle($0) }.map { (a.style, $0) }; read = [:] }
+        guard let style = style?.style else { return out }
+        read = read.filter { out.used.contains($0.key) }
+        for k in out.used where read[k] == nil { if let b = a.tiles[k] { read[k] = VectorSource.tile(b, names: style.names, points: true) } }
+        var found = WorldNames.names(wishes.compactMap { w in read[w.key].map { (w.key, $0) } }, coarser: coarser.compactMap { k, gaps in k.flatMap { k in read[k].map { (k, $0, gaps) } } }
+            .sorted { ($0.0.level, $0.0.x, $0.0.y) > ($1.0.level, $1.0.x, $1.0.y) }, style, f, land: a.land)
+        // (those that are seen where it is not known yet what there is; in other colours as soon as those are read)
+        var stay = Set<String>()
+        for n in WorldNames.staying(standing.values.filter { $0.left == nil }.map(\.name), gaps: gaps, beside: found, f, land: a.land) {
+            out.used.insert(n.tile)
+            if standing[n.id]?.style != a.style, let b = a.tiles[n.tile] {
+                if read[n.tile] == nil { read[n.tile] = VectorSource.tile(b, names: style.names, points: true) }
+                if let new = read[n.tile].flatMap({ WorldNames.again(n, $0, style) }) { found.append(new) }
+            } else {
+                stay.insert(n.id)
+                found.append(n)
+            }
         }
-        guard isWhole else { return nil }
-        let w = NameWriting(key.text, key.look) { c in self.glyphs[TileKey(font, Int(c >> 8), 0)]?.glyphs[c] }
-        let p = w.pixels(scale: Self.scale)
-        guard p.width > 0, p.height > 0, let data = CGDataProvider(data: Data(p.bytes) as CFData),
-              let image = CGImage(width: p.width, height: p.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: p.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
-        return NamePicture(key: key, image: image, size: CGSize(width: w.width, height: w.height), edge: w.edge)
+
+        // How large each is, and where it goes.
+        if pictures.count > 1000 { let stay = Set(standing.values.map(\.key)); pictures = pictures.filter { stay.contains($0.key) } }
+        var names: [(name: WorldName, picture: NamePicture, style: String)] = []
+        for n in found.sorted(by: { ($0.importance, $0.id) < ($1.importance, $1.id) }).prefix(Self.most) {
+            if stay.contains(n.id), let s = standing[n.id], let p = pictures[s.key] { names.append((n, p, s.style)); continue }
+            let key = NamePicture.Key(text: n.text, look: n.look, stand: n.stand, kind: n.kind, isDark: a.style == "ground-dark")
+            if pictures[key] == nil {
+                let missing = missing(key, a)
+                out.missing.formUnion(missing)
+                // (as it was, until the letters for its new look are there)
+                if !missing.isEmpty { if let s = standing[n.id], s.left == nil, let p = pictures[s.key] { names.append((s.name, p, s.style)) }; continue }
+                pictures[key] = picture(key)
+            }
+            if let p = pictures[key] { names.append((n, p, a.style)) }
+        }
+        settle(f.time, shownAt: a.shownAt)
+        let places = NameBoard.place(names.map { n in
+            NameBoard.Name(at: n.name.at, sign: n.picture.sign, places: n.picture.places, stays: standing[n.name.id].flatMap { $0.left == nil ? $0.side : nil })
+        }, beside: a.signs, labels: a.labels, reserved: a.reserved, f, land: a.land)
+
+        // Who comes, stays and goes. (First who goes: for their room others may wait.)
+        let placed = Set(zip(names, places).compactMap { $1 == nil ? nil : $0.name.id })
+        for (id, s) in standing where s.left == nil && !placed.contains(id) { standing[id]!.left = Self.soon }
+        var there = Set<String>()
+        for (n, place) in zip(names, places) {
+            guard let side = place else { continue }
+            let old = standing[n.name.id], isNew = old == nil || old?.left != nil
+            guard room(for: n.picture) else {
+                out.isShort = true
+                // (as it was, until others have made room; without others it makes room itself)
+                if !isNew, isSomeGoing { there.insert(n.name.id) }
+                continue
+            }
+            there.insert(n.name.id)
+            standing[n.name.id] = Standing(name: n.name, key: n.picture.key, style: n.style, side: side, height: a.land(n.name.at) ?? f.shift, came: isNew ? Self.soon : old!.came, left: nil)
+        }
+        for (id, s) in standing where s.left == nil && !there.contains(id) { standing[id]!.left = Self.soon }
+        // (without others that go there is no more room later either; without the picture there may be memory for it later)
+        out.isShort = out.isShort && (isSomeGoing || all == nil)
+        let shapes = last
+        out.batch = batch(f)
+        if out.batch != nil, !fresh.isEmpty { out.load = load() }
+        // (no memory for the list or the pictures: those that are drawn stay until there is)
+        if last != shapes, out.batch == nil || !fresh.isEmpty { (last, out.batch, out.isShort) = (shapes, nil, true) }
+        return out
+    }
+
+    /// Whether some of the names in the picture are not to be seen any more: their room will be free.
+    private var isSomeGoing: Bool {
+        let stay = Set(standing.values.lazy.filter { $0.left == nil }.map(\.key))
+        return spots.contains { !stay.contains($0.key) }
+    }
+
+    /// The last names are seen since then; those that have faded away are gone.
+    private func settle(_ now: Double, shownAt: Double) {
+        for (id, s) in standing {
+            if s.came < 0 { standing[id]!.came = shownAt }
+            guard let left = s.left.map({ $0 < 0 ? shownAt : $0 }) else { continue }
+            if left + NameShader.fade < now { standing[id] = nil } else { standing[id]!.left = left }
+        }
+    }
+
+    private func batch(_ f: WorldFrame) -> NameBatch? {
+        let list = standing.values.filter { spots[$0.key] != nil && pictures[$0.key] != nil }.sorted { ($0.name.importance, $0.name.id) > ($1.name.importance, $1.name.id) }
+        let shapes = list.map { Shape(id: $0.name.id, key: $0.key, side: $0.side, height: $0.height, isLeaving: $0.left != nil) }
+        guard shapes != last, let all else { return nil }
+        last = shapes
+        number += 1
+        // (counted from a little before them, so that they are small numbers however long the app has run: who came before that has long been there)
+        let began = f.time - 10, middle = LocalFrame(f.middle), whole = SIMD2(Float(wide), Float(high))
+        let names = list.map { s in
+            let p = pictures[s.key]!, spot = spots[s.key]!.spot, m = middle.metres(s.name.at)
+            spots[s.key]!.used = number
+            func time(_ t: Double) -> Float { t < 0 ? -1 : Float(max(0, t - began)) }
+            return NameShader.Name(corner: SIMD2(Float(p.corner.x), Float(p.corner.y + p.lower[min(s.side, p.lower.count - 1)])), size: SIMD2<Float>(p.size),
+                                   from: SIMD2(Float(spot.x), Float(spot.y)) / whole, part: SIMD2(Float(spot.width), Float(spot.height)) / whole,
+                                   x: Float(m.x), y: Float(m.y), z: Float(s.height), came: time(s.came), left: s.left.map(time) ?? NameShader.Name.stays)
+        }
+        // (never of no bytes; of nothing but numbers, so it is copied as it is)
+        let bytes = max(1, names.count) * MemoryLayout<NameShader.Name>.stride
+        guard let buffer = device.makeBuffer(length: bytes, options: .storageModeShared) else { return nil }
+        buffer.label = "Names"
+        names.withUnsafeBytes { if let from = $0.baseAddress { buffer.contents().copyMemory(from: from, byteCount: $0.count) } }
+        return NameBatch(names: names, middle: middle, since: began, picture: all, buffer: buffer)
+    }
+
+    /// The pictures that are not in the one of all yet, for the graphics chip. nil: there is no memory
+    private func load() -> NameLoad? {
+        guard let all, let buffer = device.makeBuffer(length: fresh.values.reduce(0) { $0 + $1.count }, options: .storageModeShared) else { return nil }
+        buffer.label = "New names"
+        var at = 0, copies: [NameLoad.Copy] = []
+        for (key, bytes) in fresh {
+            guard let spot = spots[key]?.spot else { continue }
+            bytes.withUnsafeBytes { (buffer.contents() + at).copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+            copies.append(.init(offset: at, spot: spot))
+            at += bytes.count
+        }
+        fresh = [:]
+        return NameLoad(picture: all, buffer: buffer, copies: copies)
+    }
+
+    /// Finds a name its place in the picture. Where one was that is not seen any more it may go at once: it is copied there after the last frame with that one. → whether it has one
+    private func room(for p: NamePicture) -> Bool {
+        if spots[p.key] != nil { return true }
+        if all == nil {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: wide, height: high, mipmapped: false)
+            (d.usage, d.storageMode) = (.shaderRead, .private)
+            all = device.makeTexture(descriptor: d)
+            all?.label = "Names"
+        }
+        guard all != nil else { return false }
+        var spot = atlas.take(p.width, p.height)
+        if spot == nil {
+            // (those not seen for longest go, until it fits)
+            let stay = Set(standing.values.map(\.key))
+            for (key, s) in spots.filter({ !stay.contains($0.key) }).sorted(by: { $0.value.used < $1.value.used }) {
+                atlas.give(s.spot)
+                (spots[key], fresh[key]) = (nil, nil)
+                spot = atlas.take(p.width, p.height)
+                if spot != nil { break }
+            }
+        }
+        guard let spot else { return false }
+        (spots[p.key], fresh[p.key]) = ((spot, number + 1), p.pixels())
+        return true
+    }
+
+    /// The letters of a name that are not there yet; the others are read.
+    private func missing(_ key: NamePicture.Key, _ a: Ask) -> [TileKey] {
+        guard let font = NameStyle.fonts.firstIndex(of: key.look.font) else { return [] }
+        return NameWriting.ranges(key.text).map { TileKey(font, $0, 0) }.filter { k in
+            if glyphs[k] != nil || a.noLetters.contains(k) { return false }
+            guard let blob = a.letters[k] else { return true }
+            glyphs[k] = blob.read(0, as: UInt8.self) { try? NameGlyphs(Data($0)) }
+            return false
+        }
+    }
+
+    /// nil: it has no letters
+    private func picture(_ key: NamePicture.Key) -> NamePicture? {
+        guard let font = NameStyle.fonts.firstIndex(of: key.look.font) else { return nil }
+        return NamePicture(key) { c in self.glyphs[TileKey(font, Int(c >> 8), 0)]?.glyphs[c] }
     }
 }

@@ -209,7 +209,7 @@ struct WorldLineTests {
         let other = try await p.rest(camera) { try part.isSettled && isBlue(40) }
         #expect(try other && !isBlue(-40))
         p.renderer.context.decks = bridge
-        let onBridge = try await p.rest(camera) { try isBlue(40, up: 60) }
+        let onBridge = try await p.rest(camera) { try part.isSettled && isBlue(40, up: 60) }
         #expect(onBridge)
         // Memory runs short: what is in the picture stays. Not in it, it goes, and is there again when the world is.
         part.shrink()

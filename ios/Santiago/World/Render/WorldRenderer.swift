@@ -30,12 +30,12 @@ final class WorldRenderer {
     /// The share of the targets this frame is drawn into.
     private var part = SIMD2<Float>(1, 1)
     private var drawn = false
+    /// Where this frame's `WorldUniforms` are.
+    private var known = 0
     /// Heights are drawn differently from the frame before: markers go along.
     var heightsMoved: () -> Void = {}
     /// Finer land has come under a map that stands still: its middle is no longer on it (`rest`).
     var middleMoved: () -> Void = {}
-    /// The world begins to be seen, or is gone: names stand in it only then.
-    var showing: (Bool) -> Void = { _ in }
     private var restedAt = Double.nan
     private var lastHeights = SIMD2<Double>()
     /// The world covers the whole map (true), or the flat one is needed again (false): never called from within a frame.
@@ -54,6 +54,8 @@ final class WorldRenderer {
     private(set) var cpu = 0.0
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
+    /// Seconds between the last two frames.
+    private var interval = 0.0
 
     private struct Targets { var colour: any MTLTexture, depth: any MTLTexture, picture: any MTLTexture, away: any MTLTexture, isStored: Bool }
 
@@ -160,9 +162,7 @@ final class WorldRenderer {
         if goal == 0 || !hides, covers { cover(false) }
         if wait > 0 { wait -= 1; again = true } else if blend != goal {
             let by = fades ? min(step, 0.05) / Self.fade : 1
-            let was = blend > 0
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
-            if was != (blend > 0) { DispatchQueue.main.async { [showing, now = blend > 0] in showing(now) } }
             again = again || blend != goal
             if blend == 0 { left() }
         }
@@ -173,6 +173,7 @@ final class WorldRenderer {
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
         guard let uniforms = gpu.ring.write(uniforms(frame, used)) else { follow(true); return }
+        known = uniforms
         let d = MTLRenderPassDescriptor(), a = d.colorAttachments[0]!, sky = context.look.sky
         a.texture = targets.colour
         a.resolveTexture = targets.picture
@@ -199,8 +200,7 @@ final class WorldRenderer {
         drawn = true
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
-        cpu = CACurrentMediaTime() - began
-        numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
+        (cpu, interval) = (CACurrentMediaTime() - began, step)
     }
 
     /// The land and the buildings keep what they can have again up to limits of their own, together all there is: whoever comes later finds
@@ -231,6 +231,7 @@ final class WorldRenderer {
     /// Into the map's own pass.
     func compose(_ e: any MTLRenderCommandEncoder) {
         guard drawn, let compose, let targets, let frame else { return }
+        let began = CACurrentMediaTime()
         let quality = context.quality, size = SIMD2(Float(targets.picture.width), Float(targets.picture.height))
         var part = part, soft = WorldSoftness(clip: frame.clip, part: part, size: size, focal: Float(frame.focal * frame.scale) * Float(quality.resolution),
                                               blend: Float(blend), taps: quality.isLight ? 8 : 20)
@@ -243,6 +244,11 @@ final class WorldRenderer {
         e.setFragmentTexture(targets.picture, index: 0)
         e.setFragmentTexture(targets.away, index: 1)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        e.setVertexBuffer(gpu.ring.buffer, offset: known, index: 0)
+        let map = WorldOver(pixels: size, scale: Float(frame.scale), blend: Float(blend))
+        for p in parts { p.over(e, frame, context, map) }
+        // (here a frame ends: what is drawn over the picture counts too)
+        numbers.add(cpu: cpu + CACurrentMediaTime() - began, gpu: gpu.ring.gpuTime, interval: interval, context)
     }
 
     /// The next frame: at once, or when the slowest of what moves is worth it.
@@ -375,12 +381,15 @@ final class WorldRenderer {
 /// What the last frames took, for the measuring scene.
 struct WorldNumbers {
     private(set) var cpu: [Double] = [], gpu: [Double] = [], intervals: [Double] = []
+    /// The most draws and triangles of a frame.
+    private(set) var calls = 0, triangles = 0
     /// Off: nothing is kept, nothing allocated.
-    var on = false { didSet { (cpu, gpu, intervals) = ([], [], []); [\Self.cpu, \.gpu, \.intervals].forEach { self[keyPath: $0].reserveCapacity(20_000) } } }
+    var on = false { didSet { (cpu, gpu, intervals, calls, triangles) = ([], [], [], 0, 0); [\Self.cpu, \.gpu, \.intervals].forEach { self[keyPath: $0].reserveCapacity(20_000) } } }
 
-    mutating func add(cpu c: Double, gpu g: Double, interval: Double) {
+    mutating func add(cpu c: Double, gpu g: Double, interval: Double, _ world: WorldContext) {
         guard on, cpu.count < 20_000 else { return }
         cpu.append(c); gpu.append(g); intervals.append(interval)
+        (calls, triangles) = (max(calls, world.calls), max(triangles, world.triangles))
     }
 
     static func share(_ v: [Double], _ p: Double) -> Double { v.isEmpty ? 0 : v.sorted()[min(v.count - 1, Int(Double(v.count) * p))] }

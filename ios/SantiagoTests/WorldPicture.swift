@@ -32,6 +32,13 @@ import UniformTypeIdentifiers
         MapCamera(middle: CLLocationCoordinate2D(latitude: lat, longitude: lon), zoom: zoom, pitch: pitch, bearing: bearing, size: size)
     }
 
+    /// A frame that nobody waits for: what it asked for is not there yet.
+    func prepare(_ camera: MapCamera) {
+        guard let c = queue.makeCommandBuffer() else { return }
+        renderer.prepare(camera, c, pixels: SIMD2(picture.width, picture.height))
+        c.commit()
+    }
+
     /// One frame. - Returns: seconds of the graphics chip, and the error of the frame
     @discardableResult func draw(_ camera: MapCamera) async -> (gpu: Double, error: (any Error)?) {
         guard let c = queue.makeCommandBuffer() else { return (0, nil) }

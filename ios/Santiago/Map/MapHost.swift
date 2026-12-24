@@ -468,7 +468,7 @@ final class MapHost: NSObject {
             guard world !== oldValue else { return }
             if let style, let old = oldValue.flatMap({ style.layer(withIdentifier: $0.identifier) }) { style.removeLayer(old) }
             if let style, let world { style.addLayer(world.layer()) }
-            if world == nil { showsFlat = true; hideBehindLand(for: 0) }
+            if world == nil { showsFlat = true; hideBehindLand(for: 0) } else { namesSoon() }
         }
     }
 
@@ -632,7 +632,7 @@ final class MapHost: NSObject {
     }
 
     private func put(_ a: PlacedMarker, _ project: MapProjection, making until: CFTimeInterval) {
-        let p = (a.alpha > 0 && !a.isBare) || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(a)) : nil
+        let p = a.alpha > 0 || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(a)) : nil
         guard let p, view.bounds.insetBy(dx: -120, dy: -120).contains(p) else {
             // (kept while it is near: it may well come back)
             if let v = a.view, p == nil || !view.bounds.insetBy(dx: -500, dy: -500).contains(p!) { lay(v, aside: a) } else { a.view?.isHidden = true }
@@ -742,7 +742,8 @@ final class MapHost: NSObject {
     private var namesQueued = false
     private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
-    /// Seconds from one layout to the next while the map moves, about as on MapLibre's own (0.3). (Once it rests they are laid out at once.)
+    /// Seconds from one layout to the next while the map moves, about as on MapLibre's own (0.3); in the world as often as the ground's
+    /// names are (`NamePart`). (Once it rests they are laid out at once.)
     private static let namesOften = 0.25
 
     /// For the vehicles once they are the world's: where the names and signs are that go before their labels: of what is chosen, the traveller's own, and who the map is from. Points of the map's view, as of the last layout.
@@ -814,37 +815,41 @@ final class MapHost: NSObject {
                     }
                     guard let size = known else { later = true; continue }
                     places = m.nameRects(icon: icon, size: size)
-                    // (a written one's halo may lie over another's, as on the flat map)
-                    if let edge = m.writing?.edge { places = places.map { $0.insetBy(dx: edge, dy: edge) } }
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
                 items.append(.init(priority: priority, icon: icon, places: places, always: m.selected,
-                                   isFirst: m.selected || m.band > .vehicles, isShown: a.nameSide != nil, isOne: m.writing != nil, stays: m.writing == nil ? nil : a.nameSide))
+                                   isFirst: m.selected || m.band > .vehicles, isShown: a.nameSide != nil))
                 owners.append(a)
             }
         }
         let credit = view.credit.isHidden ? nil : view.credit.frame, reserved = credit.map { [$0] } ?? []
         let sides = MapLabelLayout.place(items, taken: world?.labels ?? [], reserved: reserved)
         placed = (items, sides, reserved)
-        for (a, side) in zip(owners, sides) where a.nameSide != side || (side != nil && a.view == nil && a.marker.writing != nil) {
+        for (a, side) in zip(owners, sides) where a.nameSide != side {
             if side != nil {
                 guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
                 shown += 1
             }
             a.nameSide = side
-            if let v = a.view { v.placeName(theme: theme, animated: true) } else if side != nil { put(a, project, making: .infinity) }
-            if side == nil { a.fades(at: namesAt) }
-            // (it was found to be behind a mountain: its room is another's)
-            if a.isBehind { later = true }
+            a.view?.placeName(theme: theme, animated: true)
         }
         // (hidden, it is not laid out; when it comes back it has its own names in place of the world's)
         if showsFlat {
-            var taken = owners.compactMap { $0.marker.writing == nil ? $0.nameRoom(theme) : nil }
+            var taken = owners.compactMap { $0.nameRoom(theme) }
             // (its place on the map is another in every frame of a move: only at rest)
             if !isMoving, let c = credit {
                 taken.append(.init(at: view.coordinate(at: CGPoint(x: c.midX, y: c.midY)), area: CGRect(x: -c.width / 2, y: -c.height / 2, width: c.width, height: c.height)))
             }
             room.take(taken, in: style)
+        }
+        // (the flat map has its own names)
+        if let world, frame.pitch > 0 {
+            // (all there are, seen or not: the world's names keep clear of them wherever the camera goes until the next layout)
+            NameCost.time {
+                var signs: [WorldSign] = []
+                for s in surfaces { for a in s.markers.values where a.isThere { a.addSigns(to: &signs, theme) } }
+                world.laidOut(signs, reserved: reserved)
+            }
         }
         if later { namesSoon() }
     }
@@ -941,6 +946,9 @@ final class MapHost: NSObject {
         if world != nil { _ = MapCost.time("hide") { hideBehindLand(for: 0.00006) } }
         MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
+        // (as the map begins to tilt the world hears where the signs are. In the world names stand upright: as it turns they come to lie on each other, and
+        // the world's own would take the room of what comes into view)
+        if world != nil, frame.pitch > 0, before.pitch == 0 || !showsFlat { namesSoon() }
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
     }
 

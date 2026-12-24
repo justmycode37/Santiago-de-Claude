@@ -23,7 +23,7 @@ import Testing
     private func isThere(_ p: CLLocationCoordinate2D) -> Bool { simd_length(there.metres(p)) < 2500 }
     func height(at p: CLLocationCoordinate2D) -> Double? { isThere(p) ? (isFine ? fine : coarse) : before }
     func off(at p: CLLocationCoordinate2D) -> Double? { isThere(p) && !isFine ? abs(fine - coarse) : 0 }
-    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { { [before] _ in before } }
+    var heights: WorldHeights { WorldHeights { [before] _ in before } }
     var isThere: Bool { true }
     func bind(_ encoder: any MTLRenderCommandEncoder) {}
     func build(_ gpu: WorldGPU) async throws {}
