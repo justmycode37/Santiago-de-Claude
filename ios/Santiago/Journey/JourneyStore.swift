@@ -683,13 +683,22 @@ final class JourneyStore {
         return JourneyListModel.notCovered(asked: query.date ?? now(), validFrom: meta?.validFrom ?? "", validTo: meta?.validTo ?? "", now: now())
     }
 
-    /// The app is back in front: the live times are asked for at once, and "Leave now" is planned again where every departure on the
-    /// list has left meanwhile.
+    /// The app is back in front, or the network is back: the live times are asked for at once, a plan that got no answer is made again, and so is
+    /// "Leave now" where every departure on the list has left meanwhile.
     func returned() async {
         guard isOnline else { return }
         let polled = isOpen ? Task { await poll() } : nil
-        if isListGone, await isStartKnown(), isListGone { plan(keepSelection: false, back: kept, isAutomatic: true) } else { refreshIfOld() }
+        await planAgain()
         await polled?.value
+    }
+    private func planAgain() async {
+        let asked = generation
+        // (one that was under way as the app was left often fails only now)
+        if phase == .loading { await settled() }
+        guard asked == generation else { return }
+        if isFailed {
+            if canRetry { plan(keepSelection: false, back: nil, isAutomatic: true) }
+        } else if isListGone, await isStartKnown(), isListGone { plan(keepSelection: false, back: kept, isAutomatic: true) } else { refreshIfOld() }
     }
     /// The list is on top again, after one of its journeys or another page.
     func listIsBack() { if phase == .loaded { Task { await returned() } } }
@@ -715,9 +724,7 @@ final class JourneyStore {
     }
 
     /// The network is back.
-    func cameOnline() async {
-        if isFailed, canRetry { plan(keepSelection: false, back: nil, isAutomatic: true) } else { await returned() }
-    }
+    func cameOnline() async { await returned() }
     private var isHereNow: Bool { app.location.fixAge.map { $0 < 90 } ?? false }
     private var isListGone: Bool {
         let detail = app.paths.everywhere.contains { route in switch route { case .journeyDetail, .tracking: return true; default: return false } }

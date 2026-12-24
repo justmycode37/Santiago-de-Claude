@@ -1321,6 +1321,41 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNotNil(store.timeline?.rides.first?.live.first?.trip)
     }
 
+    /// The app was left while it planned: the plan has failed by the time they are back, or does so then, and is made again.
+    func testAPlanThatFailedMeanwhileIsMadeAgain() async {
+        engine.plan = { _ in throw KanteError(reason: .down) }
+        await plan()
+        answer(Fx.direct("a", dep: 10))
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(store.selected?.id, "a")
+
+        let gate = Gate()
+        engine.gate = gate
+        engine.plan = { _ in throw KanteError(reason: .down) }
+        store.clear()
+        store.plan()
+        await turns()
+        XCTAssertEqual(store.phase, .loading)
+        let store = store!, back = Task { await store.returned() }
+        await turns()
+        engine.gate = nil
+        answer(Fx.direct("b", dep: 40))
+        await gate.open()
+        await back.value
+        await store.settled()
+        XCTAssertEqual(store.selected?.id, "b")
+        XCTAssertEqual(engine.plans.count, 4)
+
+        // what trying again does not help is left alone
+        engine.plan = { _ in throw KanteError(reason: .off) }
+        await plan()
+        let asked = engine.plans.count
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, asked)
+    }
+
     func testAPlanWithoutAnAnswerLeavesTheJourneysThere() async {
         answer(Fx.direct("a", dep: 10))
         await plan()
