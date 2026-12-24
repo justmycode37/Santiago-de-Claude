@@ -196,12 +196,12 @@ struct WorldDoorTests {
         r.isBehind = true
         #expect(await p.rest(camera, within: 60) { r.context.ground?.isThere == true && r.isBuilt && !r.context.feed.isBusy })
         await p.draw(camera)
-        #expect(r.blend == 0 && !r.hasWhatThereIs, "it waits for the houses still")
+        #expect(r.blend == 0 && r.hasWhatThereIs && !r.hasComeIn, "it waits for the houses still")
         r.entry.waits = 0
-        #expect(await p.rest(camera, within: 60) { r.hasWhatThereIs })
+        #expect(await p.rest(camera, within: 60) { r.hasWhatThereIs && r.hasComeIn })
         #expect(r.blend == 1 && !r.isWhole)
         await p.draw(p.camera(46.6, 7.9, 15, 0))
-        #expect(r.hasWhatThereIs, "a flat map waits for nothing")
+        #expect(r.hasComeIn, "a flat map waits for nothing")
     }
 
     /// Opened and left before it had come in: what has come so far is not thrown away.
