@@ -1129,11 +1129,11 @@ group('29: Several vias');
   const through = (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'm', dep: t, arr: t + 4200, durationS: 4200, transfers: 1, walkS: 464, walkM: 600, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
   const all = SJ.chainVias([lunch, shop, stop]) as Via, titles = (v: Via | null | undefined) => (SJ.viasOf(v) as Via[]).map((x) => x.title).join(), home = { title: 'Home', lngLat: at(400, -3010) };
   const rows = () => (given['search.ts'].inputs as { via: FEl }).via.closest().rows;
-  const planned = async (v: Via) => {
+  const planned = async (v: Via, plan = through) => {
     const t = fresh(v);
     Object.assign(S.journey, { dest: home, join: null, shared: null, origin: { ll: O, label: 'Map centre' } });
     page.body.classList.remove('following');
-    answer = through(t);
+    answer = plan(t);
     resetLogs(true);
     await PILL.startJourney(home, true, S.journey.origin);
     await settle(2);
@@ -1194,6 +1194,54 @@ group('29: Several vias');
   eq(titles(S.journey.via), 'Lunch,Bern, Wankdorf');
   await press(0, 2);
   deepEq([titles(S.journey.via), TE.pointOf('via')?.title, stays(bodies.at(-1))], ['Bern, Wankdorf', 'Bern, Wankdorf', '[0]'], '29l. removed down to one: back in its field');
+
+  const t30 = await planned(all);
+  await walkThere(t30);
+  await fix(200, 0, (t30 + 400) * 1000);
+  await replan(through(nowSec()));
+  check(shown() && said.join().includes('Lunch?') && !bodies.length, '29m. Replan while at a via, its stay not over: asks, as the engine would refuse it');
+  await clickBtn('Yes');
+  eq(stays(bodies.at(-1)), '[1800,0]');
+
+  const t31 = await planned(SJ.chainVias([lunch]) as Via);
+  await walkThere(t31);
+  await fix(200, 0, (t31 + 1100) * 1000);
+  await fix(320, 0, (t31 + 1140) * 1000);
+  answer = through(nowSec());
+  resetLogs(true);
+  TE.putVia({ ...shop }, true);
+  await settle(2);
+  check(shown() && said.join().includes('Lunch?') && !bodies.length, '29n. another via, one behind you: asks about that first');
+  await clickBtn('Yes');
+  deepEq([titles(S.journey.via), stays(bodies.at(-1))], ['Shop', '[1800]'], '29n. Yes: only the new one');
+
+  // Two stations with a stay each at one change; and a place, then a station walked to from it
+  const qM = quay('m', at(400, -1000), 'Bern, Markt'), qX = quay('x', at(400, -1200), 'Bern, Kreuz'), M: Via = { title: 'Markt', lngLat: at(400, -1000), stayS: 1200, kanteId: 'st:m' }, X: Via = { title: 'Kreuz', lngLat: at(400, -1200), stayS: 1200, kanteId: 'st:x' };
+  const trip = (legs: (t: number) => Leg[]) => (t: number) => create(PlanResponseSchema, { journeys: [{ id: 'n', dep: t, arr: t + 5000, durationS: 5000, transfers: 1, walkS: 400, walkM: 500, legs: legs(t) }] } as MessageInitShape<typeof PlanResponseSchema>);
+  type AnyStep = Parameters<typeof STEPS.spareOf>[0];
+  const t32 = await planned(SJ.chainVias([M, X]) as Via, trip((t) => [walkLeg(WalkKind.ACCESS, [O, Q], t, 300, qQ), ride('A', qQ, t + 360, qM, t + 660),
+    walkLeg(WalkKind.TRANSFER, [at(400, -1000), at(400, -1200)], t + 1860, 160, qX), ride('B', qX, t + 660 + 1200 + 160 + 1200 + 180, qU, t + 4200)]));
+  const ch = S.journey.steps.findIndex((st: { type: string }) => st.type === 'change'), spare = () => Math.round(STEPS.spareOf(S.journey.steps[ch] as unknown as AnyStep).s);
+  const second = () => Math.round((STEPS.viaArrival(S.journey.steps, 'st:x', 1200, { i: ch, kmIn: 0 }, clock, 1)!.t - t32 * 1000) / 1000);
+  clock = (t32 + 300) * 1000;
+  deepEq([ch, spare(), second()], [2, 180, 660 + 1200 + 160], '29o. two stays at one change: each at its own stop');
+  await fix(400, -1000, (t32 + 665) * 1000);
+  await fix(400, -1000, (t32 + 660 + 600) * 1000);
+  deepEq([(S.tracking.track as { i: number } | null)?.i, spare(), second()], [ch, 180, 660 + 1200 + 160], '29o. waiting at the first: still on time');
+
+  const t33 = await planned(SJ.chainVias([lunch, { ...X, lngLat: at(400, -100), kanteId: 'st:q' }]) as Via, trip((t) => [walkLeg(WalkKind.TO_VIA, [O, A], t, 150), walkLeg(WalkKind.FROM_VIA, [A, Q], t + 1050, 154, qQ),
+    ride('A', qQ, t + 1050 + 154 + 1200 + 60, qU, t + 4200)]));
+  clock = (t33 - 60) * 1000;
+  eq(Math.round(STEPS.viaSpareOf(S.journey.steps, 1)!.s), 60, '29p. a stay at the stop walked to from a place counts too');
+
+  const ends = { title: 'Start', lngLat: O };
+  await planned(all);
+  S.searchState.tripStart = ends;
+  page.body.classList.add('plan-open');
+  resetLogs();
+  page.getElementById('tripBtn').fire('click');
+  await settle(3);
+  deepEq([S.journey.dest?.title, titles(S.journey.via), stays(bodies.at(-1))], ['Start', 'Bern, Wankdorf,Shop,Lunch', '[0,1800,900]'], '29q. ⇅ turns the vias round');
 }
 
 finish('via_plan');

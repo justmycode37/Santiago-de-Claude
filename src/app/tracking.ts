@@ -322,10 +322,12 @@ function askViaDone(via: JourneyVia, still: () => boolean, then: (gone: boolean 
   };
   showToast(['Have you been to', { asIs: `${via.title}?` }], ASK_MS, [{ label: 'Yes', run: () => say(true) }, { label: 'No', run: () => say(false) }], () => say(null));
 }
-/** Asks about each via you look done with, from the first, up to one you have not been to; `then` gets how many you have. */
-export function askViasDone(onBoard: boolean, still: () => boolean, then: (been: number) => void, been = 0): void {
-  if (!viaDone(onBoard, been)) return then(been);
-  askViaDone(viasOf(journey.via)[been], still, (gone) => (gone ? askViasDone(onBoard, still, then, been + 1) : then(been)));
+/** At the first of several vias, a place: the engine plans nothing from so near through it. */
+export const atFirstVia = () => !!journey.via?.next && !journey.via.kanteId?.startsWith('st:') && !!userLngLat && gpsOn() && distKm(userLngLat, journey.via.lngLat) < 0.03;
+/** Asks about each via you look done with, from the first, up to one you have not been to; `then` gets how many you have. `at`: about the first anyway. */
+export function askViasDone(onBoard: boolean, still: () => boolean, then: (been: number) => void, at = false, been = 0): void {
+  if (!at && !viaDone(onBoard, been)) return then(been);
+  askViaDone(viasOf(journey.via)[been], still, (gone) => (gone ? askViasDone(onBoard, still, then, false, been + 1) : then(been)));
 }
 export const gpsPlace = () =>
   ((t) => ({ t, p: !t ? null : t.off || t.offCount ? t.lastOn ?? { i: 0, kmIn: 0 } : t, here: t ? userLngLat : null }))(userLngLat && gpsOn() ? tracking.track : null);

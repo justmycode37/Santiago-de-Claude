@@ -1019,7 +1019,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
       ['shared-journey.ts', stub(['sharedQuery', 'chainVias', 'viasKept'], { MAX_VIAS: 3, viasOf, sameEnds: (a?: { kanteId?: string }, b?: { kanteId?: string }) => !!a?.kanteId && a.kanteId === b?.kanteId }), SRC_URL],
       ['layers.ts', { LAYERS: { kind: (name: string, spec: { close: () => void }) => ((back[name] = spec.close), any) } }, SRC_URL],
       ['journey-nav.ts', stub(['followLayer', 'planLayer', 'viaDropped'])], ['toast.ts', stub(['showToast']), SRC_URL], ['engine.ts', stub(['KANTE']), SRC_URL],
-      ['journey-actions.ts', stub(['planChanged'])], ['trip-reminders.ts', stub(['cancelReminders', 'startedFollowing'])], ['journey-notes.ts', stub(['kDur'])],
+      ['journey-actions.ts', stub(['planChanged'])], ['trip-reminders.ts', stub(['cancelReminders', 'startedFollowing'])], ['tracking.ts', stub(['askViasDone'])], ['journey-notes.ts', stub(['kDur'])],
       ['journey-steps.ts', stub(['dayLabel', 'icon'])], ['now.ts', stub(['nowMs']), SRC_URL], ['store.ts', stub(['defineKey']), SRC_URL],
       ['swiss-time.ts', stub(['fromSwiss', 'swissDate', 'swissHm']), SRC_URL], ['settings.ts', stub(['SETTINGS']), SRC_URL],
     ], async () => {

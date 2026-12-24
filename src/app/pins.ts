@@ -55,13 +55,16 @@ export function dropPin(f: SearchField, lngLat: LngLat, name?: string, more = fa
 function nameVia(via: JourneyVia, title: string) {
   journey.steps.forEach((st) => st.via === 'to' && viasAt(st).includes(via) && (st.toName = title));
   via.title = title;
-  if (document.activeElement !== inputs.via && pins?.field !== 'via') showVias();
+  const row = journey.via?.next && document.getElementById(`viaName${viasOf(journey.via).indexOf(via)}`);
+  if (row) row.textContent = title; // (its stay's picker may be open)
+  else if (document.activeElement !== inputs.via && pins?.field !== 'via') showVias();
   if (inJourney()) renderSheet();
 }
 async function namePin(r: JourneyDest) {
   const hit = PlaceSearch?.reverse ? await PlaceSearch.reverse(r.lngLat).catch(() => null) : null;
   const via = viasOf(journey.via).find((v) => v.lngLat === r.lngLat), f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : via ? 'via' : null;
-  if (!hit || !f) return;
+  if (!hit) return;
+  if (!f) return void (r.title = hit.title); // (a via that waits for an answer: see putVia())
   if (via && f === 'via') return nameVia(via, hit.title);
   const was = r.title;
   r.title = hit.title;

@@ -26,6 +26,7 @@ import { showToast } from '../toast.ts';
 import { KANTE } from '../engine.ts';
 import { planChanged } from './journey-actions.ts';
 import { cancelReminders, startedFollowing } from './trip-reminders.ts';
+import { askViasDone } from './tracking.ts';
 import { kDur } from './journey-notes.ts';
 import { dayLabel, icon } from './journey-steps.ts';
 import { nowMs } from '../now.ts';
@@ -214,8 +215,10 @@ export function showVias() {
 /** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */
 export function putVia(v: JourneyVia, more = false) {
   const vias = viasOf(journey.via), at = more ? null : pointOf('via') as JourneyVia | null;
-  if (!at && vias.length >= MAX_VIAS) return;
-  setVia(chainVias(at ? [{ ...v, stayS: at.stayS }] : [...vias, v]));
+  if (at) return void setVia({ ...v, stayS: at.stayS });
+  // (one you rode past is not gone back to for the new one)
+  const { via } = journey;
+  if (vias.length < MAX_VIAS) askViasDone(false, () => journey.via === via, (been) => setVia(chainVias([...vias.slice(been), v])));
 }
 export function setVia(v: JourneyVia | null, plan = true): true {
   const was = journey.via;
@@ -270,6 +273,7 @@ function swapNow() {
   const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };
   if (sameEnds(dest, b)) return void refuseSame('to');
   syncStartPoint(b || null);
+  if (journey.via?.next) setVia(chainVias(viasOf(journey.via).reverse()), false);
   showDestinationJourney(dest, true);
   rememberTrip();
 }
