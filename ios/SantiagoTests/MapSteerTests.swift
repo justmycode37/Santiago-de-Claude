@@ -1,0 +1,86 @@
+// LOGIC_TEST
+import CoreLocation
+import Foundation
+import Testing
+@testable import Santiago
+
+/// The map goes with the fingers and to its places as the web's does: against what the web app's own map did with the same touches, frame by frame
+/// (`scripts/build-map-tracks.mjs`).
+struct MapSteerTests {
+    private struct Tracks: Decodable { var width: Double, height: Double, frame: Double, tracks: [Track] }
+    private struct Track: Decodable {
+        var name: String, tilts: Bool, edges: [Double], ends: [Double], start: [Double], touches: [Touch], frames: [[Double]]
+    }
+    /// `[ms, "start" | "move" | "end", [[id, x, y], …]]`
+    private struct Touch: Decodable {
+        var at: Double, phase: MapHand.Phase, fingers: [MapHand.Finger]
+        init(from decoder: Decoder) throws {
+            var c = try decoder.unkeyedContainer()
+            at = try c.decode(Double.self) / 1000
+            phase = switch try c.decode(String.self) { case "start": .start; case "move": .move; default: .end }
+            fingers = try c.decode([[Double]].self).map { .init(id: Int($0[0]), at: SIMD2($0[1], $0[2])) }
+        }
+    }
+    private static let all = Result { try RepoFiles.json("ios/SantiagoTests/Fixtures/map-tracks.json", as: Tracks.self) }
+
+    private static func eye(_ f: [Double], _ edges: [Double], _ size: SIMD2<Double>) -> MapEye {
+        MapEye(MapShot(center: .init(latitude: f[1], longitude: f[0]), zoom: f[2], heading: f[3], pitch: f[4]), size: size, edges: SIMD4(edges))
+    }
+
+    /// The moves that were called for, not made with fingers (`SCENES` in the script).
+    private static let calls: [String: (inout MapSteer, [Double]) -> Void] = [
+        "north again": { s, _ in s.go(.init(heading: 0, pitch: 0), at: 0) },
+        "over there, nearer": { s, _ in s.go(.init(place: at(7.452, 46.951), zoom: 16.2, edges: sheet), at: 0, takes: 0.6) },
+        "nearer round a place": { s, _ in s.go(.init(zoom: 16, around: at(7.45, 46.95)), at: 0, takes: 0.35) },
+        "a flight": { s, _ in s.fly(.init(place: at(7.5886, 47.5476), zoom: 14, heading: 0, pitch: 0), at: 0, speed: 1.4) },
+        "a short flight": { s, _ in s.fly(.init(place: at(7.451, 46.9495), zoom: 18.5, heading: 0, pitch: 0, edges: SIMD4(60, 0, 420, 0)), at: 0, takes: 0.7) },
+        "a flight on the spot": { s, _ in s.fly(.init(place: at(7.4474, 46.948), zoom: 17), at: 0, takes: 0.7) },
+        "all of a way": { s, last in s.fly(.init(place: at(last[0], last[1]), zoom: last[2], heading: 0), at: 0, takes: 0.7) },
+        "a finger stops the flight": { s, _ in s.fly(.init(place: at(7.5886, 47.5476), zoom: 14), at: 0, takes: 0.9) },
+    ]
+    private static let sheet = SIMD4<Double>(60, 0, 280, 0)
+    private static func at(_ lon: Double, _ lat: Double) -> SIMD2<Double> { MapEye.square(.init(latitude: lat, longitude: lon)) }
+
+    @Test func theCameraGoesTheWaysOfTheWebs() throws {
+        let all = try Self.all.get(), size = SIMD2(all.width, all.height), frame = all.frame / 1000
+        #expect(all.tracks.count > 30)
+        for t in all.tracks {
+            var s = MapSteer(Self.eye(t.start, t.edges, size)), k = 0
+            s.allow(tilting: t.tilts, turning: true)
+            Self.calls[t.name]?(&s, t.frames.last!)
+            var worst = (points: 0.0, zoom: 0.0, turn: 0.0, tilt: 0.0), frames = 0
+            for (n, web) in t.frames.enumerated() {
+                let now = Double(n + 1) * frame
+                while k < t.touches.count, t.touches[k].at <= now + 1e-9 { s.touch(t.touches[k].phase, t.touches[k].fingers, at: t.touches[k].at); k += 1 }
+                s.step(to: now)
+                let d = (s.eye.place - Self.at(web[0], web[1])) * MapZoom.tile * exp2(web[2]), off = (d.x * d.x + d.y * d.y).squareRoot()
+                if off > 0.1, worst.points <= 0.1 { frames = n }
+                worst = (max(worst.points, off), max(worst.zoom, abs(s.eye.zoom - web[2])), max(worst.turn, abs(MapEye.turned(s.eye.heading - web[3]))), max(worst.tilt, abs(s.eye.pitch - web[4])))
+            }
+            #expect(worst.points < 0.02 && worst.zoom < 1e-4 && worst.turn < 1e-3 && worst.tilt < 1e-3, "\(t.name): off by \(worst), first in frame \(frames)")
+            #expect(!s.isMoving, "\(t.name) comes to rest")
+        }
+    }
+
+    /// What is under a point lies under it, however the map lies.
+    @Test func thePointOfAPlaceIsWhereThePlaceIs() {
+        let eye = Self.eye([7.4474, 46.948, 15.3, 30, 45], [60, 0, 280, 0], SIMD2(402, 874))
+        for p in [SIMD2(10.0, 20.0), SIMD2(390, 100), SIMD2(200, 800)] {
+            let q = eye.point(of: eye.place(at: p)), d = q - p
+            #expect(abs(d.x) < 1e-6 && abs(d.y) < 1e-6)
+        }
+    }
+
+    /// With Reduce Motion the map stops where the finger lets go, and is where it is sent at once.
+    @Test func calmItDoesNotRunOn() {
+        var s = MapSteer(Self.eye([7.4474, 46.948, 15, 0, 0], [0, 0, 0, 0], SIMD2(402, 874)))
+        s.isCalm = true
+        s.touch(.start, [.init(id: 1, at: SIMD2(300, 600))], at: 0)
+        for n in 1...8 { s.touch(.move, [.init(id: 1, at: SIMD2(300, 600 - 40 * Double(n)))], at: Double(n) / 60); s.step(to: Double(n) / 60) }
+        s.touch(.end, [], at: 0.14)
+        s.step(to: 0.15)
+        #expect(!s.isMoving)
+        s.go(.init(zoom: 12), at: 1)
+        #expect(s.eye.zoom == 12 && !s.isMoving)
+    }
+}
