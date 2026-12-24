@@ -176,7 +176,12 @@ final class SearchReplayTests: XCTestCase {
         await session.searchNow { false } // (every source)
         // (whether a place is open depends on the time)
         func plain(_ s: String) -> String { s.components(separatedBy: " · ").filter { !$0.hasPrefix("Open") && !$0.hasPrefix("Clos") && !$0.hasPrefix("Public holiday") }.joined(separator: " · ") }
-        let want = c.rows.map { "\($0.title) | \(plain($0.subtitle))" }, got = session.results.map { "\($0.title) | \(plain($0.subtitle))" }
+        // (the web says "platform" at every stop; here one with nothing but buses has bays, one with nothing but boats piers)
+        func title(_ row: SearchResult) -> String {
+            guard case .platform(let stop, let ref, let kind) = row.ownName, kind != .platform, row.subtitle.hasPrefix(kind == .bay ? "Bus · " : "Boat · ") else { return row.title }
+            return OwnName.platform(stop: stop, ref: ref, of: .platform).english
+        }
+        let want = c.rows.map { "\($0.title) | \(plain($0.subtitle))" }, got = session.results.map { "\(title($0)) | \(plain($0.subtitle))" }
         if want == got, session.placeCategory == c.category { return nil }
         let i = zip(want, got).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? min(want.count, got.count)
         return "“\(c.q)” (\(c.id)), \(session.placeCategory ?? "–") / \(c.category ?? "–"), \(got.count) / \(want.count) rows, row \(i): “\(i < got.count ? got[i] : "–")” instead of “\(i < want.count ? want[i] : "–")”"

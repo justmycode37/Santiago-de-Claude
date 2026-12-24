@@ -166,9 +166,11 @@ nonisolated enum KanteSearch {
 
     private static let platformMode = ["train": "Train", "tram": "Tram", "bus": "Bus", "boat": "Boat", "cable": "Cable car"]
 
-    static func result(_ p: Platform, from: LatLon) -> SearchResult {
+    /// `modes`: what stops at its station, as the engine has it; the map's platforms only know a stop's main mode.
+    static func result(_ p: Platform, modes: [Kante_V1_Mode], from: LatLon) -> SearchResult {
         let m = from.metres(to: p.position)
-        return SearchResult(ownName: .platform(stop: p.stop, ref: p.ref, of: ["train", "cable"].contains(p.mode) ? .platform : p.mode == "boat" ? .pier : .bay), subtitle: "\(platformMode[p.mode] ?? "Stop") · \(Distance.engine(m))", kind: .station,
+        let kind = QuayText.Kind(stopOf: Set((modes.isEmpty ? [nil] : modes.map(LineMode.known)) + [LineMode(rawValue: p.mode)]))
+        return SearchResult(ownName: .platform(stop: p.stop, ref: p.ref, of: kind), subtitle: "\(platformMode[p.mode] ?? "Stop") · \(Distance.engine(m))", kind: .station,
                             origin: .kante, position: p.position, distance: m)
     }
 
@@ -202,7 +204,7 @@ nonisolated enum KanteSearch {
         var rows = places.map(result)
         if let ref = q.platform, let platforms {
             let stops = (q.asks.count > 1 ? answers[1] : places).filter { $0.kind == .station }.prefix(2)
-            if let p = stops.lazy.compactMap({ platforms($0.id, ref) }).first { rows.insert(result(p, from: near), at: 0) }
+            if let (p, modes) = stops.lazy.compactMap({ stop in platforms(stop.id, ref).map { ($0, stop.modes) } }).first { rows.insert(result(p, modes: modes, from: near), at: 0) }
         }
         return rows
     }
