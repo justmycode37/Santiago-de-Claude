@@ -20,6 +20,8 @@ final class GroundPicture {
     private var kind: GroundMaker.Kind?
     /// The page this frame copies, and its layer.
     private var coming: (key: TileKey, layer: Int)?
+    /// How many lost frames it knows of (`WorldRing.lost`).
+    private var told = 0
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
     private var heights: [TileKey: (low: Double, high: Double, version: Int)] = [:]
     static let looks = 6
@@ -57,7 +59,7 @@ final class GroundPicture {
             maker.clear(keeping: true)
         }
         let ring = world.gpu.ring
-        for n in ring.lost() { pages.lost(n) }
+        for n in ring.lost(&told) { pages.lost(n) }
         // (the last frame was not drawn after all)
         if let c = coming { pages.leave(c.key); coming = nil }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
