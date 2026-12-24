@@ -270,6 +270,8 @@ One smooth line for each way a vehicle goes on (`MapWorld.heights(of:near:)`, `R
 - **Without a survey** (buses): the decks and the land as the line with the fewest steps, so what goes under a bridge stays under it.
 - **Funiculars** lie on their survey all the way, never on the land or the street under them, and climb on at the same slope to the end of both stations and beyond, so a car tilts with its track there too. Their two cars go over
   one line in the engine's data: `FunicularTracks` gives each its own track of the loop half way, the right one in the way it goes, on the flat map as well (`make-funiculars.py`, 43 of them, 9 KB).
+  They hang on one rope, so both are in the middle of that loop at half of their time, wherever it is on the drawn line (`VehicleMotion.onRope`, for a way from one end to the other only). Where a loop is narrower than two
+  cars, each goes over to its side by up to 30 cm (`VehicleLayout.pass`).
 - **Not for** cable cars, lifts and ships (`RideProfile.isOnGround`), nor for trains when the survey is missing: they keep the heights of their places.
 - **Made** away from the main thread (`WorldRides`), for each kilometre of a way that somebody is on, 1.5 km to both sides of its middle; again when other land, rails or bridges come under it, and glided to within half a second.
   What nobody asks for goes after 20 s, the survey (12 MB, read with the first ride in 3D) with the last of it. `RideHeightsTests` walks real rides over the real land.
