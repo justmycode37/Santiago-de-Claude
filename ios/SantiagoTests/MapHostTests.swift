@@ -468,12 +468,30 @@ struct MapHostTests {
         func asleep(_ now: Bool) { sleeps.append(now) }
         var whole = true, asks = 0, asked: (Int) -> Void = { _ in }, behinds: [Bool] = []
         var isWhole: Bool { asks += 1; asked(asks); return whole }
-        var sight: MLNStyleLayer?
-        func ground() -> MLNStyleLayer? { sight }
         func behind(_ now: Bool) { behinds.append(now) }
+        /// Made anew for each style, as the real one, unless the test brings its own.
+        var sight: MLNStyleLayer?, hasSight = false
+        func ground() -> MLNStyleLayer? { sight ?? (hasSight ? MLNBackgroundStyleLayer(identifier: identifier + "-sight") : nil) }
         func stop() {}
         func themeChanged(_ t: MapTheme) {}
         func shapesChanged() {}
+    }
+
+    /// The world takes its picture of the flat map over the ground and under all that is ours; over photos also under the map's own lines, which the world's photos lack.
+    @Test func thePictureOfTheGroundHasNoLinesOverPhotos() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        layer.surface.setShapes([line("way", .journey)])
+        let way = try #require(layer.surface.shapes["way"]?.layers.first?.identifier)
+        func order() -> [String] { (host.view.map.style?.layers ?? []).map(\.identifier) }
+        let world = World("one")
+        world.hasSight = true
+        host.world = world
+        let drawnMap = order(), at = try #require(drawnMap.firstIndex(of: "one-sight"))
+        #expect(at < drawnMap.firstIndex(of: way) ?? 0 && at > drawnMap.lastIndex { $0.contains("road") && !$0.contains("number") } ?? 1000)
+        model.style = .satellite
+        #expect(await until { order().contains("swissimage") && order().contains("one-sight") })
+        #expect(Array(order().prefix(4)) == ["background", "swissimage", "beyond", "one-sight"])
+        model.style = .standard
     }
 
     /// What is flat goes and comes back as it was, with another ground too, and there is one world at most.

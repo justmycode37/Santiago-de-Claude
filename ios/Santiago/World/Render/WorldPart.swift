@@ -196,6 +196,9 @@ struct WorldLook: Equatable {
     /// How dark shade is.
     var shade: Float
 
+    /// Which ground the flat map has with it.
+    var ground: Int { satellite ? 2 : isDark ? 1 : 0 }
+
     static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
 
     static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.29, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
