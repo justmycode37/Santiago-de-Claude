@@ -6,6 +6,7 @@ final class Outdoors {
     let ski: SportStore
     let bike: SportStore
     let hikes = HikeStore()
+    let skiDay: SkiDayStore
     let skiTrip: SportTripPlanner
     let bikeTrip: SportTripPlanner
     /// "Ski route" and "Bike route" on a place's card.
@@ -23,6 +24,14 @@ final class Outdoors {
         }
         skiTrip = trip(ski)
         bikeTrip = trip(bike)
+        let plans = SportTripPlanner.journeys(app)
+        skiDay = SkiDayStore(store: ski, lifts: ski.lifts ?? LiftStates(), you: you, locate: {
+            if app.location.isAuthorized { _ = await StartPosition.wait { app.location.isCurrent } }
+        }, stops: {
+            guard let pack = await (app.stops as? StopStore)?.load()?.pack else { return { _ in nil } }
+            return { SkiDay.stop(near: $0, in: pack) }
+        }, journeys: { try await plans($0, $1, $2, nil) }, lastHome: { try await app.journeys.lastConnection(from: $0.point.coordinate, to: JourneyEnd($1), on: $2) },
+        maxWalkMin: { app.settings.settings.maxWalkMin }, isOnline: { app.journeys.isOnline })
         skiPlaces = SportPlaceActions(app: app, store: ski)
         bikePlaces = SportPlaceActions(app: app, store: bike)
         hikes.walkKmh = { app.settings.settings.walkKmh }
@@ -49,6 +58,7 @@ final class Outdoors {
             let height = l.verticalAccuracy > 0 && l.verticalAccuracy <= 30 ? l.altitude : nil, age = -l.timestamp.timeIntervalSinceNow
             for s in [ski, bike] { s.position(fix, height: height, ageS: age, simulated: l.sourceInformation?.isSimulatedBySoftware == true) }
             hikes.position(fix)
+            skiDay.located()
             location.want(locationNeeds(isPrecise: location.isPrecise), for: "outdoors")
         }
         // (it also ends by its time, when no fix comes)
@@ -145,6 +155,7 @@ struct OutdoorStores: ViewModifier {
                     // (.inactive too: swiped away from there, the app may not hear of the background)
                     if phase == .active { s.wake() } else { s.recorder.save() }
                 }
+                if phase == .active { outdoors.skiDay.returned() }
             }
     }
 

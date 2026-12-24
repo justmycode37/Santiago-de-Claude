@@ -107,7 +107,7 @@ asked and answered.
   station whose lift is closed today comes last. "Plan from now" takes the one you reach first.
 - `lifts`: nothing is asked before "Check which lifts are open" is tapped, unless "Lift busyness" is on. Only a state from today's lift hours counts:
   before them all are closed.
-- `home`: the last connection of that evening, looked up for the station on the card (which asks with `lookUpHome` whenever its station changes).
+- `home`: the last connection of that evening (`JourneyStore.lastConnection`), looked up for the station on the card (which asks with `lookUpHome` whenever its station changes).
 - Without a position it says so and plans with the first one that comes (`located`), but not while a start is typed.
 
 ## With a journey

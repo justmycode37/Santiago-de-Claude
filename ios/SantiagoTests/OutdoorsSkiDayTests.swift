@@ -163,7 +163,7 @@ final class OutdoorsSkiDayTests: XCTestCase {
         }, lastHome: { from, to, _ in
             w.homes += 1
             let walk = w.isWalkHome ? Self.ride("walk", from.title, to.title, (0, 10)) : nil
-            return (try w.lastHome.get().map { Self.ride("home", from.title, to.title, ($0, $0 + 60)) }, walk)
+            return LastConnection(last: try w.lastHome.get().map { Self.ride("home", from.title, to.title, ($0, $0 + 60)) }, walk: walk)
         }, maxWalkMin: { 20 }, now: { w.now })
     }
 

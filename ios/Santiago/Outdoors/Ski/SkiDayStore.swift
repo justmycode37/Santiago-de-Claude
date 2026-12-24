@@ -64,16 +64,13 @@ final class SkiDayStore {
         case known(open: [String], closed: [String], isThatDay: Bool, source: String)
     }
 
-    /// The last connection home on the evening of a day, and the way on foot, where that is near enough.
-    typealias LastHome = (last: Journey?, walk: Journey?)
-
     private let store: SportStore
     let liftStates: LiftStates
     private let you: () -> SportPoint?
     private let locate: () async -> Void
     private let stops: () async -> (@Sendable (SportPoint) -> SkiDay.Stop?)
     private let journeys: (_ from: SportTripPlace, _ to: SportTripPlace, _ q: JourneyTimeQuery) async throws -> SportPlans?
-    private let lastHome: (_ from: SportTripPlace, _ to: SportTripPlace, _ day: Date) async throws -> LastHome
+    private let lastHome: (_ from: SportTripPlace, _ to: SportTripPlace, _ day: String) async throws -> LastConnection
     private let maxWalkMin: () -> Int
     private let isOnline: () -> Bool
     private let now: () -> Date
@@ -86,8 +83,9 @@ final class SkiDayStore {
     ///   - locate: returns once your position is known, or none is coming
     ///   - stops: the nearest stop of a place, by the stops of the timetable; its answer is nil where those are not known
     ///   - journeys: nil: none is found; throws what the engine's failure was
+    ///   - lastHome: the last connection on the evening of a Swiss day ("2027-01-15")
     init(store: SportStore, lifts: LiftStates, you: @escaping () -> SportPoint?, locate: @escaping () async -> Void, stops: @escaping () async -> (@Sendable (SportPoint) -> SkiDay.Stop?),
-         journeys: @escaping (SportTripPlace, SportTripPlace, JourneyTimeQuery) async throws -> SportPlans?, lastHome: @escaping (SportTripPlace, SportTripPlace, Date) async throws -> LastHome,
+         journeys: @escaping (SportTripPlace, SportTripPlace, JourneyTimeQuery) async throws -> SportPlans?, lastHome: @escaping (SportTripPlace, SportTripPlace, String) async throws -> LastConnection,
          maxWalkMin: @escaping () -> Int, isOnline: @escaping () -> Bool = { true }, now: @escaping () -> Date = { AppClock.now }) {
         (self.store, liftStates, self.you, self.locate, self.stops, self.journeys, self.lastHome) = (store, lifts, you, locate, stops, journeys, lastHome)
         (self.maxWalkMin, self.isOnline, self.now) = (maxWalkMin, isOnline, now)
@@ -273,7 +271,7 @@ final class SkiDayStore {
         Task { [weak self, lastHome] in
             let home: Home
             do {
-                let h = try await lastHome(Self.place(c.valley, plan.area), plan.from, plan.by)
+                let h = try await lastHome(Self.place(c.valley, plan.area), plan.from, SwissTime.date(plan.by))
                 home = h.last.flatMap { Double($0.dep) > c.trip.arr ? .last($0) : nil } ?? (h.walk != nil ? .walk : .noneFound)
             } catch { home = .failed }
             // (not for a plan made since)
