@@ -246,15 +246,19 @@ What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it s
 (`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.
 
 ### Vehicles
-*As it is now:* the flat map's own drawings with their sides (`VehicleLayer`), over the world's picture, so houses do not hide them. Each part stands at both its ends where `MapWorld.height(at:toward:_:under:)` says: on a station's rails,
-a bridge, in a tunnel, else on the land. A few in each frame are asked whether a mountain is before them, and are gone then, but for the chosen one and those in a tunnel. *What it is to become:*
+**In 3D the world draws their bodies** (`World/Traffic/`), with its depth: houses, roofs, bridges, land and trees hide them pixel by pixel. Badges, signs, rings and taps stay the map's (`VehicleLayer`), which also says in each
+frame where each part of each vehicle is (`Traffic`, handed over with `MapWorld.drive`).
 
-Drawn by the world **in both views**. As Core Animation layers of the flat map 200 of them take the main thread from 2.1–4.8 to 4.1–9.8 ms a frame, the largest share of all.
-- Instanced, and moved on the graphics chip between two places with their times: the main thread only hands over what changed.
-- Flat they are the map's marks (colour of the line, its number); tilted, 3D vehicles in the neutrals with the line's colour on them, on rails and roads
-  at the land's height, over bridges, under tunnels.
-- So the world also draws at 0° of tilt, but there nothing except the vehicles, and no frame when none moves in view.
-- Taps on them and the chosen one's label stay with the map.
+- **Shape**: a box for each part, its upright edges and the edge of its roof round, more so at a cab; the line's colour, a dark band of windows, 78 triangles, worked out in the shader. A part goes on a little into the next one: no
+  gap between two of them, in a bend neither.
+- **What is hidden is seen through what hides it**: the same parts drawn once more before the others, only where something is in front, near the map's greys with a fifth of the line's colour. There is one look for all of it: behind a house, under a
+  roof or a bridge, in a tunnel. It covers two of the four samples of a pixel, always the same two, so nothing adds up where trains lie over each other, and nothing has to be sorted exactly. Vehicles that step back, or that have not been heard of, are drawn so too (one and two samples).
+- **A mountain** between is another matter: a few in each frame are asked whether one is before them, and are gone then, but for the chosen one and those in a tunnel.
+- **Heights**: each part stands at both its ends where `MapWorld.stand(at:toward:_:under:)` says: on a station's rails, a bridge, in a tunnel, else on the land. It counts as being nearer to the eye by what the land may be off there (`WorldContext.before`).
+- **When 3D comes and goes** both draw, each by its share (`MapWorld.drives`, the world's `blend`). Below 8° of tilt the map's own layers are kept up to date unseen, so that they are there when the world goes.
+- **How often**: with the map while it moves; at rest 30 times a second, for each time is a frame of the whole world; 60 with one that is followed; four times a second where all are slow.
+
+*What is to come:* the world draws them flat, too, and moves them on the graphics chip between two places with their times.
 
 ### Nature
 Trees as instances, each where swisstopo's laser scan has it and as tall as it is, out to 2.4 km. They are **soft figures as if of clay** (`TreeShape`): plump crowns of two or three
