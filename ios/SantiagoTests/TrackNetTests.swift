@@ -384,6 +384,7 @@ nonisolated struct TrackNetTests {
         let a = await ways.lay(hops), n = await ways.count, b = await ways.lay(hops)
         #expect(await ways.count == n && zip(a, b).allSatisfy { $0.way == $1.way && $0.behind == $1.behind && $0.onward == $1.onward })
         #expect(zip(a, hops).contains { $0.way != $1.way })
+        #expect(a.contains { $0.way?.beyond != nil } && a.contains { $0.behind?.beyond != nil } && a.contains { $0.onward?.way.beyond != nil }, "with the tracks beyond their ends")
         for _ in 0..<200 where await ways.hasNet { try await Task.sleep(for: .milliseconds(50)) }
         #expect(await !ways.hasNet, "the survey is let go")
         // (also when nobody waits for the answer any more)
