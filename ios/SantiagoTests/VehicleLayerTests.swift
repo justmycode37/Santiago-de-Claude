@@ -156,6 +156,75 @@ struct VehicleLayerTests {
         #expect(await until { shown() == 1 && !parts(content).isEmpty })
     }
 
+    /// While the world comes both draw, and the map moves on: every part the world gets is where it is, not where it was seen from a frame ago.
+    @Test func theirBodiesStayInPlaceWhileTheMapMoves() async throws {
+        await start(["a": Self.at(-60, 60), "b": Self.at(0, 60), "c": Self.at(60, 60), "d": Self.at(0, 60)], zoom: 17, pitch: 45)
+        let (content, _) = try #require(layer.debugContent)
+        #expect(await until { !parts(content).isEmpty })
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (40, 1, 0.5)
+        host.world = world
+        host.heightsChanged()
+        var worst = 0.0, zeros = Set<Double>()
+        world.drove = {
+            guard let d = world.driven, d.vehicles == 4 else { return }
+            zeros.insert(d.zero.y)
+            for k in d.coaches { worst = max(worst, abs(Double(k.rear.y) - d.zero.metres(Self.at(0, 60)).y)) }
+        }
+        for y in 1...12 {
+            let n = zeros.count
+            model.setCamera(center: Self.at(0, Double(y) * 4), duration: 0)
+            #expect(await until { zeros.count > n })
+        }
+        #expect(worst < 0.5, "\(worst) m")
+    }
+
+    /// They stand at the heights of their way, once these are known: on one that has just changed they glide there also while nothing moves. And one under the ground is not hidden by the mountain over it.
+    @Test func theyTakeTheHeightsOfTheirWay() async throws {
+        await start(["a": Self.at(0, 60)], mode: .rail, zoom: 17, pitch: 45)
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (40, 1, 1)
+        host.world = world
+        func way(_ sea: Float, under: Bool = false, after old: WayHeights? = nil, _ now: Double = 0) -> WayHeights { WayHeights([Float](repeating: sea, count: 90), under: [Bool](repeating: under, count: 90), version: Int(sea), after: old, now: now) }
+        func high() -> Float { world.driven?.coaches.first?.rear.z ?? 0 }
+        host.heightsChanged()
+        #expect(await until { host.heightsChanged(); return high() == 40 && !layer.isComing })
+        let on = way(39)
+        world.ways = on
+        host.heightsChanged()
+        // (the land that is drawn lies a metre over it: it counts as nearer by that much more)
+        #expect(high() == 39 && world.driven?.coaches.first?.before == 3)
+        // (its middle is asked for, of 400 m of way)
+        #expect(world.asked.last.map { abs($0 - 200) < 1 } == true)
+        world.ways = way(30, under: true, after: on, CACurrentMediaTime() + 1000)
+        host.heightsChanged()
+        #expect(high() == 39 && layer.isComing)
+        world.ways = way(30, under: true, after: on, CACurrentMediaTime() - 1000)
+        host.heightsChanged()
+        #expect(high() == 30 && !layer.isComing && world.driven?.coaches.first?.before == 0)
+        world.land = { _ in true }
+        for _ in 0..<3 { host.heightsChanged() }
+        #expect(world.driven?.vehicles == 1)
+        world.ways = on
+        #expect(await until { host.heightsChanged(); return world.driven?.vehicles == 0 })
+    }
+
+    /// The same for a tap and the badge, which are the map's.
+    @Test func aTapFindsThemAtTheHeightOfTheirWay() async throws {
+        let c = Self.at(0, 60)
+        await start(["a": c], zoom: 17, pitch: 45)
+        func reach(_ height: Double) -> Double? { host.projection()?.point(c, height: height).flatMap { p in layer.hits(at: p).first { $0.target == "a" }?.distance } }
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion) = (40, 1)
+        host.world = world
+        host.heightsChanged()
+        #expect(await until { reach(40).map { $0 < 3 } ?? false })
+        // 70 m where it is, and 20 m more 100 m further on: nothing of that is under it
+        world.ways = WayHeights((0...80).map { $0 < 60 ? 70 : 90 }, under: [Bool](repeating: false, count: 81), version: 1)
+        host.heightsChanged()
+        #expect(reach(70).map { $0 < 3 } == true && reach(40) == nil)
+    }
+
     // MARK: Behind the camera
 
     @Test func noPartComesFromBehindTheCamera() async throws {
