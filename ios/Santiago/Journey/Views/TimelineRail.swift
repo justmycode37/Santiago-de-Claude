@@ -20,11 +20,14 @@ enum Rail: Equatable {
     static let half = 5.0
 }
 
-/// A row of the timeline: a time, a mark on the rail, and what there is to say. With very large text the time stands above the words.
+/// A row of the timeline: a time, a mark on the rail, and what there is to say. With very large text the time stands above the words. A line has
+/// round ends wherever it begins or ends.
 struct RailRow<Time: View, Mark: View, Content: View>: View {
     var above: Rail?
     var below: Rail?
     var padding = 9.0
+    /// What runs into it from above comes out of no other row: it begins at this one's upper edge.
+    var begins = false
     @ViewBuilder var time: () -> Time
     @ViewBuilder var mark: () -> Mark
     @ViewBuilder var content: () -> Content
@@ -49,7 +52,7 @@ struct RailRow<Time: View, Mark: View, Content: View>: View {
         .padding(.vertical, padding)
         .background(alignment: .leading) {
             // (half a point over the row's edges: no seam where the next one goes on)
-            RailLines(above: above, below: below, at: padding + line / 2 + 0.5).padding(.vertical, -0.5).frame(width: Rail.width).padding(.leading, big ? 0 : timeWidth)
+            RailLines(above: above, below: below, begins: begins, at: padding + line / 2 + 0.5).padding(.vertical, -0.5).frame(width: Rail.width).padding(.leading, big ? 0 : timeWidth)
         }
     }
 }
@@ -57,19 +60,27 @@ struct RailRow<Time: View, Mark: View, Content: View>: View {
 private struct RailLines: View {
     let above: Rail?
     let below: Rail?
+    let begins: Bool
     let at: Double
 
     var body: some View {
         Canvas { context, size in
-            if let above { draw(above, 0, below == above ? size.height : at, context) }
-            if let below, below != above { draw(below, at, size.height, context) }
+            if let above { draw(above, 0, below == above ? size.height : at, beside: below, context) }
+            if let below, below != above { draw(below, at, size.height, beside: above, context) }
         }
         .flipsForRightToLeftLayoutDirection(true)
         .accessibilityHidden(true)
     }
 
-    private func draw(_ rail: Rail, _ y0: Double, _ y1: Double, _ context: GraphicsContext) {
-        func bar(_ x: Double, _ color: Color, _ a: Double, _ b: Double) { context.fill(Path(CGRect(x: x - Rail.half, y: a, width: Rail.half * 2, height: max(0, b - a))), with: .color(color)) }
+    /// - Parameter other: what is on the mark's other side
+    private func draw(_ rail: Rail, _ y0: Double, _ y1: Double, beside other: Rail?, _ context: GraphicsContext) {
+        let r = Rail.half
+        /// (at the row's edges the next one goes on, and past the mark the same line)
+        func bar(_ x: Double, _ color: Color, _ a: Double, _ b: Double, goesOn: Bool = false) {
+            let top = a > 0 ? !goesOn : begins, foot = b <= at && !goesOn, rect = CGRect(x: x - r, y: a, width: r * 2, height: max(0, b - a))
+            context.fill(UnevenRoundedRectangle(topLeadingRadius: top ? r : 0, bottomLeadingRadius: foot ? r : 0, bottomTrailingRadius: foot ? r : 0, topTrailingRadius: top ? r : 0,
+                                                style: .circular).path(in: rect), with: .color(color))
+        }
         switch rail {
         case .line(let color): bar(Rail.middle, color, y0, y1)
         case .walk:
@@ -80,14 +91,19 @@ private struct RailLines: View {
                 y += 12
             }
         case .lanes(let from, let to):
-            if let from { bar(Rail.middle, from, y0, y1) }
-            if let to { bar(Rail.second, to, y0, y1) }
+            var left: Color?, right: Color?
+            if case .lanes(let a, let b)? = other { (left, right) = (a, b) }
+            if let from { bar(Rail.middle, from, y0, y1, goesOn: left == from) }
+            if let to { bar(Rail.second, to, y0, y1, goesOn: right == to) }
         case .swing(let from, let to):
-            if let from { bar(Rail.middle, from, y0, y0 + max(0, (y1 - y0) / 2 - 4)) }
+            if let from {
+                let rect = CGRect(x: Rail.middle - r, y: y0, width: r * 2, height: max(r, (y1 - y0) / 2 - 4))
+                context.fill(UnevenRoundedRectangle(bottomLeadingRadius: r, bottomTrailingRadius: r, style: .circular).path(in: rect), with: .color(from))
+            }
             var p = Path()
             p.move(to: CGPoint(x: Rail.second, y: y0))
             p.addCurve(to: CGPoint(x: Rail.middle, y: y1), control1: CGPoint(x: Rail.second, y: y1), control2: CGPoint(x: Rail.middle, y: y0 + (y1 - y0) / 3))
-            context.stroke(p, with: .color(to), lineWidth: Rail.half * 2)
+            context.stroke(p, with: .color(to), lineWidth: r * 2)
         }
     }
 }
