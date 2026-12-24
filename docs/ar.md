@@ -92,10 +92,10 @@ download before the display reader's models start (15 s at most): the detector's
 the camera made all of them later (they share the connection), so it waits for the camera.
 
 It also counts the page's tasks over 50 ms. With the detector on the page, each detection was one; in its worker
-(December 2026, built site, headless Chromium on a desktop, page slowed 4×, medians of 3): 25 → 7 of them in 8 s of AR (4.5 → 0.6 s),
-30 → 7 while it opens (8.2 → 0.9 s), as many detections, and the same boxes to the last digit on 66 photos of stops.
-While the worker looks at a picture, what reads, moves or draws the tracks waits for it, as it did when the page was held up
-(`detectionGate()`), so the limits of `artrack.ts` still fit.
+(December 2026, built site, headless Chromium on a desktop, medians of 3) there are none in 8 s of AR instead of 20 (2.4 s), and with
+the page slowed 4× (YOLOX-nano, `?ardet=nano`: without it only the slowed page switches) 5 instead of 25 (4.2 → 0.3 s). As many
+detections, and the same boxes to the last digit on 66 photos of stops. While the worker looks at a picture, what reads, moves or
+draws the tracks waits for it, as it did when the page was held up (`detectionGate()`), so the limits of `artrack.ts` still fit.
 
 ## The decision logic
 
