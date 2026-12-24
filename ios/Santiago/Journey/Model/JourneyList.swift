@@ -119,7 +119,6 @@ nonisolated extension JourneyTimeline {
         for i in steps.indices {
             let isChange = steps[i].kind == .change
             guard let n = isChange ? steps[i].next : viaOnward(i), let s = isChange ? spare(at: i, now: now) : viaSpare(at: i, now: now), s.level == .missed else { continue }
-            if isChange, !rides[steps[i].from!].to.hasForecast(arrival: true), !rides[n].from.hasForecast(arrival: false) { continue }
             // (behind the traveller, however they went on)
             let before = n > 0 ? rides[n - 1].to.live(arrival: true) : nil
             if now < max(rides[n].from.live(arrival: false) ?? 0, before ?? 0) { return n }

@@ -156,7 +156,7 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertTrue(change.spoken.hasSuffix(", 5 min to spare"), change.spoken)
         let tight = walk(timeline(extraMin: 8), 1, ctx(0))
         XCTAssertEqual([tight.spare?.text, tight.spare?.note], ["5 min to spare", "less than your 8 min extra change time"])
-        let missed = walk(timeline { $0.legs[3].ride.from.dep = Fx.at(43) }, 1, ctx(0))
+        let missed = walk(timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[3].ride.from.live = true }, 1, ctx(0))
         XCTAssertEqual(missed.spare?.text, "Missed change — 2 min too late")
         let long = timeline { $0.alerts = [Fx.alert(.longWalk, leg: 0)] }
         XCTAssertEqual(walk(long, 0, ctx(0)).overMaximum?.text, "Longer than your maximum walk")
@@ -303,7 +303,7 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertNil(r.skipped)
         XCTAssertNil(off.board)
         XCTAssertEqual(timeline(extraMin: 6).row(ctx(0)).flagText, "Tight connection")
-        XCTAssertEqual(timeline { $0.legs[3].ride.from.dep = Fx.at(43) }.row(ctx(0)).flagText, "Missed connection")
+        XCTAssertEqual(timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[3].ride.from.live = true }.row(ctx(0)).flagText, "Missed connection")
         XCTAssertTrue(timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[3].ride.from.live = true }.isBroken(now: 0))
         XCTAssertNotNil(timeline().row(ctx(0) { $0.lessOutside = true }).outside)
     }
@@ -393,6 +393,11 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertNil(short.lostChange(now: ctx(0).now))
         XCTAssertTrue(short.canBeMade(ctx(0)))
         XCTAssertEqual(short.firstAction(ctx(0)).state, .plain)
+        // the row and the step say the same as the head
+        XCTAssertEqual([short.row(ctx(0)).title, short.row(ctx(0)).flagText], ["Leave in 4 min", "Tight connection"])
+        let line = walk(short, 1, ctx(0)).spare
+        XCTAssertEqual(line?.level, .tight)
+        XCTAssertEqual(line?.text, "Tight connection")
         let heard = [timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[1].ride.to.live = true }, timeline { $0.legs[3].ride.from.dep = Fx.at(43); $0.legs[3].ride.from.live = true }]
         XCTAssertEqual(heard.map { $0.lostChange(now: ctx(0).now) }, [1, 1], "of the train they come with, or of the one they change to")
     }
