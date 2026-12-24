@@ -194,6 +194,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     h('span', 'ps-row-text', mk('b', null, name), mk('small', null, line)), kIcon('right', 18))));
   const changes = (n: number) => (n === 0 ? 'direct' : n === 1 ? '1 change' : `${n} changes`);
   /** Opens the very journey said here, `j` (null: on foot), as a saved one. From where the plan started: a position too old by now would leave it to the map's centre, among the pistes. */
+  let away = false;
   function goTo(from: JourneyDest, to: JourneyDest, j: Journey | null, mode: 'dep' | 'arr', atMs: number) {
     showFrom();
     if (sameEnds(to, from)) return void showToast("Start and destination can't be the same");
@@ -206,6 +207,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       startMarker.remove();
     }
     fitEnds(from.lngLat, to.lngLat);
+    away = true;
   }
   /** As the journeys say them: with the walk to the very platform, known a moment after the plan. */
   function timesOf(j: Journey, start: JourneyDest) {
@@ -320,6 +322,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     drawAreas();
     settle('mid');
   }
+  const fitArea = (a: AreaInfo) => map.fitBounds(a.b, { padding: wide() ? { top: 90, bottom: 40, left: 460, right: 60 } : { top: topUiBottom() + 16, left: 20, right: 20, bottom: innerHeight * .6 + 16 }, duration: 700 });
   function showArea(a: AreaInfo) {
     [area, title.textContent, title.translate, back.hidden, sub.hidden, body.scrollTop] = [a, a.n, false, false, true, 0];
     if (!dayIn.value || dayIn.value < swissDate(nowMs())) {
@@ -330,7 +333,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     showFrom();
     refill(...planView);
     settle('mid');
-    map.fitBounds(a.b, { padding: wide() ? { top: 90, bottom: 40, left: 460, right: 60 } : { top: topUiBottom() + 16, left: 20, right: 20, bottom: innerHeight * .6 + 16 }, duration: 700 });
+    fitArea(a);
     void compare();
   }
   function openArea(a: AreaInfo) {
@@ -338,6 +341,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     note();
   }
   const show = () => {
+    away = false;
     restoreSheet(sheet);
     sheet.classList.add('open');
     document.body.classList.add('skiday-open');
@@ -389,7 +393,10 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   // (it and Hikes: only the one opened last shows)
   ctx.onDispose(LAYERS.onChange(() => ((top) => {
     if (/^(skiday|hike)/.test(top)) document.body.classList.toggle('skiday-over', top.startsWith('skiday'));
-    if (top === 'skiday-area' && plan) redraw(plan); // (back from a journey: the walks not known before it are looked up again)
+    if (top !== 'skiday-area' || !away) return;
+    away = false; // (back from a journey: the map shows the area again, and the walks not known before are looked up again)
+    if (area) fitArea(area);
+    if (plan) redraw(plan);
   })(LAYERS.top() ?? '')));
   // (after the listeners the position is kept; not while a start is being typed)
   ctx.onDispose(onFix(() => setTimeout(() => { if (lost && !from && !fromIn.value.trim() && isOpen() && hereLately()) (showFrom(), void compare()); })));
