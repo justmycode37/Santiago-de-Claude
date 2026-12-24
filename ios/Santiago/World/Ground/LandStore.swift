@@ -156,6 +156,7 @@ nonisolated struct LandSource: TileSource {
     }
     /// The finest level that is in the app.
     static let inside = 9
+    func hasInside(_ k: TileKey) -> Bool { k.level <= Self.inside && (LandOverview.app?.contains(k) ?? false) }
     func inside(_ k: TileKey) -> Data? { k.level > Self.inside ? nil : LandOverview.app?.tile(k) }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? { try LandMesh(QuantizedMesh(data), key).blob() }
 }

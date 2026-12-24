@@ -72,6 +72,7 @@ final class GroundMaker {
 
     func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool) -> Bool {
         let feed = world.feed, count = world.gpu.ring.frame
+        if feed.isConstrained != world.lean { feed.isConstrained = world.lean }
         if sources.isEmpty {
             func add(_ s: any TileSource, _ i: Int) {
                 sources.append(feed.add(s) { [weak self] key, blob in
@@ -174,6 +175,7 @@ final class GroundMaker {
 nonisolated struct PhotoSource: TileSource {
     let name = "photo", version = 1
     let limit = 200_000_000
+    var countsTowardUpload: Bool { false }
     /// (400: outside Switzerland)
     let empty: Set<Int> = [204, 400, 403, 404]
     func proof(_ key: TileKey) -> URL? { url(TileKey(7, 66, 45)) }
@@ -190,6 +192,7 @@ nonisolated struct PhotoSource: TileSource {
 nonisolated struct VectorSource: TileSource {
     let name: String, version = 3
     let limit = 120_000_000
+    var countsTowardUpload: Bool { false }
     private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
                                               "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
     func proof(_ key: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/tiles.json") }

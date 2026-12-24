@@ -37,26 +37,35 @@ nonisolated struct TileQueue: Sendable {
     /// Nothing is wanted any more, by nobody.
     mutating func rest() { wishes = [:] }
 
-    /// The jobs to start now.
+    /// Current priority rank of a wanted job, if still queued.
+    func rank(of job: Job) -> Float? { wishes[job] }
+
+    /// The jobs to start now (used by unit tests and single-lane callers).
     mutating func start(now: Double) -> [Job] {
+        let room = max(0, most - running.count)
+        let slowRoom = max(0, mostSlow - running.count { slow.contains($0.source) })
+        return start(now: now, upTo: room, maxSlow: slowRoom) { _ in true }
+    }
+
+    /// Starts up to `room` queued jobs matching `keep`, capping `slow` sources at `slowRoom` so fast sources (land, ground) always keep seats.
+    mutating func start(now: Double, upTo room: Int, maxSlow slowRoom: Int, matching keep: (Job) -> Bool) -> [Job] {
         pauses = pauses.filter { $0.value > now }
-        guard running.count < most else { return [] }
+        guard room > 0 else { return [] }
         func isBefore(_ a: (job: Job, rank: Float), _ b: (job: Job, rank: Float)) -> Bool { (a.rank, a.job.source, a.job.key.x, a.job.key.y) < (b.rank, b.job.source, b.job.key.x, b.job.key.y) }
         // (a few of a thousand, after every tile that comes: they are picked, not all of them sorted)
-        func pick(_ room: Int, isSlow: Bool) -> [(job: Job, rank: Float)] {
+        func pick(_ limit: Int, isSlow: Bool) -> [(job: Job, rank: Float)] {
             var next: [(job: Job, rank: Float)] = []
-            guard room > 0 else { return next }
+            guard limit > 0 else { return next }
             for (job, rank) in wishes where slow.contains(job.source) == isSlow {
                 let w = (job: job, rank: rank)
-                if next.count == room, !isBefore(w, next[room - 1]) { continue }
-                guard !running.contains(job), (failed[job]?.until ?? 0) <= now, pauses[job.source] == nil else { continue }
-                if next.count == room { next.removeLast() }
+                if next.count == limit, !isBefore(w, next[limit - 1]) { continue }
+                guard !running.contains(job), (failed[job]?.until ?? 0) <= now, pauses[job.source] == nil, keep(job) else { continue }
+                if next.count == limit { next.removeLast() }
                 next.insert(w, at: next.firstIndex { isBefore(w, $0) } ?? next.count)
             }
             return next
         }
-        let room = most - running.count
-        let next = (pick(room, isSlow: false) + pick(min(room, mostSlow - running.count { slow.contains($0.source) }), isSlow: true)).sorted(by: isBefore).prefix(room).map(\.job)
+        let next = (pick(room, isSlow: false) + pick(min(room, slowRoom), isSlow: true)).sorted(by: isBefore).prefix(room).map(\.job)
         running.formUnion(next)
         return next
     }
