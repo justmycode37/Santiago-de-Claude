@@ -230,15 +230,21 @@ import UniformTypeIdentifiers
         return (Double(flat) / Double(all), bare)
     }
 
-    /// The land's heights come after the first frames, in which far too many pages are wanted: the ground is as sharp in the end as there is room for.
+    /// The land's heights come after the first frames, in which far too many pages are wanted: the ground is as sharp in the end as there is room for. (There is
+    /// for all of it: 32 pages of 33, one of them cannot be had.)
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: 1...4) func theGroundIsNotCoarserThanItNeedBe(_ run: Int) async throws {
         guard let p = try await world(photos: Gate(lacksOne: true), pictures: 48) else { return }
         let land = try #require(p.renderer.context.ground as? LandPart), camera = p.camera(46.948, 7.449, 15.5, 55, 80)
-        // (a pool that was too small for a moment may stay a step or two coarser than it need be, which nobody sees: 3 to 5 in a hundred. It was 41.)
-        #expect(await p.rest(camera, within: Self.long) {
-            let q = land.picture.pages
-            return q.lacking <= 1 && q.bare == 0 && !q.moving && (q.strain < 1.1 || q.wanted * 4 >= q.layers.count * 3)
-        }, "\(land.picture.numbers), \(land.picture.pages.bare) bare, moving \(land.picture.pages.moving), at work \(land.isAtWork), feed \(p.renderer.context.feed.isBusy) \(p.renderer.context.feed.counts), \(land.picture.pages.wishes)")
+        // (first it comes to rest, whatever it looks like then: a wrong one would else only be known after all the time there is. The lost page is asked for again now and then.)
+        let feed = p.renderer.context.feed, ring = p.renderer.context.gpu.ring
+        var last = -1, looks = 0, since = ContinuousClock.now
+        let rests = await p.rest(camera, within: Self.long) {
+            looks += 1
+            if ring.frame != last || land.isAtWork || feed.isBusy { (last, looks, since) = (ring.frame, 0, .now) }
+            return looks > 50 && since.duration(to: .now) > .milliseconds(300)
+        }
+        let q = land.picture.pages
+        #expect(rests && q.lacking <= 1 && q.bare == 0 && q.strain == 1, "at rest \(rests), \(land.picture.numbers), \(land.picture.pages.bare) bare, moving \(land.picture.pages.moving), at work \(land.isAtWork), feed \(p.renderer.context.feed.isBusy) \(p.renderer.context.feed.counts), \(land.picture.pages.wishes)")
         p.renderer.context.feed.rest()
     }
 
