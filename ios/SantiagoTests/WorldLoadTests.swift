@@ -390,7 +390,7 @@ import Testing
     }
 
     /// `TileShelf` enforces its disk byte limit on the very first write of a session, trimming oversized folders from earlier runs even after a single tiny write.
-    @Test func tileShelfEnforcesLimitOnFirstWrite() throws {
+    @Test func tileShelfEnforcesLimitOnFirstWrite() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-limit-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let sub = folder.appending(path: "trim-1", directoryHint: .isDirectory)
@@ -408,14 +408,19 @@ import Testing
             try FileManager.default.setAttributes([.modificationDate: baseDate.addingTimeInterval(Double(i) * 10)], ofItemAtPath: file.path)
         }
 
-        // Open a fresh shelf with limit = 10 KB and write one tiny tile (< 10% of limit).
+        // Open a fresh shelf with limit = 10 KB and write one tiny tile (< 10% of limit); background `tidy()` trims promptly without blocking the write.
         let shelf = TileShelf(folder: folder, name: "trim", version: 1, limit: 10_000)
         var tinyW = TileBlob.Writer()
         tinyW.add([UInt8](repeating: 1, count: 64))
         shelf.write(TileKey(10, 99, 0), try tinyW.blob())
 
-        let urls = try FileManager.default.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey])
-        let totalBytes = urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        var totalBytes = Int.max
+        for _ in 0..<200 {
+            let urls = try FileManager.default.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey])
+            totalBytes = urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+            if totalBytes <= 10_000 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(totalBytes <= 10_000, "oversized folder (\(totalBytes) B) must be trimmed to <= 10 KB on first write")
         // Oldest tiles evicted; newest tile kept.
         #expect(shelf.read(TileKey(10, 0, 0)) == nil)
@@ -1275,10 +1280,14 @@ import Testing
             if repaired == nil { try await Task.sleep(for: .milliseconds(5)) }
         }
         #expect(repaired?.key == coarseKey)
-        // Wait for `packPage` to finish writing the repaired page and clearing `cacheMissed`.
-        for _ in 0..<200 where repairMaker.isCacheMissed(coarseKey) { try await Task.sleep(for: .milliseconds(10)) }
+        // Wait for `packPage` to clear `cacheMissed` and flush the repaired LZ4 file to disk.
+        var repairedSize = 0
+        for _ in 0..<200 {
+            repairedSize = (try? FileManager.default.attributesOfItem(atPath: cachedFile.path)[.size] as? Int) ?? 0
+            if !repairMaker.isCacheMissed(coarseKey), repairedSize > corruptSize { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(!repairMaker.isCacheMissed(coarseKey), "cacheMissed must clear once packPage writes the repaired page")
-        let repairedSize = (try? FileManager.default.attributesOfItem(atPath: cachedFile.path)[.size] as? Int) ?? 0
         #expect(repairedSize > corruptSize, "corrupt LZ4 file must be deleted and replaced by valid packed page")
         repairMaker.clear()
         repairFeed.rest()
@@ -1368,5 +1377,50 @@ import Testing
         for _ in 0..<200 where warm.slots[c1]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
         #expect(warm.bytes <= warm.limit, "warm off-main LandSheet attach must call drop(to: limit) (bytes=\(warm.bytes) limit=\(warm.limit))")
         #expect(warm.slots[c0] == nil && warm.slots[c1]?.sheet != nil, "older unused child c0 must be evicted when c1's sheet pushes over limit")
+    }
+
+    /// A `.busy` pause marks the tile failed and pauses network fetches on that host, while stored/bundled local tiles on the same host still load immediately.
+    @Test func busyHostPauseBacksOffFailedTileWithoutBlockingLocalLane() async throws {
+        // 1. `TileQueue`: `.busy` marks the tile failed, blocks normal `start`, yet allows `ignorePause: true` (local lane).
+        var q = TileQueue()
+        q.host = [0: "3d.geo.admin.ch"]
+        let netKey = TileKey(10, 1, 1), localKey = TileKey(10, 2, 2)
+        let netJob = TileQueue.Job(source: 0, key: netKey), localJob = TileQueue.Job(source: 0, key: localKey)
+        q.want(0, [TileQueue.Wish(key: netKey, rank: 1), TileQueue.Wish(key: localKey, rank: 2)])
+        #expect(q.start(now: 0, upTo: 1, maxSlow: 0) { _ in true } == [netJob])
+        q.finish(netJob, .busy(300), now: 0)
+        // Normal network start is paused until t = 300.
+        #expect(q.start(now: 1, upTo: 2, maxSlow: 0) { _ in true }.isEmpty)
+        // Local lane ignores the host pause and starts `localJob` (while `netJob` stays backed off until t = 2).
+        #expect(q.start(now: 1, upTo: 2, maxSlow: 0, ignorePause: true) { _ in true } == [localJob])
+        q.finish(localJob, .tile, now: 1, fromNetwork: false)
+
+        // 2. End-to-end `TileFeed`: after a 429 `Busy(seconds: 300)` on a network tile, a bundled local tile on the same host still delivers immediately.
+        struct BundledBusySource: TileSource {
+            let name = "busy-local", version = 1, networkHost = "3d.geo.admin.ch"
+            let bundledKey: TileKey
+            func url(_ k: TileKey) -> URL? { URL(string: "https://3d.geo.admin.ch/test/\(k.level)/\(k.x)/\(k.y)") }
+            func hasInside(_ k: TileKey) -> Bool { k == bundledKey }
+            func inside(_ k: TileKey) -> Data? { k == bundledKey ? Data([1, 2, 3, 4]) : nil }
+            func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? {
+                var w = TileBlob.Writer(); w.add([UInt8](data)); return try w.blob()
+            }
+        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "busy-local-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var delivered: [TileKey] = []
+        let feed = TileFeed(folder: folder, fetch: { _ in throw TileFeed.Busy(seconds: 300) })
+        let src = feed.add(BundledBusySource(bundledKey: localKey)) { k, blob in if blob != nil { delivered.append(k) } }
+        feed.want(src, [TileQueue.Wish(key: netKey, rank: 1)])
+        for _ in 0..<80 where feed.counts.failed == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(feed.counts.failed == 1, "429 busy response must record a failure and pause the host")
+        // Now ask for the bundled local tile on the exact same paused host; it must deliver without waiting 300 s!
+        feed.want(src, [TileQueue.Wish(key: netKey, rank: 1), TileQueue.Wish(key: localKey, rank: 2)])
+        for _ in 0..<100 where !delivered.contains(localKey) {
+            feed.deliver()
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(delivered.contains(localKey), "bundled/disk tile on a paused host must load immediately via the local lane")
+        feed.rest()
     }
 }

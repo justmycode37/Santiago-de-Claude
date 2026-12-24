@@ -115,9 +115,9 @@ World/
   `prepare(frame)` chooses what is drawn (on the main thread, at most 0.3 ms, no allocation), `encode(pass, encoder)` draws it.
   Parts do not know each other. What they need of each other goes through `WorldFrame`: `ground.height(at:)`, `ground.texture`, `look`.
 - **`TileFeed`** (Model + Ground): one scheduler for all sources. Wanted tiles by priority (nearness, middle of the screen, the
-  camera's way), split into a local lane (disk and bundled tiles, up to 8 at once, never waiting behind the network) and a per-host HTTP/2 network lane
+  camera's way), split into a local lane (disk and bundled tiles, up to 24 at once with at most 12 slow, never waiting behind the network or host pauses) and a per-host HTTP/2 network lane
   (up to 16 on `3d.geo.admin.ch` with 4 reserved and 8 at most for slow sources, 8 each on `vectortiles` and `wmts`, 24 at most in all; capped at 6 in Low Data Mode).
-  Four decoders run for fast sources and two of their own for houses and trees (`TileSource.isSlow`), given up when no longer wanted, asked again with growing pauses, empty tiles
+  Two to four decoders each (by core count) run for fast sources and for houses and trees (`TileSource.isSlow`), given up when no longer wanted, asked again with growing pauses, empty tiles
   remembered with coalesced 403 proof checks. A bundled availability index (`world-index.bin`, 0.5 MB, `ios/scripts/make-world-index.py`) skips absent building, tree and terrain tiles
   without asking the network, and steps aside automatically whenever swisstopo moves to a new release day or terrain version. Each tile is decoded **once** and written asynchronously
   to disk in our own format (immediately visible via an in-memory journal), read in the background and copied to the GPU the next time. Parts only give it an address, a decoder and a size.
@@ -212,7 +212,7 @@ planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60�
 
 The normal map in it is **drawn from the flat map's own style**: `ground-light.json` and `ground-dark.json` and swisstopo's vector tiles, their rules worked out for the zoom a page
 is seen at, painted with CoreGraphics in parallel across four background workers (at most two parsed vector tiles each, eight in all), given up when the page is no longer wanted.
-Finished pages are kept on disk compressed with LZ4 (`ground-page`, 20 MB per look within the 120 MB base map disk limit, keyed by precomputed hashes of the style files, `bridges.bin` and the app build;
+Finished pages are kept on disk compressed with LZ4 (`ground-page`, 15 MB per look across four looks within the 140 MB base map disk limit, keyed by precomputed hashes of the style files, `bridges.bin` and the app build;
 levels below 17 share the bridge-free coarse shelf so warm starts read them before bridges are open). So there is one place for colours and widths, and the ground
 does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` adds what makes mountains of white cloth, very quietly: swisstopo's rock drawing
 (`hachure`), scree, glaciers as the lightest tone; and it takes the outlines of houses back to a breath, for where no building has come yet. Water is marked in the page's fourth
@@ -433,12 +433,12 @@ until then the renderer runs on macOS into a texture, with fixed cameras and sto
 
 **Threads.** The state of the world (`WorldRenderer`, the parts, their stores) lives on the main actor, as MapLibre draws there. A frame does arithmetic and writes commands, nothing else.
 Loading, reading from the disk, decoding, making the meshes and drawing the ground's pages run in the background and hand over finished bytes (`TileBlob`), at most 1 MB a frame for GPU-uploading sources
-(`TileFeed.deliver`; vector and photo tiles for background drawing pass without waiting behind GPU uploads): up to 8 local loads, up to 24 per-host HTTP/2 network loads (16 on `3d.geo.admin.ch` with 4 reserved and 8 max for `isSlow`, 8 each on `vectortiles` and `wmts`, capped at 6 in Low Data Mode), four fast decoders and two for houses and trees, and four ground page workers; a tile that several parts want (ground, names and trees all read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
+(`TileFeed.deliver`; vector and photo tiles for background drawing pass without waiting behind GPU uploads): up to 24 local loads (at most 12 slow), up to 24 per-host HTTP/2 network loads (16 on `3d.geo.admin.ch` with 4 reserved and 8 max for `isSlow`, 8 each on `vectortiles` and `wmts`, capped at 6 in Low Data Mode), two to four decoders each (by core count) for fast sources and for houses and trees, and four ground page workers; a tile that several parts want (ground, names and trees all read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
 back is handed out again only after the frame that last read it is done (`WorldArena.sweep`).
 
 **Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96 (with the grids that say how high it is; the tiles themselves are mapped from the disk), buildings 96, trees 24, stations 28 and stops 8 MB; landmarks, bridges and the lines take what they need. Together that is more than there is, so when somebody finds no room (`WorldArena.isShort`) land and buildings each give back 16 MB of what is not in the picture, every two seconds at most, and who went without asks again (`WorldPart.makeRoom`). Is all there is in the picture, they ask after 4, 8, 16, 32 s while the map stands still, so that it comes to rest (`WorldArena.pause`). The ground's pages have 48 MB, 64 on a phone with
 6 GB or more. The multisampled targets are memoryless. Measured on the Mac: Zürich's 8,988 buildings 57 MB, Bern's 6,429 28 MB. A part that gets no room keeps what it has and asks again later: coarser, not empty.
-On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150, base map 120, trees 60) and loses its oldest first; iOS may take all of it.
+On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150, base map 140 — 40 each for base and relief vector tiles and 15 per look for LZ4 rendered pages — plus 20 for glyphs, trees 60) and loses its oldest first; iOS may take all of it.
 
 | | What happens |
 |---|---|
