@@ -126,17 +126,6 @@ final class LiveVehicleTests: XCTestCase {
         XCTAssertEqual(VehicleStatus.occupancy(t, from: 2)?.second, .low)
     }
 
-    func testTheCameraOnAVehicleAimsAheadOfIt() throws {
-        var c = VehicleCam()
-        let first = try XCTUnwrap(c.follow(at(0, 0), at: 0))
-        XCTAssertTrue(first.isFirst)
-        XCTAssertNil(c.follow(at(5, 0), at: 0.5), "still on its way there")
-        var last: VehicleCam.Move?
-        for k in 1...40 { last = c.follow(at(Double(k), 0), at: 0.9 + Double(k) * 0.1) ?? last }
-        XCTAssertEqual(T.en(try XCTUnwrap(last).center).e, 39 + 5.2, accuracy: 2, "10 m/s, half a second on")
-        XCTAssertEqual(T.en(try XCTUnwrap(c.follow(at(2000, 0), at: 6)).center).e, 2000, accuracy: 0.5, "a jump is no speed")
-    }
-
     // MARK: The map following
 
     func testOnARideTheFixesDecideOnFootTheCompassDrawnTowardsThem() throws {

@@ -188,7 +188,23 @@ final class MapModel {
     }
 
     /// It follows nothing any more, by its own will: `onLost` is not called.
-    func releaseCamera(_ owner: AnyObject) { if self.owner?.object.object === owner { self.owner = nil } }
+    func releaseCamera(_ owner: AnyObject) {
+        guard self.owner?.object.object === owner else { return }
+        self.owner = nil
+        host?.stay()
+    }
+
+    /// The camera goes along with something that moves by itself (a vehicle), frame by frame: it stays in the middle of the free part, also while the
+    /// sheet goes up or down. A pinch keeps it, nearer or further.
+    /// - Parameters:
+    ///   - zoom: nil: as near as the map is
+    ///   - by: who has the camera (`takeCamera`); `setCamera(…, by:)` or losing it ends this
+    ///   - place: where it is, asked in every frame; nil: nobody knows, the camera waits
+    func goAlong(zoom: Double? = nil, by follower: AnyObject, with place: @escaping () -> CLLocationCoordinate2D?) {
+        guard hasCamera(follower) else { return }
+        viewChosen = true
+        run { [weak self, weak follower] host in if let follower, self?.hasCamera(follower) == true { host.goAlong(zoom: zoom, place) } }
+    }
 
     func hasCamera(_ owner: AnyObject) -> Bool { self.owner?.object.object === owner }
 
@@ -198,6 +214,7 @@ final class MapModel {
     private func endFollowing() {
         guard let was = owner else { return }
         owner = nil
+        host?.stay()
         was.onLost()
     }
 
@@ -374,6 +391,12 @@ final class MapModel {
         pending = []
         for m in moves { m(host) }
     }
+
+    #if DEBUG
+    /// The place in the middle of the free part and where a place is on the screen, in the frame drawn last (`VehicleTrace`).
+    var debugMiddle: CLLocationCoordinate2D { host.map { $0.view.coordinate(at: CGPoint(x: $0.freeRect.midX, y: $0.freeRect.midY)) } ?? center }
+    func debugPoint(_ c: CLLocationCoordinate2D) -> CGPoint? { host?.projection()?.point(c) }
+    #endif
 
     func settled(_ v: MapViewport) { viewport = v }
     func stopsAsked(_ s: MapStops) { if shownStops != s { shownStops = s } }

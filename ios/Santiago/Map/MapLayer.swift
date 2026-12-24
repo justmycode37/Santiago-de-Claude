@@ -54,6 +54,8 @@ final class MapSurface {
     weak var layer: MapLayer?
     var markers: [String: PlacedMarker] = [:]
     var shapes: [String: PlacedShape] = [:]
+    /// The marker chosen last (`MapHost.keepInSight`).
+    var chosen: String?
     private var watches: [ObservationLoop] = []
 
     init(host: MapHost, layer: MapLayer) {

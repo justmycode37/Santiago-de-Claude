@@ -91,13 +91,17 @@ final class VehicleLayer: MapLayer {
     /// On the flat map what was drawn a moment ago lies right when all of it is moved and scaled with the ground: that is one
     /// layer to change instead of thousands.
     private func goesAlong(_ ground: MapGround, _ camera: MapCameraFrame) -> Bool {
-        guard let d = drawnFor, d.pitch == 0, camera.pitch == 0, abs(d.heading - camera.heading) < 0.01, abs(camera.zoom - d.zoom) < 0.08, CACurrentMediaTime() - drawnAt < Self.stands,
+        guard let d = drawnFor, d.pitch == 0, camera.pitch == 0, abs(d.heading - camera.heading) < 0.01, abs(camera.zoom - d.zoom) < 0.08, CACurrentMediaTime() - drawnAt < stands(camera),
               drawnPlace?.latitude == ground.place.latitude, drawnPlace?.longitude == ground.place.longitude else { return false }
         let k = pow(2, camera.zoom - d.zoom)
         ground.content.setAffineTransform(k == 1 ? .identity : CGAffineTransform(scaleX: k, y: k))
         return true
     }
-    private static let stands = 0.045
+    /// Seconds. The one the camera goes along with stands still on the screen while the ground goes by: moved with the ground it would tremble.
+    private func stands(_ camera: MapCameraFrame) -> Double {
+        guard let id = source.focusedVehicle, let v = source.layout.shown[id]?.speed else { return 0.045 }
+        return min(0.045, 0.2 * camera.metresPerPoint / max(v, 0.01))
+    }
     private var drawnFor: MapCameraFrame?, drawnPlace: CLLocationCoordinate2D?
 
     func cameraSettled(_ viewport: MapViewport) {
@@ -392,6 +396,12 @@ final class VehicleLayer: MapLayer {
         guard let surface, let ground, let at = ground.seenAt, let p = glyphs[id]?.debugMiddle?.applying(ground.content.affineTransform()) else { return nil }
         let there = surface.point(for: c)
         return hypot(at.x + p.x - there.x, at.y + p.y - there.y)
+    }
+    /// Where on the screen a vehicle's last part is drawn, or its badge.
+    func debugPlace(_ id: String) -> CGPoint? {
+        guard let ground, let at = ground.seenAt, let g = glyphs[id] else { return nil }
+        let p = (g.debugMiddle ?? CGPoint(x: g.box.midX, y: g.box.midY)).applying(ground.content.affineTransform())
+        return CGPoint(x: at.x + p.x, y: at.y + p.y)
     }
     /// Those that say where they go.
     var signed: [String] { glyphs.filter(\.value.isSigned).keys.sorted() }

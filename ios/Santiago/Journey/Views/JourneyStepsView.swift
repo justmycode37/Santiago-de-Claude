@@ -43,12 +43,13 @@ struct JourneyStepsView: View {
             }
             if let before, shown == 0 { TripPartRows(part: before, side: .start) }
             ForEach(Array(items.enumerated().dropFirst(shown)), id: \.offset) { n, item in
-                let above = n > 0 ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
+                // (what is behind them is not shown: the line begins at the first row's mark)
+                let above = n > shown ? rail(items[n - 1], leaving: true) : nil, below = n + 1 < items.count ? rail(items[n + 1], leaving: false) : nil
                 Group {
                     switch item {
                     case .place(let p): PlaceStep(place: p, isEnd: p.kind == .from ? before == nil : p.kind == .to ? after == nil : false, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : above, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : below)
                     case .walk(let w): WalkStep(item: w, focus: $focus, open: $open)
-                    case .ladder(let l): LadderStep(item: l, focus: $focus, open: $open)
+                    case .ladder(let l): LadderStep(item: l, begins: n == shown, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), above: above, below: below, focus: $focus, open: $open)
                     }
                 }
@@ -349,12 +350,14 @@ private struct DirectionLabel: View {
 
 private struct LadderStep: View {
     let item: LadderItem
+    /// The ride before it is not shown.
+    let begins: Bool
     @Binding var focus: StepFocus?
     @Binding var open: Set<String>
 
     var body: some View {
         let a = Rail.ink(item.from, isCancelled: item.fromCancelled), b = Rail.ink(item.to, isCancelled: item.toCancelled)
-        RailRow(above: .line(a), below: .line(a)) {} mark: {} content: {
+        RailRow(above: .line(a), below: .line(a), begins: begins) {} mark: {} content: {
             Button { toggle(item.step, $focus) } label: {
                 WrapLayout(spacing: 6, lineSpacing: 4) {
                     Text("Change to").fontWeight(.semibold)

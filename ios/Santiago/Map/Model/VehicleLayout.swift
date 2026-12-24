@@ -91,6 +91,19 @@ nonisolated final class VehicleLayout {
         }
     }
 
+    /// Moves one on by itself, for the camera that goes along with it: in the frame that is about to be drawn it is where the camera is.
+    func step(one v: MapVehicle, at tNow: Double, clock: Double) {
+        shown[v.id] = VehicleMotion.show(shown[v.id], answer: v.hop, at: tNow, dt: clock - (stepped[v.id] ?? clock), paths: bodies.paths)
+        stepped[v.id] = clock
+    }
+
+    /// The middle of a vehicle as it is drawn: before the platform's end, or behind the one ahead, not where its times alone would have it.
+    func middle(of id: String, clock: Double) -> CLLocationCoordinate2D? {
+        guard let s = shown[id] else { return nil }
+        guard let h = held[id], let placedAt, clock - placedAt < 1, h.inset + h.back > 0.01 else { return s.coordinate }
+        return bodies.body(s.hop, share: s.f, length: 0, before: s.before, back: h.inset + h.back)?.first ?? s.coordinate
+    }
+
     /// Where each of the vehicles lies now. `seen` gets a vehicle's place and how far it reaches from it (m).
     func place(_ list: [MapVehicle], clock: Double, seen: (CLLocationCoordinate2D, Double) -> Seen) -> [Placed] {
         let dt = placedAt.map { min(1, max(0, clock - $0)) } ?? 0
