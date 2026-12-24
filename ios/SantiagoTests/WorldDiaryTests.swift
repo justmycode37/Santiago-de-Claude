@@ -139,7 +139,7 @@ struct WorldDiaryTests {
         // Nobody waits for ever.
         let never = Slow(), other = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(never) }
         let o = try #require(other)
-        (o.renderer.fades, o.renderer.waits) = (true, 0.2)
+        (o.renderer.fades, o.renderer.entry.waits) = (true, 0.2)
         let came = await o.rest(camera) { o.renderer.blend == 1 }
         #expect(came)
     }

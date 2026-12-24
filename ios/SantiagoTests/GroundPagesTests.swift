@@ -56,11 +56,24 @@ import Testing
             let empty = Self.places(f).count { p.look($0.x, $0.y, level: GroundPages.last) == nil }
             if empty == 0 { covered = true }
             #expect(!covered || empty == 0)
+            // (asked before the page of this round comes: nothing bare, nothing empty)
+            #expect(p.bare > 0 || empty == 0)
             if n == 12 { #expect(covered) }
             guard let w = p.wishes.first else { break }
             if p.take(w.key, count: n) != nil { p.made(w.key, at: 0) }
         }
-        #expect(covered)
+        #expect(covered && p.bare == 0)
+    }
+
+    /// The photos of the flat map are whole when the world takes its place: it waits until it has at least a coarse picture everywhere, but not for what
+    /// does not come.
+    @Test func theWorldDoesNotComeBare() {
+        let e = WorldEntry()
+        #expect(e.isTime(after: 0.1, isReady: true, isBare: false, isLoading: true))
+        #expect(!e.isTime(after: 4, isReady: false, isBare: false, isLoading: true) && e.isTime(after: 6, isReady: false, isBare: false, isLoading: true))
+        #expect(!e.isTime(after: 6, isReady: false, isBare: true, isLoading: true) && !e.isTime(after: 19, isReady: false, isBare: true, isLoading: true))
+        #expect(e.isTime(after: 6, isReady: false, isBare: true, isLoading: false), "without a network")
+        #expect(e.isTime(after: 21, isReady: false, isBare: true, isLoading: true), "not for ever")
     }
 
     /// The pool never grows. When more is wanted than fits, all of it gets a little less sharp until it does, and no page on the screen is thrown out.

@@ -75,8 +75,8 @@ final class WorldRenderer {
     var keepsUp = true
     /// Seconds the flat map takes to give way, and to come back.
     private static let fade = 0.18
-    /// Seconds the flat map waits at most for the pictures of the ground and the houses, once the land is there.
-    var waits = 5.0
+    /// How long the flat map waits for the pictures of the ground and the houses, once the land is there.
+    var entry = WorldEntry()
     /// Seconds in which all of it then grows out of a map that lies tilted.
     private static let grows = 0.7
     private var clearAt: Double?, isComing = false, growing = 1.0
@@ -243,7 +243,8 @@ final class WorldRenderer {
     private func comes(_ now: Double) -> Bool {
         let from = clearAt ?? now
         clearAt = from
-        if !fades || (now - from > waits || parts.allSatisfy(\.isReady)) && !(isTilted && isHeld()) { clearAt = nil; return true }
+        let isTime = entry.isTime(after: now - from, isReady: parts.allSatisfy(\.isReady), isBare: parts.contains(where: \.isBare), isLoading: context.feed.isBusy)
+        if !fades || isTime && !(isTilted && isHeld()) { clearAt = nil; return true }
         context.soon(0.2)
         return false
     }
