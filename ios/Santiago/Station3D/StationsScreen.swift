@@ -21,7 +21,7 @@ struct StationsScreen: View {
             }
         }
         .sheetList()
-        .safeAreaBar(edge: .top, spacing: 0) {
+        .cardHead {
             VStack(spacing: 6) {
                 SheetHeader(Text("Stations in 3D"), onClose: close)
                 TextField("Search for a station", text: $query)
