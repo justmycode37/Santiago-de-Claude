@@ -156,6 +156,57 @@ struct VehicleLayerTests {
         #expect(await until { shown() == 1 && !parts(content).isEmpty })
     }
 
+    /// One without live data is as solid in the world as any other: its badge is an outline, and VoiceOver says so. When nothing is heard any more all fade.
+    @Test func withoutLiveDataOnlyTheBadgeSaysSo() async throws {
+        await start(["a": Self.at(0, 60)], mode: .rail, zoom: 17, pitch: 45)
+        let world = MapHostTests.World("world")
+        (world.sea, world.landVersion, world.drives) = (40, 1, 1)
+        host.world = world
+        func first() -> Traffic.Coach? { host.heightsChanged(); return world.driven?.coaches.first }
+        #expect(await until { first().map { $0.colour >> 24 } == 255 })
+        #expect(elements().first.map { $0.accessibilityValue == nil } == true)
+        source.vehicles[0].live = false
+        layer.themeChanged(host.theme)
+        #expect(first().map { $0.colour >> 24 == 255 && $0.flags & Traffic.Coach.faded == 0 } == true)
+        #expect(elements().first?.accessibilityValue == String(localized: "No live data for this trip"))
+        source.isStale = true
+        layer.themeChanged(host.theme)
+        #expect(first().map { $0.colour >> 24 == 128 && $0.flags & Traffic.Coach.faded != 0 } == true)
+    }
+
+    /// The same on the flat map, true to size and from further away: pale is what is in a tunnel.
+    @Test(arguments: [17, 14.5]) func onTheFlatMapItIsSolidToo(zoom: Double) async throws {
+        await start(["live": Self.at(0, 60), "planned": Self.at(0, -60)], zoom: zoom)
+        func drawn(_ id: String) -> [Float] { layer.debugStrength(id).map { [$0.body, $0.badge] } ?? [] }
+        #expect(await until { drawn("live") == [1, 1] && drawn("planned") == [1, 1] })
+        source.vehicles[1].live = false
+        layer.themeChanged(host.theme)
+        #expect(source.vehicles[1].id == "planned" && drawn("planned") == [1, 1])
+        source.isStale = true
+        layer.themeChanged(host.theme)
+        #expect(await until { drawn("planned").last ?? 1 < 1 && drawn("planned") == drawn("live") })
+    }
+
+    /// Filled with the line's colour, or with the ground of the map's signs and a line round it, on both maps and with Increase Contrast.
+    @Test(arguments: [false, true], [false, true]) func theBadgeWithoutLiveDataIsAnOutline(dark: Bool, strong: Bool) throws {
+        let theme = MapTheme(dark: dark, satellite: false, textScale: 1, strong: strong), line = ShownLine(category: "FUN", number: "24"), c = LineColors.color(for: line)
+        /// At a point from the badge's left end, half-way up.
+        func colour(_ icon: MapIcon, _ x: CGFloat) throws -> UInt32 {
+            let image = icon.image(theme), space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            var out = [UInt8](repeating: 0, count: 4)
+            let g = try #require(CGContext(data: &out, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let whole = try #require(image.cgImage), k = image.scale
+            g.draw(try #require(whole.cropping(to: CGRect(x: ((icon.bleed + x) * k).rounded(.down), y: (image.size.height / 2 * k).rounded(.down), width: 1, height: 1))), in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return UInt32(out[0]) << 16 | UInt32(out[1]) << 8 | UInt32(out[2])
+        }
+        let live = MapIcon.vehicle(line), planned = MapIcon.vehicle(line, isLive: false), edge = LineColors.outline(c, dark: dark, strong: strong)
+        #expect(live != planned && live.size == planned.size)
+        #expect(LineColors.contrast(try colour(live, 3), c.bg) < 1.1)
+        #expect(LineColors.contrast(try colour(planned, 0.6), edge) < 1.1)
+        let ground = try colour(planned, 3)
+        #expect(LineColors.contrast(ground, edge) > (strong ? 2.9 : 1.2) && LineColors.contrast(ground, dark ? 0x212121 : 0xFFFFFF) < 1.5)
+    }
+
     /// While the world comes both draw, and the map moves on: every part the world gets is where it is, not where it was seen from a frame ago.
     @Test func theirBodiesStayInPlaceWhileTheMapMoves() async throws {
         await start(["a": Self.at(-60, 60), "b": Self.at(0, 60), "c": Self.at(60, 60), "d": Self.at(0, 60)], zoom: 17, pitch: 45)
