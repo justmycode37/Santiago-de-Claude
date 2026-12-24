@@ -53,7 +53,7 @@ nonisolated struct BuildingSource: TileSource {
     let sets: BuildingSets
     /// The folder does not answer any more: the service has a newer one, or none for now.
     var lost: @Sendable () -> Void = {}
-    let name = "buildings", limit = 150_000_000
+    let name = "buildings", limit = 150_000_000, isSlow = true
     var version: Int { sets.day * 100 + BuildingMesh.version }
     func url(_ k: TileKey) -> URL? { sets.cell(k).flatMap { URL(string: $0.url) } }
     func proof(_ k: TileKey) -> URL? { sets.set(of: k).flatMap { URL(string: $0.base + "tileset.json") } }
