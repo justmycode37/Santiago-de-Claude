@@ -13,9 +13,11 @@
 		3214CE6B7621EB886DA4F319 /* LineColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E6020D492D1A25E532DEA5 /* LineColors.swift */; };
 		37D1A5B78AC7230D5FFAE252 /* WebIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3455B52EEDCE0AB70F9EC069 /* WebIcon.swift */; };
 		40C3FF42769FBC6415EDC0FE /* SantiagoWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8B1B952F3631D0D457FC33C8 /* SantiagoWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		4D8B82C15E4056E0B9EA15B8 /* WebIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3455B52EEDCE0AB70F9EC069 /* WebIcon.swift */; };
 		6F8E0C87CA0B7FC413636C0B /* Symbols.swift in Sources */ = {isa = PBXBuildFile; fileRef = D67C3B1F5DAA0AC0134FFBB2 /* Symbols.swift */; };
 		7352108029673F764A606E7C /* LineColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E6020D492D1A25E532DEA5 /* LineColors.swift */; };
 		73F1E5D68237CD028B25220D /* WebIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53543E698D370F991112F12F /* WebIcons.swift */; };
+		7AD9AA2DD4E4D8A2EAA47459 /* WebIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53543E698D370F991112F12F /* WebIcons.swift */; };
 		80AA87E5C7422D93945E40AA /* SearchSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56DF4D5C741011034D765604 /* SearchSupport.swift */; };
 		80E5D3482E365B109167D7D9 /* SantiagoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DFC5552B5C6F642C278A2B70 /* SantiagoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		882C455BEAB08868246695DF /* PlatformPack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CF1337D4E80BC8219AB117F /* PlatformPack.swift */; };
@@ -497,6 +499,8 @@
 				F1B83CA61ADFB1978F3B3A80 /* Rx.swift in Sources */,
 				80AA87E5C7422D93945E40AA /* SearchSupport.swift in Sources */,
 				0CFE1034F81C362B2C83891F /* SharedPlace.swift in Sources */,
+				4D8B82C15E4056E0B9EA15B8 /* WebIcon.swift in Sources */,
+				7AD9AA2DD4E4D8A2EAA47459 /* WebIcons.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

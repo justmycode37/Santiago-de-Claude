@@ -53,9 +53,8 @@ struct ShareScreen: View {
         VStack(alignment: .leading, spacing: 20) {
             HStack {
                 Spacer()
-                Button(action: model.done) { Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(width: 30, height: 30) }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
+                Button(action: model.done) { Icon(WebIcon.K.close, size: 20, line: 2.6).foregroundStyle(Palette.barSecondary).frame(width: 36, height: 36).background(Palette.spFill, in: Circle()) }
+                    .buttonStyle(ShareButton())
                     .accessibilityLabel(Text(verbatim: w.cancel))
             }
             // (large text does not fit the small sheet)
@@ -64,10 +63,10 @@ struct ShareScreen: View {
                     switch model.phase {
                     case .reading: ProgressView { Text(verbatim: w.reading) }.frame(maxWidth: .infinity)
                     case .place(let title, let detail, let isSearch): place(title, detail, isSearch ? w.search : nil)
-                    case .waiting(let title): note("checkmark", title, w.waits)
-                    case .nothing: note("mappin.slash", w.none, nil)
-                    case .abroad: note("mappin.slash", w.abroad, nil)
-                    case .unavailable: note("exclamationmark.triangle", w.unavailable, nil)
+                    case .waiting(let title): note(WebIcon.K.check, title, w.waits)
+                    case .nothing: note(WebIcon.Step.pin, w.none, nil)
+                    case .abroad: note(WebIcon.Step.pin, w.abroad, nil)
+                    case .unavailable: note(WebIcon.K.alert, w.unavailable, nil)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,11 +80,11 @@ struct ShareScreen: View {
         .sensoryFeedback(.success, trigger: model.phase) { _, now in if case .waiting = now { true } else { false } }
     }
 
-    private func place(_ title: String, _ detail: String?, _ hint: String?) -> some View { note("mappin", title, detail, hint) }
+    private func place(_ title: String, _ detail: String?, _ hint: String?) -> some View { note(WebIcon.Step.pin, title, detail, hint) }
 
-    private func note(_ symbol: String, _ title: String, _ detail: String?, _ hint: String? = nil) -> some View {
+    private func note(_ icon: WebIcon, _ title: String, _ detail: String?, _ hint: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: symbol).font(.title.weight(.regular)).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
+            Icon(icon, size: 34).foregroundStyle(Palette.accentInk)
             Text(verbatim: title).font(.title2.bold()).lineLimit(4)
             if let detail { Text(verbatim: detail).foregroundStyle(.secondary) }
             if let hint { Text(verbatim: hint).font(.subheadline).foregroundStyle(.secondary) }
@@ -94,9 +93,15 @@ struct ShareScreen: View {
     }
 
     private func main(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(verbatim: title).font(.headline).foregroundStyle(Palette.onAccent).frame(maxWidth: .infinity, minHeight: 34) }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
+        Button(action: action) {
+            Text(verbatim: title).font(.headline).foregroundStyle(Palette.onAccent).padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 52)
+                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(ShareButton())
     }
+}
+
+/// Lighter while it is held, as the web's buttons.
+private struct ShareButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.contentShape(Rectangle().inset(by: -4)).opacity(configuration.isPressed ? 0.55 : 1) }
 }
