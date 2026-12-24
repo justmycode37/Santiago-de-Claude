@@ -297,6 +297,9 @@ final class StationPart: WorldPart, WorldRails {
         return nil
     }
 
+    /// Of all that are up.
+    var drawn: [StationRails] { tracks.compactMap(\.rails) }
+
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
     @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ land: [LandSheet]?) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?, rails: StationRails?)? {

@@ -32,6 +32,8 @@ nonisolated final class VehicleLayout {
         var shown: VehicleMotion.Shown
         /// Each part's rear and front; nil where the way it lies on is not known: a dot.
         var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)]?
+        /// The ways it lies on, and how many metres along them each part's rear and front are: what its heights are asked by (`RideHeights`).
+        var ride: RideWay?, along: [(Double, Double)] = []
         /// The parts to be seen: of a long train that would lie in another one some are left out at an end.
         var seen = 0..<0
         /// Which parts are in a tunnel.
@@ -49,7 +51,7 @@ nonisolated final class VehicleLayout {
 
     private struct Held { var back: Double; var speed: Double; var inset: Double; var aside: Double }
     private struct Item {
-        var v: MapVehicle, s: VehicleMotion.Shown, len: Double, inset: Double, body: [CLLocationCoordinate2D]?
+        var v: MapVehicle, s: VehicleMotion.Shown, len: Double, inset: Double, body: VehicleBodies.Lie?
         var c: CLLocationCoordinate2D, near: Bool
     }
 
@@ -116,7 +118,7 @@ nonisolated final class VehicleLayout {
             guard let s = shown[v.id] else { continue }
             let len = v.make.length, d = seen(s.coordinate, len / 2 + 10)
             if d == .no { continue }
-            let body = bodies.body(s.hop, share: s.f, length: len, before: s.before)
+            let body = bodies.lie(s.hop, share: s.f, length: len, before: s.before)
             let inset = bodies.inset(s.hop, share: s.f, length: len)
             let c = inset > 0 ? bodies.body(s.hop, share: s.f, length: 0, before: s.before, back: inset)?.first ?? s.coordinate : s.coordinate
             items.append(Item(v: v, s: s, len: len, inset: inset, body: body, c: c, near: d == .near))
@@ -143,22 +145,23 @@ nonisolated final class VehicleLayout {
             let want = asides[id] ?? 0, before = was[id]?.aside ?? want, aside = before + min(max(want - before, -Self.giveWay * dt), Self.giveWay * dt)
             held[id] = Held(back: back, speed: u, inset: P.inset, aside: aside)
             if P.near { return nil }
-            return lay(P.v, P.s, on: back > 0.01 ? bodies.body(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: back) : P.body, speed: u)
+            return lay(P.v, P.s, on: back > 0.01 ? bodies.lie(P.s.hop, share: P.s.f, length: P.len, before: P.s.before, back: back) : P.body, speed: u)
         }
     }
 
     /// One of them where it has gone since, as far behind the one ahead and as far to the side as it was.
     func again(_ p: Placed) -> Placed {
         guard let s = shown[p.vehicle.id] else { return p }
-        return lay(p.vehicle, s, on: bodies.body(s.hop, share: s.f, length: p.vehicle.make.length, before: s.before, back: held[p.vehicle.id]?.back ?? 0), speed: p.speed)
+        return lay(p.vehicle, s, on: bodies.lie(s.hop, share: s.f, length: p.vehicle.make.length, before: s.before, back: held[p.vehicle.id]?.back ?? 0), speed: p.speed)
     }
 
     /// Its parts along the way it covers, to the side where it gives way, and which of them are to be seen.
-    private func lay(_ v: MapVehicle, _ s: VehicleMotion.Shown, on body: [CLLocationCoordinate2D]?, speed: Double) -> Placed {
-        guard let body, body.count > 1 else { return Placed(vehicle: v, shown: s, cars: nil, speed: speed) }
+    private func lay(_ v: MapVehicle, _ s: VehicleMotion.Shown, on lie: VehicleBodies.Lie?, speed: Double) -> Placed {
+        guard let lie, case let body = lie.points, body.count > 1 else { return Placed(vehicle: v, shown: s, cars: nil, speed: speed) }
         let cum = LiveGeo.cumKm(body), total = cum[cum.count - 1], scale = total > 0 ? total / v.make.length : 0.001
-        var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)] = [], at = 0.0
+        var cars: [(CLLocationCoordinate2D, CLLocationCoordinate2D)] = [], along: [(Double, Double)] = [], at = 0.0
         for part in v.make.parts {
+            along.append((lie.rear + at, lie.rear + at + part))
             cars.append((LiveGeo.pointAt(body, cum, km: at * scale), LiveGeo.pointAt(body, cum, km: (at + part) * scale)))
             at += part + v.make.gap
         }
@@ -173,7 +176,7 @@ nonisolated final class VehicleLayout {
             from = min(Int((c.rear / part).rounded(.up)), max(0, to - 2))
             to = max(to - Int((c.front / part).rounded(.up)), min(from + 2, to))
         }
-        return Placed(vehicle: v, shown: s, cars: cars, seen: from..<to, tunnel: under ?? [], speed: speed)
+        return Placed(vehicle: v, shown: s, cars: cars, ride: lie.ride, along: along, seen: from..<to, tunnel: under ?? [], speed: speed)
     }
 
     // MARK: Out of each other's way
