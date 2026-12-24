@@ -54,10 +54,14 @@ struct TrackingScreen: View {
                     .softEdges()
                     .task(id: isWhole) {
                         // (from the start of the trip its heading stays to be seen, and once they are there no step is under way)
-                        guard isWhole, !tracking.isArrived, let now = tracking.currentStep, now > 0 else { return list.scrollTo(Self.top, anchor: .top) }
-                        // (once the sheet has its height, and the steps are there)
-                        guard (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
-                        withAnimation(still ? nil : .snappy) { list.scrollTo(StepAnchor(step: now), anchor: .top) }
+                        let step = isWhole && !tracking.isArrived ? tracking.currentStep.flatMap { $0 > 0 ? $0 : nil } : nil
+                        if step == nil { list.scrollTo(Self.top, anchor: .top) }
+                        // (once the sheet has its height, and the steps are there. Made small as the glide of before comes to its end, the list
+                        // loses the way to its top: then once more)
+                        guard step != nil || !isWhole, (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+                        withAnimation(still ? nil : .snappy) {
+                            if let step { list.scrollTo(StepAnchor(step: step), anchor: .top) } else { list.scrollTo(Self.top, anchor: .top) }
+                        }
                     }
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }

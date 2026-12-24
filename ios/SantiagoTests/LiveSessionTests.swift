@@ -885,7 +885,8 @@ final class LiveSessionTests: XCTestCase {
         await until("the step under way is there") { isRight() }
         var wrong: [String] = []
         // (milliseconds after it was pulled up, and after the list has begun to glide)
-        for (glides, ms) in [(false, 0), (false, 150), (false, 330), (false, 350), (true, 0), (true, 30), (true, 80), (true, 150), (true, 250), (true, 400), (true, 700)] {
+        for (glides, ms) in [(false, 0), (false, 150), (false, 330), (false, 350), (true, 0), (true, 30), (true, 80), (true, 150), (true, 250), (true, 400), (true, 620), (true, 660), (true, 700), (true, 740), (true, 780),
+                             (true, 1500)] {
             app.detent = .large
             if glides { await until("the list glides") { scrolled(in: window) > 1 } }
             try await Task.sleep(for: .milliseconds(ms))
