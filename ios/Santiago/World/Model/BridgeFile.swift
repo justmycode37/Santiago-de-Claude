@@ -307,12 +307,15 @@ nonisolated struct BridgeIndex: Sendable {
         return out.map(Int.init).sorted()
     }
 
-    /// Whether one of these decks is over a place, or carries what runs there in this direction.
+    /// Whether one of these decks is over a place, or carries what runs there in this direction (not what is still before its end).
     private func isAt(_ cuts: [Int], _ p: CLLocationCoordinate2D, toward: SIMD2<Double>, on ways: BridgeFile.Ways?) -> Bool {
         var found = false
-        each(at: p, toward: toward, room: ways == nil ? 0 : 1) { s in if file.pieces[s.piece].isCut, ways.map({ $0.has(file.pieces[s.piece].way) && s.along > 0.8 }) ?? true { found = true } }
+        each(at: p, toward: toward, room: ways == nil ? 0 : 1) { s in if file.pieces[s.piece].isCut, ways.map({ $0.has(file.pieces[s.piece].way) && s.along > 0.8 && s.toLand > 0 }) ?? true { found = true } }
         return found
     }
+
+    /// How far a line on the land goes on below the edge of such a deck, metres, so that no gap is seen between its end and the deck's own rails or road.
+    static let under = 2.5
 
     /// What such decks leave on the land of a line of the flat map's: from where to where, as numbers of its points and parts of the way to the next one. nil: all of it.
     /// - Parameter at: where its points are
@@ -335,7 +338,18 @@ nonisolated struct BridgeIndex: Sendable {
             }
         }
         if let f = from, Double(count - 1) > f { out.append(f...Double(count - 1)) }
-        return any ? out : nil
+        guard any else { return nil }
+        // (in metres along it and back)
+        var along = [0.0]
+        for i in 1..<count { let a = at(i - 1), b = at(i); along.append(along[i - 1] + simd_length(SIMD2((b.longitude - a.longitude) * cos(a.latitude * .pi / 180), b.latitude - a.latitude)) * 111_320) }
+        func metres(_ v: Double) -> Double { let i = min(count - 2, Int(v)); return along[i] + (along[i + 1] - along[i]) * (v - Double(i)) }
+        func number(_ m: Double) -> Double { let i = min(count - 2, max(0, (along.firstIndex { $0 > m } ?? count) - 1)), l = along[i + 1] - along[i]; return Double(i) + (l > 0 ? min(1, max(0, (m - along[i]) / l)) : 0) }
+        return out.indices.map { k in
+            let r = out[k], a = metres(r.lowerBound), b = metres(r.upperBound)
+            // (over a short one a third of it, so that nothing is left to lie on what goes below)
+            let before = k == 0 ? a : a - metres(out[k - 1].upperBound), after = (k == out.count - 1 ? along[count - 1] : metres(out[k + 1].lowerBound)) - b
+            return (r.lowerBound > 0 ? number(a - min(Self.under, before / 3)) : r.lowerBound)...(r.upperBound < Double(count - 1) ? number(b + min(Self.under, after / 3)) : r.upperBound)
+        }
     }
 
     /// Whether a line of the flat map's goes under one of these decks.
