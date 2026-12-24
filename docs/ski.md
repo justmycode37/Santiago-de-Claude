@@ -108,7 +108,8 @@ start, else from you; the day is today before 08:00, else tomorrow; at the lift 
   known; for another day, that today's status says nothing about that day.
 - **The last way home**: `lastConnection` (`src/last-connection.ts`), from the station picked to where you started,
   one request.
-- **Show the journey** and **Show the way home** open the journeys as if searched; Back returns to the sheet.
+- **Show the journey** and the **Last way home** row open the very journey the sheet speaks of, from the same start; Back
+  leads by the list of journeys to the sheet. Times are the journeys' own (`connStart`), so the walk to the platform counts.
 
 Limits: only lifts in the ski data count. Railways that take skiers up (the Parsennbahn from Davos, the Gornergrat)
 are not in it, so for Parsenn it offers Klosters only. Where two lifts leave from one place (Le Châble), it is named

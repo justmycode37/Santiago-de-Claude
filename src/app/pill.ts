@@ -472,7 +472,7 @@ export function fitCoords(coords: LngLat[], maxZoom = 17) {
 type Aim = { center?: maplibregl.LngLatLike; zoom?: number; padding?: Partial<maplibregl.PaddingOptions> };
 /** Where the camera went as this journey was asked for: both its ends in view, whose tiles then come while the engine plans. */
 let aimed: { req: number; at: Aim } | null = null;
-function fitEnds(from: LngLat, to: LngLat) {
+export function fitEnds(from: LngLat, to: LngLat) {
   const at = map.cameraForBounds?.(boundsOf([from, to]), fitOptions(15.5));
   aimed = at ? { req: journey.req, at } : null;
   fitCoords([from, to], 15.5);

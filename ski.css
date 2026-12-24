@@ -178,37 +178,51 @@ body.following .ski-map-btn, body.vehicle-following .ski-map-btn { display: none
 .ski-map-note:empty { display: none; }
 .ski-map-note a { display: inline-block; margin: -14px 0; padding: 14px 2px; color: var(--accent-ink); font-weight: 600; } /* (44 px to tap) */
 
-/* Ski day (day-sheet.ts): the place sheet's look (.kj .psheet, .ps-* in index.html), as tall as what it shows */
-.kj.psheet.sd-sheet { height: auto; max-height: 72vh; max-height: 72dvh; }
-.kj.sd-sheet .ps-top { padding-top: 14px; }
-.kj.psheet.sd-sheet .ps-body { overflow-y: auto; }
-.kj .sd-form { display: grid; gap: 8px; padding: 2px 16px 10px; }
-.kj .sd-search { box-sizing: border-box; width: 100%; height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--tonal); color: var(--ink); font: inherit; font-size: 16px; }
+/* Ski day (day-sheet.ts): the place sheet's look (.kj .psheet, .ps-* in index.html) */
+.kj.sd-sheet .ps-title small[hidden] { display: none; }
+.kj .sd-form { display: grid; gap: 8px; padding: 4px 16px 10px; }
+.kj .sd-search, .kj .sd-field input { box-sizing: border-box; width: 100%; min-width: 0; height: 44px; margin: 0; padding: 0 14px; border: 0; border-radius: 12px; background: var(--tonal); color: var(--ink); font: inherit; font-size: 16px; text-align: left; }
 .kj .sd-search::placeholder { color: var(--ink-3); }
-.kj .sd-form .t-field { margin: 0; flex-wrap: nowrap; }
-.kj .sd-form .t-field > span { flex: none; font-size: 14px; color: var(--ink-2); }
-.kj .sd-form > .t-field input { flex: 1; text-align: right; }
-.kj .sd-form > .t-field input::placeholder { color: var(--bar-text); opacity: 1; }
+.kj .sd-from { position: relative; }
+.kj .sd-from svg { position: absolute; left: 14px; top: 11px; width: 18px; height: 22px; pointer-events: none; }
+.kj .sd-from .sd-search { padding-left: 44px; }
+.kj .sd-from .sd-search::placeholder { color: var(--ink); }
 .kj .sd-when { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.kj .sd-when .t-field { flex-direction: column; align-items: stretch; gap: 4px; padding: 7px 8px 8px; }
-.kj .sd-when .t-field > span { padding-left: 6px; }
+.kj .sd-field { position: relative; display: block; }
+.kj .sd-field > span { position: absolute; left: 14px; top: 7px; font-size: 12px; line-height: 16px; color: var(--ink-3); pointer-events: none; }
+.kj .sd-field input { height: 54px; padding: 22px 12px 6px 14px; }
+.kj .sd-hits { margin: 0 -16px; }
 .kj .sd-hits:empty { display: none; }
+/* (while places are suggested, only they show) */
+.kj .sd-form:has(.sd-hits > li) .sd-when, .kj .sd-form:has(.sd-hits > li) ~ * { display: none; }
+.kj .sd-row-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--navy); color: #fff; }
+.kj .sd-row-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .kj .sd-say { padding: 8px 16px 20px; color: var(--ink-2); }
-.kj .sd-card { padding: 6px 16px 0; }
-.kj .sd-card small { color: var(--ink-3); }
-.kj .sd-times { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-top: 6px; font-size: 16px; color: var(--ink-2); }
-.kj .sd-times b { font-size: 20px; color: var(--ink); }
-.kj .sd-ride { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 14px; color: var(--ink-2); }
+.kj .sd-card { padding: 8px 16px 0; }
+.kj .sd-card small, .kj.sd-sheet .ps-info small { color: var(--ink-3); }
+.kj .sd-stats { display: flex; gap: 28px; margin-top: 10px; }
+.kj .sd-stats > div { display: flex; flex-direction: column; min-width: 0; }
+.kj .sd-stats b { font-size: 20px; line-height: 26px; white-space: nowrap; }
+.kj .sd-ride { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.kj .sd-ride > svg { color: var(--ink-3); }
 .kj .sd-shut { margin-top: 8px; font-weight: 600; color: var(--alarm); }
-.kj.sd-sheet .ps-info small { display: block; color: var(--ink-3); }
-.kj .sd-link { min-height: 44px; margin: -6px 0; padding: 0; color: var(--accent-ink); font-weight: 600; text-align: left; }
-.kj .sd-lifts summary { margin: -12px 0; padding: 12px 0; font-weight: 700; cursor: pointer; }
+.kj.sd-sheet .ps-info small { display: block; }
+.kj .ps-info > li.sd-tap { padding: 0; }
+.kj .sd-tap .ps-row-btn { gap: 14px; text-align: left; }
+.kj .sd-tap svg { flex: none; color: var(--accent-ink); }
+.kj .sd-tap svg:last-child { color: var(--ink-3); }
+.kj .sd-lifts summary { display: flex; align-items: center; justify-content: space-between; margin: -12px 0; padding: 12px 0; font-weight: 700; cursor: pointer; }
+.kj .sd-lifts summary::-webkit-details-marker { display: none; }
+.kj .sd-lifts summary svg { flex: none; color: var(--ink-3); transition: transform .2s ease; }
+.kj .sd-lifts[open] summary svg { transform: rotate(90deg); }
 .kj .sd-lifts p { margin: 6px 0; }
 .kj .sd-h { margin: 14px 16px 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: .02em; }
 body.places-open .kj.sd-sheet, body.hikes-open:not(.skiday-over) .kj.sd-sheet, body.skiday-over .kj.hk-sheet { display: none; }
-/* (the map's credit rides on the sheet: its copy in it) */
+/* (the map's credit rides on the sheet: its copy in it; pulled up to the search card, the map's buttons give way) */
 body.skiday-open:not(.places-open, .journey-mode) > .map-foot { display: none; }
+body.skiday-full:not(.journey-mode) .locate-btn, body.skiday-full:not(.journey-mode) .north-btn { opacity: 0; pointer-events: none; }
 @media (min-width: 700px) {
   .kj.psheet.sd-sheet { bottom: auto; max-height: calc(100dvh - var(--top-ui, 70px) - 22px); }
+  .kj.sd-sheet .ps-top { padding-top: 14px; }
   body.skiday-open:not(.places-open, .journey-mode) > .map-foot { display: flex; left: 444px; }
 }
