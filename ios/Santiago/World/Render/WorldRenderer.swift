@@ -200,9 +200,10 @@ final class WorldRenderer {
             if blend == 0 { left() }
         }
         if blend == 1, goal == 1, hides, !covers { cover(true) }
+        // (also while the flat map waits for them: only what is copied is there, and without that the wait would always be the longest)
+        for p in parts { p.before(commands, frame, context) }
         guard blend > 0, let targets = targets(pixels) else { follow(again || !settled); return }
 
-        for p in parts { p.before(commands, frame, context) }
         let q = Float(context.quality.resolution), used = SIMD2<Float>((SIMD2<Float>(pixels) * q).rounded(.up))
         part = used / SIMD2<Float>(pixels)
         guard let uniforms = gpu.ring.write(uniforms(frame, used)) else { follow(true); return }
