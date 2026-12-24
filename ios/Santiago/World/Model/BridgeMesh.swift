@@ -54,7 +54,7 @@ nonisolated struct BridgeMesh {
             let b = file.bodies[Int(i)], line = Line(b.points.map { point(file.spines[$0]) }, b.points.map { SIMD2(Double(file.sides[$0].x), Double(file.sides[$0].y)) / 100 })
             guard (line.length >= Self.long) == isLong else { continue }
             let widest = line.sides.reduce(0.0) { max($0, $1.x + $1.y) }
-            deck(line, b.goesOn, tone: Self.body, width: widest, thick: min(1.4, 0.45 + line.length * 0.03), under: true, sink: 0.14)
+            deck(line, b.goesOn, tone: Self.body, width: widest, thick: min(1.4, 0.45 + line.length * 0.03), under: true, sink: 0.14, stays: b.isFunicular)
             stand(line, b.structure, isPath: false, isRail: false, thick: min(1.4, 0.45 + line.length * 0.03) + 0.14, own: { file.pieces[$0].body == Int(i) })
         }
         for i in cell.pieces {
@@ -66,7 +66,7 @@ nonisolated struct BridgeMesh {
             let thick = min(Self.thick(p.way), 0.25 + line.length * 0.04)
             // (on a body its edge goes down into that: they are not all of one height)
             // (where two of them meet they overlap: never at one height, or they would flicker; rails in a road stay on top)
-            deck(line, p.goesOn, tone: p.way.rawValue, width: Double(p.width), thick: on == nil || p.way == .tram ? thick : 1.2, under: on == nil, sink: p.way == .tram ? 0 : Double(i % 3) * 0.05)
+            deck(line, p.goesOn, tone: p.way.rawValue, width: Double(p.width), thick: on == nil || p.way == .tram ? thick : 1.2, under: on == nil, sink: p.way == .tram ? 0 : Double(i % 3) * 0.05, stays: p.isFunicular)
             if on == nil { stand(line, p.structure, isPath: p.way == .path || p.way == .stairs, isRail: p.way == .rail || p.way == .narrow, thick: thick, own: { $0 == Int(i) }) }
         }
         pack()
@@ -133,12 +133,12 @@ nonisolated struct BridgeMesh {
     /// Metres an end comes down or up, for so many it lies under the land. Up only a little: a bank may cover the end of a deck, but no road leaps up before it.
     static func comes(_ gap: Double) -> Double { abs(gap) < most ? min(gap, 0.6) : 0 }
 
-    private mutating func deck(_ given: Line, _ goesOn: BridgeFile.Ends, tone: UInt8, width: Double, thick: Double, under: Bool, sink: Double) {
+    private mutating func deck(_ given: Line, _ goesOn: BridgeFile.Ends, tone: UInt8, width: Double, thick: Double, under: Bool, sink: Double, stays: Bool) {
         guard given.points.count > 1 else { return }
         var line = given
         let whole = line.length, ease = min(BridgeIndex.ease, whole / 2), wide = width > 3
         var gaps = SIMD2<Double>.zero
-        for e in 0..<2 where !(e == 0 ? goesOn.first : goesOn.last) {
+        for e in 0..<2 where !stays && !(e == 0 ? goesOn.first : goesOn.last) {
             let end = e == 0 ? line.points.first! : line.points.last!
             guard let l = ground(SIMD2(end.x, end.y)) else { continue }
             let gap = Self.comes(l + 0.06 - end.z)

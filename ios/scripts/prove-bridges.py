@@ -2,7 +2,7 @@
 """Checks `Resources/Data/Map/bridges.bin`, as `make-bridges.py` has written it: that it reads back whole, that all of the country's bridges are in it, that known ones have their height and
 length, that the ends where no other piece goes on lie on swisstopo's land (its height service), that those `make-bridges.py` has led on (`bridge-ends.json`) end at the land and go through nothing, that the
 bridges a landmark stands for are there and none of the others lies in its model. With the folder `make-bridges.py` keeps its sources in it also looks at every railway, and at every road and path where it crosses something: what hangs more than
-2.5 m over the land has a deck, or a word in `bridge-gaps.json`; and that OpenStreetMap knows no railway bridge which is missing.
+2.5 m over the land has a deck, or a word in `bridge-gaps.json`; and that no bridge ends in the air where its way goes on to the land; and that OpenStreetMap knows no railway bridge which is missing.
 
 Usage: python ios/scripts/prove-bridges.py [--ends] [--gaps folder]        (with the Python of `landmarks/`, which reads the models; some seconds, or some minutes with the ends or the gaps)
 """
@@ -59,7 +59,7 @@ def read(data=None):
         return out
     steps = lambda c: np.cumsum((lambda v: (v >> 1) ^ -(v & 1))(numbers(c)))
     counts, way = numbers(cols[0]), np.frombuffer(cols[1], np.uint8)
-    out = dict(counts=counts, way=way & 15, joined=way >> 4 & 3, cut=way >> 6 & 1, opens=way >> 7, structure=np.frombuffer(cols[2], np.uint8), width=numbers(cols[3]) / 100, id=np.frombuffer(cols[4], "<u4"), body=numbers(cols[5]) - 1,
+    out = dict(counts=counts, way=way & 15, joined=way >> 4 & 3, cut=way >> 6 & 1, opens=way >> 7, structure=np.frombuffer(cols[2], np.uint8) & 127, climbs=np.frombuffer(cols[2], np.uint8) >> 7, width=numbers(cols[3]) / 100, id=np.frombuffer(cols[4], "<u4"), body=numbers(cols[5]) - 1,
                line=np.stack([steps(cols[6]) / 4e6, steps(cols[7]) / 4e6, steps(cols[8]) / 100], axis=1), bodies=numbers(cols[9]), body_structure=np.frombuffer(cols[10], np.uint8) & 15,
                spine=np.stack([steps(cols[11]) / 4e6, steps(cols[12]) / 4e6, steps(cols[13]) / 100, steps(cols[14]) / 100, steps(cols[15]) / 100], axis=1))
     assert len(way) == len(out["structure"]) == len(out["width"]) == len(out["id"]) == len(out["body"]) == n and len(out["bodies"]) == m
@@ -227,7 +227,7 @@ def gaps(f, cache):
     decks, words = g.Decks(f["way"], lines, np.where(f["cut"], 0, f["id"])), collections.defaultdict(list)
     for name, id8, x, y, long, high, word in json.loads(GAPS.read_text()): words[name, id8].append((x, y, long, word))
     rail, road, water = g.survey(cache)
-    for name, l, places, kind in (("rail", rail, g.rail_places(rail, cache), g.rail_kind), ("road", road, g.road_places(road, rail, water, cache), g.road_kind)):
+    for name, l, places, kind in (("rail", rail, g.rail_places(rail, cache), g.rail_kind), ("road", road, g.road_places(road, rail, water, cache).themselves(), g.road_kind)):
         carried, why, built = decks.carried(l, places.of, places.p, name == "rail"), collections.Counter(), l.kinds["KUNSTBAUTE"]
         for a, b in g.hanging(places, np.zeros(len(carried), bool), g.CHECKED):
             why["there are"] += 1
@@ -253,6 +253,13 @@ def gaps(f, cache):
     climbs = g.climbing(rail, f["id"], lines, f["joined"])
     print(f"  {len(climbs)} ends of funiculars' decks hang over the land though the track is on it within {g.ALONG} m")
     bad += [f"{f['id'][n]:08X} (funicular) ends over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, though the track goes on to it" for n, e, _ in climbs]
+    # A bridge goes on to the land where its way does: with a deck no map has, or there is a word why not.
+    # (too long or too short to be led on straight is no reason: a deck along the way is)
+    led = {(i, e) for i, e, *_, w in json.loads(LED.read_text()) if w not in (*KINDS, "long path", "short")}
+    air = [(n, e, o, m) for n, e, o, m in g.in_the_air(rail, road, f["id"], f["way"], lines, f["joined"]) if (f"{f['id'][n]:08X}", e) not in led]
+    print(f"  {len(air)} ends hang more than {g.CHECKED} m over the land though their way is on it within {g.WIDE} m")
+    known = lambda n, e: next((w for v in ("road", "rail") for u, y, long, w in words[v, f"{f['id'][n]:08X}"] if math.hypot(u - lines[n][-e, 0], y - lines[n][-e, 1]) < long + g.WIDE), None)
+    bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends {o:.1f} m over the land at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f}, and its way is on it {m} m further on" for n, e, o, m in air if not known(n, e)]
     # Below a deck the app draws what the maps have as a tunnel as a road or a track on the land: only what is there.
     cuts = np.flatnonzero(f["cut"])
     shallow = g.open_below(rail, road, [lines[i] for i in cuts])

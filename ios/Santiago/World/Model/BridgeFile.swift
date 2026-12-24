@@ -34,9 +34,11 @@ nonisolated struct BridgeFile: Sendable {
         var isCut = false
         /// What the maps call a tunnel or an underpass goes through below it at the height of the land; a real tunnel is far deeper.
         var isOpenBelow = false
+        /// A funicular's: its ends stay as high as they are measured, for its cars keep to the track and not to the land.
+        var isFunicular = false
     }
     /// What several pieces side by side lie on.
-    struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int> }
+    struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int>, isFunicular = false }
     /// Quarters of a millionth of a degree to the east and to the north, and centimetres above the sea.
     typealias Point = SIMD3<Int32>
 
@@ -131,8 +133,8 @@ nonisolated struct BridgeFile: Sendable {
         let on = (0..<n).map { _ in c.number() }
         guard !c.isBroken, on.allSatisfy({ $0 <= m }), widths.allSatisfy({ $0 <= Self.widest }) else { return false }
         for i in 0..<n {
-            guard let way = Way(rawValue: ways[i] & 15), let structure = Structure(rawValue: structures[i]) else { return false }
-            pieces.append(Piece(way: way, structure: structure, goesOn: ends(ways[i]), width: Float(widths[i]) / 100, id: ids[i], body: on[i] == 0 ? nil : on[i] - 1, points: ofPieces[i], isCut: ways[i] & 64 != 0, isOpenBelow: ways[i] & 128 != 0))
+            guard let way = Way(rawValue: ways[i] & 15), let structure = Structure(rawValue: structures[i] & 127) else { return false }
+            pieces.append(Piece(way: way, structure: structure, goesOn: ends(ways[i]), width: Float(widths[i]) / 100, id: ids[i], body: on[i] == 0 ? nil : on[i] - 1, points: ofPieces[i], isCut: ways[i] & 64 != 0, isOpenBelow: ways[i] & 128 != 0, isFunicular: structures[i] & 128 != 0))
         }
         points = lines(ofPieces.last!.upperBound, &c)
         c.next()
@@ -141,7 +143,7 @@ nonisolated struct BridgeFile: Sendable {
         for r in ofBodies {
             let b = c.byte()
             guard let structure = Structure(rawValue: b & 15) else { return false }
-            bodies.append(Body(structure: structure, goesOn: ends(b), points: r))
+            bodies.append(Body(structure: structure, goesOn: ends(b), points: r, isFunicular: b & 128 != 0))
         }
         let k = ofBodies.last?.upperBound ?? 0
         spines = lines(k, &c)
@@ -267,7 +269,7 @@ nonisolated struct BridgeIndex: Sendable {
 
     /// Metres a deck is drawn higher (or lower) here than it was measured: near its end it comes to the land. - Parameter land: metres above the sea
     func gap(_ s: Spot, _ land: (CLLocationCoordinate2D) -> Double?) -> Double {
-        guard s.toLand < Self.ease else { return 0 }
+        guard s.toLand < Self.ease, !file.pieces[s.piece].isFunicular else { return 0 }
         let r = file.pieces[s.piece].points, end = file.points[s.end == 0 ? r.lowerBound : r.upperBound - 1]
         guard let l = land(BridgeFile.place(end)) else { return 0 }
         return BridgeMesh.comes(l + 0.06 - Double(end.z) / 100) * (1 - BridgeMesh.eased(s.toLand, s.length))

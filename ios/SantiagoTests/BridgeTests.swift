@@ -9,7 +9,7 @@ import Testing
 struct BridgeTests {
     struct Piece {
         var way: UInt8
-        var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0, isCut = false, isOpenBelow = false
+        var structure: UInt8 = 0, joined: UInt8 = 0, width = 8.0, id: UInt32 = 1, body = 0, isCut = false, isOpenBelow = false, isFunicular = false
         var line: [SIMD3<Double>]
     }
     struct Body {
@@ -29,7 +29,7 @@ struct BridgeTests {
             let p = l.map { frame.place(SIMD2($0.x, $0.y)) }
             return [steps(p.map { Int(($0.longitude * 4e6).rounded()) }), steps(p.map { Int(($0.latitude * 4e6).rounded()) }), steps(l.map { Int(($0.z * 100).rounded()) })]
         }
-        var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) | ($0.isOpenBelow ? 128 : 0) }, pieces.map(\.structure), pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
+        var all: [[UInt8]] = [pieces.flatMap { number($0.line.count) }, pieces.map { $0.way | $0.joined << 4 | ($0.isCut ? 64 : 0) | ($0.isOpenBelow ? 128 : 0) }, pieces.map { $0.structure | ($0.isFunicular ? 128 : 0) }, pieces.flatMap { number(Int($0.width * 100)) }, pieces.flatMap { word($0.id) }, pieces.flatMap { number($0.body) }]
         all += columns(pieces.flatMap(\.line)) + [bodies.flatMap { number($0.line.count) }, bodies.map { $0.structure | $0.joined << 4 }] + columns(bodies.flatMap(\.line))
         all += [steps(bodies.flatMap { b in b.line.map { _ in Int(b.left * 100) } }), steps(bodies.flatMap { b in b.line.map { _ in Int(b.right * 100) } })]
         let raw = Data(word(UInt32(pieces.count)) + word(UInt32(bodies.count)) + all.flatMap { word(UInt32($0.count)) + $0 })
@@ -266,6 +266,18 @@ struct BridgeTests {
         #expect(left(.roads, [SIMD2(-100, 0), SIMD2(100, 0)]) == nil && left(.rails, [SIMD2(0, -50), SIMD2(0, 50)]) == nil)
         // A bridge the maps know of is left out by its own name (`bare`).
         #expect(try Self.index([Piece(way: 0, line: deck.line)]).cuts(in: square) == [])
+    }
+
+    /// The end of a deck that hangs a little over the land comes down to it, but a funicular's: its cars stay on the track, and would float 2 m over a deck that dives.
+    @Test func aFunicularsDeckStaysUp() throws {
+        for isFunicular in [false, true] {
+            let i = try Self.index([Piece(way: 1, width: 2.6, isFunicular: isFunicular, line: [SIMD3(-40, 0, 540), SIMD3(40, 0, 540)])])
+            #expect(i.file.pieces[0].isFunicular == isFunicular && i.file.pieces[0].structure == .plain)
+            let top = Self.corners(try Self.mesh(i) { _ in 538 }).filter { abs($0.p.x) > 39.9 && $0.v.nz > 120 }.map(\.p.z).max() ?? 0
+            #expect(abs(top - (isFunicular ? 540 : 538)) < 0.3, "\(top)")
+            let p = Self.frame.place(SIMD2(39.9, 0)), s = try #require(i.on(.rails, at: p, toward: SIMD2(1, 0)))
+            #expect(abs(i.height(s, at: p) { _ in 538 } - (isFunicular ? 540 : 538)) < 0.3)
+        }
     }
 
     /// Below such a deck an underpass is a road on the land; but only there, and only one that is no real tunnel: the motorway's at Seelisberg, 249 m below a road over a brook, was drawn across the land for 2 km.
