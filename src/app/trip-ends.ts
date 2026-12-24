@@ -185,8 +185,8 @@ export function setVia(v: JourneyVia | null, plan = true): true {
   const origin = journey.origin?.query && (!v || sameEnds(v, was)) ? journey.origin : undefined;
   return (plan && (planChanged(), journey.dest && !replanVia(was, origin) && startJourney(journey.dest, true, origin)), true);
 }
-/** ('via-edit': under way the fields stay, also for its stay, until it is planned or you tap elsewhere) */
-export const openVia = () => (bodyCls.add('via-open', 'via-edit'), updateWhenChip(), journey.via || (bodyCls.add('searching'), inputs.via.focus()));
+/** ('via-edit': under way the fields of a via you have stay, also for its stay, until it is planned or you tap elsewhere) */
+export const openVia = () => (bodyCls.add('via-open', journey.via ? 'via-edit' : 'searching'), updateWhenChip(), journey.via || inputs.via.focus());
 export function dropVia(plan = true) {
   const was = journey.via;
   setVia(null, false);

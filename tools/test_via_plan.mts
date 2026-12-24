@@ -1089,6 +1089,16 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
   await add(W);
   check(start()?.case === 'from', '28p. some metres before you get off: from where you are');
 
+  const open = () => ['searching', 'via-edit'].filter((c) => page.body.classList.contains(c)).join();
+  await board(250);
+  TE.openVia();
+  const adding = open();
+  page.body.classList.remove('searching');
+  await add(W);
+  TE.openVia();
+  deepEq([adding, open()], ['searching', 'via-edit'], '28r. the fields stay after the search only for a via there is');
+  page.body.classList.remove('via-edit');
+
   await board(250);
   following(true);
   pick();
