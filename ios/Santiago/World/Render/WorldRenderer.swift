@@ -70,7 +70,7 @@ final class WorldRenderer {
         // (also when one part cannot be built: the others are on their way still)
         guard hasBegun else { return false }
         guard let camera, camera.pitch > WorldFrame.flat, isBuilt, !parts.isEmpty else { return true }
-        return blend == 1 && growing == 1 && (context.ground?.pictures ?? .all) == .all && !context.feed.isBusy && parts.allSatisfy(\.isReady) && namesStand
+        return hasWhatThereIs && blend == 1 && growing == 1 && (context.ground?.pictures ?? .all) == .all && parts.allSatisfy(\.isReady)
     }
     /// There is no more to be had without the network, and all that has come is in the picture. (What falls asleep before that is thrown away.)
     var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy && context.ground?.isAtWork != true && namesStand }

@@ -236,6 +236,11 @@ struct WorldDoorTests {
         #expect(!r.isDone(alone: true))
         ground.isAtWork = false
         #expect(r.isDone(alone: true))
+        // (nor is it whole while finer land is being copied, though all of the ground's pictures are there)
+        (ground.pictures, ground.isAtWork) = (.all, true)
+        #expect(!r.isWhole)
+        ground.isAtWork = false
+        #expect(r.isWhole)
     }
 
     /// Only the coarsest land is there, and without a network it stays so: the world does not come in over that, and nothing is waited for.
