@@ -189,7 +189,8 @@ nonisolated struct WorldAnchor: Sendable {
     private(set) var frame: LocalFrame?
     private(set) var shift = 0.0, raised = 0.0
     private var known = false, place = CLLocationCoordinate2D()
-    private var flight: (from: Double, to: Double, began: Double, takes: Double, evenly: Bool)?
+    /// `from`: nil: nobody saw the world when it began.
+    private var flight: (from: Double?, to: Double, over: CLLocationCoordinate2D?, began: Double, takes: Double, evenly: Bool)?
     private var due: Rest?
     /// The height in the middle is not finely known yet: the plane goes along with what is known of it.
     private(set) var isLoose = true
@@ -207,11 +208,19 @@ nonisolated struct WorldAnchor: Sendable {
 
     /// The camera goes somewhere: the plane goes from where it is to the land at the end in one curve, not over the land between, so that the
     /// place it goes to is in the middle there. In no time: at once.
-    /// - Parameter evenly: for a camera that follows, from second to second
-    mutating func fly(to height: Double, at time: Double, takes: Double, evenly: Bool = false) {
+    /// - Parameters:
+    ///   - evenly: for a camera that follows, from second to second
+    ///   - isShown: the world is seen. Else the plane is where it ends from the start (it may have been left kilometres higher or lower), and
+    ///     goes along with what becomes known of the land there
+    ///   - place: where it ends
+    mutating func fly(to height: Double, at time: Double, takes: Double, evenly: Bool = false, isShown: Bool = true, over place: CLLocationCoordinate2D? = nil) {
         guard takes > 0 else { (shift, flight, due, isLoose, known) = (height, nil, nil, true, true); return }
-        flight = (shift, height, time, takes, evenly)
+        let isSeen = isShown && known
+        flight = (isSeen ? shift : nil, height, place, time, takes, evenly)
+        if !isSeen { (shift, due, known) = (height, nil, true) }
     }
+    /// It goes somewhere, and how high the land is there is not known yet: the plane follows as that comes.
+    mutating func lose() { (flight, due, isLoose) = (nil, nil, true) }
 
     /// The flight was broken off: the plane stays where it is. `rest` puts it right once the finger is off.
     mutating func stop() { if flight != nil { (flight, isLoose) = (nil, false) } }
@@ -233,12 +242,15 @@ nonisolated struct WorldAnchor: Sendable {
         // As long as the world is flat nobody sees the plane move: it goes along. So it does with a leap to another place.
         let isFlat = WorldFrame.rise(pitch: camera.pitch) == 0, leapt = known && flight == nil && simd_length(LocalFrame(place).metres(camera.middle)) > 20_000
         if let f = flight {
-            let t = min(1, (time - f.began) / f.takes)
-            shift = f.from + (f.to - f.from) * (f.evenly ? max(0, t) : t * t * (3 - 2 * t))
+            let t = min(1, max(0, (time - f.began) / f.takes))
+            if let from = f.from { shift = from + (f.to - from) * (f.evenly ? t : t * t * (3 - 2 * t)) } else {
+                let goal = f.over.flatMap(land) ?? f.to
+                shift = isShown && !isFlat ? shift + (goal - shift) * (1 - exp(-min(step, 0.1) / 0.1)) : goal
+            }
             if t >= 1 { (flight, isLoose) = (nil, true) }
         } else if let h = land(camera.middle) {
-            if leapt || !known { isLoose = true }
-            if isFlat || leapt || !known || (isLoose && !isShown) { (shift, known) = (h, true) } else if isLoose { shift += (h - shift) * (1 - exp(-min(step, 0.1) / 0.1)) }
+            if leapt || !known || !isShown { isLoose = true }
+            if isFlat || leapt || !known || !isShown { (shift, known) = (h, true) } else if isLoose { shift += (h - shift) * (1 - exp(-min(step, 0.1) / 0.1)) }
             stray = isLoose ? abs(h - shift) : 0
             if isClear, stray < 0.05 { isLoose = false }
         }

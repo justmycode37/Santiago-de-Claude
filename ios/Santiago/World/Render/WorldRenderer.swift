@@ -270,7 +270,10 @@ final class WorldRenderer {
     func highest(_ camera: MapCamera) -> Double { anchor.highest(camera) { self.context.height(at: $0) } }
     /// The camera goes there: the land's height goes along in one curve.
     func fly(to p: CLLocationCoordinate2D, takes: Double, evenly: Bool = false) {
-        if let h = context.height(at: p) { anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes, evenly: evenly); wantsFrame() }
+        if let h = context.height(at: p) {
+            anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes, evenly: evenly, isShown: blend > 0 && (frame?.rise ?? 0) > 0, over: p)
+        } else { anchor.lose() }
+        wantsFrame()
     }
 
     /// The system is short of memory.
