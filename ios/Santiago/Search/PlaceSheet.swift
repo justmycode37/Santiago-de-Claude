@@ -97,7 +97,7 @@ struct PlaceSheet: View {
     }
 
     @ViewBuilder private var attribution: some View {
-        let photo = details.photo.flatMap(PhotoSource.init(photo:)) // (OpenStreetMap or Wikidata name it)
+        let photo = details.photo.flatMap(PhotoCredit.init(photo:)) // (OpenStreetMap or Wikidata name it)
         if !details.source.isEmpty { Text("Source: \(details.source)").font(.caption).foregroundStyle(.secondary) }
         if photo != nil || current.info?[PlaceInfo.osmID] != nil || current.kanteID?.hasPrefix("poi:") == true { PlaceAttribution(photo: photo) }
     }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Whose photo a place's card shows, and the page that tells more: of a file of Wikimedia Commons its own page there, with its author and its
 /// licence (which ask to be named); of any other (OpenStreetMap's `image=`) the website it is on, with the picture itself.
-nonisolated struct PhotoSource: Equatable, Sendable {
+nonisolated struct PhotoCredit: Equatable, Sendable {
     let name: String
     let page: URL
 

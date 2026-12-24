@@ -271,7 +271,7 @@ private struct SavedRow: View {
 /// Where the places come from.
 struct PlaceAttribution: View {
     /// Whose photo is shown with them.
-    var photo: PhotoSource?
+    var photo: PhotoCredit?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

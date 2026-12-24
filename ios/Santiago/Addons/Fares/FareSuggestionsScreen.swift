@@ -389,7 +389,8 @@ struct TripHistoryScreen: View {
         .accessibilityHint("Edits the prices")
         .swipeActions {
             Button("Remove", role: .destructive) {
-                guard let gone = withAnimation({ fares.remove(id: trip.id) }) else { return }
+                let removed = withAnimation { fares.remove(id: trip.id) }
+                guard let gone = removed else { return }
                 search.flash(String(localized: "Trip removed."), .done) { [fares] in fares.restore(gone) }
             }
             .tint(Palette.alertGround)

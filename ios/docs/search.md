@@ -34,7 +34,7 @@ no source still missing can change it: a stop, town or address of the engine at 
 | `PlaceListView`, `PlaceSheet`, `PlacePhoto` | A list with "Open now" and "Search this area" over the map; the card; photos |
 | `StopCardBoard` | On a stop's card: the stops beside it and its next departures (`DeparturesModel`) |
 | `SearchNoticeBar`, `SearchWords` | "Home saved", "Undo" (`.searchNotices()` on a screen); words known only while the app runs |
-| `Model/PhotoSource` | Whose photo the card shows: its page on Wikimedia Commons (author, licence), else its website |
+| `Model/PhotoCredit` | Whose photo the card shows: its page on Wikimedia Commons (author, licence), else its website |
 | `Model/PlaceLinks` | The link a place is shared with |
 | `Model/PlaceList` | Which places a list shows, when the map moves, its words; what Enter takes |
 | `Model/TripEnds` | The trip's ends from what was picked, its time, what the history keeps of it |
