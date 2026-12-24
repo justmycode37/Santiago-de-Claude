@@ -56,7 +56,7 @@ const failTest = (name: string, e: unknown) => {
 };
 /** TEST_PART=1/4 (scripts/parallel.mts): only every fourth test() or testAsync() of the file, from the first on. Without it, all. */
 const [part, parts] = (process.env.TEST_PART ?? '1/1').split('/').map(Number);
-if (!(part >= 1 && part <= parts)) throw new Error(`TEST_PART=${process.env.TEST_PART}: not a part`);
+if (![part, parts].every(Number.isInteger) || part < 1 || part > parts) throw new Error(`TEST_PART=${process.env.TEST_PART}: not a part`);
 let asked = 0;
 const elsewhere = () => asked++ % parts !== part - 1;
 export function test(name: string, fn: () => void) {

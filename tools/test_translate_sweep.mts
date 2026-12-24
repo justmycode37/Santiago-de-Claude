@@ -211,7 +211,7 @@ export function setupTranslateDom(extra: Record<string, unknown> = {}) {
   // The app's timers go by a clock that only wait() moves on, 10 ms at a time; what each step set off is done before the next.
   mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const mocked = setTimeout;
-  globalThis.setTimeout = ((fn: () => void, ms = 0) => mocked(fn, ms)) as typeof setTimeout; // (the mock never fires one set without a delay)
+  globalThis.setTimeout = ((fn: () => void, ms = 0, ...args: []) => mocked(fn, ms, ...args)) as typeof setTimeout; // (the mock never fires one set without a delay)
   const wait = async (ms = 250) => {
     for (let t = 0; t < ms; t += 10) {
       mock.timers.tick(10);

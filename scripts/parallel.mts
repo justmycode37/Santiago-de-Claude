@@ -8,6 +8,7 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const TSCONFIGS = ['tsconfig.json', 'src/pages', 'src/sw', 'scripts', 'tools', 'tools/tsconfig.page.json'];
 // The tests far slower than the others start first, each in this many parts at once (test-util.mts: a part runs every nth test()).
 const SLOW: Record<string, number> = { 'test_station_route.mts': 4, 'test_extensions.mts': 4, 'test_ar.mts': 1 };
+delete process.env.TEST_PART; // (one left in the shell would skip tests of every file)
 const sec = (t: number) => ((Date.now() - t) / 1000).toFixed(1);
 type Job = { name: string; args: string[]; env?: NodeJS.ProcessEnv };
 function die(msg: string, code: number): never {
