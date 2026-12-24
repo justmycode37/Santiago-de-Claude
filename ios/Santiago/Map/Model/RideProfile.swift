@@ -49,7 +49,7 @@ nonisolated struct RideTrack: Sendable {
         }
         var states: [State] = [], ranges: [Range<Int>] = [], near: [RailTracks.Spot] = []
         states.reserveCapacity(places.count * 4)
-        let isTram = mode == .tram
+        let isTram = mode == .tram, isMountain = mode == .funicular || mode == .rack
         for i in places.indices {
             let isUnder = tunnels?.isUnder(places[max(0, i - 1)], places[min(places.count - 1, i + 1)], mode)
             tracks.near(places[i], toward: toward[i], room: isUnder == true ? besideUnder : beside, into: &near)
@@ -91,6 +91,11 @@ nonisolated struct RideTrack: Sendable {
             while j < places.count, sea[j].isNaN { j += 1 }
             let isDeep = tunnels.map { t in t.isUnder(places[(i + j) / 2], places[min(places.count - 1, (i + j) / 2 + 1)], mode) } ?? false
             let a = i > 0 ? sea[i - 1] : nil, b = j < places.count ? sea[j] : nil
+            // (what climbs like that goes on climbing to its very end, in the station)
+            if isMountain, j - i <= 8, a == nil || b == nil {
+                if let a, i > 4, !sea[i - 5].isNaN { for k in i..<j { (sea[k], kinds[k]) = (a + (a - sea[i - 5]) / 4 * Double(k - i + 1), .inside) }; i = j; continue }
+                if let b, j + 4 < places.count, !sea[j + 4].isNaN { for k in i..<j { (sea[k], kinds[k]) = (b - (sea[j + 4] - b) / 4 * Double(j - k), .inside) }; i = j; continue }
+            }
             if let l = a ?? b, let r = b ?? a, isDeep || j - i <= 30 {
                 for k in i..<j { (sea[k], kinds[k]) = (l + (r - l) * Double(k - i + 1) / Double(j - i + 1), isDeep ? .under : []) }
             }
@@ -192,6 +197,8 @@ nonisolated enum RideProfile {
         if let deck { return (deck.up, 20) }
         // (a bridge that is not drawn, or a hall: the land is another thing's)
         if !kind.isDisjoint(with: [.bridge, .inside]) { return (0, 5) }
+        // (a funicular lies on its own bed all the way, also over a street that no deck is drawn over, and climbs too steeply for land that is some metres off)
+        if t.mode == .funicular { return (0, 5) }
         // (land above it is a cut or a portal the land knows nothing of. Land below it, for a long way, is what it is drawn on: the survey may know a newer dam; what is short counts little)
         guard let l = g.land(p), l.sea - sea < max(1.5, 2.5 * l.off), sea - l.sea < max(6, 2.5 * l.off) else { return (0, 0.05) }
         return (l.sea - sea, 1)

@@ -61,6 +61,8 @@ nonisolated final class WayHeights: Sendable {
 /// The heights of a ride, to be asked at any of its metres a thousand times in a frame: nothing is looked up for it and nothing allocated.
 nonisolated struct RideHeights: Sendable {
     private let now: WayHeights, behind: WayHeights?, next: WayHeights?, length: Double, back: Double
+    /// Beyond an end that nothing leads on from it goes on climbing: what stands in a funicular's station with its rear beyond the way is as steep as before it.
+    private let climbsOn: Bool
     /// Another number whenever its heights are others.
     let version: Int
     /// Until when they still glide to those (`CACurrentMediaTime`).
@@ -68,6 +70,7 @@ nonisolated struct RideHeights: Sendable {
 
     init(_ ride: RideWay, now: WayHeights, behind: WayHeights? = nil, next: WayHeights? = nil) {
         (self.now, self.behind, self.next, length, back) = (now, behind, next, ride.length, ride.back)
+        climbsOn = ride.mode == .funicular || ride.mode == .rack
         version = [now, behind, next].reduce(0) { $0 &* 31 &+ ($1?.version ?? 0) }
     }
 
@@ -79,6 +82,10 @@ nonisolated struct RideHeights: Sendable {
     func at(_ metres: Double, now time: Double) -> (sea: Double, under: Bool) {
         if metres < 0, let behind { return Self.near(behind, back + metres, end: back, -metres, of: back, now, 0, time) }
         if metres > length, let next { return Self.near(next, metres - length, end: 0, metres - length, of: next.length, now, length, time) }
+        if climbsOn, metres < 0 || metres > length, metres.isFinite {
+            let end = metres < 0 ? 0 : length, inside = metres < 0 ? min(10, length) : max(0, length - 10), sea = now.sea(end, time), d = abs(end - inside)
+            return (sea + (d > 0 ? (sea - now.sea(inside, time)) / d * min(30, abs(metres - end)) : 0), now.isUnder(end))
+        }
         if metres < length / 2, let behind { return Self.near(now, metres, end: 0, max(0, metres), of: length, behind, back, time) }
         if metres >= length / 2, let next { return Self.near(now, metres, end: length, max(0, length - metres), of: length, next, 0, time) }
         return (now.sea(metres, time), now.isUnder(metres))
