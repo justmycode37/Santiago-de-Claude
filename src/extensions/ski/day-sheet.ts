@@ -70,7 +70,9 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   const planView = [h('div', 'sd-form', field('From', fromIn), hits, h('div', 'sd-when', field('Day', dayIn), field('At the lift by', byIn))), said, out];
   const showFrom = () => { Object.assign(fromIn, { value: from?.title ?? '', placeholder: hereLately() ? 'Your location' : 'Where from?' }); hits.replaceChildren(); };
   const setFrom = (r: JourneyDest | null) => {
+    clearTimeout(typing);
     from = r;
+    if (hits.contains(document.activeElement)) fromIn.focus({ preventScroll: true });
     showFrom();
     note();
     void compare();
@@ -81,14 +83,14 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     if (!text) return void (from ? setFrom(null) : hits.replaceChildren());
     typing = window.setTimeout(async () => {
       const got = await searchKante(text).catch(() => null);
-      if (fromIn.value.trim() !== text || !isOpen()) return;
+      if (fromIn.value.trim() !== text || from?.title === text || !isOpen()) return;
       hitsFor = text;
       hits.replaceChildren(...(got?.length ? got.slice(0, 5).map((r) => row(r.title, r.subtitle ? nameSpan(r.subtitle) : null, () => setFrom({ title: r.title, lngLat: r.lngLat, kanteId: r.kanteId })))
         : [mk('li', 'ps-empty', got ? 'No place by that name.' : 'The search does not answer right now.')]));
     }, 250);
   });
   fromIn.addEventListener('keydown', (e) => { if (e.key === 'Enter' && hitsFor === fromIn.value.trim()) hits.querySelector('button')?.click(); });
-  for (const x of [dayIn, byIn]) x.addEventListener('change', () => { if (dayIn.value && byIn.value) (note(), void compare()); });
+  for (const x of [dayIn, byIn]) x.addEventListener('change', () => { if (dayIn.value && byIn.value) (showFrom(), note(), void compare()); });
 
   const say = (text: string, ...more: Node[]) => {
     told = null;
@@ -111,6 +113,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     say('Comparing the valley stations…');
     const [data] = await Promise.all([deps.load(a.id), startPlatforms(), !from && fixComing() && whenLocated()]);
     if (stale()) return;
+    if (!from && !fromIn.value) showFrom();
     if (!data) return say('The ski area could not be loaded. Check your connection.');
     const start = startAt(), day = soonest ? swissDate(nowMs()) : dayIn.value;
     const stations = valleys(data, stopAt(data));
@@ -132,7 +135,10 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       if (errors.some(noTimetable)) return say('There is no timetable for that day yet.');
       if (why) return say(engineMessage(why, 'Journeys'));
       const late = day === swissDate(nowMs());
-      return say(soonest ? 'No way there by public transport today.' : 'You cannot be there by then. Try a later time.', ...(late && !soonest ? [h('div', 'ps-actions', kBtn('ps-action primary', null, () => void compare(true), 'Plan from now'))] : []));
+      return say(soonest ? 'No way there by public transport today.' : 'You cannot be there by then. Try a later time.', ...(late && !soonest ? [h('div', 'ps-actions', kBtn('ps-action primary', null, () => {
+          title.focus({ preventScroll: true });
+          void compare(true);
+        }, 'Plan from now'))] : []));
     }
     const p: Plan = plan = { data, start, day, soonest, list, picked: null, missed: errors.length > 0 };
     draw();
@@ -253,7 +259,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       req++;
       clearTimeout(typing);
       sheet.classList.remove('open');
-      document.body.classList.remove('skiday-open');
+      document.body.classList.remove('skiday-open', 'skiday-over');
     },
     reopen: () => (show(), true),
   });
@@ -274,15 +280,16 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     enter() {
       exitCategory();
       from = searchState.tripStart;
-      if (areaLayer.isOpen()) areaLayer.close();
+      if (layer.isOpen()) layer.close(); // (and opened again, on top of Hikes)
       if (planLayer.isOpen()) endJourney(); // (its layer would stay under this one: Back from a journey opened here comes back here)
       show();
       layer.open();
     },
   });
   // (it and Hikes: only the one opened last shows)
-  ctx.onDispose(LAYERS.onChange(() => document.body.classList.toggle('skiday-over', /^skiday/.test(LAYERS.top() ?? ''))));
-  ctx.onDispose(onFix(() => { if (lost && !from && isOpen() && hereLately()) (showFrom(), void compare()); }));
+  ctx.onDispose(LAYERS.onChange(() => ((top) => { if (/^(skiday|hike)/.test(top)) document.body.classList.toggle('skiday-over', top.startsWith('skiday')); })(LAYERS.top() ?? '')));
+  // (after the listeners the position is kept; not while a start is being typed)
+  ctx.onDispose(onFix(() => setTimeout(() => { if (lost && !from && !fromIn.value.trim() && isOpen() && hereLately()) (showFrom(), void compare()); })));
   ctx.onDispose(() => {
     clearTimeout(typing);
     sheet.remove();
