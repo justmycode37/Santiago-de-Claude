@@ -316,7 +316,7 @@ final class MapHost: NSObject {
 
     private func tilted() {
         guard MapModel.has3D else { return }
-        if let left = MapTilt.left(with: frame.pitch, at: frame.zoom) { tilt = left; if !model.in3D { model.in3D = true } } else if model.in3D { model.in3D = false }
+        if let left = MapTilt.left(with: frame.pitch, at: frame.zoom) { tilt = left; if !model.in3D { model.in3D = true; Haptics.answer(.snap) } } else if model.in3D { model.in3D = false; Haptics.answer(.snap) }
     }
 
     // MARK: Following
@@ -337,6 +337,7 @@ final class MapHost: NSObject {
     private func endFollow(_ now: MapFollow) {
         guard model.follow != now else { return }
         followed = now
+        if now == .none { model.arrivalIsFelt = false }
         map.anchorRotateOrZoomGesturesToCenterCoordinate = now != .none
         model.followEnded(now)
     }
@@ -348,6 +349,12 @@ final class MapHost: NSObject {
         let zoom = starting && frame.zoom < 13 ? 15 : frame.zoom
         let to = Camera(center: at, zoom: zoom, heading: heading, pitch: model.in3D ? lie(at: zoom) : frame.pitch)
         perform({ to }, duration: duration, curve: starting || northUp ? .smooth : .linear)
+        guard model.arrivalIsFelt else { return }
+        model.arrivalIsFelt = false
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            if let self, followed != .none { Haptics.play(.snap) }
+        }
     }
 
     private var followedPlace: CLLocationCoordinate2D?, arrives: CFTimeInterval = 0
@@ -1060,6 +1067,7 @@ final class MapHost: NSObject {
     private var tapCount = 1
     private var said: Set<MapGesture> = []
     private var pitchBefore = 0.0
+    private var north = HapticPoint(0, slack: 1.5, isPast: false)
 
     private func addGestures() {
         twice.numberOfTapsRequired = 2
@@ -1107,8 +1115,13 @@ final class MapHost: NSObject {
     }
 
     @objc private func turned() {
-        if turn.state == .began { said.remove(.rotate) }
+        let off = map.direction > 180 ? map.direction - 360 : map.direction
+        if turn.state == .began { said.remove(.rotate); north = HapticPoint(0, slack: 1.5, isPast: off > 0) }
         if turn.state == .changed, abs(turn.rotation) > 0.2 { say(.rotate) }
+        // (felt as the fingers turn it past north; the other side, where the angle jumps, is not north)
+        if turn.state == .changed {
+            if abs(off) > 90 { _ = north.settles(off > 0) } else if north.passes(off) { Haptics.play(.select) }
+        }
     }
 
     @objc private func tappedTwice() { said = []; say(.zoom) }
@@ -1118,9 +1131,10 @@ final class MapHost: NSObject {
 
     @objc private func tapped() {
         let p = tap.location(in: view), c = place(under: p)
-        if let pick = model.pickPoint { pick(c); return }
+        if let pick = model.pickPoint { pick(c); Haptics.answer(.select); return }
         if let hit = hit(at: p) {
             hit.target.surface.layer?.tapped(hit.target.id, at: c)
+            Haptics.answer(.select) // (what opens says more)
         } else {
             model.tapListeners.send(c)
         }

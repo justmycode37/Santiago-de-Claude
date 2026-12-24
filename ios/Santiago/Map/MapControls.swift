@@ -30,7 +30,7 @@ struct LocateButton: View {
     var body: some View {
         RoundGlassButton(isOnMap ? symbol : "location", label: isOnMap ? label : "Show where I am", isOn: isOnMap && (map.follow != .none || tracking.camera.state == .on), action: locate)
             .onChange(of: app.location.isAuthorized) { _, may in
-                if may, wantsToFollow { app.page = .map; map.follow = .location }
+                if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
                 wantsToFollow = false
             }
             .alert(Text("Location is off"), isPresented: $asksForLocation) {
@@ -73,6 +73,7 @@ struct LocateButton: View {
                 app.page = .map
                 return tracking.camera.start()
             }
+            if !isOnMap || map.follow == .none { map.arrivalIsFelt = true }
             if isOnMap { map.cycleFollow() } else { app.page = .map; map.follow = .location }
         }
     }
@@ -101,7 +102,7 @@ private struct MapCompass: View {
                         .contentShape(Circle())
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.feltPlain)
                 .accessibilityLabel("North up")
                 .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
