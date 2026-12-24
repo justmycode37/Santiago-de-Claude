@@ -13,7 +13,7 @@ from swiss_lines import EDITION, Lines, crossings
 RAIL, NARROW, MOTORWAY, ROAD, LANE, PATH, STAIRS, TRAM = range(8)
 BRIDGES = {"Bruecke", "Gedeckte Bruecke", "Bruecke mit Galerie", "Bruecke mit Treppe"}
 # (a staircase goes down to the land by itself, a tunnel is under it; what is beside or on a dam lies on that)
-NOT_ON_LAND = {"Tunnel", "Treppe", "Unterfuehrung mit Treppe", "Staumauer, Wehr", "Staudamm", "Furt"}
+NOT_ON_LAND = {"Tunnel", "Galerie", "Treppe", "Unterfuehrung mit Treppe", "Staumauer, Wehr", "Staudamm", "Furt"}
 # Kind and metres of width of each class of road, as the tiles have them; those without are no roads (ferries, links that only join two lines, climbing routes).
 ROADS = {"Autobahn": (MOTORWAY, 8.8), "Autostrasse": (MOTORWAY, 8.1), "Einfahrt": (MOTORWAY, 6.3), "Ausfahrt": (MOTORWAY, 6.3), "10m Strasse": (ROAD, 8.0), "8m Strasse": (ROAD, 6.6), "6m Strasse": (ROAD, 5.8), "4m Strasse": (ROAD, 5.0), "Raststaette": (ROAD, 6.3),
          "Zufahrt": (LANE, 8.1), "Dienstzufahrt": (LANE, 3.7), "3m Strasse": (LANE, 3.7), "2m Weg": (PATH, 2.5), "2m Wegfragment": (PATH, 2.5), "1m Weg": (PATH, 1.2), "1m Wegfragment": (PATH, 1.5)}
@@ -34,6 +34,10 @@ def ends_at_most(kind): return FALLS if kind in (MOTORWAY, ROAD, LANE) else HANG
 DAM, NEAR = 40, 0.8
 # How far a deck reaches onto the one that goes on at its end.
 ONTO = 3.0
+# A funicular's deck that ends so many metres over the land goes on along the track, if that is on the land within so many metres.
+CLIMBS, ALONG = 0.65, 20
+# What goes through below a deck and is no deeper than this below the land is no tunnel but lies on the land, as the deck is not in the land's model. (Of 952 such places 890 are within 2 m, the rest 2 to 470 m deep.)
+SHALLOW = 2.0
 
 
 def rail_kind(rail, i):
@@ -122,7 +126,7 @@ class Places:
 
 def rail_places(rail, cache, step=4.0):
     of, s, p = [], [], []
-    for i in np.flatnonzero(rail.kinds["KUNSTBAUTE"] != "Tunnel"):
+    for i in np.flatnonzero(~np.isin(rail.kinds["KUNSTBAUTE"], ["Tunnel", "Galerie"])):
         long = run(rail[i])[-1]
         v = np.linspace(0, long, max(2, int(np.ceil(long / step)) + 1))
         of.append(np.full(len(v), i)); s.append(v); p.append(at(rail[i], v))
@@ -131,10 +135,11 @@ def rail_places(rail, cache, step=4.0):
 
 
 def road_places(road, rail, water, cache, reach=60.0, step=3.0):
-    """Roads and paths that are not marked as a bridge, round where they cross a road, a railway or a water that lies deeper by more than 2 m."""
+    """Roads and paths that are not marked as a bridge, round where they cross a road, a railway or a water that lies deeper by more than 2 m, and on the land there: over a tunnel 500 m down, or a brook in a pipe, there is no bridge.
+    (What is marked as underground may still lie on the land: the survey cuts a road or a brook where something crosses it.)"""
     art = road.kinds["OBJEKTART"]
     mine = np.flatnonzero(np.isin(art, list(ROADS)) & ~np.isin(road.kinds["KUNSTBAUTE"], list(NOT_ON_LAND)))
-    kept = pathlib.Path(cache) / f"{EDITION}-crossings.npz"
+    kept = pathlib.Path(cache) / f"{EDITION}-crossings-on-land.npz"
     if kept.exists():
         with np.load(kept) as f: met = f["met"]
     else:
@@ -143,6 +148,7 @@ def road_places(road, rail, water, cache, reach=60.0, step=3.0):
             c = crossings(one, other.pieces(some))
             met.append(c[c[:, 4] - c[:, 5] > 2])
         met = np.concatenate(met)
+        met = met[surface(met[:, 2:4]) - met[:, 5] < SHALLOW]
         np.savez_compressed(kept, met=met)
     spans = collections.defaultdict(list)
     for c in met:
@@ -336,6 +342,15 @@ def cut(lines, places, decks, rails, kind, name):
         for a, b in mine:
             here = (s >= places.s[a]) & (s <= places.s[b - 1]) & ~done | (np.abs(s - places.s[a]) < step) & ~done
             if (o[here] > WANTS).any() or done[(s >= places.s[a]) & (s <= places.s[b - 1])].any() and base[(s >= places.s[a]) & (s <= places.s[b - 1])].max() > 1: left[i, a, b] = "wide" if k else "no way"
+    # Two that are at the same place at the same height, as where a line's last step onto the next one is all the other one has: the longer one stays.
+    longest, there = sorted(range(len(out)), key=lambda n: -run(out[n][3])[-1]), []
+    for n in longest:
+        q = at(out[n][3], np.arange(0, run(out[n][3])[-1] + 0.25, 0.5))
+        lo, hi = q.min(0) - 1, q.max(0) + 1
+        near = [there[m][2] for m in range(len(there)) if (there[m][0] < hi).all() and (there[m][1] > lo).all()]
+        if near and sum((np.abs(q[:, None] - o[None]) < (0.4, 0.4, 0.3)).all(2).any(1).mean() for o in near) > 0.6: out[n] = None; continue
+        there.append((lo, hi, q))
+    out = [o for o in out if o]
     # What goes on beyond the line's end is that line's own part, if it was looked at itself: of a road only the surroundings of its crossings are.
     if beyond:
         middle = np.array([at(b[3], [run(b[3])[-1] / 2])[0] for b in beyond])
@@ -346,3 +361,60 @@ def cut(lines, places, decks, rails, kind, name):
             if its[n] or any(np.hypot(*(middle[n] - q)[:2]) < 5 and abs(middle[n, 2] - q[2]) < 2 for q in taken): continue
             taken.append(middle[n]); out.append(beyond[n])
     return out, left
+
+
+def climbing(rail, ids, lines, joined):
+    """The ends of funiculars' decks that hang over the land where the survey's own track comes to it a little further on: they are too steep to be led on by their direction, and the app would bring the deck down there while the
+    cars stay on the track.
+    - Parameters ids, lines, joined: of all decks; which ends meet another deck
+    - Returns: for each such end its deck, which end, and what is missing there: id, kind, width, line (from `ONTO` metres before the end)"""
+    where = {int(v): i for i, v in enumerate(rail.t["id"]) if rail.kinds["STANDSEILB"][i] == "Wahr" and len(rail[i]) > 1}
+    free = [(n, e) for n, v in enumerate(ids) if int(v) in where for e in (0, 1) if not joined[n] >> e & 1]
+    if not free: return []
+    end = np.array([lines[n][-e] for n, e in free])
+    free = [(f, q) for f, q, o in zip(free, end, end[:, 2] - surface(end[:, :2])) if o > CLIMBS]
+    # (one that lies on another deck, before that ends, goes on with it)
+    on = [(n, at(lines[n], np.arange(0.4, run(lines[n])[-1] - 0.3, 0.2))) for n, v in enumerate(ids) if int(v) in where and run(lines[n])[-1] > 1]
+    on = np.concatenate([np.column_stack([p, np.full(len(p), n)]) for n, p in on])
+    free = [((n, e), q) for (n, e), q in free if not ((np.abs(on[:, :3] - q) < 0.3).all(1) & (on[:, 3] != n)).any()]
+    if not free: return []
+    ways, found = go_on(rail, sorted({where[int(ids[n])] for (n, _), _ in free}), ALONG + 10), []
+    for (n, e), q in free:
+        way = ways[where[int(ids[n])]][0]
+        s = np.arange(0, run(way)[-1], 0.5)
+        p, l = at(way, s), lines[n] if e else lines[n][::-1]
+        j, d = int(np.hypot(*(p[:, :2] - q[:2]).T).argmin()), l[-1, :2] - at(l, [max(0, run(l)[-1] - 3)])[0, :2]
+        if np.hypot(*(p[j, :2] - q[:2])) > 1 or abs(p[j, 2] - q[2]) > 1: continue
+        on = (p[min(len(p) - 1, j + 4), :2] - p[max(0, j - 4), :2]) @ d > 0
+        found.append((n, e, way, s, j, 1 if on else -1, p[j:j + 2 * ALONG + 1] if on else p[max(0, j - 2 * ALONG):j + 1][::-1]))
+    if not found: return []
+    over = np.split((a := np.concatenate([f[-1] for f in found]))[:, 2] - surface(a[:, :2]), np.cumsum([len(f[-1]) for f in found])[:-1])
+    out, middle = [], [np.array([(l[0] + l[-1])[:2] / 2 for l in (rail[i] for i in where.values())]), list(where.values())]
+    for (n, e, way, s, j, to, p), o in zip(found, over):
+        k = int((o < MEETS).argmax())
+        if not k: continue
+        # (2 m at least: `joins` looks a little beyond the end)
+        a, b = sorted((s[j] - to * ONTO, s[j] + to * max(k / 2, 2)))
+        r = run(way)
+        # (or the survey's track ends there itself, at a station's wall)
+        if not -0.01 <= s[j] + to * max(k / 2, 2) <= r[-1] + 0.01: continue
+        a, b = max(a, 0), min(b, r[-1])
+        line, half = at(way, np.concatenate([[a], r[(r > a + 0.3) & (r < b - 0.3)], [b]])), p[k // 2]
+        # (the track it is a part of is mostly the next one)
+        near = np.argsort(np.hypot(*(middle[0] - half[:2]).T))[:40]
+        i = min((middle[1][m] for m in near), key=lambda i: np.hypot(*(at(rail[i], np.arange(0, run(rail[i])[-1], 0.5))[:, :2] - half[:2]).T).min())
+        out.append((n, e, (int(rail.t["id"][i]), *rail_kind(rail, i), line)))
+    return out
+
+
+def open_below(rail, road, lines):
+    """Below which of these decks a way that the survey has as a tunnel or an underpass lies on the land."""
+    decks = Lines.__new__(Lines)
+    decks.points, decks.t = np.concatenate(lines), {"counts": np.array([len(l) for l in lines])}
+    decks.first = np.concatenate([[0], np.cumsum(decks.t["counts"])])
+    top, out = decks.pieces(np.arange(len(lines))), np.zeros(len(lines), bool)
+    for l in (rail, road):
+        x = crossings(top, l.pieces(np.flatnonzero((l.t["STUFE"] < 0) | np.isin(l.kinds["KUNSTBAUTE"], ["Tunnel", "Unterfuehrung", "Unterfuehrung mit Treppe"]))))
+        x = x[x[:, 4] - x[:, 5] > 1]
+        out[x[surface(x[:, 2:4]) - x[:, 5] < SHALLOW, 0].astype(int)] = True
+    return out

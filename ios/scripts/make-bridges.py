@@ -414,7 +414,7 @@ def joins(kinds, widths, lines):
     for l in lines:
         for e, inner, q in ((l[0], l[1], l[::-1]), (l[-1], l[-2], l)):
             d = e[:2] - inner[:2]
-            # (a funicular's goes on as steep as it is)
+            # (a funicular's goes on as steep as it is; how far off is measured across it)
             ends.append(e); out.append([*(d / max(1e-9, math.hypot(*d))), heading(q)[5]])
     ends, out = np.array(ends), np.array(out)
     tree, found = cKDTree(P[:, :2]), np.zeros(len(lines), int)
@@ -424,7 +424,7 @@ def joins(kinds, widths, lines):
         if len(near):
             d = P[near, :2] - ends[n, :2]
             ahead, side = d @ out[n, :2], np.abs(d[:, 0] * out[n][1] - d[:, 1] * out[n][0])
-            if ((ahead > 1) & (side < half[of[near]] + 0.3) & ((np.abs(up := P[near, 2] - ends[n, 2]) < 1.2) | (np.abs(up - out[n, 2] * ahead) < 1.2))).any():
+            if ((ahead > 1) & (side < half[of[near]] + 0.3) & ((np.abs(up := P[near, 2] - ends[n, 2]) < 1.2) | (np.abs(up - out[n, 2] * ahead) < 1.2 * math.hypot(1, out[n, 2])))).any():
                 found[n // 2] |= 1 << (n % 2)
     return found.tolist()
 
@@ -577,10 +577,10 @@ def deltas(lists):
     return signed(np.diff(np.concatenate([[0], *lists]))) if lists else b""
 
 
-def write(all_, body, joined, bods, struct_of):
-    """Pieces: how many points, kind (+ 16: another goes on at its first end, + 32: at its last, + 64: no map calls it a bridge), structure, width (cm), half of the UUID, body + 1; then of all points longitude and latitude (quarters of a millionth of a degree) and height (cm), each as
+def write(all_, body, joined, bods, struct_of, opens=()):
+    """Pieces: how many points, kind (+ 16: another goes on at its first end, + 32: at its last, + 64: no map calls it a bridge, + 128: and what goes through below it lies on the land, though the maps have it as a tunnel), structure, width (cm), half of the UUID, body + 1; then of all points longitude and latitude (quarters of a millionth of a degree) and height (cm), each as
     the step from the one before. Bodies: how many points, structure (+ 16, + 32 as above); longitude, latitude, height, and how far to the left and to the right (cm)."""
-    cols = [varints([len(p[5]) for p in all_]), bytes(p[2] | j << 4 | (p[0] >= 2 * NEW) << 6 for p, j in zip(all_, joined)), bytes(struct_of.get(-p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0], 0) for p in all_),
+    cols = [varints([len(p[5]) for p in all_]), bytes(p[2] | j << 4 | (p[0] >= 2 * NEW) << 6 | (i in opens) << 7 for i, (p, j) in enumerate(zip(all_, joined))), bytes(struct_of.get(-p[0] if p[2] in (RAIL, NARROW, TRAM) else p[0], 0) for p in all_),
             varints([round(p[3] * 100) for p in all_]), b"".join(struct.pack("<I", int(p[1].strip("{")[:8], 16)) for p in all_), varints([b + 1 for b in body])]
     cols += [deltas([np.rint(p[5][:, i] * f).astype(np.int64) for p in all_]) for i, f in ((0, 4e6), (1, 4e6), (2, 100))]
     cols += [varints([len(b[0]) for b in bods]), bytes(b[1] for b in bods)]
@@ -617,6 +617,10 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
             left.append(["rail" if k in (RAIL, NARROW, TRAM) else "road", f"{i:08X}", round(x, 1), round(y, 1), round(long, 1), round(float(max(over[tuple(v)] for v in (q[0], q[-1]) if tuple(v) in over)), 1), "in the air"])
         out = [o for n, o in enumerate(out) if n not in air]
     print(f"{len(out)} of them, {sum(w[-1] == 'in the air' for w in left)} left out because an end would be in the air")
+    every, flat = [*ids, *(n[0] for n in out)], [*lines, *(n[3] for n in out)]
+    more = bridge_gaps.climbing(rail, every, flat, joins([*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], flat))
+    out += [m[2] for m in more]
+    print(f"{len(more)} ends of funiculars go on along the track to the land, by {np.median([bridge_gaps.run(m[2][3])[-1] - bridge_gaps.ONTO for m in more]):.1f} m")
     GAPS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(left)) + "\n]\n")
     return out
 
@@ -678,7 +682,10 @@ def make(all_, struct_of, survey, cache):
         lonlat = np.stack([np.interp(at, s, all_[spine][5][:, i]) for i in (0, 1)], axis=1)
         votes = collections.Counter(filter(None, (struct_of.get(-all_[j][0] if all_[j][2] in (RAIL, NARROW, TRAM) else all_[j][0]) for j in mine)))
         out.append((np.concatenate([lonlat, line[keep][:, 2:]], axis=1), (votes.most_common(1)[0][0] if votes else 0) | joined[spine] << 4))
-    return all_, body, joined, out
+    cuts = [i for i, p in enumerate(all_) if p[0] >= 2 * NEW]
+    opens = {cuts[i] for i in np.flatnonzero(bridge_gaps.open_below(*survey[:2], [flat[i] for i in cuts]))}
+    print(f"below {len(opens)} of them a way goes through on the land")
+    return all_, body, joined, out, opens
 
 
 if __name__ == "__main__":
@@ -693,7 +700,7 @@ if __name__ == "__main__":
     survey = bridge_gaps.survey(a.cache)
     found = with_lines(found, *survey[:2])
     built = of_stone(found, of_osm(found, structures(), a.cache), a.cache)
-    all_, body, joined, bods = make(found, built, survey, a.cache)
-    data = write(all_, body, joined, bods, built)
+    all_, body, joined, bods, opens = make(found, built, survey, a.cache)
+    data = write(all_, body, joined, bods, built, opens)
     OUT.write_bytes(data)
     print(f"{len(all_)} pieces, {sum(b >= 0 for b in body)} of them on {len(bods)} bodies, {len(data) / 1e6:.2f} MB, {time.time() - t:.0f} s: {OUT}")
