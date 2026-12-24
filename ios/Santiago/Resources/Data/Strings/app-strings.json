@@ -2576,6 +2576,7 @@
 {"key":"your destination"},
 {"key":"your position"},
 {"key":"your way"},
+{"key":"{1} on foot"},
 {"key":"{1} to spare"},
 {"key":"· get off at %@"},
 {"key":"· walk"},
