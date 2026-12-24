@@ -78,24 +78,7 @@ struct BeforeUnlockScreen: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        ZStack {
-            (start.isStuck ? Palette.pageBg : Color(.systemBackground)).ignoresSafeArea()
-            if start.isStuck { // (`.start-failure` in index.html)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Something went wrong").type(20, 700, line: 25).foregroundStyle(Palette.barText).accessibilityAddTraits(.isHeader)
-                    Text("Santiago cannot read your data yet. Close the app and open it again.").type(16, line: 23.2).foregroundStyle(Palette.barSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(24)
-                .overlay(alignment: .top) { Palette.tang.frame(height: 4) }
-                .background(Palette.sheetBg)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .surface(Palette.sheetBg, in: RoundedRectangle(cornerRadius: 12))
-                .frame(maxWidth: 420)
-                .padding(24)
-            }
-        }
+        ZStack { if start.isStuck { StartFailureScreen() } else { Color(.systemBackground).ignoresSafeArea() } }
         .onChange(of: phase, initial: true) { _, _ in start.look() }
         // (what they tapped to come here is not lost)
         .onOpenURL { url in
@@ -103,5 +86,27 @@ struct BeforeUnlockScreen: View {
         }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { if let link = $0.webpageURL.flatMap(AppLink.init) { AppRouter.shared.open(link) } }
         .onContinueUserActivity(NSUserActivityTypeLiveActivity) { _ in Task { await start.ready().live.openTracking() } }
+    }
+}
+
+/// What it says when what is kept cannot be read (`.start-failure` in index.html).
+struct StartFailureScreen: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Something went wrong").type(20, 700, line: 25).foregroundStyle(Palette.barText).accessibilityAddTraits(.isHeader)
+            Text("Santiago cannot read your data yet. Close the app and open it again.").type(16, line: 23.2).foregroundStyle(Palette.barSecondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(24)
+        .padding(.top, 4)
+        .overlay(alignment: .top) { Palette.tang.frame(height: 4) }
+        .background(Palette.sheetBg)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .surface(Palette.sheetBg, in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: 420)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.pageBg.ignoresSafeArea())
     }
 }

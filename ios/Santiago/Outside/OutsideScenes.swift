@@ -17,6 +17,8 @@ enum OutsideScenes {
             show { WidgetWall(mode: .fullColor, board: BoardShown(stop: stop, board: board, words: .own, now: now)) }
         },
         "outside-lock": { _, _ in show { LockWall() } },
+        // (the state itself comes only after a restart, before the first unlock)
+        "start-failure": { _, _ in show { StartFailureScreen() } },
         "outside-empty": { _, _ in show { EmptyWall() } },
         "outside-siri": { _, _ in show { BoardSnippet(shown: .sample(now: .now, words: .own)).background(Palette.card, in: .rect(cornerRadius: 28)).padding(16).frame(maxHeight: .infinity).background(Palette.page) } },
         // outside-share:Kunsthaus Zürich, Heimplatz 1, 8001 Zürich   (";" is a new line); outside-shared: after the button
