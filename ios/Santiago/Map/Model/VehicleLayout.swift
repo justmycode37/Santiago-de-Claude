@@ -100,8 +100,9 @@ nonisolated final class VehicleLayout {
     /// The middle of a vehicle as it is drawn: before the platform's end, or behind the one ahead, not where its times alone would have it.
     func middle(of id: String, clock: Double) -> CLLocationCoordinate2D? {
         guard let s = shown[id] else { return nil }
-        guard let h = held[id], let placedAt, clock - placedAt < 1, h.inset + h.back > 0.01 else { return s.coordinate }
-        return bodies.body(s.hop, share: s.f, length: 0, before: s.before, back: h.inset + h.back)?.first ?? s.coordinate
+        guard let h = held[id], let placedAt, clock - placedAt < 1, h.inset + h.back > 0.01 || abs(h.aside) > 0.01 else { return s.coordinate }
+        guard let l = bodies.body(s.hop, share: s.f, length: 0, before: s.before, back: h.inset + h.back, ahead: 5), let p = l.first, let q = l.last else { return s.coordinate }
+        return Self.aside(p, toward: q, h.aside)
     }
 
     /// Where each of the vehicles lies now. `seen` gets a vehicle's place and how far it reaches from it (m).
@@ -150,10 +151,7 @@ nonisolated final class VehicleLayout {
                 at += part + P.v.make.gap
             }
             if abs(aside) > 0.01 {
-                cars = cars.map { a, b in
-                    let v = LiveGeo.xy(b, from: a), l = max(hypot(v.x, v.y), 0.01), e = v.y / l * aside, n = -v.x / l * aside
-                    return (LiveGeo.offset(a, east: e, north: n), LiveGeo.offset(b, east: e, north: n))
-                }
+                cars = cars.map { a, b in (Self.aside(a, toward: b, aside), Self.aside(b, toward: a, -aside)) }
             }
             let under = P.v.make.rail ? tunnels.map { t in cars.map { t.isUnder($0.0, $0.1, P.v.hop.mode) } } : nil
             var from = 0, to = cars.count
@@ -168,6 +166,12 @@ nonisolated final class VehicleLayout {
     }
 
     // MARK: Out of each other's way
+
+    /// `p`, as many metres to the right of the way to `q`.
+    private static func aside(_ p: CLLocationCoordinate2D, toward q: CLLocationCoordinate2D, _ right: Double) -> CLLocationCoordinate2D {
+        let v = LiveGeo.xy(q, from: p), l = max(hypot(v.x, v.y), 0.01)
+        return LiveGeo.offset(p, east: v.y / l * right, north: -v.x / l * right)
+    }
 
     /// Who waits for whom: metres from its front to where the other lies in its way, that one's speed, and since when that holds.
     /// Metres not shown at its ends, and when that was last needed.

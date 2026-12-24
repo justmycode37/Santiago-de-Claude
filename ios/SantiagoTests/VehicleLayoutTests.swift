@@ -160,7 +160,10 @@ struct VehicleLayoutTests {
                 #expect(abs(y - (before[v.vehicle.id] ?? y)) < 0.3)
                 before[v.vehicle.id] = y
             }
-            if abs(t - 40) < 0.05 { side = try #require(before["a"]) }
+            if abs(t - 40) < 0.05 {
+                side = try #require(before["a"])
+                #expect(abs(LiveGeo.xy(try #require(layout.middle(of: "a", clock: t)), from: zero).y - side) < 0.2, "the camera that goes along is there too")
+            }
         }
         #expect(least > 2.8)
         #expect(side > 1, "trains keep to the left")
