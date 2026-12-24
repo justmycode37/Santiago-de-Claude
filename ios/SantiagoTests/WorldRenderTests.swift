@@ -344,6 +344,29 @@ import Testing
         #expect(buildings.numbers.bytes > 0, "and they are there again")
     }
 
+    /// Roofs on posts are drawn once more for what stands under them, and only while there is a vehicle.
+    @MainActor @Test func openRoofsAreDrawnOnceMoreForVehiclesOnly() async throws {
+        let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630), houses = try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
+        let folder = FileManager.default.temporaryDirectory.appending(path: "roofs-\(UUID())"), buildings = BuildingPart(sets: .built)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { url in url.path.hasSuffix("/1320/1630.b3dm") ? (houses, 200) : url.path.hasSuffix(".b3dm") ? (Data(), 404) : (Data(), 200) })
+        let made = await WorldPicture(feed: feed) { $0.add(GridPart(cell.middle, height: 540)); $0.add(buildings) }, p = try #require(made)
+        let c = p.camera(cell.middle.latitude, cell.middle.longitude, 16, 60), world = p.renderer.context
+        func triangles(_ vehicles: Int) async -> Int {
+            world.vehicles = vehicles
+            var last = -1
+            // (until the houses have the level they keep)
+            for _ in 0..<50 where last != world.triangles { last = world.triangles; await p.draw(c) }
+            return world.triangles
+        }
+        let isThere = await p.rest(c) { buildings.numbers.drawn > 0 && world.triangles > 0 }
+        #expect(isThere, "\(buildings.numbers), \(world.triangles) triangles, \(p.renderer.troubles)")
+        try #require(buildings.store.cells.values.contains { $0.canopies.contains(true) })
+        let without = await triangles(0), with = await triangles(1)
+        #expect(with > without && with <= 2 * without, "\(without), \(with)")
+        #expect(await triangles(0) == without)
+    }
+
     /// Too much for the chip's own memory: less is drawn, for a while with a copy outside; and it is said once, not for ever.
     @Test func aLostFrameTakesAStepDown() {
         var b = Budget()

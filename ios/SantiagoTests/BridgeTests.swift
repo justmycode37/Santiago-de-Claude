@@ -372,6 +372,16 @@ struct BridgeTests {
             i.each(at: CLLocationCoordinate2D(latitude: lat, longitude: lon), room: 2) { s in if f.pieces[s.piece].way == way, s.beside < best { (best, found) = (s.beside, s.height) } }
             #expect(abs(found - height) < off, "\(found) for \(height)")
         }
+        // Every one is found where it is: at both ends and in between.
+        let lost = f.pieces.indices.count { n in
+            let r = f.pieces[n].points
+            return [r.lowerBound, (r.lowerBound + r.upperBound) / 2, r.upperBound - 1].contains { j in
+                var isThere = false
+                i.each(at: BridgeFile.place(f.points[j]), room: 0.1) { if $0.piece == n { isThere = true } }
+                return !isThere
+            }
+        }
+        #expect(lost == 0)
         // A bridge ends at the land, not at its abutment some metres before: a motorway in Basel goes on over a last piece of 13 m, which swisstopo's 3D tiles lack (its height service has 259.8 m at the end). A staircase that would go on through a house is as the survey has it.
         for (id, lon, lat, height) in [(0x0CD610E8, 7.6133662, 47.5589384, 259.8), (0x1E416D49, 8.57524325, 47.41466975, 429.97)] as [(UInt32, Double, Double, Double)] {
             let piece = try #require(f.pieces.first { $0.id == id }), metre = 111_320.0
