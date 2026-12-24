@@ -13,6 +13,7 @@ import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey
 import { dayLabel, endOf, fmtTime, hasForecast, isOnboard, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs,
   modeOf, spareOf, startOf, stopName, viaArrival, viaMark, viaSpareOf, viaStep, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep,
   type JourneyStep, type JourneyWalkStep, type LineLike, type StopTime } from './journey-steps.ts';
+import { viasOf } from '../shared-journey.ts';
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
 import { announce, buzzAtStop, focusOn, type Said } from '../announce.ts';
 import { livePoll, liveStale, rideTrip, sayTripState } from './live-engine.ts';
@@ -351,17 +352,18 @@ const chainWalk = (m: number, cls = 'chain-walk') => attrs(sp(cls, kIcon('walk',
 const chainMore = (n: number) => attrs(sp('chain-more', `+${n}`), { role: 'img', 'aria-label': `and ${n} more` });
 const chainVia = (title: string) => sp('chain-via', kSaid('Via '), Object.assign(kSaid(title), { translate: false }));
 function buildChain(steps: JourneyStep[], conn: Journey | null, limit = Infinity, showLong = false) {
-  const rides = steps.some((st) => st.type === 'ride'), long = showLong && conn ? KanteJourney.longWalks(conn) : null;
-  const isOver = (st: JourneyStep) => !!long && (st.engineWalks || []).some((w) => long.has(w.kind)), mark = conn?.viaLeftOut ? null : viaMark(steps);
-  const items = steps.flatMap((st, i): (JourneyStep | 'via' | 'via-seated')[] => [
-    ...(mark && mark.i === i && !mark.after ? ['via' as const] : []),
+  const rides = steps.some((st) => st.type === 'ride');
+  const isOver = (st: JourneyStep) => showLong && !!conn && ((ws) => ws.some((w) => KanteJourney.longWalks(conn, ws).has(w.kind)))(st.engineWalks || []), marks = conn?.viaLeftOut ? [] : viasOf(journey.via).flatMap((v) => ((m) => (m ? [{ ...m, title: v.title }] : []))(viaMark(steps, v)));
+  const viasAt = (i: number, after: boolean) => marks.filter((m) => m.i === i && m.after === after);
+  const items = steps.flatMap((st, i): (JourneyStep | typeof marks[number])[] => [
+    ...viasAt(i, false),
     ...(st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3 || isOver(st))) ? [st] : []),
-    ...(mark && mark.i === i && mark.after ? [mark.seated ? 'via-seated' as const : 'via' as const] : []),
+    ...viasAt(i, true),
   ]);
   const cut = items.length > limit + 1 ? items.slice(0, limit) : items;
   return sp('chain', ...cut.flatMap((st, i): Kid[] => [
-    ...(i && st !== 'via-seated' ? [kIcon('right', 12, 'chain-sep'), kSaid(', ')] : []),
-    st === 'via' || st === 'via-seated' ? chainVia(journey.via!.title)
+    ...(i && !('seated' in st && st.seated) ? [kIcon('right', 12, 'chain-sep'), kSaid(', ')] : []),
+    'seated' in st ? chainVia(st.title)
       : st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st), 'chain-walk' + (isOver(st) ? ' over' : '')),
   ]), cut.length < items.length ? chainMore(items.length - cut.length) : null);
 }
@@ -690,7 +692,7 @@ export function renderHead(force?: boolean) {
 export const placeRow = (t: number | null | undefined, name: string, kind: 'from' | 'to' | 'via', note?: string) =>
   h('li', 'tl-row tl-place ' + kind, tlTime(bold(fmtTime(t))), tlRail('', h('i', kind === 'to' ? 'od-pin' : 'od-ring')),
     tlName(h('strong', null, name), note ? sm(null, note) : null));
-const viaAt = () => (journey.via ? viaStep(journey.steps, journey.via.kanteId) : null);
+const viaAt = (via: JourneyVia) => viaStep(journey.steps, via.kanteId, viasOf(via).length);
 function spareLine({ s, level, extra, short, est, text }: ReturnType<typeof spareOf>) {
   const note = short ? ` — less than your ${extra} min extra change time` : est ? ' — the walk is estimated' : '';
   const missed = est ? `Change may be missed — about ${Math.max(1, Math.round(-s / 60))} min short` : `Missed change — ${kDurExact(-s)} too late`;
@@ -762,7 +764,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     : kBtn('walk-sum', null, () => goToStep(i), h('strong', null, `${lead} `, nameSpan(target.name)), kSaid(rest), line), 'step', i);
   const onward = st.type === 'walk' ? viaSpareOf(journey.steps, i) : null;
   const kind = st.type === 'walk' && (st.via === 'to' ? WalkKind.TO_VIA : st.via ? WalkKind.FROM_VIA : st.final ? WalkKind.EGRESS : WalkKind.ACCESS);
-  const overWalk = kind && journey.conn && KanteJourney.longWalks(journey.conn).has(kind)
+  const overWalk = kind && journey.conn && KanteJourney.longWalks(journey.conn, st.engineWalks).has(kind)
     ? dv('spare tight', kIcon('alert', 15), sp(null, bold('Longer than your maximum walk'), sm(null, ` — ${SETTINGS.prefs().maxWalkMin} min`))) : null;
   const main = dv('tl-main', sum, st.type === 'change' && !spare!.easy ? spareLine(spare!) : null,
     onward?.level === 'missed' ? spareLine(onward) : null, ...walkNotes(st, spare), overWalk, ...walkExtras(st, i));
@@ -818,7 +820,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   const split = trainSplit(s.legs);
   const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)))
     .map((l) => ({ split: l === split?.next, k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));
-  const vs = viaAt(), viaK = vs && vs.i === i && vs.k && vs.k < list.length - 1 ? vs.k : undefined, viaCall = viaK != null ? list[viaK] : null;
+  const viaKs = viasOf(journey.via).flatMap((v) => ((vs) => (vs && vs.i === i && vs.k && vs.k < list.length - 1 ? [vs.k] : []))(viaAt(v)));
   const shown = turns.filter((t) => t.k >= lo && t.k < hi), goesOn = turns.filter((t) => !shown.includes(t));
   const lineAt = (k: number) => turns.filter((t) => t.k <= k).pop()?.line || j;
   const asLine = <E extends HTMLElement>(row: E, k: number) => (lineAt(k) === j ? row : lineVars(row, lineAt(k)));
@@ -828,7 +830,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     const from = n ? liveMs(list[shown[n - 1].k], 'dep') : t0, to = n < shown.length ? liveMs(list[shown[n].k], 'arr') : t1;
     const dur = kDur(Math.max(0, ((to || 0) - (from || 0)) / 1000));
     const sum = b > a ? focusExpander(openStops, key, 'stops', `${count} ${count === 1 ? 'stop' : 'stops'} · ${dur}`) : sp('quiet-line', count ? `Non-stop · ${dur}` : dur);
-    const rows = open ? list.slice(a, b).map((stop, m) => asLine(tlRow('mid' + (a + m === viaK ? ' via' : ''),
+    const rows = open ? list.slice(a, b).map((stop, m) => asLine(tlRow('mid' + (viaKs.includes(a + m) ? ' via' : ''),
       tlTime(sp(null, fmtTime(callAt(stop)))), tlRail('ride', h('i', 'tl-stopdot')),
       tlName(slashBreaks(stopName(stop))), stop.onRequest ? sm('tl-note', 'On request') : null), a + m)) : [];
     return { sum, rows };
@@ -843,7 +845,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
         bold(nameSpan(split.destination)), '. ', sp(null, 'Train splits at ', nameSpan(split.at)), '.')) : null,
       warning ? stand : null,
       goesOn.filter((g) => !g.split).map((g) => qLine(false, null, sp(null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
-      viaCall ? qLine(false, 'stay', sp(null, 'Via'), nameSpan(stopName(viaCall)), bold(fmtTime(callAt(viaCall)))) : null,
+      ...viaKs.map((k) => qLine(false, 'stay', sp(null, 'Via'), nameSpan(stopName(list[k])), bold(fmtTime(callAt(list[k]))))),
       ...meetLine(s),
       boarding && headway ? qLine(false, 'clock', headway) : null, dv('ride-sum', first.sum, liveTag),
       train || (stand && !warning) ? boardingDetails(st, i, !warning && stand, train) : null,
@@ -893,19 +895,20 @@ function buildBody() {
   for (const a of topAlerts(journey.conn)) frag.append(notice(String(a.severity), a.text));
   const back = wayBack();
   if (back?.late) frag.append(notice('', `You arrive after the last way home from there (${fmtTime(back.t)}).`));
-  const via = journey.conn.viaLeftOut ? null : journey.via, vs = viaAt(), tl = h('ol', 'tl'), conn = journey.conn;
-  if (via && !vs) frag.append(notice('', 'No longer goes through ', h('b', 'stop-name', via.title)));
+  const conn = journey.conn, vias = (conn.viaLeftOut ? [] : viasOf(journey.via)).map((via) => ({ via, vs: viaAt(via), va: viaArrival(journey.steps, via.kanteId, via.stayS, undefined, undefined, viasOf(via).length) })), tl = h('ol', 'tl');
+  for (const { via, vs } of vias) if (!vs) frag.append(notice('', 'No longer goes through ', h('b', 'stop-name', via.title)));
   const ends = (at: 'start' | 'end') => SLOTS.render('journey.ends', (rows) => rows({ conn, at, time: at === 'start' ? journeyStart() : journeyEnd() })).flat();
   tl.append(...ends('start'), journey.steps[0]?.type === 'walk' ? placeRow(journey.steps[0].t0, journey.from, 'from') : '');
-  const va = via && viaArrival(journey.steps, via.kanteId, via.stayS);
   journey.steps.forEach((st, i) => {
-    const walkedTo = st.type === 'change' && !!st.walkMin && st.prev.to?.quay?.stationId !== via?.kanteId;
-    const end = !via || !vs || vs.i !== i ? null : vs.walk ? (vs.walk === 'to' ? 'after' : 'before')
-      : vs.k == null ? (walkedTo ? 'after' : 'before') : vs.k === 0 ? 'before' : st.type === 'ride' && vs.k === st.s.stops.length - 1 ? 'after' : null;
-    const viaRow = () => placeRow(va ? va.t : end === 'after' ? st.t1 : st.t0, via!.title, 'via', via!.stayS ? `Via · stay at least ${kDur(via!.stayS)}` : 'Via');
+    const viaRows = (at: 'before' | 'after') => vias.flatMap(({ via, vs, va }) => {
+      const walkedTo = st.type === 'change' && !!st.walkMin && st.prev.to?.quay?.stationId !== via.kanteId;
+      const end = !vs || vs.i !== i ? null : vs.walk ? (vs.walk === 'to' ? 'after' : 'before')
+        : vs.k == null ? (walkedTo ? 'after' : 'before') : vs.k === 0 ? 'before' : st.type === 'ride' && vs.k === st.s.stops.length - 1 ? 'after' : null;
+      return end === at ? [placeRow(va ? va.t : end === 'after' ? st.t1 : st.t0, via.title, 'via', via.stayS ? `Via · stay at least ${kDur(via.stayS)}` : 'Via')] : [];
+    });
     const row = st.type === 'ride' ? rideBlock(st, i)
       : st.type === 'change' && ladderOf(st).length ? ladder(st, i) : st.type === 'walk' || st.type === 'change' ? walkBlock(st, i) : null;
-    tl.append(...[end === 'before' && viaRow(), row, end === 'after' && viaRow()].filter((x): x is HTMLLIElement => !!x));
+    tl.append(...viaRows('before'), row ?? '', ...viaRows('after'));
   });
   const last = journey.steps.findLast((st) => st.type !== 'arrive');
   if (last?.type === 'walk' && last.final) tl.append(placeRow(journeyEnd(), journey.dest ? journey.dest.title : 'Destination', 'to'));
@@ -976,7 +979,7 @@ export function renderFoot() {
     jBody.querySelector('.trip-extras')?.remove();
     return ((ticketFoot = null), jFoot.replaceChildren());
   }
-  const trackingOn = SETTINGS.prefs().fareTracking, following = isFollowing(), slots = SLOTS.version, via = KANTE.has('via') && (journey.via ? 'Change the via stop' : 'Add a via stop');
+  const trackingOn = SETTINGS.prefs().fareTracking, following = isFollowing(), slots = SLOTS.version, via = KANTE.has('via') && !journey.via?.next && (journey.via ? 'Change the via stop' : 'Add a via stop');
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === trackingOn
     && ticketFoot.following === following && ticketFoot.slots === slots && ticketFoot.via === via && ticketFoot.bar.isConnected) return refreshSave();
   const ticket = ticketLink(), pricing = fareRow(!!ticket), previous = jBody.querySelector<HTMLElement>('.trip-extras');

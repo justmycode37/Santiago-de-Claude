@@ -7,12 +7,14 @@ import { showToast } from '../toast.ts';
 import { inSwitzerland } from './location.ts';
 import { PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchField, type SearchResult } from './search.ts';
 import { pins } from './search-pins.ts';
-import { blurSearch, closeEmptyVia, closeSearch, pointOf, setField, setPlanOpen, setStart, setVia, showDestinationJourney } from './trip-ends.ts';
+import { blurSearch, closeEmptyVia, closeSearch, pointOf, putVia, setField, setPlanOpen, setStart, showDestinationJourney, showVias } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { journeyEl } from './journey-map.ts';
 import { setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet } from './sheet-content.ts';
 import { journey, searchState, type JourneyDest, type JourneyVia } from './state.ts';
+import { viasAt } from './journey-steps.ts';
+import { MAX_VIAS, viasOf } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
 import { PlaceSearch } from '../places.ts';
 import { LAYERS, popupLayer } from '../layers.ts';
@@ -41,23 +43,32 @@ export function armPin(f: SearchField | null) {
   setHint(f ? `Tap the map to set the ${FIELD_TEXT[f][0]}` : null);
 }
 export const armMapPick = (text: string, fn: (lngLat: LngLat) => void) => (clearPins(), (S.pick = fn), setHint(text));
-export function dropPin(f: SearchField, lngLat: LngLat, name?: string) {
+/** `more`: another via, not in place of the one there. */
+export function dropPin(f: SearchField, lngLat: LngLat, name?: string, more = false) {
   if (!inSwitzerland(lngLat)) return (showToast('Pins can only be placed in Switzerland.'), false);
   const base = { title: name || 'Dropped pin', subtitle: '', origin: 'pin' as const, lngLat };
-  const target: JourneyVia | SearchResult = f === 'via' ? { ...base, stayS: journey.via ? journey.via.stayS : 0 } : { ...base, kind: 'address' as const };
-  if (f === 'via') setVia(target as JourneyVia);
+  const target: JourneyVia | SearchResult = f === 'via' ? { ...base, stayS: 0 } : { ...base, kind: 'address' as const };
+  if (f === 'via') putVia(target as JourneyVia, more);
   else if (!(f === 'from' ? setStart(target as SearchResult) : showDestinationJourney(target as SearchResult, true))) return false;
   return (!name && void namePin(target), true);
 }
+function nameVia(via: JourneyVia, title: string) {
+  journey.steps.forEach((st) => st.via === 'to' && viasAt(st).includes(via) && (st.toName = title));
+  via.title = title;
+  const row = journey.via?.next && document.getElementById(`viaName${viasOf(journey.via).indexOf(via)}`);
+  if (row) row.textContent = title; // (its stay's picker may be open)
+  else if (document.activeElement !== inputs.via && pins?.field !== 'via') showVias();
+  if (inJourney()) renderSheet();
+}
 async function namePin(r: JourneyDest) {
   const hit = PlaceSearch?.reverse ? await PlaceSearch.reverse(r.lngLat).catch(() => null) : null;
-  const f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : journey.via === r ? 'via' : null;
+  const via = viasOf(journey.via).find((v) => v.lngLat === r.lngLat), f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : via ? 'via' : null;
   if (!hit || !f) return;
+  if (via && f === 'via') return nameVia(via, hit.title);
   const was = r.title;
   r.title = hit.title;
   if (inputs[f].value === was || (document.activeElement !== inputs[f] && pins?.field !== f)) setField(f, r.title);
   if (f === 'from') journey.from = r.title;
-  else if (f === 'via') journey.steps.forEach((st) => st.via === 'to' && (st.toName = r.title));
   else journey.steps.forEach((st) => (st.final && (st.toName = r.title), st.type === 'arrive' && (st.destTitle = r.title)));
   if (inJourney()) renderSheet();
 }
@@ -98,8 +109,8 @@ function endPinDrag(f: SearchField, d: PinDrag, cancelled: boolean) {
 }
 export const pinMenuItems = (lngLat: LngLat) => [
   ...(inSwitzerland(lngLat) ? ([['from', 'From here'], ['via', 'Via here'], ['to', 'To here']] as const)
-    .filter(([pin]) => pin !== 'via' || (!!journey.dest && KANTE.has('via_place')))
-    .map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat) })) : []),
+    .filter(([pin]) => pin !== 'via' || (!!journey.dest && KANTE.has('via_place') && (bodyCls.contains('following') ? !journey.via?.next : viasOf(journey.via).length < MAX_VIAS)))
+    .map(([pin, label]) => ({ label, pin, run: () => dropPin(pin, lngLat, undefined, !bodyCls.contains('following')) })) : []),
   ...SLOTS.render('map.press', (fn) => fn(lngLat)).flat(),
 ];
 function openPinMenu(lngLat: LngLat) {
@@ -117,7 +128,7 @@ function openPinMenu(lngLat: LngLat) {
 }
 export function pinTap(lngLat: LngLat) {
   if (S.pick) return inSwitzerland(lngLat) ? (((fn) => (armPin(null), fn(lngLat), true))(S.pick)) : (showToast('Pins can only be placed in Switzerland.'), true);
-  if (S.armed) return ((f) => (armPin(null), dropPin(f, lngLat), true))(S.armed);
+  if (S.armed) return ((f, more) => (armPin(null), dropPin(f, lngLat, undefined, more), true))(S.armed, S.armed === 'via' && !!journey.via && !pointOf('via')); // (armPin() ends adding one more)
   return pinMenu.isOpen() && (Date.now() > S.quiet && pinMenu.remove(), true);
 }
 export function start() {

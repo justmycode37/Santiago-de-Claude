@@ -99,6 +99,16 @@ makes it get off there and board again at least that much later. The row's ✕ t
 it; Close ends it with the trip, while ⇅, another destination and another time keep it. Leaving the field with no
 station picked closes the row again.
 
+**Up to three vias** (`MAX_VIAS`): "+ Via" stays and adds one more, after those there are, as "Via here" does. With
+several, each has a row of its own (`viaRowOf()`): its name over its stay (a tap sets it), an arrow to change places
+with the one above (the first: below), and ✕. The rows step aside while you search. ⇅ turns their order round too. Adding one when GPS has you
+past another takes that one off, and says so. `journey.via` is the first via and
+has the others behind it (`JourneyVia.next`; `viasOf()`, `chainVias()` in `src/shared-journey.ts`), so whatever passes
+the via on passes all: the history, a saved journey, a link, a plan from on board. The stays together are 12 h at most. `placeVias()` in `src/app/journey-steps.ts` finds each in the
+journey, in order, and marks its steps with its count from the last (the ones you have been to go from the front).
+A short link's record holds one via only, so a trip with several is always shared with its `#r=` link (five fields per
+via), which a version of the app from before them refuses rather than leaving one out.
+
 The sheet shows the station as a stop of its own, with the stay ("Via · stay at least 30 min"): before the change there
 (after its walk when that leads there from another station), before the first ride when it is walked to from the
 start, after the last ride when the destination is walked to from there (that walk leaves after the stay, as the
@@ -124,7 +134,10 @@ vehicle skip no longer counts as going through it: the sheet says "No longer goe
 The engine decides when a via is too close: a via station that is an end's station, or a via place under 10 m of an
 end. That request is asked again without it (`ask()` in `src/engine-journey.ts`), its journeys marked
 (`Journey.viaLeftOut`: no via in their timeline), and the app says so; the via stays, and every other request
-(Earlier, Later, the "Less outside" companion, the next plan) asks through it again.
+(Earlier, Later, the "Less outside" companion, the next plan) asks through it again. With several vias none is left out:
+nothing is planned, and the app says which rule it is (`viaRefusal()`): one is too close to an end, or two places in a
+row are within walking distance of each other, which the engine wants as one via with a stay for both. Such a plan may
+take 30 s, twice as long as another, before it counts as too slow (`KANTE.plan()`).
 
 With an engine that plans through any place (GetMeta's "via_place"), the via is any place: its row searches as the
 destination's does (stations, stops, addresses, places), and its pin can be dragged or tapped onto the map, or "Via
@@ -154,7 +167,9 @@ not begun yet. With no answer or no way on, the journey stays as it was, with th
 
 Under way the fields are hidden: "Add a via stop" ("Change the via stop", for its stay too) behind the ⋯ button shows them
 (`openVia()` in `src/app/trip-ends.ts`) until it is planned or you tap elsewhere, and the trip is still followed after.
-There is one via at a time: another takes its place. A reload finds such a journey again from the stop passed last. While
+There is one via at a time there: another takes its place. A trip planned with several is followed with all of them, but
+they are changed only before you set off (the ⋯ button and "Via here" are not offered). Replan asks "Have you been to …?"
+of each GPS has you done with or at, from the first (`askViasDone()`), and plans on through the rest. A reload finds such a journey again from the stop passed last. While
 the vehicle stands at a stop, the way on starts at its next stop, not there.
 
 Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing

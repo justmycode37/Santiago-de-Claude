@@ -3,7 +3,7 @@ import { map } from './map.ts';
 import { root } from '../theme.ts';
 import { setMenu } from './overlays.ts';
 import { fixTime, hereLately, onceHere, userLngLat } from './location.ts';
-import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, toks, viaMarker, wrap,
+import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, toks, viaMarkers, wrap,
   type SearchField, type SearchResult, type TripField } from './search.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
 import { areaChip, clearPlacePins, filled, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
@@ -11,7 +11,7 @@ import { armPin, pinMenu } from './pins.ts';
 import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
-import { nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
+import { h, nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
 import { renderFoot, renderHead, renderSheet } from './sheet-content.ts';
 import { replanVia, startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
@@ -19,15 +19,16 @@ import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, keptOrigin, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
-import { sameEnds, sharedQuery, type SharedJourney } from '../shared-journey.ts';
+import { MAX_VIAS, chainVias, sameEnds, sharedQuery, viasKept, viasOf, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer, planLayer, viaDropped } from './journey-nav.ts';
 import { showToast } from '../toast.ts';
 import { KANTE } from '../engine.ts';
 import { planChanged } from './journey-actions.ts';
 import { cancelReminders, startedFollowing } from './trip-reminders.ts';
+import { viaDone } from './tracking.ts';
 import { kDur } from './journey-notes.ts';
-import { dayLabel } from './journey-steps.ts';
+import { dayLabel, icon } from './journey-steps.ts';
 import { nowMs } from '../now.ts';
 import { defineKey } from '../store.ts';
 import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
@@ -58,6 +59,8 @@ const tripSaid = tripBtn.querySelector<HTMLElement>('.sr-only')!, tSegBtns = () 
 const MODE_KEY = defineKey<TimeMode>('timeMode', {
   parse: (r) => (r === 'arr' ? 'arr' : 'dep'), serialize: (m) => (m === 'arr' ? 'arr' : null), default: () => 'dep', resets: true,
 });
+/** Another via is being entered, below the ones there are. */
+let viaMore = false;
 let tMode: TimeMode = 'dep', timeOpener: HTMLElement | null = null, madeInert: HTMLElement[] = [], userMove = false, openingId = 0;
 export const dateValue = (ms: number) => swissDate(ms), rememberMode = (mode: TimeMode) => { MODE_KEY.set(mode); };
 export function updateWhenChip() {
@@ -65,7 +68,7 @@ export function updateWhenChip() {
   const day = date && date !== dateValue(nowMs()) && Number.isFinite(noon) ? ' ' + dayLabel(noon) : '';
   byId('whenText').textContent = !date && !time ? 'Leave now' : `${mode === 'arr' ? 'Arrive by' : 'Leave'} ${time || ''}${day}`.replace(/\s+/g, ' ');
   byId('whenChip').hidden = byId('journeyPrefs').hidden = !journey.dest;
-  byId('viaChip').hidden = !journey.dest || !!journey.via || has('via-open') || !KANTE.has('via');
+  byId('viaChip').hidden = !journey.dest || viasOf(journey.via).length >= MAX_VIAS || (has('via-open') && !pointOf('via')) || !KANTE.has('via');
 }
 const setTMode = (m: TimeMode) => ((tMode = m),
   tSegBtns().forEach((b) => ((ok) => (b.classList.toggle('active', ok), attr(b, 'aria-pressed', String(ok))))(b.dataset.mode === m)));
@@ -96,7 +99,8 @@ export function closeTimeSheet() {
 const timeLayer = LAYERS.kind('time', { within: ['plan'], close: closeTimeSheet });
 const applyQuery = (q: JourneyQuery) => (
   closeTimeSheet(), (journey.join = null), journey.dest && (rememberMode((journey.query = q).mode), planChanged(), startJourney(journey.dest, true)));
-export const pointOf = (f: SearchField) => (f === 'from' ? searchState.tripStart : f === 'via' ? journey.via : journey.dest);
+/** (the via's field has the only via; with several, each has a row of its own and the field is for one more) */
+export const pointOf = (f: SearchField) => (f === 'from' ? searchState.tripStart : f !== 'via' ? journey.dest : viaMore || journey.via?.next ? null : journey.via);
 export const setField = (f: SearchField, text: string) => void ((inputs[f].value = text), clears[f].classList.toggle('show', !!text));
 export const blurSearch = () => (FIELDS.forEach((f) => inputs[f].blur()),
   void (document.activeElement instanceof HTMLElement && list.contains(document.activeElement) && document.activeElement.blur()));
@@ -168,38 +172,89 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
     : r && fly && map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 }), true);
 }
 export const viaPlaces = () => KANTE.has('via_place');
-export const closeEmptyVia = () => void (!journey.via && (setField('via', ''), bodyCls.remove('via-open'), updateWhenChip()));
+export const closeEmptyVia = () => void (!pointOf('via') && ((viaMore = false), showVias()));
+const fillStay = (select: HTMLSelectElement, text: HTMLElement, stayS: number) => {
+  select.querySelector('option[data-own]')?.remove();
+  select.value = String(stayS);
+  if (select.selectedIndex < 0) ((o) => ((o.dataset.own = ''), select.add(o)))(new Option(kDur(stayS), String(stayS), true, true));
+  text.textContent = stayS ? `Stay ${kDur(stayS)}` : 'No stay';
+};
+let viaRows: HTMLElement[] = [];
+/** One of several vias: the arrow changes places with the one above (the first: below), a tap on its name or stay sets the stay. */
+function viaRowOf(via: JourneyVia, i: number, all: JourneyVia[]): HTMLElement {
+  const move = toks.via.cloneNode(true) as HTMLButtonElement, clear = clears.via.cloneNode(true) as HTMLButtonElement, select = document.createElement('select');
+  // (its words written anew, not copied: on the page they may be translated already)
+  select.append(...[...viaStay.options].filter((o) => !o.dataset.own).map((o) => new Option(+o.value ? kDur(+o.value) : 'No stay', o.value)));
+  attr(select, 'aria-label', 'Minimum stay at the via stop');
+  attr(clear, 'aria-label', 'Remove the via stop');
+  const name = nameSpan(via.title), stay = h('small'), j = i ? i - 1 : 1;
+  const change = (vias: JourneyVia[], at = -1, sel = '') => (setVia(chainVias(vias)), journey.dest || viaDropped(journey.via), (viaRows[at]?.querySelector<HTMLElement>(sel) ?? byId('viaChip')).focus({ preventScroll: true }));
+  attr(stay, 'aria-hidden', 'true');
+  name.id = `viaName${i}`;
+  move.className = 'pin-tok';
+  move.disabled = all.length < 2;
+  attr(move, 'aria-label', 'Via stop');
+  if (!move.disabled) {
+    move.innerHTML = `<span class="${i ? 'up' : 'down'}">${icon('up')}</span>`;
+    attr(move, 'aria-label', i ? 'Move the via stop up' : 'Move the via stop down');
+  }
+  fillStay(select, stay, via.stayS);
+  for (const [k, el] of [move, select, clear].entries()) (el.id = `via${i}-${k}`, attr(el, 'aria-labelledby', `${el.id} ${name.id}`));
+  on(move, 'click', () => change(all.map((v, k) => (k === i ? all[j] : k === j ? via : v)), j, '.pin-tok'));
+  on(select, 'change', () => change(all.map((v) => (v === via ? { ...v, stayS: +select.value } : v)), i, 'select'));
+  on(clear, 'click', () => (all.length > 1 ? change(all.filter((v) => v !== via)) : dropVia()));
+  return h('div', 'trip-row via-stop', move, h('label', 'via-name', name, stay, select), clear);
+}
+export function showVias() {
+  const vias = viasOf(journey.via), one = pointOf('via') as JourneyVia | null;
+  setField('via', one ? one.title : '');
+  bodyCls.toggle('via-open', !!one || viaMore);
+  fillStay(viaStay, byId('viaStayText'), one ? one.stayS : 0);
+  viaStay.closest('label')!.hidden = !one;
+  viaRows.forEach((el) => el.remove());
+  viaRows = one ? [] : vias.map(viaRowOf);
+  if (viaRows.length) inputs.via.closest('.trip-row')!.before(...viaRows);
+  viaMarkers.forEach((m, i) => setMarker(m, vias[i] ?? null));
+  updateWhenChip();
+}
+/** A via picked in the field or on the map: in place of the one in the field, or after those there are (`more`: after them anyway). */
+export function putVia(v: JourneyVia, more = false) {
+  const vias = viasOf(journey.via), at = more ? null : pointOf('via') as JourneyVia | null;
+  if (at) return void setVia({ ...v, stayS: at.stayS });
+  let been = 0; // (one you rode past is not gone back to for the new one)
+  while (viaDone(false, been)) been++;
+  if (vias.length - been >= MAX_VIAS) return;
+  setVia(chainVias([...vias.slice(been), v]));
+  if (been) showToast([{ asIs: vias.slice(0, been).map((x) => x.title).join(', ') }, 'is behind you, so it was taken off the trip.'], 6000);
+}
 export function setVia(v: JourneyVia | null, plan = true): true {
   const was = journey.via;
   if (plan) journey.join = null;
-  setField('via', (journey.via = v) ? v.title : '');
-  bodyCls.toggle('via-open', !!v);
-  viaStay.querySelector('option[data-own]')?.remove();
-  viaStay.value = String(v ? v.stayS : 0);
-  if (v && viaStay.selectedIndex < 0) ((o) => ((o.dataset.own = ''), viaStay.add(o)))(new Option(kDur(v.stayS), String(v.stayS), true, true));
-  byId('viaStayText').textContent = v && v.stayS ? `Stay ${kDur(v.stayS)}` : 'No stay';
-  viaStay.closest('label')!.hidden = !v;
-  setMarker(viaMarker, v);
-  updateWhenChip();
+  [journey.via, viaMore] = [v, false];
+  showVias();
   if (plan) bodyCls.remove('via-edit');
-  const origin = journey.origin?.query && (!v || sameEnds(v, was)) ? journey.origin : undefined;
+  const origin = journey.origin?.query && viasKept(v, was) ? journey.origin : undefined;
   return (plan && (planChanged(), journey.dest && !replanVia(was, origin) && startJourney(journey.dest, true, origin)), true);
 }
 /** ('via-edit': under way the fields of a via you have stay, also for its stay, until it is planned or you tap elsewhere) */
 export const openVia = () => (bodyCls.add('via-open', journey.via ? 'via-edit' : 'searching'), updateWhenChip(), journey.via || inputs.via.focus());
-export function dropVia(plan = true) {
-  const was = journey.via;
-  setVia(null, false);
+/** Takes the first via away, or the first `n`. */
+export function dropVia(plan = true, n = 1) {
+  const was = journey.via, rest = viasOf(was)[n] ?? null;
+  setVia(rest, false);
   bodyCls.remove('via-edit');
   if (plan && journey.dest && replanVia(was, journey.origin?.query ? journey.origin : undefined)) return; // (it may come back with the journey)
-  viaDropped();
+  viaDropped(rest);
   renderSheet();
-  if (plan) setVia(null);
+  if (plan) setVia(rest);
 }
 export function choose(r: SearchResult, field = searchState.field) {
   haltSearch(true);
-  if (field === 'via') return void ((viaPlaces() || r.kanteId?.startsWith('st:'))
-    && setVia({ title: r.title, subtitle: r.subtitle, lngLat: r.lngLat, kanteId: r.kanteId, origin: r.origin, stayS: journey.via ? journey.via.stayS : 0 }) && closeSearch());
+  if (field === 'via') {
+    if (!viaPlaces() && !r.kanteId?.startsWith('st:')) return;
+    putVia({ title: r.title, subtitle: r.subtitle, lngLat: r.lngLat, kanteId: r.kanteId, origin: r.origin, stayS: 0 });
+    return closeSearch();
+  }
   if (!saveChoice(r) && (field === 'from' ? setStart(r, true) : showDestinationJourney(r))) rememberChoice(r);
 }
 export const startHere = () => void (Object.assign(journey, { origin: null, query: emptyQuery() }), setVia(null, false), searchState.tripStart && syncStartPoint(null));
@@ -225,6 +280,7 @@ function swapNow() {
   const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };
   if (sameEnds(dest, b)) return void refuseSame('to');
   syncStartPoint(b || null);
+  if (journey.via?.next) setVia(chainVias(viasOf(journey.via).reverse()), false);
   showDestinationJourney(dest, true);
   rememberTrip();
 }
@@ -235,7 +291,7 @@ export function start() {
     ['tNow', () => applyQuery(emptyQuery())], ['tDone', () => applyQuery({ mode: tMode, date: tDate.value, time: tTime.value })],
     ['tripBtn', () => (has('plan-open') ? swapEnds() : placeView.directions ? placeView.directions.go() : setPlanOpen(true))],
     ['tripClose', () => endJourney()], ['jEdit', () => (followLayer.isOpen() ? followLayer.close() : setFollowing(false))], ['tDim', closeTimeSheet],
-    ['viaChip', openVia],
+    ['viaChip', () => (journey.via ? ((viaMore = true), showVias(), inputs.via.focus()) : openVia())],
   ] as [string, () => void][]) on(byId(id), 'click', fn);
   on(document, 'pointerdown', (e) => !inEl(wrap, e.target) && bodyCls.remove('via-edit'));
   tSegBtns().forEach((b) => on(b, 'click', () => setTMode(b.dataset.mode as TimeMode)));
@@ -288,7 +344,7 @@ export function start() {
       activate();
       clearResults();
       haltSearch(true);
-      if (f === 'via') return (journey.via ? dropVia() : closeEmptyVia(), input.blur());
+      if (f === 'via') return (pointOf('via') ? dropVia() : closeEmptyVia(), input.blur());
       if (!settingRole() && !(f === 'to' && journey.dest) && f === 'from' && searchState.tripStart) setStart(null);
       setField(f, '');
       render();
