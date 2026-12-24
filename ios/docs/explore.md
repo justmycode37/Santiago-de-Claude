@@ -40,7 +40,7 @@ only where the other kinds have nothing. In the ski season skiing comes first, e
 - **Day trips**: at most 90 minutes away. One of each sort (museums, castles, zoos, towns, viewpoints, and as one sort parks, bridges and fountains) before a second one of any, in turn one with a door and one in the open; of two within 300 m only one.
   - With a door: from 8 km away, open for an hour once one is there, by its own opening hours (below). Where these cannot be read, or say nothing of holidays on a day that is one, if only in some cantons (26 December), or on 24 December, the row says "check the opening hours",
     comes after those that are open and is suggested for the middle of the day only.
-  - In the open: with an hour of daylight; a viewpoint one walks up to only where there is usually no snow; parks, bridges and fountains at most 30 minutes away. That nobody shuts them is all the app knows, so the row says what it is and never "open".
+  - In the open: with an hour of daylight; a viewpoint one walks up to only where there is usually no snow; parks, bridges and fountains at most 30 minutes away. That nobody shuts them is all the app knows, so the row says what it is and never "open". Early in the morning one is there at 09:00, or from 10 km on leaves at 08:00 at the earliest.
 - **Without stairs or in a wheelchair**: ways signed as barrier-free and places marked accessible, no skiing or biking.
 
 Of hikes the day picks among the eight nearest that hold, of day trips among the nearest three of each sort: another one tomorrow, the same all day. What was shown stays as long as it is true, until one is more than 5 km further on.
