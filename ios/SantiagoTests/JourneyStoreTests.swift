@@ -300,16 +300,19 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(store.awaited)
     }
 
-    /// Nothing is heard live, and the list is planned again: the train is late by the new plan.
+    /// Nothing is heard live, and the list is planned again: the train is late by the new plan, and the way to it starts later.
     func testANewPlanMovesTheReminder() async throws {
         answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40))
         await plan()
         let t = try XCTUnwrap(store.timelines["b"])
         await ask(for: reminder(t))
-        answer(Fx.direct("a", dep: 10), Fx.direct("b", dep: 40, late: 6))
+        var late = Fx.direct("b", dep: 40, late: 6)
+        late.legs[0].walk.dep = Fx.at(43)
+        late.legs[0].walk.arr = Fx.at(45)
+        answer(Fx.direct("a", dep: 10), late)
         await store.refresh()
         let new = try XCTUnwrap(store.timelines["b"])
-        XCTAssertNotEqual(TripReminders.leaveTime(new), TripReminders.leaveTime(t))
+        XCTAssertEqual(TripReminders.leaveTime(new), TripReminders.leaveTime(t).map { $0 + 360 })
         XCTAssertEqual(store.awaited.flatMap { TripReminders.leaveTime($0.timeline) }, TripReminders.leaveTime(new))
     }
 
