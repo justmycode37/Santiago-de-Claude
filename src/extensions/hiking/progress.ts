@@ -1,0 +1,73 @@
+// Where you are along a hike (no DOM): GPS fixes matched to a trail that may pass one place twice, be walked either way or joined midway.
+import { distM, pointAtKm, projectOnSeg, segAt, type Ll } from '../../geo.ts';
+import type { Fix } from '../../gps-filter.ts';
+export interface Line { pts: readonly Ll[]; cum: readonly number[] }
+/** A place you may be at, and the way you may be going (1: to the trail's end); `cost`: how badly it fits the fixes so far. */
+interface Place { km: number; dir: 1 | -1; cost: number }
+export interface Walk {
+  places: Place[]; dir: 1 | -1 | 0;
+  /** Of the last fix on the trail. */
+  t: number;
+  /** Now off the trail: metres to where you left it. */
+  off?: number;
+}
+export interface Progress { km: number; left: number; dir: 1 | -1; arrived: boolean }
+export const MAX_ACC = 60;
+// What a place costs: started afresh, at the start but going the other way, the same elsewhere, not at the start, turning round; and what it takes to be sure.
+const AFRESH = 8, FROM_START = 4, OTHER_WAY = 2, NOT_START = 5, TURN = 6, SURE = 3, PRUNE = 16;
+const BACK_KM = .02, FAST_KM = .05, WALK_KMS = .0015, END_KM = .05, SAME_KM = .15;
+const total = (line: Line) => line.cum.at(-1)!, leftOf = (line: Line, p: Pick<Place, 'km' | 'dir'>) => (p.dir > 0 ? total(line) - p.km : p.km);
+/** The nearest point of each stretch of the trail within `tol` metres. */
+function nearby({ pts, cum }: Line, ll: LngLat, tol: number): { km: number; d: number }[] {
+  const out: { km: number; d: number }[] = [];
+  let open: { km: number; d: number } | null = null;
+  for (let j = 0; j < pts.length - 1; j++) {
+    if (open && distM(ll, pts[j]) > tol) open = null;
+    const { d, t } = projectOnSeg(ll, pts[j], pts[j + 1]);
+    if (d > tol) continue;
+    const at = { km: cum[j] + t * (cum[j + 1] - cum[j]), d };
+    if (!open) out.push(open = at);
+    else if (d < open.d) Object.assign(open, at);
+  }
+  return out;
+}
+const cheapest = (places: readonly Place[], dir?: number) =>
+  places.reduce<Place | null>((a, p) => ((dir && p.dir !== dir) || (a && a.cost <= p.cost) ? a : p), null);
+/** The walk after one more fix; null while you have not been on the trail. */
+export function follow(line: Line, walk: Walk | null, fix: Fix): Walk | null {
+  if (!(fix.acc <= MAX_ACC) || (walk && fix.t <= walk.t)) return walk;
+  const found = nearby(line, fix.ll, Math.max(40, fix.acc + 25));
+  if (!found.length) return walk && { ...walk, off: distM(fix.ll, pointAtKm(line.pts, line.cum, cheapest(walk.places)!.km)) };
+  const dt = walk ? (fix.t - walk.t) / 1000 : 0, slack = .03 + fix.acc / 1000, atStart = found.some((f) => f.km < END_KM);
+  const places = found.flatMap(({ km, d }) => ([1, -1] as const).map((dir): Place => {
+    // Afresh: at the start rather than at the end of a loop, and rather towards the end, unless you are standing at it.
+    let cost = (walk ? AFRESH : 0) + (dir > 0 || total(line) - km < END_KM ? 0 : km < END_KM ? FROM_START : OTHER_WAY) + (atStart && km >= END_KM ? NOT_START : 0);
+    for (const p of walk?.places ?? []) {
+      const moved = km - p.km, tooFast = Math.max(0, Math.abs(moved) - slack - WALK_KMS * dt) / FAST_KM;
+      cost = Math.min(cost, p.cost + (p.dir === dir ? 0 : TURN) + Math.max(0, -moved * dir) / BACK_KM + tooFast);
+    }
+    // (fixes a second apart are off by the same: they count together as one; no single one is enough to be sure)
+    return { km, dir, cost: cost + (walk ? Math.min(1, dt / 10) : 1) * Math.min(2, (d / Math.max(10, fix.acc)) ** 2 / 2) };
+  }));
+  const least = cheapest(places)!.cost, kept = places.map((p) => ({ ...p, cost: p.cost - least })).filter((p) => p.cost < PRUNE);
+  // The way you go: once clear, and then until the other way is clearer still; not carried over to another part of the trail.
+  const lead = (cheapest(kept, -1)?.cost ?? PRUNE) - (cheapest(kept, 1)?.cost ?? PRUNE), top = cheapest(kept)!;
+  const was = walk?.dir ? cheapest(walk.places, walk.dir) : null, now = was && cheapest(kept, was.dir);
+  const dir = Math.abs(lead) >= (walk && walk.dir * lead < 0 ? 2 * SURE : SURE) ? (lead > 0 ? 1 : -1) : now && Math.abs(now.km - was.km) < SAME_KM ? was.dir
+    : kept.every((p) => p.cost >= SURE || Math.abs(leftOf(line, p) - leftOf(line, top)) < SAME_KM) ? top.dir : 0;
+  return { places: kept, t: fix.t, dir };
+}
+/** How far you are; null while the fixes fit places with different ways left. */
+export function progressOf(line: Line, walk: Walk): Progress | null {
+  const best = walk.dir ? cheapest(walk.places, walk.dir) : null;
+  if (!best) return null;
+  const left = leftOf(line, best);
+  const sure = walk.places.every((p) => p.cost >= SURE || Math.abs(p.km - best.km) < SAME_KM || Math.abs(leftOf(line, p) - left) < SAME_KM);
+  return sure ? { km: best.km, left, dir: best.dir, arrived: left < END_KM } : null;
+}
+/** The heights still ahead, in the order you walk them (`kms`: where along the trail each one is). */
+export function heightsAhead(heights: readonly number[], kms: readonly number[], { km, dir }: Pick<Progress, 'km' | 'dir'>): number[] {
+  const i = segAt(kms, km), span = kms[i] - kms[i - 1], t = span > 0 ? Math.max(0, Math.min(1, (km - kms[i - 1]) / span)) : 0;
+  const here = heights[i - 1] + (heights[i] - heights[i - 1]) * t;
+  return [here, ...(dir > 0 ? heights.filter((_, k) => kms[k] > km) : heights.filter((_, k) => kms[k] < km).reverse())];
+}

@@ -10,17 +10,24 @@ import { planLayer } from '../../app/journey-nav.ts';
 import { journey } from '../../app/state.ts';
 import { exitCategory } from '../../app/categories.ts';
 import { showToast } from '../../toast.ts';
-import type { LngLat } from '../../geo.ts';
+import { cumKm, lengthKm, type LngLat } from '../../geo.ts';
+import type { Fix } from '../../gps-filter.ts';
+import { hereNow, takenFix, whenLocated } from '../../app/location.ts';
+import { nowMs } from '../../now.ts';
+import { SETTINGS } from '../../settings.ts';
+import { DEFAULTS } from '../../settings-store.ts';
+import { swissDate, swissHm } from '../../swiss-time.ts';
 import { attrs, dropMap, hashId, mapOn, type ExtensionContext } from '../host.ts';
 import {
-  climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, keptGapKm, ownHeights, parseGpx,
-  routeSign, splitTitle, thin, thinHike, toLv95, type HikePoint,
+  climb, decodeGpx, formatDuration, hikeKm, hikeMinutes, joinParts, keptGapKm, ownHeights, ownKms, parseGpx,
+  PROFILE_POINTS, profileKms, routeSign, splitTitle, thin, thinHike, toLv95, type HikePoint,
 } from './hikes.ts';
+import { follow, heightsAhead, MAX_ACC, progressOf, type Line, type Walk } from './progress.ts';
 
 const API = 'https://api3.geo.admin.ch/rest/services', ROUTES = 'ch.astra.wanderland';
 const ATTRIBUTION = 'Routes © FEDRO, cantons, SchweizMobil · heights © swisstopo';
 const GLYPH = 'M2.5 19.5l6.5-11 4.5 7 2.5-3.5 5.5 7.5zM9 8.5V3.5l3.5 1.5L9 6.5';
-const KEEP_POINTS = 1500, KEEP_CHARS = 2e6, SRC = 'hike', NET = 'hike-net';
+const KEEP_POINTS = 1500, KEEP_CHARS = 2e6, H = 64, STALE_MS = 90_000, OFF_MS = 20_000, TICK_MS = 30_000, FAR_M = 1000, NEAR_M = 300, MAX_GAP = .05, SRC = 'hike', NET = 'hike-net';
 const LAYER_IDS = ['hike-net', 'hike-casing', 'hike-line', 'hike-ends', 'hike-label'];
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 interface RouteRow { id: string; name: string; stretch: string }
@@ -53,11 +60,14 @@ async function routeHike(featureId: string, signal: AbortSignal): Promise<Hike> 
   if (points.length < 2) throw new Error('A route without a line: ' + featureId);
   return { ...rowOf(featureId, j.feature.properties.label), points };
 }
-async function profileHeights(points: readonly HikePoint[], signal: AbortSignal): Promise<number[]> {
-  const geom = JSON.stringify({ type: 'LineString', coordinates: thin(points, 300).map(([lng, lat]) => toLv95(lng, lat)) });
-  return (await getJson<{ alts: { COMB?: number; DTM2?: number; DTM25?: number } }[]>(
-    'profile.json', signal, { method: 'POST', body: qs({ geom, sr: '2056', nb_points: '300' }), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }))
-    .map((p) => p.alts.COMB ?? p.alts.DTM2 ?? p.alts.DTM25 ?? NaN);
+/** The heights along a trail, and where (km) each one is. */
+interface Heights { hs: number[]; kms: number[] }
+const measured = (hs: number[], kms: number[]): Heights => ((ok) => ({ hs: hs.filter(ok), kms: kms.filter((_, i) => ok(hs[i])) }))(Number.isFinite);
+async function profileHeights(points: readonly HikePoint[], signal: AbortSignal): Promise<Heights> {
+  const geom = JSON.stringify({ type: 'LineString', coordinates: thin(points, PROFILE_POINTS).map(([lng, lat]) => toLv95(lng, lat)) });
+  const at = await getJson<{ dist: number; alts: { COMB?: number; DTM2?: number; DTM25?: number } }[]>(
+    'profile.json', signal, { method: 'POST', body: qs({ geom, sr: '2056', nb_points: String(PROFILE_POINTS) }), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  return measured(at.map((p) => p.alts.COMB ?? p.alts.DTM2 ?? p.alts.DTM25 ?? NaN), profileKms(points, at.map((p) => p.dist)));
 }
 type Storage = ExtensionContext['storage'];
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
@@ -142,7 +152,8 @@ const btn = (cls: string, label: string, icon: string, text?: string): HTMLButto
 export function activate(ctx: ExtensionContext): void {
   const { signal, storage } = ctx;
   let mine = readMine(storage), unsaved: Hike[] = [], shown: Hike | null = null, shownCard: Hike | null = null, loading = false;
-  let typing = 0, pick = 0, heights: number[] = [], heightsAre: 'loading' | 'ok' | 'none' = 'loading';
+  let typing = 0, pick = 0, heights: Heights = { hs: [], kms: [] }, heightsAre: 'loading' | 'ok' | 'none' = 'loading';
+  let trek: { key: string; line: Line; walk: Walk | null; seenT: number } | null = null, drawn = '';
   const isUnsaved = (id: string) => unsaved.some((u) => u.id === id), findMine = (id: string) => mine.find((hk) => hk.id === id);
   const channel = () => {
     let n = 0, ac: AbortController | null = null;
@@ -285,44 +296,91 @@ export function activate(ctx: ExtensionContext): void {
     drawMine();
     if (my === pick) openHike(hk.id);
   });
-  const stats = mk('div', 'hk-stats'), profile = mk('div', 'hk-profile'), cardNote = mk('p', 'ps-attr');
+  const stats = mk('div', 'hk-stats'), nowLine = Object.assign(mk('p', 'hk-now'), { hidden: true }), profile = mk('div', 'hk-profile'), here = Object.assign(mk('i', 'hk-here'), { hidden: true }), cardNote = mk('p', 'ps-attr');
   const goBtn = btn('ps-action primary', 'Directions to the start', ICON.go, 'Directions'), swapBtn = btn('ps-action', 'Walk it the other way', ICON.swap, 'Reverse');
   const deleteBtn = btn('ps-action', 'Delete this hike', ICON.trash, 'Delete'), cardSign = mk('span'), cardName = mk('h2', 'ps-card-title'), cardStretch = mk('p', 'ps-summary');
   const cardView = h('div', 'hk-card', Object.assign(h('div', 'ps-card-head', h('div', 'hk-name-row', cardSign, cardName), cardStretch), { translate: false }),
-    stats, profile, h('div', 'ps-actions', goBtn, swapBtn, deleteBtn), cardNote);
+    stats, nowLine, profile, h('div', 'ps-actions', goBtn, swapBtn, deleteBtn), cardNote);
   const stat = (v: string, l: string) => h('div', 'hk-stat', mk('b', null, v), mk('small', null, l));
-  function drawStats(hk: Hike) {
-    const km = hikeKm(hk.points, hk.gapKm), c = heightsAre === 'ok' ? climb(heights) : null, none = heightsAre === 'loading' ? '…' : '–';
-    stats.replaceChildren(stat(`${km.toFixed(1)} km`, 'Distance'), stat(c ? `${c.up} m` : none, 'Up'), stat(c ? `${c.down} m` : none, 'Down'),
-      stat(heightsAre === 'loading' ? '…' : formatDuration(hikeMinutes(km, c?.up ?? 0, c?.down ?? 0)), 'Walking time'));
-    profile.replaceChildren();
-    const hs = heights.filter(Number.isFinite);
-    if (hs.length < 2) return;
-    const lo = Math.min(...hs), hi = Math.max(...hs), span = Math.max(hi - lo, 50), W = 300, H = 64;
-    const xy = heights.map((v, i) => (Number.isFinite(v) ? `${(i / (heights.length - 1) * W).toFixed(1)},${(H - (v - lo) / span * (H - 6) - 3).toFixed(1)}` : '')).filter(Boolean);
-    profile.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Height profile from ${Math.round(lo)} m to ${Math.round(hi)} m">`
-      + `<path class="hk-area" d="M0,${H} L${xy.join(' L')} L${W},${H} Z"/><path class="hk-curve" d="M${xy.join(' L')}"/></svg>`;
-    profile.append(mk('small', 'hk-hi', `${Math.round(hi)} m`), mk('small', 'hk-lo', `${Math.round(lo)} m`));
+  /** Where you are on this trail; none for a file whose gaps nobody walks make up much of it: where they are is not kept. */
+  function trekOn(hk: Hike) {
+    const key = JSON.stringify([hk.id, hk.points[0], hk.points[1]]);
+    const t = trek?.key === key ? trek : (trek = { key, line: { pts: hk.points, cum: cumKm(hk.points) }, walk: null, seenT: 0 });
+    return (hk.gapKm ?? 0) > MAX_GAP * t.line.cum.at(-1)! ? null : t;
   }
-  const setHeights = (hk: Hike, hs: number[]) => {
-    [heights, heightsAre] = [hs, hs.filter(Number.isFinite).length > 1 ? 'ok' : 'none'];
+  function noteFix(fix: Fix | null) {
+    const t = shown && fix && trekOn(shown);
+    if (!t || !(fix.acc <= MAX_ACC)) return;
+    [t.seenT, t.walk] = [fix.t, follow(t.line, t.walk, fix)];
+    if (shownCard) drawStats(shownCard);
+  }
+  const lost = () => !hereNow() || (takenFix()?.t ?? 0) - (trek?.seenT ?? 0) > STALE_MS;
+  type Now = { say: string[]; stats?: [string, string][]; at?: number };
+  function nowOn(hk: Hike): Now | null {
+    const t = trekOn(hk), w = t?.walk, away = w?.off ?? 0;
+    if (!t || !w || away > FAR_M) return null;
+    if (lost()) return { say: ['Waiting for GPS…'] };
+    const off = away > NEAR_M || (away > 0 && t.seenT - w.t >= OFF_MS), p = away > NEAR_M ? null : progressOf(t.line, w), whole = t.line.cum.at(-1)!;
+    if (!p) return { say: [off ? 'Off the trail' : 'Walk on a little to see how far is left.'] };
+    if (p.arrived) return { say: [p.dir > 0 ? 'You have reached the end.' : 'You have reached the start.'], at: p.km };
+    const km = p.left * hikeKm(hk.points, hk.gapKm) / whole, c = heightsAre === 'ok' ? climb(heightsAhead(heights.hs, heights.kms, p)) : null;
+    const min = c && hikeMinutes(km, c.up, c.down) * DEFAULTS.walkKmh / SETTINGS.prefs().walkKmh, none = heightsAre === 'loading' ? '…' : '–';
+    const now = nowMs(), there = min == null ? NaN : Math.ceil((now + min * 60_000) / 300_000) * 300_000;
+    const gone = `${((whole - p.left) * hikeKm(hk.points, hk.gapKm) / whole).toFixed(1)} km from the ${p.dir > 0 ? 'start' : 'end'}`;
+    return {
+      say: [...(off ? ['Off the trail'] : []), gone, ...(min == null ? [] : [`${formatDuration(min)} to go`])], at: p.km,
+      stats: [[`${km.toFixed(1)} km`, 'Still to go'], [c ? `${c.up} m` : none, 'Still up'], [c ? `${c.down} m` : none, 'Still down'],
+        [min == null ? none : swissDate(there) === swissDate(now) ? swissHm(there) : '–', p.dir > 0 ? 'Arrival' : 'At the start']],
+    };
+  }
+  const profileY = (v: number) => ((lo, hi) => H - (v - lo) / Math.max(hi - lo, 50) * (H - 6) - 3)(Math.min(...heights.hs), Math.max(...heights.hs));
+  function drawStats(hk: Hike) {
+    const km = hikeKm(hk.points, hk.gapKm), c = heightsAre === 'ok' ? climb(heights.hs) : null, none = heightsAre === 'loading' ? '…' : '–', now = nowOn(hk);
+    const rows = now?.stats ?? [[`${km.toFixed(1)} km`, 'Distance'], [c ? `${c.up} m` : none, 'Up'], [c ? `${c.down} m` : none, 'Down'],
+      [heightsAre === 'loading' ? '…' : formatDuration(hikeMinutes(km, c?.up ?? 0, c?.down ?? 0)), 'Walking time']];
+    const text = JSON.stringify([rows, now?.say]);
+    if (text !== drawn) {
+      stats.replaceChildren(...rows.map(([v, l]) => stat(v, l)));
+      nowLine.replaceChildren(...(now?.say ?? []).flatMap((x, i) => [...(i ? [' · '] : []), mk('span', null, x)]));
+      [drawn, nowLine.hidden] = [text, !now];
+    }
+    here.hidden = now?.at == null || heightsAre !== 'ok';
+    if (!here.hidden) {
+      const at = now!.at!, whole = trek!.line.cum.at(-1)!;
+      Object.assign(here.style, { left: `${at / whole * 100}%`, top: `${profileY(heightsAhead(heights.hs, heights.kms, { km: at, dir: 1 })[0])}px` });
+    }
+  }
+  function drawProfile(hk: Hike) {
+    const { hs, kms } = heights, W = 300;
+    profile.replaceChildren();
+    if (hs.length < 2) return;
+    const lo = Math.min(...hs), hi = Math.max(...hs), whole = lengthKm(hk.points) || 1;
+    const xy = hs.map((v, i) => `${(kms[i] / whole * W).toFixed(1)},${profileY(v).toFixed(1)}`), [x0, x1] = [xy[0], xy.at(-1)!].map((p) => p.split(',')[0]);
+    profile.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Height profile from ${Math.round(lo)} m to ${Math.round(hi)} m">`
+      + `<path class="hk-area" d="M${x0},${H} L${xy.join(' L')} L${x1},${H} Z"/><path class="hk-curve" d="M${xy.join(' L')}"/></svg>`;
+    profile.append(mk('small', 'hk-hi', `${Math.round(hi)} m`), mk('small', 'hk-lo', `${Math.round(lo)} m`), here);
+  }
+  const setHeights = (hk: Hike, hs: Heights) => {
+    [heights, heightsAre] = [hs, hs.hs.length > 1 ? 'ok' : 'none'];
+    drawProfile(hk);
     drawStats(hk);
   };
   async function loadHeights(hk: Hike) {
     heightsAre = 'loading';
-    const fileHeights = ownHeights(hk.points);
-    if (fileHeights.length && hk.points.filter((p) => p[2] != null).length > hk.points.length * .8) return setHeights(hk, fileHeights);
+    const fileHeights = ((hs) => measured(hs, hs.length ? ownKms(hk.points) : []))(ownHeights(hk.points));
+    if (fileHeights.hs.length && hk.points.filter((p) => p[2] != null).length > hk.points.length * .8) return setHeights(hk, fileHeights);
+    drawProfile(hk);
     drawStats(hk);
     const q = hikeAsk.fresh();
     try {
       const hs = await profileHeights(hk.points, q.signal);
-      if (hikeAsk.current(q.id) && shownCard === hk) setHeights(hk, hs.filter(Number.isFinite).length > 1 ? hs : fileHeights);
+      if (hikeAsk.current(q.id) && shownCard === hk) setHeights(hk, hs.hs.length > 1 ? hs : fileHeights);
     } catch (e) {
       if (hikeAsk.current(q.id) && shownCard === hk && !isAbort(e)) setHeights(hk, fileHeights);
     }
   }
   function showCard(hk: Hike) {
-    [shownCard, shown, heights, title.textContent, sub.textContent, backBtn.hidden] = [hk, hk, [], 'Hikes', '', false];
+    [shownCard, shown, heights, title.textContent, sub.textContent, backBtn.hidden] = [hk, hk, { hs: [], kms: [] }, 'Hikes', '', false];
     [cardName.textContent, cardStretch.textContent, deleteBtn.hidden, body.scrollTop] = [hk.name, hk.stretch, !isGpx(hk.id), 0];
     cardNote.textContent = hk.id.startsWith('s:') ? ATTRIBUTION : 'From your GPX file. Heights © swisstopo where the file has none.';
     const s = signFor(hk.id, 'hk-sign big');
@@ -332,6 +390,7 @@ export function activate(ctx: ExtensionContext): void {
     clearTimeout(typing);
     listAsk.drop();
     loadHeights(hk);
+    noteFix(hereNow() && takenFix());
     showNetwork(false);
     drawTrail(hk);
     fitHike(hk);
@@ -352,7 +411,10 @@ export function activate(ctx: ExtensionContext): void {
     const flipped: Hike = { ...hk, points: [...hk.points].reverse(), stretch: hk.stretch.split(' – ').reverse().join(' – ') };
     if (isGpx(hk.id) && !updateMine(hk.id, (l) => l.map((m) => (m.id === hk.id ? flipped : m)), 'Could not save that on this device.')) return;
     [shownCard, shown, cardStretch.textContent] = [flipped, flipped, flipped.stretch];
-    if (heightsAre === 'loading') loadHeights(flipped); else setHeights(flipped, heights.slice().reverse());
+    const whole = lengthKm(hk.points);
+    if (heightsAre === 'loading') loadHeights(flipped);
+    else setHeights(flipped, { hs: heights.hs.slice().reverse(), kms: heights.kms.map((x) => whole - x).reverse() });
+    noteFix(hereNow() && takenFix());
     drawTrail(flipped);
   });
   ctx.listen(deleteBtn, 'click', () => {
@@ -486,11 +548,22 @@ export function activate(ctx: ExtensionContext): void {
     if (isOpen()) return void (!planLayer.isOpen() && closeAll());
     if (shown && (Math.abs(d.lngLat[0] - shown.points[0][0]) > 1e-6 || Math.abs(d.lngLat[1] - shown.points[0][1]) > 1e-6)) clearTrail();
   });
+  // (a listener hears of a fix before it is known whether it is taken)
+  ctx.contribute('position', (fix) => queueMicrotask(() => { if (!signal.aborted && takenFix()?.t === fix.t) noteFix(takenFix()); }));
+  /** Without a new fix the time of arrival still moves; and back out of the pocket, a new one is asked for. */
+  const tick = () => {
+    if (document.hidden || !shownCard || !trek?.walk) return;
+    if (lost()) void whenLocated();
+    drawStats(shownCard);
+  };
+  const ticking = setInterval(tick, TICK_MS);
+  ctx.listen(document, 'visibilitychange', tick);
   ctx.contribute('journey.ended', () => { if (!isOpen()) clearTrail(); });
   ensureLayers();
   mapOn(ctx, map, [['moveend', onMove], ['styledata', ensureLayers]]);
   ctx.onDispose(() => {
     stopPending();
+    clearInterval(ticking);
     sheet.remove();
     [trail, netShown] = [EMPTY, false];
     dropMap(map, LAYER_IDS, [SRC, NET]);

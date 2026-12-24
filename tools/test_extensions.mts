@@ -12,6 +12,8 @@ import * as SC from '../src/extensions/sport-core.ts';
 import type { History as SkiHistory, LngLat as ExtLL, SkiArea, SkiLift as Lift, Tracker as SkiTracker } from '../src/extensions/sport-core.ts';
 import { Bikes } from '../src/kante-api.ts';
 import * as HK from '../src/extensions/hiking/hikes.ts';
+import * as HP from '../src/extensions/hiking/progress.ts';
+import { cumKm, offset, pointAtKm } from '../src/geo.ts';
 import { fromSwiss, nextDay, swissParts } from '../src/swiss-time.ts';
 import type { Fix } from '../src/gps-filter.ts';
 import { SRC_URL, anyProxy, assert, eq, finish, group, loadMod, memStorage, nothing, settle, stubExports, test, testAsync, tick, withGlobals, withMocks } from './test-util.mts';
@@ -907,6 +909,77 @@ test('GPX parsing, CDATA/namespaces/speed, decoding, routeSign, splitTitle, thin
     HK.formatDuration(152), HK.formatDuration(120), HK.formatDuration(2)],
   [{ n: 2, kind: 'National' }, { name: 'Gantrisch-Panoramaweg', stretch: 'Plaffeien (Zollhaus) – Gurnigelbad' },
     [[-1, 0], [0, 0], [0, 0], [1, 0], [1, 0], [2, 0]], [0, 1, 1, 2, 2, 3], 0, { up: 0, down: 0 }, { up: 250, down: 50 }, 120, 150, '2 h 30 min', '2 h', '5 min']);
+});
+
+/** Trails in kilometres east and north of 8, 47. */
+const hikeLine = (...xy: [number, number][]): HP.Line => {
+  const corners = xy.map(([x, y]) => offset([8, 47], x * 1000, y * 1000)), at = cumKm(corners), n = Math.round(at.at(-1)! / 0.02);
+  const pts = Array.from({ length: n + 1 }, (_, i) => pointAtKm(corners, at, (at.at(-1)! * i) / n));
+  return { pts, cum: cumKm(pts) };
+};
+/** Walks `kms` one after the other at 4 km/h, a fix every 10 s and a few metres off; `gapS`: how long the phone was away before. */
+const hikeWalk = (line: HP.Line, kms: [from: number, to: number, gapS?: number][], walk: HP.Walk | null = null) => {
+  let t = walk?.t ?? 1e12, i = 0;
+  const seen: (HP.Progress | null)[] = [];
+  for (const [from, to, gapS = 10] of kms) {
+    t += (gapS - 10) * 1000;
+    const n = Math.max(1, Math.round(Math.abs(to - from) / (4 / 360)));
+    for (let k = 0; k <= n; k++) {
+      const ll = offset(pointAtKm(line.pts, line.cum, from + ((to - from) * k) / n), 6 * Math.sin(++i), 6 * Math.cos(i * 1.7));
+      walk = HP.follow(line, walk, { ll, acc: 10, t: t += 10_000 });
+      seen.push(walk && HP.progressOf(line, walk));
+    }
+  }
+  return { walk: walk!, seen, last: seen.at(-1) };
+};
+const hikeSays = (p: HP.Progress | null | undefined) => (p ? `${p.left.toFixed(1)} left, ${p.dir > 0 ? 'to the end' : 'to the start'}${p.arrived ? ', there' : ''}` : 'unsure');
+const LOOP = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0]); // 8 km
+const BACK = hikeLine([0, 0], [4, 0], [0, 0]); // 4 km there, 4 km back
+const HAIRPIN = hikeLine([0, 0], [1, 0], [1, 0.03], [0, 0.03], [0, 0.06], [1, 0.06]); // 3 legs 30 m apart
+test('a hike: what is left on a loop, there and back, and between hairpins', () => {
+  const run = (line: HP.Line, ...kms: [number, number, number?][]) => hikeSays(hikeWalk(line, kms).last);
+  eq([run(LOOP, [0, 0]), run(LOOP, [0, 3]), run(LOOP, [0, 8]), run(LOOP, [8, 7]), run(LOOP, [5, 6]), run(LOOP, [6, 5])],
+    ['8.0 left, to the end', '5.0 left, to the end', '0.0 left, to the end, there', '7.0 left, to the start', '2.0 left, to the end', '5.0 left, to the start']);
+  eq([run(BACK, [0, 0]), run(BACK, [0, 3]), run(BACK, [0, 5]), run(BACK, [0, 8]), run(BACK, [2, 2]), run(BACK, [2, 2.2]), run(BACK, [6, 6.2])],
+    ['8.0 left, to the end', '5.0 left, to the end', '3.0 left, to the end', '0.0 left, to the end, there', 'unsure', '5.8 left, to the end', '1.8 left, to the end']);
+  // Turned round before the far end: what is left is the way back, not the way on.
+  eq([run(BACK, [0, 3], [3, 2]), run(HAIRPIN, [0, 1.56]), run(HAIRPIN, [0, 2.56])], ['2.0 left, to the start', '1.5 left, to the end', '0.5 left, to the end']);
+  // Never a wrong number on the way.
+  for (const [line, to] of [[LOOP, 8], [BACK, 8], [HAIRPIN, 3.06]] as const) {
+    const { seen } = hikeWalk(line, [[0, to]]);
+    const off = seen.filter((p, k) => p && Math.abs(line.cum.at(-1)! - (to * k) / (seen.length - 1) - p.left) > 0.12).length;
+    assert(!off && seen.filter(Boolean).length > seen.length * 0.9, `${off} wrong, ${seen.filter(Boolean).length} of ${seen.length} shown`);
+  }
+});
+test('a hike: the phone back out of the pocket, breaks, and off the trail', () => {
+  // Away for 45 min: 3 km on, past the far end; or for 5 min only: 300 m on, still before it.
+  eq([[1, 4, 2700], [2.8, 5.8, 2700], [3.4, 3.7, 270]].map(([a, b, s]) => hikeSays(hikeWalk(BACK, [[0, a], [b, b, s]]).last)),
+    ['4.0 left, to the end', '2.2 left, to the end', '4.3 left, to the end']);
+  // Away for 2 h on a there-and-back, seen 500 m from where it was last: a long rest, or already on the way back? Not said until you walk on.
+  const rest = hikeWalk(BACK, [[0, 3.5], [3.5, 3.5, 60], [3.4, 3.4, 600]]);
+  assert(!rest.last || Math.abs(rest.last.left - 4.6) < 0.1, hikeSays(rest.last));
+  // An hour on a bench by the trail changes nothing.
+  const bench = hikeWalk(LOOP, [[0, 3], ...Array.from({ length: 180 }, (): [number, number] => [3, 3])]);
+  assert(bench.seen.slice(-300).every((p) => p && Math.abs(p.left - 5) < 0.05 && p.dir > 0));
+  const { walk } = hikeWalk(LOOP, [[0, 3]]), at = (km: number, side: number) => offset(pointAtKm(LOOP.pts, LOOP.cum, km), side, 0);
+  const hut = HP.follow(LOOP, walk, { ll: at(3, 200), acc: 10, t: walk.t + 300_000 })!;
+  assert(Math.abs(hut.off! - 200) < 15 && hikeSays(HP.progressOf(LOOP, hut)) === '5.0 left, to the end');
+  eq([hikeSays(hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).last), hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).walk.off], ['4.8 left, to the end', undefined]);
+  // Too coarse to use, or never on the trail: nothing.
+  eq([HP.follow(LOOP, walk, { ll: at(5, 0), acc: 200, t: walk.t + 10_000 }) === walk, HP.follow(LOOP, null, { ll: at(3, 900), acc: 5, t: 1 })], [true, null]);
+});
+test('a hike: its heights are where they were measured', () => {
+  // 1 km straight in 2 points, then 1 km of bends in 598 that the thinned line cuts short.
+  const pts: HK.HikePoint[] = [[8, 47], ...Array.from({ length: 598 }, (_, i): HK.HikePoint => [...offset([8, 47], i % 2 ? 1.5 : 0, 1000 + i * 0.7), 500 + i] as HK.HikePoint)];
+  const kms = HK.profileKms(pts, [0, 500, 1000, 1000 + 597 * 0.7]), whole = HK.hikeKm(pts), own = HK.ownKms(pts);
+  assert(Math.abs(kms[1] - 0.5) < 0.02 && Math.abs(kms[2] - 1) < 0.02 && Math.abs(kms[3] - whole) < 1e-9 && whole > 1.9, `${kms} of ${whole}`);
+  assert(own.length === HK.ownHeights(pts).length && Math.abs(own[0] - 1) < 0.01 && Math.abs(own.at(-1)! - whole) < 1e-9);
+});
+test('a hike: the heights ahead, either way', () => {
+  const hs = [500, 700, 600, 900], kms = [0, 1, 3, 4];
+  const say = (km: number, dir: 1 | -1) => HP.heightsAhead(hs, kms, { km, dir });
+  eq([say(0, 1), say(2, 1), say(2, -1), say(4, 1), say(4, -1), HK.climb(say(2, 1))],
+    [[500, 700, 600, 900], [650, 600, 900], [650, 700, 500], [900], [900, 600, 700, 500], { up: 300, down: 50 }]);
 });
 
 const python = process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');

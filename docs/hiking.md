@@ -1,7 +1,8 @@
 # Hiking (add-on)
 
 Switzerland's signed hiking routes and your own GPX hikes, on a sheet over the map, with the journey to the start.
-Code: `src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the arithmetic), `hiking.css`; tests:
+Code: `src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the arithmetic,
+`progress.ts` where you are along a trail), `hiking.css`; tests:
 `tools/test_extensions.mts`.
 
 ## Using it
@@ -19,10 +20,32 @@ Code: `src/extensions/hiking/` (`index.ts` the sheet and the map, `hikes.ts` the
   walking time and height profile. **Directions** plans the journey to its first point with the app's
   journey planner; the trail stays on the map through that journey, so you see where to walk once there.
   **Reverse** walks it the other way; **Delete** removes an imported hike.
+- While you walk it, the card shows what is left instead ("On the way" below).
 - Back closes the card, then the sheet. `#hikes` and `#hike/<id>` are their addresses (reload, links); a link while
   the add-on is off offers it in Settings › Add-ons. Opening Hikes again while a trail is kept opens its card (and
   ends a journey on screen); closing the sheet takes the trail off the map (a journey started with it open, e.g. a
   place picked in the search, closes it), and so do ending that journey and planning one elsewhere.
+
+## On the way
+
+With GPS and the hike's card open, once you are on the trail the card shows the distance, climb and descent still ahead,
+the time you will arrive, how far you are from the start and the time to go; a dot on the height profile is you. It starts
+by itself, anywhere on the trail. Walked the other way, it counts to the start.
+
+- **Time**: the hike's own estimate for what is left, at your walking speed (Settings; "Normal" is the estimate as it
+  is), without breaks, to 5 min. No time of arrival without heights, nor when it would be another day.
+- **Matching** (`follow`): a trail may pass one place twice (loops, there and back, hairpins), so every place on it near
+  a fix is kept, for each way of walking, with a cost: how far the fix is, going backwards, turning round, going faster
+  than on foot. The figures show only while all likely places have the same way left; else the card asks you to walk on
+  a little (20 to 120 m). Nothing counts on the fixes in between, so after a time without GPS (a web page gets none with
+  the screen off) the next one is enough, or the next few where the trail passes twice.
+- **Off the trail** (over 40 m, more with coarse GPS): the figures stay up to 300 m from where you left it, for a break;
+  farther they go. GPS worse than ±60 m is not used; after 90 s without a better fix the card waits for one.
+- Not for a GPX file whose gaps are over 5 % of its length: where they are is not kept, so what is left is not known.
+- Where you are is only in memory: a reload finds you again from the next fixes.
+
+The height profile's points are placed by where they were measured (`profileKms`): swisstopo measures along the thinned
+line, which cuts the bends.
 
 ## Data
 
@@ -69,5 +92,4 @@ imported again).
 
 ## Not done
 
-Tapping a route on the map (the map's taps are core's), your progress along a trail while walking it, the trail
-network's yellow paths (`ch.swisstopo.swisstlm3d-wanderwege`) and KML or GeoJSON import.
+Tapping a route on the map (the map's taps are core's), recording your walk, the trail network's yellow paths (`ch.swisstopo.swisstlm3d-wanderwege`) and KML or GeoJSON import.
