@@ -201,7 +201,7 @@ Names are ours too in the world ([below](#names)).
 - Colour: roofs and walls in the neutrals of the map, light and dark; the two sides of a roof, and walls, differ by how they lie to the sun. A station's walls
   have a breath of petrol, its roofs are like everybody's: a tinted flat roof looks like water. Roofs without walls (`Offenes Gebaeude`, `Flugdach`: the Baldachin in Bern) are a
   sheet of light grey one sees a quarter through (one of the four samples of a pixel stays open, so nothing has to be sorted), with a soft shadow on the ground. Photos on roofs only in satellite, and last of all: up to about 15 m of height; higher ones lean in the photo (the Prime Tower's roof lies 14 m beside
-  its foot) and get their mean colour.
+  its foot) and get the colour around, softer with the height. Walls, which no photo from above shows, are plaster with a third of their roof's colour.
 - A cell is about 120 × 110 m in `sb3_0`, on average 80 KB on the graphics chip; at most 96 MB are kept.
 - Baked contact shade everywhere. A soft shadow from one sun only once a phone has shown there is room for it, and none in satellite, whose photos have their own.
 
