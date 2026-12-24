@@ -1,4 +1,4 @@
-import CoreGraphics
+import Foundation
 
 /// How the page looks behind the open side menu (docs/layout.md): softly blurred all over, and strongly where the menu's words are, as far as
 /// each of them reaches. Its colours stay. One connected shape with wide soft ends, made of the words' own places: right in every language
