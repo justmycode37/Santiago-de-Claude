@@ -13,11 +13,11 @@ final class SavePlaceTests: XCTestCase {
         app.launch()
     }
 
-    /// (the card has come to rest)
     @MainActor private func openCard() {
         open("place-sight")
-        XCTAssertTrue(app.staticTexts["Zytglogge"].firstMatch.waitForExistence(timeout: 20))
-        sleep(2)
+        let head = app.staticTexts["Zytglogge"].firstMatch
+        XCTAssertTrue(head.waitForExistence(timeout: 20))
+        rest(of: head)
     }
 
     /// The search with nothing typed: Home, Work and the starred places are its first row. (Not by the side menu: while that is open the app

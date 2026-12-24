@@ -30,7 +30,7 @@ final class OpenPlaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 10) && head.exists)
         let pin = app.buttons.matching(NSPredicate(format: "label == %@ AND selected == YES", name)).firstMatch
         XCTAssertTrue(pin.waitForExistence(timeout: 10), "no pin on the map")
-        sleep(3) // (the card and the map have come to rest)
+        rest(of: pin, head)
         let screen = app.frame, at = pin.frame, card = head.frame
         XCTAssertTrue(at.minY > 50 && at.maxY < card.minY - 10 && at.minX >= 0 && at.maxX <= screen.maxX, "the pin is at \(at), the card's name at \(card)")
         let picture = XCTAttachment(screenshot: app.screenshot())
