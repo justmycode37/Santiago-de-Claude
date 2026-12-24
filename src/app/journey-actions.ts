@@ -15,7 +15,7 @@ import { renderSheet, walkDirections } from './sheet-content.ts';
 import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
 import { lengthKm } from '../geo.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
-import { linkPage, namedForAll, shareRecord, sharedJourneyUrl, shortShareUrl, type JourneyDest, type SharedJourney } from '../shared-journey.ts';
+import { linkPage, namedForAll, shareRecord, sharedJourneyUrl, shortShareUrl, viasOf, type JourneyDest, type JourneyVia, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
@@ -108,16 +108,17 @@ export function shownJourney(): SharedJourney | null {
 }
 /** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. */
 function journeyForAll(s: SharedJourney): SharedJourney {
-  const rides = rideSteps(), first = rides[0], last = rides.at(-1), v = s.via && viaStep(journey.steps, s.via.kanteId);
+  const rides = rideSteps(), first = rides[0], last = rides.at(-1), vias = viasOf(s.via), at = (v?: JourneyVia) => (v ? viaStep(journey.steps, v.kanteId, viasOf(v).length)?.i : undefined);
+  const v0 = at(vias[0]), v1 = at(vias.at(-1));
   const stop = (c: StopCall | undefined, viaThere: boolean): JourneyDest | undefined => {
     const q = c?.quay, title = c && stopName(c);
-    return !q?.pos || !title || viaThere || (!!s.via?.kanteId && s.via.kanteId === q.stationId) ? undefined
+    return !q?.pos || !title || viaThere || vias.some((v) => !!v.kanteId && v.kanteId === q.stationId) ? undefined
       : { title, lngLat: ll(q.pos), ...(q.stationId.startsWith('st:') && { kanteId: q.stationId }) };
   };
-  const board = stop(first?.s.from, !!v && v.i < journey.steps.indexOf(first)), alight = stop(last?.s.to, !!v && v.i > journey.steps.indexOf(last!));
+  const board = stop(first?.s.from, v0 != null && v0 < journey.steps.indexOf(first)), alight = stop(last?.s.to, v1 != null && v1 > journey.steps.indexOf(last!));
   const out = namedForAll(s, board, alight), off = !!board && out.from === board, on = !!alight && out.to === alight;
-  const at = s.mode === 'dep' ? off && planMs(first.s.from, 'dep') : on && planMs(last!.s.to, 'arr');
-  return { ...out, at: at ? Math.floor(at / 1000) + (s.mode === 'dep' ? -60 : 60) : s.at,
+  const when = s.mode === 'dep' ? off && planMs(first.s.from, 'dep') : on && planMs(last!.s.to, 'arr');
+  return { ...out, at: when ? Math.floor(when / 1000) + (s.mode === 'dep' ? -60 : 60) : s.at,
     description: journeyDescription().replace(/^\S+ – \S+/, `${fmtTime(off ? first.t0 : journeyStart())} – ${fmtTime(on ? last!.t1 : journeyEnd())}`) };
 }
 export async function shareJourney() {
@@ -128,7 +129,7 @@ export async function shareJourney() {
     if (!dest || !origin || (!conn && !journey.shared)) return;
     const shown = shownJourney(), shared = shown ? journeyForAll(shown) : namedForAll(journey.shared!);
     const title = `${shared.from.title} to ${shared.to.title}`;
-    const text = `${title}: ${shared.description || sharedWhen(shared)}`, key = JSON.stringify(shareRecord(shared));
+    const text = `${title}: ${shared.description || sharedWhen(shared)}`, key = JSON.stringify([shareRecord(shared), shared.via?.next]);
     const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);
     lastShare = { key, url, until: url.includes('#r=') ? Date.now() + 60000 : Infinity };
     sharing = false;
@@ -155,7 +156,8 @@ async function copyText(text: string) {
 const page = () => linkPage(location.href, window.APP_CONFIG?.appUrl);
 async function shareUrl(shared: SharedJourney) {
   const p = page();
-  if (!(p !== location.href && (KANTE.fromLink || typeof window.APP_CONFIG?.kanteUrl === 'string'))) {
+  // The engine keeps one via with a short link: a trip with more goes as a long one, which has them all.
+  if (!shared.via?.next && !(p !== location.href && (KANTE.fromLink || typeof window.APP_CONFIG?.kanteUrl === 'string'))) {
     try {
       const rec = shareRecord(shared);
       const { id, app } = await KANTE.shareSave(rec).catch((e) =>

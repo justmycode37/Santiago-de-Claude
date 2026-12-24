@@ -1,7 +1,7 @@
 import { trainSplit } from '../train-split.ts';
 import { userLngLat } from './location.ts';
 import { lineDrawn } from './quick-line.ts';
-import { stopName, stopUic, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { stopName, stopUic, viasAt, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { platformOf } from './live-vehicles.ts';
 import { dateValue } from './trip-ends.ts';
 import { bearingDeg, distKm, pathBearing } from '../geo.ts';
@@ -65,11 +65,11 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
   if (st.type === 'walk' && st.next) {
     const key = s3Key(st.next.from), here = searchState.tripStart || planned || st.via ? null : userLngLat, start = here || st.lines[0]?.[0];
     const to = s3End(st.next.from, st.nextRide?.depAt), far = start && to.ll && distKm(start, to.ll) > S3_NEAR_KM;
-    const from = start ? (far ? { ll: start, label: 'the way in' } : here ? { ll: start } : { ll: start, label: st.via ? journey.via?.title || 'Via' : 'the start' }) : null;
+    const from = start ? (far ? { ll: start, label: 'the way in' } : here ? { ll: start } : { ll: start, label: st.via ? viasAt(st)[0]?.title || 'Via' : 'the start' }) : null;
     return key && from ? { key, from, to } : null;
   }
   if (st.type === 'walk') {
-    const key = st.from ? s3Key(st.from.to) : null, end = (st.via === 'to' ? journey.via?.lngLat || st.toLL : journey.dest?.lngLat) || st.lines.at(-1)?.at(-1) || null;
+    const key = st.from ? s3Key(st.from.to) : null, end = (st.via === 'to' ? viasAt(st)[0]?.lngLat || st.toLL : journey.dest?.lngLat) || st.lines.at(-1)?.at(-1) || null;
     return key && end ? { key, from: s3End(st.from!.to, st.prevRide?.arrAt), to: { ll: end, label: st.toName } } : null;
   }
   if (st.type !== 'change') return null;

@@ -34,7 +34,7 @@ const tripPin = (kind: SearchField, draggable = true) => {
   n.setAttribute('aria-hidden', 'true');
   return new maplibregl.Marker({ element: n, anchor: 'bottom', offset: [0, 2], draggable });
 };
-export const destMarker = tripPin('to'), startMarker = tripPin('from'), viaMarker = tripPin('via', false);
+export const destMarker = tripPin('to'), startMarker = tripPin('from'), viaMarkers = [0, 1, 2].map(() => tripPin('via', false));
 const ic = (c: string, svg: string, fg?: string): SearchIcon => ({ color: `var(--${c})`, ...(fg ? { fg } : {}), svg });
 const PIN_SVG = '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>';
 export const KIND: Partial<Record<SearchKind, SearchIcon>> & { other: SearchIcon } = {
