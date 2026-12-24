@@ -5,6 +5,7 @@ import simd
 /// The land: swisstopo's terrain, from the horizon to the pavement.
 final class LandPart: WorldPart, WorldGround {
     let store = LandStore(), picture: GroundPicture
+    private weak var world: WorldContext?
     private var tree = LandTree()
     private var pipeline: (any MTLRenderPipelineState)?
     private var source: Int?
@@ -23,6 +24,8 @@ final class LandPart: WorldPart, WorldGround {
     /// How far the land that is drawn may be from the finest that is there: metres for each metre from the eye.
     private(set) var slack = 0.0
     func height(at p: CLLocationCoordinate2D) -> Double? { store.height(at: p) }
+    var version: Int { store.version }
+    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { { [slots = store.slots] in LandStore.height(at: $0, slots) } }
     func off(at p: CLLocationCoordinate2D) -> Double? { store.off(at: p) }
 
     func build(_ gpu: WorldGPU) async throws {
@@ -32,6 +35,7 @@ final class LandPart: WorldPart, WorldGround {
     }
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         let feed = world.feed, gpu = world.gpu
         if source == nil {
             source = feed.add(LandSource()) { [weak self] key, blob in
@@ -43,10 +47,10 @@ final class LandPart: WorldPart, WorldGround {
         store.used(tree.visited, gpu.ring.frame)
         slack = finest * world.quality.error / 2 * tree.strain / frame.focal
         // (what is wanted changes slowly: asked ten times a second, or when something came; never left out at the end)
-        let due = frame.time - asked > 0.1 || seen != store.version
+        let due = frame.time - asked > 0.1 || seen != store.version, isFull = frame.time - store.full < gpu.arena.pause
         if let source, due {
             (asked, seen) = (frame.time, store.version)
-            let list = tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
+            let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
             if keys != wanted || frame.time - told > 1 { (wanted, told) = (keys, frame.time); feed.want(source, list) }
         }
         let paints = picture.prepare(frame, world, store, isBusy: due)
@@ -56,7 +60,7 @@ final class LandPart: WorldPart, WorldGround {
         world.triangles += tree.triangles
         world.calls += tree.runs.count
         // (only for what was not asked for yet: what is on its way wakes the map when it comes, and what cannot be had lets it rest)
-        if !due, tree.wishes.contains(where: { !wanted.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
+        if !due, !isFull, tree.wishes.contains(where: { !wanted.contains($0.key) && !store.isComing($0.key) }) { world.soon(0.11) }
         return paints || tree.moving
     }
 
@@ -81,11 +85,13 @@ final class LandPart: WorldPart, WorldGround {
         }
     }
 
-    /// What is on the screen stays, and half of the rest.
+    /// What is on the screen stays, and half of the rest; when nobody sees the world only what the app has itself: with that it begins again.
     func shrink() {
-        if let gpu { store.shrink(to: store.limit / 2, gpu) }
+        if let gpu { if world?.isSeen == false { store.clear(gpu) } else { store.shrink(to: store.limit / 2, gpu) } }
         picture.shrink()
     }
+
+    func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu) } }
 
     var numbers: (tiles: Int, triangles: Int, draws: Int, bytes: Int, strain: Double) { (tree.tiles, tree.triangles, tree.runs.count, store.bytes, tree.strain) }
 }

@@ -35,6 +35,9 @@ nonisolated struct GroundPages: Sendable {
 
     /// What the pages are to show. Those that show something else stay until their own picture has come, each in its place.
     private(set) var look = 0
+    /// What those above a level show, where that is not the same: bridges are left out of the fine ones only.
+    private var coarse = (below: 0, look: 0)
+    private func look(of k: TileKey) -> Int { Int(k.level) < coarse.below ? coarse.look : look }
 
     /// By layer.
     private(set) var layers: [Page?]
@@ -104,7 +107,7 @@ nonisolated struct GroundPages: Sendable {
                 layers[i]!.used = count
                 if let b = layers[i]!.born, frame.time - b < Self.fade { moving = true; hold(k, count) }
                 // (another look: there is something to be seen, so the nearest first)
-                if layers[i]!.look != look { wishes.append(Wish(key: k, rank: TileQueue.rank(away: away))) }
+                if layers[i]!.look != look(of: k) { wishes.append(Wish(key: k, rank: TileQueue.rank(away: away))) }
             } else {
                 hold(k, count)
                 wishes.append(Wish(key: k, rank: TileQueue.rank(away: away) * (isGround ? 0.05 : 1)))
@@ -113,7 +116,7 @@ nonisolated struct GroundPages: Sendable {
         // (all that is seen is there: what still has the old look must not come up later)
         if isMixed, wishes.isEmpty {
             isMixed = false
-            for i in layers.indices where layers[i].map({ $0.look != look }) ?? false { free(i) }
+            for i in layers.indices where layers[i].map({ $0.look != look(of: $0.key) }) ?? false { free(i) }
         }
         wishes.sort { $0.rank < $1.rank }
         let load = Double(wanted) / Double(layers.count)
@@ -139,7 +142,7 @@ nonisolated struct GroundPages: Sendable {
     /// A layer for a page whose picture is copied in this frame: its own if it shows another look, a free one, or that of the page that was of no use for
     /// longest. nil: all of them are on the screen. Always before `fill`: then the frame's table does not name the page that had it any more.
     mutating func take(_ k: TileKey, count: Int) -> Int? {
-        if let i = home[k] { return layers[i]!.look == look ? nil : i }
+        if let i = home[k] { return layers[i]!.look == look(of: k) ? nil : i }
         var best: Int?
         for i in layers.indices {
             guard let p = layers[i] else { best = i; break }
@@ -147,7 +150,7 @@ nonisolated struct GroundPages: Sendable {
         }
         guard let i = best else { return nil }
         if let old = layers[i] { home[old.key] = nil }
-        layers[i] = Page(key: k, born: nil, used: count, look: look)
+        layers[i] = Page(key: k, born: nil, used: count, look: look(of: k))
         home[k] = i
         version += 1
         return i
@@ -160,16 +163,16 @@ nonisolated struct GroundPages: Sendable {
     mutating func made(_ k: TileKey, at time: Double, count: Int = 0) {
         guard let i = home[k] else { return }
         layers[i]!.born = layers[i]!.born ?? time
-        (layers[i]!.look, layers[i]!.made) = (look, count)
+        (layers[i]!.look, layers[i]!.made) = (look(of: k), count)
         version += 1
     }
 
     /// A frame was lost, and what it was to copy with it: those pages are made again.
     mutating func lost(_ count: Int) { for i in layers.indices where layers[i].map({ $0.born != nil && $0.made == count }) ?? false { free(i) } }
 
-    /// The pages are to show something else now.
-    mutating func show(_ look: Int) {
-        self.look = look
+    /// The pages are to show something else now. - Parameter coarse: what those of a level below this one show
+    mutating func show(_ look: Int, coarse: (below: Int, look: Int)? = nil) {
+        (self.look, self.coarse) = (look, coarse ?? (0, look))
         isMixed = true
     }
 

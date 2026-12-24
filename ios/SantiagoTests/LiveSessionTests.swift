@@ -143,6 +143,33 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(notices.stops, [], "cancelled: nowhere to get off")
     }
 
+    /// The longest of the first railway tunnels, ridden from end to end: the flat map neither looks for it nor moves the sign of the platform.
+    func testOnlyTheWorldIn3DLooksForTunnels() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt") ?? Bundle.main.url(forResource: "rail-tunnels", withExtension: "txt", subdirectory: "Data/Map"))
+        let lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n").prefix(200).map { Polyline.decode(String($0), precision: 5) }
+        let way = try XCTUnwrap(lines.max { LiveGeo.lengthKm($0) < LiveGeo.lengthKm($1) }), t = now + 300
+        let a = Town.stop(1, "a", "Bern", way[0], at: t, label: "7"), b = Town.stop(2, "b", "Zug", way[way.count - 1], at: t + 1800)
+        app.journeys.showOnboard(.init(journey: Journey(Fx.journey("under", [Town.ride("under", a, b, category: "IC", mode: .rail, path: way, pathAt: [0, UInt32(way.count - 1)])])), via: nil))
+        tracking.start(journeyID: "under")
+        let host = app.map.hostView(), layer = JourneyMapLayer(app: app, tracking: tracking), screen = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        host.view.frame = screen.bounds
+        app.map.setCamera(center: way[0], zoom: 15, duration: 0)
+        app.map.add(layer)
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        func sign() -> MapBand? { host.surfaces.lazy.flatMap(\.markers.values).first { $0.marker.id.hasPrefix("sign") }?.marker.band }
+        func tunnels() -> Int { host.surfaces.lazy.flatMap(\.shapes.values).reduce(0) { $0 + $1.shape.tunnels.count } }
+        await until("its platform is on the map") { sign() != nil }
+        await turns()
+        XCTAssertEqual(sign(), .stops)
+        XCTAssertEqual(tunnels(), 0)
+        host.world = MapHostTests.World("world")
+        app.map.setCamera(zoom: 15.2, duration: 0)
+        await until("the tunnel is found") { tunnels() > 0 }
+        XCTAssertEqual(sign(), .pins)
+        app.map.remove(layer)
+    }
+
     func testAlarmsOfATripFromBeforeAreTakenBack() async throws {
         func addStray() { notices.add(UNNotificationRequest(identifier: TripReminders.stopPrefix + "stray", content: UNNotificationContent(), trigger: nil)) }
         addStray()

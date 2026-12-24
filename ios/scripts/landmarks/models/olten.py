@@ -61,7 +61,7 @@ def hall(b):
         if b.lod < 2:
             for y, z in ((8.75, 406.1), (24.8, 405.75), (47.5, 403.8)): b.beam((H0 + 0.3, y, z), (H1 - 0.3, y, z), 0.2, 0.45, M)
     with b.part('hall-glass'):                             # the glazed screen over the low roofs
-        for x0, x1 in ((-78.8, X0 - 0.4), (X1 + 0.5, H1 - 0.6)): b.box(x0, 8.38, 402.75, x1, 8.5, 406.3, 'glass'); b.box(x0, 8.3, 402.3, x1, 8.58, 402.75, M, bottom=True)
+        for x0, x1 in ((-78.8, X0 - 0.4), (X1 + 0.5, H1 - 0.6)): b.box(x0, 8.38, 402.75, x1, 8.5, 406.3, 'glass-wall'); b.box(x0, 8.3, 402.3, x1, 8.58, 402.75, M, bottom=True)
 
 
 # -- the house with the clock

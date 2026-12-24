@@ -312,6 +312,12 @@ final class MapModel {
         if let host, host.isReady { move(host) } else { pending.append(move) }
     }
 
+    /// (Not an `isolated deinit`: with one the tests' module does not compile, "containing class is not isolated to an actor".)
+    deinit {
+        let host = host
+        if Thread.isMainThread { MainActor.assumeIsolated { host?.close() } } else { Task { @MainActor in host?.close() } }
+    }
+
     func hostView() -> MapHost {
         if let host { return host }
         let h = MapHost(model: self)

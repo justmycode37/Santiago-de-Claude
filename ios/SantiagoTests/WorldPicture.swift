@@ -49,6 +49,26 @@ import UniformTypeIdentifiers
         return (c.gpuEndTime - c.gpuStartTime, c.error)
     }
 
+    /// As on a map that stands still: a frame only when the world asks for one. - Returns: whether it came to `isDone`
+    func rest(_ camera: MapCamera, within seconds: Double = 30, until isDone: () throws -> Bool) async rethrows -> Bool {
+        var isWanted = true
+        renderer.wantsFrame = { isWanted = true }
+        // (by the clock: on a busy Mac what is loaded and made beside the frames takes many times longer)
+        let began = ContinuousClock.now
+        while began.duration(to: .now) < .seconds(seconds) {
+            if isWanted {
+                isWanted = false
+                await draw(camera)
+                if try isDone() { return true }
+            } else {
+                // (what is asked for after the last frame asks for no other)
+                try? await Task.sleep(for: .milliseconds(2))
+                if try isDone() { return true }
+            }
+        }
+        return false
+    }
+
     /// Red, green, blue, 0…1, at a point of the screen.
     func colour(_ p: CGPoint) -> SIMD3<Double> {
         var v = [UInt8](repeating: 0, count: 4)
@@ -57,10 +77,17 @@ import UniformTypeIdentifiers
         return SIMD3(Double(v[2]), Double(v[1]), Double(v[0])) / 255
     }
 
-    func write(_ path: String) {
+    /// All of it: blue, green, red and nothing, a byte each.
+    var bytes: [UInt8] {
         let row = picture.width * 4
         var v = [UInt8](repeating: 0, count: row * picture.height)
         picture.getBytes(&v, bytesPerRow: row, from: MTLRegionMake2D(0, 0, picture.width, picture.height), mipmapLevel: 0)
+        return v
+    }
+
+    func write(_ path: String) {
+        let row = picture.width * 4
+        var v = bytes
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
         guard let g = CGContext(data: &v, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: row, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info),
               let image = g.makeImage(), let to = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }

@@ -174,6 +174,53 @@ struct WorldFrameTests {
         #expect(abs(last - 500) < 0.1 && !a.isLoose)
     }
 
+    /// The camera is there at once, 500 m higher: so is the plane, in the same frame. And one that follows goes up evenly.
+    @Test func aJumpTakesThePlaneAlong() {
+        var a = WorldAnchor()
+        let c = camera(pitch: 45, bearing: 0)
+        for i in 0..<3 { _ = a.frame(for: c, scale: 3, time: Double(i), step: 0.1) { _ in 400 } }
+        #expect(!a.isLoose)
+        a.fly(to: 900, at: 3, takes: 0)
+        let (f, settled) = a.frame(for: c, scale: 3, time: 3, step: 0.02) { _ in 900 }
+        #expect(f.shift == 900 && settled)
+        a.fly(to: 1000, at: 4, takes: 1, evenly: true)
+        for i in 1...3 { #expect(abs(a.frame(for: c, scale: 3, time: 4 + Double(i) / 4, step: 0.25) { _ in 1000 }.0.shift - 900 - Double(i) * 25) < 1e-6) }
+    }
+
+    /// Somebody looked at a town, the map was flat since, and now it tilts over a mountain, in one move with a flight there: the land comes up where it
+    /// is, not kilometres off, and goes along with the finer land that comes meanwhile.
+    @Test func aFlightNobodySawBeginStartsAtItsEnd() {
+        var a = WorldAnchor(), c = camera(pitch: 45, bearing: 0)
+        let there = c.middle
+        for i in 0..<3 { _ = a.frame(for: c, scale: 3, time: Double(i), step: 0.1) { _ in 500 } }
+        #expect(!a.isLoose)
+        func land(_ fine: Bool) -> (CLLocationCoordinate2D) -> Double? { { simd_length(LocalFrame(there).metres($0)) < 100 ? (fine ? 3466 : 3440) : 2000 } }
+        a.fly(to: 3440, at: 10, takes: 1, isShown: false, over: there)
+        c.middle = LocalFrame(there).place(SIMD2(0, -3000))
+        c.pitch = 5
+        #expect(a.frame(for: c, scale: 3, time: 10, step: 0, isShown: false, land: land(false)).0.shift == 3440)
+        c.middle = LocalFrame(there).place(SIMD2(0, -1000))
+        c.pitch = 30
+        #expect(a.frame(for: c, scale: 3, time: 10.5, step: 0.1, land: land(false)).0.shift == 3440)
+        c.middle = there
+        var last = 3440.0
+        for i in 1...20 { let s = a.frame(for: c, scale: 3, time: 10.5 + Double(i) / 10, step: 0.1, land: land(true)).0.shift; #expect(s >= last && s <= 3466); last = s }
+        #expect(last > 3465.9)
+    }
+
+    /// The same without a flight: by two fingers.
+    @Test func whatNobodySeesDoesNotKeepItsHeight() {
+        var a = WorldAnchor()
+        let c = camera(pitch: 45, bearing: 0)
+        for i in 0..<3 { _ = a.frame(for: c, scale: 3, time: Double(i), step: 0.1) { _ in 500 } }
+        #expect(a.frame(for: c, scale: 3, time: 9, step: 0, isShown: false) { _ in 1800 }.0.shift == 1800)
+        // How high it is where the camera goes is not known: no flight goes on, and what comes counts.
+        a.fly(to: 900, at: 9, takes: 1)
+        a.lose()
+        for i in 1...20 { _ = a.frame(for: c, scale: 3, time: 9 + Double(i) / 10, step: 0.1) { _ in 1700 } }
+        #expect(abs(a.shift - 1700) < 0.1)
+    }
+
     /// A finger comes down in the middle of a flight: the land stays where it is, and once the finger is off the picture is put right without a jump.
     @Test func aFlightThatIsBrokenOffLeavesTheLand() throws {
         var a = WorldAnchor()
@@ -432,6 +479,35 @@ struct WorldTileTests {
             #expect(got.count == 4 && got[2] == .some(nil) && got[3] == .some(Array("/3".utf8)))
             #expect(round == 0 ? feed.counts.network == 3 && feed.counts.disk == 0 : feed.counts.disk == 3 && feed.counts.failed == 0)
         }
+    }
+
+    /// Two parts that read the same service: a tile both want is loaded once, and goes on when one of them does not want it any more.
+    @Test func whatTwoPartsWantIsLoadedOnce() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "world-\(UUID().uuidString)"), asked = OSAllocatedUnfairLock(initialState: 0), opens = OSAllocatedUnfairLock(initialState: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder, fetch: { url in
+            asked.withLock { $0 += 1 }
+            while !opens.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(2)) }
+            return (Data(url.path.utf8), 200)
+        })
+        var got: [[Int32]] = [[], [], []]
+        let parts = (0..<3).map { i in feed.add(Numbers()) { k, blob in #expect(blob != nil); got[i].append(k.x) } }
+        for n in parts { feed.want(n, [.init(key: TileKey(0, 1, 0), rank: 0)]) }
+        for _ in 0..<400 where asked.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        feed.want(parts[0], [])
+        opens.withLock { $0 = true }
+        for _ in 0..<400 where got[2].isEmpty { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+        #expect(got == [[], [1], [1]] && asked.withLock { $0 } == 1 && feed.counts.network == 1 && !feed.isBusy)
+        // Nobody wants it any more: it is given up, and begun anew when somebody does.
+        opens.withLock { $0 = false }
+        for n in parts.prefix(2) { feed.want(n, [.init(key: TileKey(0, 2, 0), rank: 0)]) }
+        for _ in 0..<400 where asked.withLock({ $0 }) == 1 { try await Task.sleep(for: .milliseconds(5)) }
+        for n in parts.prefix(2) { feed.want(n, []) }
+        #expect(!feed.isBusy)
+        opens.withLock { $0 = true }
+        feed.want(parts[0], [.init(key: TileKey(0, 2, 0), rank: 0)])
+        for _ in 0..<400 where got[0].isEmpty { try await Task.sleep(for: .milliseconds(5)); feed.deliver() }
+        #expect(got[0] == [2] && got[1] == [1])
     }
 
     /// One that cannot be read is left out for a day, not loaded again every half minute; and a service that does not answer is told of.

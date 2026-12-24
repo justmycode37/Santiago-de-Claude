@@ -6,14 +6,18 @@ import simd
 /// Makes the pages of the ground's picture in the background, two at a time: from swisstopo's aerial pictures, or drawn from its vector tiles in the flat map's own style.
 final class GroundMaker {
     enum Kind: Equatable {
-        case photo, map(dark: Bool)
+        case photo
+        /// `decks`: bridges are drawn for themselves.
+        case map(dark: Bool, decks: Bool)
         /// Where there is something, and the finest level of pages of it.
         var bounds: MercatorRect {
             self == .photo ? MercatorRect(west: LocalFrame.x(5.96), north: LocalFrame.y(47.81), east: LocalFrame.x(10.49), south: LocalFrame.y(45.82))
                 : MercatorRect(west: LocalFrame.x(4.6), north: LocalFrame.y(48.5), east: LocalFrame.x(12.2), south: LocalFrame.y(45.0))
         }
         var last: Int { GroundPages.last }
-        var look: Int { switch self { case .photo: 1; case let .map(dark): dark ? 3 : 2 } }
+        var look: Int { switch self { case .photo: 1; case let .map(dark, decks): 2 + (dark ? 1 : 0) + (decks ? 2 : 0) } }
+        /// That of the pages above the level from which on bridges are left out.
+        var coarse: Int { switch self { case .photo: 1; case let .map(dark, _): 2 + (dark ? 1 : 0) } }
     }
 
     private final class Tile { let blob: TileBlob; var used: Int; init(_ blob: TileBlob, _ used: Int) { (self.blob, self.used) = (blob, used) } }
@@ -22,6 +26,8 @@ final class GroundMaker {
     private var nothing: Set<TileQueue.Job> = []
     private var sources: [Int] = []
     private var kind: Kind?
+    /// Those a page of `Kind.map(decks: true)` leaves out.
+    var decks: BridgeIndex?
     private var wanted: Set<TileQueue.Job> = [], told = 0.0
     private var asked = 0.0, version = 0, seen = -1
     /// The pages the last look was for.
@@ -139,7 +145,7 @@ final class GroundMaker {
     nonisolated struct Memory: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
     private func make(_ kind: Kind, _ key: TileKey, _ buffer: any MTLBuffer, _ feed: TileFeed) {
-        let to = Memory(to: buffer.contents()), turn = turn, drawing = drawing
+        let to = Memory(to: buffer.contents()), turn = turn, drawing = drawing, bridges = decks
         var photos: [(blob: TileBlob, x: Int, y: Int)] = [], needed: [TileBlob?] = []
         if kind == .photo {
             for y in -1...2 { for x in -1...2 {
@@ -152,7 +158,7 @@ final class GroundMaker {
             let seconds: Double
             switch kind {
             case .photo: seconds = await GroundDrawing.photos(photos, to)
-            case let .map(dark): seconds = await drawing.map(key, dark: dark, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
+            case let .map(dark, decks): seconds = await drawing.map(key, dark: dark, decks: decks ? bridges : nil, base: needed.first ?? nil, relief: needed.count > 1 ? needed[1] : nil, to)
             }
             let isWhole = !Task.isCancelled
             if isWhole, took.count < 1000 { took.append(seconds) }
@@ -180,11 +186,12 @@ nonisolated struct PhotoSource: TileSource {
     }
 }
 
-/// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What the ground does not draw of them (names, their own shading) is left out, the rest kept packed.
+/// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What neither the ground nor its names need is left out (their own shading), the rest kept packed.
 nonisolated struct VectorSource: TileSource {
-    let name: String, version = 2
+    let name: String, version = 3
     let limit = 120_000_000
-    private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree"]
+    private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
+                                              "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
     func proof(_ key: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/tiles.json") }
     func url(_ k: TileKey) -> URL? { URL(string: "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.\(name).vt/v1.0.0/\(k.level)/\(k.x)/\(k.y).pbf") }
     func decode(_ data: Data, _ key: TileKey) throws -> TileBlob? {
@@ -194,8 +201,8 @@ nonisolated struct VectorSource: TileSource {
         w.add([UInt8](try (data as NSData).compressed(using: .lzfse) as Data))
         return try w.blob()
     }
-    static func tile(_ blob: TileBlob, names: Set<String>) -> VectorTile? {
+    static func tile(_ blob: TileBlob, names: Set<String>, points: Bool = false) -> VectorTile? {
         let packed = blob.read(0, as: UInt8.self) { Data($0) }
-        return (try? (packed as NSData).decompressed(using: .lzfse) as Data).flatMap { try? VectorTile($0, names: names) }
+        return (try? (packed as NSData).decompressed(using: .lzfse) as Data).flatMap { try? VectorTile($0, names: names, points: points) }
     }
 }

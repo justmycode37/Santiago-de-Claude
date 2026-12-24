@@ -6,6 +6,7 @@ import simd
 final class BuildingPart: WorldPart {
     let store: BuildingStore
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, canopy: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
+    private weak var world: WorldContext?
     private var source: Int?, gpu: WorldGPU?, replacings = 0, asked = -Double.infinity
 
     private let stations: @Sendable () -> StationBuildings?
@@ -45,18 +46,21 @@ final class BuildingPart: WorldPart {
     private var draws: [Draw] = []
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         let now = frame.time, feed = world.feed, gpu = world.gpu
         if let old = moved { feed.want(old, []); moved = nil }
         if source == nil {
             let sets = store.sets, fetch = feed.fetch
-            source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self, weak world] key, blob in
+            source = feed.add(BuildingSource(sets: sets, lost: { [weak self] in Task { @MainActor in await self?.lost(sets, fetch) } })) { [weak self] key, blob in
                 guard let self, store.sets == sets else { return }
                 let now = ProcessInfo.processInfo.systemUptime
-                if !store.put(key, blob, gpu, now: now) { full = now; world?.soon(2.1) }
+                if !store.put(key, blob, gpu, now: now) { (full, gpu.arena.isRefused) = (now, true) }
                 isStale = true
             }
         }
         if replacings != world.replacings { (replacings, store.replacing) = (world.replacings, world.replacing) }
+        // (no room a while ago: now there may be some)
+        if full > -.infinity, now - full > gpu.arena.pause { (full, isStale) = (-.infinity, true) }
         let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 } ?? true || quality != world.quality
         var waits = has || isStale
         // (ten times a second is often enough; in between the same cells are drawn from where the camera is)
@@ -138,7 +142,7 @@ final class BuildingPart: WorldPart {
         isWishing = false
         guard let source else { return }
         // No room a moment ago: nothing new until some of it is free again.
-        guard frame.zoom >= BuildingChoice.zoom, frame.time - full > 2 else { world.feed.want(source, []); return }
+        guard frame.zoom >= BuildingChoice.zoom, full == -.infinity else { world.feed.want(source, []); return }
         let limits = world.lean ? BuildingChoice.Limits.lean : BuildingChoice.Limits()
         world.feed.want(source, BuildingChoice.wishes(frame, store.sets.sets, limits, reach: min(crowd, limits.reach * world.quality.radius), land: world.height(at: frame.middle) ?? frame.shift, isKnown: store.isKnown))
     }
@@ -202,7 +206,13 @@ final class BuildingPart: WorldPart {
         e.setVertexBufferOffset(c.infos + Int(p.infos.start) * MemoryLayout<BuildingInfo>.stride, index: 4)
     }
 
-    func shrink() { if let gpu { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) } }
+    func shrink() {
+        guard let gpu else { return }
+        if world?.isSeen == false { draws = []; store.clear(gpu) } else { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) }
+        // (what was on its way may have been given up with it: `TileFeed.rest`)
+        isStale = true
+    }
+    func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu, now: ProcessInfo.processInfo.systemUptime) } }
 
     var numbers: (cells: Int, drawn: Int, bytes: Int, tight: Double) { (store.cells.count, draws.count, store.bytes, tight) }
 }
