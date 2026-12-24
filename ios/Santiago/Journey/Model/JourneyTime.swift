@@ -36,6 +36,12 @@ nonisolated extension SwissTime {
     /// "2026-11-23": the Swiss date of a moment.
     static func date(_ d: Date) -> String { dateFormatter.withLock { $0.string(from: d) } }
 
+    /// The Swiss date `n` days after `date` ("2026-12-31", 1 → "2027-01-01"); as it is where it is none.
+    static func day(_ date: String, plus n: Int) -> String {
+        guard let noon = moment(date: date, time: "12:00"), let d = calendar.date(byAdding: .day, value: n, to: noon) else { return date }
+        return self.date(d)
+    }
+
     /// "Today", "Tomorrow", "Yesterday" or "Mon 23 Nov" ("Fri 1 Jan 2027" in another year): the Swiss day of `date`, seen at `now`.
     /// `inSentence`: "today", as within a sentence.
     static func dayLabel(_ date: Date, now: Date = AppClock.now, inSentence: Bool = false) -> String {
