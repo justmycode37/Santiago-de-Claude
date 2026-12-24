@@ -39,7 +39,7 @@ The whole world has one look: every shape, height and place is true, and every e
   comes in once the land in the middle is right to 12 points, four fifths of the ground's pictures are there and no houses are missing up to a little beyond the middle (`WorldPart.isReady`), or 5 s
   after the land with what there is, as long as that is a picture of the ground everywhere, at most three levels too coarse (`WorldPart.isBare`): over the photos the bare ground
   is green. For those it waits up to 20 s in one and the same view, but not when nothing has been on its way for a second (`WorldEntry`). Meanwhile the flat map is used as ever, and what counts is the view as it is then.
-  It never comes under a finger (`WorldRenderer.comes`). It comes as flat as the map and then grows out of it in 0.7 s (`WorldAnchor.grown`). Without land, offline somewhere new, the flat map stays.
+  The pictures are copied to the graphics chip meanwhile, too, or they would never count as there. It never comes under a finger (`WorldRenderer.comes`). It comes as flat as the map and then grows out of it in 0.7 s (`WorldAnchor.grown`). Without land, offline somewhere new, the flat map stays.
   Over a place nobody has been to, reached in 3D, the ground's picture with streets and plans comes first, and houses grow out of their plans (`Place.b`).
 - After the fade MapLibre's layers are taken out through `minimumZoomLevel`, not `visibility`: a visibility change makes it throw its tiles away
   and parse them again on the way back (`fill_layer_impl.cpp`, `TilePyramid::update`). Measured (scene `world-hide`, 27 tiles, hidden for 2 s): by zoom nothing is loaded
@@ -106,7 +106,7 @@ World/
   `prepare(frame)` chooses what is drawn (on the main thread, at most 0.3 ms, no allocation), `encode(pass, encoder)` draws it.
   Parts do not know each other. What they need of each other goes through `WorldFrame`: `ground.height(at:)`, `ground.texture`, `look`.
 - **`TileFeed`** (Model + Ground): one scheduler for all sources. Wanted tiles by priority (nearness, middle of the screen, the
-  camera's way), at most 6 requests and 2 decoders at a time, given up when no longer wanted, asked again with growing pauses, empty tiles
+  camera's way), at most 6 requests and 2 decoders at a time (houses and trees, which take long to decode, have 2 of their own and half of the places at most: `TileSource.isSlow`), given up when no longer wanted, asked again with growing pauses, empty tiles
   remembered. Each tile is decoded **once** and written to disk in our own format, which is read in the background and
   copied to the GPU the next time. Parts only give it an address, a decoder and a size.
 - **`Budget`** (Model): what a frame may cost, see below.
@@ -370,7 +370,7 @@ until then the renderer runs on macOS into a texture, with fixed cameras and sto
 
 **Threads.** The state of the world (`WorldRenderer`, the parts, their stores) lives on the main actor, as MapLibre draws there. A frame does arithmetic and writes commands, nothing else.
 Loading, reading from the disk, decoding, making the meshes and drawing the ground's pages run in the background and hand over finished bytes (`TileBlob`), at most 1 MB a frame
-(`TileFeed.deliver`): six loads and two decoders at a time; a tile that several parts want (ground, names and trees all read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
+(`TileFeed.deliver`): six loads and two decoders at a time, two more for houses and trees; a tile that several parts want (ground, names and trees all read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
 back is handed out again only after the frame that last read it is done (`WorldArena.sweep`).
 
 **Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96 (with the grids that say how high it is; the tiles themselves are mapped from the disk), buildings 96, trees 24, stations 28 and stops 8 MB; landmarks, bridges and the lines take what they need. Together that is more than there is, so when somebody finds no room (`WorldArena.isShort`) land and buildings each give back 16 MB of what is not in the picture, every two seconds at most, and who went without asks again (`WorldPart.makeRoom`). Is all there is in the picture, they ask after 4, 8, 16, 32 s while the map stands still, so that it comes to rest (`WorldArena.pause`). The ground's pages have 48 MB, 64 on a phone with
