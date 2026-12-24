@@ -285,6 +285,14 @@ def gaps(f, cache):
     on = [k for k, v in zip(free, g.on_another(f["width"], lines, free)) if v]
     print(f"  {len(on)} ends lie on another deck and are not joined to it")
     bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}) ends on another deck at {lines[n][-e, 0]:.0f}, {lines[n][-e, 1]:.0f} and is not joined to it" for n, e in on]
+    # A road that ends in the air beside another one on a bridge goes on to it, if the survey has a level link there.
+    links = g.linked(road, f["way"], f["width"], lines, f["joined"])
+    print(f"  {len(links)} roads end in the air beside a bridge the survey links them to")
+    bad += [f"the survey's link {i:08X} at {l[0, 0]:.0f}, {l[0, 1]:.0f} joins two roads on a bridge and has no deck" for i, _, _, l in links]
+    # What has a deck gets no other one.
+    twice = g.doubles(f["way"], f["width"], lines, f["cut"])
+    print(f"  {len(twice)} decks no map has lie on another one, {sum(m for _, _, m in twice)} m of them")
+    bad += [f"{f['id'][n]:08X} ({KINDS[f['way'][n]]}, cut) at {lines[n][:, 0].mean():.0f}, {lines[n][:, 1].mean():.0f} lies on {f['id'][m]:08X} for {long} m" for n, m, long in twice]
     # What no map calls a bridge is no steeper than a way of its kind is: else it is a lift, a ladder or a step in the survey's line. Of the others only stairs and funiculars climb more than a metre for each metre.
     climb = np.array([g.steepest(l) for l in lines])
     most = np.where(f["cut"], [g.STEEPEST[int(k)] + 0.03 for k in f["way"]], 1.0)
