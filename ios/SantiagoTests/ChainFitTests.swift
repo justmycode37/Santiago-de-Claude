@@ -34,13 +34,4 @@ final class ChainFitTests: XCTestCase {
         XCTAssertEqual(LineBreaks.lines(widths, spacing: 4, in: 0), [0..<1, 1..<2, 2..<3, 3..<4, 4..<5])
         XCTAssertEqual(LineBreaks.lines([], spacing: 4, in: 100), [])
     }
-
-    func testTheShortestWalksLoseTheirMinutesFirst() {
-        let chain = JourneyChain(items: [.walk(minutes: 10, over: false), .via("Bern", seated: true), .walk(minutes: 4, over: false), .walk(minutes: 25, over: true),
-                                         .walk(minutes: 4, over: false)])
-        XCTAssertEqual(chain.quietWalks(0), [])
-        XCTAssertEqual(chain.quietWalks(1), [4])
-        XCTAssertEqual(chain.quietWalks(2), [2, 4])
-        XCTAssertEqual(chain.quietWalks(9), [0, 2, 4]) // (a walk that is too long keeps its)
-    }
 }

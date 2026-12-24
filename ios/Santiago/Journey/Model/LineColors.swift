@@ -13,6 +13,8 @@ nonisolated struct ShownLine: Hashable, Sendable {
     /// "IC 8", "S7", "10": a badge's text.
     var label: String { LineColors.label(category: category, number: number) }
     var mode: LineMode { LineColors.categoryMode(category) }
+    /// Its label alone does not say what it is ("10"): the vehicle stands before it (`chainIcon` of src/app/sheet.ts).
+    var needsIcon: Bool { mode != .train || !label.contains(where: \.isLetter) }
 
     init(category: String, number: String, operator op: String = "", to: String = "") {
         self.name = "\(category) \(number)".trimmingCharacters(in: .whitespaces)

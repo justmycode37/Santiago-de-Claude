@@ -37,6 +37,7 @@ struct RootView: View {
         }
         .background { WhiteClock(isOn: scheme == .light && !app.hasCover(search)) }
         .background { ScreenSize() }
+        .asksTripTime()
         .modifier(Covers())
         .stationsAhead(app)
         .outdoorNotices()

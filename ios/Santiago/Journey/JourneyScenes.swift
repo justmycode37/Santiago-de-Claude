@@ -23,6 +23,8 @@ enum JourneyScenes {
     /// What the timeline has unfolded from the start, and the step the map looks at.
     static var unfolded: Set<String> = []
     static var step: StepFocus?
+    /// What else can be done with the journey is open.
+    static var showsMore = false
     /// An add-on that offers a way and covers the start, for the scenes "journeys-offer" and "journey-offer".
     static var addons: [any TripAddon] { ProcessInfo.processInfo.environment["SANTIAGO_SCENE"]?.contains("-offer") == true ? [SceneAddon()] : [] }
 
@@ -98,6 +100,8 @@ enum JourneyScenes {
             await one(app, trip)
         },
         "journey-step": { app, trip in step = StepFocus(step: 1); await one(app, trip); app.detent = .mid },
+        "journey-more": { app, trip in showsMore = true; await one(app, trip) },
+        "journey-direction": { app, trip in step = StepFocus(step: 0, direction: 1); await one(app, trip); app.detent = .mid },
         "journey-half": { app, trip in await one(app, trip); app.detent = .mid },
         "journey-shared": { app, trip in
             await shared(app, trip)

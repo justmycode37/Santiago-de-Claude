@@ -46,16 +46,6 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     var meeting: Meeting?
     /// "Tomorrow", above the first row of another day.
     var day: String?
-    /// How full its fullest train is expected to be, where that is worth a word (`Crowding.row`).
-    var crowd: Int?
-
-    /// How strong a row is drawn that is `gone`; never the word "Cancelled".
-    static let pale = 0.55
-
-    /// "Leaves in 5 min", "On board": what the times do not say yet.
-    var state: String? { title == leave || cancelled ? nil : title }
-    /// When the first ride leaves, where the way to it comes before.
-    var boards: String? { board.flatMap { $0.clock == leave ? nil : $0.clock } }
 
     var flagText: String? { flag.map { $0 == .tight ? String(localized: "Tight connection") : String(localized: "Missed connection") } }
 }
@@ -183,7 +173,7 @@ nonisolated extension JourneyTimeline {
             duration: SwissTime.shortDuration(from: t0, to: t1), changes: Self.changesText(rides.count), board: board, flag: notes.flag,
             skipped: cancelled ? nil : trouble.map { $0.ride.words($0.what) },
             alert: notes.alert.map { ($0.text, $0.severity) },
-            outside: c.lessOutside ? outsideText(c) : nil, meeting: c.meeting, crowd: c.onboard ? nil : Crowding.row(rides))
+            outside: c.lessOutside ? outsideText(c) : nil, meeting: c.meeting)
     }
 
     /// "Leave in 5 min" and the platform of the first ride; for a journey that cannot be made, why.
@@ -201,13 +191,12 @@ nonisolated extension JourneyTimeline {
                            late: s >= -45 && late >= 2 ? late : 0, platform: platform)
     }
 
-    /// "12:04 – 13:10", "1 h 06 min · 2 changes · 9 min outside", and the day it starts, where that is not today.
-    func head(_ c: SheetContext) -> (day: String?, times: String, summary: String) {
+    /// "12:04 – 13:10", "1 h 06 min · 2 changes · 9 min outside".
+    func head(_ c: SheetContext) -> (times: String, summary: String) {
         let metres = rides.isEmpty ? walkMetres(0) ?? 0 : 0, start = c.span.start ?? start, end = c.span.end ?? end
         var summary = "\(SwissTime.shortDuration(from: start, to: end)) · \(Self.changesText(rides.count, onFoot: metres > 0 ? String(localized: "\(Self.distance(Double(metres))) on foot") : String(localized: "On foot")))"
         if c.lessOutside { summary += " · \(outsideText(c))" }
-        let now = Date(timeIntervalSince1970: c.now), day = SwissTime.dayLabel(Date(timeIntervalSince1970: start), now: now)
-        return (day == SwissTime.dayLabel(now, now: now) ? nil : day, "\(SwissTime.clock(UInt32(max(0, start)))) – \(SwissTime.clock(UInt32(max(0, end))))", summary)
+        return ("\(SwissTime.clock(UInt32(max(0, start)))) – \(SwissTime.clock(UInt32(max(0, end))))", summary)
     }
     private func outsideText(_ c: SheetContext) -> String { String(localized: "\(outside(c).minutes) min outside") }
     /// (the planner has worked it out where Less outside was on)
@@ -311,7 +300,6 @@ nonisolated extension JourneyRowModel {
         if let skipped { out.append(skipped) }
         if let flagText { out.append(flagText) }
         if let alert { out.append(isAlertTranslated ? "\(alert.text) (\(String(localized: "Translated")))" : alert.text) }
-        if let crowd { out.append(Crowding.text(crowd)) }
         if let outside { out.append(outside) }
         if let meeting { out.append("\(String(localized: "Meet at \(meeting.stop)")), \(SwissTime.clock(UInt32(max(0, meeting.at)))), \(meeting.text)") }
         return out.filter { !$0.isEmpty }.joined(separator: ". ")

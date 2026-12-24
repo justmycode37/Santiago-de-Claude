@@ -5,7 +5,6 @@ import SwiftUI
 struct JourneysScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
-    @Environment(SettingsStore.self) private var settings
     @Environment(TrackingStore.self) private var tracking
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
@@ -17,10 +16,11 @@ struct JourneysScreen: View {
     /// The other journeys of a link whose own is not offered any more.
     @State private var showOthers = false
     @State private var pulled = false
+    /// Which way `loadMore` was last asked to go.
+    @State private var loadsEarlier = false
     @State private var share: JourneySharing.Share?
     /// Not shown yet: whatever the map showed before, it is fitted to the trip.
     @State private var isNew = true
-    @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// There is something to go back to: a place, a board or an event the way was asked from.
@@ -43,13 +43,12 @@ struct JourneysScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if store.join != nil { joining }
-                if !isOnboardIdle { OnboardCard().padding(.vertical, 10) }
                 if app.isStartRough, store.join?.needsStart != true { RoughStartNote() }
-                content
+                if let message { without(message) } else { results }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 16)
             // (what is listed, not the page: found while the sheet still comes up, the journeys would animate its safe area too, and the
             // head would stay as far down as the sheet was just then)
             .animation(.snappy(duration: 0.25), value: store.phase)
@@ -78,6 +77,7 @@ struct JourneysScreen: View {
             showOthers = false
             aim()
         }
+        .onChange(of: onlyOne, initial: true) { _, only in if let only { app.open(.journeyDetail(only)) } }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }
         .onChange(of: app.path.last) { _, last in if last == .journeys { fitSelected() } }
@@ -85,144 +85,180 @@ struct JourneysScreen: View {
         .onChange(of: app.isLookedAt(route, search)) { _, isBack in if isBack { store.listIsBack() } }
     }
 
-    private var header: some View {
-        JourneyHeader(title: store.join != nil ? Text("Join this trip") : Text("Journeys"), onBack: hasBack ? { back() } : nil) { app.closeTrip() }
+    /// There is nothing to choose: the one journey opens by itself.
+    private var onlyOne: String? { store.phase == .loaded && !store.isSharedMissing && store.join == nil && store.allOpen.count == 1 && app.path.last == .journeys ? store.all.first?.id : nil }
+
+    // MARK: The head
+
+    @ViewBuilder private var header: some View {
+        let back: (label: LocalizedStringKey, action: () -> Void)? = hasBack ? ("Back", { if app.path.last == .journeys { app.path.removeLast() } }) : nil
+        if let message {
+            JourneyHeader(back: back) { app.closeTrip() } title: {
+                Text(verbatim: app.to?.shownName ?? String(localized: "Journey")).sheetTitle(18)
+            } below: { JourneyMessage(text: message.text, button: message.button) }
+        } else {
+            JourneyHeader(back: back) { app.closeTrip() } title: {
+                if let walk = store.walkOnly, !store.journeys.isEmpty { tabs(walk) } else { Text("Journeys").sheetTitle(22) }
+            } below: {}
+        }
     }
 
-    private func back() { if app.path.last == .journeys { app.path.removeLast() } }
+    /// Public transport or on foot (`.tabs`), each with how long it takes.
+    private func tabs(_ walk: Journey) -> some View {
+        // (as the rows and the walk's card say it)
+        func minutes(_ j: Journey) -> Int { store.timelines[j.id].map { SwissTime.shownMinutes(from: $0.start, to: $0.end) } ?? j.durationS / 60 }
+        return HStack(spacing: 4) {
+            tab(WebIcon.K.rail, SwissTime.shortDuration((store.journeys.map(minutes).min() ?? 0) * 60), "Public transport", isFoot: false)
+            tab(WebIcon.K.walk, SwissTime.shortDuration(minutes(walk) * 60), "On foot", isFoot: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .bottom) { Palette.line.frame(height: 1) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("How to travel")
+    }
+
+    private func tab(_ icon: WebIcon, _ time: String, _ label: LocalizedStringKey, isFoot: Bool) -> some View {
+        Button {
+            guard onFoot != isFoot else { return }
+            onFoot = isFoot
+            if let j = isFoot ? store.walkOnly : store.journeys.first(where: { $0.id == store.bestID }) ?? store.journeys.first { store.select(j) }
+        } label: {
+            let isOn = onFoot == isFoot
+            HStack(spacing: 8) { Icon(icon, size: 20); Text(verbatim: time).type(14, isOn ? 700 : 500).monospacedDigit() }
+                .foregroundStyle(isOn ? Palette.ink : Palette.ink2)
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .overlay(alignment: .bottom) { if isOn { UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3).fill(Palette.ink).frame(height: 3).padding(.horizontal, 12) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressFade())
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(Text(verbatim: time))
+        .accessibilityAddTraits(onFoot == isFoot ? .isSelected : [])
+    }
 
     private var isOnboardIdle: Bool { if case .idle = onboard.state { return true } else { return false } }
     /// The same journeys are asked for again: they stay as they are meanwhile.
     private var refreshing: Bool { pulled || store.isRefreshing }
-    private var isSameTrip: Bool { store.plannedTo?.id == app.to?.id && store.plannedFrom?.id == app.originID }
 
-    // MARK: What there is
+    // MARK: Without journeys
 
-    @ViewBuilder private var content: some View {
+    private struct Message {
+        var text: String
+        var button: (title: LocalizedStringKey, icon: WebIcon?, action: () -> Void)?
+        /// They are being looked for.
+        var isBusy = false
+        var canRetry = false
+    }
+
+    /// Why there are none to show, and what can be done about it; nil: there are.
+    private var message: Message? {
+        let busy = Message(text: String(localized: "Finding a connection…"), isBusy: true)
         switch store.phase {
-        case .idle: idle
-        case .loading where store.all.isEmpty || !(refreshing || isSameTrip):
-            busy
+        case .idle:
+            if store.isReadingLink { return busy }
+            if store.join?.needsStart == true { return Message(text: "\(String(localized: "Where do you start?")) \(String(localized: "Pick a start above to see where you can get on."))") }
+            if app.location.isAuthorized { return Message(text: String(localized: "Finding where you are…")) }
+            return Message(text: "\(String(localized: "Where are you starting from?")) \(String(localized: "Pick a start above, or turn on location."))")
+        case .loading: return refreshing ? nil : busy
+        case .noRoute: return Message(text: JourneyTrip.Message.noWay, button: leaveNow)
+        case .failed(let text):
+            guard store.canRetry else { return Message(text: text, button: leaveNow) }
+            return Message(text: text, button: ("Try again", WebIcon.K.refresh, { store.plan() }), canRetry: true)
+        case .loaded: return store.isSharedMissing && !showOthers ? Message(text: String(localized: "The shared connection is no longer offered.")) : nil
+        }
+    }
+
+    private var leaveNow: (title: LocalizedStringKey, icon: WebIcon?, action: () -> Void)? {
+        store.query.isNow ? nil : ("Leave now", nil, { store.query = .init(); store.plan() })
+    }
+
+    @ViewBuilder private func without(_ message: Message) -> some View {
+        if store.phase == .loaded { sharedGone } else if message.isBusy {
             if let copy = store.copy { JourneyCopyCard(copy: copy) }
-            JourneySkeleton()
-        case .noRoute:
-            SheetNote(verbatim: JourneyTrip.Message.noWay, symbol: "point.topleft.down.to.point.bottomright.curvepath") { leaveNow }
-            onboardHere
-        case .failed(let message):
-            SheetNote(verbatim: message, symbol: store.isOnline ? "exclamationmark.triangle" : "wifi.slash") {
-                if store.canRetry { Button("Try again") { store.plan() }.mainButton() } else { leaveNow }
+            ForEach(0..<4, id: \.self) { _ in Skeleton() }
+        } else if message.canRetry { if let copy = store.copy { JourneyCopyCard(copy: copy) } } else if store.phase != .idle { OnboardCard() }
+    }
+
+    /// The journey of a link is not offered any more.
+    private var sharedGone: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SharedSummary(text: store.shared.map { $0.description ?? $0.when(now: AppClock.now) }, place: store.shared?.to.subtitle)
+            WrapLayout(spacing: 8, lineSpacing: 8) {
+                Button("See available routes") { withAnimation(.snappy) { showOthers = true } }
+                Button { share = .init { await store.shareShared() } } label: { HStack(spacing: 8) { Icon(WebIcon.K.share, size: 18); Text("Share journey") } }.disabled(share != nil)
             }
-            if !store.canRetry { onboardHere }
-            if store.canRetry, let copy = store.copy { JourneyCopyCard(copy: copy) }
-        default:
-            if store.isSharedMissing, !showOthers {
-                SheetNote("The shared connection is no longer offered.", detail: store.shared.map { Text(verbatim: $0.shareText(now: AppClock.now)) }, symbol: "link") {
-                    WrapLayout(spacing: 8, lineSpacing: 8) {
-                        Button("See available routes") { withAnimation(.snappy) { showOthers = true } }.buttonStyle(.chip())
-                        Button { share = .init { await store.shareShared() } } label: { Label("Share journey", systemImage: "square.and.arrow.up") }
-                            .buttonStyle(.chip()).disabled(share != nil)
-                    }
-                }
-            } else {
-                if store.phase == .loading, !refreshing { busy }
-                results.opacity(store.phase == .loading && !refreshing ? 0.5 : 1)
-                    .disabled(store.phase == .loading && !refreshing) // (those of the time before are not to be opened)
-            }
+            .buttonStyle(.pill(ground: Palette.card))
         }
-    }
-
-    @ViewBuilder private var idle: some View {
-        if store.isReadingLink {
-            busy
-        } else if store.join?.needsStart == true {
-            SheetNote("Where do you start?", detail: Text("Pick a start above to see where you can get on."), symbol: "person.2")
-        } else if app.location.isAuthorized {
-            busy
-        } else {
-            SheetNote("Where are you starting from?", detail: Text("Pick a start above, or turn on location."), symbol: "location.slash")
-        }
-    }
-
-    private var busy: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-            Text(store.phase == .idle && !store.isReadingLink ? "Finding where you are…" : "Finding a connection…").foregroundStyle(.secondary)
-        }
-        .font(.subheadline)
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .combine)
-    }
-
-    /// "Already on board?" where no journey was found: the ride may be one the traveller is on.
-    @ViewBuilder private var onboardHere: some View { if isOnboardIdle, onboard.available { askOnboard.frame(maxWidth: .infinity) } }
-
-    private var askOnboard: some View {
-        Button { Task { await onboard.find() } } label: { moreLabel(Text("Already on board?"), symbol: "tram") }
-            .buttonStyle(.words)
-            .accessibilityHint("Tell me where to get off")
-    }
-
-    /// "Earlier" at the leading edge, "Already on board?" at the other; below each other with very large text.
-    @ViewBuilder private func above(earlier: Bool) -> some View {
-        let asks = isOnboardIdle && onboard.available
-        if earlier || asks {
-            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))
-            layout {
-                if earlier { more(earlier: true) }
-                if !size.isAccessibilitySize { Spacer(minLength: 0) }
-                if asks { askOnboard }
-            }
-        }
-    }
-
-    @ViewBuilder private var leaveNow: some View {
-        if !store.query.isNow { Button("Leave now") { Haptics.play(.select); store.query = .init(); store.plan() }.buttonStyle(.chip()) }
     }
 
     private var joining: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Label("Getting on your friend's trip", systemImage: "person.2.fill").labelStyle(TightLabel()).foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            Button("Back to the trip") { store.leaveJoin() }.foregroundStyle(Palette.accentInk).frame(minHeight: 44)
+        WrapLayout(spacing: 12, lineSpacing: 0, isSpread: true) {
+            QuietLine(text: Text("Getting on your friend's trip"), icon: WebIcon.K.join)
+            Button { store.leaveJoin() } label: { Text("Back to the trip").type(14, 700).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle()) }.buttonStyle(.words)
         }
-        .font(.subheadline)
+        .padding(.horizontal, 9)
     }
 
     // MARK: The journeys
 
     @ViewBuilder private var results: some View {
-        if let walk = store.walkOnly, !store.journeys.isEmpty { tabs(walk) }
+        if !isOnboardIdle { OnboardCard() }
         if let walk = store.walkOnly, onFoot || store.journeys.isEmpty {
-            above(earlier: false)
+            if isOnboardIdle { OnboardCard() }
             if let t = store.timelines[walk.id] { walkCard(walk, t) }
         } else {
             TripOffers()
-            above(earlier: store.canEarlier)
+            tools
             Ticking(every: 10) { now in
                 VStack(alignment: .leading, spacing: 0) {
-                    if let clock = store.asOf { QuietLine(text: Text("As of \(clock)"), symbol: "clock.arrow.circlepath").padding(.vertical, 6) }
+                    if let clock = store.asOf { QuietLine(text: Text("As of \(clock)"), icon: WebIcon.K.clock).padding(.horizontal, 12).padding(.bottom, 8) }
                     list(now: now)
                 }
             }
-            if store.canLater { more(earlier: false) }
-            if let end = store.timetableEnd { QuietLine(text: Text(verbatim: end), symbol: "calendar").padding(.vertical, 12) }
+            if store.canLater { more(isLoading ? "Loading later journeys…" : "Later") { load(earlier: false) }.disabled(store.loadingMore).accessibilityLabel("Later journeys") }
         }
     }
 
-    private func tabs(_ walk: Journey) -> some View {
-        // as the rows and the walk's card say it
-        func minutes(_ j: Journey) -> Int { store.timelines[j.id].map { SwissTime.shownMinutes(from: $0.start, to: $0.end) } ?? j.durationS / 60 }
-        let fastest = store.journeys.map(minutes).min() ?? 0
-        return Picker("Way to go", selection: Binding(get: { onFoot }, set: { foot in
-            Haptics.play(.select)
-            onFoot = foot
-            if let j = foot ? walk : store.journeys.first(where: { $0.id == store.bestID }) ?? store.journeys.first { store.select(j) }
-        })) {
-            Text(line: String(localized: "Public transport · \(SwissTime.shortDuration(fastest * 60))")).tag(false)
-            Text(line: String(localized: "On foot · \(store.timelines[walk.id].map { SwissTime.shortDuration(from: $0.start, to: $0.end) } ?? SwissTime.shortDuration(walk.durationS))")).tag(true)
+    /// "Earlier" at the leading edge, "Already on board?" at the other (`.option-tools`).
+    @ViewBuilder private var tools: some View {
+        let asks = isOnboardIdle && onboard.available
+        if store.canEarlier || asks {
+            WrapLayout(spacing: 8, lineSpacing: 0, isSpread: true) {
+                if store.canEarlier {
+                    tool(WebIcon.K.up, 16, isLoadingEarlier ? "Loading earlier journeys…" : "Earlier") { load(earlier: true) }.disabled(store.loadingMore).accessibilityLabel("Earlier journeys")
+                }
+                if asks { tool(WebIcon.K.tram, 20, "Already on board?") { Task { await onboard.find() } }.accessibilityHint("Tell me where to get off") }
+            }
+            .padding(.horizontal, 9)
         }
-        .pickerStyle(.segmented)
-        .padding(.vertical, 8)
+    }
+
+    private func tool(_ icon: WebIcon, _ size: CGFloat, _ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) { Icon(icon, size: size); Text(title).type(14, 700) }.foregroundStyle(store.loadingMore ? Palette.ink3 : Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.words)
+    }
+
+    /// A button over the whole width (`.more`).
+    private func more(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) { Icon(WebIcon.K.down, size: 16); Text(title).type(14, 700) }
+                .foregroundStyle(store.loadingMore ? Palette.ink3 : Palette.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Palette.tonal2, lineWidth: 1) }
+                .contentShape(RoundedRectangle(cornerRadius: 22))
+        }
+        .buttonStyle(PressFade())
+        .padding(.bottom, 8)
+    }
+
+    private var isLoading: Bool { store.loadingMore && !loadsEarlier }
+    private var isLoadingEarlier: Bool { store.loadingMore && loadsEarlier }
+    private func load(earlier: Bool) {
+        loadsEarlier = earlier
+        Task { await store.loadMore(earlier: earlier) }
     }
 
     private func list(now: Date) -> some View {
@@ -236,23 +272,22 @@ struct JourneysScreen: View {
             made.rows[i].alert?.text = texts.shown(text)
             made.rows[i].isAlertTranslated = texts.isTranslated(text)
         }
-        return VStack(alignment: .leading, spacing: JourneyTile.gap) {
+        return VStack(alignment: .leading, spacing: 0) {
             ForEach(made.rows) { row in
-                if let day = row.day {
-                    Text(verbatim: day).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 10).accessibilityAddTraits(.isHeader)
+                let isShown = store.selected?.id == row.id
+                VStack(alignment: .leading, spacing: 0) {
+                    Palette.line.frame(height: 1)
+                    if let day = row.day { Text(verbatim: day).sheetType(14).foregroundStyle(Palette.ink).padding(.top, 16).padding([.horizontal, .bottom], 8).accessibilityAddTraits(.isHeader) }
+                    Button { open(row.id) } label: { JourneyRow(row: row, scale: row.meeting.flatMap { JoinScale($0, among: shown) }) }
+                        .buttonStyle(JourneyRowStyle(isShown: isShown))
+                        .accessibilityValue(isShown ? Text("Shown on the map") : Text(verbatim: ""))
+                        .accessibilityAddTraits(isShown ? .isSelected : [])
+                        .contextMenu { menu(row) }
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12))
                 }
-                Button { open(row.id) } label: {
-                    JourneyRow(row: row, isOnMap: store.selected?.id == row.id, scale: row.meeting.flatMap { JoinScale($0, among: shown) })
-                }
-                .buttonStyle(PressFade())
-                .contextMenu { menu(row) }
-                .contentShape(.contextMenuPreview, JourneyTile.shape)
                 .id(JourneyAnchor(id: row.id))
             }
-            if made.hidden > 0 {
-                Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
-                    .buttonStyle(.words)
-            }
+            if made.hidden > 0 { more("More ways to meet") { withAnimation(.snappy) { store.showAllMeetings() } } }
         }
         .task(id: [AppText.language.tag] + alerts) { for text in Set(alerts) { await texts.translate(text) } }
     }
@@ -271,39 +306,25 @@ struct JourneysScreen: View {
         }
     }
 
+    /// `.walkcard`
     private func walkCard(_ walk: Journey, _ t: JourneyTimeline) -> some View {
-        let head = t.head(SheetContext(app: app, store: store, now: AppClock.now))
-        return Button { open(walk.id) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                if let day = head.day { Text(verbatim: day).font(.headline) }
-                Text(verbatim: SwissTime.shortDuration(from: t.start, to: t.end)).font(.title.bold())
-                Text(line: "\(JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))) · \(head.times)").monospacedDigit().foregroundStyle(.secondary)
-                Label("Walking directions", systemImage: "figure.walk").labelStyle(TightLabel()).foregroundStyle(Palette.accentInk).padding(.top, 6)
+        Button { open(walk.id) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(verbatim: SwissTime.shortDuration(from: t.start, to: t.end)).type(30, 700, line: 33)
+                    Text(verbatim: JourneyTimeline.distance(Double(t.walkMetres(0) ?? Int(walk.api.walkM)))).sheetType(16)
+                }
+                Text(line: t.head(SheetContext(app: app, store: store, now: AppClock.now)).times).sheetType(14).monospacedDigit().foregroundStyle(Palette.ink2)
+                HStack(spacing: 4) { Text("Walking directions").sheetType(16, 700); Icon(WebIcon.K.right, size: 16) }.padding(.top, 6)
             }
-            .journeyTile()
+            .foregroundStyle(Palette.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(PressFade())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-    }
-
-    private func more(earlier: Bool) -> some View {
-        Button { Task { await store.loadMore(earlier: earlier) } } label: {
-            moreLabel(Text(store.loadingMore ? (earlier ? "Loading earlier journeys…" : "Loading later journeys…") : earlier ? "Earlier" : "Later"),
-                      symbol: earlier ? "chevron.up" : "chevron.down")
-        }
-        .buttonStyle(.words)
-        .disabled(store.loadingMore)
-        .accessibilityLabel(earlier ? "Earlier journeys" : "Later journeys")
-    }
-
-    private func moreLabel(_ text: Text, symbol: String) -> some View {
-        Label { text } icon: { Image(systemName: symbol) }
-            .labelStyle(TightLabel(spacing: 6))
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.accentInk)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
     }
 
     private func open(_ id: String) {
@@ -358,30 +379,54 @@ extension SheetContext {
     }
 }
 
-/// The journey as it was when the app was last left, while there is no answer.
+/// What a shared journey is, above its steps (`.shared-summary`).
+struct SharedSummary<Extra: View>: View {
+    let text: String?
+    var place: String?
+    var note: String?
+    @ViewBuilder var extra: Extra
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Shared journey").fontWeight(.bold).foregroundStyle(Palette.ink)
+            ForEach([text, place, note].compactMap(\.self), id: \.self) { Text(verbatim: $0).fixedSize(horizontal: false, vertical: true) }
+            extra
+        }
+        .sheetType(14)
+        .foregroundStyle(Palette.ink2)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension SharedSummary where Extra == EmptyView {
+    init(text: String?, place: String? = nil) { self.init(text: text, place: place, note: nil) {} }
+}
+
+/// The journey as it was when the app was last left, while there is no answer (`.jcopy`).
 struct JourneyCopyCard: View {
     let copy: JourneyCopy
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: copy.title).font(.headline)
-            ForEach(Array(copy.rides.enumerated()), id: \.offset) { _, r in
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: copy.title).sheetType(14).foregroundStyle(Palette.ink2).padding(.bottom, 6)
+            ForEach(Array(copy.rides.enumerated()), id: \.offset) { n, r in
+                if n > 0 { Palette.line.frame(height: 1) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Text(verbatim: r.dep).monospacedDigit()) \(Text(verbatim: r.line).bold()) from \(place(r.from, r.fromAt))")
-                    HStack(alignment: .firstTextBaseline, spacing: 4) { // (no "at": that text is for times)
-                        Text(verbatim: r.arr).monospacedDigit()
-                        Text(verbatim: place(r.to, r.toAt))
-                    }
-                    .foregroundStyle(.secondary)
+                    Text("\(Text(verbatim: r.dep).bold()) \(Text(verbatim: r.line).bold()) from \(place(r.from, r.fromAt))")
+                    Text("\(Text(verbatim: r.arr).bold()) at \(place(r.to, r.toAt))")
                 }
-                .font(.subheadline)
+                .sheetType(15)
+                .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 6)
             }
         }
+        .foregroundStyle(Palette.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .padding(.vertical, 8)
+        .padding(.vertical, 10).padding(.horizontal, 12)
+        .background(Palette.tonal, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.top, 4).padding(.bottom, 10)
         .accessibilityElement(children: .combine)
     }
 

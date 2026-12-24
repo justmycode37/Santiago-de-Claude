@@ -11,7 +11,7 @@ nonisolated struct FareSubject: Equatable, Sendable {
     }
 }
 
-/// What the journey costs, over the ticket button: "CHF 12.40  Half Fare · 2nd class"; with trip history on and no live fare, quietly, what was paid
+/// What the journey costs, among the journey's other actions (`.ticket-fare-row`): "CHF 12.40  Half Fare · 2nd class"; with trip history on and no live fare, quietly, what was paid
 /// the last time. Nothing where no fare is certain. It opens the details (`FareSheet`).
 struct FarePrice: View {
     let journey: Journey
@@ -23,14 +23,16 @@ struct FarePrice: View {
         let half = fares.profile.hasHalfFare == true
         if let shown = FareQuote.shown(quote, saved: saved(half: half), halfFare: half) {
             Button { isOpen = true } label: {
-                Text("\(Text(verbatim: shown.price).fontWeight(shown.isSaved ? .regular : .semibold).monospacedDigit())  \(Text(verbatim: shown.rate).foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.secondary)))")
-                    // (two lines with large text: what it is reduced by is always read)
-                    .font(.footnote).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 2)
+                WrapLayout(spacing: 9, lineSpacing: 2) {
+                    Text(verbatim: shown.price).fontWeight(shown.isSaved ? .regular : .semibold).monospacedDigit().foregroundStyle(shown.isSaved ? Palette.ink2 : Palette.ink)
+                    Text(verbatim: shown.rate)
+                }
+                .type(13, line: 17.6).foregroundStyle(Palette.ink2)
+                .padding(.vertical, 5).padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
             }
-            .buttonStyle(.feltGlass)
-            .foregroundStyle(shown.isSaved ? AnyShapeStyle(Palette.small) : AnyShapeStyle(.primary))
+            .buttonStyle(PressFade())
+            .accessibilityElement(children: .combine)
             .accessibilityHint("Fare options")
-            .transition(.opacity)
         }
     }
 
@@ -40,7 +42,7 @@ struct FarePrice: View {
     }
 }
 
-/// "Trip fares" in the journey's ••• menu, with trip history on: to confirm the trip, also one whose price nobody could say.
+/// "Trip fares" among the journey's other actions, with trip history on: to confirm the trip, also one whose price nobody could say.
 struct FareMenu: View {
     let journey: Journey
     /// The trip's fares (`fareSheet`).
@@ -52,9 +54,13 @@ struct FareMenu: View {
         if fares.keeping(), let trip = FareSubject(journey) {
             let id = FareStore.tripID(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature), before = fares.routeFare(from: trip.from, to: trip.to)?.0
             Button { isOpen = true } label: {
-                Label("Trip fares", systemImage: fares.findConfirmed(id: id) == nil ? "francsign" : "checkmark")
-                if let kept = fares.profile.hasHalfFare == true ? before?.halfFare : before?.fare { Text(line: "\(String(localized: "Saved price")) · \(FareQuote.money(kept))") }
+                HStack(spacing: 8) {
+                    if fares.findConfirmed(id: id) != nil { Icon(WebIcon.K.check, size: 18) }
+                    Text("Trip fares")
+                    if let kept = fares.profile.hasHalfFare == true ? before?.halfFare : before?.fare { Text(verbatim: FareQuote.money(kept)).fontWeight(.regular).foregroundStyle(Palette.ink2) }
+                }
             }
+            .buttonStyle(.pill(ground: Palette.card))
             .accessibilityHint("Fare options")
         }
     }

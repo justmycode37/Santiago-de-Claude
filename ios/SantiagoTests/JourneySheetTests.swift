@@ -290,8 +290,7 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertTrue(timeline().row(ctx(6)).gone)
         XCTAssertEqual(timeline().row(ctx(6)).title, "Left 2 min ago")
         XCTAssertEqual(timeline().row(ctx(-90)).title, "12:04")
-        XCTAssertEqual([r.leave, r.state, r.boards], ["12:04", r.title, r.board.map(\.clock)], "the walk comes first")
-        XCTAssertNil(timeline().row(ctx(-90)).state, "the times say it")
+        XCTAssertEqual(r.leave, "12:04", "the walk comes first")
         XCTAssertEqual(timeline().row(ctx(12) { $0.onboard = true }).title, "On board")
         let off = timeline { $0.legs[1].ride.cancelled = true }.row(ctx(0))
         XCTAssertEqual(off.title, "Cancelled")
@@ -339,7 +338,6 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertFalse(off.isCancelled(ctx(12) { $0.onboard = true }), "on board the first train the rest is still the trip")
         XCTAssertFalse(timeline().isCancelled(ctx(0)))
         XCTAssertTrue(off.row(ctx(0)).spoken.hasPrefix("Cancelled. "), off.row(ctx(0)).spoken)
-        XCTAssertEqual([0, 1].map { ride(off, $0, ctx(0)).isCancelled }, [false, true], "the line of the one that does not run is grey")
     }
 
     /// The first train is so late that the change is lost: the page says so first, before the journey is followed too, and does not count down to it.
@@ -352,7 +350,6 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertFalse(t.isCancelled(ctx(0)), "it can still be started, from the menu")
         let row = t.row(ctx(0))
         XCTAssertEqual([row.title, row.flagText], ["12:04", "Missed connection"], "no \"Leave in 4 min\"")
-        XCTAssertNil(row.state)
         XCTAssertFalse(row.gone)
         XCTAssertEqual(t.row(ctx(6)).title, "Left 2 min ago")
         XCTAssertEqual(t.firstAction(ctx(51)).state, .gone, "both trains are behind the traveller, however they went on")
@@ -423,7 +420,6 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(t.row(ctx(0)).flagText, "Tight connection")
         XCTAssertTrue(t.canBeMade(ctx(0)))
         XCTAssertEqual([t.firstAction(ctx(0)).text, t.row(ctx(0)).title], ["Leave in 4 min", "Leave in 4 min"])
-        XCTAssertNotNil(t.row(ctx(0)).state)
         XCTAssertTrue(timeline(extraMin: 8).canBeMade(ctx(0)), "less than the extra change time of Settings")
     }
 
@@ -491,12 +487,6 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertTrue(t.isCancelled(later), "no answer is none")
         hear(cancelled: false, at: Fx.at(2))
         XCTAssertFalse(t.isCancelled(ctx(2)))
-    }
-
-    func testTheHeadSaysWhichDayItIs() {
-        XCTAssertNil(timeline().head(ctx(0)).day, "today")
-        XCTAssertEqual(timeline().head(ctx(-24 * 60)).day, "Tomorrow")
-        XCTAssertEqual(timeline().head(ctx(-24 * 60)).times, "12:04 – 13:13")
     }
 
     /// Without a walk before it the journey starts when its first ride leaves as things are now.

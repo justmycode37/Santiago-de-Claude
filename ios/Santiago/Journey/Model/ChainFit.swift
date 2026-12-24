@@ -22,15 +22,3 @@ nonisolated enum LineBreaks {
         return out
     }
 }
-
-nonisolated extension JourneyChain {
-    /// The walks whose minutes are left out where the line is too narrow for all: the `count` shortest, of two alike the later one. Never one that
-    /// is longer than the traveller wants to walk.
-    func quietWalks(_ count: Int) -> Set<Int> {
-        let walks = items.enumerated().compactMap { i, item -> (at: Int, minutes: Int)? in
-            guard case .walk(let minutes, let over) = item, !over else { return nil }
-            return (i, minutes)
-        }
-        return Set(walks.sorted { ($0.minutes, -$0.at) < ($1.minutes, -$1.at) }.prefix(count).map(\.at))
-    }
-}
