@@ -39,7 +39,7 @@ update states are gone.
 ## Fare optimizer
 
 `FareStore` keeps the trips and the travel profile. The journey screen's hook: `findConfirmed(id:)`, `routeFare(from:to:)` and
-`confirm(from:to:departure:signature:fare:halfFare:)`, which says `saved`, `duplicate`, `updated` or `unavailable`; the suggestions
+`confirm(from:to:departure:signature:fare:halfFare:)`, which says `saved`, `duplicate`, `updated` or `unavailable`; `JourneyFare` draws it below the fare. The suggestions
 (`FareDialog`, `.fare-dialog` of pricing.css) lie over everything: `app.fareDialog = .suggestions`, `.profile` or `.history` for one with that part unfolded. `FareRecommender` works out the offers of the last 30 days with the tariff of the day;
 `FareWords.swift` puts them into words.
 

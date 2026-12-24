@@ -249,6 +249,28 @@
         }
       }
     },
+    "%@ come back when you end the journey.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ kommen zurück, wenn Sie die Reise beenden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ réapparaissent à la fin du trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ tornano alla fine del viaggio."
+          }
+        }
+      }
+    },
     "%@ could not be saved on this device.": {
       "localizations": {
         "de": {
@@ -15702,28 +15724,6 @@
         }
       }
     },
-    "Events and places come back when you close the journey.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anlässe und Orte erscheinen wieder, wenn Sie die Verbindung schliessen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les événements et les lieux réapparaissent quand vous fermez le trajet."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eventi e luoghi tornano quando chiudi il viaggio."
-          }
-        }
-      }
-    },
     "Events at this map pin": {
       "localizations": {
         "de": {
@@ -30201,24 +30201,24 @@
         }
       }
     },
-    "Nothing is switched on for events and places in Settings › Add-ons.": {
+    "Nothing is switched on under “Events and places” in Settings.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In den Einstellungen › Add-ons ist für Anlässe und Orte nichts eingeschaltet."
+            "value": "Unter «Anlässe und Orte» in den Einstellungen ist nichts eingeschaltet."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rien n’est activé pour les événements et les lieux dans Réglages › Extensions."
+            "value": "Rien n’est activé sous « Événements et lieux » dans les Réglages."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Per eventi e luoghi non è attivato niente in Impostazioni › Estensioni."
+            "value": "Niente è attivato sotto «Eventi e luoghi» nelle Impostazioni."
           }
         }
       }
@@ -55648,24 +55648,24 @@
         }
       }
     },
-    "Zoom into a town or neighbourhood to see events and places.": {
+    "Zoom into a town or neighbourhood to see %@.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zoomen Sie auf eine Ortschaft oder ein Quartier, um Anlässe und Orte zu sehen."
+            "value": "Zoomen Sie auf eine Ortschaft oder ein Quartier, um %@ zu sehen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zoomez sur une localité ou un quartier pour voir les événements et les lieux."
+            "value": "Zoomez sur une localité ou un quartier pour voir les %@."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ingrandisci una città o un quartiere per vedere eventi e luoghi."
+            "value": "Ingrandisci una città o un quartiere per vedere %@."
           }
         }
       }
@@ -56262,6 +56262,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "scala mobile"
+          }
+        }
+      }
+    },
+    "events": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlässe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "événements"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "eventi"
+          }
+        }
+      }
+    },
+    "events and places": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlässe und Orte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "événements et lieux"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "eventi e luoghi"
           }
         }
       }
@@ -57452,6 +57496,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "fuori dai soliti orari di apertura"
+          }
+        }
+      }
+    },
+    "places": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "luoghi"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lieux"
           }
         }
       }

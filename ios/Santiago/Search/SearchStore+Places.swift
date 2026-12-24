@@ -115,6 +115,8 @@ extension SearchStore {
     var openName: String? {
         if let list { return SearchWords.string(list.title) }
         if case .place(let p) = app?.inSheet { return p.name }
+        if app?.showsCourses == true { return String(localized: "Language courses") }
+        if app?.path.contains(where: { $0 == .outdoor(.hikes) || $0.isHike }) == true { return String(localized: "Hikes") }
         return nil
     }
 

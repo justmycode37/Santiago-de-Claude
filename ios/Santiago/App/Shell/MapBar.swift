@@ -14,6 +14,7 @@ struct MapBar: View {
 
     @Environment(AppModel.self) private var app
     @Environment(Addons.self) private var addons
+    @Environment(SearchStore.self) private var search
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var drag: Drag?
     @State private var width: CGFloat = 304
@@ -228,7 +229,7 @@ struct MapBar: View {
     private func choose(_ topic: Topic) {
         switch topic {
         case .addons: return app.openSettings(at: .addons)
-        case .all: app.overlaysOn.toggle()
+        case .all: addons.toggleOverlays(app, search)
         case .live: app.settings.settings.liveVehicles.toggle()
         case .group(let g): app.settings.settings.show(g, !app.settings.settings.shows(g))
         }
@@ -278,7 +279,7 @@ private struct MapTopics: View {
             .padding(.trailing, 4)
             ScrollView {
                 VStack(spacing: 0) {
-                    if addons.isEnabled(.events) || addons.isEnabled(.places) { row(.all, icon: WebIcon.Bar.events, tile: Palette.rose, "Events and places", isOn: app.overlaysOn) }
+                    if let all = addons.overlays { row(.all, icon: WebIcon.Bar.events, tile: Palette.rose, "\(all.name)", isOn: app.overlaysOn) }
                     row(.live, icon: WebIcon.Settings.liveVehicles, tile: Palette.navy, "Live vehicles", isOn: app.settings.settings.liveVehicles)
                     ForEach(groups) { g in
                         row(.group(g), icon: WebIcon.Glyph.named[g.glyph] ?? WebIcon.Kind.other, tile: g.color, LocalizedStringKey(g.label), isOn: app.settings.settings.shows(g))

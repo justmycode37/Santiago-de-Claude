@@ -61,10 +61,7 @@ struct TripForm: View {
     private var height: CGFloat { isHome ? 54 : 46 }
 
     private func name(_ end: SearchField) -> String? {
-        guard isPlan else {
-            guard end == .to, !isHome, search.assigning == nil else { return nil }
-            return app.showsCourses ? String(localized: "Language courses") : search.openName
-        }
+        guard isPlan else { return isHome || end != .to || search.assigning != nil ? nil : search.openName }
         switch end {
         case .from: return app.from?.shownName
         case .via: return app.vias.first?.place.title

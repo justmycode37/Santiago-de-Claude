@@ -25,7 +25,7 @@ struct MapPlaceCard: View {
                 if !details.facts.isEmpty {
                     WrapLayout(spacing: 6, lineSpacing: 6) {
                         ForEach(details.facts, id: \.self) { fact in
-                            Text(verbatim: SearchWords.facts([fact])).type(12, 600).padding(.horizontal, 9).padding(.vertical, 3)
+                            Text(verbatim: SearchWords.facts([fact])).type(12, 600, line: 20).padding(.horizontal, 9).padding(.vertical, 3)
                                 .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 10, style: .circular))
                         }
                     }
@@ -34,7 +34,7 @@ struct MapPlaceCard: View {
                 rows.padding(.top, 8)
                 Button("Directions") { search.directions(to: place) }.buttonStyle(.mapCardWide())
                 ForEach(placeAddons?.actions(for: place) ?? []) { a in Button(a.title, action: a.run).buttonStyle(.mapCardWide(isMain: false)) }
-                if !details.source.isEmpty { Text("Source: \(details.source)").type(11).foregroundStyle(Palette.barSecondary).padding(.top, 8) }
+                if !details.source.isEmpty { Text("Source: \(details.source)").type(11, line: 20).foregroundStyle(Palette.barSecondary).padding(.top, 8) }
             }
         }
         .mapCardLook()
