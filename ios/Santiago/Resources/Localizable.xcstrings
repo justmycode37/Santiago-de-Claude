@@ -2022,6 +2022,24 @@
             "state": "translated",
             "value": "%1$lld viaggi trovati, il primo alle %2$@"
           }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld journey found, the first at %@"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld journeys found, the first at %@"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2590,6 +2608,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Altri %lld viaggi"
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more journey"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more journeys"
+                }
+              }
+            }
           }
         }
       }
