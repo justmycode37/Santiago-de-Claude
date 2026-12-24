@@ -57,7 +57,14 @@ final class FollowCamera {
         step(first: true)
         loop = Task { [weak self] in
             while !Task.isCancelled {
+                guard let map = self?.app.map else { return }
+                if !map.isSeen {
+                    await map.comesInSight()
+                    if Task.isCancelled { return }
+                    self?.step(first: true, atOnce: true) // (nobody has seen where it was)
+                }
                 try? await Task.sleep(for: .seconds(FollowCam.everyS))
+                if Task.isCancelled { return }
                 self?.step()
             }
         }
@@ -98,8 +105,8 @@ final class FollowCamera {
         aim = nil
     }
 
-    private func step(first: Bool = false) {
-        guard state == .on, UIApplication.shared.applicationState == .active, let view = app.map.viewport else { return }
+    private func step(first: Bool = false, atOnce: Bool = false) {
+        guard state == .on, app.map.isSeen, UIApplication.shared.applicationState == .active, let view = app.map.viewport else { return }
         var now = here()
         // (one from before Start may be of another place)
         if isWaiting, now?.isOld == true { now = nil }
@@ -128,7 +135,7 @@ final class FollowCamera {
         let to = FollowCam.Aim(center: center, zoom: z, bearing: turn, pitch: pitch)
         guard first || FollowCam.shouldMove(from: aim, to: to) else { return }
         aim = to
-        app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self)
+        app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: atOnce ? 0 : first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self)
     }
 
     /// On foot as close as shows the next bend of the way, once: it does not go in and out from bend to bend. Not while the sheet is on its way:
@@ -139,12 +146,12 @@ final class FollowCamera {
             return FollowCam.zoom(onRide: true, spanM: here.span?.metres, stops: here.span?.stops ?? .max, width: view.size.width)
         }
         if let walkZoom { return walkZoom }
+        let time = CACurrentMediaTime()
+        if insets.now != app.map.insets { insets = (app.map.insets, time) }
+        guard let bend = here.bend, time - insets.since >= Self.settledS else { return FollowCam.walkZoom }
         let seen = FollowCam.ahead(below: below, above: above, height: view.size.height, zoom: FollowCam.walkZoom, latitude: here.position.latitude, pitch: isFlat ? 0 : FollowCam.pitch)
         let z = FollowCam.walkZoom(bend: bend, seen: seen)
         walkZoom = z
         return z
     }
 }
-        let time = CACurrentMediaTime()
-        if insets.now != app.map.insets { insets = (app.map.insets, time) }
-        guard let bend = here.bend, time - insets.since >= Self.settledS else { return FollowCam.walkZoom }
