@@ -24,21 +24,22 @@ nonisolated extension JourneyTimeline {
     func shown(from: JourneyEnd, to: JourneyEnd, arriveBy: Bool, options: Kante_V1_PlanOptions?) -> SharedJourney {
         let core = journey.coreKey
         return SharedJourney(from: from, to: to, arriveBy: arriveBy, at: Int(arriveBy ? journey.arr : journey.dep), rides: journey.ridesKey, options: options,
-                             core: core.isEmpty ? nil : core, via: via)
+                             core: core.isEmpty ? nil : core, vias: vias)
     }
 
     private var firstRide: Int? { steps.firstIndex { $0.kind == .ride } }
     private var lastRide: Int? { steps.lastIndex { $0.kind == .ride } }
+    private var isViaBeforeRides: Bool { viaSpot(0).map { $0.i < firstRide ?? 0 } ?? false }
     private func stop(_ c: Kante_V1_StopCall?, viaThere: Bool) -> JourneyEnd? {
-        guard let c, c.quay.hasPos, !c.stopName.isEmpty, !viaThere, via?.place.kanteID == nil || via?.place.kanteID != c.quay.stationID else { return nil }
+        guard let c, c.quay.hasPos, !c.stopName.isEmpty, !viaThere, !vias.contains(where: { $0.place.kanteID == c.quay.stationID }) else { return nil }
         return JourneyEnd(title: c.stopName, at: c.quay.pos.coordinate, kanteID: c.quay.stationID.hasPrefix("st:") ? c.quay.stationID : nil)
     }
 
     /// It for a link: not from where the sender is but from the stop it boards at, a minute before (and to the stop,
-    /// likewise), unless its via is on that walk.
+    /// likewise), unless a via is on that walk.
     func forAll(_ s: SharedJourney) -> SharedJourney {
-        let v = viaSpot?.i, first = rides.first?.from, last = rides.last?.to
-        let board = stop(first, viaThere: v.map { $0 < firstRide ?? 0 } ?? false), alight = stop(last, viaThere: v.map { $0 > lastRide ?? 0 } ?? false)
+        let first = rides.first?.from, last = rides.last?.to
+        let board = stop(first, viaThere: isViaBeforeRides), alight = stop(last, viaThere: viaSpot(vias.count - 1).map { $0.i > lastRide ?? 0 } ?? false)
         var out = s.namedForAll(board: board, alight: alight)
         let off = s.from.isSenders && board != nil, on = s.to.isSenders && alight != nil
         if !s.arriveBy, off, let t = first?.planned(arrival: false) { out.at = Int(t) - 60 }
@@ -50,7 +51,7 @@ nonisolated extension JourneyTimeline {
     /// What is saved: from the stop it boards at where it starts where the traveller is; with the options only where
     /// they are the sender's.
     func toKeep(_ s: SharedJourney, bySender: Bool) -> SavedJourneyDraft {
-        let board = s.from.isSenders ? stop(rides.first?.from, viaThere: viaSpot.map { $0.i < firstRide ?? 0 } ?? false) : nil
+        let board = s.from.isSenders ? stop(rides.first?.from, viaThere: isViaBeforeRides) : nil
         var out = s
         out.options = bySender ? s.options : nil
         out.description = description
@@ -75,9 +76,10 @@ nonisolated extension SharedJourney {
     var shareTitle: String { String(localized: "\(JourneyEnd.shown(from.title)) to \(JourneyEnd.shown(to.title))") }
     func shareText(now: Date = AppClock.now) -> String { "\(shareTitle): \(description ?? when(now: now))" }
 
-    /// The link: kept by the engine and short, else the one that holds the journey itself. `save` keeps a record and
-    /// gives its id; refused with the options, it is asked again without.
+    /// The link: kept by the engine and short, else (and always with several vias) the one that holds the journey itself. `save` keeps a record
+    /// and gives its id; refused with the options, it is asked again without.
     func shareLink(save: @Sendable (Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse, engine: URL) async -> (url: URL, short: Bool)? {
+        if vias.count > 1 { return link().map { ($0, false) } }
         do {
             let kept: Kante_V1_SaveShareResponse
             do { kept = try await save(record) } catch let e as KanteError where e.reason == .refused && options != nil {

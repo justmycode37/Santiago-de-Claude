@@ -30,7 +30,7 @@ final class Outdoors {
         }, stops: {
             guard let pack = await (app.stops as? StopStore)?.load()?.pack else { return { _ in nil } }
             return { SkiDay.stop(near: $0, in: pack) }
-        }, journeys: { try await plans($0, $1, $2, nil) }, lastHome: { try await app.journeys.lastConnection(from: $0.point.coordinate, to: JourneyEnd($1), on: $2) },
+        }, journeys: { try await plans($0, $1, $2, []) }, lastHome: { try await app.journeys.lastConnection(from: $0.point.coordinate, to: JourneyEnd($1), on: $2) },
         maxWalkMin: { app.settings.settings.maxWalkMin }, isOnline: { app.journeys.isOnline })
         skiPlaces = SportPlaceActions(app: app, store: ski)
         bikePlaces = SportPlaceActions(app: app, store: bike)
@@ -248,7 +248,7 @@ struct OutdoorStores: ViewModifier {
         let j = app.journeys
         var planned: SportTripPlanner.Trip?
         if j.phase == .loaded, j.isOwnTrip, let from = j.plannedFrom, let to = j.plannedTo, let best = j.bestID.flatMap(j.journey(id:)) {
-            planned = .init(from: from, to: to, query: j.query, plans: SportPlans(journeys: j.journeys, walk: j.walkOnly, best: best), via: j.via.map { SportVia($0) })
+            planned = .init(from: from, to: to, query: j.query, plans: SportPlans(journeys: j.journeys, walk: j.walkOnly, best: best), vias: j.vias.map { SportVia($0) })
         }
         for s in outdoors.sports { s.trip.update(planned, detour: j.detour, otherIsOn: addons.isEnabled(s.addon == .ski ? .mtb : .ski)) }
     }
@@ -272,15 +272,16 @@ extension View {
 extension SportTripPlanner {
     static func engine(_ app: AppModel) -> Plan {
         let plan = journeys(app)
-        return { from, to, query, via in (try? await plan(from, to, JourneyTimeQuery(date: query.date), via)) ?? nil }
+        return { from, to, query, vias in (try? await plan(from, to, JourneyTimeQuery(date: query.date), vias)) ?? nil }
     }
 
     /// Plans with the engine and the traveller's settings, as the journeys on screen are (`JourneyTrip`); nil: it finds none.
-    static func journeys(_ app: AppModel) -> (_ from: SportTripPlace, _ to: SportTripPlace, _ q: JourneyTimeQuery, _ via: SportVia?) async throws -> SportPlans? {
+    static func journeys(_ app: AppModel) -> (_ from: SportTripPlace, _ to: SportTripPlace, _ q: JourneyTimeQuery, _ vias: [SportVia]) async throws -> SportPlans? {
         let engine = JourneyEngine(app.kante)
-        return { from, to, query, via in
+        return { from, to, query, vias in
             let settings = app.settings.settings
-            let trip = JourneyTrip(from: JourneyEnd(from), to: JourneyEnd(to), query: query, via: via.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) },
+            let trip = JourneyTrip(from: JourneyEnd(from), to: JourneyEnd(to), query: query,
+                                   vias: vias.map { JourneyVia(place: JourneyEnd($0.place), stayS: Int(max(0, $0.stayS))) },
                                    options: settings.planOptions, lessOutside: settings.lessOutside)
             return try await trip.plan(engine, shelter: .bundled).result.map { SportPlans(journeys: $0.list, walk: $0.walk, best: $0.best) }
         }

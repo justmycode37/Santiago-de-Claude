@@ -601,6 +601,28 @@
         }
       }
     },
+    "%@ is behind you, so it was taken off the trip.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ liegt hinter Ihnen und wurde deshalb aus der Reise entfernt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ est derrière vous et a donc été retiré du trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ è alle Sue spalle ed è stata quindi tolta dal viaggio."
+          }
+        }
+      }
+    },
     "%@ is cancelled": {
       "localizations": {
         "de": {
@@ -4479,6 +4501,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alla fermata è disegnato un tram tipico: la forma e il punto esatto di arresto sono approssimativi."
+          }
+        }
+      }
+    },
+    "A via stop is too close to the start or destination. Remove it, or choose one further away.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Via-Halt liegt zu nah am Start oder am Ziel. Entfernen Sie ihn oder wählen Sie einen weiter entfernten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un arrêt via est trop proche du départ ou de la destination. Retirez-le ou choisissez-en un plus éloigné."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una fermata via è troppo vicina alla partenza o alla destinazione. Rimuoverla o sceglierne una più lontana."
           }
         }
       }
@@ -22422,6 +22466,72 @@
         }
       }
     },
+    "Last way home": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzter Heimweg"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier retour"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo rientro"
+          }
+        }
+      }
+    },
+    "Last way home from there": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzter Heimweg von dort"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier retour depuis là-bas"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo rientro da lì"
+          }
+        }
+      }
+    },
+    "Last way home: leave by %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzter Heimweg: bis %1$@ losgehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernier retour : partir avant %1$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultimo rientro: partire entro le %1$@"
+          }
+        }
+      }
+    },
     "Later": {
       "localizations": {
         "de": {
@@ -22640,6 +22750,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parti alle %@"
+          }
+        }
+      }
+    },
+    "Leave by %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Losgehen bis %1$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partir avant %1$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partire entro le %1$@"
           }
         }
       }
@@ -23103,6 +23235,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partito %1$@ fa"
+          }
+        }
+      }
+    },
+    "Left at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um %1$@ abgefahren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parti à %1$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partito alle %1$@"
           }
         }
       }
@@ -45566,6 +45720,28 @@
         }
       }
     },
+    "The last way home has already left, at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die letzte Verbindung nach Hause ist schon weg (Abfahrt %1$@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dernier retour est déjà parti (départ %1$@)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’ultimo rientro è già partito (partenza %1$@)"
+          }
+        }
+      }
+    },
     "The lift": {
       "localizations": {
         "de": {
@@ -49971,6 +50147,28 @@
         }
       }
     },
+    "Two via stops in a row are within walking distance of each other. Keep one of them, with a stay long enough for both.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwei Via-Halte hintereinander liegen in Gehdistanz zueinander. Behalten Sie einen davon, mit einem Aufenthalt, der für beide reicht."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deux arrêts via consécutifs sont à distance de marche l’un de l’autre. Gardez-en un seul, avec un temps d’arrêt suffisant pour les deux."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Due fermate via consecutive sono raggiungibili a piedi l’una dall’altra. Tenerne una sola, con una sosta sufficiente per entrambe."
+          }
+        }
+      }
+    },
     "Under 1 km": {
       "localizations": {
         "de": {
@@ -54009,6 +54207,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Non sei su questa mappa."
+          }
+        }
+      }
+    },
+    "You arrive after the last way home from there (%@).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Ihrer Ankunft ist die letzte Verbindung nach Hause schon weg (%1$@)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vous arrivez après le dernier retour possible depuis là-bas (%1$@)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’arrivo è dopo l’ultimo rientro da lì (%1$@)."
           }
         }
       }
@@ -59771,6 +59991,29 @@
           "stringUnit": {
             "state": "translated",
             "value": "nella sua direzione"
+          }
+        }
+      }
+    },
+    "{1} of {2} lifts open": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{1} von {2} Liften offen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{1} remontées ouvertes sur {2}"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{1} impianti aperti su {2}"
           }
         }
       }

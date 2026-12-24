@@ -263,7 +263,7 @@ final class NowStoreTests: XCTestCase {
         XCTAssertNil(app.from)
         XCTAssertEqual(app.to?.name, "Home street")
         XCTAssertEqual(app.journeys.query, JourneyTimeQuery())
-        XCTAssertNil(app.journeys.via)
+        XCTAssertEqual(app.journeys.vias, [])
     }
 
     func testWithoutAPositionNothingIsAsked() async {

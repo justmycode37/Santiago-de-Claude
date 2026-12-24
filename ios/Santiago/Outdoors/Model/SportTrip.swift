@@ -97,8 +97,8 @@ nonisolated enum SportTrip {
     static func valleyStop(_ o: SportPlans) -> Kante_V1_StopCall? { firstCable(o).flatMap { $0.parts[$0.end].ride?.to } }
 
     /// Whether the stop on the way is up there, on those lifts: skiing down would pass it by.
-    static func isOnLifts(_ via: SportVia?, _ o: SportPlans) -> Bool {
-        guard let via, let c = firstCable(o) else { return false }
+    static func isOnLifts(_ via: SportVia, _ o: SportPlans) -> Bool {
+        guard let c = firstCable(o) else { return false }
         return c.parts[...c.end].enumerated().contains { i, p in
             if let w = p.walk { return w.kind == .toVia }
             guard let id = via.place.id, let stops = p.ride?.stops else { return false }

@@ -15,12 +15,13 @@ nonisolated struct SavedJourney: Identifiable, Hashable, Codable, Sendable {
     }
 
     /// "Bern → Olten → Zürich HB".
-    var title: String { ([JourneyEnd.shown(j.from.title)] + (j.via.map { [$0.place.title] } ?? []) + [JourneyEnd.shown(j.to.title)]).joined(separator: " → ") }
+    var title: String { ([JourneyEnd.shown(j.from.title)] + j.vias.map(\.place.title) + [JourneyEnd.shown(j.to.title)]).joined(separator: " → ") }
 
     /// "Today · Stay 30 min · 14:05 – 15:10 · IC 8".
     func subtitle(now: Date) -> String {
-        [SwissTime.dayLabel(Date(timeIntervalSince1970: Double(dep)), now: now), j.via.flatMap { $0.stayS > 0 ? JourneyVia.stayText($0.stayS, chip: true) : nil },
-         j.description?.split(separator: "\n").first.map(String.init)].compactMap { $0 }.joined(separator: " · ")
+        let stays = j.vias.filter { $0.stayS > 0 }.map { JourneyVia.stayText($0.stayS, chip: true) }
+        let first = j.description?.split(separator: "\n").first.map(String.init)
+        return ([SwissTime.dayLabel(Date(timeIntervalSince1970: Double(dep)), now: now)] + stays + [first].compactMap { $0 }).joined(separator: " · ")
     }
 }
 
@@ -42,14 +43,13 @@ nonisolated struct SavedJourneyLog: Sendable {
         return Array(out.sorted { ($0.dep, $0.t) < ($1.dep, $1.t) }.prefix(Self.max))
     }
 
-    /// One journey: the same rides from the same start to the same place, by the same via.
+    /// One journey: the same rides from the same start to the same place, by the same vias.
     static func same(_ a: SharedJourney, _ b: SharedJourney) -> Bool {
-        func sameVia(_ a: JourneyVia?, _ b: JourneyVia?) -> Bool {
-            guard let a, let b else { return a == nil && b == nil }
-            return a.stayS == b.stayS && a.place.station == b.place.station && (a.place.station != nil || a.place.isNear(b.place))
+        func sameVia(_ a: JourneyVia, _ b: JourneyVia) -> Bool {
+            a.stayS == b.stayS && a.place.station == b.place.station && (a.place.station != nil || a.place.isNear(b.place))
         }
         return a.rides == b.rides && ((a.from.station != nil && a.from.kanteID == b.from.kanteID) || a.from.isNear(b.from))
-            && a.to.isNear(b.to) && sameVia(a.via, b.via)
+            && a.to.isNear(b.to) && a.vias.elementsEqual(b.vias, by: sameVia)
     }
 
     func find(_ j: SharedJourney, now: Date) -> SavedJourney? { list(now: now).first { Self.same($0.j, j) } }
