@@ -7,7 +7,7 @@ A way is looked at wherever the land is far below it: railways and trams all alo
 import collections, pathlib, time, zlib
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from swiss_land import land, surface
+from swiss_land import land, strip, surface, things
 from swiss_lines import EDITION, Lines, crossings
 
 RAIL, NARROW, MOTORWAY, ROAD, LANE, PATH, STAIRS, TRAM = range(8)
@@ -102,6 +102,37 @@ def apart(mesh, line, winds=False):
     j = np.where(d < d.min(1)[:, None] + 1, np.abs(w[None, :, 2] - q[:, None, 2]), np.inf).argmin(1) if winds else d.argmin(1)
     # (what is beyond one of its ends is not on it)
     return np.abs(w[j, 2] - q[:, 2])[(d[np.arange(len(q)), j] < 6) & (j > 0) & (j < len(w) - 1)].max(initial=0)
+
+
+def across(mesh, line):
+    """Whether the mesh's line lies across the survey's: of a bridge that is wider than long the longer side was taken for its middle line, and its ends were the sides of the road."""
+    a, b = mesh[-1, :2] - mesh[0, :2], line[-1, :2] - line[0, :2]
+    long = np.hypot(*b)
+    return long > 0.8 * run(line)[-1] and abs(a @ b) < 0.7 * long * np.hypot(*a)
+
+
+def _turns(line, short=0.3, cos=0.0):
+    """The points at which a line turns by more than a right angle (the cosine of the angle is less than `cos`), between parts that are not as short as that."""
+    d = np.diff(line[:, :2], axis=0)
+    r = np.hypot(*d.T)
+    n = np.flatnonzero(r > short)
+    d = d[n] / r[n][:, None]
+    return n[1:][(d[1:] * d[:-1]).sum(1) < cos]
+
+
+def turns_back(line, short=0.3, cos=0.0): return len(_turns(line, short, cos)) > 0
+
+
+def without_hooks(line, near=12):
+    """A line without what comes before such a point in its first metres, and after one in its last."""
+    r, at_ = run(line), _turns(line)
+    a, b = [k for k in at_ if r[k] < min(near, r[-1] / 2)], [k for k in at_ if r[-1] - r[k] < min(near, r[-1] / 2)]
+    return line[max(a, default=0):min(b, default=len(line) - 1) + 1]
+
+
+def is_like(mesh, line):
+    """Whether the mesh's line goes where the survey's does: from end to end of it (5 m more or less), along it, and without a hook it does not have (as the last metres of a mesh with an uneven end give)."""
+    return abs(run(mesh)[-1] - run(line)[-1]) <= 5 and not across(mesh, line) and (turns_back(line, 0.1, 0.1) or not turns_back(mesh))
 
 
 def _heights(places, ask, name=None):
@@ -402,7 +433,7 @@ def cut(lines, places, decks, rails, kind, name):
     return single(out), left
 
 
-def climbing(rail, ids, lines, joined):
+def climbing(rail, ids, lines, joined, high=CLIMBS):
     """The ends of funiculars' decks that hang over the land where the survey's own track comes to it a little further on: they are too steep to be led on by their direction, and the app would bring the deck down there while the
     cars stay on the track.
     - Parameters ids, lines, joined: of all decks; which ends meet another deck
@@ -411,7 +442,7 @@ def climbing(rail, ids, lines, joined):
     free = [(n, e) for n, v in enumerate(ids) if int(v) in where for e in (0, 1) if not joined[n] >> e & 1]
     if not free: return []
     end = np.array([lines[n][-e] for n, e in free])
-    free = [(f, q) for f, q, o in zip(free, end, end[:, 2] - surface(end[:, :2])) if o > CLIMBS]
+    free = [(f, q) for f, q, o in zip(free, end, end[:, 2] - surface(end[:, :2])) if o > high]
     # (one that lies on another deck, before that ends, goes on with it)
     on = [(n, at(lines[n], np.arange(0.4, run(lines[n])[-1] - 0.3, 0.2))) for n, v in enumerate(ids) if int(v) in where and run(lines[n])[-1] > 1]
     on = np.concatenate([np.column_stack([p, np.full(len(p), n)]) for n, p in on])
@@ -448,27 +479,101 @@ def climbing(rail, ids, lines, joined):
     return out
 
 
-def in_the_air(rail, road, ids, kinds, lines, joined):
-    """Ends that hang more than `CHECKED` metres over the land though the survey's own way goes straight on there and is on the land within `WIDE` metres: a deck is missing.
-    - Returns: for each its deck, which end, metres over the land, and how far on the way is on it"""
+def in_the_air(rail, road, ids, kinds, widths, lines, joined, high=CHECKED):
+    """Ends that hang more than `high` metres over the land though the survey's own way goes straight on there and is on the land, or on another deck, within `WIDE` metres: a deck is missing.
+    - Returns: for each its deck, which end, metres over the land, how far on the way is on it, and the way from the end to there"""
     where = [{int(v): i for i, v in enumerate(l.t["id"]) if len(l[i]) > 1} for l in (road, rail)]
     free = [(n, e) for n, v in enumerate(ids) for e in (0, 1) if not joined[n] >> e & 1 and int(v) in where[int(kinds[n] in (RAIL, NARROW, TRAM))]]
     end = np.array([lines[n][-e] for n, e in free])
-    free = [(f, q, o) for f, q, o in zip(free, end, end[:, 2] - surface(end[:, :2])) if o > CHECKED]
+    beside = Beside(lines, widths)
+    free = [(f, q, o) for f, q, o in zip(free, end, end[:, 2] - surface(end[:, :2])) if o > high and not beside(f[0], q)]
     found = []
     for rides, l in ((0, road), (1, rail)):
         some = [((n, e), q, o) for (n, e), q, o in free if int(kinds[n] in (RAIL, NARROW, TRAM)) == rides]
         ways = go_on(l, sorted({where[rides][int(ids[n])] for (n, _), _, _ in some}), WIDE + 10)
         for (n, e), q, o in some:
             way = ways[where[rides][int(ids[n])]][0]
-            p, m = at(way, np.arange(0, run(way)[-1], 2.0)), lines[n] if e else lines[n][::-1]
-            j, d = int(np.hypot(*(p[:, :2] - q[:2]).T).argmin()), m[-1, :2] - at(m, [max(0, run(m)[-1] - 3)])[0, :2]
-            if np.hypot(*(p[j, :2] - q[:2])) > 3 or abs(p[j, 2] - q[2]) > 1.5: continue
-            on = (p[min(len(p) - 1, j + 2), :2] - p[max(0, j - 2), :2]) @ d > 0
-            found.append((n, e, o, p[j:j + WIDE // 2 + 1] if on else p[max(0, j - WIDE // 2):j + 1][::-1]))
+            p, m = at(way, np.arange(0, run(way)[-1], 1.0)), lines[n] if e else lines[n][::-1]
+            # (which way it goes on: away from where the deck comes from, 10 m before its end or half of it, for the last metres of a mesh's line may be a hook)
+            from_ = at(m, [run(m)[-1] - min(10, run(m)[-1] / 2)])[0]
+            j, i = (int(np.hypot(np.hypot(*(p[:, :2] - v[:2]).T), 3 * (p[:, 2] - v[2])).argmin()) for v in (q, from_))
+            if np.hypot(*(p[j, :2] - q[:2])) > 3 or abs(p[j, 2] - q[2]) > 1.5 or i == j: continue
+            on = i < j
+            found.append((n, e, o, p[j:j + WIDE + 1] if on else p[max(0, j - WIDE):j + 1][::-1]))
     if not found: return []
     over = np.split((a := np.concatenate([f[3] for f in found]))[:, 2] - surface(a[:, :2]), np.cumsum([len(f[3]) for f in found])[:-1])
-    return [(n, e, o, 2 * int((u < MEETS).argmax())) for (n, e, o, _), u in zip(found, over) if (u < MEETS).any()]
+    out = []
+    for (n, e, o, p), u in zip(found, over):
+        # (or to another deck, on which it goes on: a staircase to its footbridge. One that lies on it from the beginning on is not in the air)
+        there = [u[k] < MEETS or beside(n, q) for k, q in enumerate(p[:int((u < MEETS).argmax()) + 1 if (u < MEETS).any() else len(p)])]
+        if any(there) and (k := there.index(True)) > 0: out.append((n, e, o, k, p))
+    return out
+
+
+def onward(rail, road, ids, kinds, widths, lines, joined, leave=()):
+    """For the ends `in_the_air` a deck along the survey's own way, to where that is on the land: led on straight (`led_on`) they would be too long, or miss it.
+    - Parameter leave: ends looked at and left as they are, (id, 0 or 1)
+    - Returns: such decks (id, kind, width, line), and those which get none: (id, kind, their end, how far, metres over the land, the word why)"""
+    out, left, beside = [], [], Beside(lines, widths)
+    for n, e, o, m, p in in_the_air(rail, road, ids, kinds, widths, lines, joined, CHECKED - 0.1):
+        if (int(ids[n]), e) in leave: continue
+        # (2 m at least: `joins` looks a little beyond the end)
+        q, k = lines[n] if e else lines[n][::-1], max(m, 2)
+        # (one that has been led here from the other side of the gap is enough)
+        if k >= len(p) or out and Beside([d[3] for d in out], [d[2] for d in out])(-1, q[-1]): continue
+        new = p[1:k + 1] + (*(q[-1] - p[0])[:2], 0)
+        new[:, 2] += (q[-1] - p[0])[2] * (1 - np.arange(1, k + 1) / k)
+        r = run(q)
+        back = at(q, [max(0, r[-1] - ONTO), r[-1]])
+        way = np.concatenate([back, new])
+        corners = [1]
+        for i in range(2, len(way)):
+            # (straight pieces of it, 0.2 m wide)
+            a, d = way[corners[-1], :2], way[i, :2] - way[corners[-1], :2]
+            v = way[corners[-1]:i + 1, :2] - a
+            if (np.abs(v[:, 0] * d[1] - v[:, 1] * d[0]) / max(1e-6, np.hypot(*d))).max() > 0.2: corners.append(i - 1)
+        corners.append(len(way) - 1)
+        # (its middle, for it is where the survey has it: in an old town the edge of a bridge touches the houses beside it)
+        house = False
+        for i, j in zip(corners[:-1], corners[1:]):
+            d = way[j, :2] - way[i, :2]
+            long = np.hypot(*d)
+            if long > 0.1: house |= any(what == "house" for what, _ in things(strip(way[i, :2], d / long, long, min(1.0, widths[n]))))
+        # (a narrow crest: 2 m on it is over the land again)
+        air = surface(way[-1:, :2])[0] < way[-1, 2] - ends_at_most(kinds[n]) and not beside(n, way[-1])
+        if house or air: left.append((int(ids[n]), kinds[n], q[-1], float(m), float(o), "house" if house else "in the air"))
+        else: out.append((int(ids[n]), kinds[n], widths[n], way))
+    return out, left
+
+
+def open_gaps(kinds, lines, joined, least=0.5):
+    """Joints that are open: two decks go on into each other, but the one ends some metres before the other begins (a mesh from the tiles may be shorter than its bridge), and between them there is the land, far below.
+    - Returns: [(line, which end, the end of the other)], each joint once"""
+    from scipy.spatial import cKDTree
+    ends = np.array([l[-e] for l in lines for e in (0, 1)])
+    out = np.array([q[-1, :2] - at(q, [max(0, run(q)[-1] - 6)])[0, :2] for l in lines for q in (l[::-1], l)])
+    out /= np.maximum(1e-9, np.hypot(*out.T))[:, None]
+    rides = np.isin(kinds, (RAIL, NARROW, TRAM))
+    found = []
+    for n, near in enumerate(cKDTree(ends[:, :2]).query_ball_point(ends[:, :2], 8.0)):
+        i, e = divmod(n, 2)
+        if not joined[i] >> e & 1: continue
+        near = np.array([m for m in near if m // 2 != i and joined[m // 2] >> m % 2 & 1 and rides[m // 2] == rides[i]], int)
+        if not len(near): continue
+        d = ends[near] - ends[n]
+        ahead, side = d[:, :2] @ out[n], np.abs(d[:, 0] * out[n, 1] - d[:, 1] * out[n, 0])
+        # (where one begins at the end already, or a little before it, there is no gap)
+        faces = (out[near] @ out[n] < -0.9) & (side < 1) & (np.abs(d[:, 2]) < 1.2)
+        if not faces.any() or ahead[faces].min() <= least: continue
+        m = near[faces][ahead[faces].argmin()]
+        found.append((i, e, ends[m], int(m)))
+    seen, once = set(), []
+    for i, e, p, m in found:
+        if m not in seen: once.append((i, e, p))
+        seen.add(2 * i + e)
+    if not once: return []
+    middle = np.array([(lines[i][-e] + p) / 2 for i, e, p in once])
+    return [o for o, over in zip(once, middle[:, 2] - surface(middle[:, :2])) if over > MEETS]
 
 
 def open_below(rail, road, lines):

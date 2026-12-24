@@ -42,6 +42,8 @@ DIVES, SOON = 0.65, 8
 ROOM = 4.5
 # Ends that stay as they are though nothing in the data says so, by the piece's first eight digits and its end (0, 1): looked at one by one, with one word why.
 BY_EYE = {("67F56A09", 0): "motorway", ("B7E8B95D", 0): "ramp", ("BDC97270", 0): "bend", ("CC3E829B", 1): "house", ("BEF355FC", 0): "roundabout", ("DFCAEC1E", 1): "bend"}
+# Ways without a marked bridge that are a part of a landmark: its model has them.
+IN_A_MODEL = {0xC1A208F5: "Stadelhofen's promenade", 0x2A2E1D0B: "Stadelhofen's promenade"}
 # What became of each hanging end the land comes up to: piece, end, its place in the survey (LV95), metres it is led on (0: left), and its kind or the word why not. `prove-bridges.py` reads it.
 ENDS, KIND_NAMES = ROOT / "ios/scripts/bridge-ends.json", ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"]
 # The ways that hang over the land without a deck, and the word why: what they are, id, place (LV95), metres long and high at the most. `prove-bridges.py --gaps` reads it.
@@ -195,7 +197,7 @@ def pieces(cache):
 
 
 def with_lines(found, rail, road):
-    """The pieces as the survey's own lines have them where the tiles' mesh gave another line (rails more than half a metre off, several lines for one, more than a metre too high or low, or one that goes on over the next bridge, which then is there twice), and those the tiles lack."""
+    """The pieces as the survey's own lines have them where the tiles' mesh gave another line (rails more than half a metre off, several lines for one, more than a metre too high or low, or one that goes on over the next bridge, which then is there twice, or that lies across its road, is too short or has a hook at its end), and those the tiles lack."""
     lines = {int(v): (l, i) for l in (road, rail) for i, v in enumerate(l.t["id"])}
     several, out, done, mended = collections.Counter(p[1] for p in found), [], set(), 0
     for p in found:
@@ -206,7 +208,15 @@ def with_lines(found, rail, road):
             if np.hypot(*(q[:, :2].mean(0) - m[:, :2].mean(0))) < 500:
                 k = bridge_gaps.at(q, np.linspace(0, bridge_gaps.run(q)[-1], 9)) if several[p[1]] < 2 else None
                 off = max(np.hypot(*(nearest_on(v, m) - v)[:2]) for v in k[1:-1]) if k is not None else math.inf
-                if off > 0.5 and (p[2] in (RAIL, NARROW, TRAM) or several[p[1]] > 1) or p[2] not in (PATH, STAIRS) and bridge_gaps.apart(m, q) > 1 or bridge_gaps.run(m)[-1] > bridge_gaps.run(q)[-1] + 5:
+                # (of a road whose directions are apart the survey has the edge between them only, a metre or two beside its middle: the mesh stays, if it can)
+                aside = l is road and l.kinds["RICHTUNGSG"][i] == "Wahr"
+                if aside and bridge_gaps.turns_back(m) and not bridge_gaps.turns_back(q, 0.1, 0.1):
+                    m = bridge_gaps.without_hooks(m)
+                    # (what is too short without them is the survey's all the same)
+                    aside = bridge_gaps.run(q)[-1] - bridge_gaps.run(m)[-1] < 5
+                    p = (*p[:5], np.column_stack([*degrees(m[:, 0], m[:, 1]), m[:, 2]]))
+                like = bridge_gaps.is_like(m, q) or aside and bridge_gaps.run(m)[-1] < bridge_gaps.run(q)[-1] and not bridge_gaps.across(m, q) and not bridge_gaps.turns_back(m)
+                if off > 0.5 and (p[2] in (RAIL, NARROW, TRAM) or several[p[1]] > 1) or p[2] not in (PATH, STAIRS) and bridge_gaps.apart(m, q) > 1 or not like:
                     if p[1] in done: continue
                     done.add(p[1])
                     mended += 1
@@ -481,9 +491,11 @@ def led_on(ids, kinds, widths, lines, joined):
         if kinds[i] == STAIRS: return "stairs"
         if abs(h[7]) > 0.2: return "steep"
         if kinds[i] == PATH and by > 5: return "long path"
+        # (two that end at one switch are led on both: the one is no other bridge in the other's way)
+        twins = {int(o[0]) for o in ends[np.hypot(*(ends[:, 2:4] - h[2:4]).T) < 1] if o[0] != i and o[5:7] @ h[5:7] > 0.9 and abs(o[4] - h[4]) < 0.5}
         for a in np.arange(1, by + 1):
             q = h[2:4] + h[5:7] * a
-            near = np.array([k for k in tree.query_ball_point(q, 8.0) if of[k] != i], int)
+            near = np.array([k for k in tree.query_ball_point(q, 8.0) if of[k] != i and of[k] not in twins], int)
             if len(near) and ((np.hypot(*(P[near, :2] - q).T) < wide[of[near]] / 2 + 0.3) & (np.abs(P[near, 2] - h[4] - h[7] * a) < 1.5)).any(): return "bridge"
         # (and 30 cm to both sides of the new part)
         a, by = h[2:4] - h[5:7] * 0.3, by + 0.6
@@ -622,6 +634,15 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
     more = bridge_gaps.climbing(rail, every, flat, joins([*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], flat))
     out += bridge_gaps.single([m[2] for m in more])
     print(f"{len(more)} ends of funiculars go on along the track to the land, by {np.median([bridge_gaps.run(m[2][3])[-1] - bridge_gaps.ONTO for m in more]):.1f} m")
+    named = lambda: ([*ids, *(n[0] for n in out)], [*kinds, *(n[1] for n in out)], [*widths, *(n[2] for n in out)], [*lines, *(n[3] for n in out)])
+    more, no = bridge_gaps.onward(rail, road, *(now := named()), joins(*now[1:]), {(int(i, 16), e) for i, e in BY_EYE})
+    out += (more := bridge_gaps.single(more))
+    print(f"{len(more)} ends in the air go on along their way to the land, by {np.median([bridge_gaps.run(m[3])[-1] - bridge_gaps.ONTO for m in more]):.1f} m; {len(no)} would go through a house or end in the air")
+    left += [["rail" if k in (RAIL, NARROW, TRAM) else "road", f"{i:08X}", round(float(q[0]), 1), round(float(q[1]), 1), long, round(over, 1), w] for i, k, q, long, over, w in no]
+    # (and what a landmark has in its own model)
+    for i, k, _, q in out:
+        if i in IN_A_MODEL: left.append(["road", f"{i:08X}", *(round(float(v), 1) for v in q[len(q) // 2, :2]), round(float(bridge_gaps.run(q)[-1]), 1), 0, IN_A_MODEL[i]])
+    out = [n for n in out if n[0] not in IN_A_MODEL]
     GAPS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(left)) + "\n]\n")
     return out
 
@@ -670,6 +691,13 @@ def make(all_, struct_of, survey, cache):
     all_ = sorted(all_, key=lambda p: (tile(p[5]), p[2] > 1, p[0]))
     flat, kinds, widths = [flat[id(p)] for p in all_], [p[2] for p in all_], [p[3] for p in all_]
     joined = joins(kinds, widths, flat)
+    shut = bridge_gaps.open_gaps(kinds, flat, joined)
+    for i, e, q in shut:
+        flat[i] = np.concatenate([flat[i], [q]] if e else [[q], flat[i]])
+        p, new = all_[i], [[*degrees(q[0], q[1]), q[2]]]
+        all_[i] = (*p[:5], np.concatenate([p[5], new] if e else [new, p[5]]))
+        if id(p) in own: own[id(all_[i])] = own.pop(id(p))
+    print(f"{len(shut)} open joints between two decks are closed")
     # (an end at which a new part goes on is none any more)
     met = {(own[id(p)], e) for p, j in zip(all_, joined) if id(p) in own for e in (0, 1) if j >> e & 1}
     ENDS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(r for (i, e), r in rows if (i, e) not in met)) + "\n]\n")
