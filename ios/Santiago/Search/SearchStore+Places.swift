@@ -151,11 +151,9 @@ extension SearchStore {
 
     // MARK: The map
 
-    /// Moves the map to a place only when it is not in the part you see (src/app/place-sheet.ts `reveal`).
+    /// Moves the map to a place, only when it is not in the part you see (src/app/place-sheet.ts `reveal`).
     func reveal(_ at: LatLon) {
-        guard let app else { return }
-        if app.detent != .peek, let r = app.map.region, SearchArea(r).contains(at) { return }
-        app.map.setCamera(center: at.coordinate, zoom: max(app.map.zoom, 15.5))
+        app?.map.reveal(at.coordinate, zoom: 15.5)
     }
 
     /// "Departures": the board of the stop nearest to you, or to the middle of the map while the app does not know where you are.
