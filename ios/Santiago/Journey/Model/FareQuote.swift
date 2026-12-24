@@ -90,14 +90,15 @@ nonisolated struct FareQuote: Hashable, Sendable {
     /// "CHF 12", "CHF 12.40".
     static func money(_ a: Double) -> String { a == a.rounded() ? "CHF \(Int(a))" : String(format: "CHF %.2f", a) }
 
-    /// Asks for the fare; nil whenever it is not certain. `fetch` answers a request with its data where it went well.
-    @concurrent static func ask(_ j: Journey, fetch: @Sendable (URLRequest) async throws -> Data?) async -> FareQuote? {
+    /// Asks for the fare; nil whenever it is not certain. `fetch` answers a request with its data where it went well; what it throws, no network most
+    /// of all, is thrown on: it says nothing of the fare.
+    @concurrent static func ask(_ j: Journey, fetch: @Sendable (URLRequest) async throws -> Data?) async throws -> FareQuote? {
         guard TicketLink.url(for: j) != nil, let url = connectionsURL(j) else { return nil }
-        guard let list = try? await fetch(URLRequest(url: url, timeoutInterval: timeoutS)), let connection = match(list, j), let to = URL(string: api + "fare") else { return nil }
+        guard let list = try await fetch(URLRequest(url: url, timeoutInterval: timeoutS)), let connection = match(list, j), let to = URL(string: api + "fare") else { return nil }
         var r = URLRequest(url: to, timeoutInterval: timeoutS)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = connection
-        return (try? await fetch(r)).flatMap { $0 }.flatMap(FareQuote.init(answer:))
+        return try await fetch(r).flatMap(FareQuote.init(answer:))
     }
 }

@@ -742,17 +742,25 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.fetched, once * 2)
     }
 
-    /// The page is closed before the price has come: it is there when the page is opened again.
-    func testAFareComesAlsoAfterAQuickLook() async throws {
-        let gate = Gate(), answers = engine!
+    /// A store whose fare service has a price for `Fx.direct("a", dep: 10)`, once `before` lets its answer through.
+    private func pricedStore(before: @escaping @Sendable () async throws -> Void) -> JourneyStore {
+        let answers = engine!
         let connection = """
         {"connections":[{"sections":[{"journey":{"category":"IC"},"departure":{"station":{"id":"8507000"},"departure":"2026-12-08T12:10:00+0100"},
         "arrival":{"station":{"id":"8503000"},"arrival":"2026-12-08T13:06:00+0100"}}]}]}
         """
-        store = JourneyStore(app: app, shelter: .empty, engine: answers.engine, stations: StationWalks { _ in throw KanteError(reason: .off) }, defaults: defaults, now: { answers.now }, online: { true }) { r in
+        return JourneyStore(app: app, shelter: .empty, engine: answers.engine, stations: StationWalks { _ in throw KanteError(reason: .off) }, defaults: defaults, now: { answers.now }, online: { answers.isOnline }) { r in
+            try await before()
+            return Data((r.httpMethod == "POST" ? #"{"currency":"CHF","fares":{"2nd":{"full":51,"halfFare":25.5}}}"# : connection).utf8)
+        }
+    }
+
+    /// The page is closed before the price has come: it is there when the page is opened again.
+    func testAFareComesAlsoAfterAQuickLook() async throws {
+        let gate = Gate()
+        store = pricedStore {
             await gate.wait()
             try Task.checkCancellation() // (as the network does)
-            return Data((r.httpMethod == "POST" ? #"{"currency":"CHF","fares":{"2nd":{"full":51,"halfFare":25.5}}}"# : connection).utf8)
         }
         answer(Fx.direct("a", dep: 10))
         await plan()
@@ -762,6 +770,30 @@ final class JourneyStoreTests: XCTestCase {
         await gate.open()
         await look.value
         await store.loadFare(j)
+        XCTAssertEqual(store.fares[j.ridesKey], FareQuote(full: 51, halfFare: 25.5))
+    }
+
+    /// A journey opened in a tunnel: the price comes once the network is back, also where the first call only fails by then.
+    func testAFareComesOnceTheNetworkIsBack() async throws {
+        let gate = Gate(), answers = engine!
+        store = pricedStore {
+            if answers.isOnline { return }
+            await gate.wait()
+            throw URLError(.notConnectedToInternet)
+        }
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        let j = try XCTUnwrap(store.selected), store = store!
+        answers.isOnline = false
+        let first = Task { await store.loadFare(j) }
+        await turns()
+        answers.isOnline = true
+        let again = Task { await store.loadFare(j) }
+        await turns()
+        XCTAssertNil(store.fares[j.ridesKey])
+        await gate.open()
+        await first.value
+        await again.value
         XCTAssertEqual(store.fares[j.ridesKey], FareQuote(full: 51, halfFare: 25.5))
     }
 

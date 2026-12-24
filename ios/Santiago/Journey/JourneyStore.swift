@@ -1299,15 +1299,23 @@ final class JourneyStore {
         return (link.url, text)
     }
 
-    /// Asks for the standard fare of a journey, once a plan: `fares` has it where it is certain.
+    /// Asks for the standard fare of a journey, once a plan: `fares` has it where it is certain. Where the network failed it is asked for again the next
+    /// time, once it is back at the latest (the page's task).
     func loadFare(_ journey: Journey) async {
         let key = journey.ridesKey
-        guard !key.isEmpty, fares[key] == nil else { return }
+        guard !key.isEmpty else { return }
+        // (one that was asked for before the network went may still fail)
+        if let before = fareTasks[key] {
+            await before.value
+            if Task.isCancelled { return }
+        }
+        guard fares[key] == nil else { return }
         if fareTasks[key] == nil, fareless.insert(key).inserted {
             fareTasks[key] = Task { [weak self, fetch] in
-                let fare = await FareQuote.ask(journey, fetch: fetch)
+                do {
+                    if let fare = try await FareQuote.ask(journey, fetch: fetch) { self?.fares[key] = fare }
+                } catch { self?.fareless.remove(key) }
                 self?.fareTasks[key] = nil
-                if let fare { self?.fares[key] = fare }
             }
         }
         await fareTasks[key]?.value

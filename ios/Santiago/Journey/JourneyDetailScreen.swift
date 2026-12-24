@@ -47,7 +47,7 @@ struct JourneyDetailScreen: View {
                 }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
-                .task(id: j.ridesKey) { await store.loadFare(j) }
+                .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }
             } else {
                 SheetNote("This journey is no longer offered", detail: Text("Go back and choose another one."), symbol: "tram")
                     .frame(maxHeight: .infinity, alignment: .top)

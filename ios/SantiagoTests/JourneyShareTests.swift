@@ -206,12 +206,16 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertFalse(match(connection(dep: "2026-12-08T12:03:00+0100")))
         XCTAssertFalse(match(connection(), connection()), "which of the two is not certain")
         let c = connection()
-        let fare = await FareQuote.ask(j) { r in
+        let fare = try await FareQuote.ask(j) { r in
             Data((r.httpMethod == "POST" ? #"{"currency":"CHF","fares":{"2nd":{"full":51,"halfFare":25.5}}}"# : "{\"connections\":[\(c)]}").utf8)
         }
         XCTAssertEqual(fare, FareQuote(full: 51, halfFare: 25.5))
-        let none = await FareQuote.ask(j) { _ in throw URLError(.timedOut) }
+        let none = try await FareQuote.ask(j) { _ in nil }
         XCTAssertNil(none)
+        do {
+            _ = try await FareQuote.ask(j) { _ in throw URLError(.timedOut) }
+            XCTFail("no network is no answer")
+        } catch { XCTAssertEqual((error as? URLError)?.code, .timedOut) }
     }
 
     /// What was typed is what they paid, whatever comes later.
