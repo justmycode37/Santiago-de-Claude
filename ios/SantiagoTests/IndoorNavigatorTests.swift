@@ -63,20 +63,28 @@ final class IndoorNavigatorTests: XCTestCase {
         for turns in 0..<40 {
             let n = IndoorNavigator(), a = View(), b = View()
             n.sign("Gleis 1")
-            // (what an opening answers with is open at that moment)
-            let first = Task { let s = await n.opened(station("a"), day: nil, by: a); return s == nil || n.session === s }
+            var began = false, wasOpen = false
+            let first = Task {
+                began = true
+                let s = await n.opened(station("a"), day: nil, by: a)
+                wasOpen = s == nil || n.session === s // (what an opening answers with is open at that moment)
+            }
+            // (asked for first in any case; only how far it has come by the time of the second differs)
+            while !began { await Task.yield() }
             for _ in 0..<turns { await Task.yield() }
-            let s = await n.opened(station("b"), day: nil, by: b), wasOpen = await first.value
+            let s = await n.opened(station("b"), day: nil, by: b)
+            await first.value
             XCTAssertTrue(wasOpen, "after \(turns) turns")
-            XCTAssertTrue(n.session === s)
+            XCTAssertNotNil(s, "after \(turns) turns")
+            XCTAssertTrue(n.session === s, "after \(turns) turns")
 
             let m = IndoorNavigator()
-            var began = false
+            began = false
             m.sign("Gleis 1")
             let late = Task { began = true; return await m.opened(station("a"), day: nil, by: a) }
+            while !began { await Task.yield() }
             for _ in 0..<turns { await Task.yield() }
-            // (closed before it was opened at all: that was not its closing)
-            let isOpen = m.session != nil || !began
+            let isOpen = m.session != nil
             m.closed(by: a)
             let left = await late.value
             XCTAssertEqual(left != nil, isOpen, "after \(turns) turns")
