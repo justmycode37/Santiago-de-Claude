@@ -1431,14 +1431,29 @@ actor GroundDrawing {
     private static func water(_ to: UnsafeMutableRawPointer, _ colour: SIMD4<Float>) {
         let n = GroundPages.full * GroundPages.full, px = to.bindMemory(to: UInt32.self, capacity: n)
         let c = SIMD3<UInt32>(SIMD3<Float>(colour.x, colour.y, colour.z) * 255 + 0.5), want = c.x << 16 | c.y << 8 | c.z
-        for i in 0..<n { let v = px[i] & 0xffffff; px[i] = v == want ? v | 0xff000000 : v }
+        var i = 0
+        if (Int(bitPattern: to) & 15) == 0 {
+            let n4 = n >> 2
+            let px4 = to.bindMemory(to: SIMD4<UInt32>.self, capacity: n4)
+            let mask = SIMD4<UInt32>(repeating: 0x00ff_ffff)
+            let wantV = SIMD4<UInt32>(repeating: want)
+            let alphaV = SIMD4<UInt32>(repeating: 0xff00_0000)
+            var k = 0
+            while k < n4 {
+                let v = px4[k] & mask
+                px4[k] = v.replacing(with: v | alphaV, where: v .== wantV)
+                k &+= 1
+            }
+            i = n4 << 2
+        }
+        while i < n { let v = px[i] & 0xffffff; px[i] = v == want ? v | 0xff000000 : v; i &+= 1 }
     }
 
     @concurrent nonisolated static func photos(_ parts: [(blob: TileBlob, x: Int, y: Int)], _ memory: GroundMaker.Memory) async -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let n = GroundPages.full, m = GroundPages.margin, side = GroundPages.side / 2, to = memory.to
         memset(to, 0xF4, n * n * 4)
-        guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: Self.srgbSpace,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return 0 }
         c.interpolationQuality = .none
         c.setBlendMode(.copy)
@@ -1454,7 +1469,17 @@ actor GroundDrawing {
         for y in 0..<m { memcpy(px + y * n, px + m * n, n * 4); memcpy(px + (n - 1 - y) * n, px + (n - 1 - m) * n, n * 4) }
         for p in parts where !(0...1).contains(p.x) || !(0...1).contains(p.y) { draw(p) }
         // (no water is known in a photo)
-        for i in 0..<n * n { px[i] &= 0xffffff }
+        let total = n * n
+        var i = 0
+        if (Int(bitPattern: to) & 15) == 0 {
+            let n4 = total >> 2
+            let px4 = to.bindMemory(to: SIMD4<UInt32>.self, capacity: n4)
+            let mask = SIMD4<UInt32>(repeating: 0x00ff_ffff)
+            var k = 0
+            while k < n4 { px4[k] &= mask; k &+= 1 }
+            i = n4 << 2
+        }
+        while i < total { px[i] &= 0xffffff; i &+= 1 }
         return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
 }
