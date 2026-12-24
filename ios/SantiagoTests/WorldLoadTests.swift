@@ -1496,15 +1496,27 @@ import Testing
             for _ in 0..<200 where part.store.slots[tk]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
         }
 
-        // Stream a new land tile (bumping `store.version` so `due == true`) on every single frame while waiting for base+relief asks.
+        // Build a stream of valid z10..z12 child tiles under Bern's z9 so `store.put(...)` increments `store.version` (making `due == true`) on every frame.
         let z10 = LandGrid.key(10, bern)
+        var streamKeys: [TileKey] = [z10]
+        for q in 0..<4 { streamKeys.append(LandGrid.child(z10, q)) }
+        for q in 0..<4 { streamKeys.append(LandGrid.child(LandGrid.child(z10, 0), q)) }
+        for q in 0..<4 { streamKeys.append(LandGrid.child(LandGrid.child(z10, 1), q)) }
+        var streamBlobs: [TileBlob] = []
+        for tk in streamKeys {
+            streamBlobs.append(try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), tk).blob())
+        }
+
+        // Stream one real land tile on every single frame (waiting for async `put` to bump `store.version` before each `prepare` -> `due == true` every frame).
         var askedBase = false, askedRelief = false
-        for i in 0..<20 {
-            let dummy = TileKey(10, Int(z10.x) + i + 100, Int(z10.y))
-            part.store.nothing(at: dummy) // bumps `store.version` every frame -> `due == true` every frame
+        for (i, tk) in streamKeys.enumerated() {
+            let prevVer = part.store.version
+            part.store.put(tk, streamBlobs[i], gpu, now: { Double(i) + 1 }) {}
+            for _ in 0..<100 where part.store.version == prevVer { try await Task.sleep(for: .milliseconds(2)) }
+            #expect(part.store.version > prevVer)
             let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0 + Double(i) * 0.016)
             _ = part.prepare(frame, ctx)
-            try await Task.sleep(for: .milliseconds(10))
+            try await Task.sleep(for: .milliseconds(15))
             let urls = seenURLs.withLock { $0 }
             askedBase = urls.contains { $0.contains("base.vt") }
             askedRelief = urls.contains { $0.contains("relief.vt") }
