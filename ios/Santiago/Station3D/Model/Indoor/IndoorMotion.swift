@@ -49,6 +49,12 @@ nonisolated struct IndoorMotion {
         headingSigma = min(45, max(15, headingSigma * (1 - k) + k * abs(IndoorFilter.angle(c, heading!))))
     }
 
+    /// The time a reading of the motion sensors stands for: since the one before, but no turn is carried on over a gap. Nil: it is not newer.
+    static func interval(since last: Double?, _ t: Double) -> Double? {
+        guard let last else { return 1.0 / 60 }
+        return t > last ? min(0.2, t - last) : nil
+    }
+
     /// One reading of the motion sensors: gravity and your own acceleration in g, rotation in rad/s, all in the phone's
     /// axes. Gives a step when one has just ended.
     mutating func motion(t: Double, dt: Double, gravity g: SIMD3<Double>, acceleration a: SIMD3<Double>, rotation r: SIMD3<Double>) -> Step? {

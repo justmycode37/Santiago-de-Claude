@@ -7,6 +7,7 @@ struct ScanCard: View {
     let open: (_ uic: Int, _ edge: Int?) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var height = 0.0
 
     var body: some View {
@@ -20,7 +21,7 @@ struct ScanCard: View {
         .containerRelativeFrame(.vertical, alignment: .bottom) { h, _ in min(height, h * (typeSize.isAccessibilitySize ? 0.62 : 0.5)) }
         .clipShape(.rect(cornerRadius: 30, style: .continuous))
         .glassEffect(.overPicture, in: .rect(cornerRadius: 30))
-        .animation(.snappy, value: height)
+        .animation(still ? nil : .snappy, value: height)
     }
 
     @ViewBuilder private var content: some View {

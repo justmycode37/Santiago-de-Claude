@@ -102,7 +102,7 @@ extension StationSceneController {
             labelsStale = false; labelsMoved = true
             labels = fixedLabels + trains.flatMap { $0.labels(plan) } + StationLabels.steps(plan, step: step, along: along ?? (follower.state.onWay && follower.state.step == step ? follower.along : nil))
             // the next change of floor goes with you while you are on it
-            if let i = labels.lastIndex(where: { $0.style == .next }), let step, let r = route, !firstPerson, StationLabels.manoeuvre(r, step: step) == step,
+            if let i = labels.lastIndex(where: { $0.style == .next }), let step, let r = route, !firstPerson, StationLabels.manoeuvre(r, step: step, in: plan.levels) == step,
                let p = playing ? walker.simdPosition : follower.state.onWay && follower.state.step == step ? youAt : nil { labels[i].at = p + V3(0, 3.4, 0) }
         }
         let clip = StationCamera.projection(viewport, fov: fieldOfView, near: 0.1, far: 4000, shifted: !firstPerson) * camera.view, w = viewport.width, h = viewport.height
