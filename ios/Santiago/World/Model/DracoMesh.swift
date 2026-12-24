@@ -568,7 +568,6 @@ private nonisolated final class DracoDecoder {
         }
 
         for id in 0..<steps {
-            if (id & 4095) == 4095 && Task.isCancelled { throw CancellationError() }
             var step = Step.e
             if isPlain {
                 step = Int(plain.read(1))
@@ -658,7 +657,6 @@ private nonisolated final class DracoDecoder {
                     n = m.left(n)
                     totalSplitWalk += 1
                     guard n != start, totalSplitWalk <= maxSplitWalk else { throw Failure.damaged }
-                    if (totalSplitWalk & 4095) == 0 && Task.isCancelled { throw CancellationError() }
                 }
                 firstP[Int(old)] = -1
                 openP[openCount - 1] = c
@@ -810,7 +808,6 @@ private nonisolated final class DracoDecoder {
         var totalPartedWalk = 0
         let maxPartedWalk = max(256, cornerCount * 8)
         for v in 0..<m.points {
-            if (v & 4095) == 4095 && Task.isCancelled { throw CancellationError() }
             let c = meshFirstP[v]
             if c < 0 { continue }
             var start = c
@@ -907,7 +904,6 @@ private nonisolated final class DracoDecoder {
             }
 
             for f in 0..<faces {
-                if (f & 4095) == 4095 && Task.isCancelled { throw CancellationError() }
                 if seenP[f] != 0 { continue }
                 let start = Int32(f * 3)
                 guard n0 < stackCap else { throw Failure.damaged }
@@ -1343,7 +1339,6 @@ private nonisolated final class DracoDecoder {
         var u0 = 0, u1 = 0, u2 = 0, u3 = 0
         let (cr0, cn0, cr1, cn1, cr2, cn2, cr3, cn3) = creases
         for i in 1..<count {
-            if (i & 4095) == 4095 && Task.isCancelled { throw CancellationError() }
             let to = i &* parts, iParts = Int32(to), start = cornerP[i]
             var foundN = 0
             var f0 = (0, 0, 0), f1 = (0, 0, 0), f2 = (0, 0, 0), f3 = (0, 0, 0)

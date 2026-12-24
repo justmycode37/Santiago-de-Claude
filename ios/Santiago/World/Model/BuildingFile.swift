@@ -83,7 +83,6 @@ nonisolated struct BuildingFile {
             // (nodes that name each other in a ring would be gone through for ever)
             visits += 1
             guard visits <= 4096 else { throw Failure.damaged }
-            if (visits & 255) == 0 && Task.isCancelled { throw CancellationError() }
             guard i >= 0 && i < nodes.count, depth < 16 else { return }
             let node = nodes[i]
             let m = parent.map { $0 * node.transform } ?? node.transform

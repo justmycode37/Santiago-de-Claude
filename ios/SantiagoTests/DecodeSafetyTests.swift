@@ -849,4 +849,33 @@ import Testing
             _ = try BuildingFile(wrapB3DM(gltf: gltfBomb, bin: dracoBig), isolateAllocations: true)
         }
     }
+
+    /// `TileFeed` runs building decoders with `always: true` so a downloaded tile is decoded and kept even if the map moves on.
+    @Test func cancelledTaskStillDecodesCompleteTile() async throws {
+        let data = try Self.b3dmFixture()
+        // Include a 5,000-face mesh (> 4,096 steps) and a 300-node glTF (> 256 visits) so any Task.isCancelled check turns this red.
+        let denseSteps = [7] + [Int](repeating: 5, count: 4999)
+        let densePayload: [UInt8] = [UInt8(bitPattern: Int8(-2)), 1] + ransZeroSymbols(length: 8)
+        let densePost: [UInt8] = leF32(0) + leF32(0) + leF32(0) + leF32(10) + [10]
+        let denseDraco = makeWalk0Draco(
+            written: 5002, faces: 5000, steps: denseSteps,
+            byDegree: true, posCoding: 2, posType: 9,
+            posPayload: densePayload, posPostBytes: densePost
+        )
+        let refs300 = Array(repeating: "1", count: 300).joined(separator: ",")
+        let gltf300 = """
+        {"scenes":[{"nodes":[0]}],"nodes":[{"children":[\(refs300)]},{"mesh":0}],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(denseDraco.count)}]}
+        """
+        let denseB3DM = wrapB3DM(gltf: gltf300, bin: denseDraco)
+        let task = Task.detached { () throws -> (meshes: Int, vertices: Int, indices: Int, denseMeshes: Int) in
+            while !Task.isCancelled { await Task.yield() }
+            let file = try BuildingFile(data, isolateAllocations: true)
+            let mesh = try #require(try BuildingMesh(file, origin: Self.cell.middle))
+            let dense = try BuildingFile(denseB3DM, isolateAllocations: true)
+            return (file.meshes.count, mesh.vertices.count, mesh.indices.count, dense.meshes.count)
+        }
+        task.cancel()
+        let result = try await task.value
+        #expect(result.meshes == 2 && result.vertices == 616 && result.indices == 2883 && result.denseMeshes == 300)
+    }
 }
