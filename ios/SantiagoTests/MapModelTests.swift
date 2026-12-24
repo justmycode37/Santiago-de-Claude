@@ -1,6 +1,7 @@
 // LOGIC_TEST
 import CoreGraphics
 import CoreLocation
+import simd
 import Testing
 @testable import Santiago
 
@@ -134,6 +135,84 @@ struct MapLabelLayoutTests {
         func names(always: Bool) -> [Int?] { MapLabelLayout.place([item(1, x: 0), item(2, x: 60), item(3, x: 30, always: always)]) }
         #expect(names(always: false)[2] == nil)
         #expect(names(always: true)[2] != nil)
+    }
+}
+
+struct MapSignRoomTests {
+    /// Metres east and south of the village street in Lauterbrunnen.
+    private func sign(_ id: String, _ east: Double, _ south: Double, _ priority: Double, zoom: Double = 14, shown: Bool = false, open: Bool = false, heading: Double = 0, pitch: Double = 0) -> MapSignRoom.Sign {
+        let c = CLLocationCoordinate2D(latitude: 46.5960 - south / 111_200, longitude: 7.9080 + east / (111_320 * cos(46.596 * .pi / 180)))
+        return .init(id: id, at: MapSignRoom.at(c, zoom: zoom, heading: heading, pitch: pitch), radius: 11, priority: priority, isShown: shown, always: open)
+    }
+    private func ids(_ s: [MapSignRoom.Sign]) -> [String] { zip(s, MapSignRoom.shown(s)).filter(\.1).map(\.0.id) }
+
+    @Test func theMoreImportantStaysAndTheOtherComesNearer() {
+        // (50 m: 15 points at zoom 14, 30 at 15)
+        func street(_ zoom: Double) -> [String] { ids([sign("bar", 0, 0, 5, zoom: zoom), sign("bike", 0, 50, 0, zoom: zoom), sign("cafe", 0, 200, 4, zoom: zoom)]) }
+        #expect(street(14) == ["bike", "cafe"])
+        #expect(street(15) == ["bar", "bike", "cafe"])
+    }
+
+    @Test func touchingIsAllowedLyingOnEachOtherIsNot() {
+        func two(_ points: Double) -> Int {
+            ids([.init(id: "a", at: .zero, radius: 11, priority: 0), .init(id: "b", at: [points, 0], radius: 11, priority: 0)]).count
+        }
+        #expect(two(22) == 2 && two(20.5) == 2 && two(20) == 1 && two(0) == 1)
+    }
+
+    @Test func oneThatIsSeenIsNotSentAway() {
+        #expect(ids([sign("bar", 0, 0, 5, shown: true), sign("bike", 0, 50, 0)]) == ["bar"], "something more important comes into view")
+        #expect(ids([sign("bar", 0, 0, 5, shown: true), sign("bike", 0, 50, 0, shown: true)]) == ["bike"], "both were there, further in")
+        #expect(ids([sign("bar", 0, 0, 5, open: true), sign("bike", 0, 50, 0, shown: true)]) == ["bar"], "the open one always")
+    }
+
+    /// Who the map is from is not covered, and what would lie there leaves its room to the others.
+    @Test func whatIsTakenOnTheScreenStaysFree() {
+        let words = CGRect(x: 16, y: 400, width: 70, height: 14)
+        func at(_ y: Double, open: Bool = false) -> [String] {
+            let bike = MapSignRoom.Sign(id: "bike", at: [0, 0], radius: 11, priority: 0, isShown: true, always: open, onScreen: CGPoint(x: 40, y: y))
+            let bar = MapSignRoom.Sign(id: "bar", at: [0, -15], radius: 11, priority: 5, onScreen: CGPoint(x: 40, y: y - 15))
+            let all = [bike, bar]
+            return zip(all, MapSignRoom.shown(all, taken: [words])).filter(\.1).map(\.0.id)
+        }
+        #expect(at(380) == ["bike"], "it stands above the words")
+        #expect(at(395) == ["bar"], "it would touch them")
+        #expect(at(407) == [], "both would")
+        #expect(at(407, open: true) == ["bike"], "the open one always")
+    }
+
+    /// It does not matter in which order they are told, and what was chosen once is chosen again.
+    @Test func theSameSignsEachTime() {
+        let many = village(120), first = Set(ids(many))
+        #expect(Set(ids(many.reversed())) == first)
+        #expect(Set(ids(many.map { var s = $0; s.isShown = first.contains(s.id); return s })) == first)
+        let seen = many.filter { first.contains($0.id) }, least: Double = 22 * (1 - MapSignRoom.touch)
+        for (i, a) in seen.enumerated() { for b in seen[(i + 1)...] { #expect(simd_length(a.at - b.at) >= least) } }
+    }
+
+    @Test func aTiltedMapHasLessRoomBehind() {
+        func pair(_ east: Double, _ south: Double, heading: Double) -> Int {
+            ids([sign("a", 0, 0, 0, heading: heading, pitch: 60), sign("b", east, south, 1, heading: heading, pitch: 60)]).count
+        }
+        // (100 m: 30 points across, half of that behind each other)
+        #expect(pair(100, 0, heading: 0) == 2 && pair(0, 100, heading: 0) == 1)
+        #expect(pair(100, 0, heading: 90) == 1 && pair(0, 100, heading: 90) == 2)
+    }
+
+    private func village(_ n: Int) -> [MapSignRoom.Sign] {
+        (0..<n).map { (i: Int) -> MapSignRoom.Sign in
+            let east = Double(i * 37 % 400), south = Double(i * 211 % 900)
+            return sign("\(i)", east, south, Double(i % 7))
+        }
+    }
+
+    /// The time this thread had of the processor: worked out with the names, some five times a second at most while the map is zoomed.
+    @Test func itCostsNextToNothing() {
+        let many = village(300), started = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        for _ in 0..<50 { _ = MapSignRoom.shown(many) }
+        let each = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - started) / 50 / 1e6
+        print("300 signs: \(each) ms")
+        #expect(each < 10) // (not optimised; a phone's frame has 8)
     }
 }
 

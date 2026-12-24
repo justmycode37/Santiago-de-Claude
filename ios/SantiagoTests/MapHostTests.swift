@@ -214,6 +214,36 @@ struct MapHostTests {
         #expect(layer.surface.shapes["way"]?.layers.count == 2, "an area with its edge")
     }
 
+    /// Signs of two layers on one spot: the more important one is there, and only it can be tapped. Nearer both are.
+    @Test func ofTwoSignsOnEachOtherOneIsThere() async throws {
+        #expect(await until { layer.settled > 0 })
+        let other = Layer()
+        model.add(other)
+        func sign(_ id: String, _ at: CLLocationCoordinate2D, _ importance: Double) -> MapMarker { marker(id, at) { ($0.band, $0.importance, $0.rank) = (.places, importance, .place) } }
+        layer.surface.setMarkers([sign("bar", Self.hb, 5)])
+        other.surface.setMarkers([sign("bike", Self.c(8.5403, 47.3779), 0)])
+        let bar = try #require(layer.surface.markers["bar"]), bike = try #require(other.surface.markers["bike"])
+        #expect(await until { bike.isThere && bike.view != nil })
+        #expect(!bar.isThere && bar.spoken == nil)
+        model.setCamera(zoom: 19, duration: 0)
+        #expect(await until { bar.isThere && bike.isThere && bar.view != nil })
+        model.remove(other)
+    }
+
+    /// No sign on who the map is from; it comes when the map is moved on.
+    @Test func noSignLiesOnTheCredit() async throws {
+        #expect(await until { layer.settled > 0 })
+        let credit = host.view.credit
+        #expect(!credit.isHidden && credit.bounds.width > 20)
+        let under = host.view.coordinate(at: CGPoint(x: credit.frame.midX, y: credit.frame.midY))
+        layer.surface.setMarkers([marker("bar", under) { ($0.band, $0.rank) = (.places, .place) }, marker("cafe", Self.hb) { ($0.band, $0.rank) = (.places, .place) }])
+        let bar = try #require(layer.surface.markers["bar"]), cafe = try #require(layer.surface.markers["cafe"])
+        #expect(await until { cafe.isThere })
+        #expect(!bar.isThere)
+        model.setCamera(center: under, duration: 0)
+        #expect(await until { bar.isThere })
+    }
+
     @Test func markersFollowTheZoom() async throws {
         layer.surface.setMarkers([marker("near") { $0.zooms = ZoomSpan(from: 16) }, marker("icon") { $0.scale = ZoomCurve([(15, 0.5), (17, 1)]); $0.fade = ZoomCurve([(15, 0.4), (17, 1)]) }])
         let near = try #require(layer.surface.markers["near"]), icon = try #require(layer.surface.markers["icon"])

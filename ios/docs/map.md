@@ -118,6 +118,9 @@ Added once in `MapPage.addLayers()`: `app.map.add(CinemaLayer(store: cinema))`. 
 with all it drew.
 
 - **`setMarkers` and `setShapes` take the whole list**; the map finds what changed by `id`. Give things stable ids.
+- **Signs of places never lie on each other**, whichever layers they are of: in the band `.places` only the one with the smaller `importance` is there, and the
+  other comes nearer in (`MapSignRoom`). One that is not there has no name, cannot be tapped and is not said. A pan changes nothing, and one that is seen
+  stays when more important ones come into view. None lies on "© swisstopo" once the map is at rest, but the open one.
 - `setMarkers(…, moving: 1)` lets markers glide to their new places for a second.
 - `cameraSettled(_:)` is the place to choose what to draw for `viewport.bounds` and `viewport.zoom`. Hold back what is out
   of view: a few hundred markers are fine, thousands are not.

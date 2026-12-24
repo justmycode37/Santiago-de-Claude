@@ -150,8 +150,12 @@ final class PlacedMarker {
     private(set) var isOut = false
     private(set) var scale = 1.0
     private var fade = 1.0
+    /// Nothing more important lies where it would (`MapSignRoom`). A place's sign waits until that is known.
+    var hasRoom: Bool
+    /// How strongly it is drawn where it has room.
+    var strength: Double { isOut ? 0 : marker.alpha * fade }
     /// How strongly it is drawn now.
-    var alpha: Double { isOut ? 0 : marker.alpha * fade }
+    var alpha: Double { hasRoom ? strength : 0 }
     /// There for names, taps and VoiceOver.
     var isThere: Bool { alpha > 0.05 }
 
@@ -160,6 +164,7 @@ final class PlacedMarker {
         self.surface = surface
         coordinate = marker.coordinate
         seenAt = marker.coordinate
+        hasRoom = marker.band != .places
         zoomed(zoom)
     }
 

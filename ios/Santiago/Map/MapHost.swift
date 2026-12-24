@@ -664,7 +664,29 @@ final class MapHost: NSObject {
     /// Shows the names that have room, the most important first.
     private func placeNames() {
         guard isReady else { return }
+        MapCost.time("signs") { makeRoom() }
         MapCost.time("names") { layOutNames() }
+    }
+
+    /// Of the places' signs that would lie on each other only the most important one is there, and none on who the map is from.
+    private func makeRoom() {
+        let credit = view.credit.isHidden ? [] : [view.credit.frame], project = projection()
+        var signs: [MapSignRoom.Sign] = [], owners: [PlacedMarker] = [], came = false
+        for s in surfaces {
+            for a in s.markers.values where a.marker.band == .places {
+                guard a.strength > 0.05 else { a.hasRoom = false; continue }
+                let icon = a.iconRect(at: .zero), at = MapSignRoom.at(a.coordinate, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch)
+                let p = project?.point(a.seenAt, height: height(at: a.seenAt)).map { CGPoint(x: $0.x + icon.midX, y: $0.y + icon.midY) }
+                signs.append(.init(id: a.marker.id, at: at + SIMD2(icon.midX, icon.midY), radius: icon.width / 2, priority: a.marker.importance, isShown: a.hasRoom, always: a.marker.selected, onScreen: p))
+                owners.append(a)
+            }
+        }
+        for (a, isShown) in zip(owners, MapSignRoom.shown(signs, taken: credit)) where a.hasRoom != isShown {
+            a.hasRoom = isShown
+            a.view?.zoomed(theme: theme, went: true)
+            came = came || isShown
+        }
+        if came { placeMarkers() }
     }
 
     private func layOutNames() {
