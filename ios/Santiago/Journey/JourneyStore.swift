@@ -221,6 +221,8 @@ final class JourneyStore {
     @ObservationIgnored var stationS = 4.0
     @ObservationIgnored private var stationTask: Task<Void, Never>?
     @ObservationIgnored private let stations: StationWalks
+    /// Something lies over the whole app (`AppModel.hasCover`; set by `RootView`).
+    @ObservationIgnored var isCovered: () -> Bool = { false }
     @ObservationIgnored private var links: [SharedJourney: (url: URL, until: Date)] = [:]
     @ObservationIgnored private let shelter: Shelter
     @ObservationIgnored private let engine: JourneyEngine
@@ -737,9 +739,11 @@ final class JourneyStore {
         liveRound += 1
     }
     private var isOnShow: Bool { UIApplication.shared.applicationState == .active && isOpen }
-    /// The page on show has journeys open.
-    private var isOpen: Bool {
-        app.path.contains { route in switch route { case .journeys, .journeyDetail, .tracking: return true; default: return false } }
+    /// The trip is what was opened last on the page on show, and nothing lies over it. (A trip that is followed goes on asking whatever is on
+    /// show: Live/TrackingStore.swift.)
+    var isOpen: Bool {
+        if app.searching || isCovered() { return false }
+        switch app.path.last { case .journeys?, .journeyDetail?, .tracking?: return true; default: return false }
     }
 
     /// Asks once for the trips of the journey on show and puts them on it. The walks that they move are routed again beside it (`walked`).

@@ -10,6 +10,9 @@ struct JourneysScreen: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
+    @Environment(SearchStore.self) private var search
+    @Environment(\.page) private var page
+    @Environment(\.route) private var route
 
     /// On foot rather than by public transport, where both are offered.
     @State private var onFoot = false
@@ -68,8 +71,9 @@ struct JourneysScreen: View {
         .onChange(of: store.tripNumber) { _, _ in showOthers = false }
         .onChange(of: store.selected?.isWalkOnly) { _, walk in onFoot = walk == true }
         .onChange(of: fitKey) { _, _ in fitSelected() }
-        .onChange(of: app.path.last) { _, last in if last == .journeys { store.listIsBack(); fitSelected() } }
-        .onChange(of: app.page) { _, _ in if app.path.last == .journeys { store.listIsBack() } }
+        .onChange(of: app.path.last) { _, last in if last == .journeys { fitSelected() } }
+        // (its times stand still while one of its journeys, another page, the search or a cover lies over it)
+        .onChange(of: app.isLookedAt(page, route, search)) { _, isBack in if isBack { store.listIsBack() } }
     }
 
     @ViewBuilder private var header: some View {

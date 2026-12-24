@@ -541,22 +541,54 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     /// All three pages are always there: what is open on one that is not in front, or under the search, neither asks nor counts.
-    func testOnlyThePageInFrontIsLookedAt() {
-        let search = SearchStore()
+    func testOnlyTheScreenInFrontIsLookedAt() {
+        let search = SearchStore(), board = SheetRoute.departures(AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop))
         app.page = .now
-        app.open(.departures(AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)))
-        XCTAssertTrue(app.isLookedAt(.now, search), "also what is open on it")
+        XCTAssertTrue(app.isLookedAt(.now, nil, search), "the page itself")
+        app.open(board)
+        XCTAssertTrue(app.isLookedAt(.now, board, search), "what was opened on it")
+        XCTAssertFalse(app.isLookedAt(.now, nil, search), "the page is under it")
+        app.open(.journeys)
+        XCTAssertFalse(app.isLookedAt(.now, board, search), "something was opened over it")
+        XCTAssertTrue(app.isLookedAt(.now, .journeys, search))
+        app.path.removeLast()
+        XCTAssertTrue(app.isLookedAt(.now, board, search), "back on top")
         app.page = .explore
-        XCTAssertFalse(app.isLookedAt(.now, search))
+        XCTAssertFalse(app.isLookedAt(.now, board, search), "behind another page")
         app.page = .now
-        XCTAssertTrue(app.isLookedAt(.now, search))
         app.searching = true
-        XCTAssertFalse(app.isLookedAt(.now, search))
+        XCTAssertFalse(app.isLookedAt(.now, board, search))
         app.searching = false
         search.page = .saved
-        XCTAssertFalse(app.isLookedAt(.now, search), "under whatever covers the app (`hasCover`)")
+        XCTAssertFalse(app.isLookedAt(.now, board, search), "under whatever covers the app (`hasCover`)")
         search.page = nil
-        XCTAssertTrue(app.isLookedAt(.now, search))
+        XCTAssertTrue(app.isLookedAt(.now, board, search))
+    }
+
+    /// The store asks for the times of the trip under the same rule.
+    func testATripIsKeptUpToDateOnlyInFront() {
+        let search = SearchStore()
+        store.isCovered = { [app] in app!.hasCover(search) }
+        app.page = .now
+        XCTAssertFalse(store.isOpen)
+        for route in [SheetRoute.journeys, .journeyDetail("a"), .tracking("a")] {
+            app.path = [route]
+            XCTAssertTrue(store.isOpen, "\(route)")
+        }
+        app.path = [.journeys, .journeyDetail("a"), .events]
+        XCTAssertFalse(store.isOpen, "something was opened over it")
+        app.path = [.journeys, .journeyDetail("a")]
+        XCTAssertTrue(store.isOpen)
+        app.page = .explore
+        XCTAssertFalse(store.isOpen, "behind another page")
+        app.page = .now
+        app.searching = true
+        XCTAssertFalse(store.isOpen, "under the search")
+        app.searching = false
+        app.showSettings = true
+        XCTAssertFalse(store.isOpen, "under a cover")
+        app.showSettings = false
+        XCTAssertTrue(store.isOpen)
     }
 
     /// In a real view: behind another page the asking stops, and back in front it begins anew.
@@ -565,7 +597,7 @@ final class JourneyStoreTests: XCTestCase {
             let search: SearchStore, asked: () -> Void
             @Environment(AppModel.self) private var app
             var body: some View {
-                Color.clear.boardTurns(BoardTurn(stop: "b", isLookedAt: app.isLookedAt(.now, search)), every: 0.02) {} ask: { asked() }
+                Color.clear.boardTurns(BoardTurn(stop: "b", isLookedAt: app.isLookedAt(.now, nil, search)), every: 0.02) {} ask: { asked() }
             }
         }
         var asked = 0

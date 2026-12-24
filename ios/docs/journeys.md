@@ -24,7 +24,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
 | `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and `.journeyNotices()` (`notice` at the foot of the sheet) |
 | `Views/PlacePicker.swift` | One end of the trip, with a `SearchStore.makeSession` of its own, or by a tap on the map (`SearchStore.pickOnMap(.trip(…))`) |
-| `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s while its page is looked at (`BoardTurn`; clocks: `Ticking` in App/Shell/WhileShown.swift) |
+| `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s while it is looked at (nothing opened over it, `isLookedAt`; `BoardTurn`; clocks: `Ticking` in App/Shell/WhileShown.swift) |
 | `JourneyScenes.swift` | The scenes for pictures (DEBUG) |
 | `../Map/Layers/JourneyMapLayer.swift` | The chosen journey on the map |
 
@@ -60,7 +60,8 @@ The model, by what it answers:
 - `app.journeys.selected` / `journey(id:)` for the tracking screen (`SheetRoute.tracking(id)` carries the journey's id; ids
   that change when live times move still resolve, see `aliases` in the store).
 - `app.journeys.timeline` / `timelines[id]`: the journey as steps with the times, platforms and walks as they are now. The store asks
-  `GetTrip` every 30 s for the journey on show while the sheet has a journey route and the app is active, and routes a walk again
+  `GetTrip` every 30 s for the journey on show while the trip is what was opened last on the page on show, with neither the search nor a cover over it,
+  and the app is active (`isOpen`; a trip that is followed goes on asking, [live.md](live.md)), and routes a walk again
   (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
   `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.
