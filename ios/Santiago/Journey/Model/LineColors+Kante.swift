@@ -28,6 +28,14 @@ nonisolated extension LineMode {
         default: self = .bus
         }
     }
+
+    /// nil for a mode the engine does not name.
+    static func known(_ mode: Kante_V1_Mode) -> LineMode? {
+        switch mode {
+        case .unspecified, .other, .UNRECOGNIZED: nil
+        default: LineMode(mode)
+        }
+    }
 }
 
 nonisolated extension LineColors {

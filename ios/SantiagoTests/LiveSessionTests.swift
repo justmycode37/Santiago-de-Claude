@@ -40,15 +40,21 @@ final class LiveSessionTests: XCTestCase {
         func open() { isOpen = true; answer() }
     }
 
-    /// The engine over the wire: one journey to every plan, and no internet for all the rest.
+    /// The engine over the wire: one journey to every plan, one answer for every ride, and no internet for all the rest.
     private nonisolated final class Wire: URLProtocol {
         nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
+        nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func stopLoading() {}
         override func startLoading() {
-            guard request.url?.lastPathComponent == "Plan", let answer = try? Kante_V1_PlanResponse.with({ $0.journeys = [Self.journey] }).serializedData() else {
+            let answer: Data? = switch request.url?.lastPathComponent {
+            case "Plan": try? Kante_V1_PlanResponse.with { $0.journeys = [Self.journey] }.serializedData()
+            case "GetTrip": try? Self.trip?.serializedData()
+            default: nil
+            }
+            guard let answer else {
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }
@@ -640,21 +646,27 @@ final class LiveSessionTests: XCTestCase {
     }
 
     /// The app's stores on a screen of their own.
-    private func onScreen(_ live: LiveServices) throws -> UIWindow {
+    /// - Parameter isActive: said to be in front, whatever the simulator makes of a second window
+    private func onScreen(_ live: LiveServices, isActive: Bool = false) throws -> UIWindow {
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        window.rootViewController = UIHostingController(rootView: Color.clear.liveStores(live))
+        window.rootViewController = UIHostingController(rootView: Color.clear.journeyLinks().liveStores(live).environment(app!).environment(app.journeys).transformEnvironment(\.scenePhase) { if isActive { $0 = .active } })
         window.isHidden = false
         window.layoutIfNeeded()
         return window
     }
 
-    func testAClosedPageLeavesTheTimeToLeave() async throws {
-        Wire.journey = journey("a", in: 60)
+    /// An app that asks its engine over the `Wire`.
+    private func wire() {
         let wired = URLSessionConfiguration.ephemeral
         wired.protocolClasses = [Wire.self]
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: wired)))
         app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
+    }
+
+    func testAClosedPageLeavesTheTimeToLeave() async throws {
+        Wire.journey = journey("a", in: 60)
+        wire()
         let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live)
         defer { window.isHidden = true }
         app.journeys.plan()
@@ -671,6 +683,94 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(set.destination, "Zug")
         live.reminders.takeBack(set)
         XCTAssertNil(notices.pending[TripReminders.leaveID])
+    }
+
+    /// The bell is set, and they are on another page, under the search: the train is cancelled, and the reminder knows.
+    func testTheTimeToLeaveHearsOfACancelledTrainWhereverTheyAre() async throws {
+        Wire.journey = journey("a", in: 20)
+        Wire.trip = .with { $0.tripID = "trip-a"; $0.serviceDate = Wire.journey.legs[0].ride.serviceDate; $0.cancelled = true }
+        defer { Wire.trip = nil }
+        wire()
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live, isActive: true)
+        defer { window.isHidden = true }
+        app.page = .explore
+        app.searching = true
+        app.journeys.plan()
+        await until("it is planned") { app.journeys.phase == .loaded }
+        let t = try XCTUnwrap(app.journeys.timelines["a"])
+        XCTAssertNotEqual(TripReminders.leaveNotice(t, now: now)?.title, "Ride cancelled")
+        XCTAssertFalse(app.journeys.isOpen)
+        _ = await live.reminders.toggleLeave(t, journey: app.journeys.keepable(t))
+        await until("it says so") { notices.pending[TripReminders.offID] != nil }
+        let said = try XCTUnwrap(notices.pending[TripReminders.offID])
+        XCTAssertEqual(said.content.title, "Ride cancelled")
+        XCTAssertNil(said.trigger, "at once")
+        XCTAssertNil(notices.pending[TripReminders.leaveID], "in place of the time to leave")
+        XCTAssertEqual(live.reminders.shown(TripReminders.offID, said.content.categoryIdentifier), [.banner, .sound, .list])
+        XCTAssertEqual(app.journeys.timelines["a"]?.rides.first?.trouble(), .cancelled)
+        // a tap leads to it
+        live.reminders.answer(said.content, UNNotificationDefaultActionIdentifier)
+        XCTAssertFalse(app.searching)
+        XCTAssertEqual(app.path, [.journeys, .journeyDetail("a")])
+    }
+
+    /// "Remind me", and back to Now: the trip is over with its page, and the reminder hears of its train. So it does after the app was ended,
+    /// and then the notification opens the journey though the planner has it no more.
+    func testTheTimeToLeaveHearsOfACancelledTrainOnceItsPageIsLeft() async throws {
+        Wire.journey = journey("a", in: 20)
+        defer { Wire.trip = nil }
+        wire()
+        app.journeys.awaitedPace = 0.01
+        var live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live, isActive: true)
+        defer { window.isHidden = true }
+        app.page = .now
+        app.path = [.journeys]
+        app.journeys.plan()
+        await until("it is planned") { app.journeys.phase == .loaded }
+        app.path.append(.journeyDetail("a"))
+        let t = try XCTUnwrap(app.journeys.timelines["a"])
+        _ = await live.reminders.toggleLeave(t, journey: app.journeys.keepable(t))
+        XCTAssertNotNil(notices.pending[TripReminders.leaveID])
+        // (as the back button does, on each page)
+        app.path.removeLast()
+        try await Task.sleep(for: .milliseconds(50))
+        app.path.removeLast()
+        await until("the trip is over") { app.journeys.plannedTo == nil }
+        XCTAssertTrue(app.journeys.timelines.isEmpty)
+        XCTAssertNotNil(notices.pending[TripReminders.leaveID])
+        let ride = Wire.journey.legs[0].ride
+        func tell(cancelled: Bool) { Wire.trip = .with { ($0.tripID, $0.serviceDate, $0.calls, $0.cancelled) = ("trip-a", ride.serviceDate, [ride.from, ride.to], cancelled) } }
+        tell(cancelled: true)
+        await until("it says so") { notices.pending[TripReminders.offID] != nil }
+        XCTAssertEqual(notices.pending[TripReminders.offID]?.content.title, "Ride cancelled")
+        XCTAssertNil(notices.pending[TripReminders.leaveID], "nobody is sent to it")
+        tell(cancelled: false)
+        await until("it runs after all") { notices.pending[TripReminders.leaveID] != nil }
+        XCTAssertNil(notices.pending[TripReminders.offID])
+
+        // the app is ended, and started again
+        window.rootViewController = nil
+        window.isHidden = true
+        app.journeys.forgetAwaited()
+        Wire.trip = nil
+        Wire.journey = journey("b", in: 40)
+        wire()
+        app.journeys.awaitedPace = 0.01
+        (app.from, app.to) = (nil, nil)
+        live = LiveServices(app: app, notices: notices, defaults: defaults)
+        window = try onScreen(live, isActive: true)
+        await until("its journey is there") { app.journeys.awaited != nil }
+        XCTAssertNotNil(notices.pending[TripReminders.leaveID], "nothing is heard of it yet")
+        tell(cancelled: true)
+        await until("it says so again") { notices.pending[TripReminders.offID] != nil }
+        XCTAssertNil(notices.pending[TripReminders.leaveID])
+        let said = try XCTUnwrap(notices.pending[TripReminders.offID])
+        live.reminders.answer(said.content, UNNotificationDefaultActionIdentifier)
+        await until("it is open") { app.path == [.journeys, .journeyDetail("a")] }
+        XCTAssertEqual(app.journeys.journeys.map(\.id), ["a", "b"])
+        XCTAssertEqual(app.journeys.timeline?.rides.first?.trouble(), .cancelled)
+        let next = JourneyListModel.next(app.journeys.journeys.compactMap { app.journeys.timelines[$0.id] }, insteadOf: "a", SheetContext(now: now))
+        XCTAssertEqual(next?.id, "b")
     }
 
     func testATripLeftWhileItWasFollowedIsOverWithIt() async throws {

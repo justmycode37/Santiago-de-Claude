@@ -67,7 +67,7 @@ nonisolated extension PlaceSearch {
         guard engine.isAvailable else { return nil }
         let at = LatLon(lat: p.latitude, lon: p.longitude)
         let area = SearchArea(west: at.lon - 0.003, south: at.lat - 0.002, east: at.lon + 0.003, north: at.lat + 0.002)
-        guard let near = try? await engineByName(p.name, center: at, origin: at, area: area) else { return nil }
+        guard let near = try? await engineByName(p.ownName?.english ?? p.name, center: at, origin: at, area: area) else { return nil }
         if let id = p.kanteID, let same = near.first(where: { $0.kanteID == id }) { return same }
         let name = Folding.fold(p.name)
         return Self.nearestFirst(near.filter { Folding.fold($0.title) == name && at.metres(to: $0.position) < Self.samePlaceM }, from: at).first
@@ -85,7 +85,7 @@ nonisolated extension PlaceSearch {
         }
         if let id = info[PlaceInfo.osmID], PlaceEnrichment.osmParts(id) != nil {
             // what the row knew stays; the tags fill what it did not
-            let row = SearchResult(title: p.name, kind: .other, origin: .place, position: LatLon(lat: p.latitude, lon: p.longitude), osmID: id)
+            let row = SearchResult(title: p.name, ownName: p.ownName, kind: .other, origin: .place, position: LatLon(lat: p.latitude, lon: p.longitude), osmID: id)
             if let found = await enrich([row]).first {
                 for key in [PlaceInfo.openingHours, PlaceInfo.website, PlaceInfo.phone, PlaceInfo.wheelchair, PlaceInfo.image] where (info[key] ?? "").isEmpty {
                     info[key] = found.info[key]

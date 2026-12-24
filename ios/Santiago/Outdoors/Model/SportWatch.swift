@@ -28,11 +28,15 @@ nonisolated struct SportWatch: Sendable {
     static let restM = 50.0, restS = 30.0
     /// Before the first run, so far across the area or up (m), you are on your way to it: by a mountain railway that is not among the lifts, say.
     static let goesM = 1000.0, climbsM = 100.0
+    /// So near the saved Home, you are at home (m).
+    static let homeM = 200.0
 
     /// How long it goes on (s).
     struct Patience: Sendable {
         /// After the app was opened, or you got about before the first run: many live beside a trail, and only looked something up.
         var first = 3600.0
+        /// The same where that was at Home, until you get about.
+        var home = 20 * 60.0
         /// After the last run.
         var later = 3 * 3600.0
     }
@@ -46,6 +50,8 @@ nonisolated struct SportWatch: Sendable {
     private var base: (point: SportPoint, height: Double?)?
     /// The last run measured, the app opened or the way to the first run, and the latest fix (ms).
     private var run: Double?, active: Double?, latest: Double?
+    /// `active` was at Home.
+    private var isFromHome = false
     /// The first fix from elsewhere since the last one from here (ms).
     private var away: Double?
     /// Too long without anything measured: it has ended by itself.
@@ -62,7 +68,8 @@ nonisolated struct SportWatch: Sendable {
     var leftS: Double? { level == .off ? nil : timeLeft }
     private var timeLeft: Double {
         func left(_ since: Double, _ s: Double) -> Double { s - ((latest ?? since) - since) / 1000 }
-        return max(0, run.map { left($0, patience.later) } ?? 0, active.map { left($0, patience.first) } ?? patience.first)
+        let first = isFromHome ? patience.home : patience.first
+        return max(0, run.map { left($0, patience.later) } ?? 0, active.map { left($0, first) } ?? first)
     }
 
     /// The app is opened, or the recorder switched on: the time counts anew.
@@ -79,10 +86,13 @@ nonisolated struct SportWatch: Sendable {
     ///   - fix: nil: only `isNear` is news.
     ///   - height: metres above the sea, where the phone knows it well.
     ///   - isInside: within the area itself, not only near it.
+    ///   - isHome: at the saved Home.
     ///   - measured: a stretch ended with this fix.
     ///   - mayBegin: false: what goes on goes on, but nothing begins now.
-    mutating func step(isNear: Bool?, fix: LiveFix? = nil, height: Double? = nil, isInside: Bool = false, measured: Bool = false, mayBegin: Bool = true) {
+    mutating func step(isNear: Bool?, fix: LiveFix? = nil, height: Double? = nil, isInside: Bool = false, isHome: Bool = false, measured: Bool = false,
+                       mayBegin: Bool = true) {
         guard let fix else {
+            if active == nil { isFromHome = isHome }
             if isNear == true, level == .off, !isTired, mayBegin { level = .measure }
             return
         }
@@ -92,7 +102,7 @@ nonisolated struct SportWatch: Sendable {
         if measured { (run, isTired) = (fix.time, false) }
         guard !isTired else { return }
         let p = SportPoint(fix.coordinate)
-        if active == nil || (run == nil && isInside && getsAbout(p, fix.accuracy, height)) { (active, base) = (fix.time, (p, height)) }
+        if active == nil || (run == nil && isInside && getsAbout(p, fix.accuracy, height)) { (active, base, isFromHome) = (fix.time, (p, height), isHome) }
         if let height, height < base?.height ?? .infinity { base?.height = height }
         if measured || spot.map({ SportGeo.distM($0.point, p) > max(Self.stillM, fix.accuracy) }) ?? true { spot = (fix.time, p) }
         latest = fix.time

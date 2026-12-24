@@ -57,13 +57,21 @@ import Testing
     private actor Google {
         var asked: [String] = []
         var down = false
+        /// These get an empty answer so many times.
+        var empty: [String: Int] = [:]
         func setDown(_ d: Bool) { down = d }
+        func setEmpty(_ e: [String: Int]) { empty = e }
         func answer(_ r: URLRequest) throws -> (Data, URLResponse) {
             if down { throw URLError(.notConnectedToInternet) }
             let body = String(decoding: r.httpBody ?? Data(), as: UTF8.self)
             let texts = body.split(separator: "&").map { String($0.dropFirst(2)).removingPercentEncoding ?? "" }
             asked += texts
-            return (try JSONSerialization.data(withJSONObject: texts.map { "‹" + $0 + "›" }),
+            let answers = texts.map { t in
+                guard let n = empty[t], n > 0 else { return "‹" + t + "›" }
+                empty[t] = n - 1
+                return ""
+            }
+            return (try JSONSerialization.data(withJSONObject: answers),
                     HTTPURLResponse(url: r.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
     }
@@ -125,6 +133,31 @@ import Testing
         store.woke()
         try await wait { store.state == .ready }
         #expect(String(localized: "Settings") == "‹Settings›" && pauses.count == 3)
+        store.use("de")
+    }
+
+    /// An empty answer (Google sends some when it is asked much) is no answer: the text is asked for again after the longer pauses, five times in
+    /// all, while the others are there at once. Coming back to the app does not cut a pause short.
+    @Test func emptyAnswersAreAskedForAgainAFewTimes() async throws {
+        let google = Google(), strings = ["Settings", "Tram", "Bus"].map { AppString(key: $0) }
+        await google.setEmpty(["Tram": 100, "Bus": 2])
+        var pauses: [Duration] = [], woke = false
+        var store: LanguageStore!
+        store = LanguageStore(files: LanguageFiles(folder: folder), strings: strings, send: { try await google.answer($0) }, isReachable: { true },
+                              sleep: { pauses.append($0); if pauses.count == 1 { store.woke(); woke = true }; await Task.yield() })
+        store.use("ja")
+        try await wait { AppText.string("Bus") == "‹Bus›" && pauses.count == 4 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(woke && pauses == [.seconds(20), .seconds(40), .seconds(80), .seconds(160)])
+        #expect(await google.asked.filter { $0 == "Tram" }.count == LanguageStore.emptyTries)
+        #expect(await google.asked.filter { $0 == "Bus" }.count == 3)
+        #expect(await google.asked.filter { $0 == "Settings" }.count == 1)
+        #expect(store.state == .ready && AppText.string("Settings") == "‹Settings›" && AppText.string("Tram") == "Tram")
+        // chosen again, as after a start: counted anew
+        store.use("ja")
+        try await wait { pauses.count == 8 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await google.asked.filter { $0 == "Tram" }.count == 2 * LanguageStore.emptyTries && pauses.count == 8)
         store.use("de")
     }
 

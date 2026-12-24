@@ -4,9 +4,10 @@
 #
 #   scripts/dev.sh build                       compile; prints errors and warnings only
 #   scripts/dev.sh test [-only-testing:SantiagoTests/JourneyTests …]
-#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [-- -key value …]
+#   scripts/dev.sh shot <scene> <out.png> [--dark] [--wait 8] [--loc 46.949,7.439] [--text XXXL] [--lang de] [--calm] [--contrast] [--phone SE] [-- -key value …]
 #       runs the built app in a scene (App/DebugScene.swift: "home", "journeys:Bern>Zürich HB" …) and takes a picture
 #       --calm: Reduce Motion and Reduce Transparency are on for this picture; --contrast: Increase Contrast is
+#       --phone SE: the smallest iPhone (375 × 667, with a home button), started for this picture only
 #   scripts/dev.sh archive [out.xcarchive]     a release archive for devices, unsigned: does it build and hold what the App Store asks for?
 #   scripts/dev.sh gen                         the Xcode project again from project.yml
 #   scripts/dev.sh reboot                      restarts the simulators (a system prompt left open lies over every picture)
@@ -24,10 +25,10 @@ locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
 bundle=app.omniroute.santiago
 app="$dd/Build/Products/Debug-iphonesimulator/Santiago.app"
 
-device() { # the simulator of slot $1, made when it is not there
-  local id
+device() { # the simulator of slot $1 ("A SE": the small one of slot A), made when it is not there
+  local id type=iPhone-17-Pro; case "$1" in *" SE") type=iPhone-SE-3rd-generation ;; esac
   id=$(xcrun simctl list devices available | grep -F "Santiago $1 (" | grep -oE '[0-9A-F-]{36}' | head -1)
-  [ -n "$id" ] || id=$(xcrun simctl create "Santiago $1" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro)
+  [ -n "$id" ] || id=$(xcrun simctl create "Santiago $1" com.apple.CoreSimulator.SimDeviceType.$type)
   echo "$id"
 }
 summary() { grep -E "error:|warning:|BUILD|TEST (SUCCEEDED|FAILED)|Executed|✘|failed on|Test Case.*failed" | grep -vE "appintentsmetadataprocessor|IDERunDestination|sandbox-exec" | sort -u | head -${1:-60}; }
@@ -104,14 +105,17 @@ sys.exit(d["failedTests"] > 0 or d["passedTests"] == 0)'
   ok=$?; [ $ok = 0 ] || echo "log: $dd/last-test.log"; exit $ok ;;
 shot)
   scene="$1"; out="$2"; shift 2
-  look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= contrast=disabled args=()
+  look=light wait=8 loc=46.9490,7.4390 text=large lang=en calm= contrast=disabled phone= args=()
   while [ $# -gt 0 ]; do case "$1" in
     --dark) look=dark; shift ;; --wait) wait=$2; shift 2 ;; --loc) loc=$2; shift 2 ;;
-    --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --calm) calm=1; shift ;; --contrast) contrast=enabled; shift ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
+    --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --calm) calm=1; shift ;; --contrast) contrast=enabled; shift ;;
+    --phone) phone=" $2"; shift 2 ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
   esac; done
   [ ! -e "$dd/failed" ] || { echo "the last build failed: there is only an older app" >&2; exit 1; }
   [ -d "$app" ] || { echo "no build yet: scripts/dev.sh build" >&2; exit 1; }
-  in_slot; id=$(device $SLOT)
+  in_slot; id=$(device "$SLOT$phone")
+  end() { [ -z "$calm" ] || calm_off; [ -z "$phone" ] || xcrun simctl shutdown "$id" 2>/dev/null; rm -rf "$locks/sim-$SLOT"; }
+  trap end EXIT
   up "$id"
   xcrun simctl ui "$id" appearance $look
   case "$text" in large) t=large ;; XL) t=extra-large ;; XXL) t=extra-extra-large ;; XXXL) t=extra-extra-extra-large ;; AX3) t=accessibility-large ;; AX5) t=accessibility-extra-extra-extra-large ;; *) t=$text ;; esac
@@ -124,7 +128,6 @@ shot)
   xcrun simctl location "$id" set "$loc"
   if [ -n "$calm" ]; then
     calm_off() { for k in ReduceMotionEnabled EnhancedBackgroundContrastEnabled; do xcrun simctl spawn "$id" defaults delete com.apple.Accessibility $k 2>/dev/null; done; }
-    trap 'calm_off; rm -rf "$locks/sim-$SLOT"' EXIT
     for k in ReduceMotionEnabled EnhancedBackgroundContrastEnabled; do xcrun simctl spawn "$id" defaults write com.apple.Accessibility $k -bool true; done
   fi
   # (the default settings, "{}", whatever the last scene left there: another language, for one)

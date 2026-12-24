@@ -61,7 +61,7 @@ struct SavedPlacesScreen: View {
                     .buttonStyle(.borderless).foregroundStyle(Palette.accentInk)
                     .accessibilityLabel(role == .home ? Text("Change home") : Text("Change work"))
             }
-            .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) } }
+            .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }.tint(Palette.alertGround) }
             .contextMenu {
                 Button("Change", systemImage: "pencil") { search.assignFromPage(role) }
                 Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(s) }

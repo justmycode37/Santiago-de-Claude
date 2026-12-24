@@ -250,7 +250,7 @@ final class JourneyMapLayer: MapLayer {
             var m = MapMarker(id: "start", coordinate: start, icon: .start)
             m.band = .stops
             m.order = 0.7
-            m.spoken = String(localized: "Start")
+            m.spoken = String(localized: "Starting point")
             out.append(m)
         }
         if let via {

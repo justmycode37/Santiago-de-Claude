@@ -52,4 +52,13 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
         addons.remove(ski)
         XCTAssertEqual(ids(hut), [])
     }
+
+    /// The roads are there while a card of their area is open.
+    func testWhoseCardIsOpen() {
+        XCTAssertEqual(OutdoorRoute.area(.mtb, "wengen").area(of: .mtb), "wengen")
+        XCTAssertEqual(OutdoorRoute.lift(.mtb, "wengen", 2).area(of: .mtb), "wengen")
+        XCTAssertEqual(OutdoorRoute.place(.mtb, "wengen", 2).area(of: .mtb), "wengen")
+        XCTAssertNil(OutdoorRoute.area(.ski, "wengen").area(of: .mtb))
+        XCTAssertNil(OutdoorRoute.way(.mtb).area(of: .mtb))
+    }
 }

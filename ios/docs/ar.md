@@ -41,7 +41,15 @@ traveller who is on that walk (10 m, GPS to 12 m), and never on the way to a tra
 
 The camera, ARKit and the compass run only while they are seen (`CameraState.runs`): not behind a picked photo, nor while the app is not in front.
 The marks are laid out as the picture lies, left to right in every language (`onPicture()`); their words keep the language's direction
-(`wordsOnPicture()`). VoiceOver passes the marks over: what matters of them is announced, and the card says it.
+(`wordsOnPicture()`).
+
+**Held sideways** the app stays upright on the phone (portrait only), but the readers need a picture that stands upright: `HeldPhone` takes the edge
+of the screen that is up from gravity, in ARKit's camera transform, or the motion sensors' where ARKit does not run. It changes only 10° past the
+middle between two ways, and not while the phone lies nearly flat. Boxes, tags and shifts are counted in the upright picture; `ARLiveView` lays
+the marks out on an upright screen and turns them with the phone, so outlines lie on what they mark and labels and arrows stand upright. The words of
+the bar and the card stay with the app. When the phone is turned, the outlines go until the next read.
+
+VoiceOver passes the marks over: what matters of them is announced, and the card says it.
 
 None of it runs on the main actor, nor does matching what was read (`VehicleWatch`; up to 12 ms for one picture on a Mac, optimised). A hot phone (thermal state serious: 2.5×, critical: 5×) or Low Power Mode (2×) reads less often. The
 models are let go two minutes after the camera closes.
@@ -100,7 +108,8 @@ Developer mode adds a line with sizes and times and, in debug builds, **Save las
   (`scripts/scan-fixture.mjs`). `scripts/test-ar-bench.sh` replays the display bench and all 162 signs with the
   optimiser on (a debug build skips the first and reads every fifth of the second); `SignBenchTests` reads the photos with Vision.
 - Scenes: `ar-scan`, `ar-conflict`, `ar-find-vehicle`, `ar-not-yours`, `ar-onboard`, `ar-last-walk`, `ar-denied`. A still picture plays the
-  camera and goes through the same readers: those of the sign bench, once fetched, or `ar-scan:/path/to/a.jpg`.
+  camera and goes through the same readers: those of the sign bench, once fetched, or `ar-scan:/path/to/a.jpg`. `-- -ar.up right` (`left`, `bottom`)
+  holds the phone that way.
 
 ## Not ported, and why
 

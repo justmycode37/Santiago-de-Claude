@@ -11,13 +11,15 @@ nonisolated struct CameraFrame: @unchecked Sendable {
     let pose: CameraPose
     /// What the picture shows across and down, degrees.
     let field: (h: Double, v: Double)
+    /// The edge of the screen that was up: the picture is turned by as much against what the screen shows.
+    let up: ScreenEdge
 
     var size: CGSize { picture.extent.size }
 
-    init(picture: CIImage, at: Double, pose: CameraPose, field: (h: Double, v: Double)) {
+    init(picture: CIImage, at: Double, pose: CameraPose, field: (h: Double, v: Double), up: ScreenEdge = .top) {
         // (the readers count from the picture's corner)
         self.picture = picture.extent.origin == .zero ? picture : picture.transformed(by: .init(translationX: -picture.extent.minX, y: -picture.extent.minY))
-        self.at = at; self.pose = pose; self.field = field
+        self.at = at; self.pose = pose; self.field = field; self.up = up
     }
 }
 

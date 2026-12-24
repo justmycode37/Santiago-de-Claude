@@ -214,6 +214,14 @@ struct MapHostTests {
         #expect(host.showsFlat && seen() == before.filter { $0.key != way })
     }
 
+    /// On satellite pictures every name is white, whatever colour it has on the map.
+    @Test func namesAreWhiteOnPictures() {
+        let stop = MapNameStyle(ink: 0x176B87, darkInk: 0x65B5CE)
+        func ink(_ dark: Bool, _ satellite: Bool) -> UIColor { stop.color(MapTheme(dark: dark, satellite: satellite, textScale: 1)) }
+        #expect(ink(false, true) == .white && ink(true, true) == .white)
+        #expect(ink(false, false) == UIColor(hex: 0x176B87) && ink(true, false) == UIColor(hex: 0x65B5CE))
+    }
+
     /// Stops and names behind a mountain go; what someone has chosen, and the flat map's, do not.
     @Test func landHidesWhatIsBehindIt() async throws {
         #expect(await until { layer.settled > 0 })

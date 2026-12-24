@@ -162,7 +162,7 @@ nonisolated extension TripFollower {
         }
         for (i, st) in trip.steps.enumerated() where st.kind == .ride && (t == nil || i >= t!.i) {
             let n = st.ride!, r = trip.rides[n]
-            guard let what = r.trouble(aboard: riding.contains(n), now: Date(timeIntervalSince1970: now)), now < st.t1 ?? 0 || (what == .to && t?.i == i) else { continue }
+            guard let what = r.trouble(aboard: riding.contains(n)), now < st.t1 ?? 0 || (what == .to && t?.i == i) else { continue }
             var g = off(what == .cancelled ? .cancelled : .skipped, "\(what)|\(n)", step: i, line: r.line)
             if what != .cancelled { g.place = (what == .from ? r.from : r.to).stopName }
             return g

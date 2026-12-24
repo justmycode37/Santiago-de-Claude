@@ -167,6 +167,9 @@ final class ScanSession {
         if here == nil { candidates = [] }
     }
 
+    /// The phone is held another way now: what was read stays true, but its place in the picture does not.
+    func turned() { highlight = nil }
+
     func fresh(_ at: Double?, _ seconds: Double, _ now: Double) -> Bool { at.map { still || now - $0 < seconds } ?? false }
 
     /// The position, when it is good enough to say something about stops.

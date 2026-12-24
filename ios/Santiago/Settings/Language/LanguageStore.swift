@@ -16,12 +16,17 @@ final class LanguageStore {
     /// The language whose words did not all come, and how often they were asked for in vain.
     @ObservationIgnored private var missing: AppLanguage?
     @ObservationIgnored private var failures = 0
+    /// How often Google's answer to a text was empty. After `emptyTries` it stays English, until the next start.
+    @ObservationIgnored private var empties: [String: Int] = [:]
+    /// The pause runs that the texts with an empty answer are given: `woke()` does not cut it short.
+    @ObservationIgnored private var restsAfterEmpty = false
     @ObservationIgnored private let connection: ConnectionWatch?
     @ObservationIgnored private let isReachable: () -> Bool
     @ObservationIgnored private let sleep: (Duration) async throws -> Void
 
     /// Asked again after this long when an answer did not come: 20 s, then twice as long each time, up to an hour.
     static func pause(after failures: Int) -> Duration { .seconds(min(3600, 20 * pow(2, Double(max(1, failures) - 1)))) }
+    static let emptyTries = 5
 
     /// - Parameter isReachable: the phone is online and the app in sight; without that nothing is asked again until `woke()`
     init(files: LanguageFiles = .standard, strings: [AppString]? = nil, send: (@Sendable (URLRequest) async throws -> (Data, URLResponse))? = nil,
@@ -49,39 +54,45 @@ final class LanguageStore {
     func use(_ code: String?) {
         let language = AppLanguage.effective(code, device: Self.deviceLanguages)
         work?.cancel()
-        (missing, failures) = (nil, 0)
+        (missing, failures, empties) = (nil, 0, [:])
         AppText.shared.table = .init(language: language, bundle: files.bundle(language))
         guard !language.isOwn else { state = .ready; return }
         ask(language)
     }
 
     /// The app is in sight again, or the phone online: what did not come is asked for at once.
-    func woke() { if let missing, isReachable() { ask(missing) } }
+    func woke() { if let missing, !restsAfterEmpty, isReachable() { ask(missing) } }
 
     private func ask(_ language: AppLanguage) {
         work?.cancel()
-        missing = nil
+        (missing, restsAfterEmpty) = (nil, false)
         work = Task { [weak self] in
             while !Task.isCancelled, let self {
-                if await load(language) || Task.isCancelled { return }
-                missing = language
+                let came = await load(language)
+                if came == .all || Task.isCancelled { return }
+                (missing, restsAfterEmpty) = (language, came == .someEmpty)
                 failures += 1
                 try? await sleep(Self.pause(after: failures))
-                guard !Task.isCancelled, isReachable() else { return } // (`woke()` goes on)
+                guard !Task.isCancelled else { return }
+                restsAfterEmpty = false
+                guard isReachable() else { return } // (`woke()` goes on)
                 missing = nil
             }
         }
     }
 
-    /// Asks for what is missing; false when some of it did not come.
-    private func load(_ language: AppLanguage) async -> Bool {
+    private enum Came { case all, someEmpty, notAll }
+
+    /// Asks for what is missing.
+    private func load(_ language: AppLanguage) async -> Came {
         let files = files, strings = strings, send = send
         let kept = await Task.detached { files.texts(language) }.value
         var texts = TranslationText.tidy(kept, language)
         if texts != kept { await show(texts, language) } // (kept by a version that did not tidy them)
-        // (a second round for the few whose answer lost a number)
+        var empty = Set<String>()
+        // (a second round for the few whose answer lost a number; not for the empty ones, which Google sends when it is asked much)
         for _ in 0..<2 {
-            let missing = TranslationText.missing(strings, texts: texts)
+            let missing = TranslationText.missing(strings, texts: texts).filter { !empty.contains($0) && empties[$0, default: 0] < Self.emptyTries }
             guard !missing.isEmpty else { break }
             state = .loading(0)
             var queue = TranslationText.batches(missing)[...], done = 0, failed = false, shown = ContinuousClock.now
@@ -99,7 +110,12 @@ final class LanguageStore {
                 for await answers in group {
                     guard !Task.isCancelled else { group.cancelAll(); return }
                     guard let answers else { failed = true; group.cancelAll(); break }
-                    texts.merge(TranslationText.tidy(answers, language)) { _, new in new }
+                    let tidy = TranslationText.tidy(answers, language)
+                    for text in answers.keys where tidy[text] == nil {
+                        empty.insert(text)
+                        empties[text, default: 0] += 1
+                    }
+                    texts.merge(tidy) { _, new in new }
                     done += answers.count
                     state = .loading(Double(done) / Double(missing.count))
                     if done == missing.count || shown.duration(to: .now) > .seconds(1) {
@@ -109,12 +125,12 @@ final class LanguageStore {
                     next()
                 }
             }
-            guard !Task.isCancelled else { return true }
-            if failed { state = .failed; return false }
+            guard !Task.isCancelled else { return .all }
+            if failed { state = .failed; return .notAll }
         }
         state = .ready
         await Task.detached { files.removeOthers(than: language) }.value
-        return true
+        return empty.contains { empties[$0, default: 0] < Self.emptyTries } ? .someEmpty : .all
     }
 
     private func show(_ texts: [String: String], _ language: AppLanguage) async {

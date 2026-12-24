@@ -219,12 +219,12 @@ struct PlaceSwipes: ViewModifier {
         let role = search.role(of: place)
         content
             .swipeActions(edge: .leading) {
-                if isOn { Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: place) }.tint(Palette.accent) }
+                if isOn { Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: place) }.tint(Palette.accentGround) }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if isOn, role == nil || role == .fav {
                     Button(role == nil ? "Save" : "Remove", systemImage: role == nil ? "star.fill" : "star.slash.fill") { search.toggleStar(place) }
-                        .tint(role == nil ? Palette.accent : Palette.alert)
+                        .tint(role == nil ? Palette.accentGround : Palette.alertGround)
                 }
             }
     }

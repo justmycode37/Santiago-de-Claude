@@ -104,7 +104,7 @@ struct TripEditor: View {
             }
             .buttonStyle(PressFade())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(end == .from ? "Start" : end == .via ? "Via stop" : "Destination")
+            .accessibilityLabel(end == .from ? "Starting point" : end == .via ? "Via stop" : "Destination")
             .accessibilityValue(Text(verbatim: name))
             .accessibilityHint("Opens the search")
             .accessibilityAddTraits(.isButton)

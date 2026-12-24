@@ -18,6 +18,10 @@ import Testing
         }
         let ratio = tone(Palette.onAccent).contrast(to: tone(Palette.accent))
         #expect(ratio >= 4.5, "on the accent: \(ratio)")
+        for (name, ground) in ["accentGround": Palette.accentGround, "alertGround": Palette.alertGround] {
+            let ratio = tone(.white).contrast(to: tone(ground))
+            #expect(ratio >= 4.5, "white on \(name): \(ratio)")
+        }
     }
 
     /// A colour's parts, and WCAG's contrast.

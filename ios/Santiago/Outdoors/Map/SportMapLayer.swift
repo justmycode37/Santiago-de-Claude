@@ -7,6 +7,7 @@ import UIKit
 final class SportMapLayer: MapLayer {
     private let app: AppModel, store: SportStore
     private weak var surface: MapSurface?
+    /// Of the areas shown, each on its own: worked out once.
     private var parts: [ObjectIdentifier: SportMapParts] = [:]
     /// The signs at each step of the zoom, and the list they are of.
     private var signs: (areas: [SportAreaInfo], byStep: [Int: [SportAreaInfo]]) = ([], [:])
@@ -21,11 +22,15 @@ final class SportMapLayer: MapLayer {
     /// What was read of the stores when something changed; the map's moves draw from it again.
     private struct Shown {
         var areas: [SportArea] = []
+        /// What is drawn of each of them.
+        var parts: [SportMapParts] = []
         var list: [SportAreaInfo] = []
         var closed: [String: Set<Int>] = [:]
         /// Quieter while a way or a journey lies over it.
         var look = SportMapLook.full
         var open: OutdoorRoute?
+        /// The area whose card, or whose lift's or place's, is open: its roads are there too.
+        var openArea: String?
     }
     private var shown = Shown()
 
@@ -48,13 +53,19 @@ final class SportMapLayer: MapLayer {
             }
             if case .outdoor(let route) = app.mapPath.last { now.open = route }
             now.look = SportMapLook(hasWay: store.isWayOnMap(app) && store.way?.route != nil, hasJourney: app.map.showsJourney, isOpen: now.open?.card == sport)
-            // (the open area is there however far out the map must go to show it whole)
-            if case .area(sport, let id) = now.open, let a = store.loaded[id], !now.areas.contains(where: { $0 === a }) { now.areas.append(a) }
+            now.openArea = now.open?.area(of: sport)
+            // (the open area is there however far out the map must go to show it whole, with all its trails: it comes first)
+            if case .area(sport, let id) = now.open, let a = store.loaded[id] { now.areas = [a] + now.areas.filter { $0 !== a } }
         }
-        shown = now
         let ids = Set(now.areas.map(ObjectIdentifier.init))
         parts = parts.filter { ids.contains($0.key) }
-        for a in now.areas where parts[ObjectIdentifier(a)] == nil { parts[ObjectIdentifier(a)] = SportMapParts(a) }
+        now.parts = SportMapParts.apart(now.areas.map { a in
+            if let have = parts[ObjectIdentifier(a)] { return have }
+            let new = SportMapParts(a)
+            parts[ObjectIdentifier(a)] = new
+            return new
+        })
+        shown = now
         if signs.areas != now.list { signs = (now.list, [:]) }
         drawLines()
         drawMarkers()
@@ -68,9 +79,12 @@ final class SportMapLayer: MapLayer {
         guard let surface else { return }
         let night = surface.theme.night, dim = shown.look.lines
         var out: [MapShape] = []
-        for a in shown.areas {
-            guard let p = parts[ObjectIdentifier(a)] else { continue }
+        for (a, p) in zip(shown.areas, shown.parts) {
             let from = ZoomSpan(from: shown.open == .area(sport, a.id) ? Self.openFrom : Self.from)
+            if shown.openArea == a.id, !p.roads.isEmpty {
+                out.append(MapShape(id: "\(a.id)|roads", geometry: .lines(p.roads), stroke: .init(sport.ink(nil), night: night),
+                                    width: .init([(10, 0.5), (15, 1)]), alpha: 0.5 * dim, band: .lines, zooms: from, order: -2))
+            }
             for w in p.ways {
                 // (trails without a rating are paths: thinner)
                 let faint = sport == .mtb && w.grade == nil
@@ -119,7 +133,7 @@ final class SportMapLayer: MapLayer {
             }
         }
         let near = z >= Self.places - 0.5, named = z >= Self.names
-        for a in shown.areas {
+        for (a, parts) in zip(shown.areas, shown.parts) {
             for (i, p) in a.places.enumerated() where box.contains(p.point) {
                 let isOpen = shown.open == .place(sport, a.id, i)
                 guard near || isOpen else { continue }
@@ -136,8 +150,8 @@ final class SportMapLayer: MapLayer {
                 m.rank = .place
                 out.append(m)
             }
-            guard named, shown.look.hasNames, let p = parts[ObjectIdentifier(a)] else { continue }
-            for n in p.names where box.contains(n.at) {
+            guard named, shown.look.hasNames else { continue }
+            for n in parts.names where box.contains(n.at) {
                 var m = MapMarker(id: "name|\(a.id)|\(n.text)|\(n.at.lon),\(n.at.lat)", coordinate: n.at.coordinate, icon: .nothing)
                 m.name = n.text
                 m.nameStyle = MapNameStyle(size: 11, weight: .medium, ink: SportInk.name.light, darkInk: SportInk.name.dark, sides: [.above, .below, .right, .left])

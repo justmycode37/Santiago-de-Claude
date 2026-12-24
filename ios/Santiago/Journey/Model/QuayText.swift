@@ -10,6 +10,9 @@ nonisolated enum QuayText {
 
         init(_ mode: LineMode) { self = mode == .train || mode == .cable ? .platform : mode == .boat ? .pier : .bay }
         init(_ line: ShownLine) { self.init(line.mode) }
+        /// The boarding points of a stop, whatever leaves there: bays where nothing but buses and trams stop and piers where nothing but
+        /// boats do, as the timetable calls them; platforms at every other stop, and where a mode is not known (nil).
+        init(stopOf modes: Set<LineMode?>) { self = modes == [.boat] ? .pier : !modes.isEmpty && modes.isSubset(of: [.bus, .tram]) ? .bay : .platform }
 
         var word: String {
             switch self {

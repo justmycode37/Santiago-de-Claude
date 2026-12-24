@@ -252,6 +252,16 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertNil(l.rides[1].trouble(aboard: true))
     }
 
+    /// The reminder's notification says it: it is not said twice, and what it does not say is.
+    func testWhatANotificationSaysIsNotSaidAgain() {
+        let j = twoRides(), now = Date(timeIntervalSince1970: t(0))
+        var l = JourneyTimeline(j, destination: "Home"), news = LiveNews(l.rides)
+        l.apply(trip(j, 0, cancelled: true) { _ in }, ride: 0, leg: 0, at: now)
+        l.apply(trip(j, 1) { $0[0].quay.label = "9" }, ride: 1, leg: 0, at: now)
+        XCTAssertEqual(news.changes(l.rides, now: now, isOffSaid: true), ["S3 now leaves from platform 9."])
+        XCTAssertEqual(news.changes(l.rides, now: now), [])
+    }
+
     func testARideGoneIsNoNewsButTheStopToGetOffIs() {
         let j = twoRides(), now = Date(timeIntervalSince1970: t(20))
         var l = JourneyTimeline(j, destination: "Home"), news = LiveNews(l.rides)
@@ -265,6 +275,10 @@ final class JourneyStepsTests: XCTestCase {
         XCTAssertEqual(l.toAsk(now: t(5)).map(\.trip), ["ic", "s3"])
         XCTAssertEqual(l.toAsk(now: t(43)).map(\.trip), ["s3"])
         XCTAssertEqual(l.toAsk(now: t(-40)), [])
+        // with a reminder: early too, every five minutes until the live times matter
+        XCTAssertEqual(l.toAsk(now: t(-400), isEarly: true).map(\.trip), ["ic", "s3"])
+        XCTAssertEqual(l.toAsk(now: l.end + 1900, isEarly: true), [])
+        XCTAssertEqual([-10_000, -2000, -1801, -1700, 60].map { l.awaitedS(now: l.start + $0) }, [300, 200, 30, 30, 30])
         XCTAssertNil(l.stale(now: now, offline: true), "no live times: none are old")
         l.apply(trip(j, 0) { _ in }, ride: 0, leg: 0, at: now)
         XCTAssertNil(l.stale(now: now.addingTimeInterval(74), offline: false))

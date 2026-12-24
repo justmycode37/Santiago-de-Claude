@@ -69,6 +69,9 @@ struct ExploreListScreen: View {
     }
 
     private func fill() async {
+        #if DEBUG
+        if let fixed = ExploreScenes.standIn { (rows, isReady) = (fixed, true); return }
+        #endif
         let data = await ExploreData.bundled.value
         let found = await ExploreRow.find(list, in: data, query: query, isBarrierFree: free, here: SportPoint(app.here))
         guard !Task.isCancelled else { return }

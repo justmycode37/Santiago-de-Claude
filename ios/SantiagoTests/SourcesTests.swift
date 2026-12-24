@@ -75,6 +75,7 @@ struct SourcesTests {
             "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"], "MenuMeter.swift": ["leg"],
             "WorldScenes.swift": ["text", "tried"], "StationShader.swift": ["source"], // (Metal)
             "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
+            "OwnName.swift": ["english"], // (kept and compared, never shown)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
         let open: Set<String> = []

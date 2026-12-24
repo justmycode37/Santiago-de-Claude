@@ -175,7 +175,7 @@ nonisolated enum BundledPlaces {
     static func result(_ p: MapPlace, km: Double, now: OpeningHours.WallClock = .init(AppClock.now)) -> SearchResult {
         let x = p.row.details ?? MapPlaceDetails(), label = p.category.label, open = OpeningHours.openState(x.h, now: now)
         let street = x.a?.components(separatedBy: ",")[0] ?? ""
-        var r = SearchResult(id: "map:\(p.id)", title: p.title, kind: .other, origin: .place, position: LatLon(lat: p.row.lat, lon: p.row.lon), distance: km * 1000)
+        var r = SearchResult(id: "map:\(p.id)", title: p.title, ownName: p.ownName, kind: .other, origin: .place, position: LatLon(lat: p.row.lat, lon: p.row.lon), distance: km * 1000)
         r.subtitle = [p.row.name == nil ? "" : label, Distance.engine(km * 1000), digit.test(street) ? street : ""].filter { !$0.isEmpty }.joined(separator: " · ")
         r.category = label
         r.address = x.a ?? ""
