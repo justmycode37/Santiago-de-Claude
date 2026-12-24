@@ -185,6 +185,28 @@ struct VehicleLayoutTests {
         #expect(abs(before["a"] ?? 9) < 0.1, "and go back to their line")
     }
 
+    /// What is far away is left out by the corners round it: with many points on a way the same comes out as when all of it is measured.
+    @Test func aWayOfManyPointsMeetsWhereOneOfFewDoes() throws {
+        func way(_ from: SIMD2<Double>, _ to: SIMD2<Double>, _ n: Int) throws -> VehicleTrack {
+            try #require(VehicleTrack((0...n).map { from + (to - from) * (Double($0) / Double(n)) }, body: 200, width: 2.9))
+        }
+        for (from, to) in [(SIMD2(150.0, -60.0), SIMD2(420.0, 90.0)), (SIMD2(-80, 1), SIMD2(500, 1)), (SIMD2(600, 0), SIMD2(0, 0.5)), (SIMD2(0, 4.2), SIMD2(600, 4.2))] {
+            let few = try way(SIMD2(0, 0), SIMD2(600, 0), 1).meeting(way(from, to, 1)), many = try way(SIMD2(0, 0), SIMD2(600, 0), 97).meeting(way(from, to, 83))
+            #expect((few == nil) == (many == nil) && few?.ahead == many?.ahead)
+            for (x, y) in [(few?.a, many?.a), (few?.b, many?.b)] {
+                #expect((x == nil) == (y == nil))
+                guard let x, let y else { continue }
+                #expect(abs(x.from - y.from) < 0.01 && abs(x.to - y.to) < 0.01 && abs(x.there - y.there) < 0.01 && x.deep == y.deep && abs(x.turn - y.turn) < 0.001)
+            }
+        }
+    }
+
+    @Test func onlyThoseOfOneKindThatComeCloseAreCompared() throws {
+        func way(_ y: Double) throws -> VehicleTrack { try #require(VehicleTrack([SIMD2(0, y), SIMD2(100, y)], body: 50, width: 3)) }
+        let tracks = try [(1, way(0)), (2, way(1)), (1, way(2.9)), (1, way(6)), (2, way(40))].map { (kind: $0.0, track: $0.1) }
+        #expect(VehicleTrack.close(tracks).map { [$0.0, $0.1] } == [[0, 2]])
+    }
+
     /// The way back begins where the way there ends: it does not lie on itself.
     @Test func aTrainThatTurnsRoundIsAsLongAsBefore() throws {
         let stop = at(0), back = VehicleHop(from: stop, to: stop, dep: 100, arr: 0, nextSeq: 2, point: stop,
