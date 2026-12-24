@@ -118,7 +118,7 @@ struct WorldLineTests {
         let inside = zip(l.corners, z).filter { $0.0.tunnel != nil }
         #expect(inside.contains { $0.0.along < 515 } && inside.contains { abs($0.0.along - 1000) < 50 })
         #expect(abs(try #require(inside.first).1 - 500) < 0.01)
-        for (a, b) in zip(inside, inside.dropFirst()) where b.0.along < 800 { #expect(abs(b.1 - a.1) <= (b.0.along - a.0.along) * WorldLines.dip + 0.01, "\(b.0.along)") }
+        for (c, h) in inside where c.along < 800 { #expect(h <= 500 && h >= 500 - (c.along - 500) * WorldLines.dip - 0.01, "\(c.along)") }
         for (c, h) in inside where abs(c.along - 1000) < 100 { #expect(h <= 480) }
     }
 
@@ -180,9 +180,9 @@ struct WorldLineTests {
         #expect(try isBlue(40) && !isBlue(-40) && !part.isSettled)
         arena.limit = limit
         others.forEach { arena.give($0, after: 0) }
-        try await draw { part.isSettled }
-        await p.draw(camera)
-        #expect(try !isBlue(40) && isBlue(-40))
+        // (nobody could give any back, so it is asked for again only after some seconds: `WorldArena.pause`)
+        let isThere = try await p.rest(camera) { try part.isSettled && !isBlue(40) && isBlue(-40) }
+        #expect(isThere)
     }
 
     /// Other lines while the last ones are chosen, and a bridge a moment after them: a map that stands still shows both.

@@ -64,7 +64,8 @@ import Testing
             guard url.path.hasSuffix(".terrain") else { return (Data(), 200) }
             return (url.pathComponents.dropLast(2).last.flatMap { Int($0) } ?? 99) <= 12 ? (hills, 200) : (Data(), 403)
         }
-        let land = LandPart(pictures: 24 << 20), made = await WorldPicture(feed: feed) { $0.add(land) }, p = try #require(made), c = p.camera(46.5935, 7.9091, 14.2, 60, 180)
+        // (a level grid at the height of the land in the middle: half of the picture is land, which without a map drawn on it has one colour)
+        let land = LandPart(pictures: 24 << 20), made = await WorldPicture(feed: feed) { $0.add(GridPart(CLLocationCoordinate2D(latitude: 46.5935, longitude: 7.9091), height: 545)); $0.add(land) }, p = try #require(made), c = p.camera(46.5935, 7.9091, 14.2, 60, 180)
         // Every 5th byte: all four of a pixel in turn.
         func seen() -> [UInt8] { let all = p.bytes; return stride(from: 0, to: all.count, by: 5).map { all[$0] } }
         var last: [UInt8] = [], same = 0
@@ -77,7 +78,8 @@ import Testing
             }
             try await Task.sleep(for: .milliseconds(4))
         }
-        #expect(same == 3 && Set(last).count > 8, "\(p.renderer.blend)")
+        #expect(same == 3 && Set(last).count > 8, "\(p.renderer.blend), \(Set(last).count) shades")
+        if let to = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write(to + "/wakes.png") }
         p.renderer.sleep()
         try await Task.sleep(for: .milliseconds(1200))
         await p.draw(c)
@@ -102,9 +104,15 @@ import Testing
         // (from above the first to the west, from above the second to the east: the other one is behind)
         let views = [(0.0, 270.0), (3000, 90)].map { v in let at = BridgeTests.frame.place(SIMD2(v.0, 0)); return p.camera(at.latitude, at.longitude, 17, 60, v.1) }
         func look(_ i: Int, until: () -> Bool) async throws {
-            // (and until the land is known well enough for the world to be shown)
+            // (and until the land is known well enough for the world to be shown, and the bridges stand on the finest of it: for 40 frames nothing new)
             func isThere() -> Bool { p.renderer.blend == 1 && bridges.numbers.making == 0 && until() }
-            for _ in 0..<2000 where !isThere() { await p.draw(views[i]); try await Task.sleep(for: .milliseconds(4)) }
+            var same = 0, last = bridges.numbers
+            let began = ContinuousClock.now
+            while same < 40, began.duration(to: .now) < .seconds(15) {
+                await p.draw(views[i])
+                (same, last) = (isThere() && bridges.numbers == last ? same + 1 : 0, bridges.numbers)
+                try await Task.sleep(for: .milliseconds(4))
+            }
             #expect(isThere(), "\(bridges.numbers), \(p.renderer.blend)")
         }
         try await look(0) { bridges.numbers.triangles > 0 }
