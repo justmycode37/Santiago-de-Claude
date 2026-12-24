@@ -82,6 +82,13 @@ nonisolated struct StationRide: Identifiable, Sendable {
         /// The first of its sector: the letter is written under it.
         var startsSector = false
         var mine: Bool
+
+        /// What is written under it: "Business", "Closed", "Open to all".
+        var words: [String] {
+            guard let c = coach else { return [] }
+            return [c.business ? String(localized: "Business") : nil,
+                    c.closed ? String(localized: "Closed") : c.declassed ? String(localized: "Open to all") : nil].compactMap { $0 }
+        }
     }
     /// The coaches from sector A on; empty where nothing is known of them.
     var cars: [Car] {
@@ -136,6 +143,7 @@ nonisolated struct StationRide: Identifiable, Sendable {
         if let c = car.coach {
             out.append(Self.coachName(c))
             if let n = c.number { out.append(String(localized: "coach \(String(n))")) }
+            if c.business { out.append(String(localized: "Business")) }
             if c.closed { out.append(String(localized: "closed")) } else if c.declassed { out.append(String(localized: "open to all classes today")) }
             if c.wheelchair { out.append(String(localized: "wheelchair spaces")) }
             if c.bike { out.append(String(localized: "bikes")) }

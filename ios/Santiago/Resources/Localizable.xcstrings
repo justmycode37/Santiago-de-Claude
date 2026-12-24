@@ -8216,6 +8216,28 @@
         }
       }
     },
+    "Business": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Business"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Business"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Business"
+          }
+        }
+      }
+    },
     "Butcher": {
       "extractionState": "manual",
       "localizations": {
@@ -31049,6 +31071,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apri la mappa"
+          }
+        }
+      }
+    },
+    "Open to all": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für alle offen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvert à tous"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperto a tutti"
           }
         }
       }

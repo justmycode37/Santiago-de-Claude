@@ -103,14 +103,18 @@ struct CoachStrip: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        // (as many lines under every coach as one of them has, so that the sectors stand in a row)
+        let lines = cars.map(\.words.count).max() ?? 0
         ScrollViewReader { scroll in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 3) {
                     ForEach(cars) { car in
                         VStack(spacing: 3) {
                             CoachCell(car: car, isFirst: car.id == cars.first?.id, isLast: car.id == cars.last?.id, unit: unit)
+                            if lines > 0 { words(car.words, lines) }
                             Text(car.startsSector ? car.sector : " ").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         }
+                        .fixedSize(horizontal: true, vertical: false) // (a coach is as wide as the words under it)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(StationRide.spoken(car, isBoarding: isBoarding))
                         .id(car.id)
@@ -125,6 +129,12 @@ struct CoachStrip: View {
                 if Task.isCancelled { return }
                 withAnimation(still ? nil : .snappy) { scroll.scrollTo(i, anchor: .center) }
             }
+        }
+    }
+
+    private func words(_ words: [String], _ lines: Int) -> some View {
+        ForEach(0..<lines, id: \.self) { i in
+            Text(verbatim: i < words.count ? words[i] : " ").font(.caption2.weight(.medium)).lineLimit(1).padding(.horizontal, 2)
         }
     }
 }
@@ -152,7 +162,8 @@ private struct CoachCell: View {
         }
         .font(.system(size: 13 * unit, weight: .semibold, design: .rounded))
         .foregroundStyle(car.mine ? Palette.onAccent : .primary)
-        .frame(width: (isShort ? 26 : 46) * unit, height: 30 * unit)
+        .frame(minWidth: (isShort ? 26 : 46) * unit, maxWidth: .infinity)
+        .frame(height: 30 * unit)
         .background(car.mine ? AnyShapeStyle(Palette.accent) : isShort ? AnyShapeStyle(.fill) : AnyShapeStyle(.fill.secondary), in: shape)
         .overlay { if coach == nil { shape.strokeBorder(.secondary.opacity(0.5), style: .init(lineWidth: 1, dash: [3, 2])) } }
         .opacity(coach?.closed == true ? 0.35 : 1)

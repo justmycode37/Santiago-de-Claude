@@ -339,6 +339,26 @@ final class Station3DStore {
     }
 }
 
+#if DEBUG
+extension Station3DStore {
+    /// Every word a coach can have under it, in place of the trains' own coaches: for the scene `station-walk:large,words`.
+    func showWords() {
+        guard let model else { return }
+        work.forEach { $0.cancel() }
+        for i in rides.indices where rides[i].train.isTrain {
+            let coaches = (0..<6).map { n in
+                var c = TrainCoach(id: "\(n)", pos: n + 1, number: n + 1, sectors: [["A", "A", "B", "B", "C", "C"][n]], classes: n < 3 ? .first : .second, kind: .coach, length: 26.5)
+                (c.business, c.declassed, c.closed, c.bike) = (n == 0, n == 1 || n == 2, n == 3, n == 5)
+                return c
+            }
+            rides[i].shown = TrainShown(train: rides[i].train, coaches: coaches, sectors: ["A", "B", "C"])
+            rides[i].planned = true
+            rides[i].place(in: model)
+        }
+    }
+}
+#endif
+
 extension Settings {
     /// The settings as the walks through a station use them, for the day closures count for.
     func stationPrefs(day: String?) -> StationRouter.Prefs {
