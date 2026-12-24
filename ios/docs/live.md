@@ -26,6 +26,11 @@ station's from then on; where it has none the engine's walk stands. With a moved
 the model, which may still have to be downloaded, then it has the engine's until the station's way comes; the live times wait for neither.
 A walk rerouted from where they are stays that one, and so does any that has changed since it was asked for.
 
+Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), on purpose not as on the web, which says "Off the
+route" there: up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
+asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Trains only. The
+platform's own length is not known: the known edges are single points.
+
 ## On the screen
 
 The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
