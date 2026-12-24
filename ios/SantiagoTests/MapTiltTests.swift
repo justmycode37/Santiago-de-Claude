@@ -21,6 +21,15 @@ struct MapTiltTests {
         #expect(try #require(MapTilt.left(with: 60, at: 13)).chosen <= 70)
     }
 
+    /// Beside steep land the camera cannot lie as low as it should: it rests there, and does not try again and again.
+    @Test func restsAsFarAsTheLandLetsIt() {
+        let t = MapTilt()
+        #expect(t.right(from: 30, at: 17, most: 60) == 45)
+        #expect(t.right(from: 30, at: 17, most: 30) == nil && t.right(from: 45, at: 17, most: 60) == nil)
+        #expect(t.right(from: 30, at: 17, most: 28.5) == 28.5)
+        #expect(t.right(from: 30, at: 10, most: 60) == 0)
+    }
+
     /// Every corner of a box that fills the free part of the flat map is inside it on the tilted one.
     @Test(arguments: [15.0, 45, 60]) func boxStaysInView(pitch: Double) {
         let half = CGSize(width: 150, height: 220), focal = 1300.0
