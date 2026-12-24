@@ -237,11 +237,11 @@ final class TileFeed {
 
     private func pump() {
         let now = clock()
-        // 1. Local lane (disk + bundled + shared in-flight): stored tiles never wait behind network ones.
+        // 1. Local lane (disk + bundled + shared in-flight): stored tiles never wait behind network transfers or host rate-limit pauses.
         let localFree = max(0, Self.maxLocal - localRunning)
         let localSlowFree = max(0, Self.maxLocalSlow - localSlowRunning)
         if localFree > 0 {
-            for job in queue.start(now: now, upTo: localFree, maxSlow: localSlowFree, matching: { self.isLocalJob($0) }) {
+            for job in queue.start(now: now, upTo: localFree, maxSlow: localSlowFree, ignorePause: true, matching: { self.isLocalJob($0) }) {
                 start(job, isLocal: true)
             }
         }
