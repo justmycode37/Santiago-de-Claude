@@ -194,7 +194,7 @@ nonisolated struct RideHeightsTests {
         #expect(zip(wall, wall.dropFirst()).allSatisfy { abs($0 - $1) <= 0.15 * 5 * 1.01 })
     }
 
-    /// Zürich Stadelhofen's track 3: a tunnel in the survey, but the drawn land is cut away over it, so a train there is not under the ground. Under the hill it is, and where the land is not known, or only roughly.
+    /// A tunnel in the survey (the line is Zürich Stadelhofen's track 3, the land made up): where the drawn land is hardly over the rails a train is not under the ground. Under a hill it is, as there in truth, and where the land is not known, or only roughly.
     @Test func aTunnelThatLiesOpenIsNone() throws {
         let tracks = try #require(Self.world?.tracks)
         let points = [(47.367422, 8.548043), (47.367269, 8.548197), (47.366986, 8.548529), (47.366708, 8.548926), (47.366501, 8.549288), (47.366388, 8.549519)].map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
