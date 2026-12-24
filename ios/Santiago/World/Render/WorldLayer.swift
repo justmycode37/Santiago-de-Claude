@@ -73,12 +73,15 @@ final class WorldMap: MapWorld {
     private var watching: [any NSObjectProtocol] = []
     private let path = NWPathMonitor()
     private var isOffline = false
+    private let names = WorldNamesLayer(), lines = LinePart()
     /// Nobody sees the map: the world asks for no frames, and for one when it is seen again.
     private var isCovered = false
 
     init?(_ host: MapHost, device: (any MTLDevice)?) {
         guard let device, let r = WorldRenderer(device: device, feed: TileFeed()) else { return nil }
-        (self.host, renderer, beat) = (host, r, WorldBeat(rate: UIScreen.main.maximumFramesPerSecond))
+        // (the map may not be in a window yet)
+        let screen = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen }.first
+        (self.host, renderer, beat) = (host, r, WorldBeat(rate: screen?.maximumFramesPerSecond ?? 60))
         themeChanged(host.theme)
         r.wantsFrame = { [weak self] in
             // (not from within a frame: the map would take it as part of this one)
@@ -102,6 +105,11 @@ final class WorldMap: MapWorld {
         path.start(queue: .global(qos: .utility))
         strain()
         WorldParts.add(to: r)
+        // (after the solid things and before the vehicles: seen through houses, not through a train)
+        r.add(lines)
+        r.add(names.part)
+        host.attach(names)
+        r.showing = { [weak self] in self?.names.isShown = $0 }
         cover()
         // (for the next start; not while the map is still being drawn for the first time)
         Task(priority: .background) {
@@ -114,6 +122,7 @@ final class WorldMap: MapWorld {
     isolated deinit {
         watching.forEach(NotificationCenter.default.removeObserver)
         path.cancel()
+        host?.detach(names)
     }
 
     private func cover() {
@@ -144,10 +153,17 @@ final class WorldMap: MapWorld {
         return l
     }
 
-    func height(at c: CLLocationCoordinate2D) -> Double {
-        guard renderer.blend > 0, let f = renderer.frame, let h = renderer.context.height(at: c) else { return 0 }
-        return f.up(h)
+    func land(at c: CLLocationCoordinate2D) -> Double? { renderer.context.height(at: c) }
+    var landVersion: Int { renderer.context.ground?.version ?? 0 }
+    func up(_ sea: Double) -> Double { renderer.blend > 0 ? renderer.frame?.up(sea) ?? 0 : 0 }
+
+    func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {
+        guard renderer.blend > 0, let f = renderer.frame else { return false }
+        return f.hides(c, above: above) { renderer.context.height(at: $0) }
     }
+
+    /// (the vehicles are the map's own still)
+    var labels: [CGRect] { [] }
 
     func place(under p: CGPoint) -> CLLocationCoordinate2D? {
         guard renderer.blend > 0, let f = renderer.frame else { return nil }
@@ -159,17 +175,40 @@ final class WorldMap: MapWorld {
         return (r.middle, r.zoom)
     }
 
-    func fly(to c: CLLocationCoordinate2D, takes: Double) { renderer.fly(to: c, takes: takes) }
+    func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
+    func asleep(_ now: Bool) { if now { renderer.sleep() } else { layerNow?.setNeedsDisplay() } }
     func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
 
     func themeChanged(_ t: MapTheme) {
         var look = t.dark ? WorldLook.dark : .light
-        look.satellite = t.satellite
+        (look.satellite, look.strong) = (t.satellite, t.strong)
         renderer.context.look = look
+        draw(t)
     }
 
-    /// (the journey's line and what else lies on the map: the world's own ribbon, not yet there)
-    func shapesChanged() {}
+    func shapesChanged() {
+        // (a map that stands still and has no room asks for it less and less often: something new does not wait for that)
+        renderer.gpu.arena.pause = WorldArena.soonest
+        if let host { draw(host.theme) }
+    }
+
+    /// The map's lines and the edges of its areas. (Not in the world: what fills an area, and tiles.)
+    private func draw(_ t: MapTheme) {
+        lines.lines = (host?.shapes ?? []).compactMap { p in
+            let s = p.shape, o = p.outline
+            guard let c = s.stroke?.resolvedColor(with: t.traits) else { return nil }
+            // (the way itself, not its drawn part: the dots stay where they are as one goes along it)
+            var way = WorldLine(ways: o.rings.isEmpty ? o.lines : o.rings)
+            if case .line(let all) = s.geometry { way = WorldLine(ways: [all], trim: s.trim, tunnels: s.tunnels, on: s.on) }
+            var (r, g, b, a) = (CGFloat(), CGFloat(), CGFloat(), CGFloat())
+            c.getRed(&r, green: &g, blue: &b, alpha: &a)
+            let ink = SIMD4(Float(r), Float(g), Float(b), Float(a * s.alpha))
+            return LinePart.Line(way: way) { zoom in
+                LinePart.Look(colour: s.zooms.contains(zoom) ? ink : SIMD4(ink.x, ink.y, ink.z, 0), width: s.width.value(at: zoom), dash: s.dash, isRound: s.cap == .round)
+            }
+        }
+        layerNow?.setNeedsDisplay()
+    }
 }

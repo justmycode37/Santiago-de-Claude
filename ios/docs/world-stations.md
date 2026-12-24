@@ -2,7 +2,7 @@
 
 Every railway, rack railway, metro and funicular stop of Switzerland as a solid thing: platforms at their measured height, tracks, roofs on
 columns, stairs one can look into, signs. In the drawn map's whites and greys, never photorealistic: every face one even tone, its form only from light and
-soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. Colours: the houses' own, with a breath of petrol on the walls (times (0.98, 1.005, 1.015) dark, (0.98, 0.993, 0.996) light) and as good as none on roofs (`petrol`, `kRoofPetrol` in `WorldShaders.common`, shared with
+soft shade, no edge lines and no seams. What is a line in reality stays one: rails, the safety line, wires. Colours: the houses' own, with a breath of petrol on the walls (times (0.97, 1.01, 1.03) dark, (0.97, 0.99, 0.995) light) and none on roofs (`petrol`, `kRoofPetrol` in `WorldShaders.common`, shared with
 the houses), platforms and ballast plain grey. Canopies without walls and glass are the houses' see-through sheet (`sheetOf`) with a soft shadow on what lies below.
 
 A script bakes each station once on the Mac into a short description (outlines, lines, heights). The app carries all of them, and builds
@@ -50,7 +50,7 @@ refuses what is damaged.
   only, and pixels whose ray does not pass the mouth are dropped. So the steps are seen in front of the land and never beside it.
 - **On the land**: heights come from the raster swisstopo's terrain is made from, and bodies go 1.5 m into the ground. For what hides what, all of a station counts as 1.25 m higher
   (`StationPart.before`, `forward` in `StationShader`; up to 5 m while the land there is still coarse), so that the simplified land does not poke through. The way a ray saves by that depends on the ray
-  alone, so a station's own things keep their order; vehicles on its tracks have to do the same.
+  alone, so a station's own things keep their order. The journey's line on its tracks does the same, and lies on the rails' own height (`StationRails`, asked by `WorldContext.way`), not on the drawn land.
 - **The ends** of the tracks fade into the lines the ground pages draw.
 - Text on signs is quads from one picture of letters made at launch.
 

@@ -10,13 +10,24 @@ protocol MapWorld: AnyObject {
     func layer() -> MLNStyleLayer
     /// How high the ground is drawn at a place this moment; 0 on the flat map.
     func height(at c: CLLocationCoordinate2D) -> Double
+    /// The same in two steps, for what looks at hundreds of places in each frame: how high above the sea the ground is at a place (nil: not
+    /// known), which stays as long as `landVersion` does, and how high that is drawn this moment.
+    func land(at c: CLLocationCoordinate2D) -> Double?
+    var landVersion: Int { get }
+    func up(_ sea: Double) -> Double
+    /// Whether land hides what stands so many metres above the ground at a place.
+    func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool
+    /// The boxes of the vehicles' badges and signs seen this moment, points of the map's view: the map's names give way to them.
+    var labels: [CGRect] { get }
     /// The place of the ground seen at a point of the screen; nil: as the flat map has it.
     func place(under p: CGPoint) -> CLLocationCoordinate2D?
     /// The map stands still: where its middle has to be, and its zoom, for the middle of the screen to lie on the land. The picture
     /// is the same from there, so the map goes there at once. nil: it is right as it is.
     func rest() -> (center: CLLocationCoordinate2D, zoom: Double)?
-    /// The camera is on its way there, for so many seconds.
-    func fly(to c: CLLocationCoordinate2D, takes: Double)
+    /// The camera is on its way there, for so many seconds (0: it is there), evenly where it follows something.
+    func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool)
+    /// The map sleeps behind another page (`MapModel.isAsleep`), or is seen again.
+    func asleep(_ now: Bool)
     /// A finger has stopped the camera on its way.
     func stop()
     /// The most the map may tilt now: with more, the camera would be inside a mountain.
@@ -25,4 +36,8 @@ protocol MapWorld: AnyObject {
     func themeChanged(_ t: MapTheme)
     /// The map's shapes have changed (`MapHost.shapes`): the world draws them itself.
     func shapesChanged()
+}
+
+extension MapWorld {
+    func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
 }

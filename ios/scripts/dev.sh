@@ -45,6 +45,8 @@ in_slot() { # runs "$0 $@" with a free simulator in $SLOT
     sleep 2
   done
 }
+# (what a build that failed leaves behind is the last one that did not: no tests and no pictures of that)
+built() { local ok=$1; if [ "$ok" = 0 ]; then rm -f "$dd/failed"; else mkdir -p "$dd"; touch "$dd/failed"; echo "THE BUILD FAILED" >&2; exit 1; fi; }
 xcb() { lockf -k "$locks/build" xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -jobs 8 "$@" 2>&1; }
 
 limit() { perl -e 'alarm shift; exec @ARGV' "$@"; } # limit <seconds> command …: a hung simulator must not hold the others up
@@ -74,7 +76,7 @@ reboot) # both simulators, each when nobody uses it: takes away a system prompt 
     echo $$ > "$locks/sim-$s/pid"; trap 'rm -rf "$locks/sim-'$s'"' EXIT
     id=$(device $s); xcrun simctl shutdown "$id" 2>/dev/null; up "$id"; rm -rf "$locks/sim-$s"
   done ;;
-build) xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "$@" build | summary ;;
+build) xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO "$@" build | summary; built ${PIPESTATUS[0]} ;;
 archive)
   out="${1:-$dd/Santiago.xcarchive}"
   xcb -configuration Release -destination 'generic/platform=iOS' -archivePath "$out" CODE_SIGNING_ALLOWED=NO archive | sed 's/ARCHIVE/BUILD (archive)/' | summary
@@ -86,7 +88,7 @@ archive)
     printf '%s %s: ' "$x" "$k"; plutil -extract "$k" raw "$a/PlugIns/$x.appex/Info.plist"; done; done
   du -sh "$a" ;;
 test) # built under the build lock, run outside it
-  xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary
+  xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary; built ${PIPESTATUS[0]}
   in_slot; id=$(device $SLOT); up "$id"; defaults_again "$id"
   result="$dd/last-test.xcresult"; rm -rf "$result"
   limit 900 xcodebuild -project "$here/Santiago.xcodeproj" -scheme Santiago -derivedDataPath "$dd" -destination "id=$id" -resultBundlePath "$result" \
@@ -107,6 +109,7 @@ shot)
     --dark) look=dark; shift ;; --wait) wait=$2; shift 2 ;; --loc) loc=$2; shift 2 ;;
     --text) text=$2; shift 2 ;; --lang) lang=$2; shift 2 ;; --calm) calm=1; shift ;; --contrast) contrast=enabled; shift ;; --) shift; args=("$@"); break ;; *) echo "unknown: $1" >&2; exit 2 ;;
   esac; done
+  [ ! -e "$dd/failed" ] || { echo "the last build failed: there is only an older app" >&2; exit 1; }
   [ -d "$app" ] || { echo "no build yet: scripts/dev.sh build" >&2; exit 1; }
   in_slot; id=$(device $SLOT)
   up "$id"

@@ -1,21 +1,23 @@
 // LOGIC_TEST
 import CoreGraphics
+import CoreLocation
 import Foundation
+import simd
 import Testing
 @testable import Santiago
 
 /// The flat map's style and swisstopo's vector tiles, as the ground of the world reads them.
 @MainActor struct GroundStyleTests {
     /// A tile with one layer "transportation" of one line and one area, in the format of vector tiles.
-    static func tile() -> Data {
+    static func tile(_ key: String = "class", _ value: String = "motorway") -> Data {
         func number(_ v: UInt64) -> [UInt8] { var v = v, out: [UInt8] = []; repeat { out.append(UInt8(v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7 } while v > 0; return out }
         func field(_ n: UInt64, _ b: [UInt8]) -> [UInt8] { number(n << 3 | 2) + number(UInt64(b.count)) + b }
         func zig(_ v: Int) -> [UInt8] { number(UInt64(bitPattern: Int64(v << 1 ^ v >> 63))) }
         let line = field(2, [0, 0, 1, 1]) + [0x18, 2] + field(4, number(9) + zig(10) + zig(20) + number(2 << 3 | 2) + zig(5) + zig(0) + zig(-3) + zig(7))
         let area = field(2, [0, 2]) + [0x18, 3] + field(4, number(9) + zig(0) + zig(0) + number(3 << 3 | 2) + zig(8) + zig(0) + zig(0) + zig(8) + zig(-8) + zig(0) + number(15))
         let point = [0x18, 1] + field(4, number(9) + zig(1) + zig(1))
-        let layer = field(1, Array("transportation".utf8)) + field(2, line) + field(2, area) + field(2, point) + field(3, Array("class".utf8)) + field(3, Array("layer".utf8))
-            + field(4, field(1, Array("motorway".utf8))) + field(4, [0x20, 1]) + field(4, field(1, Array("path".utf8))) + [0x28] + number(4096) + [0x78, 2]
+        let layer = field(1, Array("transportation".utf8)) + field(2, line) + field(2, area) + field(2, point) + field(3, Array(key.utf8)) + field(3, Array("layer".utf8))
+            + field(4, field(1, Array(value.utf8))) + field(4, [0x20, 1]) + field(4, field(1, Array("path".utf8))) + [0x28] + number(4096) + [0x78, 2]
         return Data(field(3, layer))
     }
 
@@ -113,6 +115,35 @@ import Testing
         #expect(narrow * 2 < wide && abs(narrow - same) < 12, "\(wide) \(narrow) \(same)")
         let afar = try await red(far, "road_pedestrian", 0.8), before = try await red(far, "road", 0.8)
         #expect(afar == before)
+    }
+
+    /// The near pages leave out what a bridge carries that is drawn for itself; from afar it stays in the picture, and always what is on the land and a bridge the app has none of.
+    @Test func bridgesLeaveTheNearPages() async throws {
+        // (the tile's area has a line round it, too: that is no bridge)
+        let s = try GroundStyle(Data(##"{"layers":[{"id":"road","type":"line","source":"base","source-layer":"transportation","filter":["!=",["get","brunnel"],"path"],"paint":{"line-width":9,"line-color":"#ff0000"}}]}"##.utf8)), size = GroundPages.full * GroundPages.full * 4
+        // (the line of the tile, and a deck along it or elsewhere)
+        let key = TileKey(14, 8500, 5767), r = GroundPages.rect(key)
+        func decks(_ y: Double) throws -> BridgeIndex {
+            let line = [-20.0, 40].map { x in
+                let n = r.north + r.width * y / 4096, p = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * n))) * 180 / .pi, longitude: (r.west + r.width * x / 4096) * 360 - 180), m = BridgeTests.frame.metres(p)
+                return SIMD3(m.x, m.y, 500)
+            }
+            return try BridgeTests.index([BridgeTests.Piece(way: 2, width: 12, line: line)])
+        }
+        let there = try decks(20), elsewhere = try decks(400)
+        func isDrawn(_ value: String, _ level: Int, decks: BridgeIndex?) async throws -> Bool {
+            let blob = try #require(try VectorSource(name: "base").decode(Self.tile("brunnel", value), key)), m = GroundMaker.Memory(to: .allocate(byteCount: size, alignment: 16))
+            defer { m.to.deallocate() }
+            memset(m.to, 0, size)
+            _ = await GroundDrawing([false: s]).map(TileKey(level, Int(key.x) << (level - 14), Int(key.y) << (level - 14)), dark: false, decks: decks, base: blob, relief: nil, m)
+            let px = m.to.bindMemory(to: UInt32.self, capacity: size / 4)
+            return (0..<size / 4).contains { px[$0] >> 16 & 0xff > 128 && px[$0] & 0xff < 64 }
+        }
+        #expect(try await isDrawn("bridge", BridgePart.level, decks: nil))
+        #expect(try await isDrawn("tunnel", BridgePart.level, decks: there))
+        #expect(try await isDrawn("bridge", BridgePart.level, decks: there) == false)
+        #expect(try await isDrawn("bridge", BridgePart.level, decks: elsewhere))
+        #expect(try await isDrawn("bridge", BridgePart.level - 1, decks: there))
     }
 
     /// The app's own two styles, softened for the world: a track is a pale bed with rails near by and one line from afar, never both, and the edge of a road is a little wider than the road.

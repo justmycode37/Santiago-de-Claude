@@ -65,7 +65,7 @@ app.map.follow = .location                     // .none, .location, .heading
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
   (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
   2D again. `MapModel.has3D` is false until the world in 3D is in: the map opens flat, and "3D" only tilts it.
-- With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do).
+- With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do; but how the map lies changes at once there, too).
 
 A camera that follows something has the map for itself, until anything else moves it: the traveller's finger, the locate and
 3D buttons, another follower, a search that shows its places. Then it stops:
@@ -245,10 +245,8 @@ Tilted, the world in 3D takes over (`map-3d.md`).
 
 Not here:
 
-- **The journey through tunnels** (dashed line, portals of ride tunnels): the web reads the rails' tunnels from its vector
-  tiles, and the engine's way does not say where it is below ground. A ride is
-  drawn in one style from end to end; its vehicle shows where it is in a tunnel (see Vehicles). A *walk* below ground is fainter, with its portals: the engine
-  knows its levels.
+- **The journey through tunnels** on the flat map (dashed line, portals of ride tunnels): a ride is drawn in one style from end to end there; its vehicle shows where it is in a
+  tunnel (see Vehicles). Tilted, it has both ([Lines](map-3d.md#lines)). A *walk* below ground is fainter, with its portals: the engine knows its levels.
 - **The washed-out map behind a journey** is not needed: the ground is always pale. On satellite pictures there is none.
 
 ## The ground and its engine
@@ -265,7 +263,8 @@ colours are ours. A new layer of theirs stops the script until it has been given
 - Of swisstopo's places only those stay that a traveller looks for or finds the way by (`PLACES` in the script): museums, churches, parks,
   hospitals; schools from near; no offices and firms. Where a name of ours stands theirs give way: an unseen layer on top (`name-room`)
   takes the room in MapLibre's own search for collisions. "© swisstopo" (`MapCredit`) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
-  Then, and for lines and houses, a still picture under it fades into the ground's colour.
+  Then, and for lines and houses, a still picture under it fades into the ground's colour. In 3D the names of the ground are ours: they keep clear of it in a move, too
+  (`reserved` in `MapLabelLayout.place`).
 - After every move the map comes to rest once and lays out the names, whether MapLibre tells of it or not (`settleSoon`).
 - `MapHost.world` is the way in for the world in 3D: its layer, the height of its ground for markers, names and taps, and
   `showsFlat`, which hides everything flat.

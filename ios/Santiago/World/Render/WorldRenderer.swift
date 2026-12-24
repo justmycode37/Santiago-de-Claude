@@ -26,7 +26,7 @@ final class WorldRenderer {
     private var building = 0
     private var targets: Targets?
     /// 0 while the flat map is seen, 1 once the world is all there is.
-    private(set) var blend = 0.0
+    private(set) var blend = 0.0 { didSet { context.isSeen = blend > 0 } }
     /// The share of the targets this frame is drawn into.
     private var part = SIMD2<Float>(1, 1)
     private var drawn = false
@@ -34,6 +34,8 @@ final class WorldRenderer {
     var heightsMoved: () -> Void = {}
     /// Finer land has come under a map that stands still: its middle is no longer on it (`rest`).
     var middleMoved: () -> Void = {}
+    /// The world begins to be seen, or is gone: names stand in it only then.
+    var showing: (Bool) -> Void = { _ in }
     private var restedAt = Double.nan
     private var lastHeights = SIMD2<Double>()
     /// The world covers the whole map (true), or the flat one is needed again (false): never called from within a frame.
@@ -53,7 +55,7 @@ final class WorldRenderer {
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
 
-    private struct Targets { var colour: any MTLTexture, depth: any MTLTexture, picture: any MTLTexture, isStored: Bool }
+    private struct Targets { var colour: any MTLTexture, depth: any MTLTexture, picture: any MTLTexture, away: any MTLTexture, isStored: Bool }
 
     init?(device: any MTLDevice, feed: TileFeed) {
         guard let gpu = WorldGPU(device) else { return nil }
@@ -133,7 +135,7 @@ final class WorldRenderer {
         if keepsUp, step > 0 {
             if hadTime { if isStill { budget.rest(min(step, 1)) } } else if blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, loads: context.feed.delivered > 0) }
         }
-        if blend == 0 { cameAt = began }
+        if blend == 0 || step == 0 { cameAt = began }
         if gpu.ring.overflowed { gpu.ring.forgetOverflow(); overflowedAt = began; budget.lost() }
         context.quality = budget.quality
         context.begin()
@@ -150,6 +152,7 @@ final class WorldRenderer {
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
+        makeRoom(began, isStill: isStill)
         let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear), goal = isShown ? 1.0 : 0.0
         // The flat map is back under the world a few degrees before it is seen: it reads a part of its tiles again (6 of 27, measured).
         let hides = camera.pitch > (covers ? Self.hides.lowerBound : Self.hides.upperBound)
@@ -157,7 +160,9 @@ final class WorldRenderer {
         if goal == 0 || !hides, covers { cover(false) }
         if wait > 0 { wait -= 1; again = true } else if blend != goal {
             let by = fades ? min(step, 0.05) / Self.fade : 1
+            let was = blend > 0
             blend = blend < goal ? min(1, blend + by) : max(0, blend - by)
+            if was != (blend > 0) { DispatchQueue.main.async { [showing, now = blend > 0] in showing(now) } }
             again = again || blend != goal
             if blend == 0 { left() }
         }
@@ -177,7 +182,8 @@ final class WorldRenderer {
         d.depthAttachment.texture = targets.depth
         d.depthAttachment.loadAction = .clear
         d.depthAttachment.clearDepth = 0
-        d.depthAttachment.storeAction = .dontCare
+        d.depthAttachment.resolveTexture = targets.away
+        d.depthAttachment.storeAction = .multisampleResolve
         guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { return }
         e.label = "World"
         e.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(used.x), height: Double(used.y), znear: 0, zfar: 1))
@@ -197,6 +203,26 @@ final class WorldRenderer {
         numbers.add(cpu: cpu, gpu: gpu.ring.gpuTime, interval: step)
     }
 
+    /// The land and the buildings keep what they can have again up to limits of their own, together all there is: whoever comes later finds
+    /// no room. Then both give a block's worth back, every two seconds at most, and a map that stands still goes on until all have asked again.
+    /// Is all that there is in the picture, they ask less and less often, until the map moves.
+    private func makeRoom(_ now: Double, isStill: Bool) {
+        let arena = gpu.arena
+        if !isStill { arena.pause = WorldArena.soonest }
+        if arena.isShort || arena.isRefused, now - roomAt >= arena.pause {
+            let before = arena.going
+            if arena.isShort { parts.forEach { $0.makeRoom(WorldArena.block) } }
+            (gaveRoom, asksAgain, roomAt) = (arena.going > before, true, now)
+            arena.pause = gaveRoom || !isStill ? WorldArena.soonest : min(WorldArena.latest, arena.pause * 2)
+            (arena.isShort, arena.isRefused) = (false, false)
+        }
+        guard arena.isShort || arena.isRefused || asksAgain else { return }
+        let left = roomAt + arena.pause + 0.1 - now
+        if left <= 0 { asksAgain = false }
+        context.soon(gaveRoom && left > 0 ? min(0.25, left) : max(0.25, left))
+    }
+    private var roomAt = -Double.infinity, gaveRoom = false, asksAgain = false
+
     private func cover(_ all: Bool) {
         covers = all
         DispatchQueue.main.async { [covering] in covering(all) }
@@ -204,15 +230,18 @@ final class WorldRenderer {
 
     /// Into the map's own pass.
     func compose(_ e: any MTLRenderCommandEncoder) {
-        guard drawn, let compose, let targets else { return }
-        var blend = Float(blend), part = part
+        guard drawn, let compose, let targets, let frame else { return }
+        let quality = context.quality, size = SIMD2(Float(targets.picture.width), Float(targets.picture.height))
+        var part = part, soft = WorldSoftness(clip: frame.clip, part: part, size: size, focal: Float(frame.focal * frame.scale) * Float(quality.resolution),
+                                              blend: Float(blend), taps: quality.isLight ? 8 : 20)
+        var last = part - 0.5 / size
         e.setRenderPipelineState(compose)
         e.setDepthStencilState(gpu.always)
         e.setVertexBytes(&part, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-        var last = part - 0.5 / SIMD2(Float(targets.picture.width), Float(targets.picture.height))
-        e.setFragmentBytes(&blend, length: MemoryLayout<Float>.stride, index: 0)
+        e.setFragmentBytes(&soft, length: MemoryLayout<WorldSoftness>.stride, index: 0)
         e.setFragmentBytes(&last, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
         e.setFragmentTexture(targets.picture, index: 0)
+        e.setFragmentTexture(targets.away, index: 1)
         e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
@@ -239,14 +268,18 @@ final class WorldRenderer {
     func rest(_ camera: MapCamera) -> WorldAnchor.Rest? { anchor.rest(camera) { self.context.height(at: $0) } }
     /// The most the map may tilt for the eye to stay above the land.
     func highest(_ camera: MapCamera) -> Double { anchor.highest(camera) { self.context.height(at: $0) } }
-    /// The camera flies there: the land's height goes along in one curve.
-    func fly(to p: CLLocationCoordinate2D, takes: Double) {
-        if let h = context.height(at: p) { anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes); wantsFrame() }
+    /// The camera goes there: the land's height goes along in one curve.
+    func fly(to p: CLLocationCoordinate2D, takes: Double, evenly: Bool = false) {
+        if let h = context.height(at: p) {
+            anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes, evenly: evenly, isShown: blend > 0 && (frame?.rise ?? 0) > 0, over: p)
+        } else { anchor.lose() }
+        wantsFrame()
     }
 
     /// The system is short of memory.
     func shrink() {
         parts.forEach { $0.shrink() }
+        gpu.arena.pause = WorldArena.soonest
         targets = nil
         free()
         // (what the frames on their way still read is free only after the last of them)
@@ -265,6 +298,15 @@ final class WorldRenderer {
     private func free() {
         gpu.arena.sweep(finished: gpu.ring.finished)
         gpu.arena.shrink()
+    }
+
+    /// Another page lies over the map and it draws no more frames: nothing is loaded, and what can be had again goes. What is in the picture
+    /// stays, so that it is there again in the first frame, all of it.
+    func sleep() {
+        context.feed.rest()
+        pausing?.cancel()
+        last = 0
+        shrink()
     }
 
     /// The map is flat: nothing more is loaded, and after a while what can be had again goes.
@@ -306,8 +348,8 @@ final class WorldRenderer {
             return gpu.device.makeTexture(descriptor: d)
         }
         guard let c = texture(WorldGPU.colour, WorldGPU.samples, .renderTarget), let z = texture(WorldGPU.depth, WorldGPU.samples, .renderTarget),
-              let p = texture(WorldGPU.colour, 1, [.renderTarget, .shaderRead]) else { return nil }
-        targets = Targets(colour: c, depth: z, picture: p, isStored: isStored)
+              let p = texture(WorldGPU.colour, 1, [.renderTarget, .shaderRead]), let a = texture(WorldGPU.depth, 1, [.renderTarget, .shaderRead]) else { return nil }
+        targets = Targets(colour: c, depth: z, picture: p, away: a, isStored: isStored)
         return targets
     }
 

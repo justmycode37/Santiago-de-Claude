@@ -91,7 +91,7 @@ import Testing
 
     // MARK: Made anew
 
-    private static func list(_ sets: [String]) -> Data {
+    nonisolated private static func list(_ sets: [String]) -> Data {
         Data(#"{"root":{"children":[\#(sets.map { #"{"content":{"uri":"20270131/\#($0)/tileset.json"}}"# }.joined(separator: ","))]}}"#.utf8)
     }
 

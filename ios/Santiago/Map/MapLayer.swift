@@ -7,6 +7,8 @@ struct MapTheme: Equatable, Hashable {
     var satellite: Bool
     /// The traveller's text size, as far as names on a map follow it (1…1.5).
     var textScale: CGFloat
+    /// Increase Contrast.
+    var strong = false
 
     /// Light text on what is dark: the dark map and the satellite pictures.
     var night: Bool { dark || satellite }

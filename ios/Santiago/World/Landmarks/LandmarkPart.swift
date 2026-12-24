@@ -59,7 +59,11 @@ final class LandmarkPart: WorldPart {
         var all = [Tone](repeating: Tone(colour: SIMD4(0.8, 0.8, 0.8, 1), gloss: 0, course: 0), count: 128)
         for (i, m) in materials.enumerated() {
             let c = LandmarkIndex.Material.rgb(look.satellite ? m.satellite : look.isDark ? m.dark : m.light) ?? SIMD3(repeating: 0.8)
-            all[i] = Tone(colour: SIMD4(c, 1), gloss: m.gloss, course: m.course)
+            // Drawn, a landmark is built of what its neighbours are built of: stone and roofs take the houses' two tones, a joint or a frame a little lighter or darker.
+            let grey = ((LandmarkIndex.Material.rgb(m.light) ?? SIMD3(repeating: 0.8)) * SIMD3(0.3, 0.59, 0.11)).sum()
+            let plain = !look.satellite && grey > 0.86
+            all[i] = Tone(colour: SIMD4(plain ? SIMD3(repeating: min(1.03, 1 + (grey - 0.935) * 0.6)) : look.satellite ? c : SIMD3(repeating: (c * SIMD3(0.3, 0.59, 0.11)).sum()), 1),
+                          gloss: m.gloss, course: m.course, a: plain ? 1 : 0)
         }
         tones = gpu.device.makeBuffer(bytes: all, length: all.count * MemoryLayout<Tone>.stride, options: .storageModeShared)
     }
@@ -131,7 +135,7 @@ final class LandmarkPart: WorldPart {
 
     /// Unpacks a level away from the main thread; the coarsest one first, which is there at once. - Parameter l: nil: the file, too
     private func load(_ s: Standing, _ l: Int?, _ world: WorldContext) {
-        guard !s.isLoading, ProcessInfo.processInfo.systemUptime - s.full > 2 else { return }
+        guard !s.isLoading, ProcessInfo.processInfo.systemUptime - s.full > world.gpu.arena.pause else { return }
         s.isLoading = true
         let files: Files = files, known = s.model?.file, name = s.entry.id + ".slm"
         Task { [weak self, weak world] in
@@ -142,7 +146,7 @@ final class LandmarkPart: WorldPart {
             if s.model == nil { s.model = Model(file: file, meshes: Array(repeating: nil, count: min(file.levels.count, 3)), place: place) }
             guard s.model?.meshes[level] == nil else { return }
             let size = vertices.count * MemoryLayout<LandmarkVertex>.stride, narrow = file.isNarrow(level)
-            guard let slice = world.gpu.arena.take(size + indices.count * (narrow ? 2 : 4)) else { s.full = ProcessInfo.processInfo.systemUptime; return }
+            guard let slice = world.gpu.arena.take(size + indices.count * (narrow ? 2 : 4)) else { s.full = ProcessInfo.processInfo.systemUptime; world.feed.arrived(); return }
             vertices.withUnsafeBytes { slice.contents.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
             if narrow {
                 let to = (slice.contents + size).bindMemory(to: UInt16.self, capacity: indices.count)
@@ -180,9 +184,14 @@ final class LandmarkPart: WorldPart {
         }
     }
 
-    /// Levels that are not drawn now go.
+    /// Levels that are not drawn now go; all of them when nobody sees the world.
     func shrink() {
         guard let world else { return }
+        guard world.isSeen else {
+            for s in list where s.model != nil { leave(s, world) }
+            draws = []
+            return
+        }
         for s in list { keep(s, world) { $0 == s.fade.level?.rawValue || $0 == s.fade.before?.rawValue } }
     }
 

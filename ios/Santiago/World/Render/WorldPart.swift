@@ -30,18 +30,25 @@ protocol WorldPart: AnyObject {
     func encode(_ pass: WorldPass, _ encoder: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext)
     /// The system is short of memory, or the map is flat for a while: give back what can be had again.
     func shrink()
+    /// Another part found no room in `WorldArena`: give back about so many bytes of what is kept for later, nothing that is in the picture.
+    func makeRoom(_ bytes: Int)
 }
 
 extension WorldPart {
     func build(_ gpu: WorldGPU) async throws {}
     func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {}
     func shrink() {}
+    func makeRoom(_ bytes: Int) {}
 }
 
 /// The land, for the other parts.
 protocol WorldGround: AnyObject {
     /// Metres above the sea, as finely as it is known now; nil where it is not. Called often: a look into a table.
     func height(at p: CLLocationCoordinate2D) -> Double?
+    /// Another number whenever a height may have become another.
+    var version: Int { get }
+    /// The same heights as they are now, to look at many of them away from the main thread.
+    var heights: @Sendable (CLLocationCoordinate2D) -> Double? { get }
     /// How far off that height may still be, metres: finer land may be on its way. nil: it is not known at all.
     func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
@@ -68,6 +75,9 @@ final class WorldContext {
     func soon(_ seconds: Double) { pause = min(pause ?? seconds, seconds) }
     fileprivate(set) var pause: Double?
     func begin() { (triangles, calls, pause) = (0, 0, nil) }
+
+    /// The world is in the picture, all of it or half faded (`WorldRenderer.blend`). In `shrink` it says whether what was drawn last has to stay.
+    var isSeen = false
 
     /// Fewer and only the nearer tiles: the phone is asked to use little data (Low Data Mode).
     var lean = false
@@ -123,6 +133,8 @@ nonisolated enum WorldWay: Sendable { case rail, road, path }
 
 /// Where rails lie higher or lower than the drawn land.
 protocol WorldRails: AnyObject {
+    /// Another number whenever rails came or went: what lies on them looks again.
+    var railsVersion: Int { get }
     /// Metres above the sea, and how much higher these rails count as being (`WorldContext.before`); nil beside the tracks.
     func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)?
 }
@@ -138,6 +150,8 @@ protocol WorldDecks: AnyObject {
 /// The colours and the light: `docs/design.md`'s whites and greys, light and dark.
 struct WorldLook: Equatable {
     var isDark: Bool, satellite = false
+    /// Increase Contrast: what is faint is less so.
+    var strong = false
     /// Towards the sun, and how much of the light comes from it.
     var sun: SIMD3<Float>, sunlight: Float
     var sky: SIMD3<Float>, haze: SIMD3<Float>
@@ -149,8 +163,8 @@ struct WorldLook: Equatable {
 
     static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xff), Float(hex >> 8 & 0xff), Float(hex & 0xff)) / 255 }
 
-    static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.34, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
-                                 wall: rgb(0xE5E5E5), roof: rgb(0xFFFFFF), edge: rgb(0xBDBDBD), shade: 0.17)
-    static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.3, sky: rgb(0x151515), haze: rgb(0x191A1B), hazeAway: 30_000,
-                                wall: rgb(0x303234), roof: rgb(0x3C3E40), edge: rgb(0x56585B), shade: 0.4)
+    static let light = WorldLook(isDark: false, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.29, sky: rgb(0xE9EFF3), haze: rgb(0xEDF1F3), hazeAway: 38_000,
+                                 wall: rgb(0xE5E5E5), roof: rgb(0xFFFFFF), edge: rgb(0xBDBDBD), shade: 0.19)
+    static let dark = WorldLook(isDark: true, sun: simd_normalize(SIMD3(-0.45, 0.54, 0.95)), sunlight: 0.44, sky: rgb(0x151515), haze: rgb(0x161717), hazeAway: 30_000,
+                                wall: rgb(0x323436), roof: rgb(0x4A4C4E), edge: rgb(0x56585B), shade: 0.4)
 }
