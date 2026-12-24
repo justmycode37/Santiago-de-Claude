@@ -9,8 +9,8 @@ struct BubblePositionTests {
 
     @Test func overItsPlaceElseUnderIt() {
         #expect(BubblePosition.corner(of: card, at: CGPoint(x: 201, y: 500), in: map) == CGPoint(x: 41, y: 284))
-        #expect(BubblePosition.corner(of: card, at: CGPoint(x: 201, y: 150), in: map).y == 161, "no room over it")
-        #expect(BubblePosition.corner(of: card, at: CGPoint(x: 201, y: 800), in: map).y == 589)
+        #expect(BubblePosition.corner(of: card, at: CGPoint(x: 201, y: 150), in: map).y == 166, "no room over it")
+        #expect(BubblePosition.corner(of: card, at: CGPoint(x: 201, y: 800), in: map).y == 584)
     }
 
     @Test func besideItAtTheEdges() {

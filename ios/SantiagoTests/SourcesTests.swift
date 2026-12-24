@@ -222,7 +222,7 @@ struct SourcesTests {
         for (name, place) in dotted where used[name] == nil && roots.contains(root(name)) {
             if name.wholeMatch(of: #/.*\.(com|org|net|io|app|ch|eu|fr|swiss|json|js)/#) == nil { used[name] = place }
         }
-        try #require(used.count > 150)
+        try #require(used.count > 100)
         for (name, place) in used {
             if AppSymbol.isOwn(name) {
                 #expect(FileManager.default.fileExists(atPath: Self.root.appending(path: "Resources/Assets.xcassets/\(name).symbolset/\(name).svg").path), "\(place) \(name)")

@@ -16,7 +16,7 @@ struct HikesScreen: View {
         @Bindable var store = store
         ScrollView {
             VStack(spacing: 0) {
-                CardField(prompt: "Search hiking routes", text: $store.query, isTyping: $isTyping).padding(.top, 2).padding(.horizontal, 16)
+                CardField("Search hiking routes", text: $store.query, isTyping: $isTyping).padding(.top, 2).padding(.horizontal, 16)
                 CardActions {
                     Button { picksFile = true } label: { CardActionTitle("Import GPX", icon: WebIcon.Hike.file) }.buttonStyle(.cardAction).accessibilityLabel("Import a GPX file")
                 }

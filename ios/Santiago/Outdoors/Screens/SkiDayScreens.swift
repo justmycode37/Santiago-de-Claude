@@ -11,7 +11,7 @@ struct SkiAreasScreen: View {
         let areas = store.areas(mapCentre: SportPoint(app.map.center))
         ScrollView {
             VStack(spacing: 0) {
-                CardField(prompt: "Search ski areas", text: $store.query, isTyping: $isTyping).padding(.top, 4).padding(.horizontal, 16).padding(.bottom, 10)
+                CardField("Search ski areas", text: $store.query, isTyping: $isTyping).padding(.top, 4).padding(.horizontal, 16).padding(.bottom, 10)
                 if areas.isEmpty { CardEmpty(text: Text("No ski area by that name.")) }
                 ForEach(areas, id: \.area.id) { a in
                     CardRow(Text(verbatim: a.area.name), line: Text("\(String(Int(a.km.rounded()))) km away"), isFirst: a.area.id == areas.first?.area.id) {
@@ -91,7 +91,7 @@ struct SkiDayScreen: View {
     // MARK: Where from
 
     private var from: some View {
-        CardField(prompt: outdoors.ski.position != nil ? "Your location" : "Where from?", label: "From", text: $typed, isTyping: $isTyping, leading: 44, promptColor: Palette.ink)
+        CardField(outdoors.ski.position != nil ? "Your location" : "Where from?", label: "From", text: $typed, isTyping: $isTyping, leading: 44, promptColor: Palette.ink)
             .overlay(alignment: .leading) { Icon(.pin(.from), width: 18, height: 22).padding(.leading, 14).allowsHitTesting(false) }
             .onSubmit { if let first = start?.results.first, suggests { pick(first) } }
             .padding(.top, 4)

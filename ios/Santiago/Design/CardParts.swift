@@ -200,12 +200,16 @@ struct CardFigures: View {
 /// A field on a sheet (`.hk-search`, `.sd-search`): grey, 44 high, the keyboard's button searches.
 struct CardField: View {
     let prompt: LocalizedStringKey
-    var label: LocalizedStringKey?
+    let label: LocalizedStringKey?
     @Binding var text: String
     var isTyping: FocusState<Bool>.Binding
     /// Room for an icon before the words.
-    var leading: CGFloat = 14
-    var promptColor = Palette.ink3
+    let leading: CGFloat
+    let promptColor: Color
+
+    init(_ prompt: LocalizedStringKey, label: LocalizedStringKey? = nil, text: Binding<String>, isTyping: FocusState<Bool>.Binding, leading: CGFloat = 14, promptColor: Color = Palette.ink3) {
+        (self.prompt, self.label, _text, self.isTyping, self.leading, self.promptColor) = (prompt, label, text, isTyping, leading, promptColor)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
