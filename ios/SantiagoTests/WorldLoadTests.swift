@@ -1275,10 +1275,14 @@ import Testing
             if repaired == nil { try await Task.sleep(for: .milliseconds(5)) }
         }
         #expect(repaired?.key == coarseKey)
-        // Wait for `packPage` to finish writing the repaired page and clearing `cacheMissed`.
-        for _ in 0..<200 where repairMaker.isCacheMissed(coarseKey) { try await Task.sleep(for: .milliseconds(10)) }
+        // Wait for `packPage` to clear `cacheMissed` and flush the repaired LZ4 file to disk.
+        var repairedSize = 0
+        for _ in 0..<200 {
+            repairedSize = (try? FileManager.default.attributesOfItem(atPath: cachedFile.path)[.size] as? Int) ?? 0
+            if !repairMaker.isCacheMissed(coarseKey), repairedSize > corruptSize { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(!repairMaker.isCacheMissed(coarseKey), "cacheMissed must clear once packPage writes the repaired page")
-        let repairedSize = (try? FileManager.default.attributesOfItem(atPath: cachedFile.path)[.size] as? Int) ?? 0
         #expect(repairedSize > corruptSize, "corrupt LZ4 file must be deleted and replaced by valid packed page")
         repairMaker.clear()
         repairFeed.rest()

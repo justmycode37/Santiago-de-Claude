@@ -213,7 +213,7 @@ final class GroundMaker {
         func shelf(for key: TileKey) -> TileShelf? { key.level < BridgePart.level ? coarseShelf : fineShelf }
         let maxWorkers = 4
         if !free.isEmpty, making.count < maxWorkers {
-            for w in wishes.prefix(32) {
+            for w in wishes {
                 if free.isEmpty || making.count >= maxWorkers { break }
                 if making[w.key] != nil || ready.contains(where: { $0.key == w.key }) { continue }
                 let pageShelf = shelf(for: w.key)
