@@ -237,7 +237,7 @@ function arc(x1, y1, rx, ry, turn, isLarge, isSweep, x2, y2, curve) {
 }
 const swiftColour = (text) => { const name = /^var\(--([\w-]+)\)$/.exec(text)?.[1]; return name ? `Palette.${camel(name)}` : `Color(hex: ${hex(colour(text))})`; };
 
-function drawn(icon, width) {
+function drawn(icon, width, isAlong) {
   const { svg, color, fg } = typeof icon === "string" ? { svg: icon } : icon;
   const head = attributes(/<svg[^>]*>/.exec(svg)?.[0] ?? ""), box = (head.viewBox ?? "0 0 24 24").split(" ").map(Number);
   const parts = [...svg.matchAll(/<(path|circle|rect)\b([^>]*)>/g)].map(([, tag, rest]) => {
@@ -253,12 +253,15 @@ function drawn(icon, width) {
   const own = head["stroke-width"] ?? width, cap = head.fill === "none" && !head["stroke-linecap"] ? ", cap: .butt" : "";
   const size = box.join() === "0,0,24,24" ? "" : `box: CGRect(x: ${box[0]}, y: ${box[1]}, width: ${box[2]}, height: ${box[3]}), `;
   const tile = color ? `, tile: ${swiftColour(color)}${fg ? `, ink: ${swiftColour(fg)}` : ""}` : "";
-  return `WebIcon(${size}width: ${own}, [${parts.join(", ")}]${cap}${tile})`;
+  return `WebIcon(${size}width: ${own}, [${parts.join(", ")}]${cap}${tile}${isAlong ? ", isAlong: true" : ""})`;
 }
+// Those that point on or back along the words: the other way where one reads from the right. All others stay as they are drawn (a turn left is one everywhere).
+const ALONG = new Set(["K.back", "K.right", "K.go", "Bar.back", "Bar.plan", "Settings.chevron", "Card.back", "Card.go", "Step.chevron"]);
+for (const at of ALONG) { const [g, id] = at.split("."); if (!GROUPS.some(([name, , , icons]) => name === g && Object.keys(icons).some((k) => camel(k) === id))) fail(`no icon ${at}`); }
 const NAMED = new Set(["Glyph"]);
 const RESERVED = new Set(["return", "case", "switch", "in", "is", "as", "default"]);
 const groups = GROUPS.map(([name, from, width, icons]) => `    /// ${from}\n    enum ${name} {\n${Object.entries(icons)
-  .map(([id, icon]) => { const n = camel(id); return `        static let ${RESERVED.has(n) ? `\`${n}\`` : n} = ${drawn(icon, width)}`; }).join("\n")}${NAMED.has(name)
+  .map(([id, icon]) => { const n = camel(id); return `        static let ${RESERVED.has(n) ? `\`${n}\`` : n} = ${drawn(icon, width, ALONG.has(`${name}.${n}`))}`; }).join("\n")}${NAMED.has(name)
   ? `\n        /// By the names the web's data has for them.\n        static let named: [String: WebIcon] = [${Object.keys(icons).map((id) => `"${id}": ${camel(id)}`).join(", ")}]` : ""}\n    }`);
 
 // ---- The files ----

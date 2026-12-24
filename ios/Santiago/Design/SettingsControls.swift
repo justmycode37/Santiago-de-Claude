@@ -142,7 +142,7 @@ struct SetDetails<Content: View>: View {
             Button { if let given { given.wrappedValue.toggle() } else { own.toggle() } } label: {
                 HStack(spacing: isFoot ? 5 : 7) {
                     Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 8, y: 4.5), CGPoint(x: 0, y: 9)]) }.fill().frame(width: 8, height: 9).rotationEffect(.degrees(isOpen ? 90 : 0))
-                        .flipsForRightToLeftLayoutDirection(true)
+                        .environment(\.layoutDirection, .leftToRight).flipsForRightToLeftLayoutDirection(true)
                     if isFoot { Text(title).type(13, line: 18.2) } else { Text(title).type(14, line: 19.6) }
                 }
                 .frame(minHeight: isFoot ? nil : 44).contentShape(Rectangle().inset(by: isFoot ? -13 : 0))
