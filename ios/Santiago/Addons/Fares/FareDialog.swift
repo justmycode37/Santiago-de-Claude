@@ -55,7 +55,6 @@ struct FareDialog: View {
             .foregroundStyle(Palette.barText)
             .frame(maxWidth: 520)
             .background { shape.fill(Palette.sheetBg).overlay { shape.strokeBorder(Palette.hair, lineWidth: 1) }.ignoresSafeArea(edges: .bottom) }
-            .clipShape(shape.offset(y: 0).size(width: 520, height: 2000))
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, close)
@@ -90,6 +89,7 @@ private struct FareResults: View {
     /// Unfolds a part of the dialog and goes to it.
     let goTo: (FareDialog.Box) -> Void
     @Environment(FareStore.self) private var fares
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
 
     private var months: Int { fares.profile.months ?? 1 }
     private var period: String { String(localized: "\(months) months") }
@@ -114,7 +114,7 @@ private struct FareResults: View {
                 Text("Estimates repeat your recent travel pattern. Check fares and validity with SBB.").type(13, line: 18.85)
             } else { nothingYet(r) }
             if let route = r.repeatedRoute {
-                Text("\(route.from) ↔ \(route.to) on \(route.dayCount) of the last 30 days. \(link("Check monthly or yearly point-to-point and regional travelcard prices on SBB", FareRecommender.regionalURL))")
+                Text("\(route.from) ↔ \(route.to) on \(route.dayCount) of the last 30 days. \(link("Check monthly or yearly point-to-point and regional travelcard prices on SBB", FareRecommender.regionalURL, font: .web(13 * scale, 600)))")
                     .type(13, line: 18.85).tint(Palette.accentInk)
             }
         }
@@ -195,11 +195,11 @@ private struct OfferLink: View {
 }
 
 /// Words that lead to a page of SBB's (`.fare-dialog a`).
-private func link(_ words: LocalizedStringResource, _ url: String) -> AttributedString {
+private func link(_ words: LocalizedStringResource, _ url: String, font: Font? = nil) -> AttributedString {
     var text = AttributedString(localized: words)
     text.link = URL(string: url)
     text.underlineStyle = .single
-    text.font = .web(13, 600)
+    text.font = font
     return text
 }
 
