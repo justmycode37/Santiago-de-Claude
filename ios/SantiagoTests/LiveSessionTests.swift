@@ -379,10 +379,10 @@ final class LiveSessionTests: XCTestCase {
     }
 
     /// A walk to platform 1 of Bern, which has a model, and a train in 20 minutes; followed. The models answer once `gate` is open.
-    private func startToBern(models gate: Rides) async throws -> Kante_V1_Trip {
+    private func startToBern(models gate: Rides, ways: ((Set<StationAsk>) async -> [StationAsk: StationWay])? = nil) async throws -> Kante_V1_Trip {
         let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), t = now + 1200, start = CLLocationCoordinate2D(latitude: 46.9461, longitude: 7.4391)
         let stations = StationWalks(load: { try StationWayTests.madeUp($0) })
-        restart(ways: { asks in
+        restart(ways: ways ?? { asks in
             _ = await gate.trip(.with { $0.id = "ways" })
             var out: [StationAsk: StationWay] = [:]
             for a in asks { out[a] = await StationWay.find(a, stations: stations) { _ in .with { $0.durationS = 200; $0.distanceM = 260 } } }
@@ -440,6 +440,31 @@ final class LiveSessionTests: XCTestCase {
         await models.open()
         await until("the station's own way") { tracking.trip?.steps[0].isStations == true }
         XCTAssertNotEqual(tracking.trip?.steps[0].walkS, 333)
+    }
+
+    /// What is asked for a trip ends with it: at the start, while a moved platform waits for its way, and after that wait.
+    func testEndingATripEndsWhatIsAskedForIt() async throws {
+        actor Asks {
+            private(set) var begun = 0, ended = 0
+            func ways() async -> [StationAsk: StationWay] {
+                begun += 1
+                try? await Task.sleep(for: .seconds(60))
+                if Task.isCancelled { ended += 1 }
+                return [:]
+            }
+        }
+        for limit in [30, 0.05] {
+            let asks = Asks(), said = try await startToBern(models: Rides(), ways: { _ in await asks.ways() })
+            tracking.stationS = limit
+            await until("the start asks") { await asks.begun == 1 }
+            await rides.tell(said)
+            await rides.open()
+            await until("the moved platform asks") { await asks.begun == 2 }
+            if limit < 1 { await until("the engine's walk stands in") { tracking.trip?.steps[0].walkS == 333 } }
+            tracking.stop()
+            await until("both are given up") { await asks.ended == 2 }
+            rides = Rides()
+        }
     }
 
     func testAnotherWalkingSpeedWhileAStationIsAskedIsAskedForAgain() async throws {
