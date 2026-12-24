@@ -709,7 +709,10 @@ final class JourneyStore {
         guard asked == generation else { return }
         if isFailed {
             if canRetry { plan(keepSelection: false, back: nil, isAutomatic: true) }
-        } else if isListGone, await isStartKnown(), isListGone { plan(keepSelection: false, back: kept, isAutomatic: true) } else { refreshIfOld() }
+        } else if isListGone {
+            // (meanwhile they may have asked for another trip, or opened one of the list)
+            if await isStartKnown(), asked == generation, isListGone { plan(keepSelection: false, back: kept, isAutomatic: true) }
+        } else { refreshIfOld() }
     }
     /// The list is on top again, after one of its journeys or another page.
     func listIsBack() { if phase == .loaded { Task { await returned() } } }
@@ -730,9 +733,11 @@ final class JourneyStore {
     /// (where the traveller was when it was locked is not where they leave from now: without a new position the list stays)
     private func isStartKnown() async -> Bool {
         if app.from != nil { return true }
-        for _ in 0..<20 where !isHereNow { try? await Task.sleep(for: .milliseconds(500)) }
+        for _ in 0..<20 where !isHereNow { try? await Task.sleep(for: .seconds(startPace)) }
         return isHereNow
     }
+    /// How often a new position is looked for (tests look faster).
+    @ObservationIgnored var startPace = 0.5
 
     /// The network is back.
     func cameOnline() async { await returned() }

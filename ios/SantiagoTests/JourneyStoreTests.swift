@@ -1231,6 +1231,26 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(engine.plans.count, 3, "a time was picked")
     }
 
+    /// Every departure has left and nobody knows where they are now: nothing is planned from where the iPhone was locked.
+    func testAListThatHasGoneWaitsForANewPosition() async {
+        func fix(age: Double) { app.location.pretend(CLLocation(coordinate: bern.coordinate, altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
+        store.startPace = 0.01
+        app.from = nil
+        fix(age: 600)
+        answer(Fx.direct("a", dep: 10))
+        await plan()
+        app.path = [.journeys]
+        engine.now = Date(kante: Fx.at(11))
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 1, "the list stays")
+        XCTAssertEqual(store.phase, .loaded)
+        fix(age: 0)
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(engine.plans.count, 2)
+    }
+
     /// A fix carries the phone's time, the app may be at another one (a test time, or the phone's clock is off).
     func testAFixIsFreshWhateverTimeTheAppIsAt() async {
         app.from = nil
