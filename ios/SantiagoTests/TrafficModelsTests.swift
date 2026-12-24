@@ -11,10 +11,12 @@ import Testing
     private static let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
     private static let bus = "post-solo"
 
-    /// A flat land with a post in its middle, and the vehicles on it.
+    /// A flat land with a post of 8 × 8 m in its middle, and the vehicles on it: a bus stands beside the post, seen from the south.
     @MainActor private struct Scene {
         let part: TrafficPart, traffic = Traffic(), picture: WorldPicture, fleet: VehicleRoster
         var models: TrafficModels { part.models }
+        /// How far east of the post the camera looks: at the bus.
+        var middle = 14.0
 
         init(files: @escaping TrafficModels.Files = { VehicleRosterTests.file($0) }) async throws {
             let roster = try #require(VehicleRosterTests.fleet), part = TrafficPart(roster: { roster }, files: files)
@@ -27,14 +29,17 @@ import Testing
             part.blend = { 1 }
         }
 
-        func camera(_ zoom: Double = 18) -> MapCamera { picture.camera(bern.latitude, bern.longitude, zoom, 60) }
+        func camera(_ zoom: Double = 18) -> MapCamera {
+            let c = LocalFrame(bern).place(SIMD2(middle, 0))
+            return picture.camera(c.latitude, c.longitude, zoom, 60)
+        }
         /// From now on these are there, one behind the other.
         func show(_ trains: [[Traffic.Coach]]) {
             traffic.begin(round: bern)
             trains.forEach(traffic.add)
             part.drive(traffic)
         }
-        func coaches(_ formation: String, east: Double = -6, north: Double = 12, there: Double = 1, flags: UInt32 = 0) throws -> [Traffic.Coach] {
+        func coaches(_ formation: String, east: Double = 8, north: Double = 12, there: Double = 1, flags: UInt32 = 0) throws -> [Traffic.Coach] {
             VehicleRosterTests.coaches(try #require(fleet.make(formation), "\(formation)"), east: east, north: north, sea: 540, there: there).map { var c = $0; c.flags |= flags; return c }
         }
         /// Until all that is in the picture is there, and stands still.
@@ -72,7 +77,7 @@ import Testing
             return picture.colour(try #require(f.point(f.metres(m, height: 540 + up))))
         }
         /// Along the side of something 5 m to both sides of a place, under its windows.
-        func side(_ east: Double = 0) throws -> [SIMD3<Double>] { try stride(from: -5.0, through: 5, by: 0.5).map { try colour(east + $0, 10.7, 0.6) } }
+        func side(_ east: Double = 14) throws -> [SIMD3<Double>] { try stride(from: -5.0, through: 5, by: 0.5).map { try colour(east + $0, 10.7, 0.6) } }
     }
     private static func apart(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) -> Double { zip(a, b).map { simd_distance($0, $1) }.reduce(0, +) / Double(a.count) }
 
@@ -90,7 +95,7 @@ import Testing
         s.picture.renderer.shrink()
         #expect(files.allSatisfy { s.state($0) == .there } && s.models.kinds.reduce(0) { $0 + $1.pages.count } == pages)
         // only the bus is left in the picture
-        let bus = try #require(files.first { $0.hasPrefix("post") })
+        let bus = try #require(files.first { $0 == "bus-post" })
         s.show([try s.coaches(Self.bus)])
         for _ in 0..<2 { await s.picture.draw(s.camera()) }
         #expect(s.state(bus) == .there && files.count { s.state($0) == .there } == files.count, "without need nothing goes")
@@ -241,7 +246,10 @@ import Testing
 
     /// One with a model is as pale behind a house as a plain one, stronger with Increase Contrast, and in the open as faint as it is to be.
     @MainActor @Test(arguments: [false, true]) func behindAHouseAModelIsPale(isDark: Bool) async throws {
-        let s = try await Scene(), train = "sbb-ic2000-8", files = Set(try #require(s.fleet.make(train)).looks.map { s.fleet.cars[$0.car].file })
+        var s = try await Scene()
+        let train = "sbb-ic2000-8"
+        // (some coaches of it: its engine is out of the picture)
+        s.middle = 0
         s.picture.renderer.context.look = isDark ? .dark : .light
         func look(_ there: Double = 1, _ flags: UInt32 = 0, isModel: Bool = true) async throws -> (hidden: SIMD3<Double>, open: [SIMD3<Double>]) {
             s.show([try s.coaches(train, east: -100, there: there, flags: flags).map { var c = $0; if !isModel { c.flags &= 0xffff }; return c }])
@@ -252,7 +260,7 @@ import Testing
         for _ in 0..<2 { await s.picture.draw(s.camera()) }
         let post = try s.colour(0, 12, 1), ground = try s.side(-20)
         s.show([try s.coaches(train, east: -100)])
-        await s.comes(Array(files))
+        await s.comes(["sbb-ic2000"])
         let all = try await look(), plain = try await look(isModel: false)
         // hidden it is the same plain shape, and in the open it is another
         #expect(simd_distance(all.hidden, post) > 0.03 && simd_distance(all.hidden, plain.hidden) < 0.02, "\(post) \(all.hidden) \(plain.hidden)")
@@ -273,7 +281,11 @@ import Testing
         let s = try await Scene(), file = try #require(s.fleet.make(Self.bus)).looks.map { s.fleet.cars[$0.car].file }[0]
         s.show([])
         for _ in 0..<2 { await s.picture.draw(s.camera()) }
-        func band() throws -> [SIMD3<Double>] { try stride(from: -4.0, through: 4, by: 0.5).map { try s.colour($0, 10.7, 0.6) } }
+        // (the whole side's colour: single places wander over the edges of windows and wheels as the bus gets larger, whatever its shape is)
+        func band() throws -> [SIMD3<Double>] {
+            let all = try stride(from: 8.5, through: 19.5, by: 0.1).flatMap { x in try stride(from: 0.5, through: 2.7, by: 0.1).map { try s.colour(x, 10.72, $0) } }
+            return [all.reduce(.zero, +) / Double(all.count)]
+        }
         let ground = try band()
         s.show([try s.coaches(Self.bus)])
         await s.comes([file])
@@ -289,6 +301,7 @@ import Testing
             before = now
         }
         #expect(seen == ["0 0 1", "0 1 0", "1 0 0"] && mixed > 10, "\(seen) \(mixed)")
+        // (a row of pixels more or less on its side is up to a tenth from far away, also while its shape stays the same; grey to yellow would be 0.3)
         #expect(most < 0.12, "\(most)")
     }
 

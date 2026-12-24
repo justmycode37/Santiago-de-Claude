@@ -25,9 +25,10 @@ import UIKit
     private let cars: [Int]
 
     init() throws {
-        fleet = try #require(VehicleRoster.shared)
+        let all = try #require(VehicleRoster.shared)
         // one car each of five files
-        cars = try ["post-solo", "sbb-ic2000", "bvb-flexity", "sbb-rabe501", "vbz-cobra"].map { f in try #require(fleet.cars.firstIndex { $0.file.hasPrefix(f) }, "\(f)") }
+        cars = try ["bus-post", "sbb-ic2000", "bvb-flexity", "sbb-rabe501", "vbz-cobra"].map { f in try #require(all.cars.firstIndex { $0.file == f }, "\(f)") }
+        fleet = all
     }
     private func tops(_ limit: Int = 12 << 20) -> VehicleTops { VehicleTops(limit: limit, files: files.files, clock: { [clock] in clock.now }) }
     private func until(_ isDone: () -> Bool) async -> Bool {
