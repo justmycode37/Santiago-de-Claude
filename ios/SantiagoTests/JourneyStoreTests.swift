@@ -978,7 +978,7 @@ final class JourneyStoreTests: XCTestCase {
         app.open(board)
         XCTAssertTrue(app.isLookedAt(board, search), "what was opened over it")
         XCTAssertFalse(app.isLookedAt(nil, search))
-        app.open(.journeys)
+        app.open(.journeys, overCard: true)
         XCTAssertFalse(app.isLookedAt(board, search), "something was opened over it")
         XCTAssertTrue(app.isLookedAt(.journeys, search))
         app.path.removeLast()
