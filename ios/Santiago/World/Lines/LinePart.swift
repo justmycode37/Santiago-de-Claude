@@ -111,7 +111,7 @@ final class LinePart: WorldPart {
         if all.isEmpty { drawn = nil } else {
             // (the line there is stays until there is room for the next)
             guard let slice = gpu.arena.take(all.count * MemoryLayout<LineShader.Corner>.stride) else { (coming, again) = (c, now + Self.often); return }
-            let to = slice.contents.bindMemory(to: LineShader.Corner.self, capacity: all.count), z = c.lines.heights(c.found.map { $0?.height }) { world.height(at: $0) }, m = c.middle
+            let to = slice.contents.bindMemory(to: LineShader.Corner.self, capacity: all.count), z = c.lines.heights(c.found.map { $0?.height }) { world.way(at: $0, toward: $1, on: c.on[$2])?.height }, m = c.middle
             var isGap = true
             for (i, k) in all.enumerated() {
                 // (where the land is not known the line has a gap)

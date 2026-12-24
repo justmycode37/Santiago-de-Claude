@@ -30,8 +30,11 @@ nonisolated struct WorldLines: Sendable {
         /// The tunnel it is in (`tunnels`).
         var tunnel: Int?
     }
-    /// From where to where along the line, metres, and its portals on Mercator's square, whether that part of the line is drawn or not.
-    struct Tunnel: Sendable, Equatable { var from: Double, to: Double, portals: [SIMD2<Double>] }
+    /// From where to where along the line, metres, and its two portals, whether that part of the line is drawn or not.
+    struct Tunnel: Sendable, Equatable { var from: Double, to: Double, line: Int, portals: [Portal] }
+    /// The line a little outside of a portal, on Mercator's square, and where it goes there (`toward`). At the portal itself the land is often the
+    /// top of the rock the tunnel begins in, far above the line, and a bridge may lead right up to it.
+    struct Portal: Sendable, Equatable { var outside: SIMD2<Double>, toward: SIMD2<Double> }
 
     private(set) var corners: [Corner] = []
     private(set) var tunnels: [Tunnel] = []
@@ -68,7 +71,18 @@ nonisolated struct WorldLines: Sendable {
             for (i, l) in lengths.enumerated() where l > 0 { if done + l >= s { return p[i] + (p[i + 1] - p[i]) * max(0, (s - done) / l) }; done += l }
             return p[p.count - 1]
         }
-        tunnels += line.tunnels.map { t in Tunnel(from: t.lowerBound * all, to: t.upperBound * all, portals: [along(t.lowerBound * all), along(t.upperBound * all)]) }
+        /// - Parameter room: metres to the line's end or to the next tunnel
+        func portal(_ s: Double, _ way: Double, _ room: Double) -> Portal {
+            let far = min(Self.outside, max(0, room)), here = along(s + way * far), there = along(s + way * (far / 2)), d = (here - there) * LocalFrame.equatorM
+            return Portal(outside: here, toward: SIMD2(d.x, -d.y))
+        }
+        tunnels += line.tunnels.map { t in
+            let a = t.lowerBound * all, b = t.upperBound * all
+            // (between two tunnels: half way to the other)
+            let before = line.tunnels.filter { $0.upperBound <= t.lowerBound && $0 != t }.map { (a - $0.upperBound * all) / 2 }.min() ?? a
+            let after = line.tunnels.filter { $0.lowerBound >= t.upperBound && $0 != t }.map { ($0.lowerBound * all - b) / 2 }.min() ?? all - b
+            return Tunnel(from: a, to: b, line: index, portals: [portal(a, -1, before), portal(b, 1, after)])
+        }
         /// Portals and the ends of the drawn part are corners whatever the distance.
         let fixed = ([from, to] + tunnels[first...].flatMap { [$0.from, $0.to] }).filter { $0 >= from && $0 <= to }.sorted()
         var next = 0, done = 0.0, last = -Double.infinity, isFirst = true
@@ -126,19 +140,22 @@ nonisolated struct WorldLines: Sendable {
 
     /// Metres of rock over a line in a tunnel, and how far from the portal it is that deep.
     static let cover = 4.0, ramp = 60.0
+    /// Metres outside of a portal where its height is taken.
+    static let outside = 10.0
 
     /// The line's heights from the land's: on the land outside, in a tunnel straight from one portal's height to the other's, and under
     /// whatever valley lies between. nil: the land is not known there.
     /// - Parameters:
     ///   - land: at the corners
-    ///   - portal: the land's height at a portal. The line may begin or end inside of the mountain (at the train), far from both.
-    func heights(_ land: [Double?], portal: (CLLocationCoordinate2D) -> Double?) -> [Double?] {
+    ///   - way: the height of what a line goes on, outside of a portal: the place, where the line goes there, which line. It may begin or end
+    ///     inside of the mountain (at the train), far from both portals.
+    func heights(_ land: [Double?], way: (CLLocationCoordinate2D, SIMD2<Double>, Int) -> Double?) -> [Double?] {
         var out = land, i = 0
         while i < corners.count {
             guard let t = corners[i].tunnel else { i += 1; continue }
             var e = i
             while e + 1 < corners.count, !corners[e + 1].starts, corners[e + 1].tunnel == t { e += 1 }
-            let tunnel = tunnels[t], a = portal(Self.place(tunnel.portals[0])), b = portal(Self.place(tunnel.portals[1]))
+            let tunnel = tunnels[t], ends = tunnel.portals.map { way(Self.place($0.outside), $0.toward, tunnel.line) }, a = ends[0], b = ends[1]
             for k in i...e {
                 let s = corners[k].along, share = min(1, max(0, (s - tunnel.from) / max(tunnel.to - tunnel.from, 1e-9)))
                 // (a gap is better than a line over the mountain)
