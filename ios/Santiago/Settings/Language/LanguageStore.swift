@@ -87,9 +87,10 @@ final class LanguageStore {
     /// Asks for what is missing.
     private func load(_ language: AppLanguage) async -> Came {
         let files = files, given = given, send = send
-        let (kept, strings) = await Task.detached { (files.texts(language), given ?? Self.appStrings) }.value
+        let (kept, strings, isWritten) = await Task.detached { (files.texts(language), given ?? Self.appStrings, files.isWritten(language)) }.value
         var texts = TranslationText.tidy(kept, language), isSaved = true
-        if texts != kept { isSaved = await show(texts, strings, language) } // (kept by a version that did not tidy them)
+        // (kept by a version that did not tidy them, or that ended before their folder was whole)
+        if texts != kept || !texts.isEmpty && !isWritten { isSaved = await show(texts, strings, language) }
         var empty = Set<String>()
         // (a second round for the few whose answer lost a number; not for the empty ones, which Google sends when it is asked much)
         for _ in 0..<2 {

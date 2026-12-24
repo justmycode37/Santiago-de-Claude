@@ -200,14 +200,14 @@ struct LanguageTests {
         func shown() -> String { files.bundle(ar).localizedString(forKey: "Settings", value: "none", table: nil) }
         func folders() throws -> [String] { try manager.contentsOfDirectory(atPath: home.path(percentEncoded: false)).filter { $0.hasSuffix(".lproj") }.sorted() }
         try files.save(["Settings": "one"], strings, ar)
-        #expect(shown() == "one")
+        #expect(shown() == "one" && files.isWritten(ar))
         // left behind by a version that wrote file by file
         let half = home.appending(path: "2.lproj")
         try manager.createDirectory(at: half, withIntermediateDirectories: true)
         try Data().write(to: half.appending(path: "Localizable.strings"))
-        #expect(shown() == "one")
+        #expect(shown() == "one" && !files.isWritten(ar), "it is written again")
         try files.save(["Settings": "two"], strings, ar)
-        #expect(shown() == "two")
+        #expect(shown() == "two" && files.isWritten(ar))
         #expect(try folders() == ["1.lproj", "3.lproj"], "the one still on screen stays, the half one goes")
         // nothing can be written there: a full disk
         try manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: home.path(percentEncoded: false))

@@ -61,6 +61,9 @@ nonisolated struct LanguageFiles: Sendable {
         (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: answers(language)))) ?? [:]
     }
 
+    /// The strings files hold what was kept last. (A version before this one could end between the two.)
+    func isWritten(_ language: AppLanguage) -> Bool { written(language).last.map(Self.isWhole) ?? false }
+
     /// Keeps the answers and writes the strings files. (A bundle reads its files once, so each time it is a new folder; the
     /// one before stays for the texts still on screen.) It is put together elsewhere and comes here whole: with a full disk, or
     /// the app ended meanwhile, the one before stays in use.
