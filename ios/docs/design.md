@@ -15,7 +15,7 @@ Activity, swipe back, context menus. No Liquid Glass where the web has a plain s
 | `Palette.swift` | the colours by their CSS names (`--bar-secondary` is `barSecondary`), day and night | the script, between its marks; what is no variable in the CSS stands below them |
 | `WebLook.swift` | shadows and curves (`WebCurve.spring`) | the script |
 | `WebIcons.swift` | the icons, grouped by the file they are from (`WebIcon.Bar.pin`, `WebIcon.K.walk`) | the script |
-| `WebStyle.swift` | `.type(18, 700, line: 24)` for `700 18px/24px`, `.surface(…)` for background, radius and shadow, `.glass(in:)` | by hand |
+| `WebStyle.swift` | `.type(18, 700, line: 24)` for `700 18px/24px` (Helvetica Neue in lines of 20 under `\.webFont` `.map`, as the web's cards on the map have it), `.surface(…)` for background, radius and shadow, `.glass(in:)` | by hand |
 | `Controls.swift`, `Sheet.swift`, `SettingsControls.swift` | the web's controls; the class of each stands beside it | by hand |
 | `BottomSheet.swift`, `Model/SheetPositions.swift` | the sheet: its heights and how it follows a finger, as `src/app/sheet.ts` has them | by hand |
 

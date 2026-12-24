@@ -7,6 +7,12 @@ final class ShellTests: XCTestCase {
     private let app = AppModel()
     private let place = SheetRoute.place(AppPlace(name: "Zytglogge", coordinate: .init(latitude: 46.948, longitude: 7.4478), kind: .pin))
 
+    /// Its cards have the font the map library gives all that stands on the web's map; CSS takes the next heavier one for its 600.
+    func testTheCardsOfTheMapAreInHelveticaNeue() {
+        XCTAssertEqual([400, 500, 600, 700].map { UIFont.web(13, $0, .map).fontName }, ["HelveticaNeue", "HelveticaNeue-Medium", "HelveticaNeue-Bold", "HelveticaNeue-Bold"])
+        XCTAssertNotEqual(UIFont.web(13).familyName, "Helvetica Neue")
+    }
+
     func testPagesLieOverTheSheet() {
         app.open(place)
         app.open(.stations3D)

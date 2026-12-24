@@ -44,6 +44,7 @@ struct PlacePinCard: View {
             }
             .frame(width: 150, alignment: .leading)
             .foregroundStyle(Palette.barText)
+            .environment(\.webFont, .map)
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .background {
                 UnevenRoundedRectangle(bottomTrailingRadius: 3).fill(Palette.barBg).frame(width: 14, height: 14).rotationEffect(.degrees(45))

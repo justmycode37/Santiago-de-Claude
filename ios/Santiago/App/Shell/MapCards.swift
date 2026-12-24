@@ -122,6 +122,7 @@ private struct MapCardLook: ViewModifier {
             .padding(padding)
             .frame(width: width.map { min($0 * unit, app.screen.size.width - 32) })
             .foregroundStyle(Palette.barText)
+            .environment(\.webFont, .map)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .circular))
             .surface(in: RoundedRectangle(cornerRadius: 16, style: .circular))
     }

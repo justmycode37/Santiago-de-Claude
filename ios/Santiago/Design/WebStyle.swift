@@ -5,14 +5,28 @@ import UIKit
 
 // MARK: Type
 
-/// The system's font as the web sets it, in CSS pixels and weights ("700 18px/24px" is `.type(18, 700, line: 24)`). It grows with the
-/// traveller's text size.
+/// The web's two fonts.
+nonisolated enum WebFont: Sendable {
+    /// The page's (`-apple-system`): the system's
+    case page
+    /// What stands on the map has the map library's (`.maplibregl-map`: "12px/20px Helvetica Neue"), which leaves lines of 20 to all that sets none.
+    case map
+
+    fileprivate var line: CGFloat? { self == .map ? 20 : nil }
+}
+
+extension EnvironmentValues { @Entry var webFont = WebFont.page }
+
+/// A font as the web sets it, in CSS pixels and weights ("700 18px/24px" is `.type(18, 700, line: 24)`). It grows with the traveller's text size.
 private struct WebType: ViewModifier {
-    let size: CGFloat, weight: Int, line: CGFloat?, tracking: CGFloat
+    let size: CGFloat, weight: Int, ownLine: CGFloat?, tracking: CGFloat
+    @Environment(\.webFont) private var font
     @ScaledMetric(relativeTo: .body) private var unit = 1.0
 
+    private var line: CGFloat? { ownLine ?? font.line }
+
     func body(content: Content) -> some View {
-        content.font(.web(size * unit, weight)).tracking(tracking * unit).lineHeight(line.map { .exact(points: $0 * unit) })
+        content.font(.web(size * unit, weight, font)).tracking(tracking * unit).lineHeight(line.map { .exact(points: $0 * unit) })
             .padding(.top, lower).padding(.bottom, -lower)
     }
 
@@ -20,26 +34,28 @@ private struct WebType: ViewModifier {
     /// font's size below the line's top, whatever its height. (34/37.4: 3.2 points up; 17/23.8: 1 down)
     private var lower: CGFloat {
         guard let line else { return 0 }
-        let font = UIFont.web(size, weight)
-        return ((line - font.ascender + font.descender) / 2 + font.ascender - size) * unit
+        let own = UIFont.web(size, weight, font)
+        return ((line - own.ascender + own.descender) / 2 + own.ascender - size) * unit
     }
 }
 
 extension View {
-    /// - Parameter line: `line-height` in points; nil: `normal`
+    /// - Parameter line: `line-height` in points; nil: `normal`, on the map 20
     /// - Parameter tracking: `letter-spacing`
     func type(_ size: CGFloat, _ weight: Int = 400, line: CGFloat? = nil, tracking: CGFloat = 0) -> some View {
-        modifier(WebType(size: size, weight: weight, line: line, tracking: tracking))
+        modifier(WebType(size: size, weight: weight, ownLine: line, tracking: tracking))
     }
 }
 
 extension Font {
     /// Any of CSS's weights, also 720. Does not grow with the text size: `type` does.
-    static func web(_ size: CGFloat, _ weight: Int = 400) -> Font { Font(UIFont.web(size, weight)) }
+    static func web(_ size: CGFloat, _ weight: Int = 400, _ font: WebFont = .page) -> Font { Font(UIFont.web(size, weight, font)) }
 }
 
 extension UIFont {
-    static func web(_ size: CGFloat, _ weight: Int = 400) -> UIFont {
+    static func web(_ size: CGFloat, _ weight: Int = 400, _ font: WebFont = .page) -> UIFont {
+        // (it has no 600: CSS takes the next heavier one there is)
+        if font == .map, let neue = UIFont(name: weight > 500 ? "HelveticaNeue-Bold" : weight > 400 ? "HelveticaNeue-Medium" : "HelveticaNeue", size: size) { return neue }
         let steps: [(css: Double, weight: UIFont.Weight)] = [(300, .light), (400, .regular), (500, .medium), (600, .semibold), (700, .bold), (800, .heavy), (900, .black)]
         let css = min(900, max(300, Double(weight))), i = min(steps.count - 2, Int(css - 300) / 100), (a, b) = (steps[i], steps[i + 1])
         return .systemFont(ofSize: size, weight: UIFont.Weight(a.weight.rawValue + (b.weight.rawValue - a.weight.rawValue) * (css - a.css) / 100))
