@@ -11,7 +11,9 @@ import simd
 final class WorldRenderer {
     let gpu: WorldGPU, context: WorldContext
     private(set) var parts: [any WorldPart] = []
-    private var waiting: [any WorldPart] = []
+    /// Of each of `parts`: as the how manieth it was added, by which they are drawn.
+    private var ranks: [Int] = [], added = 0
+    private var waiting: [(rank: Int, part: any WorldPart)] = []
     private var anchor = WorldAnchor()
     private(set) var budget = Budget()
     private(set) var frame: WorldFrame?
@@ -86,9 +88,11 @@ final class WorldRenderer {
     func start(room: Int) { let s = budget.strain; budget = Budget(room: room); budget.strain = s }
 
     func add(_ part: any WorldPart) {
-        waiting.append(part)
+        waiting.append((added, part))
+        added += 1
         if let g = part as? any WorldGround { context.ground = g }
-        if compose != nil { Task { await buildParts() } }
+        // (once for all that are added together)
+        if waiting.count == 1 { Task { await buildParts() } }
     }
 
     private func build() async {
@@ -104,7 +108,7 @@ final class WorldRenderer {
             c.isBlendingEnabled = true
             (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
             compose = try await gpu.device.makeRenderPipelineState(descriptor: d)
-            await buildParts()
+            wantsFrame()
         } catch {
             giveUp("no world: \(error)")
             watch?.close()
@@ -118,19 +122,28 @@ final class WorldRenderer {
         Logger(subsystem: "app.omniroute.santiago", category: "World").error("\(why, privacy: .public)")
     }
 
+    /// All at once: each waits for the graphics chip's compiler or the disk most of the time. They are drawn in the order they were added in, whichever is there first.
     private func buildParts() async {
-        while !waiting.isEmpty {
-            let part = waiting.removeFirst()
-            building += 1
-            defer { building -= 1 }
-            do {
-                try await part.build(gpu)
-                parts.append(part)
-                wantsFrame()
-            } catch { giveUp("without \(type(of: part)): \(error)") }
+        let all = waiting
+        waiting = []
+        building += all.count
+        await withTaskGroup(of: Void.self) { group in
+            for (rank, part) in all { group.addTask { await self.build(part, rank) } }
         }
+        if building == 0 { gpu.allIsBuilt() }
         // (none came: the frame that would close the diary)
         wantsFrame()
+    }
+    private func build(_ part: any WorldPart, _ rank: Int) async {
+        let mark = signposts.beginInterval("build", "\(String(describing: type(of: part)), privacy: .public)")
+        defer { building -= 1; signposts.endInterval("build", mark) }
+        do {
+            try await part.build(gpu)
+            let at = ranks.firstIndex { $0 > rank } ?? ranks.count
+            parts.insert(part, at: at)
+            ranks.insert(rank, at: at)
+            wantsFrame()
+        } catch { giveUp("without \(type(of: part)): \(error)") }
     }
     /// Programs, textures and packs are being made still.
     private var isLoading: Bool { troubles.isEmpty && (compose == nil || building > 0 || !waiting.isEmpty) }

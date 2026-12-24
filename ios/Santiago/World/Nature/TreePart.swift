@@ -64,11 +64,12 @@ final class TreePart: WorldPart {
 
     func build(_ gpu: WorldGPU) async throws {
         self.gpu = gpu
+        async let meshes = Self.meshes()
         let l = try await gpu.library(GroundShader.source + TreeShader.source)
-        near = try await gpu.pipeline(l, "treeVertex", "treeFragment")
-        far = try await gpu.pipeline(l, "treeFarVertex", "treeFragment")
-        shade = try await gpu.pipeline(l, "treeShadeVertex", "treeShadeFragment", blend: .over)
-        let (points, triangles, spans) = await Self.meshes()
+        async let near = gpu.pipeline(l, "treeVertex", "treeFragment"), far = gpu.pipeline(l, "treeFarVertex", "treeFragment")
+        async let shade = gpu.pipeline(l, "treeShadeVertex", "treeShadeFragment", blend: .over)
+        (self.near, self.far, self.shade) = try await (near, far, shade)
+        let (points, triangles, spans) = await meshes
         self.spans = spans
         shapes = gpu.device.makeBuffer(bytes: points, length: points.count * MemoryLayout<TreeShape.Point>.stride, options: .storageModeShared)
         corners = gpu.device.makeBuffer(bytes: triangles, length: triangles.count * 2, options: .storageModeShared)

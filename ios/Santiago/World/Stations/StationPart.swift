@@ -80,6 +80,8 @@ final class StationPart: WorldPart, WorldRails {
         file().map { f in Read(file: f, apart: apart(), keys: Dictionary(grouping: f.own) { $0.row }.mapValues { $0.map(\.key) }, letters: StationLetters()) }
     }
 
+    @concurrent nonisolated private static func draw(_ l: StationLetters?, _ device: any MTLDevice) async -> sending (any MTLTexture)? { l?.texture(device) }
+
     /// The stops of trams, buses and boats.
     static func stops() -> StationPart { StationPart(file: { .bundled("stops") }, apart: { [] }, onLand: true) }
 
@@ -90,19 +92,18 @@ final class StationPart: WorldPart, WorldRails {
     }
 
     func build(_ gpu: WorldGPU) async throws {
+        async let library = gpu.library(GroundShader.source + StationShader.source)
         read = await Self.open(source, landmarks)
         guard read != nil else { return }
-        let l = try await gpu.library(GroundShader.source + StationShader.source)
-        solid = try await gpu.pipeline(l, "stationVertex", "stationFragment")
-        fading = try await gpu.pipeline(l, "stationVertex", "stationFading")
-        tail = try await gpu.pipeline(l, "stationVertex", "stationTail", blend: .over)
-        well = try await gpu.pipeline(l, "wellVertex", "wellFragment")
-        letter = try await gpu.pipeline(l, "letterVertex", "letterFragment", blend: .over)
-        glass = try await gpu.pipeline(l, "stationVertex", "glassFragment", blend: .over)
-        wire = try await gpu.pipeline(l, "wireVertex", "wireFragment", blend: .over)
-        sheet = try await gpu.pipeline(l, "stationVertex", "sheetFragment")
-        shadow = try await gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
-        picture = letters?.texture(gpu.device)
+        let l = try await library
+        async let solid = gpu.pipeline(l, "stationVertex", "stationFragment"), fading = gpu.pipeline(l, "stationVertex", "stationFading")
+        async let tail = gpu.pipeline(l, "stationVertex", "stationTail", blend: .over), well = gpu.pipeline(l, "wellVertex", "wellFragment")
+        async let letter = gpu.pipeline(l, "letterVertex", "letterFragment", blend: .over), glass = gpu.pipeline(l, "stationVertex", "glassFragment", blend: .over)
+        async let wire = gpu.pipeline(l, "wireVertex", "wireFragment", blend: .over), sheet = gpu.pipeline(l, "stationVertex", "sheetFragment")
+        async let shadow = gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
+        (self.solid, self.fading, self.tail, self.well) = try await (solid, fading, tail, well)
+        (self.letter, self.glass, self.wire, self.sheet, self.shadow) = try await (letter, glass, wire, sheet, shadow)
+        picture = await Self.draw(letters, gpu.device)
         self.gpu = gpu
         draws.reserveCapacity(256); near.reserveCapacity(64); measured.reserveCapacity(256)
     }
