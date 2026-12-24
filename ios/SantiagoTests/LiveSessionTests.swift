@@ -741,6 +741,28 @@ final class LiveSessionTests: XCTestCase {
         await until("it is where they are now") { off(Town.at(-900, 0)) < 150 }
     }
 
+    /// Back from the background the map counts as seen a moment before the app may draw: it is where they are at once, and does not glide the whole way.
+    func testTheMapDoesNotGlideAfterThePhoneWasInThePocket() async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: 35, walk: 300)
+        app.location.pretend(fix(Town.at(-300, 0)), heading: 40)
+        tracking.start(journeyID: "a")
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 }
+        try await Task.sleep(for: .seconds(1))
+        var isActive = false
+        tracking.camera.isActive = { isActive }
+        app.map.isBehind = true
+        app.location.pretend(fix(Town.at(-3000, 0)), heading: 40)
+        try await Task.sleep(for: .milliseconds(400))
+        app.map.isBehind = false
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertLessThan(off(Town.at(-300, 0)), 150, "not before the app may draw")
+        isActive = true
+        await until("it moves") { off(Town.at(-300, 0)) > 160 }
+        XCTAssertLessThan(off(Town.at(-3000, 0)), 150, "in one step")
+    }
+
     /// Moved by hand the day before the trip: the way back is there. A step they looked at is let go once the trip goes on, and the map stays.
     func testTheWayBackAndTheStepOnTheMap() async throws {
         list("b", in: 20 * 60, walk: 300)
