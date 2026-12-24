@@ -212,8 +212,17 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     fitEnds(from.lngLat, to.lngLat);
   }
   /** As the journeys say them: with the walk to the very platform, known a moment after the plan. */
-  const timesOf = (j: Journey) => ({ dep: connStart(j), arr: connEnd(j) }), tripOf = (c: Choice) => (c.j ? timesOf(c.j) : c.trip);
-  const saidTimes = (p: Plan) => JSON.stringify([...p.list.map(tripOf), ...p.list.map((c) => c.home && c.home !== 'failed' && c.home.last && timesOf(c.home.last))]);
+  function timesOf(j: Journey, start: JourneyDest) {
+    const was = searchState.tripStart;
+    searchState.tripStart = start; // the walk to the first stop starts there; without a start picked in the search, it would at you
+    try {
+      return { dep: connStart(j), arr: connEnd(j) };
+    } finally {
+      searchState.tripStart = was;
+    }
+  }
+  const tripOf = (p: Plan, c: Choice) => (c.j ? timesOf(c.j, startOf(p)) : c.trip);
+  const saidTimes = (p: Plan) => JSON.stringify(p.list.map((c) => [tripOf(p, c), c.home && c.home !== 'failed' && c.home.last && timesOf(c.home.last, stationOf(p, c))]));
   let walks = 0;
   function whenWalksKnown(p: Plan) { // (nothing tells when: looked for, for 10 s)
     const was = saidTimes(p);
@@ -232,7 +241,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     const last = c.home && c.home !== 'failed' ? c.home.last : null;
     if (last && last.dep * 1000 > c.trip.arr) return ((t) => tap('home', kIcon('nav'), `Last way home: leave ${fmtTime(t.dep)}`,
       `home ${fmtTime(t.arr)} · ${fmtMin((t.arr - t.dep) / 1000)} · ${changes(last.transfers)}`,
-      () => goTo(stationOf(p, c), startOf(p), last, 'dep', last.dep * 1000)))(timesOf(last));
+      () => goTo(stationOf(p, c), startOf(p), last, 'dep', last.dep * 1000)))(timesOf(last, stationOf(p, c)));
     return info(kIcon('nav'), mk('b', null, 'Last way home'), mk('small', null, !c.home ? 'Looking it up…' : c.home === 'failed' ? 'Could not be looked up right now.'
       : c.home.walk ? 'You can walk home.' : 'None found that evening.'));
   }
@@ -263,7 +272,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   function draw() {
     const p = plan;
     if (!p) return;
-    const list = ranked(p), c = p.picked ?? list[0], at = out.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.k ?? '' : null, { v, trip, j } = c, stop = j && lastStop(j), walkS = j?.parts.at(-1), t = tripOf(c), minutes = (t.arr - t.dep) / 1000;
+    const list = ranked(p), c = p.picked ?? list[0], at = out.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.k ?? '' : null, { v, trip, j } = c, stop = j && lastStop(j), walkS = j?.parts.at(-1), t = tripOf(p, c), minutes = (t.arr - t.dep) / 1000;
     const open = !!out.querySelector('details[open]');
     out.replaceChildren(
       h('div', 'sd-card',
@@ -282,7 +291,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
           draw();
           body.scrollTop = 0;
         }, h('span', 'ps-row-text', h('b', 'ps-name', nameOf(x.v, p.data)),
-          mk('span', 'ps-line', `Leave ${fmtTime(tripOf(x).dep)} · at the lift ${fmtTime(tripOf(x).arr)} · ${x.j ? changes(x.trip.changes) : 'on foot'}`))))),
+          mk('span', 'ps-line', `Leave ${fmtTime(tripOf(p, x).dep)} · at the lift ${fmtTime(tripOf(p, x).arr)} · ${x.j ? changes(x.trip.changes) : 'on foot'}`))))),
       ])))] : []));
     whenWalksKnown(p);
     if (told !== c) said.replaceChildren(h('span', 'sr-only', kSaid('Go to'), ' ', nameOf(v, p.data)));
