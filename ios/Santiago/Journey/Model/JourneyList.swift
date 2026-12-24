@@ -129,6 +129,8 @@ nonisolated extension JourneyTimeline {
     }
     /// A ride of it does not run: it is not to be set out on.
     func isCancelled(_ c: SheetContext) -> Bool { trouble(c)?.what == .cancelled }
+    /// Every ride of it runs and stops where it is to, and every change can be made.
+    func canBeMade(_ c: SheetContext) -> Bool { trouble(c) == nil && !isBroken(now: c.now) }
 
     func row(_ c: SheetContext) -> JourneyRowModel {
         let first = rides.first, t0 = c.span.start ?? start, t1 = max(c.span.end ?? end, t0 + 60), onFoot = c.span.start != nil || steps.first?.kind == .walk, dep = first?.from.live(arrival: false)
@@ -196,6 +198,17 @@ nonisolated enum JourneyListModel {
             return r
         }
         return (rows, list.count - shown.count)
+    }
+
+    /// What to take instead of the journey `id` that does not run: the first of the list that leaves after now and can be made, and when it leaves.
+    static func next(_ list: [JourneyTimeline], insteadOf id: String, spans: [String: TripSpan] = [:], _ c: SheetContext) -> (id: String, clock: String)? {
+        for t in list where t.journey.id != id && !t.rides.isEmpty {
+            var own = c
+            (own.onboard, own.meeting, own.span) = (false, nil, spans[t.journey.id] ?? TripSpan())
+            let leaves = own.span.start ?? t.start
+            if leaves > c.now, t.canBeMade(own) { return (t.journey.id, SwissTime.clock(UInt32(leaves))) }
+        }
+        return nil
     }
 
     /// Set where nothing later came since the timetable ends: "No later journeys: the timetable ends on Sat 12 Dec."

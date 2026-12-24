@@ -75,6 +75,9 @@ The model, by what it answers:
   they were where no answer comes, and says so in `notice`.
 - `planOnboard(…)` and `showOnboard(_:)` for the journey from on board a vehicle.
 - While `isReadingLink`, nothing is planned until the link's record is there or the traveller picks a destination.
+- **A cancelled journey** has "Next at 04:08" in Start's place: the first of the list that leaves after now and whose rides and changes all work (`JourneyListModel.next`; nothing
+  is asked for to draw it). Where the list has none it is "Other journeys": back to the list, which asks for later ones (`findLater`). The line of a ride that does not run
+  is grey (`Rail.ink`), and in a pale row of the list the word "Cancelled" keeps its full red.
 - **Start** opens `.tracking(id)`. The **leave reminder** (`Live/LeaveBell`, [live.md](live.md)) stands at the end of the first-action row. "Options" on the
   trip's card has the stay at the via, Less outside and the way to the walking settings.
 - Add-ons' parts of a trip ([outdoors.md](outdoors.md)): `TripAddons` in the environment. The list shows their `offers` above the

@@ -467,6 +467,24 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertEqual(store.timetableEnd, "No later journeys: the timetable ends on today.")
     }
 
+    /// "Other journeys" of a cancelled one: none of the list runs, later ones are asked for, and an old list is asked for again before.
+    func testLaterJourneysAreLookedForWhereNoneRuns() async {
+        var off = Fx.direct("a", dep: 30)
+        off.legs[1].ride.cancelled = true
+        let first = paged(off), later = paged(Fx.direct("b", dep: 60))
+        engine.plan = { $0.page.isEmpty ? first : later }
+        await plan()
+        app.path = [.journeys]
+        await store.findLater()
+        XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
+        XCTAssertEqual(engine.plans.count, 2)
+        await plan()
+        engine.now = Date(kante: Fx.at(5))
+        await store.findLater()
+        XCTAssertEqual(store.journeys.map(\.id), ["a", "b"])
+        XCTAssertEqual(engine.plans.count, 5, "the list again, and later ones")
+    }
+
     func testAPageForTheTripBeforeIsNotPutOnTheNewOne() async {
         let pages = paged(Fx.direct("old", dep: 10))
         engine.plan = { _ in pages }

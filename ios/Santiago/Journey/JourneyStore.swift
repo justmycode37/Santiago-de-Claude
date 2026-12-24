@@ -681,6 +681,13 @@ final class JourneyStore {
 
     // MARK: Earlier and later
 
+    /// None of the list can be made: later ones are asked for, after the list itself where it is old.
+    func findLater() async {
+        refreshIfOld()
+        await settled()
+        await loadMore(earlier: false)
+    }
+
     /// Adds the earlier or later journeys for the same trip (`more()`).
     func loadMore(earlier: Bool) async {
         guard phase == .loaded, !loadingMore, let old = result, earlier ? canEarlier : canLater else { return }
