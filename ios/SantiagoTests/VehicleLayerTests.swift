@@ -207,7 +207,7 @@ struct VehicleLayerTests {
         #expect(LineColors.contrast(ground, edge) > (strong ? 2.9 : 1.2) && LineColors.contrast(ground, dark ? 0x212121 : 0xFFFFFF) < 1.5)
     }
 
-    /// While the world comes both draw, and the map moves on: every part the world gets is where it is, not where it was seen from a frame ago.
+    /// While the world comes both draw, and the map moves on: every part the world gets is where it is. All are measured from one place while the camera stays near it, and from another once it was far away.
     @Test func theirBodiesStayInPlaceWhileTheMapMoves() async throws {
         await start(["a": Self.at(-60, 60), "b": Self.at(0, 60), "c": Self.at(60, 60), "d": Self.at(0, 60)], zoom: 17, pitch: 45)
         let (content, _) = try #require(layer.debugContent)
@@ -216,17 +216,24 @@ struct VehicleLayerTests {
         (world.sea, world.landVersion, world.drives) = (40, 1, 0.5)
         host.world = world
         host.heightsChanged()
-        var worst = 0.0, zeros = Set<Double>()
+        var worst = 0.0, zeros = Set<Double>(), last: CLLocationCoordinate2D?
         world.drove = {
+            last = host.frame.center
             guard let d = world.driven, d.vehicles == 4 else { return }
             zeros.insert(d.zero.y)
             for k in d.coaches { worst = max(worst, abs(Double(k.rear.y) - d.zero.metres(Self.at(0, 60)).y)) }
         }
-        for y in 1...12 {
-            let n = zeros.count
-            model.setCamera(center: Self.at(0, Double(y) * 4), duration: 0)
-            #expect(await until { zeros.count > n })
+        func goes(_ north: Double) async -> Bool {
+            model.setCamera(center: Self.at(0, north), duration: 0)
+            return await until { last.map { LiveGeo.distM($0, Self.at(0, north)) < 0.5 } == true }
         }
+        for y in 1...12 { #expect(await goes(Double(y) * 4)) }
+        #expect(zeros.count == 1 && world.driven?.vehicles == 4)
+        #expect(await goes(2500))
+        #expect(world.driven?.vehicles == 0)
+        #expect(await goes(20))
+        #expect(await until { world.driven?.vehicles == 4 })
+        #expect(zeros.count == 2)
         #expect(worst < 0.5, "\(worst) m")
     }
 
@@ -250,8 +257,10 @@ struct VehicleLayerTests {
         }
         model.setCamera(pitch: 0, duration: 0)
         #expect(await until { host.frame.pitch == 0 })
+        var last: CLLocationCoordinate2D?
+        world.drove = { last = host.frame.center }
         model.setCamera(center: Self.at(0, 30), duration: 0)
-        #expect(await until { abs(LiveGeo.distM(host.frame.center, Self.at(0, 30))) < 1 && (world.driven?.zero).map { abs($0.metres(Self.at(0, 30)).y) < 1 } == true })
+        #expect(await until { last.map { LiveGeo.distM($0, Self.at(0, 30)) < 1 } == true })
         #expect(world.driven?.vehicles == 1 && layer.debugBodies == 0)
         world.drives = 0
         host.drivesChanged()
@@ -337,13 +346,14 @@ struct VehicleLayerTests {
 
     /// Who is out of the picture is not the world's: it would be drawn again for each metre that one goes.
     @Test func theWorldHearsOnlyOfThoseInThePicture() async throws {
-        await start(["a": Self.at(0, 20), "beside": Self.at(330, 0)], zoom: 17, pitch: 45)
+        // (a tram is 41 m long, and the screen shows 82 m to each side of its middle)
+        await start(["a": Self.at(0, 20), "beside": Self.at(150, 0)], zoom: 17, pitch: 45)
         let world = MapHostTests.World("world")
         (world.sea, world.landVersion, world.drives) = (0, 1, 1)
         host.world = world
         host.heightsChanged()
         #expect(await until { host.heightsChanged(); return world.driven?.vehicles == 1 })
-        model.setCamera(center: Self.at(200, 0), duration: 0)
+        model.setCamera(center: Self.at(75, 0), duration: 0)
         #expect(await until { world.driven?.vehicles == 2 })
     }
 

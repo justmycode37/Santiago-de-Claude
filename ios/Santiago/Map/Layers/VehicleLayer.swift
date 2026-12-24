@@ -301,7 +301,7 @@ final class VehicleLayer: MapLayer {
             }
             if surface.isMoving, scene.paints {
                 scene.until = CACurrentMediaTime() + Self.newWork
-                // (the world gets all parts anew in each frame, measured from the camera of that frame: then nobody waits for a turn)
+                // (the world is given all of them in each frame: then nobody waits for a turn)
                 if !scene.fills { turn += 1; scene.turn = turn }
             }
             MapCost.time("v draw") {
