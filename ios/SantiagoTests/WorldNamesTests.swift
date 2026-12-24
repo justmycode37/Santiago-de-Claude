@@ -640,6 +640,7 @@ struct WorldNamesTests {
         let door = Door(), part = NamePart()
         let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)], letters: door, isOffline: isOffline)) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
         let p = try #require(made), r = p.renderer, camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+        r.fades = true
         var told: [Bool] = []
         r.naming = { told.append($0) }
         #expect(await p.rest(camera) { r.blend == 1 })
@@ -659,8 +660,7 @@ struct WorldNamesTests {
         #expect(await p.rest(low) { told == [true, false] })
         #expect(await p.rest(low) { Self.letters(p, at: 0) > 0.4 })
         r.drawn(whole: true)
-        await p.draw(low)
-        #expect(r.blend == 1 && Self.letters(p, at: 0) < 0.1)
+        #expect(await p.rest(low) { Self.letters(p, at: 0) < 0.1 } && r.blend == 1)
         #expect(await p.rest(p.camera(Self.valley.latitude, Self.valley.longitude, 15, 0)) { r.blend == 0 })
         #expect(told == [true, false])
     }

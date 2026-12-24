@@ -112,7 +112,8 @@ final class NamePart: WorldPart {
 
     /// What is there is all there is to come. (Without a network some of it never comes: then as soon as nothing has been on its way for a while.)
     private func stand(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
-        guard let last = heard, coming == nil else { return false }
+        // (in the frame after their first: so the fade of all of them is never ahead of each one's own)
+        guard let last = heard, coming == nil, drawn.map({ $0.at < frame.time }) ?? true else { return false }
         if isAll { return true }
         let busy = world.feed.isBusy, left = busy ? WorldEntry.quiet : WorldEntry.quiet - (frame.time - last)
         if busy { heard = frame.time }

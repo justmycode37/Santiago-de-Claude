@@ -247,7 +247,8 @@ import UniformTypeIdentifiers
         // (in steps, as under two fingers)
         for i in 1...4 {
             await p.draw(p.camera(46.948, 7.449, 15.5 + Double(i) * 0.1, 55, 80))
-            #expect(!shows && land.pictures == .most && r.context.sight.view != nil, "step \(i): \(land.pictures)")
+            // (how many of the finer pages have come by then is a matter of the Mac's speed: what counts is that there is one everywhere, and not all of them)
+            #expect(!shows && !land.isBare && land.pictures != .all && r.context.sight.view != nil, "step \(i): \(land.pictures), bare \(land.isBare)")
         }
         #expect(shown(p) == (0, 0))
         // A zoom level away nothing is left of it.
