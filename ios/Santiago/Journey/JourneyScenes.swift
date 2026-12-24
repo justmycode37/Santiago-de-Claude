@@ -118,7 +118,6 @@ enum JourneyScenes {
             guard let s = await (app.stops as? StopStore)?.load()?.pack.stop(uic: uic) else { return }
             app.open(.departures(s.place(edge: parts.count > 1 ? s.edges.first { $0.key == parts[1] } : nil)))
         },
-        "board-full": { app, stop in await all["board"]!(app, stop); app.detent = .full },
     ]
 
     private static func pick(_ end: SearchField, _ text: String) {

@@ -60,7 +60,7 @@ struct FareMenu: View {
                     if let kept = fares.profile.hasHalfFare == true ? before?.halfFare : before?.fare { Text(verbatim: FareQuote.money(kept)).fontWeight(.regular).foregroundStyle(Palette.ink2) }
                 }
             }
-            .buttonStyle(.pill(ground: Palette.card))
+            .buttonStyle(.pill)
             .accessibilityHint("Fare options")
         }
     }

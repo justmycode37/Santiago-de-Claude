@@ -12,9 +12,9 @@ struct WebIcon {
         var color: Color?
         var opacity = 1.0
 
-        static func line(_ d: String, width: CGFloat? = nil, opacity: Double = 1) -> Part { Part(kind: .line, path: Path(web: d), width: width, opacity: opacity) }
-        static func fill(_ d: String, color: Color? = nil, opacity: Double = 1) -> Part { Part(kind: .fill, path: Path(web: d), color: color, opacity: opacity) }
-        static func both(_ d: String, width: CGFloat? = nil, opacity: Double = 1) -> Part { Part(kind: .both, path: Path(web: d), width: width, opacity: opacity) }
+        static func line(_ d: String, width: CGFloat? = nil, opacity: Double = 1) -> Part { Part(kind: .line, path: Path(SVGPath.path(d)), width: width, opacity: opacity) }
+        static func fill(_ d: String, color: Color? = nil, opacity: Double = 1) -> Part { Part(kind: .fill, path: Path(SVGPath.path(d)), color: color, opacity: opacity) }
+        static func both(_ d: String, width: CGFloat? = nil, opacity: Double = 1) -> Part { Part(kind: .both, path: Path(SVGPath.path(d)), width: width, opacity: opacity) }
     }
 
     var box = CGRect(x: 0, y: 0, width: 24, height: 24)
@@ -92,37 +92,11 @@ struct IconDisc: View {
 /// An icon on its tile at the start of a row in the settings (`.set-ic`).
 struct IconTile: View {
     let icon: WebIcon
+    var size: CGFloat = 32
+    var glyph: CGFloat = 20
 
     var body: some View {
-        Icon(icon, size: 20, line: 2.1).foregroundStyle(icon.ink).frame(width: 32, height: 32)
+        Icon(icon, size: glyph, line: 2.1).foregroundStyle(icon.ink).frame(width: size, height: size)
             .background(icon.tile ?? Palette.navy, in: RoundedRectangle(cornerRadius: 9))
-    }
-}
-
-private extension Path {
-    /// From the four commands scripts/build-web-look.mjs writes: M, L, C with absolute points, and Z.
-    init(web d: String) {
-        self.init()
-        var command = Character("Z"), numbers: [CGFloat] = [], digits = ""
-        func point(_ i: Int) -> CGPoint { CGPoint(x: numbers[i], y: numbers[i + 1]) }
-        func endNumber() { if let n = Double(digits) { numbers.append(n) }; digits = "" }
-        func endCommand() {
-            endNumber()
-            switch (command, numbers.count) {
-            case ("M", 2): move(to: point(0))
-            case ("L", 2): addLine(to: point(0))
-            case ("C", 6): addCurve(to: point(4), control1: point(0), control2: point(2))
-            case ("Z", _): if !isEmpty { closeSubpath() }
-            default: assertionFailure("\(command) in \(d)")
-            }
-            numbers = []
-        }
-        for (i, c) in d.enumerated() {
-            if c.isLetter {
-                if i > 0 { endCommand() }
-                command = c
-            } else if c == " " { endNumber() } else { digits.append(c) }
-        }
-        endCommand()
     }
 }

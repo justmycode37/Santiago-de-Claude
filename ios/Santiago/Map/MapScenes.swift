@@ -51,14 +51,16 @@ enum MapScenes {
             app.map.add(TilesLayer())
             go(app, at, or: CLLocationCoordinate2D(latitude: 46.6240, longitude: 8.0414), zoom: 13)
         },
-        // a journey from near: map-journey:Zürich, ETH>Bern@47.3765,8.5480,16
+        // a journey from near: map-journey:Zürich, ETH>Bern@47.3765,8.5480,16; all of it: …@fit
         "map-journey": { app, trip in
             let parts = trip.split(separator: "@").map(String.init)
+            app.map.style = .standard
             await DebugScene.plan(app, parts.first ?? "")
             app.open(.journeys)
             for _ in 0..<60 where app.journeys.selected == nil { try? await Task.sleep(for: .milliseconds(250)) }
             app.detent = .low
             try? await Task.sleep(for: .seconds(1))
+            if parts.last == "fit" { if let j = app.journeys.selected { JourneyMapLayer.fit(j, app: app) }; return }
             go(app, parts.count > 1 ? parts[1] : "", or: zurich, zoom: 16.5)
         },
         // vehicles on discs of the ground while the camera moves: do they stay together?
@@ -81,6 +83,12 @@ enum MapScenes {
                 if only == "warm" { await app.map.hostView().warmUp.run(.light, round: bern) }
             }
             await MapMeter(app.map).run(round: zurich)
+        },
+        // how long the ground takes to come: map-speed[:rounds[,satellite]] (a round takes about 25 s; the table is on the map and in the log at the end)
+        "map-speed": { app, how in
+            app.detent = .low
+            let parts = how.split(separator: ",")
+            await MapSpeed(over: app.map, style: parts.contains("satellite") ? .satellite : .standard).run(rounds: parts.first.flatMap { Int($0) } ?? 3)
         },
     ]
 

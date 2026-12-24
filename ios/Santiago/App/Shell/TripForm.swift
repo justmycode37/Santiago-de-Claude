@@ -140,7 +140,7 @@ struct TripForm: View {
         .accessibilityLabel(isPlan ? "Swap start and destination" : place == nil ? "Choose where the trip starts" : "Directions")
     }
 
-    private var place: AppPlace? { if case .place(let p) = app.inSheet { search.latest(p) } else { nil } }
+    private var place: AppPlace? { if case .place(let p) = app.inSheet { p } else { nil } }
 
     private func go() {
         if !isPlan { return if let place { search.directions(to: place) } else { app.open(.journeys) } }

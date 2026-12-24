@@ -66,16 +66,3 @@ nonisolated extension BoardDeparture {
     /// Where it goes: its headsign, else the direction the engine gives.
     var towards: String { headsign.isEmpty ? api.towards : headsign }
 }
-
-nonisolated extension DepartureBoard {
-    /// The boarding points to choose from: those the board has departures from, by number and letter.
-    static func choices(_ board: [BoardDeparture]) -> [String] {
-        var seen = Set<String>(), out: [String] = []
-        for d in board { if let p = d.platform, seen.insert(QuayText.key(p)).inserted { out.append(p) } }
-        return out.map { p in
-            // ("7AB" and "7" are one platform with its sectors)
-            let k = QuayText.key(p)
-            return k.isEmpty ? p : k
-        }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    }
-}

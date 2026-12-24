@@ -1,21 +1,35 @@
 import SwiftUI
 
-/// What the search shows under its field: with nothing typed your saved places and journeys, recent and frequent searches and the
-/// categories; while typing, saved places, history, categories, stops, addresses and places (src/app/search-pins.ts,
-/// saved-places-ui.ts, search-history-ui.ts, categories.ts).
+/// What the search shows under its field (index.html `.results`): with nothing typed your saved places and journeys, recent and frequent
+/// searches and the categories; while typing, what matches (src/app/search-pins.ts, saved-places-ui.ts, search-history-ui.ts,
+/// categories.ts). As high as what is in it, down to the keyboard.
 struct SearchContent: View {
     @Environment(SearchStore.self) private var search
+    @State private var height: CGFloat = 0
+
+    /// (a stop on the way is only searched for)
+    private var isEmpty: Bool { search.typed.isEmpty && search.field == .via && search.assigning == nil }
 
     var body: some View {
-        List {
-            if search.typed.isEmpty { EmptySearch() } else { TypedSearch() }
-        }
-        .sheetList()
-        .scrollDismissesKeyboard(.immediately)
-        .task(id: TypedSearch.announcement(search)) {
-            // what came is said once the typing rests
-            guard let said = TypedSearch.announcement(search), (try? await Task.sleep(for: .milliseconds(900))) != nil else { return }
-            AccessibilityNotification.Announcement(said).post()
+        if !isEmpty {
+            ScrollView {
+                VStack(spacing: 0) {
+                    if search.typed.isEmpty { EmptySearch() } else { TypedSearch() }
+                }
+                .padding(.vertical, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+            .frame(maxHeight: height)
+            .id(search.typed.isEmpty) // (what is typed is shown from its top)
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .surface(in: RoundedRectangle(cornerRadius: 18))
+            .task(id: TypedSearch.announcement(search)) {
+                // what came is said once the typing rests
+                guard let said = TypedSearch.announcement(search), (try? await Task.sleep(for: .milliseconds(900))) != nil else { return }
+                AccessibilityNotification.Announcement(said).post()
+            }
         }
     }
 }
@@ -61,133 +75,160 @@ struct MapPickHint: View {
 private struct EmptySearch: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
-    @State private var allTrips = false
-    static let tripsShown = 3
 
     var body: some View {
-        if search.assigning != nil || search.field != .to {
-            if search.assigning == nil, search.field == .from, app.location.isKnown {
-                Button { search.pickEnd(nil) } label: { RowLabel(title: Text("Your location"), icon: SearchIcon(symbol: "location")) }.buttonStyle(.row).sheetRow()
-            }
-            // (a spot is no station)
-            if !search.onlyStations {
-                Button { search.pickOnMap(search.assigning.map { .saved($0) } ?? .trip(search.field)) } label: {
-                    RowLabel(title: Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap"))
-                }
-                .buttonStyle(.row)
-                .sheetRow()
-            }
-            if search.assigning == nil { ForEach(search.saved.list.filter { search.fits($0.p.searchResult) }) { SavedRow(place: $0).sheetRow() } }
-            HistorySections()
+        if let role = search.assigning {
+            SearchHead(role == .home ? "Set your home" : role == .work ? "Set your work" : "Save a place") { HeadButton("Cancel") { search.cancelAssigning() } }
+            SearchOffer(Text("Pick a spot on the map"), WebIcon.Kind.address) { search.pickOnMap(.saved(role)) }
         } else {
-            SavedPlacesBar(offersEdit: true).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
-            trips
-            HistorySections()
-            CategoryChips().sheetRow(separator: .hidden)
+            SavedChips().padding(.top, 8).padding(.bottom, 4)
+            if search.field == .to { SavedTripRows() }
         }
+        HistorySections()
+        if search.field == .to, search.assigning == nil, app.to == nil { CategoryChips() }
     }
+}
 
-    @ViewBuilder private var trips: some View {
+/// The small head of a part of the list (`.hist-head`), with a button at its end.
+struct SearchHead<End: View>: View {
+    let title: LocalizedStringKey
+    let end: End
+
+    init(_ title: LocalizedStringKey, @ViewBuilder end: () -> End) { (self.title, self.end) = (title, end()) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).type(12, 600, tracking: 0.24).textCase(.uppercase).foregroundStyle(Palette.barSecondary).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            end
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+        .frame(minHeight: 44)
+    }
+}
+
+extension SearchHead where End == EmptyView {
+    init(_ title: LocalizedStringKey) { self.init(title) { EmptyView() } }
+}
+
+private struct HeadButton: View {
+    let title: LocalizedStringKey
+    var tint = Palette.accentInk
+    let action: () -> Void
+
+    init(_ title: LocalizedStringKey, tint: Color = Palette.accentInk, action: @escaping () -> Void) { (self.title, self.tint, self.action) = (title, tint, action) }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).type(13, 600).foregroundStyle(tint).contentShape(Rectangle().inset(by: -14))
+        }
+        .buttonStyle(.words)
+    }
+}
+
+/// A row in the middle of the list that is something to do (`.on-map`, `.more`).
+struct SearchOffer: View {
+    let title: Text
+    var icon: WebIcon?
+    let action: () -> Void
+
+    init(_ title: Text, _ icon: WebIcon? = nil, action: @escaping () -> Void) { (self.title, self.icon, self.action) = (title, icon, action) }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let icon { Icon(icon, size: 17, line: 2.2) }
+                title.type(15, icon == nil ? 500 : 600)
+            }
+            .foregroundStyle(icon == nil ? Palette.barSecondary : Palette.accentInk)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.row(bleed: 0))
+    }
+}
+
+/// The journeys you saved: the next three of them, or all.
+private struct SavedTripRows: View {
+    @Environment(SearchStore.self) private var search
+    @State private var showsAll = false
+    private static let shown = 3
+
+    var body: some View {
         let trips = search.savedTrips?.list() ?? []
         if !trips.isEmpty {
-            LargeHeading("Saved journeys").sheetRow(separator: .hidden)
-            ForEach(allTrips ? trips : Array(trips.prefix(Self.tripsShown))) { SavedTripRow(trip: $0) }
-            if trips.count > Self.tripsShown {
-                Button(allTrips ? "Show fewer" : "Show all") { withAnimation { allTrips.toggle() } }
-                    .buttonStyle(.moreRow).sheetRow(separator: .hidden)
+            SearchHead("Saved journeys") {
+                if trips.count > Self.shown { HeadButton(showsAll ? "Show fewer" : "Show all") { showsAll.toggle() } }
+            }
+            ForEach(showsAll ? trips : Array(trips.prefix(Self.shown))) { trip in
+                ResultRow(label: RowLabel(title: Text(verbatim: trip.title), subtitle: trip.subtitle, icon: .journey), name: trip.title, about: trip.subtitle, margin: 0) {
+                    search.openTrip(trip)
+                } ends: { RemoveButton(label: "Remove from saved journeys") { search.removeTrip(trip) } }
             }
         }
     }
 }
 
-/// A journey you saved: a tap opens it.
-struct SavedTripRow: View {
-    let trip: SavedTrips.Trip
-    @Environment(SearchStore.self) private var search
-
-    var body: some View {
-        Button { search.openTrip(trip) } label: {
-            RowLabel(title: Text(verbatim: trip.title), subtitle: trip.subtitle, icon: SearchIcon(symbol: "bookmark"))
-        }
-        .buttonStyle(.row)
-        .accessibilityInputLabels([trip.title])
-        .sheetRow()
-        .swipeActions { remove.tint(Palette.alertGround) }
-        .contextMenu { remove }
-    }
-
-    private var remove: some View {
-        Button("Remove from saved journeys", systemImage: "bookmark.slash.fill", role: .destructive) { search.removeTrip(trip) }
-    }
+/// The cross at the end of a kept row.
+private struct RemoveButton: View {
+    let label: LocalizedStringKey
+    let action: () -> Void
+    var body: some View { RowButton(icon: WebIcon.Search.remove, size: 16, label: Text(label), action: action).padding(.leading, -4) }
 }
 
 /// "Recent" and "Frequent".
 private struct HistorySections: View {
     @Environment(SearchStore.self) private var search
+    /// "Clear" was tapped once: the next tap within a few seconds does it.
+    @State private var isArmed = false
 
     var body: some View {
         let filter = search.historyFilter
         let recent = search.history.recent(4, filter: filter)
         let frequent = search.history.frequent(3, except: recent, filter: filter)
         if !recent.isEmpty {
-            LargeHeading("Recent") {
-                if search.assigning == nil { Button("Edit") { search.page = .history }.buttonStyle(.borderless) }
+            SearchHead("Recent") {
+                HeadButton(isArmed ? "Clear recent searches?" : "Clear", tint: isArmed ? Palette.pinRed : Palette.accentInk) {
+                    if isArmed { search.history.clear() }
+                    isArmed.toggle()
+                }
+                .task(id: isArmed) { if isArmed, (try? await Task.sleep(for: .seconds(4))) != nil { isArmed = false } }
             }
-            .sheetRow(separator: .hidden)
-            ForEach(recent) { HistoryRow(entry: $0).sheetRow() }
+            ForEach(recent) { HistoryRow(entry: $0) }
             if !frequent.isEmpty {
-                LargeHeading("Frequent").sheetRow(separator: .hidden)
-                ForEach(frequent) { HistoryRow(entry: $0).sheetRow() }
+                SearchHead("Frequent")
+                ForEach(frequent) { HistoryRow(entry: $0) }
             }
         }
     }
 }
 
-/// A recent search: a place, a category or a trip. While typing, its menu puts its name into the field.
+/// A recent search: a place, a category or a trip. While typing (`fills`) the arrow puts a place's name into the field.
 struct HistoryRow: View {
     let entry: HistoryEntry
     var fills = false
     @Environment(SearchStore.self) private var search
 
     var body: some View {
-        Button { search.pick(history: entry) } label: { label }
-            .buttonStyle(.row)
-            .accessibilityInputLabels([entry.item.title])
-            .accessibilityActions { actions }
-            .swipeActions { remove.tint(Palette.alertGround) }
-            .contextMenu { actions }
-    }
-
-    @ViewBuilder private var label: some View {
-        switch entry.item {
-        case .place(let p): RowLabel(title: Text(verbatim: p.title), subtitle: p.sub, icon: fills ? Self.clock : p.searchResult.icon)
-        case .category(let c):
-            RowLabel(title: Text(verbatim: SearchWords.string(c.label)), subtitle: "Category",
-                     icon: fills ? Self.clock : SearchCategories.fromHistory(c)?.icon ?? SearchKind.other.icon)
-        case .trip(let f, let t):
-            RowLabel(title: Text(line: "\(f.title) → \(t.title)"), subtitle: "Trip",
-                     icon: SearchIcon(symbol: AppSymbol.directions))
+        let (title, subtitle, icon) = said
+        ResultRow(label: RowLabel(title: Text(line: title), subtitle: subtitle, icon: fills ? .recent : icon), name: title, about: SearchWords.line(subtitle), margin: 0) {
+            search.pick(history: entry)
+        } ends: {
+            RemoveButton(label: "Remove from history") { search.removeRecent(entry) }
+            if fills, case .place(let p) = entry.item { FillButton { search.fill(p.searchResult) } }
         }
+        .contextMenu { if search.assigning == nil, case .place(let p) = entry.item { PlaceActions(place: p.searchResult.appPlace) } }
     }
 
-    private static let clock = SearchIcon(symbol: "clock.arrow.circlepath")
-
-    private var fill: (() -> Void)? {
+    private var said: (title: String, subtitle: String, icon: SearchIcon) {
         switch entry.item {
-        case .place(let p): { search.fill(p.searchResult) }
-        case .category(let c): { search.setQuery(SearchWords.string(c.label)) }
-        case .trip: nil
+        case .place(let p): (p.title, p.sub, p.searchResult.icon)
+        case .category(let c): (SearchWords.string(c.label), "Category", SearchCategories.fromHistory(c)?.icon ?? SearchKind.other.icon)
+        case .trip(let from, let to): ("\(from.title) → \(to.title)", "Trip", .trip)
         }
-    }
-
-    @ViewBuilder private var actions: some View {
-        if search.assigning == nil, case .place(let p) = entry.item { PlaceActions(place: p.searchResult.appPlace) }
-        if fills, let fill { Button("Fill in the search box", systemImage: "arrow.up.left", action: fill) }
-        remove
-    }
-
-    private var remove: some View {
-        Button("Remove from history", systemImage: "trash", role: .destructive) { withAnimation { search.removeRecent(entry) } }
     }
 }
 
@@ -197,31 +238,32 @@ private struct TypedSearch: View {
     @Environment(SearchStore.self) private var search
 
     var body: some View {
-        let session = search.session
+        let session = search.session, found = session.visible.filter(search.fits), history = search.historyMatches, saved = search.savedMatches
         if session.isPartial {
-            Label { Text(verbatim: SearchWords.string(session.partialNote)) } icon: { Image(systemName: "wifi.exclamationmark") }
-                .font(.footnote).foregroundStyle(.secondary).sheetRow(separator: .hidden, top: 4, bottom: 8)
+            Text(verbatim: SearchWords.string(session.partialNote)).type(13).foregroundStyle(Palette.barSecondary)
+                .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .bottom) { Palette.hair.frame(height: 1) }
         }
         if let c = search.typedCategory, search.assigning == nil {
-            Button { search.open(c) } label: {
-                RowLabel(title: Text(verbatim: SearchWords.string(c.label)), subtitle: c.subtitle ?? "The best ones in this area", icon: c.icon)
-            }
-            .buttonStyle(.row).sheetRow()
+            let about = c.subtitle ?? "The best ones in this area", title = SearchWords.string(c.label)
+            ResultRow(label: RowLabel(title: Text(verbatim: title), subtitle: about, icon: c.icon), name: title, about: SearchWords.line(about)) { search.open(c) }
         }
-        ForEach(search.savedMatches) { SavedRow(place: $0).sheetRow() }
-        ForEach(search.historyMatches) { HistoryRow(entry: $0, fills: true).sheetRow() }
-        ForEach(search.lines) { l in
-            Button { search.choose(l) } label: { RowLabel(title: Text(verbatim: l.title), subtitle: l.subtitle, icon: SearchKind.station.icon) }
-                .buttonStyle(.row).sheetRow()
+        ForEach(saved) { SavedRow(place: $0) }
+        ForEach(history) { HistoryRow(entry: $0, fills: true) }
+        ForEach(search.lines) { line in
+            ResultRow(label: RowLabel(title: Text(verbatim: line.title), subtitle: Text(line: line.subtitle)) {
+                LineBadge(ShownLine(line.line, to: line.headsigns.first ?? ""), size: .large).frame(minWidth: 36, minHeight: 36)
+            }, name: line.title, about: line.subtitle) { search.choose(line) }
         }
-        if session.placeCategory != nil { showPlaces }
-        ForEach(session.visible.filter(search.fits)) { FoundRow(result: $0).sheetRow() }
-        if session.placeCategory == nil { showPlaces }
-        if session.hasMore {
-            Button("Show more…") { withAnimation { session.isExpanded = true } }.buttonStyle(.moreRow).sheetRow(separator: .hidden)
+        if session.results.isEmpty, search.lines.isEmpty, let message = session.message, search.typed.count > 1 || saved.isEmpty && history.isEmpty {
+            Text(verbatim: message.text).type(15).foregroundStyle(Palette.barSecondary)
+                .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
         }
-        if session.visible.contains(where: \.fromOSM) { PlaceAttribution().sheetRow(separator: .hidden) }
-        if session.results.isEmpty, search.lines.isEmpty, let message = session.message { note(message).sheetRow(separator: .hidden) }
+        if session.placeCategory != nil { onMap }
+        ForEach(found) { FoundRow(result: $0) }
+        if session.placeCategory == nil { onMap }
+        if session.hasMore { SearchOffer(Text("Show more…")) { session.isExpanded = true } }
+        if found.contains(where: \.fromOSM) { PlaceAttribution().foregroundStyle(Palette.barSecondary).padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 8) }
     }
 
     /// "5 results", or why there are none.
@@ -232,30 +274,9 @@ private struct TypedSearch: View {
         return [said, session.isPartial ? SearchWords.string(session.partialNote) : nil].compactMap(\.self).joined(separator: ". ")
     }
 
-    @ViewBuilder private var showPlaces: some View {
-        if let text = search.showPlacesText {
-            Button { search.showPlaces() } label: {
-                Label(text, systemImage: "map.fill").font(.body.weight(.medium)).foregroundStyle(Palette.accentInk)
-                    .frame(minHeight: 50)
-            }
-            .buttonStyle(.row).sheetRow()
-        }
+    @ViewBuilder private var onMap: some View {
+        if let text = search.showPlacesText { SearchOffer(Text(verbatim: text), WebIcon.Search.onMap) { search.showPlaces() } }
     }
-
-    @ViewBuilder private func note(_ message: SearchSession.Message) -> some View {
-        switch message {
-        case .searching:
-            HStack(spacing: 12) { ProgressView().id(search.typed); Text("Searching…").foregroundStyle(.secondary) }.frame(minHeight: 56)
-        case .noResults:
-            SheetNote("No results", detail: Text("Check the spelling, or try a stop, an address or a kind of place."), symbol: "magnifyingglass")
-        case .noConnection:
-            SheetNote("No connection", detail: Text("The search works again once you’re online."), symbol: "wifi.slash") { again }
-        case .unavailable:
-            SheetNote("Search unavailable", symbol: "exclamationmark.magnifyingglass") { again }
-        }
-    }
-
-    private var again: some View { Button("Try again") { search.searchAgain() }.buttonStyle(.chip()) }
 }
 
 /// Home, Work or a starred place the typed text names.
@@ -264,69 +285,48 @@ private struct SavedRow: View {
     @Environment(SearchStore.self) private var search
 
     var body: some View {
-        Button { search.pick(saved: place) } label: { RowLabel(title: place.title, subtitle: place.detail, icon: place.searchIcon) }
-        .buttonStyle(.row)
-        .accessibilityInputLabels([place.title])
-        .accessibilityActions { SavedPlaceActions(place: place) }
+        ResultRow(label: RowLabel(title: place.title, subtitle: place.detail, icon: place.searchIcon), name: place.role == .fav ? place.label : AppText.string(place.role.name), about: SearchWords.line(place.detail)) {
+            search.pick(saved: place)
+        }
         .contextMenu {
             SavedPlaceActions(place: place)
             Button("Fill in the search box", systemImage: "arrow.up.left") { search.fill(place.p.searchResult) }
         }
-        .swipeActions { Button("Remove", systemImage: "trash", role: .destructive) { search.removeSaved(place) }.tint(Palette.alertGround) }
     }
 }
 
-/// Where the places come from.
+/// Where the places come from (`.attr`, `.ps-attr`), and whose photo is shown with them.
 struct PlaceAttribution: View {
-    /// Whose photo is shown with them.
     var photo: PhotoCredit?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Places © OpenStreetMap contributors").foregroundStyle(.secondary).padding(.vertical, 10)
-            if let photo {
-                Link(destination: photo.page) {
-                    Text("Photo: \(photo.name)").multilineTextAlignment(.leading).frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                }
-                .foregroundStyle(Palette.accentInk)
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) { words }
+            VStack(spacing: 0) { words }
         }
-        .font(.caption)
+        .type(11)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var words: some View {
+        Text("Places © OpenStreetMap contributors")
+        if let photo {
+            Text(verbatim: " · ").accessibilityHidden(true)
+            Link(destination: photo.page) { Text("Photo: \(photo.name)").contentShape(Rectangle().inset(by: -14)) }
+        }
     }
 }
 
-/// "Show more…" under a list.
-struct MoreRowStyle: PrimitiveButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(MoreRowLook()) }
-}
-
-private struct MoreRowLook: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.5 : 1)
-    }
-}
-
-extension PrimitiveButtonStyle where Self == MoreRowStyle {
-    static var moreRow: MoreRowStyle { MoreRowStyle() }
-}
-
-/// The pages of the search that open over everything: the saved places, and what was searched for.
+/// The page of the search that opens over everything: the saved places.
 struct SearchPageScreen: View {
     let page: SearchPage
     @Environment(SearchStore.self) private var search
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch page {
-                case .saved: SavedPlacesScreen()
-                case .history: SearchHistoryScreen()
-                }
-            }
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { search.page = nil } } }
+            Group { switch page { case .saved: SavedPlacesScreen() } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { PageClose(label: "Close") { search.page = nil } }.sharedBackgroundVisibility(.hidden) }
         }
         .searchNotices()
         .presentationDragIndicator(.visible)

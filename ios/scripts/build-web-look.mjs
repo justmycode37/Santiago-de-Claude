@@ -226,7 +226,7 @@ function drawn(icon, width) {
 }
 const RESERVED = new Set(["return", "switch", "in", "is", "as", "default"]);
 const groups = GROUPS.map(([name, from, width, icons]) => `    /// ${from}\n    enum ${name} {\n${Object.entries(icons)
-  .map(([id, icon]) => { const n = camel(id); return `        static let ${RESERVED.has(n) ? `\`${n}\`` : n} = ${drawn(icon, width)}`; }).join("\n")}\n    }`);
+  .map(([id, icon]) => { const n = camel(id); return `        static let ${RESERVED.has(n) ? `\`${n}\`` : n} = ${drawn(icon, width)}`; }).join("\n")}${name === "Glyph" ? `\n\n        /// By the names the places' data has.\n        static let named = [${Object.keys(icons).map((id) => `"${id}": ${camel(id)}`).join(", ")}]` : ""}\n    }`);
 
 // ---- The files ----
 

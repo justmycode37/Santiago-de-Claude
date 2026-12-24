@@ -43,7 +43,7 @@ struct OnboardCard: View {
         case .fail(let why, _):
             VStack(alignment: .leading, spacing: 0) {
                 question(isBold: false) {
-                    Button { Task { await store.find() } } label: { HStack(spacing: 8) { Icon(WebIcon.K.refresh, size: 16); Text("Try again") } }.buttonStyle(.pill(.small, ground: Palette.card))
+                    Button { Task { await store.find() } } label: { HStack(spacing: 8) { Icon(WebIcon.K.refresh, size: 16); Text("Try again") } }.buttonStyle(.pill(.small))
                 }
                 if why != .noroute { walking.padding(.bottom, 6) }
             }

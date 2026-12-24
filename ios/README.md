@@ -8,10 +8,10 @@ synced, so new files in `Santiago/` need no project change.
 
 | Folder | What it is |
 |---|---|
-| `Santiago/App` | Entry point, shared state, the frame with the pages, tabs and side menu ([layout](docs/layout.md)) |
+| `Santiago/App` | Entry point, shared state, the frame: the map, the sheet, the search and the menu ([layout](docs/layout.md)) |
 | `Santiago/Kante` | The engine client; `Generated/` is made from `kante/proto` (see below) |
-| `Santiago/Core`, `Design` | Settings, location, places, the colour palette |
-| `Santiago/Now`, `Explore`, `Map`, `Search`, `Journey`, `Live`, `Addons`, `Settings`, `Onboarding`, `Station3D`, `AR` | The features |
+| `Santiago/Core`, `Design` | Settings, location, places; the web app's colours, icons and controls ([the look](docs/design.md)) |
+| `Santiago/Now`, `Map`, `Search`, `Journey`, `Live`, `Addons`, `Settings`, `Onboarding`, `Station3D`, `AR` | The features |
 | `Santiago/Outside`, `SantiagoShared`, `SantiagoWidgets`, `SantiagoShare` | What stands outside the app: links, Siri, widgets, controls, the share sheet |
 | `SantiagoTests` | Unit tests |
 | `docs` | One page per feature: [search](docs/search.md), [journeys](docs/journeys.md), [live tracking](docs/live.md), [settings, language, privacy](docs/settings.md), [add-ons, events, fares](docs/addons.md), [the tour](docs/tour.md), [3D stations](docs/station3d.md), [AR camera](docs/ar.md), [widgets, Siri, sharing, links](docs/outside.md) |

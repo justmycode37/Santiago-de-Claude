@@ -157,8 +157,4 @@ nonisolated enum MapFit {
     }
     /// Points that stay free at the edges of what is seen well.
     private static let nearEdge = 16.0
-
-    /// So far away that the map is there at once: a flight would ask for tiles of zooms nobody stops at.
-    /// - Parameter screens: how many heights of the map away, as it is now
-    static func isFar(screens: Double, zooms: Double) -> Bool { screens > 3 || abs(zooms) > 3 }
 }

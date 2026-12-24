@@ -46,7 +46,7 @@ struct JourneyMessage: View {
             Text(verbatim: text).sheetType(16).foregroundStyle(Palette.ink3).fixedSize(horizontal: false, vertical: true)
             if let button {
                 Button(action: button.action) { HStack(spacing: 8) { if let icon = button.icon { Icon(icon, size: 16) }; Text(button.title) } }
-                    .buttonStyle(.pill(.small, ground: Palette.card))
+                    .buttonStyle(.pill(.small))
             }
         }
         .padding(.top, 6)

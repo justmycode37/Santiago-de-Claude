@@ -1,6 +1,6 @@
 import XCTest
 
-/// The star of a place's card, and the buttons in the card's head, with real taps: what was saved is still there when the app is opened again.
+/// The star of a place's card, and its other buttons, with real taps: what was saved is still there when the app is opened again.
 final class SavePlaceTests: XCTestCase {
     private let app = XCUIApplication()
 
@@ -13,28 +13,26 @@ final class SavePlaceTests: XCTestCase {
         app.launch()
     }
 
-    /// Only a place's card has it. (The place's name is on Now too, behind the map, once it is among the recent places.)
-    private var share: XCUIElement { app.buttons["Share"].firstMatch }
+    /// Only a place's card has it.
+    private var start: XCUIElement { app.buttons["Start here"].firstMatch }
 
     @MainActor private func openCard() {
         open("place-sight")
-        XCTAssertTrue(share.waitForExistence(timeout: 20))
-        rest(of: share)
-        XCTAssertNotNil(find("Zytglogge", in: app.staticTexts, beside: share), "another card")
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
+        rest(of: start)
+        XCTAssertTrue(app.staticTexts["Zytglogge"].firstMatch.exists, "another card")
     }
 
-    /// The search with nothing typed: Home, Work and the starred places are its first row. (Not by the side menu: while that is open the app
-    /// never counts as at rest, and each tap waits a minute for it.)
+    /// The search with nothing typed: Home, Work and the starred places are its first row.
     @MainActor private func openSearch() {
-        open("search-empty")
-        XCTAssertTrue(add.waitForExistence(timeout: 20))
-        rest(of: add)
+        open("search-first")
+        XCTAssertTrue(work.waitForExistence(timeout: 20))
+        rest(of: work)
     }
 
-    /// The last one in the row of saved places.
-    private var add: XCUIElement { app.buttons["Add a place"].firstMatch }
+    private var work: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work' OR label == 'Set work'")).firstMatch }
     /// In that row, not further down among the recent places.
-    @MainActor private var isKept: Bool { find("Zytglogge", in: app.buttons, beside: add) != nil }
+    @MainActor private var isKept: Bool { find("Zytglogge", in: app.buttons, beside: work) != nil }
 
     @MainActor func testTheStarKeepsThePlaceAndTakesItAway() {
         continueAfterFailure = false
@@ -54,12 +52,15 @@ final class SavePlaceTests: XCTestCase {
         XCTAssertFalse(isKept)
     }
 
-    @MainActor func testTheButtonsInTheHeadTakeTheirTaps() {
+    @MainActor func testItClosesAndShares() {
         continueAfterFailure = false
         openCard()
-        find("Close", in: app.buttons, beside: share)?.tap()
-        XCTAssertTrue(share.waitForNonExistence(timeout: 10))
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 10))
         openCard()
+        let share = app.buttons["Share"].firstMatch
+        // (at the end of a row that scrolls)
+        for _ in 0..<3 where !share.isHittable { start.swipeLeft() }
         share.tap()
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 20))
     }

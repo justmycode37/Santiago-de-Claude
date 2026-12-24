@@ -281,7 +281,7 @@ struct WorldNamesTests {
     }
 
     @Test func swisstoposSpotsAreDiscs() {
-        #expect(NameSign.discs("dot_dark_grey_4")?.map(\.size) == [4] && NameSign.discs("dark|circle_dark_grey_8")?.map(\.size) == [8, 5.5])
+        #expect(NameSign.discs("dot_dark_grey_4")?.map(\.size) == [4] && NameSign.discs("circle_dark_grey_8")?.map(\.size) == [8, 5.5])
         #expect(NameSign.discs("circle_circle_dark_grey_12")?.map(\.isLine) == [true, false, true, false] && NameSign.discs("dot_circle_dark_grey_12")?.map(\.size) == [12, 9.5, 6.5])
         #expect(NameSign.discs("box_white_grey_casing_3") == nil && NameSign.discs("dot_blue") == nil && NameSign.discs("") == nil)
     }

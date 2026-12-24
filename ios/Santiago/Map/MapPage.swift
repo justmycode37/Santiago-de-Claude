@@ -19,13 +19,10 @@ struct MapPage: View {
             .background { MapTraveller() }
             .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { sides = $0 }
             .onChange(of: insets, initial: true) { _, now in if let now { app.map.insets = now } }
-            .onChange(of: app.sheetHeight, initial: true) { was, now in cover(now, moves: was != now) }
+            .onChange(of: max(app.sheetHeight, app.hasBar ? MapBar.space + app.screen.foot : 0), initial: true) { was, now in cover(now, moves: was != now) }
             .onChange(of: isCovered, initial: true) { _, now in app.map.isCovered = now }
             .onChange(of: isAway, initial: true) { _, now in app.map.isAway = now }
             .onChange(of: app.locationNeeds, initial: true) { _, needs in app.location.want(needs, for: "app") }
-            // (not at first: after a fall the map begins flat although 3D is on, `MapModel.startAgain`)
-            .onChange(of: app.settings.settings.map3d) { _, on in app.map.in3D = on && MapModel.has3D }
-            .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
             // (not on the way: a trip goes through one tunnel after the other)
             .onChange(of: app.map.picturesMissed) { if !tracking.isTracking { app.journeys.say(String(localized: "The satellite view could not be loaded."), nil) } }
@@ -91,7 +88,7 @@ private struct MapTraveller: View {
     var body: some View {
         Color.clear
             .task { for await fix in Observations({ [location = app.location] in location.location }) where isSeen { hand(fix) } }
-            .task { for await heading in Observations({ [location = app.location] in location.heading }) where isSeen { app.map.facing = heading } }
+            .task { for await facing in Observations({ [location = app.location] in location.heading.map { MapModel.Facing(degrees: $0, spread: location.headingSpread) } }) where isSeen { app.map.facing = facing } }
             .onChange(of: phase) { _, now in if now == .active { hand(app.location.location) } }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in
                 app.map.showsUser = may

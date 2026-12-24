@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The screen for each route, in the sheet over the map or as a page over everything (`SheetRoute.sheet` says which).
+/// The screen for each route, in the sheet over the map, on a card at its place, or as a page over everything (`SheetRoute` says which).
 struct SheetDestination: View {
     let route: SheetRoute
 
@@ -12,7 +12,7 @@ struct SheetDestination: View {
         case .journeys: JourneysScreen()
         case .journeyDetail(let id): JourneyDetailScreen(journeyID: id).id(id) // (the next one instead of one that is cancelled: from its top)
         case .tracking(let id): TrackingScreen(journeyID: id)
-        case .departures(let stop): DeparturesScreen(stop: stop)
+        case .departures(let stop): StopBoard(stop: stop)
         case .events: EventsScreen()
         case .languageCourses: EventsScreen(topic: .language)
         case .event(let id): EventDetailScreen(eventID: id)
@@ -20,6 +20,8 @@ struct SheetDestination: View {
         case .vehicle(let key): VehicleCardScreen(key: key)
         case .stations3D: StationsScreen()
         case .line: LineCardScreen()
+        case .mapPlace(let place): MapPlaceCard(place: place)
+        case .pinMenu(let place): PinMenu(place: place)
         case .outdoor(let route): OutdoorDestination(route: route)
         }
     }

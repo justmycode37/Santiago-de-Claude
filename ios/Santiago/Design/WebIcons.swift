@@ -239,6 +239,9 @@ extension WebIcon {
         static let mask = WebIcon(width: 2, [.line("M4 5L20 5L20 12C20 16.418 16.418 20 12 20C7.582 20 4 16.418 4 12ZM8.5 10L8.51 10M15.5 10L15.51 10M9 14.5C9.759 15.361 10.852 15.854 12 15.854C13.148 15.854 14.241 15.361 15 14.5")])
         static let bread = WebIcon(width: 2, [.line("M5 11C5 8.515 8.134 6.5 12 6.5C15.866 6.5 19 8.515 19 11L19 19L5 19ZM9 9.5L9 12.5M12 9L12 12M15 9.5L15 12.5")])
         static let eye = WebIcon(width: 2, [.line("M2.5 12C2.5 12 6 5.5 12 5.5C18 5.5 21.5 12 21.5 12C21.5 12 18 18.5 12 18.5C6 18.5 2.5 12 2.5 12ZM9.5 12C9.5 13.381 10.619 14.5 12 14.5C13.381 14.5 14.5 13.381 14.5 12C14.5 10.619 13.381 9.5 12 9.5C10.619 9.5 9.5 10.619 9.5 12")])
+
+        /// By the names the places' data has.
+        static let named = ["calendar": calendar, "cross": cross, "wc": wc, "drop": drop, "hospital": hospital, "sign": sign, "bolt": bolt, "aed": aed, "tooth": tooth, "phone": phone, "shield": shield, "info": info, "people": people, "heart": heart, "mail": mail, "building": building, "briefcase": briefcase, "book": book, "glass": glass, "wifi": wifi, "brush": brush, "plug": plug, "lock": lock, "fork": fork, "icecream": icecream, "cup": cup, "bag": bag, "cart": cart, "bench": bench, "stall": stall, "shelter": shelter, "cash": cash, "tree": tree, "wheelchair": wheelchair, "elevator": elevator, "tactile": tactile, "sound": sound, "ticket": ticket, "bus": bus, "train": train, "bike": bike, "wrench": wrench, "car": car, "parking": parking, "swing": swing, "child": child, "school": school, "ball": ball, "star": star, "swim": swim, "bed": bed, "worship": worship, "bin": bin, "plane": plane, "castle": castle, "scissors": scissors, "tent": tent, "mask": mask, "bread": bread, "eye": eye]
     }
 
     /// src/app/journey-steps.ts: the steps of a followed journey

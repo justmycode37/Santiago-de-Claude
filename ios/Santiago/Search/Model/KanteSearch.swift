@@ -9,29 +9,28 @@ nonisolated enum KanteSearch {
         .cableway: "Cable car", .rack: "Rack railway", .lift: "Lift",
     ]
 
-    /// The engine's icon for a place → a glyph, and the kind of result it is. (None is a star: that one saves a place.)
-    static let engineIcons: [String: (symbol: String, kind: SearchKind)] = [
-        "restaurant": ("fork.knife", .food), "fast_food": ("fork.knife", .food), "cafe": ("cup.and.saucer", .cafe),
-        "bar": ("wineglass", .bar), "ice_cream": ("snowflake", .cafe), "bakery": ("birthday.cake", .cafe),
-        "grocery": ("cart", .shop), "mall": ("bag", .shop), "shop": ("bag", .shop),
-        "hairdresser": ("scissors", .shop), "pharmacy": ("cross", .health), "hospital": ("cross.case", .health),
-        "doctor": ("cross", .health), "dentist": ("mouth", .health), "hotel": ("bed.double", .bed),
-        "hut": ("house.lodge", .bed), "camping": ("tent", .bed), "museum": ("building.columns", .building),
-        "theatre": ("theatermasks", .building), "zoo": ("tree", .other), "castle": ("building.columns", .building),
-        "sight": ("binoculars", .building), "viewpoint": ("eye", .other), "worship": ("building.columns", .building),
-        "school": ("graduationcap", .building), "library": ("book", .building), "civic": ("building.columns", .building),
-        "police": ("shield", .building), "post": ("envelope", .building), "bank": ("banknote", .money),
-        "parking": ("parkingsign", .other), "car": ("car", .other), "bike": ("bicycle", .other),
-        "taxi": ("car", .other), "airport": ("airplane", .building), "info": ("info", .other),
-        "sport": ("figure.run", .sport), "swim": ("figure.pool.swim", .sport), "park": ("tree", .other),
-        "office": ("briefcase", .building),
+    /// The engine's icon for a place → its glyph, the colour of its disc, and the kind of result it is (the web's ENGINE_ICON).
+    static let engineIcons: [String: (glyph: String, tone: String, kind: SearchKind)] = [
+        "restaurant": ("fork", "tang", .food), "fast_food": ("fork", "tang", .food), "cafe": ("cup", "tang", .cafe),
+        "bar": ("glass", "rose", .bar), "ice_cream": ("icecream", "tang", .cafe), "bakery": ("bread", "tang", .cafe),
+        "grocery": ("cart", "rose", .shop), "mall": ("bag", "rose", .shop), "shop": ("bag", "rose", .shop),
+        "hairdresser": ("scissors", "rose", .shop), "pharmacy": ("cross", "tang", .health), "hospital": ("hospital", "tang", .health),
+        "doctor": ("cross", "tang", .health), "dentist": ("tooth", "tang", .health), "hotel": ("bed", "rose", .bed),
+        "hut": ("shelter", "rose", .bed), "camping": ("tent", "rose", .bed), "museum": ("building", "rose", .building),
+        "theatre": ("mask", "rose", .building), "zoo": ("tree", "sun", .other), "castle": ("castle", "rose", .building),
+        "sight": ("star", "rose", .building), "viewpoint": ("eye", "sun", .other), "worship": ("worship", "navy", .building),
+        "school": ("school", "navy", .building), "library": ("book", "navy", .building), "civic": ("building", "navy", .building),
+        "police": ("shield", "navy", .building), "post": ("mail", "navy", .building), "bank": ("cash", "sun", .money),
+        "parking": ("parking", "navy", .other), "car": ("car", "rose", .other), "bike": ("bike", "rose", .other), "taxi": ("car", "rose", .other),
+        "airport": ("plane", "navy", .building), "info": ("info", "navy", .other), "sport": ("ball", "sun", .sport),
+        "swim": ("swim", "sun", .sport), "park": ("tree", "sun", .other), "office": ("briefcase", "navy", .building),
     ]
     static let naturalIcons: [String: SearchKind] = ["city": .city, "village": .city, "mountain": .mountain, "water": .water, "nature": .nature]
 
     static func engineIcon(_ icon: String) -> (icon: SearchIcon?, kind: SearchKind?) {
         if let k = naturalIcons[icon] { return (k.icon, k) }
         guard let e = engineIcons[icon] else { return (nil, nil) }
-        return (SearchIcon(symbol: e.symbol), e.kind)
+        return (.glyph(e.glyph, on: e.tone), e.kind)
     }
 
     private static let poiKinds: [(String, SearchKind)] = [

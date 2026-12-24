@@ -155,13 +155,8 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(s.find(zoo)?.role, .fav)
         s.setRole(.home, zoo)
         XCTAssertEqual(s.find(zoo)?.role, .home)
-        XCTAssertTrue(s.retitle(zoo, "Zoo Zürich"))
-        XCTAssertNil(s.find(zoo))
-        var named = zoo
-        named.title = "Zoo Zürich"
-        XCTAssertEqual(s.find(named)?.role, .home)
         s.remove(s.list[0].id)
-        XCTAssertEqual(s.find(named)?.role, .fav, "the star it had")
+        XCTAssertEqual(s.find(zoo)?.role, .fav, "the star it had")
     }
 
     func testStoredDataThatIsNotRight() {

@@ -41,7 +41,7 @@ struct FanMenuButton: View {
             }
             .animation(WebCurve.spring.animation(0.25), value: isOpen)
         }
-        .buttonStyle(FabStyle(haptic: nil)) // (felt as it opens: `AppModel.menu`)
+        .buttonStyle(FabStyle(haptic: isOpen ? .select : nil)) // (that it opens is felt by `AppModel.menu`)
         .accessibilityLabel(isOpen ? "Close" : "Menu")
         .accessibilityFocused($isFocused)
         .onChange(of: isOpen) { _, isOpen in if !isOpen { isFocused = true } }

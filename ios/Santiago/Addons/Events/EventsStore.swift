@@ -124,12 +124,12 @@ final class EventsStore {
         let lonSpan = box.east - box.west
         guard lonSpan > 0 else { return [] }
         let pointsPerDegree = width / lonSpan
-        let room = 44.0 // a marker's width plus a little air
+        let room = MapIcon.eventRoom
         var shown: [(venue: EventVenue, x: Double, y: Double)] = []
         for v in venues {
             let x = (v.coordinate.longitude - box.west) * pointsPerDegree
             let y = (box.north - v.coordinate.latitude) * pointsPerDegree / max(cos(v.coordinate.latitude * .pi / 180), 0.2)
-            if let i = shown.firstIndex(where: { abs($0.x - x) < room && abs($0.y - y) < room }) {
+            if let i = shown.firstIndex(where: { abs($0.x - x) < room.width && abs($0.y - y) < room.height }) {
                 // at the closest zoom keep even adjacent doors reachable from the event page
                 if zoom >= 20 { shown[i].venue.events.append(contentsOf: v.events) }
                 continue

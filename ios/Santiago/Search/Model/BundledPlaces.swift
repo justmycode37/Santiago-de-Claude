@@ -182,7 +182,7 @@ nonisolated enum BundledPlaces {
         for (key, value) in [(PlaceInfo.openingHours, x.h), (PlaceInfo.phone, x.p), (PlaceInfo.website, x.u)] { r.info[key] = value }
         r.openNow = open?.open
         r.openText = open?.text ?? ""
-        r.iconOverride = SearchIcon(symbol: PlaceGlyph.symbol(p.category.glyph))
+        r.iconOverride = .glyph(p.category.glyph, on: p.category.group)
         return r
     }
 }

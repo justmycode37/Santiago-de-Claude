@@ -37,7 +37,7 @@ nonisolated enum SearchCategories {
 
     /// For newcomers: the offices they deal with, and the language courses (the community events).
     static let newcomer: [SearchCategory] = [
-        .init(key: "language", label: "Language courses", icon: .init(symbol: "character.book.closed"), newcomer: true,
+        .init(key: "language", label: "Language courses", icon: .language, newcomer: true,
               opensEvents: true, subtitle: "Show them on the map", words: [
                 "language course", "language courses", "language cafe", "german course", "german courses", "learn german", "learn french",
                 "deutschkurs", "deutschkurse", "sprachkurs", "sprachkurse", "cours de francais", "corso di italiano", "integration course"]),
@@ -45,7 +45,7 @@ nonisolated enum SearchCategories {
     ]
 
     /// The hiking add-on's (src/extensions/hiking/index.ts).
-    static let hikes = SearchCategory(key: "hikes", label: "Hikes", icon: .init(symbol: "figure.hiking"), opensHikes: true, subtitle: "Hiking routes and your GPX tracks",
+    static let hikes = SearchCategory(key: "hikes", label: "Hikes", icon: .hiking, opensHikes: true, subtitle: "Hiking routes and your GPX tracks",
                                       words: ["hike", "hikes", "hiking", "wandern", "wanderung", "wanderweg", "randonnée", "escursione", "trail", "gpx"])
 
     /// `events`: the add-on "Community events" is on; the language courses are its category.
@@ -66,7 +66,7 @@ nonisolated enum SearchCategories {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = SwissTime.zone
         let hour = cal.component(.hour, from: date)
-        return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], order(hour: hour).compactMap { byKey($0) } + (hiking ? [hikes] : []))
+        return (wantsNewcomer ? newcomer.filter { events || !$0.opensEvents } : [], (hiking ? [hikes] : []) + order(hour: hour).compactMap { byKey($0) })
     }
 
     /// What was typed, as a category: ours by name or word, else any kind of place the place search knows ("dentist").
