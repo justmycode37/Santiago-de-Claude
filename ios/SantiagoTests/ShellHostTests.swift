@@ -281,16 +281,30 @@ final class ShellHostTests: XCTestCase {
     }
 
     /// Under a guide or a vehicle the map goes along with, a list of journeys that changes does not take it.
-    func testWhoTheMapGoesWith() {
-        let app = AppModel()
+    func testWhenATripMayMoveTheMap() {
+        let app = AppModel(), bern = AppPlace(name: "Bern", coordinate: .init(latitude: 46.95, longitude: 7.44), kind: .stop)
         app.page = .map
-        app.paths[.map] = [.journeys, .journeyDetail("a")]
-        XCTAssertFalse(app.followsOnMap(vehicle: "1|2"))
-        app.paths[.map] = [.journeys, .tracking("a"), .departures(AppPlace(name: "Bern", coordinate: .init(latitude: 46.95, longitude: 7.44), kind: .stop))]
-        XCTAssertTrue(app.followsOnMap(vehicle: nil))
-        app.paths[.map] = [.journeys, .vehicle("1|2")]
-        XCTAssertTrue(app.followsOnMap(vehicle: "1|2"))
-        XCTAssertFalse(app.followsOnMap(vehicle: nil), "only looked at")
+        for (path, may) in [
+            ([], false),
+            ([.journeys], true),
+            ([.journeys, .journeyDetail("a")], true),
+            ([.journeys, .journeyDetail("a"), .tracking("a")], false),
+            ([.journeys, .journeyDetail("a"), .tracking("a"), .departures(bern)], false),
+            // (a new trip, asked for from a guide)
+            ([.tracking("a"), .place(bern), .journeys], true),
+            ([.tracking("a"), .place(bern), .journeys, .tracking("b")], false),
+            // (followed or only looked at)
+            ([.journeys, .journeyDetail("a"), .vehicle("1|2")], false),
+            ([.vehicle("1|2"), .journeys], true),
+            ([.journeys, .journeyDetail("a"), .departures(bern)], false),
+            ([.journeys, .place(bern)], false),
+        ] as [([SheetRoute], Bool)] {
+            app.paths[.map] = path
+            XCTAssertEqual(app.tripHasMap, may, "\(path)")
+        }
+        app.paths[.map] = [.journeys]
+        app.page = .now
+        XCTAssertFalse(app.tripHasMap)
     }
 
     /// (what the app says for a moment stands over the strip, wherever that is there)
