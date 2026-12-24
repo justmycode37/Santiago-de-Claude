@@ -98,7 +98,9 @@ final class FareStore {
     func clear() {
         trips = []
         saveTrips()
-        defaults.removeObject(forKey: Stored.damaged(Self.tripsKey))
+        // (and what was put aside; of a profile only what could be read stays, or the next start would put it aside again)
+        if defaults.object(forKey: Stored.damaged(Self.profileKey)) != nil { saveProfile() }
+        for key in [Self.tripsKey, Self.profileKey] { defaults.removeObject(forKey: Stored.damaged(key)) }
     }
 
     /// What the suggestions say for the trips kept.

@@ -221,6 +221,9 @@ final class FaresTests: XCTestCase {
         XCTAssertEqual(p.hasHalfFare, true)
         XCTAssertEqual(p.saver?.full, 800)
         XCTAssertEqual(d.data(forKey: aside), old)
+        FareStore(defaults: d).clear()
+        XCTAssertEqual(FareStore(defaults: d).profile, p)
+        XCTAssertNil(d.data(forKey: aside), "gone, also after the next start")
     }
 
     func testRouteFareIsTheLatestTripOnTheRoute() {
