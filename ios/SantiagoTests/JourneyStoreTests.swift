@@ -1032,7 +1032,7 @@ final class JourneyStoreTests: XCTestCase {
 
         try await asks(3)
         XCTAssertGreaterThanOrEqual(asked, 3)
-        app.path = [.events]
+        app.path = [.stations3D]
         try await Task.sleep(for: .milliseconds(500)) // (SwiftUI has seen it)
         let before = asked
         try await Task.sleep(for: .milliseconds(500))
