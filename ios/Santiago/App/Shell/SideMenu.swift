@@ -57,7 +57,7 @@ private struct SideMenuList: View {
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])
                 }
                 Text("More").font(.subheadline.weight(.medium)).foregroundStyle(isOnPhoto ? .primary : .secondary) // (grey is too weak over snow)
-                   .modifier(MenuWords(name: "More", menu: menu)).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+                    .modifier(MenuWords(name: "More", menu: menu)).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
                 MenuRow("Stations in 3D", symbol: "cube.transparent", menu: menu) { menu.close(); with(.station3D) { app.open(.stations3D) } }
                 if Self.hasCamera { MenuRow("AR camera", symbol: "camera.viewfinder", menu: menu) { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } } }
                 MenuRow("Follow a train", symbol: "tram", menu: menu) { menu.close(); followATrain() }
@@ -73,7 +73,7 @@ private struct SideMenuList: View {
             .padding(.top, 38)
             .padding(.bottom, Self.clear + 30)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .shadow(color: isOnPhoto ? .black.opacity(0.4) : .clear, radius: 7)
+            .shadow(color: isOnPhoto ? .black.opacity(0.6) : .clear, radius: 7)
             .coordinateSpace(.named(MenuWords.space))
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { menu.wordsTop = $0 }
         }
