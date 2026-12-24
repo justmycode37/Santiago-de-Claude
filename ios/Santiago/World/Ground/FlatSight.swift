@@ -48,6 +48,11 @@ final class FlatSight {
     /// The ground has pictures of its own everywhere, the map looks different now, or nobody looks at 3D any more.
     func leave() { (used, coming, spare, isWhole, isNew, isOver) = (nil, nil, nil, false, false, false) }
 
+    /// No more are taken for now, or memory is short: the second one goes, a screen's worth. The one in use stays.
+    func rests() { (coming, spare) = (nil, nil) }
+    /// How many it keeps, for the tests.
+    var kept: Int { (used == nil ? 0 : 1) + (spare == nil ? 0 : 1) }
+
     /// In the map's pass: all that is drawn by now.
     func take(_ e: any MTLRenderCommandEncoder, _ camera: MapCamera, pixels: SIMD2<Int>, ground: Int) {
         guard let program, let to = room(pixels) else { return }

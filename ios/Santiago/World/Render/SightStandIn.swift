@@ -42,7 +42,10 @@ final class SightStandIn: NSObject, MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         let all = style.layers, over = MapStyle.overGround(all)
         for l in all[(all.firstIndex { $0 === over } ?? all.count)...] { style.removeLayer(l) }
+        // (the first map may have drawn before this one's style was there, and stand still by now)
+        let isAlong = look.isAlong
         look = Look(identifier: "stand-in")
+        look.isAlong = isAlong
         look.done = { [weak self] in self?.copied($0, $1, isWhole: $2) }
         style.addLayer(look)
         WorldStages.reach("stand-in's style", !all.isEmpty)
