@@ -3,6 +3,7 @@ import CoreLocation
 import Foundation
 import Metal
 import simd
+import Synchronization
 import Testing
 @testable import Santiago
 
@@ -329,11 +330,11 @@ struct WorldNamesTests {
 
     /// What is asked of a `NameMaker`, with tiles and letters that are there.
     private static func ask(_ zoom: Double, at time: Double, _ tiles: [TileKey: TileBlob], nothing: Set<TileKey> = [], fonts: [Int] = Array(NameStyle.fonts.indices), style: String = "ground-light",
-                            shownAt: Double = 0, generation: Int = 0) throws -> NameMaker.Ask {
+                            shownAt: Double = 0, generation: Int = 0, land: Double = 800, isCalm: Bool = false) throws -> NameMaker.Ask {
         GroundDrawing.folder = folder
         let font = try #require(try GlyphSource().decode(letters(), TileKey(0, 0, 0)))
         return NameMaker.Ask(frame: frame(zoom: zoom, pitch: 50, time: time), style: style, tiles: tiles, nothing: nothing, letters: Dictionary(uniqueKeysWithValues: fonts.map { (TileKey($0, 0, 0), font) }), noLetters: [], signs: [], labels: [],
-                             land: { _ in 800 }, shownAt: shownAt, generation: generation)
+                             land: { _ in land }, shownAt: shownAt, generation: generation, isCalm: isCalm)
     }
     private static func blob(_ things: [Thing]) throws -> TileBlob { try #require(try VectorSource(name: "base").decode(packed(things), key)) }
     private static func answer(_ maker: NameMaker, _ a: NameMaker.Ask) async throws -> NameMaker.Answer { try #require(await maker.make(a)) }
@@ -368,6 +369,42 @@ struct WorldNamesTests {
         // (only where the finer one is not there: that one knows better)
         let known = try await Self.answer(maker, Self.ask(near, at: 6, coarse, nothing: filled.keys, shownAt: 5))
         #expect(known.batch.map(Self.stay) == 0 && !known.used.contains(up))
+    }
+
+    /// Finer land comes: a name goes to its new height softly, as the map's own signs do, also when still finer land comes on its way; with Reduce Motion it is there at once.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameGoesSoftlyToFinerLand() async throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), maker = NameMaker(device), tiles = [Self.key: try Self.blob([Self.quarter("ABCDE", 0, 0)])]
+        func names(_ time: Double, _ land: Double, shownAt: Double, isCalm: Bool = false) async throws -> NameBatch? { try await Self.answer(maker, Self.ask(14.5, at: time, tiles, shownAt: shownAt, land: land, isCalm: isCalm)).batch }
+        let first = try #require(try await names(1, 800, shownAt: 0)), n = try #require(first.names.first)
+        #expect(n.z == 800 && n.off == 0 && !first.isMoving, "one that comes is where it belongs")
+        let lower = try #require(try await names(2, 772, shownAt: 1)), l = try #require(lower.names.first)
+        #expect(l.z == 772 && l.off == 28 && l.moved < 0 && lower.isMoving)
+        // half way there: 786
+        let on = try #require(try await names(3.15, 774, shownAt: 3)), o = try #require(on.names.first)
+        #expect(o.z == 774 && abs(o.off - 12) < 0.01 && o.moved < 0)
+        #expect(try await names(9, 774, shownAt: 4) == nil, "it is there: nothing has changed")
+        let little = try #require(try await names(10, 774.3, shownAt: 4)?.names.first)
+        #expect(little.off == 0, "nobody sees that")
+        let calm = try #require(try await names(11, 800, shownAt: 10, isCalm: true)), c = try #require(calm.names.first)
+        #expect(c.z == 800 && c.off == 0 && !calm.isMoving)
+    }
+
+    /// Height of the land that changes.
+    private nonisolated final class Ground: Sendable {
+        let height = Mutex(800.0)
+        func now() -> Double { height.withLock { $0 } }
+    }
+    /// On a map at rest frames follow until the name is there.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func aNameIsSeenAtItsNewHeight() async throws {
+        let part = NamePart(), ground = Ground()
+        let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)])) { $0.add(GridPart(Self.valley, height: 800, heights: { _ in ground.now() })); $0.add(part) }
+        let p = try #require(made), camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+        #expect(await p.rest(camera) { part.isSettled && Self.letters(p, at: 0) > 0.4 })
+        ground.height.withLock { $0 += 43 }
+        _ = part.stand(beside: [], labels: [CGRect(x: 0, y: 0, width: 4, height: 4)])
+        // (20 points higher)
+        let up = try #require(p.renderer.frame.map { 43 * MapCamera.pointsPerMetre($0.middle.latitude, 15) * sin(50 * .pi / 180) })
+        #expect(await p.rest(camera) { Self.letters(p, at: -up) > 0.4 && Self.letters(p, at: 0) < 0.1 }, "\(Self.letters(p, at: -up))")
     }
 
     /// The same name further along the street, or in a part of the map that is there already, takes nobody's place; close by it does. And far above, a street's name is not left standing.
