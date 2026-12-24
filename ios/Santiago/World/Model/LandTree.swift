@@ -145,7 +145,7 @@ nonisolated struct LandTree: Sendable {
             if len > 1 { ahead = simd_dot(to / len, panDir) }
         }
         let r = Double(TileQueue.rank(away: min(d, 8000), side: side, ahead: ahead))
-        if isPredicted { return Float(2200 + Double(level - 10) * 200 + r * 0.15) }
+        if isPredicted { return Float(6000 + Double(level - 10) * 300 + r * 0.25) }
         if level <= 14 { return Float(50 + Double(level - 10) * 110 + r * 0.05) }
         return Float(1600 + Double(level - 15) * 400 + r * 0.20)
     }

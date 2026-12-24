@@ -472,7 +472,9 @@ import Testing
             let mid = ground.midpoint(Int(w.key.x), Int(w.key.y))
             guard let pt = bf.point(mid) else { continue }
             let nx = abs(Double(pt.x) / Double(bf.size.width) * 2 - 1)
-            if nx < 0.15 { centerSample = (away, w.rank) } else if nx > 0.8 { edgeSample = (away, w.rank) }
+            let ny = abs(Double(pt.y) / Double(bf.size.height) * 2 - 1)
+            let side = max(nx, ny)
+            if side < 0.25 { centerSample = (away, w.rank) } else if side > 0.8 { edgeSample = (away, w.rank) }
         }
         let c = try #require(centerSample), e = try #require(edgeSample)
         #expect(c.rank / Float(c.away) < e.rank / Float(e.away) * 0.85, "center cell should have strictly lower rank/distance ratio than edge cell")
