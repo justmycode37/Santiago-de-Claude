@@ -130,8 +130,8 @@ private struct SmallVehicleCard: View {
         SmallCard(Text(verbatim: headsign)) {
             if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)) }
         } buttons: {
-            RoundButton(isFollowed ? "stop.fill" : "dot.viewfinder", label: isFollowed ? "Stop following" : "Follow", isMain: !isFollowed) {
-                Haptics.play(.select)
+            RoundButton("dot.viewfinder", label: isFollowed ? "Stop following" : "Follow", isMain: isFollowed) { // (filled while it is on, as the tall card's chip)
+                Haptics.play(.toggle(!isFollowed))
                 if isFollowed { vehicles.stopFollowing() } else { vehicles.follow(key) }
             }
         }
