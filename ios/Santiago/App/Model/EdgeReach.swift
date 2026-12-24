@@ -25,8 +25,8 @@ nonisolated enum EdgeReach {
     /// How much of the page's colour is over the edge of the screen.
     static let colour: CGFloat = 0.86
     /// Over an aerial photo instead: the blur's radius (on the pages' colour it is as strong as the system's), and how much black is over it,
-    /// so much that white is read over snow too.
-    static let radius: CGFloat = 5, shade: CGFloat = 0.5
+    /// just so much that white is read over the whitest snow.
+    static let radius: CGFloat = 5, shade: CGFloat = 0.45
     /// How white the tabs are that are not chosen: the system's grey is too faint where the edge only begins, over snow.
     static let quiet: CGFloat = 0.72
 
