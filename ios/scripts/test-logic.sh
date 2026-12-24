@@ -57,7 +57,7 @@ both() {
   local ok=0
   swift test "$@" --skip "$one" || ok=$?
   # (it did not build: there is nothing new to run)
-  [ $ok = 0 ] || grep -q "Test run with" "$log" || return $ok
+  [ $ok = 0 ] || grep -aq "Test run with" "$log" || return $ok
   swift test --skip-build --no-parallel "$@" --skip "^(?!.*$one)" || ok=$?
   return $ok
 }
@@ -72,9 +72,9 @@ while :; do
   done
   sleep 3
 done
-grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
-grep -E "Executed [0-9]+ tests?" "$log" | grep -v "Executed 0 tests" | tail -1 || true
-grep -E "Test run with" "$log" || true
+grep -aE "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
+grep -aE "Executed [0-9]+ tests?" "$log" | grep -av "Executed 0 tests" | tail -1 || true
+grep -aE "Test run with" "$log" || true
 # (a test that this Mac cannot do passes without having looked at anything: it says so)
 grep -aE "^NOT TESTED" "$log" | sort | uniq -c || true
 [ $ok = 0 ] || echo "FAILED ($ok), all of it: $log"
