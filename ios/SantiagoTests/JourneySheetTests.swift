@@ -80,6 +80,37 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual([t.head(c).times, t.head(c).summary, t.row(c).duration], ["12:00 – 13:31", "1 h 31 min · Direct", "1 h 31 min"])
     }
 
+    /// The engine's walk to another platform is the journey's own then, which the map draws; what it was planned with stays known.
+    func testTheEnginesWalkIsOnTheMapsJourneyToo() throws {
+        var t = timeline(), watch = WalkWatch(t)
+        let walk = Kante_V1_Walk.with { $0.durationS = 420; $0.distanceM = 500; $0.geometry = Polyline.encode([north(5000), north(5100), north(5300)]) }
+        let change = try XCTUnwrap(t.steps.firstIndex { $0.kind == .change }), planned = try XCTUnwrap(t.journey.parts[2].walk)
+        watch.answered(change, walk, in: &t, speed: 1.2)
+        let new = try XCTUnwrap(t.journey.parts[2].walk)
+        XCTAssertEqual(new.geometry, walk.geometry)
+        XCTAssertEqual([new.dep, new.arr], [Fx.at(40), Fx.at(47)], "it starts where the train arrives")
+        XCTAssertEqual(new.kind, .transfer)
+        XCTAssertEqual(t.journey.plannedParts[2].walk, planned)
+        watch.answered(change, nil, in: &t, speed: 1.2)
+        XCTAssertEqual(t.journey.parts[2].walk, new, "no answer changes nothing")
+        // to the train: there when it had to be
+        watch.answered(0, walk, in: &t, speed: 1.2)
+        XCTAssertEqual(t.journey.parts[0].walk.map { [$0.dep, $0.arr] }, [Fx.at(2), Fx.at(9)])
+    }
+
+    /// Over midnight, and in the nights when the clocks change: the time that really passes.
+    func testALengthOverMidnightAndTheChangeOfTheClocks() throws {
+        func length(_ from: String, _ to: String) throws -> String {
+            func at(_ s: String) throws -> Double { try XCTUnwrap(try? Date(s, strategy: .iso8601)).timeIntervalSince1970 }
+            return SwissTime.shortDuration(from: try at(from), to: try at(to))
+        }
+        XCTAssertEqual(try length("2026-12-08T23:48:50+01:00", "2026-12-09T00:21:10+01:00"), "33 min")
+        // (02:00 is 03:00 on 28 March 2027, and 03:00 is 02:00 on 31 October 2027)
+        XCTAssertEqual(try length("2027-03-28T01:50:40+01:00", "2027-03-28T03:10:20+02:00"), "20 min", "01:50 – 03:10")
+        XCTAssertEqual(try length("2027-10-31T02:50:40+02:00", "2027-10-31T02:10:20+01:00"), "20 min", "02:50 – 02:10")
+        XCTAssertEqual(try length("2027-10-31T01:30:00+02:00", "2027-10-31T03:30:00+01:00"), "3 h", "01:30 – 03:30")
+    }
+
     func testARide() {
         let r = ride(timeline(), 0, ctx(0))
         XCTAssertEqual(r.parts.map(\.summary), ["2 stops · 30 min"])

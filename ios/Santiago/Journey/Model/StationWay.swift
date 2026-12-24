@@ -100,12 +100,7 @@ nonisolated struct StationWay: Sendable {
         if old.hasStartDoor { out.startDoor = old.startDoor }
         out.noStepFreeDoor = old.noStepFreeDoor
         if old.hasOfficialMinS { out.officialMinS = old.officialMinS }
-        // a walk to a ride still ends when it did; any other starts when it did
-        let all = UInt32(max(0, seconds))
-        switch old.kind {
-        case .access, .fromVia, .direct: (out.arr, out.dep) = (old.arr, old.arr >= all ? old.arr - all : 0)
-        default: (out.dep, out.arr) = (old.dep, old.dep + all)
-        }
+        out.takeTimes(of: old)
         return out
     }
 
@@ -141,7 +136,30 @@ nonisolated struct StationWay: Sendable {
     }
 }
 
+nonisolated extension Kante_V1_Walk {
+    /// In the place of `old`: a walk to a ride still ends when it did; any other starts when it did.
+    mutating func takeTimes(of old: Kante_V1_Walk) {
+        let all = UInt32(max(0, durationS))
+        switch old.kind {
+        case .access, .fromVia, .direct: (arr, dep) = (old.arr, old.arr >= all ? old.arr - all : 0)
+        default: (dep, arr) = (old.dep, old.dep + all)
+        }
+    }
+}
+
 nonisolated extension JourneyTimeline {
+    /// The engine's walk to another platform on the journey too, which the map draws. (One from where the traveller is has its own line there.)
+    mutating func takeEngineWalk(_ walk: Kante_V1_Walk, for i: Int) {
+        guard steps.indices.contains(i), steps[i].reroute == nil, steps[i].walks.count == 1, WalkParts(walk) != nil, let p = JourneyStations.part(ofStep: i, in: self),
+              let old = journey.parts[p].walk else { return }
+        var walk = walk
+        walk.kind = old.kind
+        if !walk.hasFrom { walk.from = old.from }
+        if !walk.hasTo { walk.to = old.to }
+        walk.takeTimes(of: old)
+        setWalk(walk, part: p)
+    }
+
     /// Puts the station's way on walk `i`: its line, time and directions, on the journey the map draws and the followed trip is made of too.
     mutating func takeStationWay(_ way: StationWay, for i: Int, speed: Double) {
         guard steps.indices.contains(i), steps[i].isFoot, let old = steps[i].walks.last ?? bareWalk(i) else { return }

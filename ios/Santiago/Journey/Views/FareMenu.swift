@@ -23,7 +23,8 @@ struct FarePrice: View {
         if let shown = quote?.text(halfFare: half) ?? quote?.text(halfFare: !half) {
             Button { isOpen = true } label: {
                 Text("\(Text(verbatim: shown.price).fontWeight(.semibold).monospacedDigit())  \(Text(verbatim: shown.rate).foregroundStyle(.secondary))")
-                    .font(.footnote).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 4).padding(.vertical, 2)
+                    // (two lines with large text: what it is reduced by is always read)
+                    .font(.footnote).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.vertical, 2)
             }
             .buttonStyle(.glass)
             .foregroundStyle(.primary)

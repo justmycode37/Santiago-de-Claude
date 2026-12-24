@@ -228,7 +228,11 @@ struct JourneysScreen: View {
         var made = JourneyListModel.rows(store.journeys.compactMap { store.timelines[$0.id] }, meetings: meetings, all: store.join?.all == true,
                                          open: store.selectedID, onboard: store.onboardJourney.map { [$0.id] } ?? [], spans: spans, ctx)
         let shown = made.rows.compactMap(\.meeting), alerts = made.rows.compactMap(\.alert?.text), texts = OperatorTexts.shared
-        for i in made.rows.indices { if let text = made.rows[i].alert?.text { made.rows[i].alert?.text = texts.shown(text) } }
+        for i in made.rows.indices {
+            guard let text = made.rows[i].alert?.text else { continue }
+            made.rows[i].alert?.text = texts.shown(text)
+            made.rows[i].isAlertTranslated = texts.isTranslated(text)
+        }
         return VStack(alignment: .leading, spacing: isPage ? 0 : 4) {
             ForEach(made.rows) { row in
                 if let day = row.day {

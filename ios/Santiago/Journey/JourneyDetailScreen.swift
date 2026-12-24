@@ -9,6 +9,7 @@ struct JourneyDetailScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
+    @Environment(SearchStore.self) private var search
     @Environment(OnboardStore.self) private var onboard
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
 
@@ -70,7 +71,7 @@ struct JourneyDetailScreen: View {
         }
         .onChange(of: store.stepWanted) { _, _ in takeStep() }
         // (its live times stand still meanwhile)
-        .onChange(of: app.isLookedAt(page)) { _, isBack in if isBack { Task { await store.poll() } } }
+        .onChange(of: app.isLookedAt(page, search)) { _, isBack in if isBack { Task { await store.poll() } } }
         .onDisappear { if !isPage { store.focusedPart = nil } }
     }
 
