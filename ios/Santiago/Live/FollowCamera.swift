@@ -8,19 +8,7 @@ import UIKit
 @Observable
 final class FollowCamera {
     enum State { case off, on, paused }
-    /// Where the traveller is, and what they are on.
-    struct Here {
-        var position: CLLocationCoordinate2D
-        var onRide = false
-        /// Which way the trip goes there.
-        var bearing: Double?
-        /// The ride under way: from boarding to getting off (m), and its stops.
-        var span: (metres: Double, stops: Int)?
-        /// On foot: how far it is to the next bend of the way (m).
-        var bend: Double?
-        /// Nothing newer has come for a while: good enough to stay at, not to go to.
-        var isOld = false
-    }
+    typealias Here = FollowCam.Here
 
     private(set) var state = State.off
     /// The map is where they are, not on its way to a position that has yet to come.
@@ -120,7 +108,7 @@ final class FollowCamera {
             release(held, zoom)
         }
         trustsCompass = FollowCam.trusts(spread: app.location.headingSpread, before: trustsCompass)
-        let facing = app.location.heading.map { FollowCam.Heading(deg: $0, spread: app.location.headingSpread) }.flatMap { trustsCompass || here.bearing == nil ? $0 : nil }
+        let facing = app.location.heading.map { FollowCam.Heading(deg: $0, spread: app.location.headingSpread) }.flatMap { trustsCompass || (here.bearing == nil && !here.isOld) ? $0 : nil }
         // (where they are not yet, it does not matter how they hold the phone)
         let way = now == nil ? nil : FollowCam.heading(onRide: here.onRide, course: course(), compass: facing)
         var turn = aim?.bearing ?? view.heading
