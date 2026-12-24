@@ -225,11 +225,11 @@ December 2026: half stray under 0.4 % of the picture's width; the worst, 7 %, ar
 inverse-distance fit before it bent them twice as much). You get a dot only within 1.5 km of a control point and on
 the picture (further, a perspective painting may not show the place: the dot landed in its sky); an area can reach
 beyond its map (Corvatsch is not on Corviglia's). Area boxes overlap (Davos: Parsenn, Jakobshorn, Schatzalp…), so of
-the maps of the areas you are in (their box, plus `REACH_M`, 300 m north–south) the button opens one that has you on
-its picture, of several the one whose points' centre is nearest; else the first map of the best area, the one with
-the nearest lift or run (while its file loads: a box that has you without the margin, then the smallest), and none if
-it has none: not a neighbour's (`pickMap`). Over every lift vertex of `ski/` (December 2026): no area got another's
-map or link.
+the areas you are in (their box, plus `REACH_M`, 300 m north–south), the one with the nearest lift or run first (while
+its file loads: a box that has you without the margin, then the smallest), the button opens the first that has you on
+a picture, of its panels the one whose points' centre is nearest; else the first map of the best area, and none if it
+has none: not a neighbour's (`pickMap`). Over every lift vertex and every fourth run vertex of the areas in the list
+(December 2026): no area got another's map or link.
 
 To add an area: download the picture, read the pixel of at least 8 well-spread lift stations (a lift's first point
 in `ski/<id>.json` is its valley station, its last its top station), then draw where the fit puts the other

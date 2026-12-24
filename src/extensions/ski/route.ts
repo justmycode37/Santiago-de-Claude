@@ -114,7 +114,7 @@ export function onMap(m: PisteMap, p: LngLat): [number, number] | null {
 export function pickMap(maps: Record<string, AreaMaps>, ids: string[], p: LngLat): { id: string; m: PisteMap | MapLink } | null {
   let first: { id: string; m: PisteMap | MapLink } | null = null, best: { id: string; m: PisteMap | MapLink } | null = null, bd = Infinity;
   const k = cosLat(p[1]);
-  for (const id of ids) for (const m of [maps[id] ?? []].flat()) {
+  for (const id of ids) if (!best) for (const m of [maps[id] ?? []].flat()) {
     if (id === ids[0]) first ??= { id, m };
     if (!('p' in m) || !onMap(m, p)) continue;
     const avg = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;

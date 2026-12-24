@@ -508,7 +508,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
   const bent: PisteMap = { ...flat, p: flat.p.map((q, i) => (i === 4 ? [q[0], q[1], q[2] + 40, q[3]] : q)) }, half = SKI.mapPixel(bent, [8.01, 46.005]);
   const col: PisteMap = { ...flat, p: [0, 1, 2, 3, 4].map((i) => [8 + i * 0.005, 46 + i * 0.003, 100 + i * 200, 100 + i * 150]) };
   const mvMap: PisteMap = { ...flat, p: flat.p.map(([lon, ...q]) => [lon + 0.01, ...q] as [number, number, number, number]) };
-  const pickM = (ids: string[], ll: ExtLL) => ((x) => x && x.id + (x.m === mvMap ? ':moved' : ''))(SKI.pickMap({ x: flat, z: [{ url: 'l' }, mvMap], l: { url: 'l' } }, ids, ll));
+  const pickM = (ids: string[], ll: ExtLL) => ((x) => x && x.id + (x.m === mvMap ? ':moved' : ''))(SKI.pickMap({ x: flat, z: [{ url: 'l' }, mvMap], w: [flat, mvMap], l: { url: 'l' } }, ids, ll));
   const big = { id: 'big', b: [7.99, 46, 8.03, 46.03] as [number, number, number, number] }, small = { id: 'small', b: [8, 46, 8.01, 46.01] as [number, number, number, number] };
   const at = (loaded: [string, SkiArea][], ll: ExtLL = [8.005, 46.005], m = 0) => SKI.areasAt([big, small], new Map(loaded), ll, m).map((a) => a.id).join();
   const bigD: SkiArea = { ...area(), b: big.b, pistes: [{ d: 'easy', c: [[8.005, 46.006], [8.005, 46.004]] }], lifts: [] };
@@ -572,7 +572,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
     valley(trip(rPart('B', 'Village')), trip(rPart('FUN', 'Foot'), rPart('IR', 'City'))), valley(trip(wlk), trip(rPart('B', 'Village'), rPart('GB', 'Up'))),
     hm(SC.downAt({ date: '', time: '' }, d13('11:00') + 20_000, 840)), hm(SC.downAt({ date: '', time: '' }, d13('23:50'), 900)),
     hm(SC.downAt({ date: '2026-12-14', time: '09:00' }, d13('23:50'), 600)), hm(SC.downAt({ date: '', time: '08:00' }, d13('11:00'), 600)),
-    pickM(['x', 'z'], [8.012, 46.005]), pickM(['x', 'z'], [7.99, 46.005]), pickM(['x', 'l'], [7.95, 46.005]), pickM(['x'], [9, 47]),
+    pickM(['x', 'z'], [8.012, 46.005]), pickM(['w'], [8.012, 46.005]), pickM(['w'], [7.99, 46.005]), pickM(['x', 'l'], [7.95, 46.005]), pickM(['x'], [9, 47]),
     pickM(['z', 'x'], [9, 47]), pickM(['l', 'x'], [9, 47]), pickM(['l', 'x'], [8, 46.005]), pickM(['y'], [8, 46.005]), pickM(['y', 'l'], [9, 47]), pickM(['y', 'x'], [8, 46.005]),
     at([['big', bigD], ['small', smD]]), at([]), at([['small', smD]]), at([], [8.0105, 46.005], 0.001), at([], [9, 47]), at([], [8.0312, 46.005], 0.001),
     pickA([B, A], [], S, inB), pickA([B, A], [], inB, V), pickA([A], [B], inB, V), pickA([A], [B], null, V),
@@ -582,7 +582,7 @@ test('Ski router, waits, tracking, Ski down/there, piste maps, overlap & pickAre
     on([B], S, inB, inB), on([A], S, [9, 47], null), on([A], null, [9, 47], V), on([A], null, null, V), on([A], null, V, null)],
   [{ '2026-12-12': { novice: { s: 10, m: 50, top: 20 } } }, 40, 36, 80, 5, 'Valley', 'Foot', null,
     '2026-12-13 11:15', '2026-12-14 00:05', '2026-12-14 09:10', '2026-12-13 11:10',
-    'z:moved', 'x', 'x', 'x', 'z', 'l', 'x', null, null, 'x', 'big,small', 'small,big', 'small,big', 'big,small', '', 'big',
+    'x', 'w:moved', 'w', 'x', 'x', 'z', 'l', 'x', null, null, 'x', 'big,small', 'small,big', 'small,big', 'big,small', '', 'big',
     'A top way', 'B top none', null, 'A your position way', 'A,B/', 'A,B/', 'A/B', 'B/A', 'B/A null', 'A,B/ A top way',
     'A your position way', null, 'A top way', 'A', 'B,A', 'outside', 'on', 'outside', 'on', '-']);
 });
