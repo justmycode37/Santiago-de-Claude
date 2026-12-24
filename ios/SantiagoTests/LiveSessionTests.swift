@@ -867,11 +867,12 @@ final class LiveSessionTests: XCTestCase {
         await until("it is followed") { live.tracking.currentStep != nil }
         return (window, live)
     }
-    /// How far the list in it is scrolled down.
-    private func scrolled(in window: UIWindow) -> CGFloat {
+    private func lists(in window: UIWindow) -> [UIScrollView] {
         func all(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(all) }
-        return all(window).compactMap { $0 as? UIScrollView }.map { $0.contentOffset.y + $0.adjustedContentInset.top }.max() ?? 0
+        return all(window).compactMap { $0 as? UIScrollView }
     }
+    /// How far the list in it is scrolled down.
+    private func scrolled(in window: UIWindow) -> CGFloat { lists(in: window).map { $0.contentOffset.y + $0.adjustedContentInset.top }.max() ?? 0 }
 
     /// Pulled up, the list glides to the step under way. Made small before that, on the way or just after it, the sheet has the step alone from its top,
     /// and it stays there.
@@ -897,6 +898,25 @@ final class LiveSessionTests: XCTestCase {
             if !isRight() { wrong.append("\(ms) ms after it \(glides ? "glides" : "is up"), at \(Int(from)): now at \(Int(scrolled(in: window)))") }
         }
         XCTAssertEqual(wrong, [])
+    }
+
+    /// The list goes to its top by itself, but not out of the hand of who takes it meanwhile; let go, it does so again the next time.
+    func testTheListStaysInTheHandThatTookIt() async throws {
+        let (window, live) = try await sheetUnderWay()
+        defer { live.tracking.stop(); window.isHidden = true }
+        for isTaken in [true, false] {
+            app.detent = .large
+            await until("the list is at the step under way") { scrolled(in: window) > 500 }
+            try await Task.sleep(for: .seconds(1))
+            app.detent = .half
+            await until("it is at its top") { abs(scrolled(in: window)) < 5 }
+            let list = try XCTUnwrap(lists(in: window).max { $0.contentSize.height < $1.contentSize.height })
+            if isTaken { list.delegate?.scrollViewWillBeginDragging?(list) }
+            list.contentOffset.y += 60
+            try await Task.sleep(for: .milliseconds(700))
+            XCTAssertEqual(scrolled(in: window), isTaken ? 60 : 0, accuracy: 5, isTaken ? "it was taken" : "nobody took it")
+            if isTaken { list.delegate?.scrollViewDidEndDragging?(list, willDecelerate: false) }
+        }
     }
 
     /// At half height the sheet has the step under way alone; pulled up the whole journey, at that step.
