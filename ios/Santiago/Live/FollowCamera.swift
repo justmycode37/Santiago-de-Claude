@@ -20,6 +20,10 @@ final class FollowCamera {
     /// Where the trip goes on, for as long as nobody knows where they are.
     @ObservationIgnored var place: () -> Here? = { nil }
     @ObservationIgnored var course: () -> LiveCourse? = { nil }
+    /// The app may draw. (Coming from the background it is on its way for a moment, and the map counts as seen already.)
+    @ObservationIgnored var isActive: () -> Bool = { UIApplication.shared.applicationState == .active }
+    /// Nobody has seen where the map was: it goes to them at once, as soon as it may.
+    @ObservationIgnored private var wasUnseen = false
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var aim: FollowCam.Aim?
     @ObservationIgnored private var bearing: Double?
@@ -51,7 +55,8 @@ final class FollowCamera {
     func start() {
         if state == .off { (bearing, zoomBias, isWaiting) = (nil, 0, true) }
         state = .on
-        (aim, held, walkZoom) = (nil, nil, nil)
+        (aim, held, walkZoom, wasUnseen) = (nil, nil, nil, false)
+        insets = (app.map.insets, CACurrentMediaTime()) // (at rest for long already, but Start lets the sheet down)
         app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.pause() }
         loop?.cancel()
         step(first: true)
@@ -59,9 +64,10 @@ final class FollowCamera {
             while !Task.isCancelled {
                 guard let map = self?.app.map else { return }
                 if !map.isSeen {
+                    self?.wasUnseen = true
                     await map.comesInSight()
                     if Task.isCancelled { return }
-                    self?.step(first: true, atOnce: true) // (nobody has seen where it was)
+                    self?.step()
                 }
                 try? await Task.sleep(for: .seconds(FollowCam.everyS))
                 if Task.isCancelled { return }
@@ -105,13 +111,13 @@ final class FollowCamera {
         aim = nil
     }
 
-    private func step(first: Bool = false, atOnce: Bool = false) {
-        guard state == .on, app.map.isSeen, UIApplication.shared.applicationState == .active, let view = app.map.viewport else { return }
+    private func step(first: Bool = false) {
+        guard state == .on, app.map.isSeen, isActive(), let view = app.map.viewport else { return }
         var now = here()
         // (one from before Start may be of another place)
         if isWaiting, now?.isOld == true { now = nil }
         // (they are found: as quickly there as if they had been known at once)
-        let first = first || (isWaiting && now != nil)
+        let first = first || wasUnseen || (isWaiting && now != nil)
         guard let here = now ?? (isWaiting ? place() : nil) else { return }
         if isWaiting, now != nil { (isWaiting, walkZoom) = (false, nil) }
         if isHere != (now != nil) { isHere = now != nil }
@@ -135,7 +141,8 @@ final class FollowCamera {
         let to = FollowCam.Aim(center: center, zoom: z, bearing: turn, pitch: pitch)
         guard first || FollowCam.shouldMove(from: aim, to: to) else { return }
         aim = to
-        app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: atOnce ? 0 : first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self)
+        app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: wasUnseen ? 0 : first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self)
+        wasUnseen = false
     }
 
     /// On foot as close as shows the next bend of the way, once: it does not go in and out from bend to bend. Not while the sheet is on its way:

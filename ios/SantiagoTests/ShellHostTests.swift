@@ -281,16 +281,30 @@ final class ShellHostTests: XCTestCase {
     }
 
     /// Under a guide or a vehicle the map goes along with, a list of journeys that changes does not take it.
-    func testWhoTheMapGoesWith() {
-        let app = AppModel()
+    func testWhenATripMayMoveTheMap() {
+        let app = AppModel(), bern = AppPlace(name: "Bern", coordinate: .init(latitude: 46.95, longitude: 7.44), kind: .stop)
         app.page = .map
-        app.paths[.map] = [.journeys, .journeyDetail("a")]
-        XCTAssertFalse(app.followsOnMap(vehicle: "1|2"))
-        app.paths[.map] = [.journeys, .tracking("a"), .departures(AppPlace(name: "Bern", coordinate: .init(latitude: 46.95, longitude: 7.44), kind: .stop))]
-        XCTAssertTrue(app.followsOnMap(vehicle: nil))
-        app.paths[.map] = [.journeys, .vehicle("1|2")]
-        XCTAssertTrue(app.followsOnMap(vehicle: "1|2"))
-        XCTAssertFalse(app.followsOnMap(vehicle: nil), "only looked at")
+        for (path, may) in [
+            ([], false),
+            ([.journeys], true),
+            ([.journeys, .journeyDetail("a")], true),
+            ([.journeys, .journeyDetail("a"), .tracking("a")], false),
+            ([.journeys, .journeyDetail("a"), .tracking("a"), .departures(bern)], false),
+            // (a new trip, asked for from a guide)
+            ([.tracking("a"), .place(bern), .journeys], true),
+            ([.tracking("a"), .place(bern), .journeys, .tracking("b")], false),
+            // (followed or only looked at)
+            ([.journeys, .journeyDetail("a"), .vehicle("1|2")], false),
+            ([.vehicle("1|2"), .journeys], true),
+            ([.journeys, .journeyDetail("a"), .departures(bern)], false),
+            ([.journeys, .place(bern)], false),
+        ] as [([SheetRoute], Bool)] {
+            app.paths[.map] = path
+            XCTAssertEqual(app.tripHasMap, may, "\(path)")
+        }
+        app.paths[.map] = [.journeys]
+        app.page = .now
+        XCTAssertFalse(app.tripHasMap)
     }
 
     /// (what the app says for a moment stands over the strip, wherever that is there)
@@ -377,6 +391,36 @@ final class ShellHostTests: XCTestCase {
         app.paths[.map] = [.vehicle("1|2")]
         for detent in [PresentationDetent.half, .peek, .large] { try await expect(["Follow", "Stop following"], of: ["Follow", "Stop following", "Close", "Back"], at: detent) }
     }
+
+    /// Name, badge and buttons of a card at its lowest: in the middle of the sheet as the system draws it, which is the glass, with small and large text.
+    func testASmallCardStandsInTheMiddleOfItsGlass() async throws {
+        VoiceOverTree.read(true)
+        defer { VoiceOverTree.read(false) }
+        let app = AppModel(kante: KanteClient(baseURL: nil)), live = LiveServices(app: app), search = SearchStore()
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        app.page = .map
+        window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
+            .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(live))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(700))
+        app.detent = .peek
+        for size in [UIContentSizeCategory.large, .accessibilityLarge] {
+            window.traitOverrides.preferredContentSizeCategory = size
+            for route in [SheetRoute.place(AppPlace(name: "Zytglogge", coordinate: .init(latitude: 46.9480, longitude: 7.4478), kind: .pin)), .vehicle("1|2")] {
+                app.paths[.map] = [route]
+                var off = CGFloat.infinity, glass = CGRect.null
+                for _ in 0..<50 where abs(off) > 1 {
+                    try await Task.sleep(for: .milliseconds(100))
+                    guard let sheet = window.rootViewController?.presentedViewController?.view, let close = VoiceOverTree.frame(of: ["Close", "Stop following"], in: window) else { continue }
+                    glass = sheet.convert(sheet.bounds, to: nil)
+                    off = close.midY - glass.midY
+                }
+                XCTAssertLessThanOrEqual(abs(off), 1, "\(size.rawValue), \(route): the glass is at \(glass)")
+                XCTAssertTrue((60...170).contains(glass.height), "it is the lowest height: \(glass)")
+            }
+        }
+    }
 }
 
 /// The elements VoiceOver goes through.
@@ -399,6 +443,8 @@ enum VoiceOverTree {
     }
 
     static func labels(in window: UIWindow) -> [String] { elements(of: window).compactMap(\.accessibilityLabel) }
+    /// Where the first of that name is (in the window, which fills the screen).
+    static func frame(of names: Set<String>, in window: UIWindow) -> CGRect? { elements(of: window).first { $0.accessibilityLabel.map(names.contains) == true }?.accessibilityFrame }
 
     private static func elements(of o: NSObject) -> [NSObject] {
         if o.accessibilityElementsHidden { return [] }
