@@ -202,7 +202,12 @@ final class BuildingPart: WorldPart {
         e.setVertexBufferOffset(c.infos + Int(p.infos.start) * MemoryLayout<BuildingInfo>.stride, index: 4)
     }
 
-    func shrink() { if let gpu { store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime) } }
+    func shrink() {
+        guard let gpu else { return }
+        store.shrink(gpu, now: ProcessInfo.processInfo.systemUptime)
+        // (what was on its way may have been given up with it: `TileFeed.rest`)
+        isStale = true
+    }
     func makeRoom(_ bytes: Int) { if let gpu { store.makeRoom(bytes, gpu, now: ProcessInfo.processInfo.systemUptime) } }
 
     var numbers: (cells: Int, drawn: Int, bytes: Int, tight: Double) { (store.cells.count, draws.count, store.bytes, tight) }

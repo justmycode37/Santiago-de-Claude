@@ -30,6 +30,30 @@ import Testing
         #expect(land.isThere && feed.counts.failed > 0 && feed.counts.network > 0)
     }
 
+    /// Another page comes in front of the map while its houses are still on their way: back at the same place they are asked for again.
+    @Test func housesOnTheirWayAreAskedForAgain() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        let folder = Self.folder(), asked = OSAllocatedUnfairLock(initialState: 0), at = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let feed = TileFeed(folder: folder) { url in
+            guard url.path.contains("swissbuildings3d"), !url.path.hasSuffix(".json") else { return (Data(), 200) }
+            asked.withLock { $0 += 1 }
+            try await Task.sleep(for: .seconds(60))
+            return (Data(), 200)
+        }
+        let made = await WorldPicture(feed: feed) { $0.add(GridPart(at, height: 540)); $0.add(BuildingPart(sets: .built)) }, p = try #require(made), c = p.camera(at.latitude, at.longitude, 16, 60)
+        let isAsked = await p.rest(c) { asked.withLock { $0 } > 0 }
+        #expect(isAsked)
+        // (until the map has come to rest, the houses still loading)
+        for _ in 0..<60 { await p.draw(c); try await Task.sleep(for: .milliseconds(5)) }
+        p.renderer.sleep()
+        try await Task.sleep(for: .milliseconds(100))
+        asked.withLock { $0 = 0 }
+        let isAskedAgain = await p.rest(c) { asked.withLock { $0 } > 0 }
+        #expect(isAskedAgain)
+        feed.rest()
+    }
+
     /// Another page was in front of the map, and the world gave back what it could: the first frame after that is the last one before, all of it.
     @Test func theWorldWakesAsItWas() async throws {
         guard Self.hasLand else { return }
