@@ -6,26 +6,38 @@ import QuartzCore
 import SwiftUI
 
 /// The world in the app's own map, for `dev.sh shot`: `world:46.5935,7.9091,14.2,60,180` (latitude, longitude, zoom, tilt, direction),
-/// `world-meter:…` turns the map round once from there in 8 s and says what the frames took (take the picture after 25 s). It alone writes
+/// `world-moved:…` and `world-back:…` see below, `world-meter:…` turns the map round once from there in 8 s and says what the frames took (take the picture after 25 s). It alone writes
 /// numbers on the map.
 enum WorldScenes {
     static let all: [String: DebugScene.Run] = [
         "world": { app, at in await show(app, at) },
-        "world-meter": { app, at in
+        "world-satellite": { app, at in await show(app, at, .satellite) },
+        // The map 30 m further after it has come to rest: whether the names are there without a movement and with one (picture after 70 s).
+        "world-moved": { app, at in
             await show(app, at)
-            count(app)
-            try? await Task.sleep(for: .seconds(6))
-            guard let r = renderer(app) else { return }
-            r.numbers.on = true
-            let c = camera(at)
-            for i in 1...4 {
-                app.map.setCamera(heading: c.heading + Double(i) * 90, duration: 2, curve: .linear)
-                try? await Task.sleep(for: .seconds(2))
-            }
-            let n = r.numbers
-            r.numbers.on = false
-            clock?.invalidate()
-            note.text = text(n)
+            try? await Task.sleep(for: .seconds(60))
+            let c = app.map.hostView().frame.center
+            app.map.setCamera(center: CLLocationCoordinate2D(latitude: c.latitude + 0.00027, longitude: c.longitude), duration: 0.5)
+        },
+        // The first moment after another page was in front of the map and it slept (`MapModel.isAsleep`). It stays on the screen, as the app
+        // stands still then for two minutes (picture after 100 s).
+        "world-back": { app, at in
+            await show(app, at)
+            try? await Task.sleep(for: .seconds(60))
+            app.map.isAway = true
+            while !app.map.isAsleep { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(4))
+            guard let ring = renderer(app)?.gpu.ring else { return }
+            let slept = ring.frame
+            app.map.isAway = false
+            while ring.frame < slept + 1 { try? await Task.sleep(for: .milliseconds(1)) }
+            DispatchQueue.main.async { CATransaction.flush(); Thread.sleep(forTimeInterval: 120) }
+        },
+        "world-meter": { app, at in await meter(app, at) },
+        // (the same without the map's names, to see what they cost)
+        "world-meter-bare": { app, at in
+            WorldNamesLayer.isOff = true
+            await meter(app, at)
         },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
@@ -56,6 +68,26 @@ enum WorldScenes {
         },
     ]
 
+    private static func meter(_ app: AppModel, _ at: String) async {
+        await show(app, at)
+        count(app)
+        try? await Task.sleep(for: .seconds(6))
+        guard let r = renderer(app) else { return }
+        r.numbers.on = true
+        _ = MapCost.take()
+        let c = camera(at)
+        for i in 1...4 {
+            app.map.setCamera(heading: c.heading + Double(i) * 90, duration: 2, curve: .linear)
+            try? await Task.sleep(for: .seconds(2))
+        }
+        let n = r.numbers
+        r.numbers.on = false
+        clock?.invalidate()
+        // (the map's own part on the main thread, a frame: names laid out, which are behind the land, signs moved)
+        let own = MapCost.take(), frames = Double(max(1, n.cpu.count))
+        note.text = text(n) + "\n" + own.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) " + String(format: "%.2f", $0.value / frames * 1000) }.joined(separator: ", ")
+    }
+
     private static func text(_ n: WorldNumbers) -> String {
         func ms(_ v: [Double], _ p: Double) -> String { String(format: "%.1f", WorldNumbers.share(v, p) * 1000) }
         func three(_ v: [Double]) -> String { [0.5, 0.95, 0.99].map { ms(v, $0) }.joined(separator: " / ") }
@@ -66,7 +98,7 @@ enum WorldScenes {
     }
 
     private static func label(_ host: MapHost) {
-        note.frame = CGRect(x: 12, y: 60, width: 370, height: 90)
+        note.frame = CGRect(x: 12, y: 60, width: 370, height: 110)
         note.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
         note.numberOfLines = 0
         note.textColor = .label
@@ -85,10 +117,10 @@ enum WorldScenes {
     private static let note = UILabel()
     private static var clock: Timer?
 
-    private static func show(_ app: AppModel, _ at: String) async {
+    private static func show(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
         app.detent = .peek
         app.settings.settings.liveVehicles = false
-        app.map.style = .standard
+        app.map.style = style
         let host = app.map.hostView()
         let c = camera(at)
         if host.world == nil { host.world = WorldMap(host, device: MTLCreateSystemDefaultDevice()) }

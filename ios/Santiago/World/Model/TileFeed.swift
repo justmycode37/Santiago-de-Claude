@@ -50,11 +50,14 @@ final class TileFeed {
     /// No tile is nearly as large, bytes: what is comes from somebody else.
     private nonisolated static let largest = 40_000_000
 
-    let fetch: Fetch
+    nonisolated let fetch: Fetch
     private let folder: URL, clock: () -> Double
     private var sources: [(shelf: TileShelf, source: any TileSource, take: Take)] = []
     private var queue = TileQueue()
-    private var tasks: [TileQueue.Job: Task<Void, Never>] = [:]
+    /// What is on its way, and who waits for it: two parts that want the same tile of the same service (the ground, the names and the trees all read
+    /// the map's own) load and decode it once.
+    private struct Load: Hashable { var shelf: String, key: TileKey }
+    private var loads: [Load: (task: Task<Loaded, Never>, jobs: [TileQueue.Job])] = [:]
     private var ready: [(job: TileQueue.Job, blob: TileBlob?)] = []
     private var retry: Task<Void, Never>?, isPumping = false
     private let network = TileGate(6), decoders = TileGate(2), proofs = TileProofs()
@@ -100,10 +103,7 @@ final class TileFeed {
         // (what already waits to be handed over is not asked for again)
         let here = Set(ready.lazy.filter { $0.job.source == source }.map(\.job.key))
         queue.want(source, here.isEmpty ? list : list.filter { !here.contains($0.key) })
-        for job in queue.unwanted {
-            tasks.removeValue(forKey: job)?.cancel()
-            queue.cancelled(job)
-        }
+        cancel()
         // (after the frame, once for all parts)
         guard !isPumping else { return }
         isPumping = true
@@ -113,12 +113,21 @@ final class TileFeed {
     /// Nobody sees the world: nothing more is loaded for it.
     func rest() {
         queue.rest()
-        for job in queue.unwanted {
-            tasks.removeValue(forKey: job)?.cancel()
-            queue.cancelled(job)
-        }
+        cancel()
         retry?.cancel()
         retry = nil
+    }
+
+    /// Nobody waits for it any more: it is not loaded to its end.
+    private func cancel() {
+        for job in queue.unwanted {
+            queue.cancelled(job)
+            let what = Load(shelf: sources[job.source].shelf.name, key: job.key)
+            guard var load = loads[what] else { continue }
+            load.jobs.removeAll { $0 == job }
+            if load.jobs.isEmpty { load.task.cancel() }
+            loads[what] = load.jobs.isEmpty ? nil : load
+        }
     }
 
     /// How many tiles the last frame was handed.
@@ -145,11 +154,16 @@ final class TileFeed {
 
     private func pump() {
         for job in queue.start(now: clock()) {
-            let (shelf, source, _) = sources[job.source], fetch: Fetch = fetch
-            tasks[job] = Task { [network, decoders, proofs, weak self] in
-                let out = await Self.load(job.key, shelf, source, fetch, network, decoders, proofs)
-                guard !Task.isCancelled else { return }
-                self?.finished(job, out)
+            let (shelf, source, _) = sources[job.source], what = Load(shelf: shelf.name, key: job.key), fetch = self.fetch
+            if loads[what] != nil { loads[what]?.jobs.append(job); continue }
+            let task = Task { [network, decoders, proofs] in await Self.load(job.key, shelf, source, fetch, network, decoders, proofs) }
+            loads[what] = (task, [job])
+            Task { [weak self] in
+                let out = await task.value
+                // (given up in the meantime, and perhaps begun anew)
+                guard let self, let load = loads[what], load.task == task else { return }
+                loads[what] = nil
+                finished(load.jobs, out)
             }
         }
         retry?.cancel()
@@ -162,23 +176,25 @@ final class TileFeed {
         }
     }
 
-    private func finished(_ job: TileQueue.Job, _ out: Loaded) {
-        tasks[job] = nil
+    /// - Parameter jobs: all that waited for it
+    private func finished(_ jobs: [TileQueue.Job], _ out: Loaded) {
+        let outcome: TileQueue.Outcome, blob: TileBlob?
         switch out {
-        case let .tile(blob, decoded):
+        case let .tile(b, decoded):
             if decoded { counts.network += 1; counts.decoded += 1 } else { counts.disk += 1 }
-            counts.bytes += blob.bytes
-            if queue.finish(job, .tile, now: clock()) { ready.append((job, blob)); arrived() }
+            counts.bytes += b.bytes
+            (outcome, blob) = (.tile, b)
         case .empty:
             counts.empty += 1
-            if queue.finish(job, .empty, now: clock()) { ready.append((job, nil)); arrived() }
+            (outcome, blob) = (.empty, nil)
         case .failed:
             counts.failed += 1
-            _ = queue.finish(job, .failed, now: clock())
+            (outcome, blob) = (.failed, nil)
         case let .busy(seconds):
             counts.failed += 1
-            _ = queue.finish(job, .busy(seconds), now: clock())
+            (outcome, blob) = (.busy(seconds), nil)
         }
+        for job in jobs where queue.finish(job, outcome, now: clock()) { ready.append((job, blob)); arrived() }
         pump()
         // (what waited for this one goes on without it, also on a map that stands still)
         if !isBusy { arrived() }
@@ -267,13 +283,16 @@ actor TileGate {
 nonisolated final class TileShelf: Sendable {
     enum Kept { case tile(TileBlob), empty, broken }
 
+    /// Of its folder: the source's, with the version.
+    let name: String
     private let folder: URL, limit: Int
     private let written = OSAllocatedUnfairLock(initialState: Int.max / 2)
     /// How long "there is nothing" is believed, seconds: a service sometimes says so in passing.
     private static let emptyFor = 14 * 86400.0, brokenFor = 86400.0
 
     init(folder: URL, name: String, version: Int, limit: Int) {
-        self.folder = folder.appending(path: "\(name)-\(version)", directoryHint: .isDirectory)
+        self.name = "\(name)-\(version)"
+        self.folder = folder.appending(path: self.name, directoryHint: .isDirectory)
         self.limit = limit
         // (what an older version of the app wrote goes, not in the frame that asks for this)
         let mine = self.folder.lastPathComponent

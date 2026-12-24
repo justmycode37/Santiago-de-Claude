@@ -3,7 +3,7 @@ import Metal
 import simd
 
 /// All railway stations as solid things: `ios/docs/world-stations.md`.
-final class StationPart: WorldPart {
+final class StationPart: WorldPart, WorldRails {
     /// One station on the graphics chip.
     private final class Standing {
         let row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head
@@ -14,8 +14,10 @@ final class StationPart: WorldPart {
         var before = Float(StationPart.before)
         /// Where its own houses and roofs are.
         var place: Footprint?
-        init(row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head) {
-            (self.row, self.frame, self.level, self.slice, self.mesh) = (row, frame, level, slice, mesh)
+        /// nil for stops: a tram's rails lie in the street.
+        let rails: StationRails?
+        init(row: Int, frame: LocalFrame, level: Double, slice: WorldArena.Slice, mesh: Head, rails: StationRails?) {
+            (self.row, self.frame, self.level, self.slice, self.mesh, self.rails) = (row, frame, level, slice, mesh, rails)
             fades = mesh.pieces.map { _ in StationFade() }
             aways = mesh.pieces.map { _ in .infinity }
         }
@@ -53,6 +55,7 @@ final class StationPart: WorldPart {
     private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
     private var sheet: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private var gpu: WorldGPU?
+    private weak var world: WorldContext?
 
     private var standing: [Int: Standing] = [:], coming: Set<Int> = [], broken: Set<Int> = []
     /// How large each is that has been made once, and when there last was no room for one.
@@ -111,9 +114,14 @@ final class StationPart: WorldPart {
     private var chosen: (eye: SIMD3<Double>, look: SIMD3<Double>, sea: Double, at: Double)?, isStale = true, tight = 1.0, landSeen = -1
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        if !onLand, world.rails == nil { world.rails = self }
         // (what lies on the land waits for it, and moves with it)
         if onLand, let v = (world.ground as? LandPart)?.store.version, v != landSeen { (landSeen, isStale) = (v, true) }
-        let now = frame.time, has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || abs($0.sea - frame.up(0)) > 2 } ?? true
+        self.world = world
+        let now = frame.time
+        // (no room a while ago: now there may be some)
+        if full > -.infinity, now - full > world.gpu.arena.pause { (full, isStale) = (-.infinity, true) }
+        let has = chosen.map { simd_distance($0.eye, frame.eye) > 2 || simd_dot($0.look, frame.look) < 0.99995 || abs($0.sea - frame.up(0)) > 2 } ?? true
         var waits = has || isStale
         if waits, now - (chosen?.at ?? -1) >= 0.1 { choose(frame, world); waits = false }
 
@@ -190,10 +198,10 @@ final class StationPart: WorldPart {
                 let l = stands ? StationDetail.level(away: min(s.aways[i], most * 0.9), focal: frame.focal, tight: tight, now: s.fades[i].level) ?? .far : nil
                 if stands != s.isUp { s.fades[i] = StationFade(at: l) } else { s.fades[i].go(to: l, at: now) }
             }
-            if stands != s.isUp { s.isUp = stands; world.replace(station: s.row, read.keys[s.row] ?? [], stands, by: s.place) }
+            if stands != s.isUp { s.isUp = stands; laid(s); world.replace(station: s.row, read.keys[s.row] ?? [], stands, by: s.place) }
             if s.away < most * 1.1 { s.wanted = now }
         }
-        guard coming.count < 3, now - full > 2 else { return }
+        guard coming.count < 3, full == -.infinity else { return }
         let room = limit - bytes + standing.values.reduce(0) { $0 + (isIdle($1, now) ? $1.slice.bytes : 0) }
         let land = onLand ? (world.ground as? LandPart)?.store : nil
         if onLand {
@@ -255,13 +263,13 @@ final class StationPart: WorldPart {
         guard let mesh = made.mesh else { early[row] = version; return }
         let head = Head(mesh), now = ProcessInfo.processInfo.systemUptime
         sizes[row] = head.bytes
-        while bytes + head.bytes > limit { guard drop(gpu, now: now) else { full = now; return } }
+        while bytes + head.bytes > limit { guard drop(gpu, now: now) else { (full, gpu.arena.isRefused) = (now, true); return } }
         var slice = gpu.arena.take(head.bytes)
         while slice == nil, drop(gpu, now: now) { slice = gpu.arena.take(head.bytes) }
         guard let slice else { full = now; return }
         bytes += slice.bytes
         await Self.copy(mesh, head, Place(to: slice.contents))
-        let s = Standing(row: row, frame: file.rows[row].frame, level: made.level, slice: slice, mesh: head)
+        let s = Standing(row: row, frame: file.rows[row].frame, level: made.level, slice: slice, mesh: head, rails: made.rails)
         (s.wanted, s.began, s.place, s.land, s.version) = (now, now, made.place, land?.map(\.key) ?? [], version)
         if let old = standing[row] {  // on finer land now
             (s.away, s.isUp, s.wanted, s.began) = (old.away, old.isUp, old.wanted, old.began)
@@ -270,16 +278,33 @@ final class StationPart: WorldPart {
             gpu.arena.give(old.slice, after: gpu.ring.frame)
         }
         standing[row] = s
+        if s.isUp { laid(s) }
+    }
+
+    // MARK: Its rails
+
+    /// Those that are up and have rails.
+    private var tracks: [Standing] = []
+    private(set) var railsVersion = 0
+    private func laid(_ s: Standing) {
+        guard s.rails != nil else { return }
+        tracks = standing.values.filter { $0.isUp && $0.rails != nil }
+        railsVersion += 1
+    }
+
+    func rail(at p: CLLocationCoordinate2D) -> (height: Double, before: Float)? {
+        for s in tracks { if let h = s.rails?.height(at: p) { return (h, s.before) } }
+        return nil
     }
 
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
-    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ land: [LandSheet]?) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?)? {
+    @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ land: [LandSheet]?) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?, rails: StationRails?)? {
         guard var plan = try? file.plan(row) else { return nil }
         let r = file.rows[row]
         var level = r.level
         if let land {
-            guard let laid = plan.laid(on: land, round: r.frame) else { return (nil, level, nil) }
+            guard let laid = plan.laid(on: land, round: r.frame) else { return (nil, level, nil, nil) }
             (plan, level) = laid
         }
         // (what it has of its own of the surveyed buildings)
@@ -288,7 +313,7 @@ final class StationPart: WorldPart {
             func at(_ i: Int) -> SIMD2<Double> { let p = b.points[Int(b.corners[i])]; return SIMD2(Double(p.x), Double(p.y)) }
             return (at(k), at(k + 1), at(k + 2))
         } })
-        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart), level, place)
+        return (WorldStationMesh(plan, reach: Float(r.reach), letters: letters, apart: apart), level, place, land == nil ? StationRails(plan.tracks, frame: r.frame, level: level) : nil)
     }
 
     @concurrent nonisolated private static func copy(_ m: WorldStationMesh, _ h: Head, _ p: Place) async {
@@ -306,7 +331,16 @@ final class StationPart: WorldPart {
         return true
     }
 
-    func shrink() { if let gpu { while drop(gpu, now: ProcessInfo.processInfo.systemUptime) {} } }
+    func shrink() {
+        guard let gpu, let world else { return }
+        if world.isSeen { while drop(gpu, now: ProcessInfo.processInfo.systemUptime) {}; return }
+        for s in standing.values {
+            if s.isUp { world.replace(station: s.row, read?.keys[s.row] ?? [], false) }
+            gpu.arena.give(s.slice, after: gpu.ring.frame)
+        }
+        (standing, tracks, draws, near, bytes, isStale) = ([:], [], [], [], 0, true)
+        railsVersion += 1
+    }
 
     /// What is up now, and the height each is counted from.
     var up: [(row: Int, level: Double)] { standing.values.filter(\.isUp).map { ($0.row, $0.level) } }

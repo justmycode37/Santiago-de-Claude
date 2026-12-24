@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreLocation
 import Foundation
 import ImageIO
 import simd
@@ -24,16 +25,20 @@ actor GroundDrawing {
     /// the screen's, this is between the two.
     static let points = 1.5 * 2.0.squareRoot(), below = log2(points)
 
+    /// A style of the flat map, as the app has it.
+    static func file(_ name: String) -> Data? {
+        let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: name, withExtension: "json") ?? folder?.appending(path: "\(name).json")
+        return url.flatMap { try? Data(contentsOf: $0) }
+    }
+
     private static func style(dark: Bool) -> GroundStyle? {
-        guard let url = Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json", subdirectory: "Data/Map")
-            ?? Bundle.main.url(forResource: dark ? "ground-dark" : "ground-light", withExtension: "json") ?? folder?.appending(path: dark ? "ground-dark.json" : "ground-light.json"),
-            let data = try? Data(contentsOf: url) else { return nil }
+        guard let data = file(dark ? "ground-dark" : "ground-light") else { return nil }
         return try? GroundStyle(data).world(dark: dark)
     }
     /// Where the styles are when there is no app round this: tests and tools.
     nonisolated(unsafe) static var folder: URL?
 
-    func map(_ page: TileKey, dark: Bool, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
+    func map(_ page: TileKey, dark: Bool, decks: BridgeIndex? = nil, base: TileBlob?, relief: TileBlob?, _ memory: GroundMaker.Memory) -> Double {
         let began = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if styles[dark] == nil { styles[dark] = Self.style(dark: dark) }
         guard let style = styles[dark] else { memset(memory.to, dark ? 0x15 : 0xF8, GroundPages.full * GroundPages.full * 4); return 0 }
@@ -48,12 +53,31 @@ actor GroundDrawing {
         }
         let tiles = ["base": open(base, false), "relief": open(relief, true)]
         while read.count > 8, let old = read.min(by: { $0.value.used < $1.value.used })?.key { read[old] = nil }
-        Self.draw(page, up: up, style, dark, memory.to) { tiles[$0] ?? nil }
+        Self.draw(page, up: up, style, dark, decks: page.level >= BridgePart.level ? decks : nil, memory.to) { tiles[$0] ?? nil }
         Self.water(memory.to, style.water)
         return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - began) / 1e9
     }
 
-    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
+    /// What of a bridge of the flat map no deck carries, as ranges of the layer's points.
+    private static func bare(_ f: VectorTile.Feature, _ layer: VectorTile.Layer, _ decks: BridgeIndex, _ page: TileKey, _ up: Int) -> [Range<Int>] {
+        let tile = GroundPages.parent(page, up: up), n = Double(1 << Int(tile.level)), extent = Double(layer.extent)
+        func place(_ p: SIMD2<Int32>) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - 2 * (Double(tile.y) + Double(p.y) / extent) / n))) * 180 / .pi, longitude: (Double(tile.x) + Double(p.x) / extent) / n * 360 - 180)
+        }
+        if f.kind == .area {
+            var isThere = false
+            decks.each(at: place((f.low &+ f.high) / 2), room: 5) { _ in isThere = true }
+            return isThere ? [] : f.lines.map { layer.lines[$0] }
+        }
+        let ways: BridgeFile.Ways = [.text("rail"), .text("transit")].contains(layer.value(f, "class")) ? .rails : [.roads, .paths]
+        return f.lines.flatMap { r in
+            let points = layer.lines[r]
+            guard points.count > 1 else { return [Range<Int>]() }
+            return decks.bare(ways, points.count) { place(layer.points[points.lowerBound + $0]) }.map { $0.lowerBound + points.lowerBound..<$0.upperBound + points.lowerBound }
+        }
+    }
+
+    private static func draw(_ page: TileKey, up: Int, _ style: GroundStyle, _ dark: Bool, decks: BridgeIndex?, _ to: UnsafeMutableRawPointer, _ tile: (String) -> Read?) {
         let n = GroundPages.full, side = Double(GroundPages.side), zoom = Double(page.level) - below, space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let c = CGContext(data: to, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space,
                                 bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
@@ -91,6 +115,12 @@ actor GroundDrawing {
             for k in takes {
                 let f = layer.features[Int(k)], low = at(f.low), high = at(f.high), room = 40.0
                 guard high.x > -room, high.y > -room, low.x < Double(n) + room, low.y < Double(n) + room else { continue }
+                // (what a deck carries is painted on that; a bridge that is not drawn for itself stays in the picture, or the road would stop at the river)
+                var lines = layer.lines[f.lines]
+                if let decks, l.from == "transportation", layer.value(f, "brunnel") == .text("bridge") {
+                    lines = bare(f, layer, decks, page, up)[...]
+                    if lines.isEmpty { continue }
+                }
                 let scene = GroundStyle.Scene(zoom: zoom, layer: layer, feature: f)
                 guard case var .colour(v) = l.colour.value(scene) else { continue }
                 v.w *= Float(l.opacity.value(scene).number ?? 1)
@@ -109,8 +139,7 @@ actor GroundDrawing {
                 guard v.w > 0.01 else { continue }
                 c.beginPath()
                 let soft = bend > 0.7 ? CGMutablePath() : nil
-                for r in f.lines {
-                    let points = layer.lines[r]
+                for points in lines {
                     if let soft { Self.bent(points, layer.points, bend, tight: 3 / metres, isRing: f.kind == .area, soft, at); if f.kind == .area { soft.closeSubpath() }; continue }
                     c.move(to: at(layer.points[points.lowerBound]))
                     // (what is nearer than a third of a pixel is the same point)

@@ -125,6 +125,33 @@ import Testing
         #expect(steps == 2)
     }
 
+    /// Only the fine pages leave the bridges out: when these are known the others stay as they are.
+    @Test func anotherLookOfTheFineOnesOnly() {
+        let f = Self.frame(17)
+        var p = GroundPages(count: 200), n = 0
+        func all() -> [TileKey] {
+            var out: [TileKey] = []
+            while n < 999 {
+                n += 1
+                Self.choose(&p, f, n)
+                guard let w = p.wishes.first, p.take(w.key, count: n) != nil else { break }
+                p.made(w.key, at: 0, count: n)
+                out.append(w.key)
+            }
+            return out
+        }
+        p.show(2, coarse: (17, 2))
+        let first = all(), fine = first.filter { $0.level >= 17 }
+        #expect(!fine.isEmpty && fine.count < first.count && p.wishes.isEmpty)
+        p.show(4, coarse: (17, 2))
+        let again = all()
+        #expect(Set(again) == Set(fine) && again.count == fine.count)
+        // (light and dark concerns all of them)
+        p.show(5, coarse: (17, 3))
+        let dark = all()
+        #expect(Set(dark) == Set(first))
+    }
+
     /// A frame the graphics chip lost, or one that was not drawn after all: what it was to copy is made again.
     @Test func whatWasNotCopiedIsMadeAgain() {
         let f = Self.frame(15)

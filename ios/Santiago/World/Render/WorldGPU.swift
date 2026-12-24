@@ -142,19 +142,28 @@ final class WorldArena {
     private var leaving: [(slice: Slice, frame: Int)] = []
     /// Bytes at most, of all parts.
     var limit = 192 << 20
+    /// Somebody asked for room and there was none: `WorldRenderer` sees to it that there is, and says so.
+    var isShort = false
+    /// A part has as much as it may have, although there is room: it asks again later, too.
+    var isRefused = false
+    /// Who found no room asks again after so many seconds: longer and longer while the map stands still and nothing can be given back.
+    var pause = WorldArena.soonest
+    static let soonest = 2.0, latest = 32.0
 
     init(_ device: any MTLDevice) { self.device = device }
 
     var used: Int { blocks.reduce(0) { $0 + $1.parts.used } }
+    /// Given back, but not free yet.
+    var going: Int { leaving.reduce(0) { $0 + $1.slice.bytes } }
     var held: Int { blocks.reduce(0) { $0 + ($1.buffer?.length ?? 0) } }
 
-    /// nil: the limit is reached. The caller gives something back and asks again in a later frame.
+    /// nil: the limit is reached. The caller asks again after `pause`: until then those who keep the most have given some back.
     func take(_ bytes: Int) -> Slice? {
         for i in blocks.indices {
             if let buffer = blocks[i].buffer, let r = blocks[i].parts.take(bytes) { return Slice(block: i, range: r, buffer: buffer) }
         }
         let size = max(Self.block, (bytes + 4095) / 4096 * 4096)
-        guard held + size <= limit, let buffer = device.makeBuffer(length: size, options: .storageModeShared) else { return nil }
+        guard held + size <= limit, let buffer = device.makeBuffer(length: size, options: .storageModeShared) else { isShort = true; return nil }
         buffer.label = "World"
         var parts = RangeAllocator(size: size)
         guard let r = parts.take(bytes) else { return nil }

@@ -124,6 +124,21 @@ import Testing
         }
     }
 
+    /// A quay or a ramp of some metres in otherwise even land has next to no light of its own; a hillside keeps its.
+    @Test func lowSlopesAreQuiet() throws {
+        let k = TileKey(15, 34120, 24928)
+        /// (as the tiles of these tests have it, every point is said to look to the side: what is left of that is the measured share)
+        func lean(_ rise: Double, over width: Double) throws -> Float {
+            var m = try LandMesh(QuantizedMesh(Self.tile(64, low: 400, high: 500, normals: true) { x, _ in 420 + rise * min(1, max(0, (x - 0.5) / width + 0.5)) }), k).points
+            if rise > 10 { m = m.prefix(65 * 65).map { var p = $0; p.lean = .zero; return p }; LandMesh.calm(&m, try QuantizedMesh(Self.tile(64, low: 400, high: 500) { _, _ in 420 }).triangles, range: 100, wide: 418, tall: 611) }
+            let there = m.filter { $0.x < 0x8000 && abs(Int($0.x) - 16384) < 400 && $0.y > 4000 && $0.y < 28000 }
+            #expect(there.count > 20)
+            return there.map { simd_length(SIMD2(Float($0.lean.x), Float($0.lean.y)) / 127) }.max() ?? 0
+        }
+        let (quay, hill) = (try lean(4, over: 0.03), try lean(60, over: 0.3))
+        #expect(quay < 0.12 && hill > 0.12)
+    }
+
     /// Tests are not optimised, as the simulator's builds are: there too a big tile has to be ready in a moment (processor time, so other work on the Mac does not count).
     @Test func aBigTileIsQuickWithoutOptimising() throws {
         let k = LandGrid.key(11, CLLocationCoordinate2D(latitude: 46.56, longitude: 7.89)), c = LandGrid.child(k, 1)

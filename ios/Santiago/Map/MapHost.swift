@@ -12,9 +12,16 @@ final class MapHost: NSObject {
     private(set) var theme: MapTheme
     private(set) var frame: MapCameraFrame
     private(set) var isReady = false
+    /// Its model has gone: what is still on its way ends here.
+    private var isClosed = false
+    func close() {
+        (isReady, isClosed) = (false, true)
+        settling?.cancel()
+        hiding?.cancel()
+    }
 
     private var map: GroundMap { view.map }
-    private var surfaces: [MapSurface] = []
+    private(set) var surfaces: [MapSurface] = []
     /// All shapes, the lowest first, as they lie on the map.
     private(set) var shapes: [PlacedShape] = []
     private var stops: [ObjectIdentifier: MapStops] = [:]
@@ -30,7 +37,7 @@ final class MapHost: NSObject {
         view.cover(ground.ground)
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
-        view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { [weak self] (_: MapCanvasView, _) in
+        view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) { [weak self] (_: MapCanvasView, _) in
             self?.refreshTheme()
         }
         for n in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] { NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: n, object: nil) }
@@ -78,6 +85,7 @@ final class MapHost: NSObject {
 
     private func laidOut() {
         guard view.bounds.height > 0, view.bounds.size != laidSize else { return }
+        guard !isClosed else { return }
         let first = !isReady, keep = first ? model.start.center : viewport?.center ?? frame.center, zoom = first ? model.start.zoom : viewport?.zoom ?? frame.zoom
         laidSize = view.bounds.size
         placeCredit()
@@ -183,6 +191,7 @@ final class MapHost: NSObject {
     }
 
     private func place(_ c: Camera) {
+        if c.pitch > 0 { world?.fly(to: c.center, takes: 0, evenly: false) }
         send(c)
         guard isReady else { return }
         moved()
@@ -198,17 +207,21 @@ final class MapHost: NSObject {
     /// Fingers move the map now.
     private var isHeld: Bool { [pan, pinch, turn].contains { $0.state == .began || $0.state == .changed } }
 
+    /// With Reduce Motion only what follows something glides, and only as far as that moves: how the map lies changes at once, or the land
+    /// would grow out of it and sink again. (Fingers that tilt the map move it themselves.)
+    static func isCalm(_ curve: MapModel.Curve, from pitch: Double, to: Double) -> Bool { curve == .linear && abs(to - pitch) < 1 }
+
     private func perform(_ make: @escaping () -> Camera, duration: TimeInterval, curve: MapModel.Curve) {
         // What follows something waits while the traveller zooms: the next second it goes on from there.
         if curve == .linear, isHeld { return }
         let to = make()
         // (nobody sees it, or nobody wants to: MapLibre moves only what is on a screen)
-        guard duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || curve == .linear else { move = nil; place(to); return }
+        guard duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || Self.isCalm(curve, from: frame.pitch, to: to.pitch) else { move = nil; place(to); return }
         let metres = LiveGeo.distM(frame.center, to.center), screens = metres / max(frame.metresPerPoint * view.bounds.height, 1)
         // Far away: a flight, out and in again.
         let flying = curve == .smooth && (screens > 3 || abs(to.zoom - frame.zoom) > 4), time = flying ? max(duration, 1.2) : duration
         move = Move(make: make, end: CACurrentMediaTime() + time, curve: curve)
-        if flying, to.pitch > 0 { world?.fly(to: to.center, takes: time) }
+        if to.pitch > 0 { world?.fly(to: to.center, takes: time, evenly: curve == .linear) }
         send(to, duration: time, curve: curve, flying: flying)
         settleSoon()
     }
@@ -325,7 +338,7 @@ final class MapHost: NSObject {
 
     private func readTheme() -> MapTheme {
         let scale = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 100, compatibleWith: view.traitCollection) / 100
-        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5))
+        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5), strong: MapModel.has3D && view.traitCollection.accessibilityContrast == .high)
     }
 
     private func refreshTheme(comingBack: Bool = false) {
@@ -368,6 +381,7 @@ final class MapHost: NSObject {
         guard model.isAway else {
             guard model.isAsleep else { return }
             (map.isHidden, model.isAsleep) = (false, false)
+            world?.asleep(false)
             travellerChanged()
             return
         }
@@ -378,6 +392,7 @@ final class MapHost: NSObject {
             }
             guard let self, !Task.isCancelled else { return }
             (map.isHidden, model.isAsleep) = (true, true)
+            world?.asleep(true)
         }
     }
 
@@ -403,12 +418,12 @@ final class MapHost: NSObject {
             guard world !== oldValue else { return }
             if let style, let old = oldValue.flatMap({ style.layer(withIdentifier: $0.identifier) }) { style.removeLayer(old) }
             if let style, let world { style.addLayer(world.layer()) }
-            if world == nil { showsFlat = true }
+            if world == nil { showsFlat = true; hideBehindLand(for: 0) }
         }
     }
 
     /// Whether the flat map and the layers' shapes are drawn: the world hides them where it covers them.
-    var showsFlat = true { didSet { if showsFlat != oldValue { hideFlat() } } }
+    var showsFlat = true { didSet { if showsFlat != oldValue { hideFlat(); if showsFlat { namesSoon() } } } }
     private var hidden: [(layer: MLNStyleLayer, from: Float)] = []
 
     /// (by the zoom they begin at, not by whether they are visible: MapLibre would throw their tiles away and read them again)
@@ -567,7 +582,7 @@ final class MapHost: NSObject {
     }
 
     private func put(_ a: PlacedMarker, _ project: MapProjection, making until: CFTimeInterval) {
-        let p = a.alpha > 0 ? project.point(a.seenAt, height: height(at: a.seenAt)) : nil
+        let p = (a.alpha > 0 && !a.isBare) || (a.view != nil && a.fadesUntil > CACurrentMediaTime()) ? project.point(a.seenAt, height: height(a)) : nil
         guard let p, view.bounds.insetBy(dx: -120, dy: -120).contains(p) else {
             // (kept while it is near: it may well come back)
             if let v = a.view, p == nil || !view.bounds.insetBy(dx: -500, dy: -500).contains(p!) { lay(v, aside: a) } else { a.view?.isHidden = true }
@@ -580,6 +595,7 @@ final class MapHost: NSObject {
         }
         // (at least one each time)
         guard !makeLater || CACurrentMediaTime() < until else { return }
+        if let world, a.marker.goesBehindLand, world.isHidden(a.seenAt, above: Self.stands) { a.goes(behind: true, at: 0); hides = true; return }
         let v = spare.popLast() ?? MarkerView()
         v.take(a)
         v.update(theme: theme, heading: frame.heading, animated: false)
@@ -602,22 +618,91 @@ final class MapHost: NSObject {
         UIView.animate(withDuration: 0.15, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) { v.alpha = 0 } completion: { _ in self.lay(v, aside: a) }
     }
 
-    /// How high the ground is at a place, above the map's plane.
-    private func height(at c: CLLocationCoordinate2D) -> Double { frame.pitch > 0 ? world?.height(at: c) ?? 0 : 0 }
+    /// How high the ground under a marker is, above the map's plane.
+    private func height(_ a: PlacedMarker) -> Double {
+        guard frame.pitch > 0, let world else { return 0 }
+        let c = a.seenAt, version = world.landVersion
+        // (looked up once for each state of the land: there are hundreds, in each frame)
+        if a.land == nil || a.land!.version != version || a.land!.at.latitude != c.latitude || a.land!.at.longitude != c.longitude { a.land = (world.land(at: c), c, version) }
+        return a.land!.sea.map(world.up) ?? 0
+    }
+
+    // MARK: Behind the land
+
+    /// Metres above the ground at which a sign has to be seen to be there.
+    private static let stands = 12.0
+    /// Those still to be looked at in this round, and whether any is hidden.
+    private var round: [PlacedMarker] = [], hides = false
+    private var hiding: Task<Void, Never>?
+
+    /// Looks at a few signs, for so many seconds; → whether all have had their turn. In a second or less it has gone round.
+    @discardableResult private func hideBehindLand(for seconds: Double) -> Bool {
+        guard let world, frame.pitch > 0 else {
+            if hides { for s in surfaces { for a in s.markers.values where a.isBehind { goes(a, behind: false) } } }
+            (hides, round) = (false, [])
+            return true
+        }
+        let until = CACurrentMediaTime() + seconds
+        while CACurrentMediaTime() < until {
+            guard let a = round.popLast() else {
+                round = surfaces.flatMap { $0.markers.values.filter { ($0.view != nil || $0.isBehind) && ($0.marker.goesBehindLand || $0.isBehind) } }
+                return true
+            }
+            let behind = a.marker.goesBehindLand && world.isHidden(a.seenAt, above: Self.stands)
+            if behind != a.isBehind { goes(a, behind: behind) }
+        }
+        return false
+    }
+
+    private func goes(_ a: PlacedMarker, behind: Bool) {
+        a.goes(behind: behind, at: CACurrentMediaTime())
+        if behind { hides = true }
+        a.view?.zoomed(theme: theme, went: true)
+        namesSoon()
+    }
+
+    /// The map stands still, or finer land has come: all are looked at once more, a little at a time.
+    private func hideSoon() {
+        guard hiding == nil, world != nil else { return }
+        round = []
+        hiding = Task { [weak self] in
+            var rounds = 0
+            while rounds < 2 {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let self, !isMoving, !isClosed else { break }
+                if hideBehindLand(for: 0.001) { rounds += 1 }
+            }
+            self?.hiding = nil
+            self?.placeMarkers()
+            // (the views of those that have faded serve others)
+            guard self?.hides == true else { return }
+            try? await Task.sleep(for: .milliseconds(220))
+            if let self, !isMoving { placeMarkers() }
+        }
+    }
 
     // MARK: Names
 
     private var namesQueued = false
     private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
+    /// Seconds from one layout to the next while the map moves: in the world, where they are of the ground's names too, as on MapLibre's own (0.3).
+    private var namesOften: Double { showsFlat ? 0 : 0.25 }
+
+    /// For the vehicles once they are the world's: where the names and signs are that go before their labels: of what is chosen, the traveller's own, and who the map is from. Points of the map's view, as of the last layout.
+    var firstLabels: [CGRect] { zip(placed.items, placed.sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] } + placed.reserved }
+    private var placed: (items: [MapLabelLayout.Item], sides: [Int?], reserved: [CGRect]) = ([], [], [])
+
+    /// The world shows other labels of vehicles than before, or they have moved on (`MapWorld.labels`).
+    func labelsMoved() { namesSoon() }
 
     private func namesSoon() {
         guard !namesQueued else { return }
         namesQueued = true
-        Task { @MainActor in
-            if self.isMoving { try? await Task.sleep(for: .milliseconds(16)) }
-            self.namesQueued = false
-            self.placeNames()
+        Task { @MainActor [weak self] in
+            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + namesOften - CACurrentMediaTime()))) }
+            self?.namesQueued = false
+            self?.placeNames()
         }
     }
 
@@ -637,41 +722,51 @@ final class MapHost: NSObject {
         var items: [MapLabelLayout.Item] = [], owners: [PlacedMarker] = []
         for s in surfaces {
             for a in s.markers.values where a.isThere {
-                guard let p = project.point(a.seenAt, height: height(at: a.seenAt)), seen.contains(p) else { continue }
+                guard let p = project.point(a.seenAt, height: height(a)), seen.contains(p) else { continue }
                 let m = a.marker
                 let icon = a.iconRect(at: p)
                 var places: [CGRect] = []
-                if let name = m.name {
+                if m.name != nil {
                     // (many new names at once are measured over several frames)
-                    var known = m.nameStyle.size(name, theme, orMeasure: false)
+                    var known = m.nameSize(theme, orMeasure: false)
                     if known == nil, measured == 0 || CACurrentMediaTime() < until {
-                        known = m.nameStyle.size(name, theme)
+                        known = m.nameSize(theme)
                         measured += 1
                     }
                     guard let size = known else { later = true; continue }
-                    places = m.nameStyle.sides.map { PlacedMarker.nameRect($0, icon: icon, size: size) }
+                    places = m.nameRects(icon: icon, size: size)
+                    // (a written one's halo may lie over another's, as on the flat map)
+                    if let edge = m.writing?.edge { places = places.map { $0.insetBy(dx: edge, dy: edge) } }
                 }
                 let priority = (m.selected ? -1e9 : 0) - Double(m.band.rawValue) * 1e6 + m.importance
-                items.append(.init(priority: priority, icon: icon, places: places, always: m.selected))
+                items.append(.init(priority: priority, icon: icon, places: places, always: m.selected,
+                                   isFirst: m.selected || m.band > .vehicles, isShown: a.nameSide != nil, isOne: m.writing != nil, stays: m.writing == nil ? nil : a.nameSide))
                 owners.append(a)
             }
         }
-        let credit = view.credit.isHidden ? nil : view.credit.frame
-        let sides = MapLabelLayout.place(items, taken: credit.map { [$0] } ?? [])
-        for (a, side) in zip(owners, sides) where a.nameSide != side {
+        let credit = view.credit.isHidden ? nil : view.credit.frame, reserved = credit.map { [$0] } ?? []
+        let sides = MapLabelLayout.place(items, taken: world?.labels ?? [], reserved: reserved)
+        placed = (items, sides, reserved)
+        for (a, side) in zip(owners, sides) where a.nameSide != side || (side != nil && a.view == nil && a.marker.writing != nil) {
             if side != nil {
                 guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
                 shown += 1
             }
             a.nameSide = side
-            a.view?.placeName(theme: theme, animated: true)
+            if let v = a.view { v.placeName(theme: theme, animated: true) } else if side != nil { put(a, project, making: .infinity) }
+            if side == nil { a.fades(at: namesAt) }
+            // (it was found to be behind a mountain: its room is another's)
+            if a.isBehind { later = true }
         }
-        var taken = owners.compactMap { $0.nameRoom(theme) }
-        // (its place on the map is another in every frame of a move: only at rest)
-        if !isMoving, let c = credit {
-            taken.append(.init(at: view.coordinate(at: CGPoint(x: c.midX, y: c.midY)), area: CGRect(x: -c.width / 2, y: -c.height / 2, width: c.width, height: c.height)))
+        // (hidden, it is not laid out; when it comes back it has its own names in place of the world's)
+        if showsFlat {
+            var taken = owners.compactMap { $0.marker.writing == nil ? $0.nameRoom(theme) : nil }
+            // (its place on the map is another in every frame of a move: only at rest)
+            if !isMoving, let c = credit {
+                taken.append(.init(at: view.coordinate(at: CGPoint(x: c.midX, y: c.midY)), area: CGRect(x: -c.width / 2, y: -c.height / 2, width: c.width, height: c.height)))
+            }
+            room.take(taken, in: style)
         }
-        room.take(taken, in: style)
         if later { namesSoon() }
     }
 
@@ -764,6 +859,7 @@ final class MapHost: NSObject {
             placeMarkers()
             if let project { grounds.forEach { $0.follow(project) } }
         }
+        if world != nil { _ = MapCost.time("hide") { hideBehindLand(for: 0.00006) } }
         MapCost.time("layers") { for s in surfaces { s.layer?.cameraMoved(frame) } }
         model.moveListeners.send(frame)
         if abs(frame.zoom - namesZoom) > 0.2, CACurrentMediaTime() - namesAt > 0.2 { placeNames() }
@@ -776,7 +872,7 @@ final class MapHost: NSObject {
     }
 
     /// The world's ground has another height now: what stands on it goes along.
-    func heightsChanged() { placeMarkers() }
+    func heightsChanged() { placeMarkers(); if !isMoving { hideSoon() } }
     /// Finer land has come where the map's middle is.
     func middleMoved() { if !isMoving, !isHeld { settleSoon() } }
 
@@ -807,7 +903,7 @@ final class MapHost: NSObject {
                 if wait <= 0 { break }
                 try? await Task.sleep(for: .seconds(max(wait, 0.005)))
             }
-            guard let self else { return }
+            guard let self, !isClosed else { return }
             settling = nil
             settle()
         }
@@ -838,6 +934,7 @@ final class MapHost: NSObject {
             for s in surfaces { s.layer?.cameraSettled(v) }
         }
         placeNames()
+        hideSoon()
         lieDown()
     }
 
@@ -962,12 +1059,11 @@ final class MapHost: NSObject {
         let ground = place(under: p), points = MapZoom.tile * pow(2, frame.zoom)
         for s in surfaces {
             for a in s.markers.values {
-                guard let rank = a.marker.rank, a.isThere, let at = project.point(a.seenAt, height: height(at: a.seenAt)), near.contains(at) else { continue }
+                guard let rank = a.marker.rank, a.isThere, let at = project.point(a.seenAt, height: height(a)), near.contains(at) else { continue }
                 let icon = a.iconRect(at: at)
                 var d = MapTapPicker.distance(p, to: icon)
-                if let name = a.marker.name, let side = a.nameSide, side < a.marker.nameStyle.sides.count {
-                    let r = PlacedMarker.nameRect(a.marker.nameStyle.sides[side], icon: icon, size: a.marker.nameStyle.image(name, theme).size)
-                    d = min(d, MapTapPicker.distance(p, to: r))
+                if let side = a.nameSide, let size = a.marker.nameSize(theme), case let places = a.marker.nameRects(icon: icon, size: size), side < places.count {
+                    d = min(d, MapTapPicker.distance(p, to: places[side]))
                 }
                 hits.append(MapHit(rank: rank, distance: d, target: Target(surface: s, id: a.marker.id),
                                    z: Double(a.marker.band.zPriority(order: a.marker.selected ? 1 : a.marker.order * 0.9)), centre: hypot(p.x - icon.midX, p.y - icon.midY)))

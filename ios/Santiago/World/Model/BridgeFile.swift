@@ -1,0 +1,306 @@
+import CoreLocation
+import Foundation
+import simd
+
+/// The decks of all bridges of Switzerland, in the app (`ios/scripts/make-bridges.py` makes the file from swisstopo's swissTLM3D and tells what is in it): for the
+/// bridges that are drawn, and for the height of what runs on them, with or without a connection.
+nonisolated struct BridgeFile: Sendable {
+    /// What runs on it.
+    enum Way: UInt8, Sendable { case rail, narrow, motorway, road, lane, path, stairs, tram }
+    /// Several of them, a bit each: asked for a thousand times in a frame.
+    struct Ways: OptionSet, Sendable {
+        let rawValue: UInt8
+        init(rawValue: UInt8) { self.rawValue = rawValue }
+        init(_ all: Way...) { rawValue = all.reduce(0) { $0 | 1 << $1.rawValue } }
+        func has(_ w: Way) -> Bool { rawValue & 1 << w.rawValue != 0 }
+        static let rails = Ways(.rail, .narrow, .tram), roads = Ways(.motorway, .road, .lane), paths = Ways(.path, .stairs, .lane, .road)
+    }
+    enum Structure: UInt8, Sendable { case plain, beam, arch, truss, suspension, cable }
+    /// Of each end, the first and the last.
+    struct Ends: Equatable, Sendable { var first = false, last = false }
+    /// One line of the survey: a track, a carriageway, a footpath.
+    struct Piece: Sendable {
+        var way: Way, structure: Structure
+        /// Another piece goes on at its first and at its last end; where none does, the land begins.
+        var goesOn: Ends
+        /// Metres.
+        var width: Float
+        /// The first eight digits of swisstopo's UUID.
+        var id: UInt32
+        /// What it lies on with others beside it; nil: on its own.
+        var body: Int?
+        var points: Range<Int>
+    }
+    /// What several pieces side by side lie on.
+    struct Body: Sendable { var structure: Structure, goesOn: Ends, points: Range<Int> }
+    /// Quarters of a millionth of a degree to the east and to the north, and centimetres above the sea.
+    typealias Point = SIMD3<Int32>
+
+    private(set) var pieces: [Piece] = [], bodies: [Body] = []
+    private(set) var points: [Point] = [], spines: [Point] = []
+    /// Centimetres a body reaches to the left and to the right of its line.
+    private(set) var sides: [SIMD2<Int32>] = []
+    static let version = 1
+    /// What there can be: round Switzerland and the heights of its land, as `Point` counts; and centimetres of a width.
+    private static let there = [5 * 4_000_000...12 * 4_000_000, 45 * 4_000_000...48 * 4_000_000, 0...500_000], widest = 10_000
+
+    /// nil: not such a file, or a damaged one.
+    init?(_ file: Data) {
+        guard file.count > 12, file.starts(with: Array("SNBR".utf8)) else { return nil }
+        let head = file.withUnsafeBytes { (Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self))), Int(UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self)))) }
+        guard head.0 == Self.version, head.1 > 8, head.1 < 64 << 20, let raw = try? (file.subdata(in: file.startIndex + 12..<file.endIndex) as NSData).decompressed(using: .zlib) as Data, raw.count == head.1 else { return nil }
+        let isWhole = raw.withUnsafeBytes { read(Columns($0)) }
+        guard isWhole else { return nil }
+    }
+
+    /// The columns of the file one after the other, each with its length before it.
+    private struct Columns {
+        private let all: UnsafeRawBufferPointer
+        private var at = 0, end = 0
+        /// Something was not there.
+        private(set) var isBroken = false
+        init(_ all: UnsafeRawBufferPointer) { (self.all, at, end) = (all, min(8, all.count), min(8, all.count)) }
+
+        mutating func next() {
+            isBroken = isBroken || at != end
+            at = end
+            guard at + 4 <= all.count else { isBroken = true; return }
+            let n = Int(word())
+            (at, end) = (end + 4, end + 4 + n)
+            if end > all.count { (isBroken, end) = (true, at) }
+        }
+        private func word() -> UInt32 { UInt32(littleEndian: all.loadUnaligned(fromByteOffset: at, as: UInt32.self)) }
+        mutating func word4() -> UInt32 {
+            guard at + 4 <= end else { isBroken = true; return 0 }
+            defer { at += 4 }
+            return word()
+        }
+        mutating func byte() -> UInt8 {
+            guard at < end else { isBroken = true; return 0 }
+            defer { at += 1 }
+            return all[at]
+        }
+        mutating func number() -> Int {
+            var out = 0, shift = 0
+            while true {
+                let b = byte()
+                out |= Int(b & 127) << shift
+                shift += 7
+                if b < 128 { return out }
+                if shift > 28 { isBroken = true; return 0 }
+            }
+        }
+        mutating func step() -> Int { let v = number(); return v >> 1 ^ -(v & 1) }
+        func start() -> (Int, Int) { all.count < 8 ? (0, 0) : (Int(UInt32(littleEndian: all.loadUnaligned(fromByteOffset: 0, as: UInt32.self))), Int(UInt32(littleEndian: all.loadUnaligned(fromByteOffset: 4, as: UInt32.self)))) }
+    }
+
+    private mutating func read(_ from: Columns) -> Bool {
+        var c = from
+        let (n, m) = c.start()
+        guard n > 0, n < 1 << 20, m < n else { return false }
+        func ends(_ b: UInt8) -> Ends { Ends(first: b & 16 != 0, last: b & 32 != 0) }
+        /// Ranges one after the other, from how long each is.
+        func ranges(_ n: Int, _ c: inout Columns) -> [Range<Int>]? {
+            var at = 0, out: [Range<Int>] = []
+            out.reserveCapacity(n)
+            for _ in 0..<n { let k = c.number(); guard k > 1 else { return nil }; out.append(at..<at + k); at += k }
+            return at < 1 << 23 ? out : nil
+        }
+        // (a damaged file may well unpack: what no bridge can have is not calculated with)
+        var isRight = true
+        func lines(_ n: Int, _ c: inout Columns) -> [Point] {
+            var out = [Point](repeating: .zero, count: n)
+            for axis in 0..<3 { c.next(); var v = 0; for i in 0..<n { v += c.step(); isRight = isRight && Self.there[axis].contains(v); out[i][axis] = Int32(truncatingIfNeeded: v) } }
+            return out
+        }
+        c.next()
+        guard let ofPieces = ranges(n, &c), !c.isBroken else { return false }
+        c.next()
+        let ways = (0..<n).map { _ in c.byte() }
+        c.next()
+        let structures = (0..<n).map { _ in c.byte() }
+        c.next()
+        let widths = (0..<n).map { _ in c.number() }
+        c.next()
+        let ids = (0..<n).map { _ in c.word4() }
+        c.next()
+        let on = (0..<n).map { _ in c.number() }
+        guard !c.isBroken, on.allSatisfy({ $0 <= m }), widths.allSatisfy({ $0 <= Self.widest }) else { return false }
+        for i in 0..<n {
+            guard let way = Way(rawValue: ways[i] & 15), let structure = Structure(rawValue: structures[i]) else { return false }
+            pieces.append(Piece(way: way, structure: structure, goesOn: ends(ways[i]), width: Float(widths[i]) / 100, id: ids[i], body: on[i] == 0 ? nil : on[i] - 1, points: ofPieces[i]))
+        }
+        points = lines(ofPieces.last!.upperBound, &c)
+        c.next()
+        guard let ofBodies = ranges(m, &c), !c.isBroken else { return false }
+        c.next()
+        for r in ofBodies {
+            let b = c.byte()
+            guard let structure = Structure(rawValue: b & 15) else { return false }
+            bodies.append(Body(structure: structure, goesOn: ends(b), points: r))
+        }
+        let k = ofBodies.last?.upperBound ?? 0
+        spines = lines(k, &c)
+        sides = [SIMD2<Int32>](repeating: .zero, count: k)
+        for side in 0..<2 { c.next(); var v = 0; for i in 0..<k { v += c.step(); isRight = isRight && (0...2 * Self.widest).contains(v); sides[i][side] = Int32(truncatingIfNeeded: v) } }
+        return !c.isBroken && isRight
+    }
+
+    /// The app's; nil without an app round this.
+    static func app() -> BridgeFile? {
+        (Bundle.main.url(forResource: "bridges", withExtension: "bin", subdirectory: "Data/Map") ?? Bundle.main.url(forResource: "bridges", withExtension: "bin"))
+            .flatMap { try? Data(contentsOf: $0, options: .alwaysMapped) }.flatMap(BridgeFile.init)
+    }
+
+    static func place(_ p: Point) -> CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: Double(p.y) / 4e6, longitude: Double(p.x) / 4e6) }
+}
+
+/// Which bridges are where, and how high one is on them.
+nonisolated struct BridgeIndex: Sendable {
+    let file: BridgeFile
+    /// Squares whose bridges are drawn together: some 1.7 km.
+    static let level = 14
+    /// Squares to look a place up in: some 400 m.
+    private static let fine = 16
+    /// What is drawn of a square: bodies, and all pieces.
+    struct Cell: Sendable {
+        var bodies: [Int32] = [], pieces: [Int32] = []
+        /// What they cover of Mercator's square, which may well be more than the square they belong to, and metres above the sea.
+        private(set) var rect = MercatorRect(west: 1, north: 1, east: 0, south: 0), low = Double.infinity, high = -Double.infinity
+        fileprivate mutating func cover(_ p: BridgeFile.Point, _ wide: Double) {
+            let q = BridgeFile.place(p), x = LocalFrame.x(q.longitude), y = LocalFrame.y(q.latitude), r = wide / (LocalFrame.equatorM * cos(q.latitude * .pi / 180))
+            rect = MercatorRect(west: min(rect.west, x - r), north: min(rect.north, y - r), east: max(rect.east, x + r), south: max(rect.south, y + r))
+            (low, high) = (min(low, Double(p.z) / 100), max(high, Double(p.z) / 100))
+        }
+    }
+    private(set) var cells: [TileKey: Cell] = [:]
+    private var near: [TileKey: [Int32]] = [:]
+    /// Of each piece, as `Point` counts: what it covers.
+    private var low: [SIMD2<Int32>] = [], high: [SIMD2<Int32>] = []
+    /// The pieces' ids, sorted, and the square each is drawn in.
+    private var ids: [(id: UInt32, square: TileKey)] = []
+
+    init(_ file: BridgeFile) {
+        self.file = file
+        let squares = file.bodies.map { Self.key(file.spines[($0.points.lowerBound + $0.points.upperBound) / 2], Self.level) }
+        for (i, b) in file.bodies.enumerated() {
+            cells[squares[i], default: Cell()].bodies.append(Int32(i))
+            for j in b.points { cells[squares[i]]!.cover(file.spines[j], Double(max(file.sides[j].x, file.sides[j].y)) / 100) }
+        }
+        low.reserveCapacity(file.pieces.count)
+        high.reserveCapacity(file.pieces.count)
+        for (i, p) in file.pieces.enumerated() {
+            // (with what it lies on: they come and go together)
+            let square = p.body.map { squares[$0] } ?? Self.key(file.points[(p.points.lowerBound + p.points.upperBound) / 2], Self.level)
+            cells[square, default: Cell()].pieces.append(Int32(i))
+            for j in p.points { cells[square]!.cover(file.points[j], Double(p.width) / 2 + 1) }
+            ids.append((p.id, square))
+            var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min)
+            for j in p.points { let q = SIMD2(file.points[j].x, file.points[j].y); a = simd_min(a, q); b = simd_max(b, q) }
+            // (and as far as its edge and a little more, metres in these units: 1 to the north is 2.8 cm, to the east 1.9)
+            let room = Double(p.width) / 2 + 4
+            a &-= SIMD2(Int32(room / 0.019), Int32(room / 0.0278))
+            b &+= SIMD2(Int32(room / 0.019), Int32(room / 0.0278))
+            low.append(a)
+            high.append(b)
+            let from = Self.key(SIMD3(a.x, b.y, 0), Self.fine), to = Self.key(SIMD3(b.x, a.y, 0), Self.fine)
+            guard to.x - from.x < 64, to.y - from.y < 64 else { continue }
+            for y in from.y...max(from.y, to.y) { for x in from.x...max(from.x, to.x) { near[TileKey(Self.fine, Int(x), Int(y)), default: []].append(Int32(i)) } }
+        }
+        ids.sort { $0.id < $1.id }
+    }
+
+    /// The squares in which something of these is a bridge, and which: what else a landmark or a station stands for (`WorldContext.replaced`) is none of the bridges' business.
+    func squares(of keys: Set<UInt64>) -> [TileKey: Set<UInt32>] {
+        var out: [TileKey: Set<UInt32>] = [:]
+        for k in keys {
+            let id = UInt32(truncatingIfNeeded: k >> 16)
+            var low = 0, up = ids.count
+            while low < up { let m = (low + up) / 2; if ids[m].id < id { low = m + 1 } else { up = m } }
+            while low < ids.count, ids[low].id == id { out[ids[low].square, default: []].insert(id); low += 1 }
+        }
+        return out
+    }
+
+    static func key(_ p: BridgeFile.Point, _ level: Int) -> TileKey { key(BridgeFile.place(p), level) }
+    static func key(_ p: CLLocationCoordinate2D, _ level: Int) -> TileKey {
+        let n = Double(1 << level)
+        return TileKey(level, Int(LocalFrame.x(p.longitude) * n), Int(LocalFrame.y(p.latitude) * n))
+    }
+
+    /// A place on a piece: which, metres above the sea, metres beside its middle, metres to its nearer end that meets the land (infinite: neither does), and how well it runs in the direction asked for (0…1).
+    struct Spot: Sendable { var piece: Int, height: Double, beside: Double, toLand: Double, along: Double, end: Int, length: Double }
+
+    /// Calls `body` with every piece over or under a place, no further than `room` metres beside its edge.
+    func each(at p: CLLocationCoordinate2D, toward: SIMD2<Double> = .zero, room: Double = 0, _ body: (Spot) -> Void) {
+        guard let list = near[Self.key(p, Self.fine)] else { return }
+        let q = SIMD2(p.longitude * 4e6, p.latitude * 4e6), at = SIMD2(Int32(q.x), Int32(q.y))
+        // (metres of one of the points' units here)
+        let m = SIMD2(cos(p.latitude * .pi / 180), 1) * (111_320 / 4e6), far = simd_length(toward)
+        for i in list {
+            let i = Int(i)
+            guard at.x >= low[i].x, at.y >= low[i].y, at.x <= high[i].x, at.y <= high[i].y else { continue }
+            let piece = file.pieces[i], r = piece.points, reach = Double(piece.width) / 2 + room
+            var best = Double.infinity, height = 0.0, run = 0.0, here = 0.0, along = 1.0
+            for j in r.dropLast() {
+                let a = file.points[j], b = file.points[j + 1]
+                let u = (SIMD2(Double(a.x), Double(a.y)) - q) * m, d = SIMD2(Double(b.x &- a.x), Double(b.y &- a.y)) * m, l2 = simd_length_squared(d), l = l2.squareRoot()
+                let t = l2 > 0 ? min(1, max(0, -simd_dot(u, d) / l2)) : 0, away = simd_length(u + d * t)
+                if away < best {
+                    (best, height, here) = (away, (Double(a.z) + Double(b.z &- a.z) * t) / 100, run + l * t)
+                    along = far > 0 && l > 0 ? abs(simd_dot(d, toward)) / (l * far) : 1
+                }
+                run += l
+            }
+            guard best <= reach else { continue }
+            let first = piece.goesOn.first ? .infinity : here, last = piece.goesOn.last ? .infinity : run - here
+            body(Spot(piece: i, height: height, beside: best, toLand: min(first, last), along: along, end: first <= last ? 0 : 1, length: run))
+        }
+    }
+
+    /// Metres before an end on the land along which a deck comes down (or up) to it.
+    static let ease = 9.0
+
+    /// Metres a deck is drawn higher (or lower) here than it was measured: near its end it comes to the land. - Parameter land: metres above the sea
+    func gap(_ s: Spot, _ land: (CLLocationCoordinate2D) -> Double?) -> Double {
+        guard s.toLand < Self.ease else { return 0 }
+        let r = file.pieces[s.piece].points, end = file.points[s.end == 0 ? r.lowerBound : r.upperBound - 1]
+        guard let l = land(BridgeFile.place(end)) else { return 0 }
+        let gap = l + 0.06 - Double(end.z) / 100
+        return abs(gap) < BridgeMesh.most ? gap * (1 - BridgeMesh.eased(s.toLand, s.length)) : 0
+    }
+
+    /// The piece something of this kind runs on here: the one whose middle is nearest among those that run its way. Without a direction only where there is
+    /// no doubt: all there are lie equally high.
+    func on(_ ways: BridgeFile.Ways, at p: CLLocationCoordinate2D, toward: SIMD2<Double>, room: Double = 1.5) -> Spot? {
+        var best: Spot?, least = Double.infinity, low = Double.infinity, high = -Double.infinity
+        each(at: p, toward: toward, room: room) { s in
+            guard ways.has(file.pieces[s.piece].way), s.along > 0.8 else { return }
+            (low, high) = (min(low, s.height), max(high, s.height))
+            let bad = s.beside + (1 - s.along) * 10
+            if bad < least { (best, least) = (s, bad) }
+        }
+        return toward == .zero && high - low > 1 ? nil : best
+    }
+
+    /// The parts of a line of the flat map's that no deck of this kind carries, as ranges of its points: some bridges are not in the file (no readable shape, or beyond the border).
+    /// - Parameter count: how many points it has, two or more; at: where they are
+    func bare(_ ways: BridgeFile.Ways, _ count: Int, _ at: (Int) -> CLLocationCoordinate2D) -> [Range<Int>] {
+        var out: [Range<Int>] = [], from: Int?, a = at(0), run = 0.0, isCarried = false
+        // (what is left over at the end of one that is there is no bridge)
+        func close(_ i: Int) { if let f = from, run > 8 || !isCarried && i == count - 1 { out.append(f..<i + 1) }; (from, run) = (nil, 0) }
+        for i in 0..<count - 1 {
+            let b = at(i + 1), d = SIMD2((b.longitude - a.longitude) * cos(a.latitude * .pi / 180), b.latitude - a.latitude) * 111_320, long = simd_length(d)
+            defer { a = b }
+            guard long > 0.01 else { continue }
+            // (two maps, drawn by different people: some metres beside each other)
+            let n = min(64, max(1, Int(long / 8))), there = (0..<n).count { j in
+                let t = (Double(j) + 0.5) / Double(n)
+                return on(ways, at: CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t, longitude: a.longitude + (b.longitude - a.longitude) * t), toward: d, room: 5) != nil
+            }
+            if there * 2 >= n { close(i); isCarried = true } else { from = from ?? i; run += long }
+        }
+        close(count - 1)
+        return out
+    }
+}
