@@ -113,7 +113,7 @@ private struct DemoCardView: View {
         let c = content
         HStack(spacing: 11) {
             Icon(c.icon, size: 23, line: 2).foregroundStyle(.white).frame(width: 40, height: 40)
-                .background { Circle().fill(c.color).animation(still ? nil : .easeInOut(duration: 0.45), value: card) }
+                .background { Circle().animation(still ? nil : .easeInOut(duration: 0.45)) { $0.foregroundStyle(c.color) } } // (its colour only: the card changes its height at once)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: c.title).type(15.5, 700, line: 18.6, tracking: -0.155)
                 Text(verbatim: c.note).type(13, line: 16.25).opacity(0.8)
