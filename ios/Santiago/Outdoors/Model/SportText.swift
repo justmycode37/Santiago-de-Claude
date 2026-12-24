@@ -15,7 +15,7 @@ nonisolated extension Sport {
         case "gondola", "mixed_lift": return String(localized: "Gondola")
         case "cable_car": return String(localized: "Cable car")
         case "funicular": return String(localized: "Funicular")
-        default: return self == .ski ? skiLiftName(kind) : String(localized: "Lift")
+        default: return self == .ski ? skiLiftName(kind) : String(localized: "Mountain lift")
         }
     }
 
@@ -26,7 +26,7 @@ nonisolated extension Sport {
         case "platter": return String(localized: "Button lift")
         case "rope_tow": return String(localized: "Rope tow")
         case "magic_carpet": return String(localized: "Magic carpet")
-        default: return String(localized: "Lift")
+        default: return String(localized: "Ski lift")
         }
     }
 
@@ -148,8 +148,8 @@ nonisolated enum SportText {
     /// "350 m up"
     static func up(_ m: Double) -> String { String(localized: "\(String(Int(m.rounded()))) m up") }
 
-    /// (the number as text: "%lld lifts" are those of a station, another word in German, French and Italian)
-    private static func lifts(_ n: Int) -> String { n == 1 ? String(localized: "1 lift") : String(localized: "\(String(n)) lifts") }
+    /// (not "lifts": those are a station's, another word in most languages)
+    private static func lifts(_ n: Int) -> String { n == 1 ? String(localized: "1 mountain lift") : String(localized: "\(String(n)) mountain lifts") }
 
     /// When a ski area's lifts run, for its card.
     static func season(_ now: Date) -> String {

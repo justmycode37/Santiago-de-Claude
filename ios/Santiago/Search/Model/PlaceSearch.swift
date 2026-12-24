@@ -193,7 +193,7 @@ nonisolated struct PlaceSearch: Sendable {
         let extra = !cuisine.isEmpty ? cuisine : p.info.stars.isEmpty ? "" : "\(p.info.stars)★ hotel"
         let what = [p.category, detail[0], PhotonSearch.humanize(value)].first { !$0.isEmpty } ?? ""
         let open = OpeningHours.openState(p.info.openingHours)
-        var r = SearchResult(id: p.id, title: p.name, kind: PhotonSearch.kind(for: [value, p.icon]), origin: .place, position: pos,
+        var r = SearchResult(id: p.id, title: p.name, ownName: OwnName(engine: p.name, category: p.category), kind: PhotonSearch.kind(for: [value, p.icon]), origin: .place, position: pos,
                              distance: origin.map { $0.metres(to: pos) }, kanteID: p.id)
         r.fromOSM = true
         r.enriched = true

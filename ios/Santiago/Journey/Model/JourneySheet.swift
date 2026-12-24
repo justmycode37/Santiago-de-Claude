@@ -226,7 +226,8 @@ nonisolated extension JourneyTimeline {
     private func clock(_ t: Double?) -> String { t.map { SwissTime.clock(UInt32(max(0, $0))) } ?? "--:--" }
     private func dur(_ s: Double) -> String { SwissTime.shortDuration(Int(s.rounded())) }
     static func distance(_ m: Double) -> String {
-        (m / 10).rounded() >= 100 ? String(format: "%.1f km", (m / 100).rounded() / 10) : "\(max(10, Int((m / 10).rounded()) * 10)) m"
+        let text = (m / 10).rounded() >= 100 ? String(format: "%.1f km", (m / 100).rounded() / 10) : "\(max(10, Int((m / 10).rounded()) * 10)) m"
+        return Distance.shown(kept: text) ?? text
     }
 
     // MARK: Walks

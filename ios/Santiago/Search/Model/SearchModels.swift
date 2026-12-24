@@ -45,7 +45,13 @@ nonisolated enum SearchOrigin: String, Codable, Sendable {
 /// towns) or opens its card (places).
 nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
     var id: String
-    var title: String
+    /// Its own name, else one of the app's words, in the language the app is in now.
+    var title: String {
+        get { ownName?.shown ?? given }
+        set { (given, ownName) = (newValue, nil) }
+    }
+    private var given: String
+    private(set) var ownName: OwnName?
     /// The grey line under the title: "Municipality · Bern", "Pharmacy · 120 m · Neuengasse 15".
     var subtitle: String
     var kind: SearchKind
@@ -85,9 +91,11 @@ nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
     var icon: SearchIcon { iconOverride ?? kind.icon }
     var coordinate: CLLocationCoordinate2D { position.coordinate }
 
-    init(id: String? = nil, title: String, subtitle: String = "", kind: SearchKind, origin: SearchOrigin, position: LatLon,
+    /// (`ownName`: goes before `title`)
+    init(id: String? = nil, title: String = "", ownName: OwnName? = nil, subtitle: String = "", kind: SearchKind, origin: SearchOrigin, position: LatLon,
          distance: Double? = nil, kanteID: String? = nil, osmID: String? = nil) {
-        self.title = title
+        given = ownName?.english ?? title
+        self.ownName = ownName
         self.subtitle = subtitle
         self.kind = kind
         self.origin = origin
@@ -95,7 +103,7 @@ nonisolated struct SearchResult: Identifiable, Hashable, Sendable {
         self.distance = distance
         self.kanteID = kanteID
         self.osmID = osmID
-        self.id = id ?? kanteID ?? osmID ?? "\(origin.rawValue):\(Folding.fold(title)):\(String(format: "%.5f,%.5f", position.lat, position.lon))"
+        self.id = id ?? kanteID ?? osmID ?? "\(origin.rawValue):\(Folding.fold(given)):\(String(format: "%.5f,%.5f", position.lat, position.lon))"
     }
 
     /// A place (a restaurant, a pharmacy …) rather than a stop, an address or a town: it opens its card, and its
