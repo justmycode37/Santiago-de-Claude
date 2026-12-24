@@ -183,6 +183,9 @@ enum StationShader {
         return sheetOf(w, dot(n, in.p) > 0 ? -n : n, in.p);
     }
 
+    /// All four samples, for the depth (`WorldPass.moving`).
+    fragment void sheetCover() {}
+
     struct Shadow { float4 at [[position]]; float much; };
     /// The soft shadow of such a roof on the platform, as the houses' canopies have it: four times, each a little to another side. (`v`: how high over the platform)
     vertex Shadow sheetShadowVertex(uint i [[vertex_id]], uint copy [[instance_id]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Corner* corners [[buffer(3)]]) {

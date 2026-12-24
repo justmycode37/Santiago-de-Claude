@@ -10,7 +10,9 @@ enum WorldPass: Int, CaseIterable {
     case fading
     /// What lies on the solid things without a depth of its own: shade at the foot of a wall, the journey's ribbon.
     case decal
-    /// What one sees through, sorted by its part: ghosts of vehicles behind a house, water's sheen.
+    /// Vehicles. Before them roofs of thin sheets, whose colour leaves one sample of four open, fill the depth of that one too: what is under them is hidden like behind a wall.
+    case moving
+    /// What one sees through, sorted by its part: panes of glass, wires.
     case glass
 }
 
@@ -92,6 +94,8 @@ final class WorldContext {
     var quality = Budget.Quality()
     /// Triangles the parts have drawn in this frame, for the numbers; each part keeps to its own share of `Budget.triangles`.
     var triangles = 0
+    /// Those of the vehicles in the frame before: they come after the trees, which leave them their room.
+    var vehicles = 0
     /// How often the parts tell the graphics chip to draw in this frame, over all passes: `Budget.calls` at most. Who comes last makes do with what is left.
     var calls = 0
     /// Something moves slowly: the next frame is wanted in so many seconds, not at once.
