@@ -56,9 +56,10 @@ private struct BoardNews: View {
     let departure: OutsideDeparture
     let words: OutsideWords
     @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.layoutDirection) private var direction
     var body: some View {
         if departure.cancelled { Text(verbatim: words.cancelled).foregroundStyle(mode.alert) }
-        else if departure.late > 0 { Text(verbatim: "+\(departure.late)").monospacedDigit().foregroundStyle(mode.alert) }
+        else if departure.late > 0 { Text(verbatim: SignedNumber.text(departure.late, isRightToLeft: direction == .rightToLeft)).monospacedDigit().foregroundStyle(mode.alert) }
     }
 }
 
@@ -214,6 +215,7 @@ struct BoardCircle: View {
 
 struct BoardRectangle: View {
     let shown: BoardShown
+    @Environment(\.layoutDirection) private var direction
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(verbatim: shown.name).font(.headline).lineLimit(1).widgetAccentable().privacySensitive(shown.isPrivate)
@@ -224,7 +226,7 @@ struct BoardRectangle: View {
                     Text(verbatim: d.line.label).fontWeight(.bold).fixedSize()
                     Text(verbatim: d.cancelled ? shown.words.cancelled : d.to).foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: 0)
-                    if d.late > 0, !d.cancelled { Text(verbatim: "+\(d.late)").fixedSize() }
+                    if d.late > 0, !d.cancelled { Text(verbatim: SignedNumber.text(d.late, isRightToLeft: direction == .rightToLeft)).fixedSize() }
                     if let p = d.platform, !d.cancelled {
                         HStack(spacing: 1) {
                             if d.planned != nil { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }

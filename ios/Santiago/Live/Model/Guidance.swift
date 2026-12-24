@@ -98,11 +98,11 @@ nonisolated struct Guidance: Sendable, Equatable {
         if kind == .trouble {
             return [metres.map { String(localized: "\(JourneyTimeline.distance($0)) away") }, action == .noTime ? line?.label : nil, departureText].compactMap { $0 }
         }
-        return [metres.map(JourneyTimeline.distance), second, line?.label, towardText, leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? "+\(SwissTime.minutes(late))" : nil, movedText,
+        return [metres.map(JourneyTimeline.distance), second, line?.label, towardText, leaves, stopsText, arrivesAt.map(Self.clock), late >= 2 ? SwissTime.delay(late) : nil, movedText,
                 timetable ? String(localized: "Timetable") : nil, cue, nextStop.map { String(localized: "Next stop \($0)") }, changeText].compactMap { $0 }
     }
     /// All of it, for VoiceOver.
-    var spoken: String { ([title] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · ") }
+    var spoken: String { SignedNumber.spoken(([title] + details + [hurry?.text].compactMap { $0 }).joined(separator: " · ")) }
 
     static func clock(_ t: Double) -> String { SwissTime.clock(UInt32(max(0, t))) }
     /// "Platform 7", "Bay B", "Pier 2".

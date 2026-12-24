@@ -46,6 +46,8 @@ are fetched when chosen. A change shows at once, without a restart.
   diagnostics: `Text(verbatim:)`.
 - A line of parts ("IC 1 · Platform 7", "Platform 7 → 5"): `Text(line:)`. In Arabic and Hebrew it keeps the order of its parts, whatever letters it
   begins with (`Core/Model/LineOrder`); the text itself stays without marks. Where it may need two lines, `PartsText`: no dot is left at the end of one.
+- A delay ("+3 min"): `SwissTime.delay` or `shortDelay`, in the widgets `SignedNumber`. In Arabic and Hebrew they keep the sign with its number;
+  for VoiceOver `SignedNumber.spoken` takes the marks out again.
 - `AppLanguageRoot` sets the locale, the writing direction and UIKit's traits for the whole window.
 - **What Google gets**: `Resources/Data/Strings/app-strings.json`, the app's own texts with their gaps as `{1}`, all at once. Never a place, a
   name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.

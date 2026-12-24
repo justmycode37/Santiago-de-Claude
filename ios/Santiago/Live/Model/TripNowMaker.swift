@@ -76,7 +76,7 @@ nonisolated extension TripNow {
 
     private mutating func trip(_ f: TripFollower) {
         arrival = Guidance.clock(f.trip.end)
-        late = f.trip.arrivesLate > 0 ? "+\(SwissTime.minutes(f.trip.arrivesLate))" : nil
+        late = f.trip.arrivesLate > 0 ? SwissTime.delay(f.trip.arrivesLate) : nil
     }
     private static func tone(_ g: Guidance, now: Double) -> Tone {
         if g.kind == .trouble { return .trouble }
