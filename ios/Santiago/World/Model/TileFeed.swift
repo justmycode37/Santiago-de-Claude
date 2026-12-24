@@ -131,30 +131,6 @@ final class TileFeed {
         return after.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } ?? 30
     }
 
-    private nonisolated static let warmed = OSAllocatedUnfairLock(initialState: false)
-
-    /// Pre-warms DNS, TCP, TLS, and HTTP/2 connections to swisstopo before 3D opens. Never called in Low Data Mode.
-    nonisolated static func warmConnections() {
-        let go = warmed.withLock { w in guard !w else { return false }; w = true; return true }
-        guard go else { return }
-        let urls = [
-            "https://3d.geo.admin.ch/ch.swisstopo.terrain.3d/v1/layer.json",
-            "https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/tiles.json",
-        ].compactMap(URL.init(string:))
-        Task.detached(priority: .utility) {
-            await withTaskGroup(of: Void.self) { group in
-                for u in urls {
-                    group.addTask {
-                        var req = URLRequest(url: u)
-                        req.httpMethod = "HEAD"
-                        req.timeoutInterval = 8
-                        _ = try? await session.data(for: req)
-                    }
-                }
-            }
-        }
-    }
-
     /// - Parameter take: gets each tile that was wished for, once, in a frame. The part keeps it; the feed forgets it.
     /// - Returns: the number to wish with
     func add(_ source: any TileSource, take: @escaping Take) -> Int {

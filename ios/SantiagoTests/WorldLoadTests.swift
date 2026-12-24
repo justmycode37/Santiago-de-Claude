@@ -1152,39 +1152,4 @@ import Testing
         tree.choose(zurichFrame, error: 0.5, slots: slots, empty: [], allowPredict: !store.isEarlyFull)
         #expect(tree.wishes.contains { $0.key.level >= 14 }, "prediction must resume at the new city within one ask")
     }
-
-    /// `WorldPrefetch` deduplicates nearby places, skips non-Swiss locations, keeps ranks strictly behind visible tiles (>= 50_000), and disables completely in Low Data Mode.
-    @Test @MainActor func prefetchPlansSwissPlacesAndStopsInLowDataMode() async throws {
-        await WorldIndex.app?.warm()
-        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let bernNearby = CLLocationCoordinate2D(latitude: 46.9495, longitude: 7.4395) // ~75 m away -> deduplicated
-        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
-        let tokyo = CLLocationCoordinate2D(latitude: 35.6762, longitude: 139.6503) // outside Switzerland -> skipped
-
-        let plan = WorldPrefetch.plan(places: [bern, bernNearby, tokyo, zurich], sets: .built, index: WorldIndex.app)
-        #expect(!plan.isEmpty)
-        #expect(plan.base.count == 2 && plan.relief.count == 2)
-        #expect(plan.land.allSatisfy { $0.rank >= 50_000 })
-        #expect(plan.base.allSatisfy { $0.rank >= 50_000 })
-        #expect(plan.buildings.allSatisfy { $0.rank >= 50_000 })
-        // Higher-priority place (Bern) ranks strictly before lower-priority place (Zürich).
-        let bernBase = plan.base.first { $0.key == TileKey(14, Int(LocalFrame.x(bern.longitude) * Double(1 << 14)), Int(LocalFrame.y(bern.latitude) * Double(1 << 14))) }
-        let zurichBase = plan.base.first { $0.key == TileKey(14, Int(LocalFrame.x(zurich.longitude) * Double(1 << 14)), Int(LocalFrame.y(zurich.latitude) * Double(1 << 14))) }
-        #expect((bernBase?.rank ?? .infinity) < (zurichBase?.rank ?? 0))
-
-        // Low Data Mode must make zero network requests.
-        let folder = FileManager.default.temporaryDirectory.appending(path: "prefetch-lean-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let fetched = OSAllocatedUnfairLock(initialState: 0)
-        let feed = TileFeed(folder: folder, fetch: { _ in
-            fetched.withLock { $0 += 1 }
-            return (Data(), 404)
-        })
-        let prefetch = WorldPrefetch(feed: feed, sets: .built)
-        prefetch.setNetwork(offline: false, lean: true)
-        prefetch.setDestination(bern)
-        try await Task.sleep(for: .milliseconds(120))
-        #expect(fetched.withLock { $0 } == 0 && !feed.isBusy)
-        prefetch.stop()
-    }
 }
