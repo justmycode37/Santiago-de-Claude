@@ -195,6 +195,28 @@ import Testing
         #expect(gotGround == 8, "vectortiles host must never sit idle behind 3d.geo.admin.ch")
     }
 
+    /// Every production `TileSource` declares a non-empty `networkHost` matching its tile URLs so per-host caps, Low Data Mode, and rate-limit pauses apply uniformly.
+    @Test func everyWorldTileSourceNamesItsNetworkHost() async throws {
+        await WorldIndex.app?.warm()
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let sb3 = BuildingSets.built.sets[0]
+        let bCell = try #require(sb3.cell(at: bern))
+        let samples: [(any TileSource, TileKey)] = [
+            (LandSource(), LandGrid.key(14, bern)),
+            (BuildingSource(sets: .built), TileKey(sb3.level, Int(bCell.key.x), Int(bCell.key.y))),
+            (TreeSource(), TreeGrid.key(bern)),
+            (VectorSource(name: "base"), TileKey(14, 8530, 5774)),
+            (VectorSource(name: "relief"), TileKey(14, 8530, 5774)),
+            (PhotoSource(), TileKey(14, 8530, 5774)),
+            (GlyphSource(), TileKey(0, 0, 0)),
+        ]
+        for (source, key) in samples {
+            #expect(!source.networkHost.isEmpty, "\(source.name) must declare networkHost")
+            let url = try #require(try await source.url(key), "\(source.name) must produce a sample URL")
+            #expect(url.host == source.networkHost, "\(source.name) networkHost (\(source.networkHost)) must match URL host (\(url.host ?? "nil"))")
+        }
+    }
+
     /// Low Data Mode applies before LandPart's first request, and a 429 or 503 (even without Retry-After) pauses every source on the same host while leaving other hosts running.
     @Test @MainActor func lowDataModeCapsFirstFrameAndBusyPausesWholeHost() async throws {
         // 1. Host-wide pause on 503 without Retry-After across two sources sharing 3d.geo.admin.ch, while vectortiles continues.
