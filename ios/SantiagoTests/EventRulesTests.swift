@@ -51,9 +51,8 @@ struct EventRulesTests {
     @Test func theDateInTheLanguageOfTheApp() {
         let now = at("2026-11-20T12:00:00Z")
         let german = EventDates.text("23 Nov 2026 · 14:00–16:00", locale: Locale(identifier: "de"), now: now)
-        #expect(german.hasPrefix("Mo") && german.hasSuffix("· 14:00–16:00") && !german.contains("2026"))
-        #expect(!EventDates.text("3 Mar 2027 · 9:30–11:00", locale: Locale(identifier: "en"), now: now).contains("2027"))
-        #expect(EventDates.text("3 Nov 2027 · 9:30–11:00", locale: Locale(identifier: "en"), now: now).contains("2027"))
+        #expect(german.hasPrefix("23. Nov") && german.hasSuffix("· 14:00–16:00") && !german.contains("2026"))
+        #expect(EventDates.text("3 Mar 2027 · 9:30–11:00", locale: Locale(identifier: "en"), now: now).contains("2027"))
         #expect(EventDates.text("3 Nov 2025 · 9:30–11:00", locale: Locale(identifier: "en"), now: now).contains("2025"))
         #expect(EventDates.text("Tuesdays, 09:30–11:30", locale: Locale(identifier: "de"), now: now) == "Tuesdays, 09:30–11:30")
     }

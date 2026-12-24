@@ -67,6 +67,11 @@ final class EventsStore {
         return all.filter { topic.includes($0) && !$0.isOver(at: now) }
     }
 
+    func nearest(_ topic: EventTopic, to here: CLLocationCoordinate2D) -> CommunityEvent? {
+        let from = CLLocation(latitude: here.latitude, longitude: here.longitude)
+        return about(topic).min { from.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) < from.distance(from: CLLocation(latitude: $1.lat, longitude: $1.lon)) }
+    }
+
     func event(id: String) -> CommunityEvent? {
         loadIfNeeded()
         return all.first { $0.id == id }

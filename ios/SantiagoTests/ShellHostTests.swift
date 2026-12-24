@@ -117,6 +117,11 @@ final class ShellHostTests: XCTestCase {
             cover.take()
             XCTAssertTrue(app.isLookedAt(nil, search), "after \(name)")
         }
+        app.fareDialog = .suggestions
+        XCTAssertTrue(app.isCovered(search))
+        XCTAssertFalse(app.isLookedAt(nil, search))
+        XCTAssertTrue(app.back(), "closes it first")
+        XCTAssertNil(app.fareDialog)
         app.showSettings = true
         XCTAssertTrue(app.isCovered(search))
         XCTAssertFalse(app.isLookedAt(nil, search))
@@ -124,7 +129,7 @@ final class ShellHostTests: XCTestCase {
         app.searching = true
         XCTAssertFalse(app.isLookedAt(nil, search), "under the search")
         app.searching = false
-        app.open(.events)
+        app.open(.stations3D)
         XCTAssertTrue(app.isCovered(search), "a page")
         XCTAssertFalse(app.isLookedAt(nil, search), "with something opened over it")
         // a new cover belongs into `hasCover`, and here: all that the shell presents
@@ -191,10 +196,10 @@ final class ShellHostTests: XCTestCase {
     func testOnlyWhatIsInFrontIsThereForVoiceOver() async throws {
         VoiceOverTree.read(true)
         defer { VoiceOverTree.read(false) }
-        let app = AppModel(), live = LiveServices(app: app)
+        let app = AppModel(), live = LiveServices(app: app), search = SearchStore()
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: RootView().environment(app).environment(app.settings).environment(app.location)
-            .environment(SearchStore()).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(live))
+            .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app, search).liveStores(live))
         window.isHidden = false
         defer { window.isHidden = true }
 

@@ -17,15 +17,6 @@ final class PlacesMapLayer: MapLayer {
         self.events = events
     }
 
-    /// The place whose card is open.
-    private var openID: String? {
-        switch app.path.last {
-        case .mapPlace(let p): return p.id
-        case .event(let id): return "event:" + id
-        default: return nil
-        }
-    }
-
     func attach(to surface: MapSurface) {
         self.surface = surface
         surface.observe { [weak self] in self?.draw() }
@@ -33,11 +24,10 @@ final class PlacesMapLayer: MapLayer {
 
     private func draw() {
         guard let surface else { return }
-        let open = openID, named = places.zoom >= PlaceLayout.labelZoom
+        let named = places.zoom >= PlaceLayout.labelZoom
         var out = places.shown.enumerated().map { n, p in
             var m = MapMarker(id: p.id, coordinate: p.coordinate, icon: .place(glyph: p.category.glyph, p.group))
-            m.selected = open == p.id
-            m.name = named || m.selected ? p.title : nil
+            m.name = named ? p.title : nil
             m.nameStyle = Self.name
             m.spoken = p.title
             m.importance = Double(n)
@@ -50,7 +40,6 @@ final class PlacesMapLayer: MapLayer {
         for (n, v) in events.venues.enumerated() {
             let photo = v.first.imageURL.flatMap { photos[$0] ?? nil }
             var m = MapMarker(id: "event:" + v.id, coordinate: v.coordinate, icon: .event(v.first, photo: photo))
-            m.selected = open == "event:" + v.first.id
             m.spoken = v.first.title
             m.order = 0.9 - Double(n) / 1000
             m.rank = .place
@@ -81,18 +70,6 @@ final class PlacesMapLayer: MapLayer {
             app.open(.mapPlace(p.appPlace(sources: places.sources)))
         } else if let v = events.venues.first(where: { "event:" + $0.id == id }) {
             app.open(.event(v.first.id))
-        }
-    }
-}
-
-extension MapGroup {
-    /// Its colour on the map (`GROUPS` in the web's src/map-layers.ts).
-    var tile: Color {
-        switch self {
-        case .events, .shops, .mobility, .culture, .stay: Palette.rose
-        case .health, .food, .recycling: Palette.tang
-        case .money, .rest, .kids, .sport: Palette.sun
-        case .toilets, .water, .help, .access, .transit, .learn, .faith, .business: Palette.navy
         }
     }
 }

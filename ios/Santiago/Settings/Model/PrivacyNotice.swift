@@ -15,7 +15,7 @@ enum PrivacyNotice {
 
     /// Asked in the ordinary use of the app.
     static let others: [PrivacyHost] = [
-        .init(name: "Apple", domains: [], gets: "Draws the map of the tour, always the same square in Bern. iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event or of a place when you tap Translate. All of it under Apple’s own privacy policy."),
+        .init(name: "Apple", domains: [], gets: "iOS translates operators’ messages about disruptions on your iPhone itself, without a tap, and the text of an event or of a place when you tap Translate. All of it under Apple’s own privacy policy."),
         .init(name: "GitHub", domains: ["justmycode37.github.io"],
               gets: "Hosts the app’s data. Some requests tell where you look or travel: the places around the middle of the map, the 3D models and photos of stations near your journey, the ski and bike areas you look at, and the pictures of events, the nearest first. For the camera it is also asked for photos to compare with, of the area around you in squares about 2 km wide."),
         .init(name: "Wikimedia", domains: ["commons.wikimedia.org", "upload.wikimedia.org"],
@@ -26,7 +26,7 @@ enum PrivacyNotice {
               gets: "Only when you choose a language other than English, German, French or Italian: the language, and the app’s own texts, all of them at once. Never a place, a name, an address or what you type: those are filled in on your iPhone."),
         .init(name: "swisstopo", domains: ["vectortiles.geo.admin.ch", "wmts.geo.admin.ch", "3d.geo.admin.ch", "api3.geo.admin.ch"],
               gets: "Draws the map. It gets the parts you look at, in 3D also for the land and buildings there. For when there is no network it also gets the area up to about 2.5 km around you, and the area along a journey you follow. With the Hiking add-on: the hikes you search for, and the path of a hike you open, one of your own too, for its height profile."),
-        .init(name: "LiftRadar", domains: ["liftradar.eu"], gets: "Only while Lift busyness is on: the ski areas you look at or have on your way."),
+        .init(name: "LiftRadar", domains: ["liftradar.eu"], gets: "Only while Lift busyness is on, the ski areas you look at or have on your way; and, with “Check which lifts are open” in Ski day, the one you plan for."),
         .init(name: "Lift companies", domains: [], gets: "Only when you open a ski area’s piste map: the website of its lift company, or the one that holds its pictures, gets which map you open."),
     ]
 

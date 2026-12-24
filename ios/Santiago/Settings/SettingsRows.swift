@@ -54,36 +54,6 @@ struct SettingValue: View {
     }
 }
 
-/// Minutes, up and down.
-struct SettingStepper: View {
-    let title: LocalizedStringKey
-    var symbol: String?
-    @Binding var value: Int
-    let range: ClosedRange<Int>
-    var step = 1
-
-    /// (not a trigger: "Reset all settings" changes it too)
-    private var felt: Binding<Int> { Binding(get: { value }, set: { Haptics.play(.select); value = $0 }) }
-
-    var body: some View {
-        Stepper(value: felt, in: range, step: step) {
-            SettingLabel(title: title, value: Text(verbatim: SwissTime.minutes(value)).monospacedDigit(), symbol: symbol)
-                .contentTransition(.numericText(value: Double(value)))
-                .animation(.snappy, value: value)
-        }
-        .accessibilityElement()
-        .accessibilityLabel(title)
-        .accessibilityValue(Text(verbatim: SwissTime.minutes(value)))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: felt.wrappedValue = min(range.upperBound, value + step)
-            case .decrement: felt.wrappedValue = max(range.lowerBound, value - step)
-            @unknown default: break
-            }
-        }
-    }
-}
-
 /// A row with a switch.
 struct SettingToggle: View {
     let title: LocalizedStringKey
@@ -96,65 +66,3 @@ struct SettingToggle: View {
     }
 }
 
-/// The walking speed as the web page's slider: five stops from Slow to Fast.
-struct SpeedSlider: View {
-    @Binding var kmh: Double
-
-    private var index: Int { PaceDecision.stopIndex(kmh) }
-    private let stops = Settings.speedPresets
-
-    static let notes: [LocalizedStringKey] = [
-        "A careful pace, or with small children", "A stroll", "The pace timetables assume", "Walking with a purpose", "Almost a jog",
-    ]
-
-    /// The stops lie evenly, though the speeds do not.
-    private var stop: Binding<Double> {
-        Binding(get: { Double(index) }, set: { v in
-            let to = stops[min(stops.count - 1, max(0, Int(v.rounded())))].kmh
-            if to != kmh { Haptics.play(.select); kmh = to }
-        })
-    }
-
-    var body: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 2) {
-                Text(LocalizedStringKey(stops[index].label)).font(.title2.bold())
-                    .contentTransition(.opacity)
-                Text(Self.notes[index]).font(.footnote).foregroundStyle(.secondary)
-            }
-            .animation(.snappy(duration: 0.2), value: index)
-            .accessibilityHidden(true)
-            Slider(value: stop, in: 0...Double(stops.count - 1), step: 1) {
-                Text("Walking speed")
-            } minimumValueLabel: {
-                Text("Slow").font(.caption).foregroundStyle(.secondary)
-            } maximumValueLabel: {
-                Text("Fast").font(.caption).foregroundStyle(.secondary)
-            } tick: { SliderTick($0) }
-                .tint(Palette.accent)
-                .accessibilityValue(Text(LocalizedStringKey(stops[index].label)))
-        }
-        .padding(.vertical, 6)
-    }
-}
-
-/// What the map in 3D did on this iPhone the last time, to be copied by hand: nothing is sent.
-struct DiaryRow: View {
-    let line: String
-    @State private var isCopied = false
-
-    var body: some View {
-        Button {
-            UIPasteboard.general.string = line
-            Haptics.play(.success)
-            withAnimation { isCopied = true }
-        } label: {
-            HStack(spacing: 8) {
-                SettingLabel(title: "Numbers of the map in 3D", note: "Of the last time on this iPhone. Tap to copy; nothing is sent.", value: Text(verbatim: line).font(.caption2), symbol: "gauge.with.dots.needle.33percent")
-                Spacer(minLength: 0)
-                Image(systemName: isCopied ? "checkmark" : "doc.on.doc").foregroundStyle(.secondary).contentTransition(.symbolEffect(.replace)).accessibilityHidden(true)
-            }
-        }
-        .tint(.primary)
-    }
-}

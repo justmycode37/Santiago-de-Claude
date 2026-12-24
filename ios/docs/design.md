@@ -15,7 +15,7 @@ Activity, swipe back, context menus. No Liquid Glass where the web has a plain s
 | `Palette.swift` | the colours by their CSS names (`--bar-secondary` is `barSecondary`), day and night | the script, between its marks; what is no variable in the CSS stands below them |
 | `WebLook.swift` | shadows and curves (`WebCurve.spring`) | the script |
 | `WebIcons.swift` | the icons, grouped by the file they are from (`WebIcon.Bar.pin`, `WebIcon.K.walk`) | the script |
-| `WebStyle.swift` | `.type(18, 700, line: 24)` for `700 18px/24px`, `.surface(…)` for background, radius and shadow, `.glass(in:)` | by hand |
+| `WebStyle.swift` | `.type(18, 700, line: 24)` for `700 18px/24px` (Helvetica Neue in lines of 20 under `\.webFont` `.map`, as the web's cards on the map have it), `.surface(…)` for background, radius and shadow, `.glass(in:)` | by hand |
 | `Controls.swift`, `Sheet.swift`, `SettingsControls.swift` | the web's controls; the class of each stands beside it | by hand |
 | `BottomSheet.swift`, `Model/SheetPositions.swift` | the sheet: its heights and how it follows a finger, as `src/app/sheet.ts` has them. A finger that begins on a button of it pulls too: the button lets go | by hand |
 
@@ -101,7 +101,10 @@ Which call:
 
 - Of all that is asked for in one turn of the main actor only what says most is felt (`HapticGate`): a tapped row that opens a journey is `open`, not `select` too.
   At most one in a tenth of a second: while one is still felt, one that says more waits for its end and any other is left out.
-- `TouchWatch` tells of the fingers. A sheet's height that the app sets, or that changes as a card grows, has no finger and is silent.
+- `TouchWatch` tells of the fingers. One that has gone further than 44 points is a swipe, not a tap (`isSwipe`): the buttons in our styles and the switches do nothing then.
+  SwiftUI lets a row act wherever on it the finger ends, so that a swipe along it chose it.
+  A sheet's height that the app sets, or that changes as a card grows, has no finger and is silent.
+- A page without the system's bar goes back by a swipe from the edge only if the first page of its `NavigationStack` has `.swipesBack()`: UIKit ends the gesture with the bar.
 - Our styles are for a `Button` only: they wrap its action. A `Menu`, picker or link takes the look alone (`ChipLook`, `PressFadeLook`) or the system's style;
   what opens or is chosen is felt all the same (`AppModel.paths`, `.haptic(_:trigger:)`).
 - A chip whose tap is answered a moment later, by what comes of it, has `haptic: nil`.

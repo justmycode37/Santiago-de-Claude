@@ -64,7 +64,7 @@ struct ScanCard: View {
     }
 
     private var chips: some View {
-        FlowLayout(spacing: 6) {
+        WrapLayout(spacing: 6) {
             ForEach(sheet.chips, id: \.self) { c in
                 Text(c.text)
                     .font(.caption.weight(.medium))

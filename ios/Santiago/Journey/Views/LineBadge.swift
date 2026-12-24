@@ -46,7 +46,7 @@ struct LineBadge: View {
     init(_ line: Kante_V1_Line, headsign: String = "", compact: Bool = false) { self.init(ShownLine(line, to: headsign), compact: compact) }
 
     var body: some View {
-        let color = LineColors.color(for: line), look = size.look, shape = RoundedRectangle(cornerRadius: look.corner)
+        let color = LineColors.color(for: line), look = size.look, shape = RoundedRectangle(cornerRadius: look.corner, style: .circular)
         HStack(spacing: 3) {
             if hasIcon { Icon(line.mode.icon, size: size == .large || size == .board ? 16 : 13) }
             if !line.label.isEmpty { Text(verbatim: line.label).type(look.type, 700, tracking: look.tracking).monospacedDigit() }

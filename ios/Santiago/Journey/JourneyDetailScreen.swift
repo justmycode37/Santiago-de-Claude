@@ -395,7 +395,6 @@ private struct JourneyMore: View {
 
     @State private var share: JourneySharing.Share?
     @State private var event: JourneyEvent?
-    @State private var showFares = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -419,9 +418,8 @@ private struct JourneyMore: View {
                 }
                 Button("Add to calendar") { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) }
                     .buttonStyle(.pill)
-                if !journey.isWalkOnly { FareMenu(journey: journey, isOpen: $showFares) }
             }
-            if !journey.isWalkOnly { FarePrice(journey: journey, quote: store.fares[journey.ridesKey], isOpen: $showFares) }
+            JourneyFare(journey: journey)
         }
         .padding(.top, 4).padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -429,7 +427,6 @@ private struct JourneyMore: View {
         .padding(.horizontal, 8).padding(.bottom, 14)
         .sharesJourney($share)
         .sheet(item: $event) { CalendarEntry(event: $0) { event = nil }.ignoresSafeArea() }
-        .fareSheet(isPresented: $showFares, journey: journey, quote: store.fares[journey.ridesKey])
     }
 }
 

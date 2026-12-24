@@ -33,17 +33,18 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
         addons.add(ski)
         let hut = place("Hut", SportPoint(8.012, 46.009)), pin = place(SearchStore.pinName, SportPoint(8.012, 46.009), .pin)
         func ids(_ p: AppPlace) -> [String] { addons.actions(for: p).map(\.id) }
+        func pressed() -> [String] { addons.actions(pressedAt: pin).map(\.id) }
 
         XCTAssertEqual(ids(hut), [], "the add-on is off")
         store.setOn(true)
         await store.ready()
         XCTAssertEqual(ids(hut), ["ski-route"])
         XCTAssertEqual(ids(place("Bern", SportPoint(7.44, 46.95))), [], "no area there")
-        XCTAssertEqual(ids(pin), ["ski-route"], "its runs are not known yet")
+        XCTAssertEqual(pressed(), [], "its runs are not known yet")
         _ = await store.load("test")
-        XCTAssertEqual(ids(pin), ["ski-here", "ski-from"])
+        XCTAssertEqual(pressed(), ["ski-from", "ski-here"])
         here = SportPoint(7.44, 46.95)
-        XCTAssertEqual(ids(pin), ["ski-route"], "from outside the area it is the route alone")
+        XCTAssertEqual(pressed(), [], "not from outside the area")
 
         here = SportPoint(8, 46.0178)
         addons.actions(for: hut).first?.run()
@@ -56,8 +57,8 @@ final class OutdoorsPlaceActionsTests: XCTestCase {
     /// The roads are there while a card of their area is open.
     func testWhoseCardIsOpen() {
         XCTAssertEqual(OutdoorRoute.area(.mtb, "wengen").area(of: .mtb), "wengen")
-        XCTAssertEqual(OutdoorRoute.lift(.mtb, "wengen", 2).area(of: .mtb), "wengen")
-        XCTAssertEqual(OutdoorRoute.place(.mtb, "wengen", 2).area(of: .mtb), "wengen")
+        XCTAssertEqual(OutdoorRoute.lift(.mtb, "wengen", 2, at: SportPoint(8, 46.6)).area(of: .mtb), "wengen")
+        XCTAssertEqual(OutdoorRoute.place(.mtb, "wengen", 2, at: SportPoint(8, 46.6)).area(of: .mtb), "wengen")
         XCTAssertNil(OutdoorRoute.area(.ski, "wengen").area(of: .mtb))
         XCTAssertNil(OutdoorRoute.way(.mtb).area(of: .mtb))
     }

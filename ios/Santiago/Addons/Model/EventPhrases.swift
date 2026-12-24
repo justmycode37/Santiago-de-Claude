@@ -8,7 +8,7 @@ nonisolated enum EventPhrases {
     /// One of our own sentences in the app's language; nil for the organiser's words.
     static func known(_ words: String) -> String? {
         switch words {
-        case "Free", "gratis", "Freier Eintritt": String(localized: "Free of charge") // ("Free" alone is also "at liberty")
+        case "Free", "gratis", "Freier Eintritt": String(localized: "Free")
         case "Free meal": String(localized: "Free meal")
         case "Check fees with the organizer": String(localized: "Check fees with the organizer")
         case "See organizer for fees": String(localized: "See organizer for fees")

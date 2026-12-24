@@ -132,7 +132,7 @@ struct StopBoard: View {
             let list = DepartureList(model?.board ?? [], edge: model?.edge, now: now, limit: limit)
             if let note = list.note { words(Text(verbatim: note)) }
             if !list.rows.isEmpty {
-                MapCardScroll(most: min(app.screen.size.height * 0.56, 520)) {
+                FittedScroll(most: min(app.screen.size.height * 0.56, 520)) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(list.rows) { row in
                             Palette.hair.frame(height: 1)

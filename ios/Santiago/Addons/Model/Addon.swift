@@ -50,9 +50,9 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
         case .ar:
             return "One “AR” button per journey that travels with you: it finds the stop and the vehicle of your next ride by reading signs and displays, says where to get off, and points the last walk to the door. The camera picture stays on your phone."
         case .events:
-            return "Community events and programmes across Switzerland as cards on the map, with their own page and a journey there. Adds “Language courses” to the search for newcomers and event filters to its settings."
+            return "Community events and programmes across Switzerland as cards on the map, with their own page and a journey there. Adds “Language courses” to the search for newcomers and event filters to Add-ons. Shown with the ••• menu’s button."
         case .places:
-            return "Public toilets (with fees, wheelchair access and Eurokey), drinking water, pharmacies, help and advice, benches and more across Switzerland, as icons on the map with a card each. Pick which kinds under Map layers. The search finds places without it."
+            return "Public toilets (with fees, wheelchair access and Eurokey), drinking water, pharmacies, help and advice, benches and more across Switzerland, as icons on the map with a card each. Pick which kinds under Places on the map › Map layers; shown with the ••• menu’s button. The search finds places without it."
         case .fares:
             return "Confirm the trips you take and keep them on this device (Trip history); the fare suggestions then compare what they cost with a GA, a Half Fare Travelcard, a regional pass and saver day passes."
         case .hiking:
@@ -61,30 +61,6 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
             return "In a Swiss ski area the map shows its runs (blue, red, black, ski routes), its lifts and its restaurants. Tap a restaurant or a lift, or Ski route on a place’s card, for the quickest way there down the runs and up the lifts from where you are, at your own speed and on the runs you take. With Lift busyness on, lifts also say whether they are open and about how long the wait is. Switched on in its settings, it measures how fast you ski on blue, red and black runs from your location, kept only on this device, and can plan with that speed. In the biggest areas, Piste map opens the area’s own piste map with you on it."
         case .mtb:
             return "In a Swiss bike area the map shows its trails by difficulty (S0 to S5), the lifts that take bikes, and its restaurants, bike shops, rental and repair stations. Tap one, or Bike route on a place’s card, for the quickest way there on the trails and up the lifts from where you are, at your own speed and on the trails you ride, with the metres up and down. Switched on in its settings, it measures how fast you ride and climb from your location, kept only on this device, and can plan with that speed."
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .station3D: return "cube.transparent"
-        case .ar: return "camera.viewfinder"
-        case .events: return "calendar"
-        case .places: return "mappin.and.ellipse"
-        case .fares: return "creditcard"
-        case .hiking: return "figure.hiking"
-        case .ski: return "figure.skiing.downhill"
-        case .mtb: return "figure.outdoor.cycle"
-        }
-    }
-
-    /// What it uses of the phone, told on its page before it is got.
-    var needs: [AddonNeed] {
-        switch self {
-        case .station3D: return [.download]
-        case .ar: return [.camera, .location]
-        case .events, .fares: return []
-        case .places, .hiking: return [.download]
-        case .ski, .mtb: return [.location, .download]
         }
     }
 
@@ -99,35 +75,6 @@ enum Addon: String, CaseIterable, Codable, Identifiable, Sendable {
 
     /// Why this device cannot have it, or nil.
     var problem: LocalizedStringKey? {
-        needs.contains(.camera) && AVCaptureDevice.default(for: .video) == nil ? "This device has no camera the app can use." : nil
-    }
-}
-
-/// Something an add-on uses.
-enum AddonNeed: Hashable {
-    case camera, location, download
-
-    var title: LocalizedStringKey {
-        switch self {
-        case .camera: return "Camera"
-        case .location: return "Location"
-        case .download: return "Internet"
-        }
-    }
-
-    func note(_ addon: Addon) -> LocalizedStringKey {
-        switch self {
-        case .camera: return "The app asks the first time. The picture stays on your iPhone."
-        case .location: return addon == .ar ? "To know which stop and which vehicles are near you." : "To find the way from where you are."
-        case .download: return "Its data is loaded when you look at it, and kept for a while."
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .camera: return "camera"
-        case .location: return "location"
-        case .download: return "arrow.down.circle"
-        }
+        self == .ar && AVCaptureDevice.default(for: .video) == nil ? "This device has no camera the app can use." : nil
     }
 }

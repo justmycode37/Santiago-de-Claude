@@ -19,7 +19,6 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `Views/JourneyHeader.swift` | The head of both, pinned: back, the title, the cross |
 | `Views/JourneyTimeSheet.swift` | "Leave now", depart at or arrive by, the day and the time (`#tSheet`) |
 | `Views/JourneyPill.swift`, `Model/TripLine.swift` | The bar at the top while a trip is under way (see below) |
-| `Views/FareMenu.swift` | What the trip costs, behind ••• (`FarePrice`, as soon as it is certain, asked for again once the network is back; with trip history on and no live fare, in grey the price of the last trip on this way), its details, and the sheet to keep what was paid (`fareSheet`) |
 | `OperatorTexts.swift` | Disruption texts in the language of the app |
 | `Views/ShareSheet.swift` | `.sharesJourney($share)`: the link is made, then the system's share sheet |
 | `CoachOrder.swift`, `Views/CoachOrderView.swift` | The coaches at the platform and how full they will be |

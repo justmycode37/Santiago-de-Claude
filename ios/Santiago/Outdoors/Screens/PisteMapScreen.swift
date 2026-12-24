@@ -14,31 +14,21 @@ struct PisteMapScreen: View {
     var body: some View {
         let spot = position.flatMap(map.spot)
         ZStack {
-            Color(.systemBackground).ignoresSafeArea()
-            if let image {
-                PisteMapView(image: image, size: CGSize(width: map.width, height: map.height), spot: spot, name: area.name).ignoresSafeArea()
-            } else if hasFailed {
-                SheetNote("The piste map did not load.", symbol: "map") {
-                    HStack {
-                        Button("Try again") { hasFailed = false }.buttonStyle(.feltBordered)
-                        Link("Open it in the browser", destination: map.url).buttonStyle(.bordered)
+            Palette.pageBg.ignoresSafeArea()
+            if let image { PisteMapView(image: image, size: CGSize(width: map.width, height: map.height), spot: spot, name: area.name).ignoresSafeArea() }
+        }
+        .overlay(alignment: .topTrailing) { Fab(WebIcon.Sport.close, label: "Close") { dismiss() }.padding(12) }
+        .overlay(alignment: .bottom) {
+            if hasFailed {
+                note {
+                    // (a line of its own for each where the text is large)
+                    WrapLayout(spacing: 12) {
+                        Text("The piste map did not load.")
+                        Button("Try again") { hasFailed = false }.buttonStyle(.words).fontWeight(.semibold).foregroundStyle(Palette.accentInk)
+                        Link("Open it", destination: map.url).fontWeight(.semibold).foregroundStyle(Palette.accentInk).accessibilityHint("Opens in the browser")
                     }
                 }
-            } else {
-                ProgressView { Text("Loading the piste map…") }.controlSize(.large)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).frame(width: 30, height: 30) }
-                .buttonStyle(.feltGlass)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel("Close")
-                .padding(.trailing, 16)
-        }
-        .overlay(alignment: .bottom) {
-            if image != nil, spot == nil {
-                Text("You are not on this map.").font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 10).glassEffect().padding(.bottom, 8)
-            }
+            } else if image == nil { note { Text("Loading the piste map…") } } else if spot == nil { note { Text("You are not on this map.") } }
         }
         .task(id: hasFailed) {
             guard !hasFailed, image == nil else { return }
@@ -46,6 +36,11 @@ struct PisteMapScreen: View {
             if !Task.isCancelled { hasFailed = image == nil }
         }
         .accessibilityAction(.escape) { dismiss() }
+    }
+
+    /// `.ski-map-note`
+    private func note(@ViewBuilder _ what: () -> some View) -> some View {
+        what().type(14).foregroundStyle(Palette.barText).padding(.horizontal, 16).padding(.vertical, 10).surface(in: RoundedRectangle(cornerRadius: 16, style: .circular)).padding(16)
     }
 
     nonisolated static let maxBytes = 40_000_000
@@ -76,7 +71,7 @@ private struct PisteMapView: UIViewRepresentable {
 
 private final class PisteScrollView: UIScrollView, UIScrollViewDelegate {
     private let picture: UIImageView
-    private let dot = UIView(frame: CGRect(x: 0, y: 0, width: 22, height: 22))
+    private let dot = UIView(frame: CGRect(x: 0, y: 0, width: 20, height: 20))
     private let size: CGSize
     private var laidOut = CGSize.zero
     /// Where you are, in the picture's pixels.
@@ -90,13 +85,16 @@ private final class PisteScrollView: UIScrollView, UIScrollViewDelegate {
         picture.isAccessibilityElement = true
         picture.accessibilityLabel = label
         picture.accessibilityTraits = .image
-        dot.backgroundColor = .systemBlue
-        dot.layer.cornerRadius = 11
-        dot.layer.borderWidth = 3
-        dot.layer.borderColor = UIColor.white.cgColor
-        dot.layer.shadowOpacity = 0.35
-        dot.layer.shadowRadius = 4
-        dot.layer.shadowOffset = CGSize(width: 0, height: 1)
+        // (`.ski-map-dot`: a ring of 7 points round it)
+        let you = UIColor(Palette.you), ring = CALayer(), face = CALayer()
+        ring.frame = dot.bounds.insetBy(dx: -7, dy: -7)
+        ring.cornerRadius = 17
+        ring.backgroundColor = you.withAlphaComponent(0.3).cgColor
+        face.frame = dot.bounds
+        (face.cornerRadius, face.borderWidth, face.borderColor, face.backgroundColor) = (10, 3, UIColor.white.cgColor, you.cgColor)
+        (face.shadowOpacity, face.shadowRadius, face.shadowOffset) = (0.4, 2, CGSize(width: 0, height: 1))
+        dot.layer.addSublayer(ring)
+        dot.layer.addSublayer(face)
         dot.isUserInteractionEnabled = false
         dot.isAccessibilityElement = true
         dot.accessibilityLabel = String(localized: "You are here")
@@ -162,7 +160,7 @@ private final class PisteScrollView: UIScrollView, UIScrollViewDelegate {
 }
 
 extension Outdoors {
-    /// The piste map of where you are, for the map's ••• menu; nil away from the slopes.
+    /// The piste map of where you are, for its button over the map; nil away from the slopes.
     var mapHere: OpenMap? {
         guard let at = ski.pisteMap, let area = ski.areas.first(where: { $0.id == at.area }) else { return nil }
         return OpenMap(area: area, map: at.map)
