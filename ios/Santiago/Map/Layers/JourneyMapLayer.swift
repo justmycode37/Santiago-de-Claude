@@ -233,7 +233,8 @@ final class JourneyMapLayer: MapLayer {
         case .lift: String(localized: "Lift")
         case .ramp: String(localized: "Ramp")
         }
-        return l.up ? String(localized: "\(way) up to level \(l.level)") : String(localized: "\(way) down to level \(l.level)")
+        let floor = SignedNumber.spoken(l.level)
+        return l.up ? String(localized: "\(way) up to level \(floor)") : String(localized: "\(way) down to level \(floor)")
     }
 
     /// Shows a journey, or one step of it, in the free part of the map.

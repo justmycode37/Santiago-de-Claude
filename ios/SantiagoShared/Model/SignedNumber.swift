@@ -8,8 +8,13 @@ nonisolated enum SignedNumber {
     /// `amount` is the number as it is written, with its unit if it has one ("3 min", "3′"); without it, the number alone.
     static func text(_ n: Int, amount: String? = nil, isRightToLeft: Bool) -> String {
         let sign = n < 0 ? "−" : "+", amount = amount ?? String(abs(n))
-        guard isRightToLeft, let number = amount.firstRange(of: #/\d+′?/#) else { return sign + amount }
+        guard isRightToLeft, let number = amount.firstRange(of: #/\d+(?:\.\d+)?′?/#) else { return sign + amount }
         return "\(amount[..<number.lowerBound])\(leftToRight)\(sign)\(amount[number])\(end)\(amount[number.upperBound...])"
+    }
+
+    /// A number that has its sign already, as a floor ("−1", "+1.5"); any other text as it is.
+    static func kept(_ s: String, isRightToLeft: Bool) -> String {
+        isRightToLeft && s.wholeMatch(of: #/[+−-]\d+(?:\.\d+)?/#) != nil ? leftToRight + s + end : s
     }
 
     /// The same text for VoiceOver, without the marks.
