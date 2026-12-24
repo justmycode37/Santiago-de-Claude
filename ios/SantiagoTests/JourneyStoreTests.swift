@@ -563,6 +563,47 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertFalse(store.canRetry)
     }
 
+    /// VoiceOver is told what came of a search the traveller asked for, and nothing of what the app asks by itself.
+    func testVoiceOverIsToldHowASearchCameOut() async {
+        var said: [String] = []
+        store.announce = { said.append($0) }
+        app.path = [.journeys]
+        let first = Kante_V1_PlanResponse.with { $0.journeys = [Fx.direct("a", dep: 10), Fx.direct("b", dep: 40)]; $0.later = "p" }
+        engine.plan = { $0.page.isEmpty ? first : .with { $0.journeys = [Fx.direct("c", dep: 70)] } }
+        await plan()
+        XCTAssertEqual(said.count, 1)
+        XCTAssertTrue(said[0].hasPrefix("2 journeys found, the first at 12:"), said[0])
+        await store.loadMore(earlier: false)
+        XCTAssertEqual(said.dropFirst(), ["1 more journey"])
+
+        // an old list is asked for again by the app: without a word
+        said = []
+        await plan()
+        said = []
+        engine.now += JourneyStore.oldS + 1
+        await store.returned()
+        await store.settled()
+        XCTAssertEqual(said, [])
+
+        // no answer, and then, once the network is back, one
+        engine.plan = { _ in throw KanteError(reason: .down) }
+        await plan()
+        XCTAssertEqual(said, ["Journeys unavailable right now."])
+        engine.plan = { _ in first }
+        await store.cameOnline()
+        await store.settled()
+        XCTAssertEqual(said.count, 2, "they waited for it")
+        engine.plan = { _ in .init() }
+        await plan()
+        XCTAssertEqual(said.last, "No public transport connection found for this trip.")
+
+        // another page lies over the list
+        app.path = [.journeys, .journeyDetail("a")]
+        said = []
+        await plan()
+        XCTAssertEqual(said, [])
+    }
+
     /// A day outside the timetable is refused with OUT_OF_RANGE: said with the days there are, and not asked again.
     /// Any other refusal is a trip without a journey.
     func testADayOutsideTheTimetable() async {

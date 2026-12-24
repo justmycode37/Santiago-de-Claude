@@ -240,9 +240,22 @@ nonisolated enum JourneyListModel {
         }.sorted { leaves($0) < leaves($1) }
         let inTime = ways.filter { t in deadline.map { (spans[t.journey.id]?.end ?? t.end) <= $0 } ?? true }
         guard let t = inTime.first(where: { leaves($0) >= was }) ?? inTime.last ?? ways.first(where: { leaves($0) >= was }) ?? ways.last else { return nil }
-        let at = Date(timeIntervalSince1970: leaves(t)), now = Date(timeIntervalSince1970: c.now), clock = SwissTime.clock(at.kanteSeconds)
-        return (t.journey.id, SwissTime.calendar.isDate(at, inSameDayAs: now) ? clock : "\(clock) \(SwissTime.dayLabel(at, now: now, inSentence: true))")
+        return (t.journey.id, clock(leaves(t), now: c.now))
     }
+    /// "05:12", and "05:12 tomorrow" on another day than now.
+    private static func clock(_ t: Double, now: Double) -> String {
+        let at = Date(timeIntervalSince1970: t), now = Date(timeIntervalSince1970: now), clock = SwissTime.clock(at.kanteSeconds)
+        return SwissTime.calendar.isDate(at, inSameDayAs: now) ? clock : "\(clock) \(SwissTime.dayLabel(at, now: now, inSentence: true))"
+    }
+
+    /// What VoiceOver says once they are there: "5 journeys found, the first at 12:04", the first being one that can still be made. nil: there is none.
+    static func found(_ list: [JourneyTimeline], _ c: SheetContext) -> String? {
+        guard let first = list.first(where: { $0.start > c.now - 45 && $0.canBeMade(c) }) ?? list.first else { return nil }
+        let at = clock(first.start, now: c.now)
+        return list.count == 1 ? String(localized: "1 journey found, at \(at)") : String(localized: "\(list.count) journeys found, the first at \(at)")
+    }
+    /// The same of a page of earlier or later ones.
+    static func added(_ count: Int) -> String { count == 1 ? String(localized: "1 more journey") : String(localized: "\(count) more journeys") }
 
     /// Set where nothing later came since the timetable ends: "No later journeys: the timetable ends on Sat 12 Dec."
     static func timetableEnd(last: Date, validTo: String, now: Date = AppClock.now) -> String? {

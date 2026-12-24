@@ -348,7 +348,8 @@ final class JourneyStore {
         guard let old = vagueStart, app.location.isCurrent, let new = app.location.location else { return }
         vagueStart = nil
         guard followedID == nil, app.from == nil, app.to != nil, planKey == wantedKey, StartPosition.plansAgain(from: old, at: new) else { return }
-        plan(keepSelection: app.path.contains { if case .journeyDetail = $0 { true } else { false } }) // (one that is being read stays)
+        plan(keepSelection: app.path.contains { if case .journeyDetail = $0 { true } else { false } }, // (one that is being read stays)
+             back: nil, isAutomatic: phase == .loading ? isAutomatic : true)
     }
 
     private var isFailed: Bool { if case .failed = phase { return true } else { return false } }
@@ -363,10 +364,32 @@ final class JourneyStore {
     /// How the plan came out, for the hand.
     private func felt(_ h: Haptic) -> Haptic? { isAutomatic ? nil : h }
 
+    /// VoiceOver is told how the plan came out: the traveller asked for it, or waits for one that failed or is still under way.
+    @ObservationIgnored private var saysOutcome = false
+    /// (after what it is reading, the page's name most of all)
+    @ObservationIgnored var announce: (String) -> Void = { text in
+        var said = AttributedString(text)
+        said.accessibilitySpeechAnnouncementPriority = .low
+        AccessibilityNotification.Announcement(said).post()
+    }
+    /// Only for the list: a journey's own page is read by itself.
+    private func tell(_ text: String?) { if let text, isOpen, app.path.last == .journeys { announce(text) } }
+    private func tellOutcome(_ text: String?) {
+        if saysOutcome { tell(text) }
+        saysOutcome = false
+    }
+    /// "5 journeys found, the first at 12:04".
+    private var foundText: String? {
+        if isSharedMissing { return String(localized: "The shared connection is no longer offered.") }
+        let list = journeys.isEmpty ? all : journeys.filter { join?.all == true || join?.meetings[$0.id]?.offered != false }
+        return JourneyListModel.found(list.compactMap { timelines[$0.id] }, SheetContext(now: now().timeIntervalSince1970))
+    }
+
     /// - Parameter back: what to go back to where no answer comes; nil: the failure is shown.
     private func plan(keepSelection: Bool, back: Kept?, isAutomatic: Bool = false) {
         if isReadingLink, app.to == nil { return }
         self.isAutomatic = isAutomatic
+        saysOutcome = !isAutomatic || isFailed || (phase == .loading && saysOutcome)
         (isReadingLink, isRefreshing) = (false, false)
         dropPage()
         task?.cancel()
@@ -449,6 +472,7 @@ final class JourneyStore {
     private func fail(_ text: String, canRetry: Bool = false) {
         (phase, self.canRetry) = (.failed(text), canRetry)
         if let h = felt(.failure) { Haptics.play(h) }
+        tellOutcome(text)
     }
 
     /// Plans again and waits for the answer (pull to refresh); without one the journeys stay.
@@ -577,6 +601,7 @@ final class JourneyStore {
                 if outside { fail(JourneyListModel.notCovered(asked: asked, validFrom: meta!.validFrom, validTo: meta!.validTo, now: now())) } else {
                     phase = .noRoute
                     if let h = felt(.warning) { Haptics.play(h) }
+                    tellOutcome(JourneyTrip.Message.noWay)
                 }
                 if restoring != nil { forgetLink() }
                 return
@@ -595,6 +620,7 @@ final class JourneyStore {
             show(r, timelines: lines, selected: kept?.id ?? r.best.id)
             phase = .loaded
             opened(r, trip: trip, viaDropped: out.noVia, isRefresh: keep != nil)
+            tellOutcome(foundText)
         } catch is CancellationError {
             return
         } catch {
@@ -730,6 +756,8 @@ final class JourneyStore {
             if r.viaLeftOut, !old.viaLeftOut, let via = plannedVia { say(JourneyTrip.Message.viaLeftOut(via.place.title)) }
             walkThroughStations()
             startLive()
+            let count = r.list.count - old.list.count
+            tell(count > 0 ? JourneyListModel.added(count) : earlier ? nil : timetableEnd)
         } catch {
             // the page stays asked for: tapping again tries again
             if mine == page { say(JourneyTrip.Message.pageFailed(earlier: earlier)) }

@@ -425,6 +425,22 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(JourneyListModel.next(list, insteadOf: "off", spans: ["runs": TripSpan(start: Double(Fx.at(2)))], ctx(5))?.id, "later")
     }
 
+    func testWhatIsSaidOnceTheJourneysAreThere() {
+        func j(_ dep: Int, _ change: (inout Kante_V1_Journey) -> Void = { _ in }) -> JourneyTimeline {
+            var a = Fx.direct("\(dep)", dep: dep)
+            change(&a)
+            return JourneyTimeline(Journey(a), destination: "Home", extraMin: 0)
+        }
+        func leave(_ t: JourneyTimeline) -> String { t.row(ctx(0)).leave }
+        let left = j(1), off = j(20) { $0.legs[1].ride.cancelled = true }, runs = j(30), morning = j(17 * 60)
+        XCTAssertNil(JourneyListModel.found([], ctx(10)))
+        XCTAssertEqual(JourneyListModel.found([runs], ctx(10)), "1 journey found, at \(leave(runs))")
+        XCTAssertEqual(JourneyListModel.found([left, off, runs], ctx(10)), "3 journeys found, the first at \(leave(runs))", "of those that can be made")
+        XCTAssertEqual(JourneyListModel.found([left, off], ctx(10)), "2 journeys found, the first at \(leave(left))")
+        XCTAssertEqual(JourneyListModel.found([morning], ctx(10)), "1 journey found, at \(leave(morning)) tomorrow")
+        XCTAssertEqual([1, 4].map(JourneyListModel.added), ["1 more journey", "4 more journeys"])
+    }
+
     /// Heard as cancelled, and then the signal goes: it stays cancelled until something newer is heard.
     func testACancellationStaysWithoutASignal() {
         var t = timeline()
