@@ -56,6 +56,39 @@ final class ShellHostTests: XCTestCase {
         try await moment()
     }
 
+    func testTheWhiteClockGoesWithItsPage() throws {
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        let spot = WhiteClock.Spot()
+        window.addSubview(spot)
+        spot.isOn = true
+        let over = try XCTUnwrap(spot.over)
+        XCTAssertFalse(over.isHidden)
+        WhiteClock.dismantleUIView(spot, coordinator: ())
+        XCTAssertNil(spot.over)
+        XCTAssertTrue(over.isHidden)
+    }
+
+    /// Now's kept connections tell where you went: they go when the search history is switched off, whichever screen does it.
+    func testSwitchingTheHistoryOffForgetsNowsConnections() async throws {
+        let app = AppModel(), search = SearchStore(), wasOn = app.settings.settings.searchHistory, was = UserDefaults.standard.data(forKey: NowKept.key)
+        defer {
+            app.settings.settings.searchHistory = wasOn
+            UserDefaults.standard.set(was, forKey: NowKept.key)
+        }
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        app.settings.settings.searchHistory = true
+        window.rootViewController = UIHostingController(rootView: HistoryOff().environment(app.settings).environment(search))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(200)) // (SwiftUI has seen it)
+        UserDefaults.standard.set(Data("{}".utf8), forKey: NowKept.key)
+        search.flash("Removed", undo: {})
+        app.settings.settings.searchHistory = false
+        for _ in 0..<500 where search.notice != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(UserDefaults.standard.data(forKey: NowKept.key))
+        XCTAssertNil(search.notice)
+    }
+
     func testThePisteMapComesOnceTheLayersAreGone() {
         let outdoors = Outdoors(app: AppModel())
         let area = SportAreaInfo(id: "a", name: "A", box: SportBox(7, 46, 8, 47))
