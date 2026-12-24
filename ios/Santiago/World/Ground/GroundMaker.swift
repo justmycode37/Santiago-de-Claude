@@ -139,9 +139,9 @@ final class GroundMaker {
         told = 0
     }
 
-    private func pageShelf(for kind: Kind) -> TileShelf? {
+    private func pageShelf(for kind: Kind, usesDecks: Bool) -> TileShelf? {
         guard kind != .photo, let folder = cacheFolder else { return nil }
-        let look = kind.look
+        let look = usesDecks ? kind.look : kind.coarse
         if let existing = pageShelves[look] { return existing }
         // Never read or hash style JSON synchronously on the main thread; warm off-main if not precomputed by `LandPart.build()`.
         guard let hashes = styleHashes else {
@@ -155,12 +155,9 @@ final class GroundMaker {
             return nil
         }
         let styleHash: UInt64
-        let usesDecks: Bool
         switch kind {
         case .photo: return nil
-        case let .map(dark, decks):
-            styleHash = dark ? hashes.dark : hashes.light
-            usesDecks = decks
+        case let .map(dark, _): styleHash = dark ? hashes.dark : hashes.light
         }
         if usesDecks, decks == nil { return nil }
         let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) : 0
@@ -208,20 +205,23 @@ final class GroundMaker {
         for w in wishes.prefix(48) { hash.combine(w.key) }
         let now = hash.finalize(), isNew = seen != version || looked != now
 
-        // Start up to 4 concurrent pages (cached LZ4 pages first without waiting for vector tiles) and ask for missing tiles in the same frame.
-        let shelf = pageShelf(for: kind)
+        // Pages below BridgePart.level render identically with or without decks, so they always share the bridge-free coarse shelf even while `awaitsDecks` holds.
+        let coarseShelf = pageShelf(for: kind, usesDecks: false)
+        let fineShelf = kind.look != kind.coarse ? pageShelf(for: kind, usesDecks: true) : coarseShelf
+        func shelf(for key: TileKey) -> TileShelf? { key.level < BridgePart.level ? coarseShelf : fineShelf }
         let maxWorkers = 4
         if !free.isEmpty, making.count < maxWorkers {
             for w in wishes.prefix(32) {
                 if free.isEmpty || making.count >= maxWorkers { break }
                 if making[w.key] != nil || ready.contains(where: { $0.key == w.key }) { continue }
-                if let shelf, !cacheMissed.contains(w.key), shelf.isOnDisk(w.key) != false {
-                    makeFromCache(w.key, w.rank, free.removeLast(), shelf, feed)
+                let pageShelf = shelf(for: w.key)
+                if let pageShelf, !cacheMissed.contains(w.key), pageShelf.isOnDisk(w.key) != false {
+                    makeFromCache(w.key, w.rank, free.removeLast(), pageShelf, feed)
                     continue
                 }
                 if needs(kind, w.key).allSatisfy({ tiles[$0] != nil || nothing.contains($0) }) {
                     let worker = pickWorker(for: w.key)
-                    make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: shelf)
+                    make(kind, w.key, w.rank, free.removeLast(), feed, worker: worker, pageShelf: pageShelf)
                 }
             }
         }
@@ -231,7 +231,7 @@ final class GroundMaker {
             (asked, seen, looked) = (frame.time, version, now)
             missing.removeAll(keepingCapacity: true)
             for w in wishes.prefix(48) {
-                if let shelf, !cacheMissed.contains(w.key), shelf.isOnDisk(w.key) != false { continue }
+                if let pageShelf = shelf(for: w.key), !cacheMissed.contains(w.key), pageShelf.isOnDisk(w.key) != false { continue }
                 for j in needs(kind, w.key) {
                     if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
                 }
