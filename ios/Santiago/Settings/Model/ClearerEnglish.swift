@@ -44,9 +44,8 @@ nonisolated enum ClearerEnglish {
         "Left {1} ago": "The ride departed {1} ago",
         "Runs about every {1}; times are approximate": "Comes about every {1}; times are approximate",
         // following a trip or a vehicle
-        "Following": "Live tracking",
+        "Following": "Following this vehicle",
         "Following starts half an hour before the trip.": "Live tracking starts half an hour before the trip.",
-        "Stop following": "Stop live tracking",
         "End following": "End live tracking",
         "Follow": "Follow this vehicle",
         "Track live": "Live tracking",

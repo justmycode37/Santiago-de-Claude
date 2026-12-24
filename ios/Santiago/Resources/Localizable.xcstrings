@@ -16913,7 +16913,6 @@
       }
     },
     "Following": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -42725,28 +42724,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fermata"
-          }
-        }
-      }
-    },
-    "Stop following": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nicht mehr mitverfolgen"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Smetti di seguire"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ne plus suivre"
           }
         }
       }
