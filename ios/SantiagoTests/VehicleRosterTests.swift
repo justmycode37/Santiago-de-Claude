@@ -45,8 +45,7 @@ struct VehicleRosterTests {
 
     /// Nearly all trips of the timetable have the vehicle of their own operator.
     @Test func theTimetablesOperatorsHaveTheirOwn() throws {
-        let fleet = try #require(Self.fleet), list = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../scripts/vehicles/operators.json")
-        let all = try JSONDecoder().decode([String: [String: Int]].self, from: Data(contentsOf: list))
+        let fleet = try #require(Self.fleet), all: [String: [String: Int]] = try RepoFiles.json("ios/scripts/vehicles/operators.json")
         for (kind, mode, least) in [("rail", Kante_V1_Mode.rail, 0.97), ("tram", .tram, 0.97), ("metro", .metro, 0.97), ("bus", .bus, 0.85)] {
             let ops = try #require(all[kind]), total = ops.values.reduce(0, +)
             let own = ops.filter { op, _ in
@@ -208,34 +207,46 @@ struct VehicleRosterTests {
             let f = try #require(p.renderer.frame), m = LocalFrame(Self.bern).place(SIMD2(east, north))
             return p.colour(try #require(f.point(f.metres(m, height: 540 + up))))
         }
-        func yellow(_ c: SIMD3<Double>) -> Double { min(c.x, c.y) - c.z }
+        // How yellow its side is at these heights, from one end to the other: 0 is grey. (Doors, windows, wheels and stripes are not yellow.)
+        func yellow(_ heights: [Double]) throws -> Double {
+            var sum = 0.0, n = 0.0
+            for x in stride(from: 0.5, to: make.parts[0], by: 0.5) { for up in heights {
+                let c = try colour(-30 + x, 12 - make.width / 2, up)
+                (sum, n) = (sum + min(c.x, c.y) - c.z, n + 1)
+            } }
+            return sum / n
+        }
+        // (over and under the windows; from far away a pixel is half a metre)
+        let bands = [0.6, 2.75], all = Array(stride(from: 0.4, to: 3, by: 0.25))
         let near = p.camera(Self.bern.latitude, Self.bern.longitude - 0.0003, 18.5, 60), far = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60)
         await p.draw(near)
-        let side = -30 + make.parts[0] * 0.5, wall = 12 - make.width / 2
-        #expect(yellow(try colour(side, wall, 0.62)) < 0.1, "not there yet: plain grey")
+        let first = try yellow(bands)
+        #expect(abs(first) < 0.05, "not there yet: plain grey")
         #expect(await p.rest(near) { part.models.kinds.contains { $0.state == .there } && !part.models.isMoving })
         for _ in 0..<2 { await p.draw(near) }
-        let c = try colour(side, wall, 0.62)
-        #expect(yellow(c) > 0.35, "\(c)")
+        let close = try yellow(bands)
+        #expect(close > 0.25)
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/postbus-near-\(isDark).png") }
         for _ in 0..<2 { await p.draw(far) }
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/postbus-far-\(isDark).png") }
-        #expect(yellow(try colour(side, wall, 2.8)) > 0.15)
+        let away = try yellow(all)
+        #expect(away > 0.06)
     }
 
     /// Two hundred vehicles in the picture: what a frame of them costs is written down, and stays within the world's bounds.
     @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func manyAreWithinBounds() async throws {
         let fleet = try #require(Self.fleet), part = TrafficPart(roster: { Self.fleet }, files: { Self.file($0) }), traffic = Traffic()
-        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
+        // (as many pixels as a phone has)
+        let made = await WorldPicture(scale: 3, feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
             $0.add(GridPart(Self.bern, height: 540))
             $0.add(part)
         }
-        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60)
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 16.8, 60)
         part.blend = { 1 }
         // (twenty kinds, as a big station has them)
         let kinds = fleet.formations.filter { (fleet.make($0)?.length ?? 999) < 160 }.enumerated().filter { $0.offset % 9 == 0 }.prefix(20).compactMap { fleet.make($0.element) }
         traffic.begin(round: Self.bern)
-        for i in 0..<200 { traffic.add(Self.coaches(kinds[i % kinds.count], east: Double(i % 8) * 60 - 260, north: Double(i / 8) * 14 - 120, sea: 540)) }
+        for i in 0..<200 { traffic.add(Self.coaches(kinds[i % kinds.count], east: Double(i % 4) * 60 - 130, north: Double(i / 4) * 8 - 130, sea: 540)) }
         part.drive(traffic)
         #expect(await p.rest(camera, within: 20) { part.models.kinds.count { $0.state == .there } >= min(kinds.count, 8) && !part.models.isMoving })
         var gpu: [Double] = [], cpu: [Double] = []
