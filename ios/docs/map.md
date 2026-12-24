@@ -226,7 +226,9 @@ in each other:
 - **On the right track** (`TrackNet`, `TrackWays`): the engine lays a train on its line's usual track, whatever its platform is that day. The day's boarding points are right, so the train is led over the
   surveyed tracks (swissTLM3D, `rails.bin`, whose lines meet at the points) from the platform's own track to where it is on the engine's way again, 700 m to 2 km from the stop, never back and never
   sideways. The track is chosen once for the way it comes on and the one it goes on, so it leaves from where it stood. Where tracks lie under others it is the one as high as the line's usual one. If it is
-  not clear which (a boarding point in the middle of a platform), or no points lead there, the engine's way stays. Its times and its speed stay the engine's: the way along the points counts as long as the
+  not clear which (a boarding point in the middle of a platform), or no points lead there, the engine's way stays. Where four lines meet the survey does not say whether it is a plain crossing (most are)
+  or a double slip: leaving the straighter line there counts as 100 m, so points nearby are taken instead. A platform that changes when the train is near is reached at the stop: it stands on the track it came on,
+  fades out and in again on the other one (0.6 s, `Shown.change`), and is never seen going sideways. Its times and its speed stay the engine's: the way along the points counts as long as the
   engine's (2.4 % off at most). All of it is worked out away from the main thread before the train is shown; the survey goes after 90 s without a new way. The line of a journey takes the same way.
 - **Buses and funiculars** (`TrackSide`): buses keep to the right half of the road, a funicular's two cars to their own track. Trams and metros have each of their tracks in the engine's data.
 - **One waits** (`VehicleTrack`, `VehicleLayout.meet`): ten times a second each looks along its own way, as far as it needs to brake,
