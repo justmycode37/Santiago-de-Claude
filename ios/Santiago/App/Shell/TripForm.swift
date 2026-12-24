@@ -159,7 +159,7 @@ private extension View {
     func fieldInset(_ size: CGFloat) -> some View { padding(.leading, size * 0.51).offset(y: -1) }
 }
 
-private struct ClearDisc: View {
+struct ClearDisc: View {
     var body: some View {
         Icon(WebIcon.Bar.clear, size: 8, line: 2).foregroundStyle(Palette.barBg).frame(width: 18, height: 18).background(Palette.clearBg, in: Circle())
             .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -257,6 +257,13 @@ private struct SearchInput: View {
                 if !text.isEmpty { selection = TextSelection(range: text.startIndex..<text.endIndex) }
             }
             .onChange(of: search.wantsField) { _, _ in isTyping = true }
+            // (as Safari has it over the keyboard: beside the results there is little of the map to tap on)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button { Haptics.play(.select); app.leaveSearch() } label: { Image(systemName: "checkmark") }.accessibilityLabel("Done")
+                }
+            }
     }
 }
 

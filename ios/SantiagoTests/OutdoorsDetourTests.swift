@@ -73,11 +73,23 @@ final class OutdoorsDetourTests: XCTestCase {
     }
 
     func testTheViaStaysOnTheDetour() async {
-        store.vias = [JourneyVia(place: JourneyEnd(title: "Thun", latitude: 46.75, longitude: 7.63), stayS: 600)]
+        let thun = JourneyVia(place: JourneyEnd(title: "Thun", latitude: 46.75, longitude: 7.63), stayS: 600)
+        let olten = JourneyVia(place: JourneyEnd(title: "Olten", latitude: 47.35, longitude: 7.91), stayS: 0)
+        store.vias = [thun, olten]
         await take(down)
-        XCTAssertEqual(engine.asked.last?.via.first?.stayS, 600)
-        // another via is another trip
-        store.vias = []
+        XCTAssertEqual(engine.asked.last?.via.map(\.stayS), [600, 0])
+        // one less, or another stay there: still the same way down
+        store.vias = [JourneyVia(place: thun.place, stayS: 1200)]
+        store.plan()
+        await store.settled()
+        XCTAssertEqual(store.detour, down)
+        XCTAssertEqual(engine.asked.last?.via.map(\.stayS), [1200])
+        // one more is another trip
+        store.vias = [thun, olten]
+        store.plan()
+        await store.settled()
+        XCTAssertEqual(store.detour, down, "both were there")
+        store.vias.append(JourneyVia(place: JourneyEnd(title: "Biel", latitude: 47.13, longitude: 7.24), stayS: 0))
         store.plan()
         await store.settled()
         XCTAssertNil(store.detour)

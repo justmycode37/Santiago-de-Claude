@@ -30,22 +30,23 @@ extension SheetHeading where Trailing == EmptyView {
 struct SheetHeader<Actions: View>: View {
     let title: Text
     var subtitle: Text?
-    /// To the screen it was opened from.
-    var onBack: (() -> Void)?
+    var back: SheetBack?
     var onClose: (() -> Void)?
     @ViewBuilder var actions: () -> Actions
 
-    init(_ title: Text, subtitle: Text? = nil, onBack: (() -> Void)? = nil, onClose: (() -> Void)? = nil, @ViewBuilder actions: @escaping () -> Actions) {
+    init(_ title: Text, subtitle: Text? = nil, back: SheetBack? = nil, onClose: (() -> Void)? = nil, @ViewBuilder actions: @escaping () -> Actions) {
         self.title = title
         self.subtitle = subtitle
-        self.onBack = onBack
+        self.back = back
         self.onClose = onClose
         self.actions = actions
     }
 
     var body: some View {
         HStack(spacing: 6) {
-            if let onBack { RoundButton(WebIcon.Card.back, label: "Back to the list", action: onBack) }
+            if let back {
+                RoundButton(WebIcon.Card.back, label: back.label, action: back.action).padding(.leading, back.inset - 14).padding(.trailing, 14 - back.inset)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 title.type(18, 700, line: 24).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 if let subtitle { subtitle.type(12).foregroundStyle(Palette.ink3).fixedSize(horizontal: false, vertical: true) }
@@ -62,9 +63,19 @@ struct SheetHeader<Actions: View>: View {
 }
 
 extension SheetHeader where Actions == EmptyView {
-    init(_ title: Text, subtitle: Text? = nil, onBack: (() -> Void)? = nil, onClose: (() -> Void)? = nil) {
-        self.init(title, subtitle: subtitle, onBack: onBack, onClose: onClose) { EmptyView() }
+    init(_ title: Text, subtitle: Text? = nil, back: SheetBack? = nil, onClose: (() -> Void)? = nil) {
+        self.init(title, subtitle: subtitle, back: back, onClose: onClose) { EmptyView() }
     }
+}
+
+/// The round arrow at the start of a sheet's head: back to the list the card is from.
+struct SheetBack {
+    let label: LocalizedStringKey
+    /// How far it stands from the sheet's edge.
+    var inset: CGFloat = 14
+    let action: () -> Void
+
+    init(_ label: LocalizedStringKey, inset: CGFloat = 14, action: @escaping () -> Void) { (self.label, self.inset, self.action) = (label, inset, action) }
 }
 
 /// What a screen says when it has nothing to show, or could not load it, with what to do next.

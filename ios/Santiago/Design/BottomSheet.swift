@@ -44,15 +44,17 @@ struct BottomSheet<Content: View>: UIViewControllerRepresentable {
 final class SheetSlots {
     @ObservationIgnored fileprivate(set) var head: CGFloat = 60
     @ObservationIgnored fileprivate(set) var foot: CGFloat = 0
+    /// How tall what scrolls in it is, where it says so (`sheetFits()`).
+    @ObservationIgnored fileprivate(set) var content: CGFloat = 0
     /// What the foot, or the system, takes from the lower end of what scrolls.
     fileprivate(set) var room: CGFloat = 0
     @ObservationIgnored fileprivate var onChange: () -> Void = {}
     @ObservationIgnored fileprivate weak var controller: BottomSheetController?
 
-    fileprivate func set(head: CGFloat? = nil, foot: CGFloat? = nil) {
-        let old = (self.head, self.foot)
-        (self.head, self.foot) = (head ?? old.0, foot ?? old.1)
-        if old != (self.head, self.foot) { onChange() }
+    fileprivate func set(head: CGFloat? = nil, foot: CGFloat? = nil, content: CGFloat? = nil) {
+        let old = (self.head, self.foot, self.content)
+        (self.head, self.foot, self.content) = (head ?? old.0, foot ?? old.1, content ?? old.2)
+        if old != (self.head, self.foot, self.content) { onChange() }
     }
 }
 
@@ -73,6 +75,9 @@ extension View {
         }
     }
 
+    /// On what scrolls: a sheet that is as high as what it shows (`SheetKind.hikes`) goes by its height.
+    func sheetFits() -> some View { modifier(SheetContentMeasure()) }
+
     /// Stays at the foot of the screen while the sheet moves (`.sheet-foot`): the button a sheet is opened for. On a page it stands under
     /// what scrolls.
     func sheetFoot(@ViewBuilder _ foot: () -> some View) -> some View { modifier(SheetFoot(foot: foot())) }
@@ -88,6 +93,14 @@ private struct SheetHeadMeasure: ViewModifier {
     func body(content: Content) -> some View {
         content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0; slots?.set(head: $0) }
             .onChange(of: slots == nil, initial: true) { _, _ in if height > 0 { slots?.set(head: height) } } // (it is on show again)
+    }
+}
+
+private struct SheetContentMeasure: ViewModifier {
+    @Environment(\.sheetSlots) private var slots
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { slots?.set(content: $0) }
     }
 }
 
@@ -250,7 +263,7 @@ final class BottomSheetController: UIViewController {
 
     private func place(_ new: SheetDetent, isAnimated: Bool) {
         var space = space
-        (space.head, space.foot) = (slots.head, slots.foot)
+        (space.head, space.foot, space.content) = (slots.head, slots.foot, slots.content)
         positions = SheetPositions(kind, in: space)
         let there = positions.there(new)
         if there != detent { scrollToTop() }
@@ -501,10 +514,22 @@ private final class SheetPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
         let at = finger.location(in: sheet.view)
         switch sheet.turn(dx: at.x - start.x, dy: at.y - start.y, on: finger.view) {
         case .wait: break
-        case .mine: state = .began
+        case .mine:
+            state = .began
+            takeFinger()
         case .notMine: state = .failed
         }
     }
+
+    /// A button that is touched has begun already: it lets go now, and does nothing.
+    private func takeFinger() {
+        guard let view, let others = finger?.gestureRecognizers else { return }
+        for g in others where g !== self && g.isEnabled && g.view?.isDescendant(of: view) == true {
+            g.isEnabled = false
+            g.isEnabled = true
+        }
+    }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let finger, touches.contains(finger) else { return }

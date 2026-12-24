@@ -7,7 +7,7 @@ nonisolated enum SearchIcon: Hashable, Sendable {
     case kind(SearchKind)
     /// One of the places' glyphs, on one of the web's four colours ("tang") or on that of a group of places ("toilets").
     case glyph(String, on: String)
-    case home, work, journey, trip, recent, departures, language, hiking
+    case home, work, journey, trip, recent, departures, language, hiking, skiing
     /// A starred place: the star, or the system's symbol you gave it.
     case star(symbol: String?)
     /// A symbol of the system's, without a disc.

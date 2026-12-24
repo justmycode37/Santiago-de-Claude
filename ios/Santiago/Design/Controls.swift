@@ -104,7 +104,7 @@ struct Toast: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, 16)
         .padding(.vertical, actions.isEmpty ? 10 : 4)
-        .surface(in: RoundedRectangle(cornerRadius: 18))
+        .surface(in: RoundedRectangle(cornerRadius: 18, style: .circular))
     }
 }
 
@@ -131,7 +131,7 @@ struct ChipLook: ButtonStyle {
             .padding(.vertical, 4)
             .frame(minHeight: 30)
             .foregroundStyle(on ? Color.white : Palette.barText)
-            .background(on ? Palette.navy : Palette.pressed, in: RoundedRectangle(cornerRadius: 15))
+            .background(on ? Palette.navy : Palette.pressed, in: RoundedRectangle(cornerRadius: 15, style: .circular))
             .contentShape(Rectangle().inset(by: -7)) // (30 high to look at, 44 to touch)
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }
@@ -177,7 +177,7 @@ struct PillLook: ButtonStyle {
             .padding(.horizontal, isStart ? 20 : isSmall ? 12 : 16)
             .frame(minHeight: isSmall ? 32 : 44)
             .foregroundStyle(isStart ? Palette.onBrand : Palette.ink)
-            .background(isStart ? Palette.brand : ground, in: RoundedRectangle(cornerRadius: 22))
+            .background(isStart ? Palette.brand : ground, in: RoundedRectangle(cornerRadius: 22, style: .circular))
             .contentShape(Rectangle().inset(by: isSmall ? -6 : 0))
             .colorMultiply(Color(white: configuration.isPressed ? 0.94 : 1))
             .opacity(isEnabled ? 1 : 0.5)
@@ -236,7 +236,7 @@ struct MapCardButtonStyle: PrimitiveButtonStyle {
                 .padding(.vertical, 6)
                 .frame(minHeight: 44)
                 .foregroundStyle(Palette.barBg)
-                .background(Palette.barText, in: RoundedRectangle(cornerRadius: 22))
+                .background(Palette.barText, in: RoundedRectangle(cornerRadius: 22, style: .circular))
                 .opacity(configuration.isPressed ? 0.7 : 1)
         }
     }
@@ -267,7 +267,7 @@ struct PlaceActionLook: ButtonStyle {
             .padding(.vertical, 6)
             .frame(minHeight: 36)
             .foregroundStyle(isMain ? .white : Palette.accentInk)
-            .background(isMain ? Palette.userBlue : Palette.tonal, in: RoundedRectangle(cornerRadius: 18))
+            .background(isMain ? Palette.userBlue : Palette.tonal, in: RoundedRectangle(cornerRadius: 18, style: .circular))
             .contentShape(Rectangle().inset(by: -4))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
@@ -283,34 +283,30 @@ struct SignAndWords: LabelStyle {
 struct RoundButton: View {
     private let sign: AnyView
     private let label: LocalizedStringKey
-    private let size: CGFloat
-    private let ground: Color
-    private let ink: Color
+    private let look: Look
     private let haptic: Haptic?
-    private let floats: Bool
     private let action: () -> Void
 
-    /// - Parameters:
-    ///   - haptic: nil where what comes of the tap is felt
-    ///   - floats: over what scrolls under it (`.ps-head.bare`)
+    /// - Parameter floats: over what scrolls under it (`.ps-head.bare`)
+    /// - Parameter haptic: nil where what comes of the tap is felt
     init(_ icon: WebIcon, size: CGFloat = 36, glyph: CGFloat = 18, line: CGFloat? = 2.4, ground: Color = Palette.tonal, ink: Color = Palette.ink, haptic: Haptic? = .select,
          label: LocalizedStringKey, floats: Bool = false, action: @escaping () -> Void) {
-        (sign, self.label, self.size, self.haptic, self.floats, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, size, haptic, floats, action)
-        (self.ground, self.ink) = (floats ? Palette.surface : ground, ink)
+        (sign, self.label, self.haptic, self.action) = (AnyView(Icon(icon, size: glyph, line: line)), label, haptic, action)
+        look = Look(size: size, ground: floats ? Palette.surface : ground, ink: ink, floats: floats)
     }
     /// With a symbol of the system's, yellow where it is what the card is mostly opened for: for a screen that is not made anew yet.
     init(_ symbol: String, label: LocalizedStringKey, isMain: Bool = false, action: @escaping () -> Void) {
-        (sign, self.label, size, haptic, floats, self.action) = (AnyView(Image(systemName: symbol).font(.system(size: 15, weight: .semibold))), label, 36, .select, false, action)
-        (ground, ink) = isMain ? (Palette.brand, Palette.onBrand) : (Palette.tonal, Palette.ink)
+        (sign, self.label, haptic, self.action) = (AnyView(Image(systemName: symbol).font(.system(size: 15, weight: .semibold))), label, .select, action)
+        look = Look(size: 36, ground: isMain ? Palette.brand : Palette.tonal, ink: isMain ? Palette.onBrand : Palette.ink, floats: false)
     }
 
     var body: some View {
-        Button(action: action) { sign }.buttonStyle(Style(size: size, ground: ground, ink: ink, haptic: haptic, floats: floats)).accessibilityLabel(label)
+        Button(action: action) { sign }.buttonStyle(Style(look: look, haptic: haptic)).accessibilityLabel(label)
     }
 
     private struct Style: PrimitiveButtonStyle {
-        let size: CGFloat, ground: Color, ink: Color, haptic: Haptic?, floats: Bool
-        func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(Look(size: size, ground: ground, ink: ink, floats: floats)) }
+        let look: Look, haptic: Haptic?
+        func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(look) }
     }
     private struct Look: ButtonStyle {
         let size: CGFloat, ground: Color, ink: Color, floats: Bool
@@ -433,7 +429,7 @@ struct Skeleton: View {
     @State private var isOver = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 12).fill(Palette.tonal)
+        RoundedRectangle(cornerRadius: 12, style: .circular).fill(Palette.tonal)
             .overlay {
                 GeometryReader { g in
                     LinearGradient(colors: [Palette.tonal, Palette.tonal2, Palette.tonal], startPoint: .leading, endPoint: .trailing)
@@ -441,7 +437,7 @@ struct Skeleton: View {
                         .offset(x: g.size.width * (isOver ? 1.2 : -1.4))
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .circular))
             .frame(height: height)
             .padding([.horizontal, .top], 8) // (margins that lie over each other)
             .onAppear { if !still { withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { isOver = true } } }

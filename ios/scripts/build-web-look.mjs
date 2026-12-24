@@ -6,13 +6,13 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("../../", import.meta.url), design = new URL("ios/Santiago/Design/", root);
 const read = (path) => readFileSync(new URL(path, root), "utf8").replace(/\r\n/g, "\n");
-const html = read("index.html"), travel = read("travel.css");
+const html = read("index.html"), travel = read("travel.css"), tour = read("onboarding.css");
 const camel = (name) => name.replace(/[^\p{L}\p{N}]+(\p{L}|\p{N})?/gu, (_, c) => (c || "").toUpperCase()).replace(/^\p{Lu}+/u, (c) => c.toLowerCase());
 const fail = (text) => { throw new Error(text); };
 
 // ---- The variables, as the cascade leaves them: index.html, then travel.css; a dark rule always wins at night ----
 
-const sheets = [html.slice(html.indexOf("<style>"), html.lastIndexOf("</style>")), travel].map((css) => css.replace(/\/\*[\s\S]*?\*\//g, "")
+const sheets = [html.slice(html.indexOf("<style>"), html.lastIndexOf("</style>")), travel, tour].map((css) => css.replace(/\/\*[\s\S]*?\*\//g, "")
   .replace(/@(?:media|supports|keyframes)[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "")); // (what holds on every phone)
 function variables(selector) {
   const found = {};
@@ -25,7 +25,7 @@ function variables(selector) {
   return Object.keys(found).length ? found : fail(`no variables in ${selector}`);
 }
 const dark = ':root[data-theme="dark"]';
-const scopes = [[":root", dark], [".kj", `${dark} .kj`], [".set-page", `${dark} .set-page`]].map((pair) => pair.map(variables));
+const scopes = [[":root", dark], [".kj", `${dark} .kj`], [".set-page", `${dark} .set-page`], [".ob", `${dark} .ob`]].map((pair) => pair.map(variables));
 const [rootDay, rootNight] = scopes[0];
 
 /** A value with its var()s replaced, for the day or the night, inside one of the scopes. */
@@ -54,8 +54,8 @@ const STRONG = {
   "bar-secondary": ["#3a3a3e", "#d8d8dc"], "ink-2": ["#2c313a", "#e2e5ea"], "ink-3": ["#3c434d", "#c9ced6"], hair: ["#767676", "#8e8e8e"], line: ["#767676", "#8e8e8e"],
   "accent-ink": ["#22334f", "#c6d4f0"], alert: ["#7d2549", "#f3b9ce"], warn: ["#7a2f13", "#ffb08c"], handle: ["#5f6672", "#a3a9b4"],
 };
-// (:root has a --card and a --glass of its own; its --card is used nowhere)
-const SKIP = new Set(["card@0"]);
+// (:root has a --card and a --glass of its own; its --card is used nowhere. The tour says the settings' colours again)
+const SKIP = new Set(["card@0", "sp-bg@3", "sp-card@3", "sp-fill@3", "sp-off@3"]);
 
 const colours = [], curves = [], shadows = [];
 scopes.forEach((scope, i) => {
@@ -112,6 +112,19 @@ const ofClass = (name) => new RegExp(`<svg class="${name}"[\\s\\S]*?</svg>`).exe
 const settings = Object.fromEntries([...html.matchAll(/<span class="set-ic" style="--c:([^;"]+)(?:;--f:(#\w+))?"[^>]*>(<svg(?:(?!<\/svg>)[\s\S])*<\/svg>)<\/span>\s*<(?:span|div) class="set-text"[^>]*>\s*<b[^>]*>([^<]+)</g)]
   .map(([, color, fg, svg, title]) => [title.replace(/&\w+;/g, " "), { svg, color, fg }]));
 
+/** The icons of the add-ons' own settings, each by a word that stands before it in its file. */
+const preference = (file, word) => {
+  const text = read(`src/extensions/${file}`), [, d, color, fg] = /icon: \{ path: '([^']+)', color: '([^']+)'(?:, ink: '([^']+)')? \}/.exec(text.slice(text.indexOf(word))) ?? fail(`${word}?`);
+  return { svg: path(d), color, fg };
+};
+
+/** The shapes of the tour's drawing, those of one class together. */
+function tourArt() {
+  const art = constant("src/onboarding.ts", "ART"), head = /<svg[^>]*>/.exec(art)[0], found = {};
+  for (const [shape, name] of art.matchAll(/<(?:path|rect|circle) class="a-(\w+)"[^>]*>/g)) found[name] = (found[name] ?? "") + shape;
+  return Object.fromEntries(Object.entries(found).map(([name, shapes]) => [name, `${head}${shapes}</svg>`]));
+}
+
 /** Group in WebIcon, where it is from, the width of its lines where the web shows it, the icons. */
 const GROUPS = [
   ["K", "src/app/sheet.ts KICON: journeys, places, everything in a sheet", 2, constant("src/app/sheet.ts", "KICON")],
@@ -126,17 +139,35 @@ const GROUPS = [
     chevron: '<svg viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>', plus: path("M12 5v14M5 12h14"), options: element("journeyPrefs"), back: element("jEdit"),
     dots: ofClass("ic-dots"), close: ofClass("ic-close"), maps: ofClass("ic-map"), satellite: element("barSatellite"), events: element("eventsBtn"), addons: element("addonsBtn"),
     settings: element("settingsBtn"), views: element("viewsBtn"), north: element("northBtn"), locate: element("locateBtn"), closePage: element("settingsClose"),
+    find: /<label class="lang-find">\s*(<svg[\s\S]*?<\/svg>)/.exec(html)[1],
   }],
   ["Settings", "index.html: the rows of the settings by their titles, with the colour of their tiles", 2.1, {
     ...settings, chevron: ofClass("set-chev"), minus: '<svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg>', plus: '<svg viewBox="0 0 16 16"><path d="M3 8h10M8 3v10"/></svg>',
     lock: /class="set-foot set-private"[^>]*>(<svg[\s\S]*?<\/svg>)/.exec(html)[1],
   }],
   ["Addon", "src/extensions/runtime.ts: the add-ons by their ids", 2.1, addons],
+  ["Preference", "src/extensions: the add-ons' own settings, with the colour of their tiles", 2.1, {
+    firstPerson: preference("station-3d/index.ts", "'firstPerson'"), lowVision: preference("events/index.ts", "'lowVision'"), women: preference("events/index.ts", "'women'"),
+    tripHistory: preference("fares/index.ts", "'Trip history'"), lifts: preference("ski/index.ts", "'Lift busyness'"), speed: preference("sport-area.ts", "title: tr.title"),
+  }],
   ["Event", "src/extensions/events: the kinds of events", 2, events],
+  ["EventPage", "src/extensions/events: the rows of an event's page", 2.4, Object.fromEntries([...read("src/extensions/events/index.ts").matchAll(/evRow\('([^']+)'/g)]
+    .map(([, svg], i) => [["time", "place", "cost"][i], `<svg viewBox="0 0 24 24">${svg}</svg>`]))],
+  ["Hike", "src/extensions/hiking: a hike's card, beside those of a place's", 2.2, (({ file, swap, trash }) => ({ file, swap, trash }))(constant("src/extensions/hiking/index.ts", "ICON", { svg: path, GLYPH: "" }))],
+  ["Sport", "src/extensions/ski and mtb: on the slopes and the trails", 2, {
+    ski: constant("src/extensions/ski/index.ts", "SKIER"), bike: constant("src/extensions/mtb/index.ts", "BIKE"), map: constant("src/extensions/ski/index.ts", "MAP_ICON"),
+    close: constant("src/extensions/sport-area.ts", "CLOSE_ICON"),
+  }],
   ["Card", "src/app/place-sheet.ts: a place's sheet", 2.2, constant("src/app/place-sheet.ts", "ICON", { svg: (inner) => inner })],
   ["Glyph", "src/map-layers.ts and src/app/search-places.ts: places on the map", 2, paths({ ...constant("src/map-layers.ts", "GLYPHS"), ...constant("src/app/search-places.ts", "ICON_PATH") })],
   ["Step", "src/app/journey-steps.ts: the steps of a followed journey", 2, constant("src/app/journey-steps.ts", "MODE_ICON")],
   ["Station", "src/station-view.ts: the station in 3D", 2, constant("src/station-view.ts", "ICON")],
+  ["Tour", "src/onboarding.ts, onboarding.css: the demo's signs, its button to go faster, the tick of a choice", 2, {
+    ...constant("src/onboarding.ts", "ICONS", { svg: (inner) => inner }),
+    fast: `<svg viewBox="0 0 24 24" fill="currentColor">${path(/svg\('<path d="([^"]+)" \/>'\)\}<span><b>Hold/.exec(read("src/onboarding.ts"))[1])}</svg>`,
+    tick: `<svg viewBox="0 0 14 14" stroke-width="2.4">${path(/viewBox='0 0 14 14'[^"]*?%3Cpath d='([^']+)'/.exec(tour)[1])}</svg>`,
+  }],
+  ["TourArt", "src/onboarding.ts ART: the drawing of the first page, by its classes", 1, tourArt()],
   ["Need", "src/onboarding.ts: what makes a way hard, with the colour of its tile", 2.1,
     Object.fromEntries(constant("src/onboarding.ts", "NEEDS").map(([id, color, , , svg]) => [id, ic(color, svg, color === "sun" ? "#344D77" : "")]))],
 ];
@@ -206,7 +237,7 @@ function arc(x1, y1, rx, ry, turn, isLarge, isSweep, x2, y2, curve) {
 }
 const swiftColour = (text) => { const name = /^var\(--([\w-]+)\)$/.exec(text)?.[1]; return name ? `Palette.${camel(name)}` : `Color(hex: ${hex(colour(text))})`; };
 
-function drawn(icon, width) {
+function drawn(icon, width, isAlong) {
   const { svg, color, fg } = typeof icon === "string" ? { svg: icon } : icon;
   const head = attributes(/<svg[^>]*>/.exec(svg)?.[0] ?? ""), box = (head.viewBox ?? "0 0 24 24").split(" ").map(Number);
   const parts = [...svg.matchAll(/<(path|circle|rect)\b([^>]*)>/g)].map(([, tag, rest]) => {
@@ -222,11 +253,16 @@ function drawn(icon, width) {
   const own = head["stroke-width"] ?? width, cap = head.fill === "none" && !head["stroke-linecap"] ? ", cap: .butt" : "";
   const size = box.join() === "0,0,24,24" ? "" : `box: CGRect(x: ${box[0]}, y: ${box[1]}, width: ${box[2]}, height: ${box[3]}), `;
   const tile = color ? `, tile: ${swiftColour(color)}${fg ? `, ink: ${swiftColour(fg)}` : ""}` : "";
-  return `WebIcon(${size}width: ${own}, [${parts.join(", ")}]${cap}${tile})`;
+  return `WebIcon(${size}width: ${own}, [${parts.join(", ")}]${cap}${tile}${isAlong ? ", isAlong: true" : ""})`;
 }
-const RESERVED = new Set(["return", "switch", "in", "is", "as", "default"]);
+// Those that point on or back along the words: the other way where one reads from the right. All others stay as they are drawn (a turn left is one everywhere).
+const ALONG = new Set(["K.back", "K.right", "K.go", "Bar.back", "Bar.plan", "Settings.chevron", "Card.back", "Card.go", "Step.chevron"]);
+for (const at of ALONG) { const [g, id] = at.split("."); if (!GROUPS.some(([name, , , icons]) => name === g && Object.keys(icons).some((k) => camel(k) === id))) fail(`no icon ${at}`); }
+const NAMED = new Set(["Glyph"]);
+const RESERVED = new Set(["return", "case", "switch", "in", "is", "as", "default"]);
 const groups = GROUPS.map(([name, from, width, icons]) => `    /// ${from}\n    enum ${name} {\n${Object.entries(icons)
-  .map(([id, icon]) => { const n = camel(id); return `        static let ${RESERVED.has(n) ? `\`${n}\`` : n} = ${drawn(icon, width)}`; }).join("\n")}${name === "Glyph" ? `\n\n        /// By the names the places' data has.\n        static let named = [${Object.keys(icons).map((id) => `"${id}": ${camel(id)}`).join(", ")}]` : ""}\n    }`);
+  .map(([id, icon]) => { const n = camel(id); return `        static let ${RESERVED.has(n) ? `\`${n}\`` : n} = ${drawn(icon, width, ALONG.has(`${name}.${n}`))}`; }).join("\n")}${NAMED.has(name)
+  ? `\n        /// By the names the web's data has for them.\n        static let named: [String: WebIcon] = [${Object.keys(icons).map((id) => `"${id}": ${camel(id)}`).join(", ")}]` : ""}\n    }`);
 
 // ---- The files ----
 

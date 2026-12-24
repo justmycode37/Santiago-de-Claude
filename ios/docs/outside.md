@@ -54,6 +54,10 @@ it is next opened; after 15 minutes it only deletes it.
 
 **The icon's menu** shows four entries at most. Home and Work make room for the latest searches while they are not set.
 
+**Its look.** The extensions draw with the app's colours, the web's icons (`Design/WebIcons`) and its small badge (`SmallBadge`). Controls, Siri,
+the icon's menu and the line beside the Lock Screen's clock take only the system's symbols. Where iOS draws a widget in one colour, badges are
+outlines and places have no coloured disc.
+
 ## Adding one
 
 - **A link:** a case in `OutsideLink` (address and reading), what it does in `AppRouter.carryOut`, a line in `AppLinkTests`.

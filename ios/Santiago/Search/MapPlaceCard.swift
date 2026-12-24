@@ -19,21 +19,21 @@ struct MapPlaceCard: View {
     }
 
     var body: some View {
-        MapCardScroll(most: min(app.screen.size.height * 0.52, 420)) {
+        FittedScroll(most: min(app.screen.size.height * 0.52, 420)) {
             VStack(alignment: .leading, spacing: 0) {
                 head
                 if !details.facts.isEmpty {
                     WrapLayout(spacing: 6, lineSpacing: 6) {
                         ForEach(details.facts, id: \.self) { fact in
                             Text(verbatim: SearchWords.facts([fact])).type(12, 600).padding(.horizontal, 9).padding(.vertical, 3)
-                                .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 10))
+                                .background(Palette.rowBg, in: RoundedRectangle(cornerRadius: 10, style: .circular))
                         }
                     }
                     .padding(.top, 10)
                 }
                 rows.padding(.top, 8)
-                Button("Directions") { search.directions(to: place) }.buttonStyle(CardButton(isMain: true))
-                ForEach(placeAddons?.actions(for: place) ?? []) { a in Button(a.title, action: a.run).buttonStyle(CardButton(isMain: false)) }
+                Button("Directions") { search.directions(to: place) }.buttonStyle(.mapCardWide())
+                ForEach(placeAddons?.actions(for: place) ?? []) { a in Button(a.title, action: a.run).buttonStyle(.mapCardWide(isMain: false)) }
                 if !details.source.isEmpty { Text("Source: \(details.source)").type(11).foregroundStyle(Palette.barSecondary).padding(.top, 8) }
             }
         }
@@ -45,17 +45,10 @@ struct MapPlaceCard: View {
     }
 
     private var head: some View {
-        HStack(spacing: 10) {
+        let kind = place.category.map { SearchWords.line($0) }
+        return MapCardHead(name: Text(verbatim: place.name), line: kind == place.name ? nil : kind.map { Text(verbatim: $0) }) {
             SearchIconView(icon: SearchResult(place: place).icon, size: 30, glyph: 18)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: place.name).type(15, 600)
-                if let c = place.category.map({ SearchWords.line($0) }), c != place.name { Text(verbatim: c).type(13).foregroundStyle(Palette.barSecondary) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
         .contentShape(Rectangle())
         .contextMenu { PlaceActions(place: place) }
     }
@@ -120,22 +113,5 @@ struct MapPlaceCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .top) { Palette.hair.frame(height: 1) }
             .contentShape(Rectangle())
-    }
-
-    /// (`.pl-go`; `.ski-alt` and `.mtb-alt` for those of the add-ons)
-    private struct CardButton: PrimitiveButtonStyle {
-        let isMain: Bool
-        func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(Look(isMain: isMain)) }
-
-        private struct Look: ButtonStyle {
-            let isMain: Bool
-            func makeBody(configuration: Configuration) -> some View {
-                configuration.label.type(15, 600).frame(maxWidth: .infinity, minHeight: 44)
-                    .foregroundStyle(isMain ? .white : Palette.barText)
-                    .background(isMain ? Palette.userBlue : configuration.isPressed ? Palette.pressed : Palette.rowBg, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { if isMain, configuration.isPressed { RoundedRectangle(cornerRadius: 12).fill(.black.opacity(0.18)) } }
-                    .padding(.top, 10)
-            }
-        }
     }
 }

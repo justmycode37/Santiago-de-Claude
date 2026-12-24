@@ -44,6 +44,8 @@ final class SearchStore {
     @ObservationIgnored var pathBefore: [SheetRoute] = []
     /// The hiking add-on is on: "Hikes" is a category.
     var offersHikes = false
+    /// "Ski day" is one while the ski add-on is on: opens it, with where the trip was to start.
+    var openSkiDay: ((_ from: AppPlace?) -> Void)?
     /// The spot was tapped, and what stands there is being looked up.
     var isNamingSpot = false
     @ObservationIgnored var spotTask: Task<Void, Never>?
@@ -228,6 +230,9 @@ final class SearchStore {
         switch end {
         case .from: _ = set(.from, to: nil); app.planTripAgain()
         case .via: _ = set(.via, to: nil)
+        case .to where app.showsCourses:
+            app.path.removeAll { $0 == .languageCourses }
+            begin(.to)
         case .to:
             if app.isTripOpen || app.tripWaits {
                 app.to = nil
@@ -244,7 +249,7 @@ final class SearchStore {
     func setQuery(_ text: String) {
         isUntouched = false
         query = text
-        typedCategory = typed.isEmpty || field != .to ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes)
+        typedCategory = typed.isEmpty || field != .to ? nil : SearchCategories.forText(typed, events: hasEvents(), hiking: offersHikes, skiing: openSkiDay != nil)
         session.type(text)
         lookForLines()
     }

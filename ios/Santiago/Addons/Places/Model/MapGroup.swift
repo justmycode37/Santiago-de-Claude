@@ -91,53 +91,42 @@ extension Settings {
         let hidden = mapHidden.filter { $0 != group.rawValue } + (on ? [] : [group.rawValue])
         mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
     }
+
+    /// All or none of the groups of places; the events stay as they are.
+    nonisolated mutating func showPlaces(_ on: Bool) { for group in MapGroup.placeGroups { show(group, on) } }
 }
 
-/// Glyph names of the web app's icon set (src/map-layers.ts GLYPHS) → SF Symbols. (Its star, for sights, is none here: a star saves a place.)
-nonisolated enum PlaceGlyph {
-    static func symbol(_ glyph: String) -> String {
-        table[glyph] ?? "mappin"
+/// "Events and places": what the add-ons that are on put on the map while its button is on (src/app/overlays.ts).
+nonisolated enum MapOverlays: Equatable, Sendable {
+    case both, events, places
+
+    init?(events: Bool, places: Bool) {
+        guard events || places else { return nil }
+        self = !places ? .events : !events ? .places : .both
     }
 
-    private static let table: [String: String] = [
-        "calendar": "calendar", "wc": "toilet.fill", "drop": "drop.fill", "cross": "cross.fill", "hospital": "cross.case.fill",
-        "aed": "bolt.heart.fill", "tooth": "mouth.fill", "phone": "phone.fill", "shield": "shield.fill", "info": "info",
-        "people": "person.2.fill", "heart": "heart.fill", "building": "building.columns.fill", "book": "book.fill",
-        "wifi": "wifi", "mail": "envelope.fill", "plug": "powerplug.fill", "lock": "lock.fill", "fork": "fork.knife",
-        "cup": "cup.and.saucer.fill", "glass": "wineglass.fill", "icecream": "birthday.cake.fill", "bag": "bag.fill",
-        "cart": "cart.fill", "stall": "storefront.fill", "cash": "banknote.fill", "bench": "chair.lounge.fill",
-        "shelter": "house.lodge.fill", "wheelchair": "figure.roll", "elevator": "arrow.up.arrow.down",
-        "tactile": "square.grid.3x3.fill", "sound": "speaker.wave.2.fill", "ticket": "ticket.fill", "bus": "bus.fill",
-        "train": "tram.fill", "sign": "signpost.right.fill", "bike": "bicycle", "wrench": "wrench.fill", "car": "car.fill",
-        "parking": "parkingsign", "bolt": "bolt.fill", "swing": "figure.and.child.holdinghands", "child": "figure.child",
-        "school": "graduationcap.fill", "ball": "sportscourt.fill", "tree": "tree.fill", "swim": "figure.pool.swim",
-        "star": "binoculars.fill", "brush": "paintbrush.fill", "bed": "bed.double.fill", "worship": "building.fill",
-        "bin": "trash.fill", "briefcase": "briefcase.fill",
-    ]
-}
-
-/// Why "Events and places" is on and the map shows none, in this order (src/app/overlays.ts `toggleOverlays`).
-nonisolated enum OverlayHint: Equatable {
-    /// A trip is on show, which has the map to itself.
-    case trip
-    /// No kind of them is switched on.
-    case noKind
-    /// The map is too far out.
-    case zoom
-
-    /// - Parameters:
-    ///   - hidden: the groups switched off (`Settings.mapHidden`)
-    ///   - events, places: which of the two add-ons is on
-    init?(showsTrip: Bool, hidden: [String], events: Bool, places: Bool, zoom: Double) {
-        let isThere = MapGroup.allCases.contains { ($0 == .events ? events : places) && !hidden.contains($0.rawValue) }
-        if showsTrip { self = .trip } else if !isThere { self = .noKind } else if zoom < PlaceLayout.minZoom { self = .zoom } else { return nil }
-    }
-
-    var text: String {
+    var name: String {
         switch self {
-        case .trip: String(localized: "Events and places come back when you close the journey.")
-        case .noKind: String(localized: "Nothing is switched on for events and places in Settings › Add-ons.")
-        case .zoom: String(localized: "Zoom into a town or neighbourhood to see events and places.")
+        case .both: String(localized: "Events and places")
+        case .events: String(localized: "Events")
+        case .places: String(localized: "Places")
         }
+    }
+
+    private var nameInSentence: String {
+        switch self {
+        case .both: String(localized: "events and places")
+        case .events: String(localized: "events")
+        case .places: String(localized: "places")
+        }
+    }
+
+    /// Why the map shows none though they were just switched on (`toggleOverlays`).
+    /// - Parameter hidden: the groups switched off (`Settings.mapHidden`)
+    func hint(showsTrip: Bool, hidden: [String], zoom: Double) -> String? {
+        let isThere = MapGroup.allCases.contains { ($0 == .events ? self != .places : self != .events) && !hidden.contains($0.rawValue) }
+        if showsTrip { return String(localized: "\(name) come back when you end the journey.") }
+        if !isThere { return String(localized: "Nothing is switched on under “Events and places” in Settings.") }
+        return zoom < PlaceLayout.minZoom ? String(localized: "Zoom into a town or neighbourhood to see \(nameInSentence).") : nil
     }
 }

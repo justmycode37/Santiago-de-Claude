@@ -9,15 +9,13 @@ struct LanguageOfferLine: View {
         if let offer = LanguageOffer(chosen: settings.settings.language, device: LanguageStore.deviceLanguages) {
             Button(action: open) {
                 HStack(spacing: 8) {
-                    Image(systemName: "globe").accessibilityHidden(true)
-                    Text(verbatim: offer.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    Icon(WebIcon.Settings.language, size: 18, line: 2.2)
+                    Text(verbatim: offer.text).type(15).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Palette.accentInk)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.words)
+            .buttonStyle(.setButton)
             .environment(\.locale, offer.language.locale) // (its letters, and the voice VoiceOver reads it with)
             .environment(\.layoutDirection, offer.language.isRightToLeft ? .rightToLeft : .leftToRight)
         }
