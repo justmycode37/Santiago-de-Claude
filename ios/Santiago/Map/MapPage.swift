@@ -11,6 +11,7 @@ struct MapPage: View {
     @Environment(PlacesStore.self) private var places
     @Environment(EventsStore.self) private var events
     @Environment(Outdoors.self) private var outdoors
+    @Environment(\.layoutDirection) private var direction
     @State private var screen = Screen()
 
     private nonisolated struct Screen: Equatable, Sendable { var height: CGFloat = 0, top: CGFloat = 0, leading: CGFloat = 0, trailing: CGFloat = 0 }
@@ -50,7 +51,10 @@ struct MapPage: View {
     private var insets: UIEdgeInsets? {
         guard screen.height > 0 else { return nil }
         let foot = app.sheetIsUp(search) ? min(app.sheetHeight, screen.height * 0.52) : ShellSize.tabs + ShellSize.gap + app.stripHeight
-        return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading, bottom: foot + 16, right: screen.trailing)
+        // (under the trip's card the round buttons stand beside the way, not over its end)
+        let buttons = app.showsTrip ? MapButtons.size + 16 : 0, isMirrored = direction == .rightToLeft
+        return UIEdgeInsets(top: max(screen.top, app.topCard > 0 ? app.topCard + 8 : 0), left: screen.leading + (isMirrored ? buttons : 0),
+                            bottom: foot + 16, right: screen.trailing + (isMirrored ? 0 : buttons))
     }
 
     /// (while the sheet is pulled down again, the map behind it moves)

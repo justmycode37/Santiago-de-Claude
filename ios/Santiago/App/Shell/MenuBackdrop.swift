@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What lies between the page and the side menu's words while that comes in (`MenuVeil`): the strong blur where the words are, and a little
-/// of the page's colour under them. The soft blur all over is the page's own (`UnderMenu`).
+/// What lies between the page and the side menu's words while that comes in (`MenuVeil`): a soft blur all over, a strong one where the words
+/// are, and a little of the page's colour under them. (Not a blur of the page itself: glass in what SwiftUI blurs falls into hard boxes.)
 struct MenuBackdrop: View {
     let menu: MenuState
     var body: some View { MenuVeilView(progress: menu.progress, words: menu.words, top: menu.wordsTop).ignoresSafeArea() }
@@ -16,10 +16,10 @@ private struct MenuVeilView: View, Animatable {
     @Environment(\.layoutDirection) private var direction
     var animatableData: CGFloat { get { progress } set { progress = newValue } }
 
-    var body: some View { Blur(deep: MenuVeil.parts(progress).deep, words: words, top: top, isDark: scheme == .dark, isMirrored: direction == .rightToLeft) }
+    var body: some View { Blur(parts: MenuVeil.parts(progress), words: words, top: top, isDark: scheme == .dark, isMirrored: direction == .rightToLeft) }
 
     private struct Blur: UIViewRepresentable {
-        let deep: Double
+        let parts: (soft: Double, deep: Double)
         let words: [String: CGRect]
         let top: CGFloat
         let isDark: Bool, isMirrored: Bool
@@ -27,27 +27,26 @@ private struct MenuVeilView: View, Animatable {
         func makeUIView(context: Context) -> MenuBlurView { MenuBlurView() }
         func updateUIView(_ view: MenuBlurView, context: Context) {
             view.overrideUserInterfaceStyle = isDark ? .dark : .light
-            view.deep = deep
+            view.show(soft: parts.soft, deep: parts.deep)
             (view.words, view.top, view.isMirrored) = (words, top, isMirrored)
         }
         func sizeThatFits(_ proposal: ProposedViewSize, uiView: MenuBlurView, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
     }
 }
 
-/// The strong blur in the shape the words give it. The shape is made only when they change; while the menu moves, only the radius does.
+/// The blurs, the strong one in the shape the words give it. The shape is made only when they change; while the menu moves, only the radius does.
 final class MenuBlurView: UIView {
     /// Where the menu's lines stand in their list, by their names, and where that list begins on the screen.
     var words: [String: CGRect] = [:] { didSet { if words != oldValue { reshape() } } }
     var top: CGFloat = 0 { didSet { if top != oldValue { setNeedsLayout() } } }
     var isMirrored = false { didSet { if isMirrored != oldValue { reshape() } } }
-    var deep: Double = 0 {
-        didSet {
-            blur.radius = MenuVeil.strong * deep
-            tint.alpha = MenuVeil.tint * deep
-        }
+    func show(soft: Double, deep: Double) {
+        page.radius = MenuVeil.soft * soft
+        blur.radius = MenuVeil.strong * deep
+        tint.alpha = MenuVeil.tint(isDark: overrideUserInterfaceStyle == .dark) * deep
     }
 
-    private let blur = HeldBlur(radius: 0)
+    private let page = HeldBlur(radius: 0), blur = HeldBlur(radius: 0)
     private let shape = UIView(), tint = UIImageView()
     private var area = CGRect.zero, isShaped = false
 
@@ -57,6 +56,7 @@ final class MenuBlurView: UIView {
         blur.mask = shape
         tint.tintColor = UIColor(Palette.sheet)
         tint.alpha = 0
+        addSubview(page)
         addSubview(blur)
         addSubview(tint)
     }
@@ -67,7 +67,7 @@ final class MenuBlurView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if blur.frame != bounds { (blur.frame, isShaped) = (bounds, false) }
+        if blur.frame != bounds { (page.frame, blur.frame, isShaped) = (bounds, bounds, false) }
         if !isShaped { makeShape() }
         let place = area.offsetBy(dx: 0, dy: top)
         if shape.frame != place { (shape.frame, tint.frame) = (place, place) }
