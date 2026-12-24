@@ -1,24 +1,20 @@
 import SwiftUI
 
-/// What opens over the whole app: the AR camera, a station in 3D, a piste map, the tour, the search's own pages and the trip's time. The
+/// What opens over the whole app: the AR camera, a station in 3D, a piste map, the tour and the search's own pages. The
 /// system shows one at a time and drops what is asked for while the last one is still going: so the next comes up once that one has gone.
 struct Covers: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
-    @Environment(JourneyStore.self) private var journeys
     @Environment(Outdoors.self) private var outdoors
     /// The one that is up, or still going.
     @State private var up: Cover?
 
-    fileprivate enum Cover: CaseIterable { case camera, station, piste, tour, search, time }
+    fileprivate enum Cover: CaseIterable { case camera, station, piste, tour, search }
 
     func body(content: Content) -> some View {
         @Bindable var app = app
         @Bindable var outdoors = outdoors
         content
-            .sheet(isPresented: Binding { up == .time && app.tripSheet == .time } set: { if !$0 { app.tripSheet = nil } }, onDismiss: gone) {
-                JourneyTimeSheet(query: journeys.query, meta: app.kante.knownMeta, journey: journeys.timeline) { Haptics.play(.select); journeys.query = $0; app.planTripAgain() }
-            }
             .sheet(item: Bindable(search).page.only(up == .search), onDismiss: gone) { SearchPageScreen(page: $0) }
             .fullScreenCover(isPresented: $app.showAR.only(up == .camera), onDismiss: gone) { ARScreen() }
             .fullScreenCover(item: $app.station3D.only(up == .station), onDismiss: gone) { r in
@@ -73,12 +69,11 @@ extension AppModel {
         case .piste: pisteMap != nil
         case .tour: showOnboarding
         case .search: search.page != nil
-        case .time: tripSheet != nil
         }
     }
 
     /// One of them lies over the whole app, or is asked for.
-    func hasCover(_ search: SearchStore) -> Bool { Covers.Cover.allCases.contains { wants($0, search) } }
+    func hasCover(_ search: SearchStore) -> Bool { tripSheet != nil || Covers.Cover.allCases.contains { wants($0, search) } }
     /// So does it, or a page or Settings do.
     func isCovered(_ search: SearchStore) -> Bool { showSettings || hasPage || hasCover(search) || fareDialog != nil }
 }

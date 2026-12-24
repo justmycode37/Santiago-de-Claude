@@ -820,7 +820,7 @@ final class JourneyStore {
             walkThroughStations()
             startLive()
             let count = r.list.count - old.list.count
-            tell(count > 0 ? JourneyListModel.added(count) : earlier ? nil : timetableEnd)
+            if count > 0 { tell(JourneyListModel.added(count)) } else if !earlier, let timetableEnd { say(timetableEnd, nil) }
         } catch {
             // the page stays asked for: tapping again tries again
             if mine == page { say(JourneyTrip.Message.pageFailed(earlier: earlier)) }

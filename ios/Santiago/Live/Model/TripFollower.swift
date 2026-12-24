@@ -426,6 +426,15 @@ nonisolated struct TripFollower: Sendable {
 
     // MARK: Live times
 
+    /// The same journey with its times and its walks as they are now.
+    mutating func took(_ t: JourneyTimeline) {
+        var t = t
+        t.rolling = trip.rolling
+        if t.steps.count == trip.steps.count { for i in t.steps.indices { (t.steps[i].seen, t.steps[i].got) = (trip.steps[i].seen, trip.steps[i].got) } }
+        trip = t
+        relaid()
+    }
+
     /// Writes the engine's answers in (nil: none came); true when the trip's lines moved. The walks to route again follow from
     /// `WalkWatch`.
     mutating func took(_ answers: [(ask: JourneyTimeline.LiveAsk, trip: Kante_V1_Trip?)], now: Double) -> Bool {

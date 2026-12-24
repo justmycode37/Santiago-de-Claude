@@ -205,7 +205,7 @@ final class SearchStore {
         turn(to: new)
         setQuery("")
         if assigning == nil, app.isTripOpen || app.tripWaits {
-            query = switch new { case .from: app.from?.name ?? ""; case .via: isMore ? "" : app.journeys.vias.first?.place.title ?? ""; case .to: app.to?.name ?? "" }
+            query = switch new { case .from: app.from?.name ?? ""; case .via: isMore ? "" : app.vias.first?.place.title ?? ""; case .to: app.to?.name ?? "" }
             isUntouched = !query.isEmpty
         }
         app.menu = .closed
@@ -228,7 +228,7 @@ final class SearchStore {
         Haptics.play(.select)
         switch end {
         case .from: _ = set(.from, to: nil); app.planTripAgain()
-        case .via: _ = set(.via, to: nil); app.planTripAgain()
+        case .via: _ = set(.via, to: nil)
         case .to where app.showsCourses:
             app.path.removeAll { $0 == .languageCourses }
             begin(.to)
@@ -375,7 +375,7 @@ final class SearchStore {
     func pickEnd(_ place: AppPlace?) {
         let end = field
         leaveSearch()
-        if set(end, to: place) { app?.planTripAgain() }
+        if set(end, to: place), end != .via { app?.planTripAgain() }
     }
 
     func pick(history e: HistoryEntry) {

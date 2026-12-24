@@ -15,7 +15,7 @@ struct TripForm: View {
     private var lines: [Line] {
         guard isPlan else { return [.end(.to)] }
         // (several step aside while something is typed)
-        let vias: [Line] = isTyped(.via) || store.vias.count == 1 ? [.end(.via)] : app.searching ? [] : store.vias.indices.map { .stop($0) }
+        let vias: [Line] = isTyped(.via) || app.vias.count == 1 ? [.end(.via)] : app.searching ? [] : app.vias.indices.map { .stop($0) }
         return [.end(.from)] + vias + [.end(.to)]
     }
 
@@ -64,7 +64,7 @@ struct TripForm: View {
         guard isPlan else { return end == .to && !isHome && app.showsCourses ? String(localized: "Language courses") : nil }
         switch end {
         case .from: return app.from?.shownName
-        case .via: return store.vias.first?.place.title
+        case .via: return app.vias.first?.place.title
         case .to: return app.to?.shownName
         }
     }
@@ -164,12 +164,11 @@ struct ClearDisc: View {
 private struct ViaStopRow: View {
     let n: Int
     @Environment(AppModel.self) private var app
-    @Environment(JourneyStore.self) private var store
 
     var body: some View {
         // (the row goes with its stop)
-        if store.vias.indices.contains(n) {
-            let via = store.vias[n]
+        if app.vias.indices.contains(n) {
+            let via = app.vias[n]
             HStack(spacing: 0) {
                 Button { change(.swap) { $0.swapAt(n, n == 0 ? 1 : n - 1) } } label: {
                     Icon(WebIcon.K.up, size: 17, line: 2.2).rotationEffect(.degrees(n == 0 ? 180 : 0)).foregroundStyle(Palette.icon)
@@ -200,8 +199,9 @@ private struct ViaStopRow: View {
 
     private func change(_ felt: Haptic, _ how: (inout [JourneyVia]) -> Void) {
         Haptics.play(felt)
-        how(&store.vias)
-        app.planTripAgain()
+        var vias = app.vias
+        how(&vias)
+        app.change(vias: vias)
     }
 }
 
@@ -210,12 +210,16 @@ private struct StayMenu<Label: View>: View {
     let n: Int
     @ViewBuilder let label: () -> Label
     @Environment(AppModel.self) private var app
-    @Environment(JourneyStore.self) private var store
 
     var body: some View {
-        let now = store.vias.indices.contains(n) ? store.vias[n].stayS : 0
+        let now = app.vias.indices.contains(n) ? app.vias[n].stayS : 0
         Menu {
-            Picker("Minimum stay at the via stop", selection: Binding { now } set: { Haptics.play(.select); store.vias[n].stayS = $0; app.planTripAgain() }) {
+            Picker("Minimum stay at the via stop", selection: Binding { now } set: { stay in
+                Haptics.play(.select)
+                var vias = app.vias
+                vias[n].stayS = stay
+                app.change(vias: vias)
+            }) {
                 ForEach(JourneyVia.stays(with: now), id: \.self) { Text(verbatim: JourneyVia.stayText($0)).tag($0) }
             }
         } label: { label() }
@@ -262,11 +266,11 @@ private struct TripChips: View {
                 WrapLayout(spacing: 6, lineSpacing: 14) {
                     chip(Text(verbatim: store.query.title), opens: true) { app.tripSheet = .time }
                         .accessibilityLabel(Text("Change the time: \(store.query.title)"))
-                    if store.vias.count == 1 {
-                        StayMenu(n: 0) { words(Text(verbatim: JourneyVia.stayText(store.vias[0].stayS, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
+                    if app.vias.count < JourneyVia.most, !app.editsVia, store.features.contains("via"), store.join == nil {
+                        chip(Text("Via"), WebIcon.Bar.plus, size: 16) { search.begin(.via, isMore: !app.vias.isEmpty) }.accessibilityLabel("Add a via stop")
                     }
-                    if store.vias.count < JourneyVia.most, store.features.contains("via"), store.join == nil {
-                        chip(Text("Via"), WebIcon.Bar.plus, size: 16) { search.begin(.via, isMore: !store.vias.isEmpty) }.accessibilityLabel("Add a via stop")
+                    if app.vias.count == 1 {
+                        StayMenu(n: 0) { words(Text(verbatim: JourneyVia.stayText(app.vias[0].stayS, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
                     }
                     chip(Text("Options"), WebIcon.Bar.options, size: 12) { app.openSettings(at: .access) }.accessibilityHint("Walking and accessibility")
                 }
