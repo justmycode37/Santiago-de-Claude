@@ -115,7 +115,7 @@ struct TrackingScreen: View {
         if let n = f.direction, case let all = trip.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
             app.map.fit(all[n].coordinates, maxZoom: 18.5)
         } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
-            app.map.show(at, zoom: 18)
+            app.map.show(at, zoom: 18.5, takes: 0.7)
         } else { app.map.fit(trip.coordinates(ofStep: f.step), maxZoom: 17) }
     }
 }

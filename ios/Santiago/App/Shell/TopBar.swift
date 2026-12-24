@@ -27,7 +27,7 @@ struct TopBar: View {
             case .form:
                 TripForm()
                     .modifier(EndsAt())
-                    .padding(.trailing, app.searching ? 0 : Fab.size + 12)
+                    .padding(.trailing, app.searching || app.hasBar && !app.isTripOpen ? 0 : Fab.size + 12)
                     .opacity(isUnderSheet ? 0 : 1)
                     .animation(.easeOut(duration: 0.15), value: isUnderSheet)
                     .allowsHitTesting(!isUnderSheet)
@@ -35,8 +35,7 @@ struct TopBar: View {
             case .trip: TripPill().modifier(EndsAt()).padding(.top, -2).transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
             if app.searching {
-                SearchContent().surface(in: RoundedRectangle(cornerRadius: 18)).clipShape(RoundedRectangle(cornerRadius: 18))
-                    .padding(.bottom, 12).transition(.opacity)
+                SearchContent().padding(.bottom, 12).transition(.opacity)
             } else {
                 Group {
                     if let pick = search.pickingOnMap { MapPickHint(pick: pick) }

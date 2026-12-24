@@ -79,7 +79,6 @@ final class SearchBridgeTests: XCTestCase {
         XCTAssertEqual(p.category, "Restaurant, Italian")
         XCTAssertEqual(p.info?[PlaceInfo.phone], "+41 31 000 00 00")
         XCTAssertEqual(p.photoURL?.absoluteString, "https://example.org/a.jpg")
-        XCTAssertEqual(p.searchIcon.symbol, "fork.knife")
         let back = SearchResult(place: p)
         XCTAssertEqual(back.kind, .food)
         XCTAssertEqual(back.origin, .kante)
@@ -93,22 +92,21 @@ final class SearchBridgeTests: XCTestCase {
     /// The pin of an open card has the symbol the card shows, not the one of the place's broad kind.
     func testAPlaceKeepsItsOwnSymbol() {
         var sight = SearchResult(title: "Zytglogge", kind: .building, origin: .kante, position: LatLon(lat: 46.9480, lon: 7.4478), kanteID: "poi:13")
-        sight.iconOverride = SearchIcon(symbol: "binoculars")
-        XCTAssertEqual(SearchResult(place: sight.appPlace).icon.symbol, sight.appPlace.searchIcon.symbol)
-        XCTAssertEqual(SearchResult(place: sight.appPlace).icon.symbol, "binoculars")
+        sight.iconOverride = .glyph("star", on: "rose")
+        XCTAssertEqual(SearchResult(place: sight.appPlace).icon, .glyph("star", on: "rose"))
+        XCTAssertNil(SearchResult(place: sight.appPlace).info[PlaceInfo.glyph])
         let plain = AppPlace(id: "poi:14", name: "Kornhaus", coordinate: sight.coordinate, kind: .poi, info: [PlaceInfo.kind: SearchKind.building.rawValue])
-        XCTAssertEqual(SearchResult(place: plain).icon.symbol, SearchKind.building.icon.symbol)
+        XCTAssertEqual(SearchResult(place: plain).icon, .kind(.building))
     }
 
     func testAStopIsAStopAndAPinIsAPin() {
         var s = SearchResult(title: "Bern", kind: .station, origin: .kante, position: LatLon(lat: 46.9488, lon: 7.4391), kanteID: "st:Parentch:1")
         s.subtitle = "Train, Bus"
         XCTAssertEqual(s.appPlace.kind, .stop)
-        var pin = SearchResult(title: "Kramgasse 12", kind: .address, origin: .pin, position: LatLon(lat: 46.9480, lon: 7.4515))
-        pin.iconOverride = SearchIcon(symbol: "mappin")
+        let pin = SearchResult(title: "Kramgasse 12", kind: .address, origin: .pin, position: LatLon(lat: 46.9480, lon: 7.4515))
         XCTAssertEqual(pin.appPlace.kind, .pin)
         XCTAssertEqual(pin.appPlace.historyPlace?.origin, "pin")
-        XCTAssertEqual(SearchResult(place: pin.appPlace).iconOverride?.symbol, "mappin")
+        XCTAssertEqual(SearchResult(place: pin.appPlace).icon, .kind(.address))
         XCTAssertNil(AppPlace.currentLocation(CLLocationCoordinate2D(latitude: 46.9, longitude: 7.4)).historyPlace)
         XCTAssertEqual(SearchResult(title: "Bern", kind: .city, origin: .gg25, position: LatLon(lat: 46.9, lon: 7.4)).appPlace.kind, .address)
     }
@@ -122,7 +120,7 @@ final class SearchBridgeTests: XCTestCase {
         XCTAssertEqual(r.historyPlace.kanteID, "st:8503000")
         let unknown = HistoryPlace(title: "Odd", sub: "", kind: "zzz", origin: "gazetteer", lat: 46, lon: 7)
         XCTAssertEqual(unknown.searchResult.kind, .other)
-        XCTAssertEqual(unknown.searchResult.icon.symbol, "mappin")
+        XCTAssertEqual(unknown.searchResult.icon, .kind(.other))
     }
 
     func testPlaceDetailsFromWhatTheRowKnows() {

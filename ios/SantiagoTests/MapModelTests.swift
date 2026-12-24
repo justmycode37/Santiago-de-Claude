@@ -61,11 +61,6 @@ struct MapZoomTests {
         #expect(MapFit.holds(here, at: here.center, zoom: 17, width: 402, height: 500, padding: 38, maxZoom: 17))
     }
 
-    @Test func farAwayTheMapIsThereAtOnce() {
-        #expect(!MapFit.isFar(screens: 2.9, zooms: -2.9))
-        #expect(MapFit.isFar(screens: 3.1, zooms: 0) && MapFit.isFar(screens: 0, zooms: 3.1) && MapFit.isFar(screens: 0, zooms: -7))
-    }
-
     @Test func boxes() {
         let pts = [CLLocationCoordinate2D(latitude: 46, longitude: 8), CLLocationCoordinate2D(latitude: 47, longitude: 7)]
         #expect(GeoBox(pts) == GeoBox(west: 7, south: 46, east: 8, north: 47))

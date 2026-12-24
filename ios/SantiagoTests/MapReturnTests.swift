@@ -51,6 +51,17 @@ final class MapReturnTests: XCTestCase {
         XCTAssertEqual(returns, 0)
     }
 
+    /// After a trip the map is where the home sheet had it, or at your place where it was there.
+    func testATripEndsWhereItBegan() {
+        let bern = map.center, me = CLLocationCoordinate2D(latitude: 46.9485, longitude: 7.4478), far = CLLocationCoordinate2D(latitude: 47.1, longitude: 7.4)
+        XCTAssertNil(back.middleOfHome(me: nil))
+        XCTAssertEqual(back.middleOfHome(me: me)?.latitude, me.latitude, "the app was opened with the trip")
+        back.leftHome(me: me)
+        XCTAssertEqual(back.middleOfHome(me: far)?.latitude, far.latitude)
+        back.leftHome(me: far)
+        XCTAssertEqual(back.middleOfHome(me: me)?.latitude, bern.latitude)
+    }
+
     func testFollowingYouGoesOn() {
         map.follow = .location
         back.keep(for: "a|1")

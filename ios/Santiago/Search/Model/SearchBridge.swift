@@ -8,6 +8,7 @@ extension SearchResult {
         var info = self.info
         info[PlaceInfo.kind] = kind.rawValue
         info[PlaceInfo.origin] = origin.rawValue
+        info[PlaceInfo.glyph] = icon.glyph
         if let osmID { info[PlaceInfo.osmID] = osmID }
         if let a = address, !a.isEmpty { info[PlaceInfo.address] = a }
         if let photo { info[PlaceInfo.image] = photo; if photoIsLogo { info[PlaceInfo.photoIsLogo] = "1" } }
@@ -17,7 +18,7 @@ extension SearchResult {
         else if [.address, .city, .postcode].contains(kind) { appKind = .address }
         else { appKind = .poi }
         return AppPlace(id: id, name: title, ownName: ownName, subtitle: subtitle.isEmpty ? nil : subtitle, coordinate: coordinate, kind: appKind,
-                        kanteID: kanteID, symbol: icon.symbol, category: category, info: info)
+                        kanteID: kanteID, category: category, info: info)
     }
 
     /// A place of the app as a row again (a pin on the map, an entry of the history).
@@ -26,12 +27,12 @@ extension SearchResult {
         let origin = SearchOrigin(rawValue: p.info?[PlaceInfo.origin] ?? "") ?? (p.kind == .pin ? .pin : p.kanteID != nil ? .kante : .place)
         self.init(id: p.id, title: p.name, ownName: p.ownName, subtitle: p.subtitle ?? "", kind: kind, origin: origin, position: LatLon(p.coordinate),
                   kanteID: p.kanteID, osmID: p.info?[PlaceInfo.osmID])
-        info = (p.info ?? [:]).filter { ![PlaceInfo.kind, PlaceInfo.origin, PlaceInfo.osmID, PlaceInfo.address, PlaceInfo.photoIsLogo].contains($0.key) }
+        info = (p.info ?? [:]).filter { ![PlaceInfo.kind, PlaceInfo.glyph, PlaceInfo.origin, PlaceInfo.osmID, PlaceInfo.address, PlaceInfo.photoIsLogo].contains($0.key) }
         category = p.category
         address = p.info?[PlaceInfo.address]
         photo = p.info?[PlaceInfo.image]
         photoIsLogo = p.info?[PlaceInfo.photoIsLogo] == "1"
-        iconOverride = p.origin == .pin ? SearchIcon(symbol: "mappin") : p.symbol.map { SearchIcon(symbol: $0) }
+        iconOverride = p.info?[PlaceInfo.glyph].flatMap(SearchIcon.init(glyph:))
     }
 }
 
@@ -60,12 +61,6 @@ extension AppPlace {
         return HistoryPlace(title: name, ownName: ownName, sub: subtitle ?? "", kind: k, origin: o, lat: latitude, lon: longitude, kanteID: kanteID)
     }
 
-    /// Its icon: the symbol it carries, or that of its kind.
-    var searchIcon: SearchIcon {
-        let kind = SearchKind(rawValue: info?[PlaceInfo.kind] ?? "") ?? .other
-        return SearchIcon(symbol: symbol ?? kind.icon.symbol)
-    }
-
     var photoURL: URL? { info?[PlaceInfo.image].flatMap(URL.init(string:)) }
 }
 
@@ -74,7 +69,6 @@ nonisolated extension HistoryPlace {
     var searchResult: SearchResult {
         var r = SearchResult(title: title, ownName: ownName, subtitle: sub, kind: SearchKind(rawValue: kind) ?? .other,
                              origin: SearchOrigin(rawValue: origin) ?? .gazetteer, position: position, kanteID: kanteID)
-        if r.origin == .pin { r.iconOverride = SearchIcon(symbol: "mappin") }
         r.info[PlaceInfo.kept] = "1"
         return r
     }

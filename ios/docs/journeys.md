@@ -25,7 +25,7 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
 | `JourneyStation.swift` | A walk of a journey as the 3D station view is asked for it |
 | `JourneyLinks.swift` | `.journeyLinks()` (links, the app coming and going) and the bar of a `notice` (shown by `.notices()` in App/Shell/Notices.swift) |
 | `Views/PlacePicker.swift` | One end of the trip, with a `SearchStore.makeSession` of its own, or by a tap on the map (`SearchStore.pickOnMap(.trip(…))`) |
-| `DeparturesScreen.swift` | A stop's board, or one platform's, asked again every 30 s while it is looked at (nothing opened over it, `isLookedAt`; `BoardTurn`; clocks: `Ticking` in App/Shell/WhileShown.swift) |
+| `DeparturesModel.swift` | A stop's board, or one platform's, asked again every 30 s while it is looked at (nothing opened over it, `isLookedAt`; `BoardTurn`; clocks: `Ticking` in App/Shell/WhileShown.swift) |
 | `JourneyScenes.swift` | The scenes for pictures (DEBUG) |
 | `../Map/Layers/JourneyMapLayer.swift` | The chosen journey on the map |
 
@@ -175,7 +175,7 @@ under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
 
 For `scripts/dev.sh shot` (a trip is `from>to`, nothing: Bern to Zürich HB): `journeys`, `journeys-full`, `-via`, `-arrive`, `-walk`,
 `-start`, `-loading`, `-none`, `-busy`, `-time`, `-options`, `-pick:<text>`, `-pick-from`, `-saved`, `-notice`, `-offer` (an add-on's), `-link`, `-gone`, `-join`, `-back:<UIC>` (asked for on a stop's board); `journey-full`, `-open`
-(everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-track` (a late one, if there is one), `-gone`; `board:<UIC>[/<platform>]`, `board-full`. With
+(everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-track` (a late one, if there is one), `-gone`; `board:<UIC>[/<platform>]`. With
 `-- -santiago.scene-scroll 0.5` a screen starts half way down.
 
 ## Tests

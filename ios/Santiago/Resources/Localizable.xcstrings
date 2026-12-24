@@ -5374,6 +5374,28 @@
         }
       }
     },
+    "Also near:": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch in der Nähe:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aussi à proximité :"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anche vicino:"
+          }
+        }
+      }
+    },
     "Also with your iPhone locked, until you leave the area or nothing is measured for a while. Kept only on this device.": {
       "localizations": {
         "de": {
@@ -12201,6 +12223,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Giorni dopo i festivi"
+          }
+        }
+      }
+    },
+    "Day and night": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tag und Nacht"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jour et nuit"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giorno e notte"
           }
         }
       }
@@ -24363,28 +24407,6 @@
         }
       }
     },
-    "Map in 3D": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Karte in 3D"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Carte en 3D"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mappa in 3D"
-          }
-        }
-      }
-    },
     "Map layers": {
       "localizations": {
         "de": {
@@ -25879,28 +25901,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Montagne"
-          }
-        }
-      }
-    },
-    "Mountains and buildings stand up, and the map lies tilted.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Berge und Gebäude stehen in der Höhe, und die Karte liegt geneigt."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les montagnes et les bâtiments sont en relief, et la carte est inclinée."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Montagne ed edifici sono in rilievo e la mappa è inclinata."
           }
         }
       }
@@ -29770,50 +29770,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Disattivato"
-          }
-        }
-      }
-    },
-    "Off because the app closed unexpectedly while the map was in 3D. You can switch it on again.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aus, weil die App unerwartet geschlossen wurde, während die Karte in 3D war. Sie können es wieder einschalten."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Désactivé, car l’app s’est fermée de façon inattendue pendant que la carte était en 3D. Vous pouvez le réactiver."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disattivato perché l’app si è chiusa inaspettatamente mentre la mappa era in 3D. Puoi riattivarlo."
-          }
-        }
-      }
-    },
-    "Off because the map did not run smoothly in 3D on this iPhone. You can switch it on again.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aus, weil die Karte in 3D auf diesem iPhone nicht flüssig lief. Sie können es wieder einschalten."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Désactivé, car la carte en 3D n’était pas fluide sur cet iPhone. Vous pouvez le réactiver."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disattivato perché la mappa in 3D non era fluida su questo iPhone. Puoi riattivarlo."
           }
         }
       }

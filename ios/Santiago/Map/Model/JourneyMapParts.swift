@@ -44,6 +44,24 @@ nonisolated struct JourneyMapParts: Sendable {
                 + (passed < 1 ? [Piece(id: "", trim: passed > 0 ? passed...1 : nil, isDone: false)] : [])
         }
 
+        /// The same, cut where the line goes into a tunnel and comes out.
+        func pieces(tunnels: [ClosedRange<Double>]) -> [(piece: Piece, isUnder: Bool)] {
+            pieces.flatMap { p in
+                let all = p.trim ?? 0...1
+                var out: [(piece: Piece, isUnder: Bool)] = [], at = all.lowerBound
+                for (n, t) in tunnels.enumerated() {
+                    let from = max(t.lowerBound, at), to = min(t.upperBound, all.upperBound)
+                    guard to > from else { continue }
+                    if from > at { out.append((Piece(id: "\(p.id)o\(n)", trim: at...from, isDone: p.isDone), false)) }
+                    out.append((Piece(id: "\(p.id)u\(n)", trim: from...to, isDone: p.isDone), true))
+                    at = to
+                }
+                guard !out.isEmpty else { return [(p, false)] }
+                if at < all.upperBound { out.append((Piece(id: "\(p.id)o", trim: at...all.upperBound, isDone: p.isDone), false)) }
+                return out
+            }
+        }
+
         static func == (a: Line, b: Line) -> Bool {
             a.id == b.id && a.kind == b.kind && a.step == b.step && a.passed == b.passed && a.color == b.color && a.coordinates.count == b.coordinates.count
         }
@@ -60,6 +78,10 @@ nonisolated struct JourneyMapParts: Sendable {
         var done: Bool
         /// The next one on the way.
         var next = false
+        /// One changes here: from the ride that arrives to this one.
+        var isChange = false
+        /// The traveller is on their way here to get off: its name leaves room for the sign below it.
+        var isAlighting = false
         var color: LineColor
     }
 
@@ -161,6 +183,8 @@ nonisolated struct JourneyMapParts: Sendable {
             for (m, k) in r.stops.enumerated() {
                 stops[k].done = m == last ? isPast : passed(m)
                 stops[k].next = next == m
+                stops[k].isChange = m == 0 && r.isChange && !stops[k].done
+                stops[k].isAlighting = m == last && next != nil
                 // (a change is named by the ride that arrives there)
                 let isNamed = m == 0 ? !r.isChange || isNamedBefore : m == last || next == nil || next == m
                 stops[k].name = isNamed ? r.names[m] : nil
@@ -344,11 +368,17 @@ nonisolated struct JourneyMapParts: Sendable {
         return to.hasPrefix(town) && name.hasPrefix(town) ? String(name.dropFirst(town.count)) : name
     }
 
-    /// The outline of a ride's line, on the light and on the dark map: a deeper (dark: lighter) tone of a colour that would not
-    /// stand out on it, else none.
-    static func edge(_ color: UInt32, dark: Bool) -> UInt32? {
-        let ground: UInt32 = dark ? 0x151515 : 0xFFFFFF
-        return LineColors.contrast(color, ground) >= (dark ? 2 : 3) ? nil : VehicleLook.shade(color, dark ? 1.45 : 0.72)
+    /// The outline of a ride's line, on the light and on the dark map (`routeColors` in src/line-colors.ts).
+    static func edge(_ color: UInt32, dark: Bool) -> UInt32 {
+        let ground: UInt32 = dark ? 0x10151E : 0xFFFFFF
+        return LineColors.contrast(color, ground) >= 3 ? ground : dark ? 0xF5F7FC : 0x151C26
+    }
+
+    /// Whether the way is drawn as on a plan, on a ground without names, rails and houses (`updateTransitView` in src/app/journey-map.ts): a journey
+    /// with a ride, from further away than its streets are of use.
+    func isPlan(focus: Int?, zoom: Double) -> Bool {
+        guard lines.contains(where: { $0.kind == .ride }) else { return false }
+        return zoom < (focus == nil || lines.contains { $0.step == focus && $0.kind == .ride } ? 16.5 : 12)
     }
 
     /// How strongly a part is drawn: what is behind the traveller faint, and the other steps than the one looked at fainter.
@@ -367,7 +397,7 @@ nonisolated struct JourneyMapParts: Sendable {
     }
 
     /// The arrows along a walk: points `every` metres apart with the direction there.
-    static func arrows(_ c: [CLLocationCoordinate2D], every: Double, in box: GeoBox, limit: Int = 60) -> [Arrow] {
+    static func arrows(_ c: [CLLocationCoordinate2D], every: Double, in box: GeoBox, limit: Int = 120) -> [Arrow] {
         let cum = LiveGeo.cumKm(c)
         guard let km = cum.last, every > 0 else { return [] }
         var out: [Arrow] = [], j = 1, n = 0, at = every / 2000

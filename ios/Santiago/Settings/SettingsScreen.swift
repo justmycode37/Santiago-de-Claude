@@ -272,20 +272,10 @@ struct SettingsScreen: View {
                       choices: [("system", Text("Like your device")), ("light", Text("Off")), ("dark", Text("On"))])
             SetSwitch(WebIcon.Settings.liveVehicles, Text("Live vehicles"),
                       note: Text(s.wrappedValue.devOptions ? "Show nearby vehicles when zoomed in. Positions use stop times, not GPS." : "Show nearby vehicles when zoomed in."), isOn: s.liveVehicles)
-            if MapModel.has3D { SetSwitch(WebIcon.Settings.buildingsIn3D, Text("Map in 3D"), note: Text(note3D), isOn: s.map3d) }
             SetSwitch(WebIcon.Settings.turnTheMapWithTwoFingers, Text("Turn the map with two fingers"),
                       note: Text("Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it."), isOn: s.twoFingerTurn)
             SetSwitch(WebIcon.Settings.vibrateBeforeYourStop.on(Palette.navy), Text("Haptic feedback"),
                       note: Text("A light tap when you choose or change something. The vibration before your stop has its own switch."), isOn: s.haptics)
-        }
-    }
-
-    /// (off by itself, it says why)
-    private var note3D: LocalizedStringKey {
-        switch app.map.fall {
-        case .ended: "Off because the app closed unexpectedly while the map was in 3D. You can switch it on again."
-        case .slow: "Off because the map did not run smoothly in 3D on this iPhone. You can switch it on again."
-        case nil: "Mountains and buildings stand up, and the map lies tilted."
         }
     }
 

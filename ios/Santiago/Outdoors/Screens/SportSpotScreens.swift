@@ -88,7 +88,7 @@ extension SportStore {
     func wayThere(_ end: End, _ title: LocalizedStringKey, _ app: AppModel, _ search: SearchStore) -> OutdoorMain {
         if canStart(for: end, tripStart: app.from.map { SportPoint($0.coordinate) }) { return OutdoorMain(title) { app.openWay(self, to: end) } }
         return OutdoorMain("Go there") { [sport] in
-            search.plan(to: AppPlace(id: "\(sport.rawValue):\(end.point.lat),\(end.point.lon)", name: end.title, coordinate: end.point.coordinate, kind: .pin, symbol: sport.symbol))
+            search.plan(to: AppPlace(id: "\(sport.rawValue):\(end.point.lat),\(end.point.lon)", name: end.title, coordinate: end.point.coordinate, kind: .pin))
         }
     }
 }

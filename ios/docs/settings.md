@@ -12,7 +12,7 @@ privacy, acknowledgements, contact and version in a group of their own before de
 JSON value in `UserDefaults`) follows the web's `clean()`: ranges, the five speeds, at least one transport type, stricter access
 needs implying the milder ones (`effective`).
 
-What other features read: `map3d`, `twoFingerTurn` (map), `alightBuzz`, `tripNotice` (live), `haptics` (`Haptics.isOn`), `firstPerson`
+What other features read: `twoFingerTurn` (map), `alightBuzz`, `tripNotice` (live), `haptics` (`Haptics.isOn`), `firstPerson`
 (3D stations), `mapHidden` (map layers), `lessOutside`, `planOptions` (journeys).
 
 **Adjust to how I walk** (`Model/WalkPace.swift`): location fixes give stretches of walking; the check at the next start moves the
@@ -27,7 +27,7 @@ Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and ot
 address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in
 3D when tilted" is gone too: the journey's lines lie on the ground ([map.md](map.md)). Satellite is a choice of the map itself (its layers button).
 
-One switch, **Map in 3D**, stands for the web's two (3D buildings, 3D stations): land, buildings and stations stand up together or not at all.
+The web's switches for 3D buildings and 3D stations have no counterpart: the map is flat until it is tilted, and then land, buildings and stations stand up together.
 
 ## The clock
 

@@ -53,8 +53,8 @@ nonisolated struct MapHit<Target> {
 
 /// Which of the things near a tap is meant.
 nonisolated enum MapTapPicker {
-    /// How far off a thing's edge a tap still means it: half of the 44 pt a finger covers.
-    static let reach = 22.0
+    /// How far off a thing's edge a tap still means it (`TAP_R` in the web's src/app/pins.ts and platforms.ts).
+    static let reach = 16.0
     /// Two things this much apart in distance are as near as each other: the rank decides.
     static let same = 8.0
 

@@ -545,7 +545,7 @@ struct MapHostTests {
         try await run()
     }
 
-    /// Frame by frame with what moves: it stays in the middle of the free part, also with the sheet, and two taps bring it nearer, one with two fingers further.
+    /// Frame by frame with what moves: it stays in the middle of the free part, also with the sheet, and once two fingers have tapped it a step out.
     @Test func whatItGoesAlongWithStaysInTheMiddle() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
@@ -558,11 +558,10 @@ struct MapHostTests {
             #expect(await until { host.leads && isInMiddle() && abs(host.frame.zoom - 16) < 0.01 })
             model.insets.bottom = 450
             #expect(await until { isInMiddle() })
-            host.zoomed(byTaps: 1)
-            host.zoomed(byTaps: 1)
-            #expect(await until { abs(host.frame.zoom - 18) < 0.01 && isInMiddle() })
-            host.zoomed(byTaps: -1)
-            #expect(await until { abs(host.frame.zoom - 17) < 0.01 && isInMiddle() })
+            let t = CACurrentMediaTime(), two = [MapHand.Finger(id: 1, at: SIMD2(150, 300)), .init(id: 2, at: SIMD2(250, 300))]
+            host.touched(.start, two, at: t)
+            host.touched(.end, [], at: t + 0.05)
+            #expect(await until { abs(host.frame.zoom - 15) < 0.01 && host.leads && isInMiddle() })
             #expect(model.isFollowing)
             model.releaseCamera(follower)
             #expect(await until { !host.debugDrives })
@@ -592,33 +591,49 @@ struct MapHostTests {
         }
     }
 
-    /// The sheet comes up while the map flies somewhere far: the flight goes on, and its goal is in the middle of what is free in the end,
-    /// and the sign that stands there goes with it.
+    /// The sheet comes up while the map flies somewhere far: it lands when it would have, in the middle of what is free then, and the sign that stands
+    /// there is with it.
     @Test func aFlightIsLetFinish() async throws {
         #expect(await until { layer.settled > 0 })
         try await inWindow {
             let far = Self.c(7.44, 46.95)
             layer.surface.setMarkers([marker("goal", far)])
-            let landing = host.freeRect.midY // (the flight ends in the middle of what is free as it begins)
-            model.setCamera(center: far, zoom: 15)
+            model.setCamera(center: far, zoom: 15, duration: 1.2, curve: .flight())
             let lands = host.debugLands
             #expect(lands != nil)
             for foot in [300.0, 350, 400, 450] { model.insets.bottom = foot; #expect(host.debugLands == lands) }
             #expect(await until { host.debugLands == nil })
-            // (it has landed, and only the edge moves now: until the map is at rest again)
-            let settled = layer.settled, sign = try #require(layer.surface.markers["goal"])
-            var goes = false
-            #expect(await until {
-                let now = host.view.point(for: far).y
-                if layer.settled == settled, landing - now > 60, let v = sign.view, abs(v.center.y - now) < 20 { goes = true }
-                return goes || layer.settled > settled
-            })
-            #expect(goes, "it stands where it was until the map is at rest")
-            #expect(await until { abs(host.view.point(for: far).y - host.freeRect.midY) < 2 && abs(host.frame.zoom - 15) < 0.01 })
+            let now = host.view.point(for: far)
+            #expect(abs(now.y - host.freeRect.midY) < 2 && abs(host.frame.zoom - 15) < 0.01)
+            let sign = try #require(layer.surface.markers["goal"])
+            #expect(await until { sign.view.map { abs($0.center.y - now.y) < 20 } == true })
         }
     }
 
-    /// The first position is in the middle until the start is laid out: after that a sheet does not take the map back to it, nor tilt it again.
+    /// Two quick taps tilt the map, and lay it down again; a finger moves it, and stops what is on its way.
+    @Test func fingersMoveTheMap() async throws {
+        #expect(await until { layer.settled > 0 })
+        try await inWindow {
+            func tap() { let t = CACurrentMediaTime(); host.touched(.start, [.init(id: 1, at: SIMD2(200, 300))], at: t); host.touched(.end, [], at: t + 0.04) }
+            model.setCamera(center: Self.hb, zoom: 15, duration: 0)
+            for pitch in [45.0, 0] {
+                tap()
+                tap()
+                #expect(await until { host.isAtRest && host.frame.pitch == pitch })
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            let was = host.view.coordinate(at: CGPoint(x: 200, y: 300))
+            model.setCamera(center: Self.c(7.44, 46.95), duration: 1, curve: .flight())
+            host.touched(.start, [.init(id: 1, at: SIMD2(200, 300))], at: CACurrentMediaTime())
+            #expect(host.debugLands == nil)
+            for k in 1...10 { host.touched(.move, [.init(id: 1, at: SIMD2(200, 300 + 10 * Double(k)))], at: CACurrentMediaTime()); try? await Task.sleep(for: .milliseconds(16)) }
+            #expect(await until { abs(host.view.point(for: was).y - 400) < 4 } && model.isTouched)
+            host.touched(.cancel, [], at: CACurrentMediaTime())
+            #expect(await until { !host.debugDrives && !model.isTouched })
+        }
+    }
+
+    /// The first position is in the middle until the start is laid out: after that a sheet does not take the map back to it.
     @Test func theStartIsForgottenOnceItIsLaidOut() async throws {
         #expect(await until { layer.settled > 0 })
         host.open(at: Self.hb)
@@ -631,14 +646,6 @@ struct MapHostTests {
         let p = host.view.point(for: near)
         #expect(hypot(p.x - before.x, p.y - before.y) < 0.5)
         layer.surface.setMarkers([])
-        // 3D is switched off before the start is laid out
-        host.world = World("world")
-        model.in3D = true
-        host.open(at: Self.c(8.55, 47.38))
-        #expect(host.frame.pitch > 40)
-        model.in3D = false
-        model.insets.bottom = 200
-        #expect(host.frame.pitch < 0.1)
         #expect(await until { host.isAtRest })
     }
 
@@ -776,9 +783,9 @@ struct MapHostTests {
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 400, right: 0)
         let credit = host.view.credit
         model.covered = 384
-        #expect(!credit.isHidden && credit.frame.maxY == 874 - 404 && credit.bounds.width > 20)
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 390 && credit.frame.minX == 10 && credit.bounds.width > 20)
         model.covered = 620
-        #expect(!credit.isHidden && credit.frame.maxY == 874 - 640)
+        #expect(!credit.isHidden && credit.frame.maxY == 874 - 626)
         model.covered = 850
         #expect(credit.isHidden)
     }

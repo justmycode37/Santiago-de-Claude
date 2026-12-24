@@ -38,14 +38,19 @@ struct LineBadge: View {
     }
     let line: ShownLine
     let size: Size
+    /// With the vehicle's icon before the number.
+    let icon: Bool
 
-    init(_ line: ShownLine, size: Size) { (self.line, self.size) = (line, size) }
+    init(_ line: ShownLine, size: Size, icon: Bool = false) { (self.line, self.size, self.icon) = (line, size, icon) }
     init(_ line: ShownLine, compact: Bool = false, icon: Bool = false) { self.init(line, size: compact ? .small : icon ? .large : .route) }
     init(_ line: Kante_V1_Line, headsign: String = "", compact: Bool = false) { self.init(ShownLine(line, to: headsign), compact: compact) }
 
     var body: some View {
         let color = LineColors.color(for: line), look = size.look, shape = RoundedRectangle(cornerRadius: look.corner)
-        Text(verbatim: line.label.isEmpty ? "?" : line.label)
+        HStack(spacing: 3) {
+            if icon || line.label.isEmpty { Icon(line.mode.icon, size: size == .board || size == .large ? 16 : 13) }
+            if !line.label.isEmpty { Text(verbatim: line.label) }
+        }
             .type(look.type, 700, tracking: look.tracking)
             .monospacedDigit()
             .foregroundStyle(color.badgeForeground)
@@ -57,6 +62,24 @@ struct LineBadge: View {
             .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "\(line.mode.word) \(line.label)"))
+    }
+}
+
+extension ShownLine {
+    /// Its badge has the vehicle's icon where there is room: "IC 8" says by itself that it is a train (`chainIcon` in src/app/sheet.ts).
+    var showsVehicle: Bool { !(mode == .train && label.contains(where: \.isLetter)) }
+}
+
+extension LineMode {
+    /// (`MODE_K`)
+    var icon: WebIcon {
+        switch self {
+        case .train: WebIcon.K.rail
+        case .tram: WebIcon.K.tram
+        case .bus: WebIcon.K.bus
+        case .boat: WebIcon.K.boat
+        case .cable: WebIcon.K.cable
+        }
     }
 }
 

@@ -56,9 +56,29 @@ final class MapCanvasView: UIView {
     /// What is seen now stays (at the start: the ground's colour) until `lift`: another style is loaded behind it.
     func cover(_ color: UIColor?) {
         curtain?.removeFromSuperview()
+        still = nil
         let c: UIView
         if let color { c = UIView(); c.backgroundColor = color } else if let picture = map.snapshotView(afterScreenUpdates: false) { c = picture } else { return }
         hang(c, over: map, atMost: 1.5)
+    }
+
+    /// The ground as it was where the map opens, at the last start: it moves with the map until that has drawn itself.
+    private(set) var still: (view: UIImageView, picture: StartPicture)?
+
+    func cover(_ image: UIImage, of p: StartPicture, movedBy by: CGVector) {
+        curtain?.removeFromSuperview()
+        let v = UIImageView(image: image)
+        still = (v, p)
+        hang(v, over: map, atMost: 12)
+        v.autoresizingMask = []
+        v.frame = CGRect(origin: CGPoint(x: by.dx, y: by.dy), size: p.size)
+    }
+
+    func moveStill(_ frame: MapCameraFrame, _ project: MapProjection) {
+        guard let (v, p) = still else { return }
+        guard frame.pitch == 0, frame.heading == 0, abs(frame.zoom - p.zoom) <= 1, let at = project.point(p.centre) else { lift(over: 0); return }
+        v.center = CGPoint(x: at.x.rounded(), y: at.y.rounded())
+        v.transform = CGAffineTransform(scaleX: pow(2, frame.zoom - p.zoom), y: pow(2, frame.zoom - p.zoom))
     }
 
     /// The map goes far away at once: what is seen now, its markers too, fades into what is there.
@@ -79,10 +99,10 @@ final class MapCanvasView: UIView {
         }
     }
 
-    func lift() {
+    func lift(over seconds: Double = 0.25) {
         guard let c = curtain else { return }
-        curtain = nil
-        UIView.animate(withDuration: 0.25, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in c.removeFromSuperview() }
+        (curtain, still) = (nil, nil)
+        UIView.animate(withDuration: seconds, delay: 0, options: .allowUserInteraction) { c.alpha = 0 } completion: { _ in c.removeFromSuperview() }
     }
 }
 
