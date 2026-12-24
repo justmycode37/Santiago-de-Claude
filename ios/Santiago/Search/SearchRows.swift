@@ -36,7 +36,7 @@ extension SearchIcon {
         }
     }
     static func disc(_ name: String) -> Color? {
-        ["navy": Palette.navy, "rose": Palette.rose, "sun": Palette.sun, "tang": Palette.tang][name] ?? MapGroup(rawValue: name)?.tile
+        ["navy": Palette.navy, "rose": Palette.rose, "sun": Palette.sun, "tang": Palette.tang][name] ?? MapGroup(rawValue: name)?.color
     }
 }
 

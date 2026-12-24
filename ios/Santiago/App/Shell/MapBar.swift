@@ -281,7 +281,7 @@ private struct MapTopics: View {
                     if addons.isEnabled(.events) || addons.isEnabled(.places) { row(.all, icon: WebIcon.Bar.events, tile: Palette.rose, "Events and places", isOn: app.overlaysOn) }
                     row(.live, icon: WebIcon.Settings.liveVehicles, tile: Palette.navy, "Live vehicles", isOn: app.settings.settings.liveVehicles)
                     ForEach(groups) { g in
-                        row(.group(g), icon: WebIcon.Glyph.named[g.glyph] ?? WebIcon.Kind.other, tile: g.tile, LocalizedStringKey(g.label), isOn: app.settings.settings.shows(g))
+                        row(.group(g), icon: WebIcon.Glyph.named[g.glyph] ?? WebIcon.Kind.other, tile: g.color, LocalizedStringKey(g.label), isOn: app.settings.settings.shows(g))
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
