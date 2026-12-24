@@ -349,6 +349,9 @@ final class LiveSessionTests: XCTestCase {
         }
         let asked = await gate.asked
         XCTAssertEqual(asked.count, 2)
+        // another language: its directions are written anew
+        tracking.relabel()
+        await until("they are asked for again") { await gate.asked.count == 3 }
     }
 
     func testTheLiveActivityLeadsBackToTheJourney() async throws {

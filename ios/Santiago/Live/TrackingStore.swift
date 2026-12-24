@@ -350,7 +350,11 @@ final class TrackingStore {
     /// The app's language was changed: what is booked, and the buttons, in the new one.
     func relabel() {
         reminders.relabel()
-        if let f = follower { reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, now: now)) }
+        guard let f = follower else { return }
+        reminders.run(reminders.rules.syncStops(f, wanted: wantsNotices, isAnew: true, now: now))
+        // (the directions through a station are written once, in the language of then; a walk from where they stood is the engine's)
+        let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && f.trip.steps[$0].reroute == nil }
+        run("stations") { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
     }
 
     // MARK: Live times
