@@ -18,21 +18,23 @@ nonisolated struct LandSlot: Sendable {
     var place: Int
     /// When it begins to show, seconds.
     var born: Double
+    /// Monotonic identity assigned by `LandStore` so reused places and retained overview slots distinguish stale background work.
+    let serial: UInt64
 
-    init(_ sheet: LandSheet, steps: LandSheet.Steps, place: Int, born: Double) {
+    init(_ sheet: LandSheet, steps: LandSheet.Steps, place: Int, born: Double, serial: UInt64 = 0) {
         self.key = sheet.key
         self.rect = sheet.rect
         self.low = sheet.low
         self.range = sheet.range
         self.parts = sheet.parts
         self.sheet = sheet
-        (self.steps, self.place, self.born) = (steps, place, born)
+        (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
         let k = sheet.key, n = Double(1 << Int(k.level)), r = sheet.rect
         waist = (LocalFrame.y((Double(k.y) + 0.5) / n * 180 - 90) - r.north) / r.height
     }
 
     /// Fast initializer from pre-baked GPU-layout disk cache; `sheet` is attached off the main thread right after upload.
-    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], steps: LandSheet.Steps, place: Int, born: Double) {
+    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], steps: LandSheet.Steps, place: Int, born: Double, serial: UInt64 = 0) {
         let r = LandGrid.rect(key)
         self.key = key
         self.rect = r
@@ -40,7 +42,7 @@ nonisolated struct LandSlot: Sendable {
         self.range = range
         self.parts = parts
         self.sheet = nil
-        (self.steps, self.place, self.born) = (steps, place, born)
+        (self.steps, self.place, self.born, self.serial) = (steps, place, born, serial)
         let n = Double(1 << Int(key.level))
         waist = (LocalFrame.y((Double(key.y) + 0.5) / n * 180 - 90) - r.north) / r.height
     }

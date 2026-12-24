@@ -28,6 +28,15 @@ final class LandStore {
     private(set) var full = -Double.infinity
     /// Incremented on `clear(_:)` so in-flight disk/GPU loads from before a clear never land afterward.
     private var generation = 0
+    /// Monotonic identity for each published `LandSlot` so retained overview tiles (z6–z9) still receive their off-main `LandSheet` across `clear(_:)`.
+    private var nextSerial: UInt64 = 0
+    /// For tests: pauses warm off-main `LandSheet` attachment right before applying it to the slot.
+    var beforeWarmSheetAttach: (() async -> Void)?
+
+    private func takeSerial() -> UInt64 {
+        nextSerial &+= 1
+        return nextSerial
+    }
 
     /// Deterministic FNV-1a cache version hashing terrain day/version, mesh format, app build, and every landmark cut polygon so any change invalidates stale GPU-layout tiles.
     nonisolated static func cacheVersion(day: Int, version: String, meshVersion: Int, build: String, cuts: [LandCut]) -> Int {
@@ -123,29 +132,31 @@ final class LandStore {
                         if place == places.count { places.append(nil); uses.append(0) }
                         places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes)
                         uses[place] = gpu.ring.frame
-                        slots[key] = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born)
+                        let serial = takeSerial()
+                        slots[key] = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial)
                         version += 1
                         cascadeChildren(of: key, gpu: gpu, now: now, done: done)
                         done()
                         Task { [weak self] in
                             let opened = await sheetTask.value
-                            guard let self, self.generation == gen, var slot = self.slots[key], slot.place == place else { return }
+                            if let hook = self?.beforeWarmSheetAttach { await hook() }
+                            guard let self, var slot = self.slots[key], slot.serial == serial else { return }
                             if let (sheet, own) = opened {
                                 slot.sheet = sheet
                                 self.slots[key] = slot
                                 self.bytes += own
-                                if var p = self.places[place] { p.bytes += own; self.places[place] = p }
+                                if var p = self.places[slot.place] { p.bytes += own; self.places[slot.place] = p }
                                 self.version += 1
                                 self.cascadeChildren(of: key, gpu: gpu, now: now, done: done)
                                 done()
                             } else {
                                 await Self.removeBaked(shelf, key)
-                                guard self.generation == gen, self.slots[key]?.place == place else { return }
+                                guard let current = self.slots[key], current.serial == serial else { return }
                                 self.slots[key] = nil
-                                if let p = self.places[place] {
+                                if let p = self.places[current.place] {
                                     gpu.arena.give(p.slice, after: gpu.ring.frame)
                                     self.bytes -= p.bytes
-                                    self.places[place] = nil
+                                    self.places[current.place] = nil
                                 }
                                 self.empty.insert(key)
                                 for q in 0..<4 { self.early[LandGrid.child(key, q)] = nil; self.earlySheets[LandGrid.child(key, q)] = nil }
@@ -216,7 +227,7 @@ final class LandStore {
             if place == places.count { places.append(nil); uses.append(0) }
             places[place] = Place(slice: slice, triangles: vertices, short: sheet.short, bytes: slice.bytes + own)
             uses[place] = gpu.ring.frame
-            slots[key] = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born)
+            slots[key] = LandSlot(sheet, steps: steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: takeSerial())
             version += 1
             cascadeChildren(of: key, gpu: gpu, now: now, done: done)
             done()

@@ -789,6 +789,52 @@ import Testing
         #expect(abs(offAfter - expectedChildOff) < 0.01)
     }
 
+    /// Calling `LandStore.clear(_:)` keeps overview tiles (z6–z9), so an in-flight off-main `LandSheet` for a retained overview tile must still attach (guarded by slot `serial`, not `generation`).
+    @Test @MainActor func clearKeepsPendingSheetForRetainedOverviewTile() async throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-serial-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let overview = LandGrid.key(6, bern)
+        let overviewBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { _, _ in 540 }), overview).blob()
+
+        // Seed baked cache for overview z6.
+        let cold = LandStore()
+        cold.configureCache(folder: folder)
+        cold.put(overview, overviewBlob, gpu, now: { 1 }) {}
+        for _ in 0..<200 where cold.slots[overview]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        var bakedExists = false
+        for _ in 0..<200 where !bakedExists {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }) {
+                bakedExists = FileManager.default.fileExists(atPath: dir.appending(path: "\(overview.level)-\(overview.x)-\(overview.y)").path)
+            }
+            if !bakedExists { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        #expect(bakedExists)
+
+        // Warm store pauses right before attaching overview's off-main LandSheet while `clear(gpu)` runs.
+        let warm = LandStore()
+        warm.configureCache(folder: folder)
+        var releaseSheet = false
+        warm.beforeWarmSheetAttach = {
+            while !releaseSheet { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+        warm.put(overview, overviewBlob, gpu, now: { 2 }) {}
+        for _ in 0..<200 where warm.slots[overview] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(warm.slots[overview]?.sheet == nil)
+
+        // Clear keeps overview z6–z9; releasing the pending off-main sheet must still attach it so heights & children work.
+        warm.clear(gpu)
+        #expect(warm.slots[overview] != nil)
+        releaseSheet = true
+        for _ in 0..<200 where warm.slots[overview]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(warm.slots[overview]?.sheet != nil)
+        let h = try #require(warm.height(at: bern))
+        #expect(abs(h - 540) < 1)
+    }
+
     // MARK: Piece 4 — Kept rendered ground pages (LZ4) + background prefetch
 
     /// `GroundMaker` caches rendered map pages on disk (LZ4) and unpacks them on a subsequent offline visit without fetching or decoding vector tiles.
