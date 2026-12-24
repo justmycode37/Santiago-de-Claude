@@ -242,6 +242,9 @@ What goes along on the land asks `WorldContext.way(at:toward:on:)` how high it s
 (`WorldDecks`, for trains, buses and paths each their own; the direction tells the deck one is on from the one one goes under), else the land.
 
 ### Vehicles
+*As it is now:* the flat map's own drawings with their sides (`VehicleLayer`), over the world's picture, so houses do not hide them. Each part stands at both its ends where `MapWorld.height(at:toward:_:under:)` says: on a station's rails,
+a bridge, in a tunnel, else on the land. A few in each frame are asked whether a mountain is before them, and are gone then, but for the chosen one and those in a tunnel. *What it is to become:*
+
 Drawn by the world **in both views**. As Core Animation layers of the flat map 200 of them take the main thread from 2.1–4.8 to 4.1–9.8 ms a frame, the largest share of all.
 - Instanced, and moved on the graphics chip between two places with their times: the main thread only hands over what changed.
 - Flat they are the map's marks (colour of the line, its number); tilted, 3D vehicles in the neutrals with the line's colour on them, on rails and roads

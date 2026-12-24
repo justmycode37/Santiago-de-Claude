@@ -122,6 +122,7 @@ final class WorldMap: MapWorld {
         r.add(lines)
         r.add(names)
         cover()
+        Task { [weak self] in let t = await RailTunnels.loadHeights(); self?.tunnels = t }
         // (for the next start; not while the map is still being drawn for the first time)
         Task(priority: .background) {
             try? await Task.sleep(for: .seconds(20))
@@ -166,6 +167,20 @@ final class WorldMap: MapWorld {
     func land(at c: CLLocationCoordinate2D) -> Double? { renderer.context.height(at: c) }
     var landVersion: Int { renderer.context.ground?.version ?? 0 }
     func up(_ sea: Double) -> Double { renderer.blend > 0 ? renderer.frame?.up(sea) ?? 0 : 0 }
+
+    /// (each who asks keeps a copy of its own: it remembers the portals)
+    private var tunnels: TunnelHeights?
+    func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double {
+        guard renderer.blend > 0, let f = renderer.frame else { return 0 }
+        let world = renderer.context, way: WorldWay? = switch mode {
+        case .rail, .tram, .metro, .funicular, .rack: .rail
+        case .boat, .cableway, .lift: nil
+        default: .road
+        }
+        guard let way else { return world.height(at: c).map(f.up) ?? 0 }
+        if under, way == .rail, let h = tunnels?.height(at: c, mode, version: landVersion, way: { world.way(at: $0, toward: $1, on: .rail)?.height }) { return f.up(h) }
+        return world.way(at: c, toward: toward, on: way).map { f.up($0.height) } ?? 0
+    }
 
     func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool {
         guard renderer.blend > 0, let f = renderer.frame else { return false }
