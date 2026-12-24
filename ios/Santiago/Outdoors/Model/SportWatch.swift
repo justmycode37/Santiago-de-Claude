@@ -19,10 +19,19 @@ nonisolated struct SportWatch: Sendable {
     /// Fixes rougher than this say nothing of how near you are (m): in a hut the phone may only know its mast, kilometres off.
     static let vagueM = 500.0
 
-    /// With nothing measured for this long it ends (s).
+    /// Only a second fix so much later (s) says that you left: one alone may be wrong by kilometres and claim to be good, as where the
+    /// phone knows a mobile Wi-Fi from elsewhere.
+    static let awayS = 60.0
+    /// A fix older than this (s) is not where you are now: iOS may give the last one it knew first.
+    static let oldS = 60.0
+    /// Before the first run, so far across the area or up (m), you are on your way to it: by a mountain railway that is not among the lifts, say.
+    static let goesM = 1000.0, climbsM = 100.0
+
+    /// How long it goes on (s).
     struct Patience: Sendable {
-        /// Before the first stretch: many live beside a trail, and only looked something up.
-        var first = 20 * 60.0
+        /// After the app was opened, or you got about before the first run: many live beside a trail, and only looked something up.
+        var first = 3600.0
+        /// After the last run.
         var later = 3 * 3600.0
     }
     private let patience: Patience
@@ -31,10 +40,14 @@ nonisolated struct SportWatch: Sendable {
 
     /// Since when you are at about the same place.
     private var spot: (time: Double, point: SportPoint)?
-    /// When something was measured last, or it began (ms), and the latest fix.
-    private var counted: Double?, latest: Double?
-    private var hasMeasured = false
-    private var isTired = false
+    /// Where you were as the time began, and the lowest height since.
+    private var base: (point: SportPoint, height: Double?)?
+    /// The last run measured, the app opened or the way to the first run, and the latest fix (ms).
+    private var run: Double?, active: Double?, latest: Double?
+    /// The first fix from elsewhere since the last one from here (ms).
+    private var away: Double?
+    /// Too long without anything measured: it has ended by itself.
+    private(set) var isTired = false
 
     /// How near counts, for a fix this accurate (m); nil: it is too rough to tell. One rough fix is no way out of the area.
     func reachM(accuracy: Double = 0) -> Double? {
@@ -44,43 +57,60 @@ nonisolated struct SportWatch: Sendable {
 
     /// How long it goes on from the latest fix if nothing more is heard (s); nil: it is off. No fix may come while you stay, so whoever
     /// holds this keeps the time too, and then calls `end`.
-    var leftS: Double? {
-        guard level != .off else { return nil }
-        guard let counted, let latest else { return limitS }
-        return max(0, limitS - (latest - counted) / 1000)
+    var leftS: Double? { level == .off ? nil : timeLeft }
+    private var timeLeft: Double {
+        func left(_ since: Double, _ s: Double) -> Double { s - ((latest ?? since) - since) / 1000 }
+        return max(0, run.map { left($0, patience.later) } ?? 0, active.map { left($0, patience.first) } ?? patience.first)
     }
-    private var limitS: Double { hasMeasured ? patience.later : patience.first }
 
     /// The app is opened, or the recorder switched on: the time counts anew.
     mutating func begin() {
-        (spot, counted, latest, isTired) = (nil, nil, nil, false)
+        (spot, base, active, away, isTired) = (nil, nil, nil, nil, false)
         if level == .rest { level = .measure }
-        if level == .off { hasMeasured = false }
+        if level == .off { (run, latest) = (nil, nil) }
     }
 
-    /// Too long without anything measured.
     mutating func end() { (level, isTired) = (.off, true) }
 
     /// - Parameters:
     ///   - isNear: within `reachM` of a run, trail or lift; nil: not known.
     ///   - fix: nil: only `isNear` is news.
+    ///   - height: metres above the sea, where the phone knows it well.
+    ///   - isInside: within the area itself, not only near it.
     ///   - measured: a stretch ended with this fix.
-    ///   - onLift: it is on a lift's way, far from its stations: up there the first run is still to come.
-    mutating func step(isNear: Bool?, fix: LiveFix? = nil, measured: Bool = false, onLift: Bool = false) {
-        guard isNear != false else { self = SportWatch(patience: patience); return }
+    ///   - mayBegin: false: what goes on goes on, but nothing begins now.
+    mutating func step(isNear: Bool?, fix: LiveFix? = nil, height: Double? = nil, isInside: Bool = false, measured: Bool = false, mayBegin: Bool = true) {
         guard let fix else {
-            if isNear == true, level == .off, !isTired { level = .measure }
+            if isNear == true, level == .off, !isTired, mayBegin { level = .measure }
             return
         }
-        if level == .off, isNear == nil { return }
+        if isNear == false { return leave(fix) }
+        if isNear == true { away = nil }
+        if level == .off, isNear == nil || !mayBegin { return }
+        if measured { (run, isTired) = (fix.time, false) }
+        guard !isTired else { return }
         let p = SportPoint(fix.coordinate)
-        let hasMoved = spot.map { SportGeo.distM($0.point, p) > max(Self.stillM, fix.accuracy) } ?? true
-        if measured { (hasMeasured, isTired) = (true, false) }
-        if measured || counted == nil || (onLift && hasMoved) { counted = fix.time }
-        if measured || hasMoved { spot = (fix.time, p) }
+        if active == nil || (run == nil && isInside && getsAbout(p, fix.accuracy, height)) { (active, base) = (fix.time, (p, height)) }
+        if let height, height < base?.height ?? .infinity { base?.height = height }
+        if measured || spot.map({ SportGeo.distM($0.point, p) > max(Self.stillM, fix.accuracy) }) ?? true { spot = (fix.time, p) }
         latest = fix.time
-        if let counted, fix.time - counted > limitS * 1000 { isTired = true }
-        level = isTired ? .off : fix.time - (spot?.time ?? fix.time) > Self.stillS * 1000 ? .rest : .measure
+        if timeLeft <= 0 { return end() }
+        level = fix.time - (spot?.time ?? fix.time) > Self.stillS * 1000 ? .rest : .measure
+    }
+
+    private func getsAbout(_ p: SportPoint, _ accuracy: Double, _ height: Double?) -> Bool {
+        guard let base else { return false }
+        if let low = base.height, let height, height - low >= Self.climbsM { return true }
+        return SportGeo.distM(base.point, p) > Self.goesM + accuracy
+    }
+
+    /// A fix from elsewhere.
+    private mutating func leave(_ fix: LiveFix) {
+        if let away, fix.time - away >= Self.awayS * 1000 { self = SportWatch(patience: patience); return }
+        if away == nil { away = fix.time }
+        guard level != .off else { return }
+        latest = fix.time
+        if timeLeft <= 0 { end() }
     }
 }
 
@@ -88,13 +118,5 @@ nonisolated extension SportArea {
     /// Whether p is within so many metres of a run, trail or lift.
     func isNear(_ p: SportPoint, within m: Double) -> Bool {
         ways.contains { SportGeo.beside($0.path, p).d <= m } || lifts.contains { SportGeo.beside($0.path, p).d <= m }
-    }
-
-    /// Whether p is on a lift's way, well away from both its stations.
-    func isOnLift(_ p: SportPoint) -> Bool {
-        lifts.contains { l in
-            guard let a = l.path.first, let b = l.path.last, SportGeo.distM(a, p) > 200, SportGeo.distM(b, p) > 200 else { return false }
-            return SportGeo.beside(l.path, p).d <= 40
-        }
     }
 }

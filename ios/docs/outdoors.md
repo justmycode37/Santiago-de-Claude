@@ -71,12 +71,13 @@ symbols on a card's ground, as places are; the open one is in the accent.
   compared with the web's while porting.
 - `SportRecorder`: "Track my skiing speed". Only sums by day are kept, in a file left out of backups.
 - `SportWatch`: when that goes on with the phone locked. It begins within 1 km of an area's run, trail or lift, with the app open or a journey
-  followed (iOS lets nothing start in the background), and ends 2 km from them (and as far again as the fix may be off; one rougher than
-  500 m says nothing). After ten minutes in one place only rough fixes are asked for. With nothing measured for three hours it ends, until the
-  app is opened: after 20 minutes already before the first run or trail (many live beside one), counted from the last lift. No fix may come
-  while you stay, so `SportStore` also keeps the time. For its timer iOS must keep the app awake: hence no `distanceFilter` at rest
-  (`LocationPlan`). It needs "Precise Location". `SportMeasuringRow` says that it goes on, on an area's card and in Settings › Privacy, and
-  stops it for the day (`SportRecorder.stoppedOn`).
+  followed (iOS lets nothing start in the background), but not on board, nor between 23:00 and 6:00. It ends 2 km from them (and as far again
+  as the fix may be off), once two fixes a minute apart say so; one rougher than 500 m says nothing, and one over a minute old is left out.
+  After ten minutes in one place only rough fixes are asked for. By itself it ends three hours after the last run, or an hour after the app
+  was opened if that is later; before the first run, 1 km or 100 m up in the area starts the hour again (a mountain railway is no lift of ours).
+  No fix may come while you stay, so `SportStore` also keeps the time. For its timer iOS must keep the app awake: hence no `distanceFilter`
+  at rest (`LocationPlan`). It needs "Precise Location". `SportMeasuringRow` says that it goes on, on an area's card and in Settings ›
+  Privacy, and stops it for the day (`SportRecorder.stoppedOn`). These numbers are in the privacy text and in app-store.md too.
 - `LiftStates`: "Lift busyness", off until switched on. Only then LiftRadar is asked, about the areas in view or on the way, once
   an hour each. Requests carry nothing of the traveller.
 - `SiteFiles`: the areas come from the web app's site, one file at a time. A copy under a day old is used as it is, an older one when

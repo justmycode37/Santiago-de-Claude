@@ -45,7 +45,8 @@ final class Outdoors {
     func listen(_ location: LocationService) {
         location.listen("outdoors") { [weak self, weak location] l in
             guard let self, let location, let fix = LiveFix(l) else { return }
-            for s in [ski, bike] { s.position(fix, simulated: l.sourceInformation?.isSimulatedBySoftware == true) }
+            let height = l.verticalAccuracy > 0 && l.verticalAccuracy <= 30 ? l.altitude : nil, age = -l.timestamp.timeIntervalSinceNow
+            for s in [ski, bike] { s.position(fix, height: height, ageS: age, simulated: l.sourceInformation?.isSimulatedBySoftware == true) }
             location.want(locationNeeds(isPrecise: location.isPrecise), for: "outdoors")
         }
         // (it also ends by its time, when no fix comes)
@@ -96,6 +97,7 @@ struct OutdoorStores: ViewModifier {
     @State private var tripAddons = TripAddons()
     @State private var placeAddons = PlaceAddons()
     @Environment(Addons.self) private var addons
+    @Environment(TrackingStore.self) private var tracking: TrackingStore?
     @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel) {
@@ -121,7 +123,10 @@ struct OutdoorStores: ViewModifier {
     /// Where you are, and the speed measured there. (A view of its own: one long chain takes the compiler too long.)
     private func located(_ content: Content) -> some View {
         content
-            .onAppear { outdoors.listen(app.location) }
+            .onAppear {
+                for s in [outdoors.ski, outdoors.bike] { s.isAboard = { [weak tracking] in tracking?.isAboard == true } }
+                outdoors.listen(app.location)
+            }
             .onChange(of: outdoors.locationNeeds(isPrecise: app.location.isPrecise), initial: true) { _, needs in app.location.want(needs, for: "outdoors") }
             .onChange(of: outdoors.ski.recorder.isOn) { _, _ in outdoors.ski.wake() }
             .onChange(of: outdoors.bike.recorder.isOn) { _, _ in outdoors.bike.wake() }
