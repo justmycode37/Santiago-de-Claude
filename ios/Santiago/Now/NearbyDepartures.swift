@@ -234,7 +234,7 @@ private struct NearbyStopSection: View {
                         if d.cancelled || d.api.tripID.isEmpty { openBoard() } else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
                     }
                 }
-                if let asOf { note(Text(verbatim: DeparturesModel.staleNote(since: asOf, isOnline: isOnline))) }
+                if let asOf { note(Text(line: DeparturesModel.staleNote(since: asOf, isOnline: isOnline))) }
             }
         }
         .padding(.bottom, 14)
