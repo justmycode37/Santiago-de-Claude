@@ -130,7 +130,7 @@ struct MenuRow: View {
                     .frame(width: min(28 * scale, 42)).accessibilityHidden(true)
                 Text(title).font(isLarge ? .title3.weight(.semibold) : .body)
             }
-            .modifier(MenuWords(name: symbol, menu: menu))
+            .modifier(MenuWords(name: isLarge ? "page " + symbol : symbol, menu: menu)) // (the piste map has the symbol of the page Map)
             .frame(maxWidth: .infinity, minHeight: (isLarge ? 50 : 44) * max(1, scale * 0.8), alignment: .leading)
             .contentShape(Rectangle())
         }
