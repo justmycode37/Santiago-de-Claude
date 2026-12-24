@@ -11,6 +11,8 @@ struct PageTabs: View {
     /// The tab under the finger that slides, and how fast it goes.
     @State private var over: AppPage?
     @State private var speed: CGFloat = 0
+    /// Goes back by itself, also where the system takes the touch away and `onEnded` never comes.
+    @GestureState private var isSliding = false
 
     private static let slot = CGSize(width: 74, height: 46), gap: CGFloat = 22
     private static let width = slot.width * 3 + gap * 2
@@ -34,6 +36,7 @@ struct PageTabs: View {
         .contentShape(Rectangle().inset(by: -8))
         .highPriorityGesture(slide)
         .haptic(.select, trigger: over) { was, now in now != nil && now != (was ?? app.page) }
+        .onChange(of: isSliding) { _, on in if !on, isHeld { letGo(on: app.page) } }
         .onChange(of: app.page) { _, to in if !isHeld { settle(on: to) } }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
@@ -98,6 +101,7 @@ struct PageTabs: View {
 
     private var slide: some Gesture {
         DragGesture(minimumDistance: 8, coordinateSpace: .local)
+            .updating($isSliding) { _, on, _ in on = true }
             .onChanged { d in
                 if !isHeld { Haptics.prepare(.select) }
                 let x = min(max(d.location.x, Self.slot.width / 2), Self.width - Self.slot.width / 2)
@@ -111,9 +115,13 @@ struct PageTabs: View {
             .onEnded { _ in
                 let to = over ?? app.page
                 if to != app.page { app.show(to) }
-                withAnimation(still ? nil : .snappy(duration: 0.3)) { over = nil; speed = 0 }
-                settle(on: to)
+                letGo(on: to)
             }
+    }
+
+    private func letGo(on p: AppPage) {
+        withAnimation(still ? nil : .snappy(duration: 0.3)) { over = nil; speed = 0 }
+        settle(on: p)
     }
 
     private func middle(_ p: AppPage) -> CGFloat { slot(p).left + Self.slot.width / 2 }
