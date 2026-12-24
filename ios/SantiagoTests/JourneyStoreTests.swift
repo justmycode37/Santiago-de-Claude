@@ -978,7 +978,7 @@ final class JourneyStoreTests: XCTestCase {
         app.open(board)
         XCTAssertTrue(app.isLookedAt(board, search), "what was opened over it")
         XCTAssertFalse(app.isLookedAt(nil, search))
-        app.open(.journeys)
+        app.open(.journeys, overCard: true)
         XCTAssertFalse(app.isLookedAt(board, search), "something was opened over it")
         XCTAssertTrue(app.isLookedAt(.journeys, search))
         app.path.removeLast()
@@ -995,7 +995,7 @@ final class JourneyStoreTests: XCTestCase {
     /// The store asks for the times of the trip under the same rule.
     func testATripIsKeptUpToDateOnlyInFront() {
         let search = SearchStore()
-        store.isCovered = { [app] in app!.hasCover(search) }
+        store.isCovered = { [app] in app!.isCovered(search) }
         XCTAssertFalse(store.isOpen)
         for route in [SheetRoute.journeys, .journeyDetail("a"), .tracking("a")] {
             app.path = [route]
