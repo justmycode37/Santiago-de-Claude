@@ -95,7 +95,7 @@ struct ShareScreen: View {
     private func main(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(verbatim: title).font(.headline).foregroundStyle(Palette.onAccent).padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 52)
-                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 14))
+                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 14, style: .circular))
         }
         .buttonStyle(ShareButton())
     }

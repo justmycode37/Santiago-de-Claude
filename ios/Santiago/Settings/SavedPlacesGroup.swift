@@ -118,8 +118,8 @@ private struct NameField: View {
             .submitLabel(.done)
             .padding(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
             .frame(minWidth: 180, minHeight: 44)
-            .background(Palette.pressed, in: RoundedRectangle(cornerRadius: 8))
-            .overlay { if isFocused { RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.userBlue, lineWidth: 2) } }
+            .background(Palette.pressed, in: RoundedRectangle(cornerRadius: 8, style: .circular))
+            .overlay { if isFocused { RoundedRectangle(cornerRadius: 8, style: .circular).strokeBorder(Palette.userBlue, lineWidth: 2) } }
             .padding(.leading, -8)
             .onAppear { isFocused = true }
             .onChange(of: name) { _, new in if new.count > SavedLog.maxName { name = String(new.prefix(SavedLog.maxName)) } }

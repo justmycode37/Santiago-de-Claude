@@ -89,7 +89,7 @@ struct DeveloperTools: View {
             Text(title).type(15).foregroundStyle(Palette.barSecondary).accessibilityHidden(true)
             DatePicker(title, selection: $date, displayedComponents: part).labelsHidden()
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 10))
+                .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 10, style: .circular))
         }
     }
 
@@ -202,7 +202,7 @@ struct DrawWalkScreen: View {
         }
         .foregroundStyle(Palette.barText)
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
-        .glass(in: RoundedRectangle(cornerRadius: 24), shadow: .shadow)
+        .glass(in: RoundedRectangle(cornerRadius: 24, style: .circular), shadow: .shadow)
         .frame(maxWidth: 440)
         .padding(12)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { map.insets = UIEdgeInsets(top: 100, left: 0, bottom: $0 + 24, right: 0) }
@@ -215,7 +215,7 @@ struct DrawWalkScreen: View {
         @Environment(\.isEnabled) private var isEnabled
         func makeBody(configuration: Configuration) -> some View {
             configuration.label.type(15, 600).foregroundStyle(isMain ? .white : Palette.barText).padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 44)
-                .background(isMain ? Palette.userBlue : Palette.rowBg, in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle()).opacity(isEnabled ? 1 : 0.4)
+                .background(isMain ? Palette.userBlue : Palette.rowBg, in: RoundedRectangle(cornerRadius: 12, style: .circular)).contentShape(Rectangle()).opacity(isEnabled ? 1 : 0.4)
         }
     }
 }

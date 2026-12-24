@@ -102,8 +102,8 @@ struct StartFailureScreen: View {
         .padding(.top, 4)
         .overlay(alignment: .top) { Palette.tang.frame(height: 4) }
         .background(Palette.sheetBg)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .surface(Palette.sheetBg, in: RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .circular))
+        .surface(Palette.sheetBg, in: RoundedRectangle(cornerRadius: 12, style: .circular))
         .frame(maxWidth: 420)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

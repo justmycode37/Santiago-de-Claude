@@ -23,7 +23,7 @@ struct LocationCard: View {
                 LanguageOfferLine { app.openSettings(at: .language) } // (the tour has it too, but is found only in Settings)
             }
             .padding(16)
-            .surface(in: RoundedRectangle(cornerRadius: 18))
+            .surface(in: RoundedRectangle(cornerRadius: 18, style: .circular))
             .transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
             .accessibilityElement(children: .contain)
             .onChange(of: location.authorization) { _, now in

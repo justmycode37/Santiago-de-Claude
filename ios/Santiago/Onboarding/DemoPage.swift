@@ -85,7 +85,7 @@ private struct HoldButton: View {
         .padding(.horizontal, 8).padding(.vertical, 6)
         .frame(minWidth: 58, minHeight: 68)
         .background {
-            let shape = RoundedRectangle(cornerRadius: 20)
+            let shape = RoundedRectangle(cornerRadius: 20, style: .circular)
             WebSurface(color: .clear, shape: shape, shadow: Self.shadow)
             shape.fill(player.holding ? Palette.you : DemoLook.ink.opacity(0.62))
         }
@@ -122,7 +122,7 @@ private struct DemoCardView: View {
         }
         .foregroundStyle(scheme == .dark ? DemoLook.ink : .white)
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 14))
-        .surface(scheme == .dark ? Color(hex: 0xF2F3F5) : DemoLook.ink, in: RoundedRectangle(cornerRadius: 20), shadow: Self.shadow)
+        .surface(scheme == .dark ? Color(hex: 0xF2F3F5) : DemoLook.ink, in: RoundedRectangle(cornerRadius: 20, style: .circular), shadow: Self.shadow)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
         .accessibilityHidden(!isShown)
@@ -206,7 +206,7 @@ private struct DemoPlan: View {
         .padding(.bottom, i < 2 ? 26 : 0)
         .overlay(alignment: .topLeading) {
             if i < 2 { // (the line that joins it to the next grows down from it)
-                RoundedRectangle(cornerRadius: 2).fill(Palette.spFill).frame(width: 4).padding(EdgeInsets(top: 46, leading: 21, bottom: 2, trailing: 0))
+                RoundedRectangle(cornerRadius: 2, style: .circular).fill(Palette.spFill).frame(width: 4).padding(EdgeInsets(top: 46, leading: 21, bottom: 2, trailing: 0))
                     .scaleEffect(y: isIn || still ? 1 : 0, anchor: .top)
                     .animation(still ? nil : .easeInOut(duration: 0.9).delay(1.2 + 0.8 * Double(i)), value: isIn)
             }

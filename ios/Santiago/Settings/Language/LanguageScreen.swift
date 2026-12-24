@@ -40,8 +40,8 @@ struct LanguageScreen: View {
             .submitLabel(.search)
             .padding(EdgeInsets(top: 0, leading: 38, bottom: 0, trailing: 12))
             .frame(minHeight: 44)
-            .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { if isTyping { RoundedRectangle(cornerRadius: 12).inset(by: -1).stroke(Palette.userBlue, lineWidth: 2) } }
+            .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 12, style: .circular))
+            .overlay { if isTyping { RoundedRectangle(cornerRadius: 12, style: .circular).inset(by: -1).stroke(Palette.userBlue, lineWidth: 2) } }
             .overlay(alignment: .leading) { Icon(WebIcon.Bar.find,size: 18, line: 2.4).foregroundStyle(Palette.barSecondary).padding(.leading, 10) }
             .contentShape(Rectangle())
             .onTapGesture { isTyping = true }
@@ -57,7 +57,7 @@ struct LanguageScreen: View {
             }
         }
         .padding(.vertical, 4)
-        .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20))
+        .background(Palette.spCard, in: RoundedRectangle(cornerRadius: 20, style: .circular))
     }
 
     private func row(_ language: AppLanguage, _ current: AppLanguage) -> some View {

@@ -73,7 +73,7 @@ private struct BoardPlatform: View {
             .foregroundStyle(isNew ? mode.alert : AnyShapeStyle(.primary))
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
-            .background(isNew && isFull ? AnyShapeStyle(Palette.alert.opacity(0.12)) : AnyShapeStyle(.primary.opacity(isFull ? 0.08 : 0.16)), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(isNew && isFull ? AnyShapeStyle(Palette.alert.opacity(0.12)) : AnyShapeStyle(.primary.opacity(isFull ? 0.08 : 0.16)), in: RoundedRectangle(cornerRadius: 5, style: .circular))
             .fixedSize()
         }
     }

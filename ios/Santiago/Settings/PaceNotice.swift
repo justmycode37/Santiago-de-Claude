@@ -26,8 +26,8 @@ struct PaceNotice: View {
         }
         .foregroundStyle(Palette.barText)
         .padding(EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 12))
-        .surface(in: RoundedRectangle(cornerRadius: 20))
-        .overlay { RoundedRectangle(cornerRadius: 20).inset(by: -0.25).stroke(Palette.hair, lineWidth: 0.5) }
+        .surface(in: RoundedRectangle(cornerRadius: 20, style: .circular))
+        .overlay { RoundedRectangle(cornerRadius: 20, style: .circular).inset(by: -0.25).stroke(Palette.hair, lineWidth: 0.5) }
         .frame(maxWidth: 440)
         .accessibilityElement(children: .contain)
     }
@@ -39,7 +39,7 @@ struct PaceNotice: View {
         private struct Look: ButtonStyle {
             func makeBody(configuration: Configuration) -> some View {
                 configuration.label.foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 36)
-                    .background { RoundedRectangle(cornerRadius: 18).fill(Palette.userBlue).overlay { if configuration.isPressed { RoundedRectangle(cornerRadius: 18).fill(.black.opacity(0.18)) } } }
+                    .background { RoundedRectangle(cornerRadius: 18, style: .circular).fill(Palette.userBlue).overlay { if configuration.isPressed { RoundedRectangle(cornerRadius: 18, style: .circular).fill(.black.opacity(0.18)) } } }
                     .contentShape(Rectangle().inset(by: -4))
             }
         }

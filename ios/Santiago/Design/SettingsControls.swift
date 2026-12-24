@@ -72,7 +72,7 @@ struct SetHead<Link: View>: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            title.textCase(.uppercase).type(13, tracking: 0.26).foregroundStyle(Palette.barSecondary)
+            title.textCase(.uppercase).type(13, line: 16, tracking: 0.26).foregroundStyle(Palette.barSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
             link.type(15).buttonStyle(.setButton)

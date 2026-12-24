@@ -137,7 +137,7 @@ private struct DemoStop: View {
             .overlay { Circle().fill(.white).strokeBorder(DemoLook.ink, lineWidth: 3).frame(width: 14, height: 14) }
             .overlay(alignment: isLeft ? .trailing : .leading) {
                 Text(verbatim: name).font(.web(13, 600)).foregroundStyle(.white).fixedSize().padding(EdgeInsets(top: 4, leading: 9, bottom: 4, trailing: 9))
-                    .background(DemoLook.ink, in: RoundedRectangle(cornerRadius: 9))
+                    .background(DemoLook.ink, in: RoundedRectangle(cornerRadius: 9, style: .circular))
                     .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
                     .offset(x: isLeft ? -13 : 13, y: -1)
             }
