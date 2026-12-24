@@ -716,7 +716,7 @@ private nonisolated struct Builder {
                     if m < low { low = m }
                     let flat = abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
                     area += flat
-                    height += flat * (a.z + b.z + c.z) * (1.0 / 3.0)
+                    height += flat * (a.z + b.z + c.z) / 3
                 }
             }
         }
@@ -733,7 +733,7 @@ private nonisolated struct Builder {
                         from = simd_min(from, q); to = simd_max(to, q)
                     }
                     proj(a); proj(b); proj(c)
-                    let z = (a.z + b.z + c.z) * (1.0 / 3.0)
+                    let z = (a.z + b.z + c.z) / 3
                     if z > meanH {
                         let flat = abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
                         roof += flat * z; over += flat
@@ -763,7 +763,7 @@ private nonisolated struct Builder {
             if m < low { low = m }
             let flat = abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
             area += flat
-            height += flat * (a.z + b.z + c.z) * (1.0 / 3.0)
+            height += flat * (a.z + b.z + c.z) / 3
         }
         guard longest > 0, area > 0 else { return nil }
         let e = along / longest.squareRoot(), n = SIMD2(-e.y, e.x), meanH = height / area
@@ -775,7 +775,7 @@ private nonisolated struct Builder {
                 from = simd_min(from, q); to = simd_max(to, q)
             }
             proj(a); proj(b); proj(c)
-            let z = (a.z + b.z + c.z) * (1.0 / 3.0)
+            let z = (a.z + b.z + c.z) / 3
             if z > meanH {
                 let flat = abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
                 roof += flat * z; over += flat

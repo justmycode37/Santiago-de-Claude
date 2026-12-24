@@ -1,5 +1,6 @@
 // LOGIC_TEST
 import CoreLocation
+import CryptoKit
 import Foundation
 import Metal
 import simd
@@ -43,6 +44,34 @@ import Testing
         #expect(back.read(BuildingMesh.Block.vertices.rawValue, as: BuildingVertex.self) { Array($0) } == m.vertices)
         #expect(back.read(BuildingMesh.Block.indices.rawValue, as: UInt16.self) { Array($0) } == m.indices)
         #expect(back.read(BuildingMesh.Block.keys.rawValue, as: UInt64.self) { Array($0) } == m.keys)
+    }
+
+    /// Exact byte-for-byte equivalence against the baseline decoder (`6fc6dc282`) on the repository fixture.
+    @Test func matchesBaselineFixtureOutput() throws {
+        func sha256Hex(_ data: Data) -> String {
+            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+        let file = try BuildingFile(Self.tile())
+        var fileBytes = Data()
+        var mid = file.middle
+        withUnsafeBytes(of: &mid) { fileBytes.append(contentsOf: $0) }
+        for m in file.meshes {
+            m.mesh.positions.withUnsafeBytes { fileBytes.append(contentsOf: $0) }
+            m.mesh.corners.withUnsafeBytes { fileBytes.append(contentsOf: $0) }
+            m.mesh.batches.withUnsafeBytes { fileBytes.append(contentsOf: $0) }
+        }
+        for s in file.table.kind { fileBytes.append(contentsOf: (s ?? "\0").utf8); fileBytes.append(0xff) }
+        for s in file.table.name { fileBytes.append(contentsOf: (s ?? "\0").utf8); fileBytes.append(0xff) }
+        for v in file.table.top { var x = v ?? .nan; withUnsafeBytes(of: &x) { fileBytes.append(contentsOf: $0) } }
+        for v in file.table.ground { var x = v ?? .nan; withUnsafeBytes(of: &x) { fileBytes.append(contentsOf: $0) } }
+        #expect(file.meshes.count == 2)
+        #expect(sha256Hex(fileBytes) == "b84d778970d1821c3bfce13b74b556ed0af2afcff74dc3e63b25265bafb6ff7d")
+
+        let mesh = try #require(try BuildingMesh(file, origin: Self.cell.middle))
+        let blob = try mesh.blob().data
+        #expect(mesh.vertices.count == 616 && mesh.indices.count == 2883 && mesh.infos.count == 3 && mesh.parts.count == 1)
+        #expect(blob.count == 13_440)
+        #expect(sha256Hex(blob) == "c3321e60ed2735c38ccd4763c285817556936dcea7ca57ba26066899e800a3a9")
     }
 
     /// A download that broke off, or one with wrong bytes: an error or other buildings, never a crash.
