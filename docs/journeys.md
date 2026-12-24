@@ -136,7 +136,8 @@ end. That request is asked again without it (`ask()` in `src/engine-journey.ts`)
 (`Journey.viaLeftOut`: no via in their timeline), and the app says so; the via stays, and every other request
 (Earlier, Later, the "Less outside" companion, the next plan) asks through it again. With several vias none is left out:
 nothing is planned, and the app says which rule it is (`viaRefusal()`): one is too close to an end, or two places in a
-row are within walking distance of each other, which the engine wants as one via with a stay for both.
+row are within walking distance of each other, which the engine wants as one via with a stay for both. Such a plan may
+take 30 s, twice as long as another, before it counts as too slow (`KANTE.plan()`).
 
 With an engine that plans through any place (GetMeta's "via_place"), the via is any place: its row searches as the
 destination's does (stations, stops, addresses, places), and its pin can be dragged or tapped onto the map, or "Via
