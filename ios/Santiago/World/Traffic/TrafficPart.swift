@@ -14,8 +14,11 @@ final class TrafficPart: WorldPart {
     /// How far the world is there, 0…1.
     var blend: () -> Double = { 0 }
 
+    /// The map goes on drawing them itself, to see what that costs (`WorldScenes`).
+    static var isOff = false
+
     /// How much of the vehicles this draws, 0…1.
-    var share: Double { program == nil ? 0 : blend() }
+    var share: Double { program == nil || Self.isOff ? 0 : blend() }
 
     func drive(_ t: Traffic) { traffic = t }
 
@@ -26,7 +29,7 @@ final class TrafficPart: WorldPart {
 
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
         draw = nil
-        guard let t = traffic, !t.coaches.isEmpty, let room = world.gpu.ring.room(t.coaches.count, of: Traffic.Coach.self) else { return false }
+        guard !Self.isOff, let t = traffic, !t.coaches.isEmpty, let room = world.gpu.ring.room(t.coaches.count, of: Traffic.Coach.self) else { return false }
         let eye = frame.anchor.place(SIMD2(frame.eye.x, frame.eye.y))
         t.order(from: t.zero.metres(eye)) { room.values[$0] = t.coaches[$1] }
         draw = (world.gpu.ring.buffer, 0, room.offset, t.coaches.count)

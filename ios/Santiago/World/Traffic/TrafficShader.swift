@@ -96,10 +96,11 @@ enum TrafficShader {
         if (!(in.flags & (kCabFront | kDisc))) c *= mix(1.0, 0.55, smoothstep(in.len - on, in.len + on, in.along));
         float there = in.there;
         if (hidden > 0) {
-            // Much paler: near the map's own greys, with a fifth of the line's colour.
-            float grey = mix(dot(c, float3(0.3, 0.59, 0.11)), w.dark > 0 ? 0.42 : 0.62, 0.5);
+            // Much paler: near one of the map's greys, that of no roof and no street, with a fifth of the line's colour. A dark line and a bright one are as easy to find.
+            float grey = mix(dot(c, float3(0.3, 0.59, 0.11)), w.dark > 0 ? 0.54 : 0.55, 0.75);
             c = mix(float3(grey), c, 0.2);
-            there = there < 0.25 ? there * hidden : max(there * hidden, 0.25);
+            // (one strength for all, also for those that are only half there in the open)
+            there = min(there, hidden);
         }
         // What is only partly there covers some of a pixel's four samples: the same for all, so that nothing adds up where a train lies over itself.
         const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}, masks[5] = {0, 0b0100, 0b0110, 0b0111, 0b1111};

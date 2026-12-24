@@ -89,6 +89,15 @@ import Testing
         #expect(Self.saturation(try colour(-26.3, 10.4, 1)) > 0.25)
         await look([Self.train(4, east: -51.8, north: 12, sea: 540), Self.train(4, east: -51.8, north: 12.5, sea: 540), Self.train(4, east: -51.8, north: 13, sea: 540)])
         #expect(simd_distance(try colour(0, 12, 1), hidden) < 0.06)
+        // one that is only half there in the open (not heard of) is as strong as the others behind something; with Increase Contrast all are stronger
+        await look([Self.train(4, east: -51.8, north: 12, sea: 540, there: 0.5)])
+        let (halfHidden, half) = (try colour(0, 12, 1), try colour(-20, 10.4, 1))
+        #expect(simd_distance(halfHidden, hidden) < 0.02 && simd_distance(half, open) > 0.1)
+        p.renderer.context.look.strong = true
+        await look([Self.train(4, east: -51.8, north: 12, sea: 540)])
+        let strong = try colour(0, 12, 1)
+        #expect(simd_distance(strong, post) > 1.2 * simd_distance(hidden, post))
+        p.renderer.context.look.strong = false
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/traffic-\(isDark).png") }
     }
 }
