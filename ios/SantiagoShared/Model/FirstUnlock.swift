@@ -12,6 +12,8 @@ nonisolated enum KeptState: Sendable {
 
 nonisolated protocol KeptLock: Sendable {
     var state: KeptState { get }
+    /// What must be in the defaults is there: they are the real ones. Asked only where it is certain that the iPhone is unlocked.
+    var isReal: Bool { get }
     /// What is kept was read: from now on it is known what to expect there.
     func leave()
 }
@@ -42,15 +44,32 @@ nonisolated struct FirstUnlock: KeptLock, @unchecked Sendable {
         let found = attempt(mark)
         if Self.isRefused(found) { return .locked }
         // (never opened by a version that leaves the mark: the first start ever has no defaults either)
-        guard found == 0 else { return Self.isRefused(attempt(preferences)) ? .locked : .open }
-        if defaults.bool(forKey: Self.sign) { return .open }
-        defaults.synchronize() // (only here, where it is unlocked: they are read again)
-        return defaults.bool(forKey: Self.sign) ? .open : .empty
+        guard found == 0 else {
+            let file = attempt(preferences)
+            return Self.isRefused(file) ? .locked : file == 0 && isWithoutItsFile ? .empty : .open
+        }
+        return isReal ? .open : .empty
+    }
+
+    /// Without a mark there is no sign either: the defaults are empty ones where they have nothing of what is in their file.
+    private var isWithoutItsFile: Bool {
+        // (the system's own keys are answered from elsewhere too)
+        let keys = (NSDictionary(contentsOf: preferences)?.allKeys as? [String] ?? []).filter { !$0.hasPrefix("Apple") && !$0.hasPrefix("NS") }
+        func hasNone() -> Bool { keys.allSatisfy { defaults.object(forKey: $0) == nil } }
+        guard !keys.isEmpty, hasNone() else { return false }
+        defaults.synchronize()
+        return hasNone()
+    }
+
+    var isReal: Bool {
+        if defaults.bool(forKey: Self.sign) { return true }
+        defaults.synchronize() // (only where it is unlocked: they are read again)
+        return defaults.bool(forKey: Self.sign)
     }
 
     func leave() {
         if !defaults.bool(forKey: Self.sign) { defaults.set(true, forKey: Self.sign) }
-        guard !FileManager.default.fileExists(atPath: mark.path) else { return }
+        guard attempt(mark) != 0 else { return } // (one that is refused though it is unlocked is made anew)
         try? FileManager.default.createDirectory(at: mark.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data([1]).write(to: mark, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }

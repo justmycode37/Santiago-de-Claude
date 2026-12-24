@@ -8,15 +8,16 @@ struct SantiagoApp: App {
     private let before: BeforeUnlock?
 
     init() {
-        start = WhenUnlocked(FirstUnlock.own) { AppParts() }
+        start = WhenUnlocked(FirstUnlock.own, isUnlocked: {
+            let app = UIApplication.shared
+            return !app.isProtectedDataAvailable ? false : app.applicationState == .active ? true : nil
+        }, make: { AppParts() })
         before = start.value == nil ? BeforeUnlock(start) : nil
         OutsideActions.open = { AppRouter.shared.open(.go($0)) }
     }
 
     var body: some Scene {
-        WindowGroup {
-            if let parts = start.value { content(parts.app, parts.live, parts.search) } else { BeforeUnlockScreen(start: start) }
-        }
+        WindowGroup { StartView(start: start) { content($0.app, $0.live, $0.search) } }
     }
 
     private func content(_ app: AppModel, _ live: LiveServices, _ search: SearchStore) -> some View {
@@ -44,4 +45,14 @@ struct SantiagoApp: App {
     /// `-santiago.width 375`: as wide as the smallest iPhone, for a picture.
     private static let width = UserDefaults.standard.object(forKey: "santiago.width") == nil ? CGFloat.infinity : UserDefaults.standard.double(forKey: "santiago.width")
     #endif
+}
+
+/// The app, or what stands in for it. (A view of its own: what it reads draws only this anew, not the whole scene.)
+private struct StartView<Content: View>: View {
+    let start: WhenUnlocked<AppParts>
+    let content: (AppParts) -> Content
+
+    var body: some View {
+        if let parts = start.value { content(parts) } else { BeforeUnlockScreen(start: start) }
+    }
 }

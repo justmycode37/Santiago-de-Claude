@@ -7,6 +7,7 @@ import Testing
 struct FirstUnlockTests {
     private nonisolated final class Lock: KeptLock, @unchecked Sendable {
         var state: KeptState
+        var isReal = true
         var left = 0
         init(_ s: KeptState) { state = s }
         func leave() { left += 1 }
@@ -71,6 +72,34 @@ struct FirstUnlockTests {
         #expect(start.value == 1 && lock.left == 1)
     }
 
+    /// A file that stays refused on an iPhone in use: the app opens after 3 s, but never on defaults that may be the empty ones of before.
+    @Test func aFileThatStaysRefusedDoesNotKeepTheAppShut() {
+        func start(_ lock: Lock, _ unlocked: @escaping () -> Bool?) -> WhenUnlocked<Int> { WhenUnlocked(lock, every: .seconds(60), isUnlocked: unlocked, make: { 1 }) }
+        // not to be said (the app is not in front): it waits
+        let waiting = start(Lock(.locked)) { nil }
+        for _ in 0..<40 { waiting.look() }
+        #expect(waiting.value == nil && !waiting.isStuck)
+        // in use from the start, also where the defaults have no sign (an update)
+        let plain = Lock(.locked), used = start(plain) { true }
+        plain.isReal = false
+        for _ in 0..<14 { used.look() }
+        #expect(used.value == nil)
+        used.look()
+        #expect(used.value == 1 && plain.left == 1)
+        // it was really locked before
+        for isReal in [true, false] {
+            let lock = Lock(.locked)
+            var unlocked = false
+            let s = start(lock) { unlocked }
+            lock.isReal = isReal
+            for _ in 0..<40 { s.look() }
+            #expect(s.value == nil && !s.isStuck)
+            unlocked = true
+            for _ in 0..<15 { s.look() }
+            #expect(s.value == (isReal ? 1 : nil) && s.isStuck == !isReal && lock.left == (isReal ? 1 : 0))
+        }
+    }
+
     // MARK: The lock
 
     private func lock(mark: Int32, preferences: Int32, _ d: UserDefaults) -> FirstUnlock {
@@ -88,6 +117,21 @@ struct FirstUnlockTests {
         #expect(lock(mark: ENOENT, preferences: ENOENT, d).state == .open)
         #expect(lock(mark: ENOENT, preferences: 0, d).state == .open)
         #expect(lock(mark: ENOENT, preferences: EPERM, d).state == .locked)
+    }
+
+    /// The first start after an update, begun before the unlock: no mark and no sign, but the file knows what must be there.
+    @Test func withoutAMarkTheDefaultsMustHaveWhatIsInTheirFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "first-unlock-\(UUID().uuidString)"), file = folder.appending(path: "x.plist"), d = defaults()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let l = FirstUnlock(mark: folder.appending(path: "unlocked"), preferences: file, defaults: d)
+        func write(_ values: [String: Any]) throws { try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0).write(to: file) }
+        try write(["AppleLanguages": ["de"]])
+        #expect(l.state == .open)
+        try write(["AppleLanguages": ["de"], SettingsStore.key: Data([1])])
+        #expect(l.state == .empty)
+        d.set(Data([1]), forKey: SettingsStore.key)
+        #expect(l.state == .open)
     }
 
     @Test func theMarkIsLeftWithItsSign() throws {
