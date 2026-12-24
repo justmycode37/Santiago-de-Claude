@@ -262,9 +262,10 @@ nonisolated final class TrainFormationStore: Sendable {
         let number = sameLine ? Int(t.number) ?? 0 : 0, platform = Self.digits(t.board.ref)
         func near(_ e: Board.Entry, _ s: Double) -> Bool { Self.parse(e.stop?.departure).map { abs($0.timeIntervalSince1970 - dep) < s } ?? false }
         var hit = number > 0 ? board.stationboard.first { Int($0.name ?? "") == number && near($0, 180) } : nil
-        if number <= 0 && sameLine {
+        let line = t.line.filter { !$0.isWhitespace } // ("IC 8" is "IC8" on the board)
+        if number <= 0 && sameLine && !line.isEmpty {
             hit = board.stationboard.first {
-                near($0, 60) && "\($0.category ?? "")\($0.number ?? "")" == t.line && !Self.digits($0.stop?.platform).isEmpty && Self.digits($0.stop?.platform) == platform
+                near($0, 60) && "\($0.category ?? "")\($0.number ?? "")" == line && !Self.digits($0.stop?.platform).isEmpty && Self.digits($0.stop?.platform) == platform
             }
         }
         guard let hit else { return nil }
@@ -285,11 +286,11 @@ nonisolated final class TrainFormationStore: Sendable {
         (t.operatorName, t.day) = (operatorName, day)
         return await formation(of: t)
     }
-    /// How full train `number` will be from `uic` on; throws where the station board could not be read.
-    func crowd(uic: String, number: String, departure: Date) async throws -> TrainCrowd? {
-        guard (Int(number) ?? 0) > 0 else { return nil }
+    /// How full a train will be from `uic` on: the one with this number, else (it is not always known) the one of this line that
+    /// leaves the platform in that minute. Throws where the station board could not be read.
+    func crowd(uic: String, number: String, line: String, platform: String, departure: Date) async throws -> TrainCrowd? {
         var t = Self.train(number, at: uic)
-        t.departure = departure.timeIntervalSince1970
+        (t.line, t.board.ref, t.departure) = (line, platform, departure.timeIntervalSince1970)
         return try await crowd(of: t)
     }
 

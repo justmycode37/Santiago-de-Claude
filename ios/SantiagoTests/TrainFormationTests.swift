@@ -241,6 +241,25 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertTrue(down.retry)
     }
 
+    /// A train without a number is found on the board by its line, platform and minute; without all three nothing is guessed.
+    func testCrowdingOfATrainWithoutANumber() async throws {
+        let at = Date(timeIntervalSince1970: 1_797_000_000), time = ISO8601DateFormatter().string(from: at)
+        func entry(_ category: String, _ line: String, _ platform: String, _ level: Int) -> String {
+            #"{"name":"20900","category":"\#(category)","number":"\#(line)","stop":{"departure":"\#(time)","platform":"\#(platform)","prognosis":{"capacity2nd":\#(level)}}}"#
+        }
+        web.answers["stationboard"] = ("{\"stationboard\":[\(entry("IC", "6", "7", 1)),\(entry("IC", "8", "4", 2)),\(entry("IC", "8", "7!", 3))]}", 200)
+        let s = store(), bern = bern
+        func crowd(_ line: String, _ platform: String, number: String = "", later: Double = 0) async throws -> Int? {
+            try await s.crowd(uic: bern, number: number, line: line, platform: platform, departure: at.addingTimeInterval(later))?.second
+        }
+        let here = try await crowd("IC8", "7AB"), other = try await crowd("IC 8", "4")
+        XCTAssertEqual(here, 3); XCTAssertEqual(other, 2)
+        let nowhere = try await crowd("IC8", ""), noLine = try await crowd("", "7"), later = try await crowd("IC8", "7", later: 120)
+        XCTAssertNil(nowhere); XCTAssertNil(noLine); XCTAssertNil(later)
+        let numbered = try await crowd("IC8", "7", number: "4711")
+        XCTAssertNil(numbered, "a number that is not on the board is another train")
+    }
+
     // MARK: - How long and how many answers are kept
 
     /// Counts how often each question is worked out.
