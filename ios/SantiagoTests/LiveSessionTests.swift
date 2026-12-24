@@ -129,9 +129,9 @@ final class LiveSessionTests: XCTestCase {
         return Fx.journey(id, [there, Town.ride(id, a, b, category: "IC", mode: .rail)].compactMap { $0 })
     }
     /// Until `is` holds, a few seconds at most.
-    private func until(_ what: String, _ holds: () async -> Bool) async {
+    private func until(_ what: @autoclosure () -> String, _ holds: () async -> Bool) async {
         for _ in 0..<500 { if await holds() { return }; try? await Task.sleep(for: .milliseconds(10)) }
-        XCTFail("never: \(what)")
+        XCTFail("never: \(what())") // (as it is by then)
     }
 
     func testAnAnswerForTheJourneyBeforeIsNotForTheNewOne() async throws {
@@ -881,7 +881,9 @@ final class LiveSessionTests: XCTestCase {
         await until("the whole journey is there") { shows("Aarau") && shows("Dietikon") }
         await until("it is at the step under way") { scrolled() > 200 }
         app.detent = .half
-        await until("that step alone again") { !shows("Aarau") && scrolled() < 5 }
+        await until("that step alone again") { !shows("Aarau") }
+        // (made small while the list still glides to the step under way)
+        await until("it is seen from its top, not from \(scrolled())") { scrolled() < 5 }
 
         // a part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide
         live.tracking.camera.pause()
