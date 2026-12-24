@@ -229,15 +229,20 @@ final class GroundMaker {
         }
 
         let due = seen != version || (isNew && (frame.time - asked > 0.08 || wanted.isEmpty))
+        var scanning = false
         if due, !isBusy {
-            (asked, seen, looked) = (frame.time, version, now)
             missing.removeAll(keepingCapacity: true)
             for w in wishes.prefix(48) {
-                if let pageShelf = shelf(for: w.key), !cacheMissed.contains(w.key), pageShelf.isOnDisk(w.key) != false { continue }
+                if let pageShelf = shelf(for: w.key), !cacheMissed.contains(w.key) {
+                    let onDisk = pageShelf.isOnDisk(w.key)
+                    if onDisk == true { continue }
+                    if onDisk == nil { scanning = true; continue }
+                }
                 for j in needs(kind, w.key) {
                     if let t = tiles[j] { t.used = count } else if !nothing.contains(j) { missing[j] = min(missing[j] ?? .infinity, w.rank) }
                 }
             }
+            if !scanning { (asked, seen, looked) = (frame.time, version, now) }
             let keys = Set(missing.keys)
             if keys != wanted || frame.time - told > 1 && !keys.isEmpty {
                 (wanted, told) = (keys, frame.time)
@@ -247,7 +252,7 @@ final class GroundMaker {
             }
             if tiles.count > 400 { for (k, _) in tiles.sorted(by: { $0.value.used < $1.value.used }).prefix(tiles.count - 300) { tiles[k] = nil } }
         }
-        if due, isBusy { return true }
+        if (due && isBusy) || scanning { return true }
         if isNew, !due { world.soon(0.09) }
         // (a buffer that comes back when its frame is done may be what the next page waits for)
         return !leaving.isEmpty && !wishes.isEmpty

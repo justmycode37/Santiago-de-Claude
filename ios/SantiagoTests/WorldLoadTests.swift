@@ -1191,11 +1191,7 @@ import Testing
         let busyFeed = TileFeed(folder: folder, fetch: { _ in try await Task.sleep(for: .seconds(5)); return (Data(), 200) })
         let busyCtx = WorldContext(gpu: gpu, feed: busyFeed)
         let busyMaker = GroundMaker()
-        busyMaker.styleHashes = precomputed
         #expect(busyMaker.build(gpu))
-        // Wait briefly for initial async TileShelf dir scan so `isOnDisk` knows the empty folder has no cache hit.
-        _ = busyMaker.prepare(.map(dark: false, decks: false), [], frame, busyCtx, isBusy: true)
-        try await Task.sleep(for: .milliseconds(30))
         let wantsNext = busyMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: coarseKey, rank: 10)], frame, busyCtx, isBusy: true)
         #expect(wantsNext && !busyFeed.isBusy, "GroundMaker.prepare must honour isBusy by deferring look/ask and requesting another frame")
         _ = busyMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: coarseKey, rank: 10)], frame, busyCtx, isBusy: false)
