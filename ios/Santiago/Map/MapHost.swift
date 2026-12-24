@@ -371,6 +371,7 @@ final class MapHost: NSObject {
             guard model.isAsleep else { return }
             (map.isHidden, model.isAsleep) = (false, false)
             travellerChanged()
+            world?.asleep(false)
             return
         }
         fallingAsleep = Task { [weak self] in
@@ -381,6 +382,7 @@ final class MapHost: NSObject {
             guard let self, !Task.isCancelled else { return }
             (map.isHidden, model.isAsleep) = (true, true)
         }
+            world?.asleep(true)
     }
 
     @objc private func shortOfMemory() { spare = [] }

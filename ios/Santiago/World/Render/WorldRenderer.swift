@@ -288,6 +288,15 @@ final class WorldRenderer {
         gpu.arena.shrink()
     }
 
+    /// Another page lies over the map and it draws no more frames: nothing is loaded, and what can be had again goes. What is in the picture
+    /// stays, so that it is there again in the first frame, all of it.
+    func sleep() {
+        context.feed.rest()
+        pausing?.cancel()
+        last = 0
+        shrink()
+    }
+
     /// The map is flat: nothing more is loaded, and after a while what can be had again goes.
     private func left() {
         context.feed.rest()

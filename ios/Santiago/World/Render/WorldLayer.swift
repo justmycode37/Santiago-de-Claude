@@ -175,7 +175,8 @@ final class WorldMap: MapWorld {
         return (r.middle, r.zoom)
     }
 
-    func fly(to c: CLLocationCoordinate2D, takes: Double) { renderer.fly(to: c, takes: takes) }
+    func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
+    func asleep(_ now: Bool) { if now { renderer.sleep() } else { layerNow?.setNeedsDisplay() } }
     func stop() { renderer.stop() }
 
     var highestPitch: Double { renderer.camera.map(renderer.highest) ?? MapZoom.pitch }
