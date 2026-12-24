@@ -382,7 +382,7 @@ final class JourneyStoreTests: XCTestCase {
         let live = LiveServices(app: app, defaults: defaults), window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: JourneyDetailScreen(journeyID: "a").environment(\.route, .journeyDetail("a"))
             .environment(app!).environment(store!).environment(app.settings).environment(SearchStore()).environment(FareStore(defaults: defaults))
-            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.onboard).environment(live.tracking).environment(live.reminders))
+            .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.onboard).environment(live.tracking).environment(live.reminders).environment(live.lastWay))
         window.isHidden = false
         defer { window.isHidden = true }
         for _ in 0..<500 where store.timeline?.rides.first?.trouble() == nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -995,7 +995,7 @@ final class JourneyStoreTests: XCTestCase {
     /// The store asks for the times of the trip under the same rule.
     func testATripIsKeptUpToDateOnlyInFront() {
         let search = SearchStore()
-        store.isCovered = { [app] in app!.hasCover(search) }
+        store.isCovered = { [app] in app!.isCovered(search) }
         XCTAssertFalse(store.isOpen)
         for route in [SheetRoute.journeys, .journeyDetail("a"), .tracking("a")] {
             app.path = [route]
