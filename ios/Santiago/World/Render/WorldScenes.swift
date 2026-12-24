@@ -41,6 +41,20 @@ enum WorldScenes {
         },
         // The live vehicles there; and what they cost while the map turns round and while it stands, drawn by the map and by the world (picture after 60 s).
         "world-traffic": { app, at in await show(app, at, isLive: true) },
+        // The same for a film: from 10 s on it is pushed quickly to and fro four times, then laid flat and tilted again twice.
+        "world-traffic-pan": { app, at in
+            await show(app, at, isLive: true)
+            try? await Task.sleep(for: .seconds(8))
+            let c = camera(at)
+            for i in 1...8 {
+                app.map.setCamera(center: LiveGeo.offset(c.center, east: i % 2 == 1 ? 250 : 0, north: i % 2 == 1 ? 60 : 0), duration: 0.7)
+                try? await Task.sleep(for: .seconds(0.9))
+            }
+            for i in 1...4 {
+                app.map.setCamera(pitch: i % 2 == 1 ? 0 : c.pitch, duration: 0.8)
+                try? await Task.sleep(for: .seconds(2))
+            }
+        },
         "world-traffic-meter": { app, at in await trafficMeter(app, at) },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
