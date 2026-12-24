@@ -23,6 +23,7 @@ extension PrimitiveButtonStyleConfiguration {
     /// felt, a moment later.
     func felt(_ h: Haptic? = .select) -> some View {
         Button(role: role) {
+            guard !TouchWatch.isSwipe else { return }
             trigger()
             if let h { Haptics.answer(h) }
         } label: { label }

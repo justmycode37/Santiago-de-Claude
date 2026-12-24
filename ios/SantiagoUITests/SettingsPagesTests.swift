@@ -29,7 +29,7 @@ final class SettingsPagesTests: XCTestCase {
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         XCTAssertTrue(search.waitForNonExistence(timeout: 10), "a swipe from the edge")
-        XCTAssertTrue(until { close.isHittable })
+        XCTAssertTrue(until { close.exists && close.isHittable }, "the finger has chosen the language it lay on")
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 10))
     }

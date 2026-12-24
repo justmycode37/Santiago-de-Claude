@@ -241,7 +241,7 @@ struct SetSwitch: View {
     init(_ icon: WebIcon?, _ title: Text, note: Text? = nil, isOn: Binding<Bool>) { (self.icon, self.title, self.note, _isOn) = (icon, title, note, isOn) }
 
     var body: some View {
-        Button { isOn.toggle() } label: {
+        Button { if !TouchWatch.isSwipe { isOn.toggle() } } label: {
             SetRow(icon, title, note: note) { SwitchKnob(isOn: isOn) }
         }
         .buttonStyle(SwitchPress())
@@ -259,7 +259,7 @@ struct WebSwitch: ToggleStyle {
     var zoom: CGFloat = 1
 
     func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
+        Button { if !TouchWatch.isSwipe { configuration.isOn.toggle() } } label: {
             HStack(spacing: 14) {
                 if !isAlone { configuration.label.frame(maxWidth: .infinity, alignment: .leading) }
                 SwitchKnob(isOn: configuration.isOn).scaleEffect(zoom).frame(width: 51 * zoom, height: 31 * zoom)
