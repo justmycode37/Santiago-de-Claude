@@ -52,7 +52,7 @@ struct PlacePicker: View {
         .presentationDetents([.large])
     }
 
-    private var title: LocalizedStringKey { end == .from ? "Start" : end == .via ? "Via stop" : "Destination" }
+    private var title: LocalizedStringKey { end == .from ? "Starting point" : end == .via ? "Via stop" : "Destination" }
     private var prompt: LocalizedStringKey {
         switch end {
         case .from: return asksForStart ? "Where do you start?" : "Search a start"

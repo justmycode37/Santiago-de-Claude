@@ -821,28 +821,6 @@
         }
       }
     },
-    "%@ lifts": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ Lifte"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ remontées"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ impianti"
-          }
-        }
-      }
-    },
     "%@ lifts open": {
       "localizations": {
         "de": {
@@ -927,6 +905,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ min di ritardo"
+          }
+        }
+      }
+    },
+    "%@ mountain lifts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Lifte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ remontées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ impianti"
           }
         }
       }
@@ -1239,6 +1239,28 @@
         }
       }
     },
+    "%@ ski lifts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Lifte"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ remontées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ impianti"
+          }
+        }
+      }
+    },
     "%@ steps": {
       "localizations": {
         "de": {
@@ -1507,6 +1529,28 @@
         }
       }
     },
+    "%@, bay %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, Kante %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, quai %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, corsia %2$@"
+          }
+        }
+      }
+    },
     "%@, changed from %@": {
       "localizations": {
         "de": {
@@ -1525,6 +1569,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@, modificato da %2$@"
+          }
+        }
+      }
+    },
+    "%@, pier %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, Steg %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, embarcadère %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, imbarcadero %2$@"
           }
         }
       }
@@ -3344,28 +3410,6 @@
         }
       }
     },
-    "1 lift": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 Lift"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 remontée"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "1 impianto"
-          }
-        }
-      }
-    },
     "1 lift open": {
       "localizations": {
         "de": {
@@ -3432,6 +3476,28 @@
         }
       }
     },
+    "1 mountain lift": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Lift"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 remontée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 impianto"
+          }
+        }
+      }
+    },
     "1 on the way, %@ away": {
       "localizations": {
         "de": {
@@ -3494,6 +3560,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "1 risultato"
+          }
+        }
+      }
+    },
+    "1 ski lift": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Lift"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 remontée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 impianto"
           }
         }
       }
@@ -14475,19 +14563,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ziel"
+            "value": "Beenden"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrivée"
+            "value": "Terminer"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arrivo"
+            "value": "Termina"
           }
         }
       }
@@ -14532,6 +14620,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Smettere di seguire questo viaggio?"
+          }
+        }
+      }
+    },
+    "End point": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrivo"
           }
         }
       }
@@ -26053,6 +26163,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rifugio"
+          }
+        }
+      }
+    },
+    "Mountain lift": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bergbahn"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remontée mécanique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impianto di risalita"
           }
         }
       }
@@ -40031,6 +40163,28 @@
         }
       }
     },
+    "Ski lift": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skilift"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remontée mécanique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impianto di risalita"
+          }
+        }
+      }
+    },
     "Ski route": {
       "localizations": {
         "de": {
@@ -41110,19 +41264,19 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start"
+            "value": "Starten"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Départ"
+            "value": "Démarrer"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Partenza"
+            "value": "Avvia"
           }
         }
       }
@@ -41365,6 +41519,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Partenza: %@. Ora tocca un ristorante o un impianto, o tieni premuto un punto sulle piste."
+          }
+        }
+      }
+    },
+    "Starting point": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Départ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partenza"
           }
         }
       }

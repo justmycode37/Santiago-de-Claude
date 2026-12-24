@@ -47,7 +47,7 @@ final class HikeMapLayer: MapLayer {
         shapes.append(MapShape(id: "trail", geometry: .lines(parts), stroke: UIColor(Palette.accent), width: .init([(9, 3), (16, 6)]), band: .journey, order: 2))
         surface.setShapes(shapes)
         var markers: [MapMarker] = []
-        for (id, name, at) in [("end", "End", line[line.count - 1]), ("start", "Start", line[0])] {
+        for (id, name, at) in [("end", "End point", line[line.count - 1]), ("start", "Starting point", line[0])] {
             var m = MapMarker(id: id, coordinate: at, icon: .hikeEnd(start: id == "start"))
             m.name = String(localized: String.LocalizationValue(name))
             m.nameStyle = MapNameStyle(size: 12, weight: .bold, sides: [.above, .below, .right, .left])

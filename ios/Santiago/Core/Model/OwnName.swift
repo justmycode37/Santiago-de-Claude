@@ -7,8 +7,8 @@ nonisolated enum OwnName: Hashable, Codable, Sendable {
     case kind(word: String)
     /// What it is and whose: "Pharmacy (Amavita)".
     case kindOf(word: String, name: String)
-    /// "Bern, platform 7"
-    case platform(stop: String, ref: String)
+    /// "Bern, platform 7", "Zytglogge, bay B"
+    case platform(stop: String, ref: String, of: QuayText.Kind)
     /// "Dropped pin"
     case pin
     /// "Start of hike", "Start of Oeschinensee"
@@ -26,7 +26,9 @@ nonisolated enum OwnName: Hashable, Codable, Sendable {
         switch self {
         case .kind(let word): AppText.string(word)
         case .kindOf(let word, let name): "\(AppText.string(word)) (\(name))"
-        case .platform(let stop, let ref): String(localized: "\(stop), platform \(ref)")
+        case .platform(let stop, let ref, .platform): String(localized: "\(stop), platform \(ref)")
+        case .platform(let stop, let ref, .bay): String(localized: "\(stop), bay \(ref)")
+        case .platform(let stop, let ref, .pier): String(localized: "\(stop), pier \(ref)")
         case .pin: String(localized: "Dropped pin")
         case .start(let hike): if let hike { String(localized: "Start of \(hike)") } else { String(localized: "Start of hike") }
         }
@@ -37,7 +39,7 @@ nonisolated enum OwnName: Hashable, Codable, Sendable {
         switch self {
         case .kind(let word): word
         case .kindOf(let word, let name): "\(word) (\(name))"
-        case .platform(let stop, let ref): "\(stop), platform \(ref)"
+        case .platform(let stop, let ref, let kind): "\(stop), \(kind.rawValue) \(ref)"
         case .pin: "Dropped pin"
         case .start(let hike): "Start of \(hike ?? "hike")"
         }

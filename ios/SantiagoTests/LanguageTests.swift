@@ -74,9 +74,9 @@ struct LanguageTests {
 
     /// A text alone that the translator takes for something else is asked in clearer words; what is filled in stays in its place.
     @Test(arguments: [
-        ("Board %@", "Ride departs at {1}"), ("Bay %@", "Bus platform {1}"), ("Platform %@", "Train platform {1}"), ("From other platforms:", "From other train platforms:"),
+        ("Board %@", "Ride departs at {1}"), ("Bay %@", "Stopping point {1}"), ("Platform %@", "Train platform {1}"), ("From other platforms:", "From other train platforms:"),
         ("Walk to tram platform B", "Walk to tram platform B"), ("Platform changed: %@ instead of %@", "Train platform changed: {1} instead of {2}"),
-        ("Change at the same bay", "Change at the same bus platform"), ("Coaches of the train", "Carriages of the train"), ("Leave now", "Depart now"),
+        ("Change at the same bay", "Change at the same stopping point"), ("Coaches of the train", "Carriages of the train"), ("Leave now", "Depart now"),
         ("Save", "Save it"), ("Run", "Ski slope"), ("Baby changing", "Baby changing table"), ("Head %@", "Go towards {1}"),
         ("Leave in %@", "Departure within {1}"), ("Leaves %@", "Departure at {1}"), ("Leaves towards the north", "Leaves towards the north"),
         ("Coach order is published about 3 hours before the train starts", "The positions of the train carriages are published about {1} hours before the train starts"),

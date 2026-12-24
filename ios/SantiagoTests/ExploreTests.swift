@@ -527,7 +527,7 @@ final class ExploreTests: XCTestCase {
     func testTheWords() {
         func facts(_ why: Suggestion.Why) -> String { ExploreText.facts(Suggestion(id: "ski:a", kind: .ski, name: "", why: why, at: bern, km: 1), now: winter) }
         XCTAssertEqual(facts(.lifts(open: 42, all: 60)), "42 lifts open")
-        XCTAssertEqual(facts(.lifts(open: nil, all: 24)), "Ski area · 24 lifts")
+        XCTAssertEqual(facts(.lifts(open: nil, all: 24)), "Ski area · 24 ski lifts")
         XCTAssertEqual(facts(.event(start: at("2027-01-14T14:00"), end: nil, venue: "Hall")), "Hall", "its start is at the end of the row")
         XCTAssertEqual(facts(.event(start: at("2027-01-14T08:00"), end: at("2027-01-14T12:00"), venue: "Hall")), "until 12:00 · Hall")
         XCTAssertEqual(facts(.hike(minutes: 195, light: at("2027-01-14T17:06"))), "Hike of 3 h 15 min")

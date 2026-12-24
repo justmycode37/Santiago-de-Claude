@@ -168,7 +168,7 @@ nonisolated enum KanteSearch {
 
     static func result(_ p: Platform, from: LatLon) -> SearchResult {
         let m = from.metres(to: p.position)
-        return SearchResult(ownName: .platform(stop: p.stop, ref: p.ref), subtitle: "\(platformMode[p.mode] ?? "Stop") · \(Distance.engine(m))", kind: .station,
+        return SearchResult(ownName: .platform(stop: p.stop, ref: p.ref, of: ["train", "cable"].contains(p.mode) ? .platform : p.mode == "boat" ? .pier : .bay), subtitle: "\(platformMode[p.mode] ?? "Stop") · \(Distance.engine(m))", kind: .station,
                             origin: .kante, position: p.position, distance: m)
     }
 

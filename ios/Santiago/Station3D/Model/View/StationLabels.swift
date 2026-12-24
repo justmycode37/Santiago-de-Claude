@@ -109,7 +109,7 @@ nonisolated enum StationLabels {
             add(.landmark, sh.name, sh.ring.reduce(.zero, +) / Double(sh.ring.count), sh.base, 20, up: 1.5, near: 220)
         }
         if let route = plan.route, let a = route.points.first, let b = route.points.last {
-            add(.start, String(localized: "Start"), a.xy, plan.z(a.level), 100, up: 3.2)
+            add(.start, String(localized: "Starting point"), a.xy, plan.z(a.level), 100, up: 3.2)
             add(.end, endName(route.toStop), b.xy, plan.z(b.level), 100, up: 3.2)
             for q in plan.model.pois where used.contains(plan.levels.floor(of: q.level)) && plan.distanceToWay(q.xy) <= 35 {
                 let (name, symbol) = facility(q.kind)

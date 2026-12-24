@@ -14,7 +14,7 @@ final class OwnNameTests: XCTestCase {
         folder = URL.temporaryDirectory.appending(path: "own-names-\(UUID().uuidString)")
         let german = folder.appending(path: "de.lproj"), english = folder.appending(path: "en.lproj")
         for f in [german, english] { try FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
-        let words = ["Public toilet": "Öffentliches WC", "Pharmacy": "Apotheke", "Dropped pin": "Gesetzte Nadel", "%@, platform %@": "%1$@, Gleis %2$@",
+        let words = ["Public toilet": "Öffentliches WC", "Pharmacy": "Apotheke", "Dropped pin": "Gesetzte Nadel", "%@, platform %@": "%1$@, Gleis %2$@", "%@, bay %@": "%1$@, Kante %2$@", "%@, pier %@": "%1$@, Steg %2$@",
                      "Start of hike": "Start der Wanderung", "Start of %@": "Start von %@", "Supermarkets": "Supermärkte"]
         try words.map { "\"\($0)\" = \"\($1)\";" }.joined(separator: "\n").write(to: german.appending(path: "Localizable.strings"), atomically: true, encoding: .utf8)
         try "".write(to: english.appending(path: "Localizable.strings"), atomically: true, encoding: .utf8)
@@ -34,7 +34,8 @@ final class OwnNameTests: XCTestCase {
     func testEachNameInBothLanguages() {
         let names: [(OwnName, String, String)] = [
             (.kind(word: "Public toilet"), "Public toilet", "Öffentliches WC"), (.kindOf(word: "Pharmacy", name: "Amavita"), "Pharmacy (Amavita)", "Apotheke (Amavita)"),
-            (.platform(stop: "Bern", ref: "7"), "Bern, platform 7", "Bern, Gleis 7"), (.pin, "Dropped pin", "Gesetzte Nadel"),
+            (.platform(stop: "Bern", ref: "7", of: .platform), "Bern, platform 7", "Bern, Gleis 7"),
+            (.platform(stop: "Zytglogge", ref: "B", of: .bay), "Zytglogge, bay B", "Zytglogge, Kante B"), (.platform(stop: "Thun", ref: "2", of: .pier), "Thun, pier 2", "Thun, Steg 2"), (.pin, "Dropped pin", "Gesetzte Nadel"),
             (.start(hike: nil), "Start of hike", "Start der Wanderung"), (.start(hike: "Aletsch"), "Start of Aletsch", "Start von Aletsch"),
         ]
         for (name, english, german) in names {
