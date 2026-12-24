@@ -25,6 +25,9 @@ enum MapStyle: String {
         }
     }
 
+    /// The source of the satellite's pictures in its file.
+    nonisolated static let pictures = "swissimage_wmts"
+
     /// The place in the file between the ground and its names: the layers' lines and areas lie right under it.
     static let shapes = "slot-shapes"
     /// A layer that begins at this zoom is never drawn.

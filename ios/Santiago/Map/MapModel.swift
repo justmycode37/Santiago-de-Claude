@@ -79,6 +79,9 @@ final class MapModel {
         }
     }
 
+    /// Counts the times the satellite's pictures did not come (`PictureWatch`): the page says so. `MapHost` counts.
+    var picturesMissed = 0
+
     /// The parts of the map the top bar and the sheet cover, from the screen's edges. The middle of the map, what `fit`
     /// fits into and the map's source keep clear of them. The shell sets it while the sheet moves.
     var insets = UIEdgeInsets(top: 60, left: 0, bottom: 280, right: 0) {

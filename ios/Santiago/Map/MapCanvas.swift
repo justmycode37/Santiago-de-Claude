@@ -21,6 +21,12 @@ final class MapCanvasView: UIView {
     init() {
         #if DEBUG
         ShaderTimes.watch()
+        // (`dev.sh shot map-satellite:… … -- -santiago.map.offline YES`: the map's requests go to a port of the phone where nobody answers)
+        if UserDefaults.standard.bool(forKey: "santiago.map.offline") {
+            let none = URLSessionConfiguration.ephemeral
+            none.connectionProxyDictionary = ["HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": 9]
+            MLNNetworkConfiguration.sharedManager.sessionConfiguration = none
+        }
         #endif
         // (it starts with a size, as MapLibre does not like none, and with nothing on it: the first style is to be heard of)
         map = GroundMap(frame: CGRect(x: 0, y: 0, width: 402, height: 874), styleJSON: MapStyle.empty)
@@ -104,8 +110,16 @@ final class MapHandle: UIView {
         isUserInteractionEnabled = false
         isAccessibilityElement = true
         accessibilityTraits = .adjustable
-        accessibilityLabel = String(localized: "Map")
-        accessibilityHint = String(localized: "Swipe up or down to zoom, with three fingers to move the map.")
+    }
+
+    // (asked for each time: the app's language can change while the map is there)
+    override var accessibilityLabel: String? {
+        get { String(localized: "Map") }
+        set {}
+    }
+    override var accessibilityHint: String? {
+        get { String(localized: "Swipe up or down to zoom, with three fingers to move the map.") }
+        set {}
     }
 
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
@@ -138,12 +152,14 @@ final class MarkerBoard: UIView {
 final class MapCredit: UIButton {
     private let backing = UIImageView()
     private var shown: MapTheme?
-    private static let sources = [("© swisstopo", "https://www.swisstopo.admin.ch/en"), ("MapLibre", "https://maplibre.org")]
+    /// The ground is swisstopo's, the places, slopes and ways on it are OpenStreetMap's.
+    private static let words = "© swisstopo, OpenStreetMap"
+    private static let sources = [("© swisstopo", "https://www.swisstopo.admin.ch/en"), ("© OpenStreetMap contributors", "https://www.openstreetmap.org/copyright"), ("MapLibre", "https://maplibre.org")]
 
     init() {
         super.init(frame: .zero)
         addSubview(backing)
-        accessibilityLabel = Self.sources[0].0
+        accessibilityLabel = Self.words
         showsMenuAsPrimaryAction = true
         menu = UIMenu(children: Self.sources.map { name, address in
             UIAction(title: name) { _ in if let url = URL(string: address) { UIApplication.shared.open(url) } }
@@ -164,7 +180,7 @@ final class MapCredit: UIButton {
     func show(_ theme: MapTheme) {
         guard theme != shown else { return }
         shown = theme
-        setImage(MapNameStyle(size: 10, weight: .regular, ink: 0x515151, darkInk: 0xBDBDBD, maxWidth: 220).image(Self.sources[0].0, theme), for: .normal)
+        setImage(MapNameStyle(size: 10, weight: .regular, ink: 0x515151, darkInk: 0xBDBDBD, maxWidth: 220).image(Self.words, theme), for: .normal)
         sizeToFit()
         backing.image = Self.backing(bounds.size, theme)
         backing.frame = bounds.insetBy(dx: -Self.fade, dy: -Self.fade)

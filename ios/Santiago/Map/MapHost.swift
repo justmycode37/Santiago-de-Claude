@@ -3,6 +3,7 @@ import MapKit
 import MapLibre
 import Metal
 import UIKit
+import os
 
 /// The map view itself: the one place that talks to MapLibre. `MapModel` tells it where to go, layers what to draw; it
 /// tells them what the map shows and what the traveller did to it.
@@ -366,6 +367,9 @@ final class MapHost: NSObject {
 
     // MARK: What it looks like
 
+    /// (asked from MapLibre's threads)
+    private nonisolated let pictures = OSAllocatedUnfairLock(initialState: PictureWatch())
+
     private var ground: MapStyle
     /// The style's own layers are there: ours can go between them.
     private var style: MLNStyle?
@@ -386,6 +390,7 @@ final class MapHost: NSObject {
         world?.themeChanged(now)
         if MapStyle(now) != ground {
             ground = MapStyle(now)
+            pictures.withLock { $0 = PictureWatch() }
             view.cover(nil)
             style = nil
             shapes.forEach { $0.forget() }
@@ -733,8 +738,8 @@ final class MapHost: NSObject {
     private var namesQueued = false
     private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
-    /// Seconds from one layout to the next while the map moves: in the world, where they are of the ground's names too, as on MapLibre's own (0.3).
-    private var namesOften: Double { showsFlat ? 0 : 0.25 }
+    /// Seconds from one layout to the next while the map moves, about as on MapLibre's own (0.3). (Once it rests they are laid out at once.)
+    private static let namesOften = 0.25
 
     /// For the vehicles once they are the world's: where the names and signs are that go before their labels: of what is chosen, the traveller's own, and who the map is from. Points of the map's view, as of the last layout.
     var firstLabels: [CGRect] { zip(placed.items, placed.sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] } + placed.reserved }
@@ -747,7 +752,7 @@ final class MapHost: NSObject {
         guard !namesQueued else { return }
         namesQueued = true
         Task { @MainActor [weak self] in
-            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + namesOften - CACurrentMediaTime()))) }
+            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + Self.namesOften - CACurrentMediaTime()))) }
             self?.namesQueued = false
             self?.placeNames()
         }
@@ -1170,12 +1175,28 @@ extension MapHost: MLNMapViewDelegate {
     /// (some of it did not come: better what there is than nothing)
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) { view.lift() }
 
-    #if DEBUG
-    /// (from whichever thread works on the tile; for the scene `world-hide`)
+    /// (from whichever thread works on the tile)
     nonisolated func mapView(_ mapView: MLNMapView, tileDidTriggerAction operation: MLNTileOperation, x: Int, y: Int, z: Int, wrap: Int, overscaledZ: Int, sourceID: String) {
+        #if DEBUG
         TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
+        #endif
+        guard sourceID == MapStyle.pictures else { return }
+        switch operation {
+        case .loadFromCache, .loadFromNetwork: pictures.withLock { $0.came(fromNetwork: operation == .loadFromNetwork) }
+        case .requestedFromNetwork, .error:
+            guard pictures.withLock({ $0.asked(at: CACurrentMediaTime()) }) else { return }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(PictureWatch.patience + 0.1))
+                self?.missPictures()
+            }
+        default: break
+        }
     }
-    #endif
+
+    private func missPictures() {
+        guard ground == .satellite, !model.isAsleep, pictures.withLock({ $0.isDue(at: CACurrentMediaTime()) }) else { return }
+        model.picturesMissed += 1
+    }
 
     func mapView(_ mapView: MLNMapView, viewFor annotation: any MLNAnnotation) -> MLNAnnotationView? {
         let v = MLNAnnotationView(annotation: annotation, reuseIdentifier: nil)

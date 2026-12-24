@@ -1992,6 +1992,7 @@
 {"key":"The piste map did not load."},
 {"key":"The piste map of %@, from its lift company"},
 {"key":"The ramp"},
+{"key":"The satellite view could not be loaded."},
 {"key":"The search works again once you’re online."},
 {"key":"The server stores none of these requests. Cloudflare may keep its own records."},
 {"key":"The shared connection is no longer offered."},
