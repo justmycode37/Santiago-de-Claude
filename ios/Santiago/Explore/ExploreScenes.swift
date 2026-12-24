@@ -19,6 +19,9 @@ enum ExploreScenes {
 
     private(set) static var isNowhere = false
 
+    /// In the scene "timetable-stand-in" (for SantiagoUITests) every list on Explore has these rows, and nothing is suggested over the tiles.
+    static let standIn: [ExploreRow]? = DebugScene.requested?.name == "timetable-stand-in" ? (1...40).map { ExploreRow(id: "\($0)", title: "Place \($0)", line: "") } : nil
+
     private static func show(_ app: AppModel, _ at: String, _ on: [Addon]) {
         if let time = AppClock.parse(at) { AppClock.shared.start(at: time) }
         for a in Addon.allCases { if on.contains(a) { OutdoorScenes.addons?.install(a) } else { OutdoorScenes.addons?.remove(a) } }
