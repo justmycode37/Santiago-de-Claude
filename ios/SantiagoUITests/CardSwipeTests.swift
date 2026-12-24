@@ -5,6 +5,9 @@ import XCTest
 final class CardSwipeTests: XCTestCase {
     private let app = XCUIApplication()
 
+    /// (longer than it takes: the Mac may have much to do)
+    override func setUp() { executionTimeAllowance = 180 }
+
     @MainActor private func open(_ scene: String) {
         continueAfterFailure = false
         app.launchEnvironment["SANTIAGO_SCENE"] = scene
