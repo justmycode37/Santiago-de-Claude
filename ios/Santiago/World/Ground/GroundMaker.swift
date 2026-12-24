@@ -70,6 +70,11 @@ final class GroundMaker {
         return page.level < 10 ? [TileQueue.Job(source: sources[1], key: k)] : [TileQueue.Job(source: sources[1], key: k), TileQueue.Job(source: sources[2], key: k)]
     }
 
+    /// That page cannot be had for now: one of its tiles was asked for in vain.
+    func lacks(_ kind: Kind, _ page: TileKey, _ feed: TileFeed) -> Bool {
+        !sources.isEmpty && needs(kind, page).contains { feed.hasFailed($0) && tiles[$0] == nil && !nothing.contains($0) }
+    }
+
     func prepare(_ kind: Kind, _ wishes: [GroundPages.Wish], _ frame: WorldFrame, _ world: WorldContext, isBusy: Bool) -> Bool {
         let feed = world.feed, count = world.gpu.ring.frame
         if sources.isEmpty {

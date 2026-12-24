@@ -90,6 +90,9 @@ nonisolated struct TileQueue: Sendable {
         return (failed.filter { wishes[$0.key] != nil && !running.contains($0.key) }.map { max($0.value.until, pauses[$0.key.source] ?? 0) } + pauses.filter { some.contains($0.key) }.map(\.value)).min()
     }
 
+    /// It was asked for in vain, and has not come since.
+    func hasFailed(_ job: Job) -> Bool { failed[job] != nil }
+
     /// The network is back: what failed is asked for at once.
     mutating func again() { failed = [:] }
 
