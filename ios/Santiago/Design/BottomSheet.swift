@@ -501,10 +501,22 @@ private final class SheetPan: UIGestureRecognizer, UIGestureRecognizerDelegate {
         let at = finger.location(in: sheet.view)
         switch sheet.turn(dx: at.x - start.x, dy: at.y - start.y, on: finger.view) {
         case .wait: break
-        case .mine: state = .began
+        case .mine:
+            state = .began
+            takeFinger()
         case .notMine: state = .failed
         }
     }
+
+    /// A button that is touched has begun already: it lets go now, and does nothing.
+    private func takeFinger() {
+        guard let view, let others = finger?.gestureRecognizers else { return }
+        for g in others where g !== self && g.isEnabled && g.view?.isDescendant(of: view) == true {
+            g.isEnabled = false
+            g.isEnabled = true
+        }
+    }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let finger, touches.contains(finger) else { return }
