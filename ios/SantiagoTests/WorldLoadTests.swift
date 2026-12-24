@@ -362,4 +362,95 @@ import Testing
         let h = try #require(warm.height(at: mid))
         #expect(h > 530 && h < 640)
     }
+
+    // MARK: Piece 4 — Kept rendered ground pages (LZ4) + background prefetch
+
+    /// `GroundMaker` caches rendered map pages on disk (LZ4) and unpacks them on a subsequent offline visit without fetching or decoding vector tiles.
+    @Test @MainActor func groundMakerUnpacksCachedPagesWithoutVectorTiles() async throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        GroundDrawing.folder = RepoFiles.root.appending(path: "ios/Santiago/Resources/Data/Map")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ground-cache-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1)
+        let pageKey = TileKey(14, Int(LocalFrame.x(bern.longitude) * Double(1 << 14)), Int(LocalFrame.y(bern.latitude) * Double(1 << 14)))
+        let wishes = [GroundPages.Wish(key: pageKey, rank: 10)]
+        let kind = GroundMaker.Kind.map(dark: false, decks: false)
+
+        // Minimal valid MVT containing an empty "landcover" layer so VectorSource.decode produces a real TileBlob.
+        let minimalPbf = Data([0x1a, 0x0b, 0x0a, 0x09]) + Data("landcover".utf8)
+        let coldFeed = TileFeed(folder: folder, fetch: { _ in (minimalPbf, 200) })
+        let coldCtx = WorldContext(gpu: gpu, feed: coldFeed)
+        let coldMaker = GroundMaker()
+        #expect(coldMaker.build(gpu))
+        var coldReady: (key: TileKey, buffer: any MTLBuffer)?
+        for _ in 0..<200 where coldReady == nil {
+            coldFeed.deliver()
+            _ = coldMaker.prepare(kind, wishes, frame, coldCtx, isBusy: false)
+            coldReady = coldMaker.next(wishes)
+            if coldReady == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(coldReady?.key == pageKey)
+        // Wait for the detached LZ4 packPage task to persist the rendered page file on disk.
+        let pageFile = folder.appending(path: "ground-page-2-2/\(pageKey.level)-\(pageKey.x)-\(pageKey.y)")
+        for _ in 0..<200 where !FileManager.default.fileExists(atPath: pageFile.path) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(FileManager.default.fileExists(atPath: pageFile.path))
+
+        // Open a brand-new maker + offline feed on the same folder (with vector tiles deleted) to prove LZ4 page cache serves it alone.
+        for sub in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            where sub.lastPathComponent.hasPrefix("base-") || sub.lastPathComponent.hasPrefix("relief-") {
+            try? FileManager.default.removeItem(at: sub)
+        }
+        let warmFeed = TileFeed(folder: folder, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        let warmCtx = WorldContext(gpu: gpu, feed: warmFeed)
+        let warmMaker = GroundMaker()
+        #expect(warmMaker.build(gpu))
+        var warmReady: (key: TileKey, buffer: any MTLBuffer)?
+        for _ in 0..<200 where warmReady == nil {
+            warmFeed.deliver()
+            _ = warmMaker.prepare(kind, wishes, frame, warmCtx, isBusy: false)
+            warmReady = warmMaker.next(wishes)
+            if warmReady == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(warmReady?.key == pageKey)
+        #expect(warmFeed.counts.network == 0 && warmFeed.counts.failed == 0 && warmFeed.counts.disk == 0)
+    }
+
+    /// `WorldPrefetch` deduplicates nearby places, skips non-Swiss locations, keeps ranks strictly behind visible tiles (>= 50_000), and disables completely in Low Data Mode.
+    @Test @MainActor func prefetchPlansSwissPlacesAndStopsInLowDataMode() async throws {
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let bernNearby = CLLocationCoordinate2D(latitude: 46.9495, longitude: 7.4395) // ~75 m away -> deduplicated
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let tokyo = CLLocationCoordinate2D(latitude: 35.6762, longitude: 139.6503) // outside Switzerland -> skipped
+
+        let plan = WorldPrefetch.plan(places: [bern, bernNearby, tokyo, zurich], sets: .built, index: WorldIndex.app)
+        #expect(!plan.isEmpty)
+        #expect(plan.base.count == 2 && plan.relief.count == 2)
+        #expect(plan.land.allSatisfy { $0.rank >= 50_000 })
+        #expect(plan.base.allSatisfy { $0.rank >= 50_000 })
+        #expect(plan.buildings.allSatisfy { $0.rank >= 50_000 })
+        // Higher-priority place (Bern) ranks strictly before lower-priority place (Zürich).
+        let bernBase = plan.base.first { $0.key == TileKey(14, Int(LocalFrame.x(bern.longitude) * Double(1 << 14)), Int(LocalFrame.y(bern.latitude) * Double(1 << 14))) }
+        let zurichBase = plan.base.first { $0.key == TileKey(14, Int(LocalFrame.x(zurich.longitude) * Double(1 << 14)), Int(LocalFrame.y(zurich.latitude) * Double(1 << 14))) }
+        #expect((bernBase?.rank ?? .infinity) < (zurichBase?.rank ?? 0))
+
+        // Low Data Mode must make zero network requests.
+        let folder = FileManager.default.temporaryDirectory.appending(path: "prefetch-lean-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fetched = OSAllocatedUnfairLock(initialState: 0)
+        let feed = TileFeed(folder: folder, fetch: { _ in
+            fetched.withLock { $0 += 1 }
+            return (Data(), 404)
+        })
+        let prefetch = WorldPrefetch(feed: feed, sets: .built)
+        prefetch.setNetwork(offline: false, lean: true)
+        prefetch.setDestination(bern)
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(fetched.withLock { $0 } == 0 && !feed.isBusy)
+        prefetch.stop()
+    }
 }

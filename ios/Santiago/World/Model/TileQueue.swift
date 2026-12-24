@@ -9,7 +9,7 @@ nonisolated struct TileKey: Hashable, Sendable {
 /// What to load next, of all sources together: the logic of `TileFeed`, without a clock, a network or a disk.
 nonisolated struct TileQueue: Sendable {
     struct Job: Hashable, Sendable { var source: Int, key: TileKey }
-    struct Wish: Sendable {
+    struct Wish: Equatable, Sendable {
         var key: TileKey
         /// Small ones first, across all sources: how far away it is, in the measure of `rank(…)`.
         var rank: Float
