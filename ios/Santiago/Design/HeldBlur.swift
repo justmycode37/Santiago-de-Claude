@@ -30,6 +30,8 @@ final class HeldBlur: UIVisualEffectView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    isolated deinit { animator?.stopAnimation(true) }
+
     /// How much of it is there on the way from one side to the other, evenly spaced.
     func fade(from start: CGPoint, to end: CGPoint, _ shares: [CGFloat]) {
         guard let g = fade.layer as? CAGradientLayer else { return }
@@ -45,8 +47,9 @@ final class HeldBlur: UIVisualEffectView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        // (one that begins on its way, while SwiftUI is placing its views, would be all there at once: a moment later)
-        if isStill || radius < 0.05 { hold() } else { DispatchQueue.main.async { [weak self] in self?.hold() } }
+        // (one that begins on its way, while SwiftUI is placing its views, would be all there at once: a moment later. Out of the window it ends
+        // now: a moment later the view may be gone, and UIKit ends the app when an animation is let go that stands still)
+        if window == nil || isStill || radius < 0.05 { hold() } else { DispatchQueue.main.async { [weak self] in self?.hold() } }
     }
 
     @objc private func hold() {
