@@ -34,9 +34,9 @@ struct TripForm: View {
         HStack(spacing: 0) {
             pin(end).padding(.trailing, 3)
             if isTyped(end) {
-                SearchInput(prompt: prompt(end), label: label(end)).id(end)
+                SearchInput(prompt: prompt(end), label: label(end)).frame(minHeight: height).id(end)
             } else {
-                Button { search.begin(end) } label: { said(end).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                Button { search.begin(end) } label: { said(end).frame(maxWidth: .infinity, minHeight: height, alignment: .leading).contentShape(Rectangle()) }
                     .buttonStyle(.feltPlain)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(label(end))
@@ -47,8 +47,9 @@ struct TripForm: View {
             if isTyped(end) ? !search.query.isEmpty : name(end) != nil { clear(end) }
         }
         .padding(.leading, isHome ? 7 : 3)
-        .frame(minHeight: isHome ? 54 : 46)
+        .frame(minHeight: height)
     }
+    private var height: CGFloat { isHome ? 54 : 46 }
 
     private func name(_ end: SearchField) -> String? {
         guard isPlan else { return nil }
@@ -161,7 +162,6 @@ private struct SearchInput: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .onSubmit { search.submitTyped() }
-            .frame(maxHeight: .infinity)
             .onAppear {
                 isTyping = true
                 let text = search.query
