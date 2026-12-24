@@ -115,9 +115,12 @@ World/
   `prepare(frame)` chooses what is drawn (on the main thread, at most 0.3 ms, no allocation), `encode(pass, encoder)` draws it.
   Parts do not know each other. What they need of each other goes through `WorldFrame`: `ground.height(at:)`, `ground.texture`, `look`.
 - **`TileFeed`** (Model + Ground): one scheduler for all sources. Wanted tiles by priority (nearness, middle of the screen, the
-  camera's way), at most 6 requests and 2 decoders at a time (houses and trees, which take long to decode, have 2 of their own and half of the places at most: `TileSource.isSlow`), given up when no longer wanted, asked again with growing pauses, empty tiles
-  remembered. Each tile is decoded **once** and written to disk in our own format, which is read in the background and
-  copied to the GPU the next time. Parts only give it an address, a decoder and a size.
+  camera's way), split into a local lane (disk and bundled tiles, up to 8 at once, never waiting behind the network) and a per-host HTTP/2 network lane
+  (up to 16 on `3d.geo.admin.ch` with 4 reserved and 8 at most for slow sources, 8 each on `vectortiles` and `wmts`, 24 at most in all; capped at 6 in Low Data Mode).
+  Four decoders run for fast sources and two of their own for houses and trees (`TileSource.isSlow`), given up when no longer wanted, asked again with growing pauses, empty tiles
+  remembered with coalesced 403 proof checks. A bundled availability index (`world-index.bin`, 0.5 MB, `ios/scripts/make-world-index.py`) skips absent building, tree and terrain tiles
+  without asking the network, and steps aside automatically whenever swisstopo moves to a new release day or terrain version. Each tile is decoded **once** and written asynchronously
+  to disk in our own format (immediately visible via an in-memory journal), read in the background and copied to the GPU the next time. Parts only give it an address, a decoder and a size.
 - **`Budget`** (Model): what a frame may cost, see below.
 
 ### How a part hangs in
@@ -184,7 +187,7 @@ of land, tiles cut into 4 × 4 parts for culling. The meshes stay irregular (Lau
 
 Out to the horizon; over the last 22 km before the data ends the land goes over into haze. From afar slopes are shaded as if they were steeper (up to 2.6 times from 90 km), as on maps
 of small scale. An overview of all of Switzerland (levels 6 to 9, 202 tiles, 2.2 MB, `ios/scripts/make-land-overview.py`; it asks for the newest day, too, and writes nothing if the service refuses or tiles are missing) is in the app: the first tilt shows mountains at once, and
-without a connection.
+without a connection. On frames that ask for tiles, missing terrain subtrees are predicted breadth-first in parallel (ranked behind near buildings, paused at 32 buffered children and resumed at 16 so stalled parents never churn), and finished GPU-layout meshes are kept on disk (`land-gpu`, 120 MB within the 250 MB land disk limit; validated off-main, published only once their parent is in place, with their height `LandSheet` opened off the main thread).
 
 ### What lies on the land
 **Pages**: a quadtree of 512 px squares on Mercator's map, of the level the screen needs at each place, all in one texture array with mipmaps. (First
@@ -205,7 +208,9 @@ planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60�
 - One lookup from a place to its page, used by the land and by the roofs: with satellite pictures every roof has its real photo, at no extra cost.
 
 The normal map in it is **drawn from the flat map's own style**: `ground-light.json` and `ground-dark.json` and swisstopo's vector tiles, their rules worked out for the zoom a page
-is seen at, painted with CoreGraphics on a background thread (one at a time), given up when the page is no longer wanted. So there is one place for colours and widths, and the ground
+is seen at, painted with CoreGraphics in parallel across four background workers (at most two parsed vector tiles each, eight in all), given up when the page is no longer wanted.
+Finished pages are kept on disk compressed with LZ4 (`ground-page`, 20 MB per look within the 120 MB base map disk limit, keyed by precomputed hashes of the style files, `bridges.bin` and the app build;
+levels below 17 share the bridge-free coarse shelf so warm starts read them before bridges are open). So there is one place for colours and widths, and the ground
 does not change as the map tilts. Names, icons and patterns are left out. `GroundStyle.world` adds what makes mountains of white cloth, very quietly: swisstopo's rock drawing
 (`hachure`), scree, glaciers as the lightest tone; and it takes the outlines of houses back to a breath, for where no building has come yet. Water is marked in the page's fourth
 channel and mirrors the sky a little at a flat angle; it does not move. Satellite comes from SWISSIMAGE tiles, four to a page.
@@ -386,7 +391,7 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Uploads | ≤ 1 MB a frame, by blit or shared buffers |
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
-| App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 16.2: stations 5.6, tracks 1.3, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
+| App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 16.7: stations 5.6, tracks 1.3, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3, availability index (`world-index.bin`) 0.5. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
 | At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`), but for the first picture behind another page (above) |
 
 **Few draws first.** The limit of draws is the phone's own (`Budget.room`): it begins with 450, and gets 150 more, up to 900, for every 3 s of moving frames that were nearly full of them, on time, and took the graphics
@@ -414,7 +419,7 @@ range over two or three runs: on a busy one its clock jumps and the same frames 
 - **Lighter land** (`Budget.Quality.isLight`, `Budget.light`): some 220,000 triangles of land instead of 380,000 (in a flight up to 250,000), trees up to 80,000 triangles and thinner the further away, and on rock only the main
   strokes. It is the third step for late frames, and where a warm phone or Low Power Mode starts. All of it goes and comes little by little: the strokes in half a second, land and trees by a few per cent a frame. The radius of
   buildings stays. In the table it is measured with the step before it, at 85 % resolution, as the app has it then.
-- **One thing a frame** (`GroundMaker.prepare`): begin a page, find out which tiles are missing, or ask for them; none of it, and one look at the heights instead of six, in a frame in which the land asks for its own tiles.
+- **Spread across frames** (`GroundMaker.prepare`): up to four background workers draw or unpack cached pages in parallel, while looking for missing tiles and asking the feed are skipped (and deferred to the next frame, with one look at heights instead of six) in any frame in which the land asks for its own tiles (`isBusy`). Land prediction runs only on frames that ask.
 - With one part after the other switched off, trees cost at most 0.1 ms. Of the land in the mountains about a quarter is the ground's picture.
 - The strokes on rock are worked out only where one is, and are gone before they are thinner than a pixel: 1.1 ms instead of 1.7 where a wall fills the screen, 0.1 instead of 1.5 from some kilometres away (at the graphics chip's low clock).
 
@@ -424,8 +429,8 @@ until then the renderer runs on macOS into a texture, with fixed cameras and sto
 ## Threads, memory, and when things go wrong
 
 **Threads.** The state of the world (`WorldRenderer`, the parts, their stores) lives on the main actor, as MapLibre draws there. A frame does arithmetic and writes commands, nothing else.
-Loading, reading from the disk, decoding, making the meshes and drawing the ground's pages run in the background and hand over finished bytes (`TileBlob`), at most 1 MB a frame
-(`TileFeed.deliver`): six loads and two decoders at a time, two more for houses and trees; a tile that several parts want (ground, names and trees all read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
+Loading, reading from the disk, decoding, making the meshes and drawing the ground's pages run in the background and hand over finished bytes (`TileBlob`), at most 1 MB a frame for GPU-uploading sources
+(`TileFeed.deliver`; vector and photo tiles for background drawing pass without waiting behind GPU uploads): up to 8 local loads, up to 24 per-host HTTP/2 network loads (16 on `3d.geo.admin.ch` with 4 reserved and 8 max for `isSlow`, 8 each on `vectortiles` and `wmts`, capped at 6 in Low Data Mode), four fast decoders and two for houses and trees, and four ground page workers; a tile that several parts want (ground, names and trees all read the base map) is loaded and decoded once. What the graphics chip still reads is not written to: small numbers go through four buffers in turn (`WorldRing`), and memory given
 back is handed out again only after the frame that last read it is done (`WorldArena.sweep`).
 
 **Memory.** Solid things share one store in blocks of 16 MB, 192 MB at most; within it land may have 96 (with the grids that say how high it is; the tiles themselves are mapped from the disk), buildings 96, trees 24, stations 28 and stops 8 MB; landmarks, bridges and the lines take what they need. Together that is more than there is, so when somebody finds no room (`WorldArena.isShort`) land and buildings each give back 16 MB of what is not in the picture, every two seconds at most, and who went without asks again (`WorldPart.makeRoom`). Is all there is in the picture, they ask after 4, 8, 16, 32 s while the map stands still, so that it comes to rest (`WorldArena.pause`). The ground's pages have 48 MB, 64 on a phone with
@@ -437,8 +442,8 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 | Memory warning, or the app goes to the background | each part gives back what is not in the picture, land goes down to half its limit, the pictures drawn into go, too, and empty blocks are freed, once more after the last frame that read them; the rest comes back from the disk |
 | In the background | MapLibre draws no frames, so nothing is asked for or handed over; loads under way end and are kept |
 | No network | what is on the disk, else coarser land; all of Switzerland is in the app coarsely, and the landmarks. What failed is asked for again after 2, 4, 8, 16, 30 s, and at once when the network is back. When the last try is over the map gets a frame, so what waited for it goes on without |
-| 429, or 503 with `Retry-After` | the service is asked nothing for as long as it says, five minutes at most |
-| Low Data Mode | buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
+| 429, or 503 | 429 and 503 with `Retry-After` pause the whole host for as long as it says (five minutes at most); bare 503 backs off that tile and pauses the host starting at 2 s (doubling to 30 s, at most once per pause) after three consecutive network 503s, never reset by disk hits |
+| Low Data Mode | at most 6 concurrent network requests (`TileFeed.isConstrained`), buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
 | The map is flat again | loading stops at once; after 20 s, or with a memory warning, all of it goes, but for the coarse land that is in the app |
 | Another page is in front of the map (`MapModel.isAway`) | the picture is finished first, at 30 frames a second and for 16 s at most, scrolling not counted (`WorldRenderer.isWhole`; as long as the flat map's picture is needed on the land it is not). Then the map sleeps (`isAsleep`): no frames, no loading, and all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again. The first position, or another theme, wakes it for one picture |
 | 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
