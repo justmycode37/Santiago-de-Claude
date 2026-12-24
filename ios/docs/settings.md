@@ -57,6 +57,8 @@ are fetched when chosen. A change shows at once, without a restart.
 - Google sees each text on its own and may take it for something else: "Bay" was the sea's, "Coaches" a team's trainers, "Board 18:02" a
   panel. `ClearerEnglish` (Settings/Model) says what is asked instead; the app's English stays as it is. A new text of one or two words with a
   second meaning: have it translated there and back, and give it a line if it comes back as the other one.
+  A button that is a verb alone always needs one ("Save it"): Arabic makes "he saves" of it.
+- `TranslationText.tidy`: Hebrew loses the vowel points Google writes over single words, and an empty answer counts as none.
 
 `node scripts/build-string-catalog.mjs` after a build takes every text of the code into the catalog, fills German, French and Italian
 from `src/i18n/*.json`, and writes `app-strings.json`. `--missing` lists what is untranslated, `--add file.json` takes it back.

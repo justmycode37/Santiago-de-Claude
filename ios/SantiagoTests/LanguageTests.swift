@@ -77,6 +77,7 @@ struct LanguageTests {
         ("Board %@", "Ride departs at {1}"), ("Bay %@", "Bus platform {1}"), ("Platform %@", "Train platform {1}"), ("From other platforms:", "From other train platforms:"),
         ("Walk to tram platform B", "Walk to tram platform B"), ("Platform changed: %@ instead of %@", "Train platform changed: {1} instead of {2}"),
         ("Change at the same bay", "Change at the same bus platform"), ("Coaches of the train", "Carriages of the train"), ("Leave now", "Depart now"),
+        ("Save", "Save it"), ("Run", "Ski slope"), ("Baby changing", "Baby changing table"), ("Head %@", "Go towards {1}"),
         ("Leave in %@", "Departure within {1}"), ("Leaves %@", "Departure at {1}"), ("Leaves towards the north", "Leaves towards the north"),
         ("Coach order is published about 3 hours before the train starts", "The positions of the train carriages are published about {1} hours before the train starts"),
     ])
@@ -118,6 +119,15 @@ struct LanguageTests {
         let texts = ["Bus": "Bus", "In {1} steps": "En pasos", "{1} stop": "a {1}", "{1} stops": "b {1}", "To {1}": "A"]
         #expect(TranslationText.missing(strings, texts: texts) == ["In 5 steps"])
         #expect(TranslationText.missing(strings, texts: texts.merging(["In 5 steps": "En 5 pasos"]) { a, _ in a }).isEmpty)
+    }
+
+    /// Hebrew is written without its points, but for its hyphen; Yiddish with them. An empty answer is none.
+    @Test func keepsTheAnswersTidy() throws {
+        let hebrew = try #require(AppLanguage.of("he")), yiddish = try #require(AppLanguage.of("yi"))
+        let answers = ["Now": "עַכשָׁיו", "Home": "בַּיִת", "West": "צְפוֹן־מַעֲרָב", "Bus {1}": "אוטובוס {1}", "Stay": "", "Go": " "]
+        #expect(TranslationText.tidy(answers, hebrew) == ["Now": "עכשיו", "Home": "בית", "West": "צפון־מערב", "Bus {1}": "אוטובוס {1}"])
+        #expect(TranslationText.tidy(["Now": "אַצינד", "Stay": ""], yiddish) == ["Now": "אַצינד"])
+        #expect(TranslationText.withoutPoints("a־׀׃׆ é") == "a־׀׃׆ é")
     }
 
     @Test func readsTheAnswer() {

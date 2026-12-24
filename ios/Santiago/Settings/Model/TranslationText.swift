@@ -122,6 +122,20 @@ nonisolated enum TranslationText {
         return [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")].reduce(s) { $0.replacing($1.0, with: $1.1) }
     }
 
+    /// The answers as the app keeps them. An empty one (Google sends some when it is asked much) is none: it is asked again. Hebrew comes with
+    /// vowel points where a text is one word (עַכשָׁיו); nobody writes them in an app. In Yiddish they are part of the spelling.
+    static func tidy(_ answers: [String: String], _ language: AppLanguage) -> [String: String] {
+        let texts = answers.filter { $0.value.contains { !$0.isWhitespace } }
+        return language.code == "iw" ? texts.mapValues(withoutPoints) : texts
+    }
+
+    /// Without the points and accents of Hebrew; its hyphen (U+05BE) and three signs of its own between them stay.
+    static func withoutPoints(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        out.append(contentsOf: s.unicodeScalars.filter { !(0x0591...0x05C7).contains($0.value) || [0x05BE, 0x05C0, 0x05C3, 0x05C6].contains($0.value) })
+        return String(out)
+    }
+
     // MARK: The files
 
     /// Writes the translations as the strings files a bundle reads, into the folder `url`.

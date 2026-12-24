@@ -92,6 +92,17 @@ import Testing
         #expect(await google.asked.count == 4 && AppText.string("Settings") == "‹Settings›")
     }
 
+    /// Hebrew that a version before this one has kept with its vowel points is put right without asking again.
+    @Test func whatIsKeptIsTidied() async throws {
+        let google = Google(), files = LanguageFiles(folder: folder), strings = [AppString(key: "Settings")]
+        try files.save(["Settings": "הַגדָרוֹת"], strings, #require(AppLanguage.of("he")))
+        let store = LanguageStore(files: files, strings: strings) { try await google.answer($0) }
+        store.use("he")
+        try await wait { AppText.string("Settings") == "הגדרות" }
+        #expect(await google.asked.isEmpty)
+        store.use("de")
+    }
+
     /// Google does not answer: asked again after ever longer pauses, and not at all offline or out of sight, until the app is back.
     @Test func theWordsAreAskedForAgainLessAndLess() async throws {
         #expect((1...4).map(LanguageStore.pause) == [.seconds(20), .seconds(40), .seconds(80), .seconds(160)])
