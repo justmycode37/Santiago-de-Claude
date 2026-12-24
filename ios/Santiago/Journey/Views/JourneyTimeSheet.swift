@@ -10,8 +10,9 @@ struct JourneyTimeSheet: View {
     let onSearch: (JourneyTimeQuery) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    /// The way last asked for, for the next time.
-    @AppStorage("santiago.journey-time.arriveBy") private var lastArriveBy = false
+    static let arriveByKey = "santiago.journey-time.arriveBy"
+    /// The way last asked for, for the next time ("Reset all settings" forgets it).
+    @AppStorage(Self.arriveByKey) private var lastArriveBy = false
     @State private var arriveBy = false
     @State private var date = AppClock.now
     @State private var isTouched = false

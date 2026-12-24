@@ -31,6 +31,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         listeners[who] = body
         recentFixes.forEach(body)
     }
+    func stopListening(_ who: String) { listeners[who] = nil }
     /// The fixes of the last two and a half minutes, oldest first: "Already on board?" tells which vehicle you are on from them.
     @ObservationIgnored private(set) var recentFixes: [CLLocation] = []
 

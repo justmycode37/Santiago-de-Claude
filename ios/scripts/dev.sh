@@ -87,6 +87,9 @@ archive)
     printf '%s: ' "$k"; plutil -extract "$k" raw "$a/Info.plist"; done
   for x in SantiagoWidgets SantiagoShare; do for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do # (the App Store takes only the app's own version)
     printf '%s %s: ' "$x" "$k"; plutil -extract "$k" raw "$a/PlugIns/$x.appex/Info.plist"; done; done
+  grep -qE 'static let ours = AppContact\(name: "[^"]+", email: "[^"]+", page: "[^"]+"\)' "$here/Santiago/Settings/Model/AppContact.swift" \
+    || echo "WARNING: nobody to contact. Name, mail and support page are missing in Santiago/Settings/Model/AppContact.swift: Settings shows no contact, and the privacy page not who is responsible nor how a shared journey is deleted"
+  ! grep -qa "Run the app at this time" "$a/Santiago" || echo "WARNING: the testing tools (Settings › Developer mode) are in this build"
   du -sh "$a" ;;
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary; built ${PIPESTATUS[0]}

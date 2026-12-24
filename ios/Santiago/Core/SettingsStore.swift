@@ -67,6 +67,7 @@ struct Settings: Codable, Equatable, Sendable {
     var adaptiveSport = false
     var fareTracking = false
     var searchHistory = true
+    /// Developer mode: always off in the App Store's build, whatever is stored.
     var devOptions = false
     /// The interface language (a Google Translate code); nil = the device's.
     var language: String? = nil
@@ -103,7 +104,10 @@ struct Settings: Codable, Equatable, Sendable {
         firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)
         freeFood = v(.freeFood, d.freeFood); women = v(.women, d.women); adaptiveSport = v(.adaptiveSport, d.adaptiveSport)
         fareTracking = v(.fareTracking, d.fareTracking); searchHistory = v(.searchHistory, d.searchHistory)
-        devOptions = v(.devOptions, d.devOptions); language = v(.language, d.language); appearance = v(.appearance, d.appearance)
+        #if DEBUG
+        devOptions = v(.devOptions, d.devOptions)
+        #endif
+        language = v(.language, d.language); appearance = v(.appearance, d.appearance)
     }
 
     static let extraChangeRange = 0...15, maxWalkRange = 5...60, maxWalkStep = 5

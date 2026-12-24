@@ -31,6 +31,12 @@ const listings = vm.runInNewContext(src.slice(open, end + 2), { ev });
 const series = (window.SWISS_EVENT_SERIES || []).flatMap(({ sessions, ...s }) => sessions.map((x) => ({ ...s, ...x })));
 const all = [...listings, ...(window.SWISS_WORKSHOPS || []), ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || []), ...series];
 
+// The organisers whose pictures the app may show: the host of `imageSource` ("www." left out). An event of any other has none.
+// To add one, get the organiser's written permission and write the line `'example.ch', // who allowed it, when, what credit they ask for`.
+const PERMITTED_PICTURES = new Set([
+]);
+const mayShow = (e) => !!e.image && !!e.imageSource && PERMITTED_PICTURES.has(new URL(e.imageSource).hostname.replace(/^www\./, ''));
+
 const seen = new Set();
 const rows = [];
 for (const e of all) {
@@ -43,10 +49,10 @@ for (const e of all) {
     cost: e.cost || 'Check fees with the organizer',
     attendance: e.attendance || 'Contact the organizer for registration details',
     about: e.about, audience: e.audience, tags: e.tags || [], url: e.url,
-    ...(e.image ? { image: e.image } : {}),
+    ...(mayShow(e) ? { image: e.image } : {}),
     ...(e.areaOnly ? { areaOnly: true } : {}),
   });
 }
 const out = join(root, 'ios/Santiago/Resources/Data/Events/community-events.json');
 writeFileSync(out, JSON.stringify(rows));
-console.log(`${rows.length} events → ${out}`);
+console.log(`${rows.length} events, ${rows.filter((r) => r.image).length} with a picture → ${out}`);

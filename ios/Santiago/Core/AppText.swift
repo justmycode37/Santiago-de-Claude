@@ -51,7 +51,7 @@ nonisolated struct LanguageFiles: Sendable {
 
     /// The folder of the language's strings: for one that is not the app's own and has not come yet, English.
     func bundle(_ language: AppLanguage) -> Bundle {
-        if !language.isOwn, let url = written(language).last, let bundle = Bundle(url: url) { return bundle }
+        if !language.isOwn, let url = written(language).last(where: Self.isWhole), let bundle = Bundle(url: url) { return bundle }
         let code = language.isOwn ? language.code : "en"
         return Bundle.main.url(forResource: code, withExtension: "lproj").flatMap(Bundle.init(url:)) ?? .main
     }
@@ -61,14 +61,28 @@ nonisolated struct LanguageFiles: Sendable {
         (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: answers(language)))) ?? [:]
     }
 
+    /// The strings files hold what was kept last. (A version before this one could end between the two.)
+    func isWritten(_ language: AppLanguage) -> Bool { written(language).last.map(Self.isWhole) ?? false }
+
     /// Keeps the answers and writes the strings files. (A bundle reads its files once, so each time it is a new folder; the
-    /// one before stays for the texts still on screen.)
+    /// one before stays for the texts still on screen.) It is put together elsewhere and comes here whole: with a full disk, or
+    /// the app ended meanwhile, the one before stays in use.
     func save(_ texts: [String: String], _ strings: [AppString], _ language: AppLanguage) throws {
-        let old = written(language)
+        let files = FileManager.default, draft = files.temporaryDirectory.appending(path: "language-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? files.removeItem(at: draft) } // (gone already when all went well)
+        try TranslationText.write(strings, texts: texts, to: draft)
+        try files.createDirectory(at: home(language), withIntermediateDirectories: true)
+        let old = written(language), inUse = old.last(where: Self.isWhole)
         let number = (old.last.flatMap { Int($0.deletingPathExtension().lastPathComponent) } ?? 0) + 1
-        try TranslationText.write(strings, texts: texts, to: home(language).appending(path: "\(number).lproj", directoryHint: .isDirectory))
+        try files.moveItem(at: draft, to: home(language).appending(path: "\(number).lproj", directoryHint: .isDirectory))
+        // (after the folder: answers without their folder would never be asked for again)
         try JSONEncoder().encode(texts).write(to: answers(language), options: .atomic)
-        for url in old.dropLast() { try? FileManager.default.removeItem(at: url) }
+        for url in old where url != inUse { try? files.removeItem(at: url) }
+    }
+
+    /// Both of its files are there (a version before this one could leave a folder half written).
+    private static func isWhole(_ url: URL) -> Bool {
+        TranslationText.fileNames.allSatisfy { FileManager.default.fileExists(atPath: url.appending(path: $0).path(percentEncoded: false)) }
     }
 
     /// Only the language in use is kept.

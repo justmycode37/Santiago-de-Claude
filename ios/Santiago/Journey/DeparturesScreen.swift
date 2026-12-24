@@ -260,7 +260,7 @@ struct DeparturesScreen: View {
                         Label("Later departures", systemImage: "chevron.down").labelStyle(TightLabel(spacing: 6)).font(.subheadline.weight(.semibold))
                             .foregroundStyle(Palette.accentInk).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }
-                    .buttonStyle(PressFade())
+                    .buttonStyle(.words)
                 }
             }
         }

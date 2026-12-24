@@ -86,7 +86,7 @@ struct ExplorePage: View {
                     Button { app.location.start() } label: {
                         Text("Use my location").font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
                     }
-                    .buttonStyle(PressFade())
+                    .buttonStyle(.words)
                 }
             }
         }

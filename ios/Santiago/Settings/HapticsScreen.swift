@@ -1,3 +1,4 @@
+#if DEBUG
 import SwiftUI
 
 /// Testing tools › Haptics: every meaning, to feel one after the other on an iPhone (docs/design.md). In English, as all the tools say.
@@ -18,3 +19,4 @@ struct HapticsScreen: View {
         .onAppear { Haptics.prepare(.getOff) }
     }
 }
+#endif

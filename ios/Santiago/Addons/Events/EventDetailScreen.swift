@@ -23,7 +23,7 @@ struct EventDetailScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     if event.imageURL != nil {
-                        EventPicture(event: event, glyph: 64)
+                        EventPicture(event: event, points: 420, glyph: 64)
                             .frame(height: 210)
                             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
                     }
@@ -118,7 +118,7 @@ struct EventDetailScreen: View {
         let now = AppClock.now
         let all = events.events(at: event).filter { $0.id != event.id }.map { EventsScreen.Item($0, now: now) }.sorted { $0.day < $1.day }
         let dates = event.isOneDate ? all.filter { $0.event.title == event.title && $0.event.isOneDate } : []
-        let others = EventsScreen.folded(all.filter { item in !dates.contains { $0.id == item.id } })
+        let others = EventsScreen.folded(all.filter { item in !dates.contains { $0.id == item.id } }).map { $0.worded(withDistance: false) }
         if !dates.isEmpty {
             LazyVStack(alignment: .leading, spacing: 0) {
                 Text("Other dates").font(.title3.bold()).accessibilityAddTraits(.isHeader).padding(.bottom, 4)
@@ -128,7 +128,7 @@ struct EventDetailScreen: View {
         if !others.isEmpty {
             LazyVStack(alignment: .leading, spacing: 4) {
                 Text("Events at this map pin").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                ForEach(others) { item in link(item.event) { EventRow(event: item.event, more: item.more).padding(.vertical, 6) } }
+                ForEach(others) { item in link(item.event) { EventRow(item: item).padding(.vertical, 6) } }
             }
         }
     }

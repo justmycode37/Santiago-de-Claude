@@ -27,10 +27,37 @@ struct LanguageTests {
         #expect(AppLanguage.effective("gone", device: ["de"]).code == "de")
     }
 
+    /// The app's page in the iPhone's Settings has a language too: the later choice counts, wherever it was made.
+    @Test func theIPhonesSettings() {
+        // chosen there first, with nothing chosen in the app; then another one, and back to the iPhone's own
+        #expect(AppLanguage.sync(chosen: nil, system: "de-CH", known: nil) == .take("de"))
+        #expect(AppLanguage.sync(chosen: "de", system: "de-CH", known: "de-CH") == .nothing)
+        #expect(AppLanguage.sync(chosen: "de", system: "en-CH", known: "de-CH") == .take("en"))
+        #expect(AppLanguage.sync(chosen: "de", system: nil, known: "de-CH") == .take(nil))
+        #expect(AppLanguage.sync(chosen: nil, system: nil, known: nil) == .nothing)
+        // chosen in the app: iOS is told, and not again
+        #expect(AppLanguage.sync(chosen: "iw", system: nil, known: nil) == .tell("he") && AppLanguage.sync(chosen: "iw", system: "he", known: "he") == .nothing)
+        #expect(AppLanguage.sync(chosen: "fr", system: "de-CH", known: "de-CH") == .tell("fr"))
+        #expect(AppLanguage.sync(chosen: nil, system: "de", known: "de") == .tell(nil))
+        // the same one again there, then another
+        #expect(AppLanguage.sync(chosen: "de", system: "de-CH", known: "de") == .take("de") && AppLanguage.sync(chosen: "de", system: "it-CH", known: "de-CH") == .take("it"))
+        // one the app has none for
+        #expect(AppLanguage.sync(chosen: nil, system: "tlh", known: nil) == .take(nil) && AppLanguage.sync(chosen: nil, system: "tlh", known: "tlh") == .nothing)
+    }
+
     @Test func suggestions() {
         let ar = AppLanguage.of("ar")!
         #expect(AppLanguage.suggested(current: ar, device: ["pt-PT", "de-CH"]).map(\.code) == ["en", "pt-PT", "de", "ar", "fr", "it"])
         #expect(ar.isRightToLeft && AppLanguage.of("he")!.isRightToLeft && !AppLanguage.of("tr")!.isRightToLeft)
+    }
+
+    /// Said once, in the iPhone's language, to whoever has not chosen one: the app has theirs too.
+    @Test func theirLanguageIsOffered() {
+        #expect(LanguageOffer(chosen: nil, device: ["sq-CH", "de-CH"])?.language.code == "sq" && LanguageOffer(chosen: nil, device: ["pt-PT"])?.text.hasPrefix("A app") == true)
+        #expect(LanguageOffer(chosen: nil, device: ["cy-GB"])?.text == "Cymraeg") // no sentence: its own name
+        #expect(LanguageOffer(chosen: nil, device: ["de-CH", "sq"]) == nil && LanguageOffer(chosen: "en", device: ["sq-CH"]) == nil)
+        #expect(LanguageOffer(chosen: nil, device: ["tlh"]) == nil && LanguageOffer(chosen: nil, device: []) == nil)
+        for code in LanguageOffer.sentences.keys { #expect(AppLanguage.of(code)?.code == code && AppLanguage.of(code)?.isOwn == false, "\(code)") }
     }
 
     @Test func namesAndSearch() {
@@ -160,5 +187,31 @@ struct LanguageTests {
         #expect(plain(String(localized: "\(one) stops", bundle: b, locale: en)) == "محطة 1")
         #expect(plain(String(localized: "\(name), \(five) changes", bundle: b, locale: en)) == "Bern، 5 تغييرات")
         #expect(plain(String(localized: "\(name), \(one) changes", bundle: b, locale: en)) == "Bern، تغيير 1")
+    }
+
+    /// A folder that is not whole is never used, and what cannot be written leaves the one before in use.
+    @Test func aHalfWrittenLanguageIsNotUsed() throws {
+        let files = LanguageFiles(folder: .temporaryDirectory.appending(path: "languages-\(UUID().uuidString)")), manager = FileManager.default
+        let ar = try #require(AppLanguage.of("ar")), strings = [AppString(key: "Settings")], home = files.folder.appending(path: "ar")
+        defer {
+            try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: home.path(percentEncoded: false))
+            try? manager.removeItem(at: files.folder)
+        }
+        func shown() -> String { files.bundle(ar).localizedString(forKey: "Settings", value: "none", table: nil) }
+        func folders() throws -> [String] { try manager.contentsOfDirectory(atPath: home.path(percentEncoded: false)).filter { $0.hasSuffix(".lproj") }.sorted() }
+        try files.save(["Settings": "one"], strings, ar)
+        #expect(shown() == "one" && files.isWritten(ar))
+        // left behind by a version that wrote file by file
+        let half = home.appending(path: "2.lproj")
+        try manager.createDirectory(at: half, withIntermediateDirectories: true)
+        try Data().write(to: half.appending(path: "Localizable.strings"))
+        #expect(shown() == "one" && !files.isWritten(ar), "it is written again")
+        try files.save(["Settings": "two"], strings, ar)
+        #expect(shown() == "two" && files.isWritten(ar))
+        #expect(try folders() == ["1.lproj", "3.lproj"], "the one still on screen stays, the half one goes")
+        // nothing can be written there: a full disk
+        try manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: home.path(percentEncoded: false))
+        #expect(throws: (any Error).self) { try files.save(["Settings": "three"], strings, ar) }
+        #expect(shown() == "two" && files.texts(ar) == ["Settings": "two"])
     }
 }

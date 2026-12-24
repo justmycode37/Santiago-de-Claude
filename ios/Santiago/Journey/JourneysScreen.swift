@@ -166,7 +166,7 @@ struct JourneysScreen: View {
 
     private var askOnboard: some View {
         Button { Task { await onboard.find() } } label: { moreLabel(Text("Already on board?"), symbol: "tram") }
-            .buttonStyle(PressFade())
+            .buttonStyle(.words)
             .accessibilityHint("Tell me where to get off")
     }
 
@@ -263,7 +263,7 @@ struct JourneysScreen: View {
             }
             if made.hidden > 0 {
                 Button { withAnimation(.snappy) { store.showAllMeetings() } } label: { moreLabel(Text("More ways to meet"), symbol: "chevron.down") }
-                    .buttonStyle(PressFade())
+                    .buttonStyle(.words)
             }
         }
         .task(id: [AppText.language.tag] + alerts) { for text in Set(alerts) { await texts.translate(text) } }
@@ -301,7 +301,7 @@ struct JourneysScreen: View {
             moreLabel(Text(store.loadingMore ? (earlier ? "Loading earlier journeys…" : "Loading later journeys…") : earlier ? "Earlier" : "Later"),
                       symbol: earlier ? "chevron.up" : "chevron.down")
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(.words)
         .disabled(store.loadingMore)
         .accessibilityLabel(earlier ? "Earlier journeys" : "Later journeys")
     }

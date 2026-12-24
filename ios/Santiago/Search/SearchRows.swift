@@ -79,7 +79,7 @@ struct RowLabel: View {
     private var grey: some View { PartsText(SearchWords.line(subtitle, stacked: typeSize.isAccessibilitySize)).foregroundStyle(.secondary) }
 
     private func button(_ link: (title: LocalizedStringKey, action: () -> Void)) -> some View {
-        Button(action: link.action) { Text(link.title).fontWeight(.medium).foregroundStyle(Palette.accentInk).contentShape(Rectangle().inset(by: -12)) }.buttonStyle(PressFade())
+        Button(action: link.action) { Text(link.title).fontWeight(.medium).foregroundStyle(Palette.accentInk).contentShape(Rectangle().inset(by: -12)) }.buttonStyle(.words)
     }
 }
 

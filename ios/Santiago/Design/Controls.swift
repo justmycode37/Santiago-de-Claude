@@ -164,6 +164,20 @@ struct PressFade: ButtonStyle {
     }
 }
 
+/// Words alone that are a button, in the accent: as `PressFade`, and underlined where the traveller has asked iOS for Button Shapes. Not for a
+/// row, a card or a chip, which have a shape.
+struct WordsButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityShowButtonShapes) private var showsShape
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.underline(showsShape).opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension ButtonStyle where Self == WordsButtonStyle {
+    static var words: WordsButtonStyle { WordsButtonStyle() }
+}
+
 /// A row that is a button: lit while pressed, tappable over its whole width.
 struct RowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

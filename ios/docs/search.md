@@ -47,9 +47,8 @@ no source still missing can change it: a stop, town or address of the engine at 
 ## Other features can use
 
 - `SearchStore.makeSession(_ field:)`: a search of its own for "from" or "via" (a via is a station while the engine lacks `via_place`).
-- `SearchStore.openLine`: set it to show a line's vehicles; the line rows are offered once it is set.
-- `openShared(_:)`, `openRecent(_:)`: a place from another app, a shortcut of the icon. Nothing in the app calls them or sets `openLine`
-  yet: until then no place can be shared to Santiago and no line rows ("Bus 10") show.
+- `SearchStore.openLine`: set it to show a line's vehicles; the line rows ("Bus 10") are offered once it is set (`Map/MapPage` does).
+- `openShared(_:)`, `openRecent(_:)`: a place from another app, a shortcut of the icon (`Outside/AppRouter` calls them).
 - `plan(to:)`, `plan(from:to:)`: refuse two ends at one spot, remember the place and the trip, open the journeys.
 - `history` and `saved` for Settings (`clear()`, `list`, `rename(_:_:)`, `remove(_:)`). The history honours
   `settings.searchHistory`; saved places do not depend on it.

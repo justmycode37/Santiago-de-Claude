@@ -5315,28 +5315,6 @@
         }
       }
     },
-    "Allow it for now": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vorerst erlauben"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’autoriser pour l’instant"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Consenti per ora"
-          }
-        }
-      }
-    },
     "Allow it in Settings to see where you are and plan from there.": {
       "localizations": {
         "de": {
@@ -11294,6 +11272,28 @@
         }
       }
     },
+    "Contact": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontakt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contact"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contatti"
+          }
+        }
+      }
+    },
     "Contact %@ to enrol": {
       "localizations": {
         "de": {
@@ -15245,6 +15245,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eventi e luoghi"
+          }
+        }
+      }
+    },
+    "Events and places come back when you close the journey.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlässe und Orte erscheinen wieder, wenn Sie die Verbindung schliessen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les événements et les lieux réapparaissent quand vous fermez le trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eventi e luoghi tornano quando chiudi il viaggio."
           }
         }
       }
@@ -29723,6 +29745,28 @@
         }
       }
     },
+    "Nothing is switched on for events and places in Settings › Add-ons.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Einstellungen › Add-ons ist für Anlässe und Orte nichts eingeschaltet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n’est activé pour les événements et les lieux dans Réglages › Extensions."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per eventi e luoghi non è attivato niente in Impostazioni › Estensioni."
+          }
+        }
+      }
+    },
     "Nothing logged: the walk has no length.": {
       "extractionState": "manual",
       "localizations": {
@@ -38101,6 +38145,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seleziona l’idoneità"
+          }
+        }
+      }
+    },
+    "Send us the link and we delete the journey.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senden Sie uns den Link, und wir löschen die Verbindung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyez-nous le lien et nous supprimons le trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mandaci il link e cancelliamo il viaggio."
           }
         }
       }
@@ -49851,6 +49917,28 @@
         }
       }
     },
+    "Use exact location": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genauen Standort verwenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser la position exacte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa la posizione esatta"
+          }
+        }
+      }
+    },
     "Use my location": {
       "localizations": {
         "de": {
@@ -52061,24 +52149,24 @@
         }
       }
     },
-    "When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, its times and rides, and the walking and accessibility settings it was planned with. Anyone who has the link can see it.": {
+    "When you share a journey, our server keeps it for 400 days so that the link works: its start and end with their names and exact positions, the stop you added on the way, its times and rides, and of your settings the walking speed, longest walk, extra change time and transport types. Your accessibility settings are not part of it. Anyone who has the link can see it.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn Sie eine Verbindung teilen, bewahrt unser Server sie 400 Tage auf, damit der Link funktioniert: Start und Ziel mit Namen und genauer Position, Zeiten und Fahrten sowie die Einstellungen zum Gehen und zur Hindernisfreiheit. Wer den Link hat, kann sie sehen."
+            "value": "Wenn Sie eine Verbindung teilen, bewahrt unser Server sie 400 Tage auf, damit der Link funktioniert: Start und Ziel mit Namen und genauer Position, den Zwischenhalt, den Sie hinzugefügt haben, Zeiten und Fahrten sowie von Ihren Einstellungen das Gehtempo, den längsten Fussweg, die zusätzliche Umsteigezeit und die Verkehrsmittel. Ihre Einstellungen zur Hindernisfreiheit gehören nicht dazu. Wer den Link hat, kann sie sehen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quand vous partagez un trajet, notre serveur le conserve 400 jours pour que le lien fonctionne : le départ et l’arrivée avec leur nom et leur position exacte, les heures et les courses, ainsi que les réglages de marche et d’accessibilité utilisés. Toute personne ayant le lien peut le voir."
+            "value": "Quand vous partagez un trajet, notre serveur le conserve 400 jours pour que le lien fonctionne : le départ et l’arrivée avec leur nom et leur position exacte, l’arrêt que vous avez ajouté en route, les heures et les courses, et parmi vos réglages la vitesse de marche, la marche maximale, le temps de correspondance supplémentaire et les moyens de transport. Vos réglages d’accessibilité n’en font pas partie. Toute personne ayant le lien peut le voir."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quando condividi un viaggio, il nostro server lo conserva per 400 giorni perché il link funzioni: partenza e arrivo con nome e posizione esatta, orari e corse, e le impostazioni sugli spostamenti a piedi e sull’accessibilità usate. Chiunque abbia il link può vederlo."
+            "value": "Quando condividi un viaggio, il nostro server lo conserva per 400 giorni perché il link funzioni: partenza e arrivo con nome e posizione esatta, la tappa intermedia che hai aggiunto, orari e corse, e delle tue impostazioni la velocità a piedi, il percorso a piedi più lungo, il tempo di cambio supplementare e i mezzi di trasporto. Le tue impostazioni sull’accessibilità non ne fanno parte. Chiunque abbia il link può vederlo."
           }
         }
       }
@@ -52651,6 +52739,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mentre segui un viaggio, la schermata di blocco mostra il prossimo passo. Le notifiche ti dicono quando scendere, se perdi una corsa e se cambia un binario o una corsa è soppressa."
+          }
+        }
+      }
+    },
+    "Who is responsible": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wer verantwortlich ist"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qui est responsable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi è responsabile"
           }
         }
       }
@@ -54919,6 +55029,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ingrandisci per vedere i percorsi qui, o cercane uno."
+          }
+        }
+      }
+    },
+    "Zoom into a town or neighbourhood to see events and places.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoomen Sie auf eine Ortschaft oder ein Quartier, um Anlässe und Orte zu sehen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoomez sur une localité ou un quartier pour voir les événements et les lieux."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingrandisci una città o un quartiere per vedere eventi e luoghi."
           }
         }
       }
