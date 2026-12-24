@@ -168,7 +168,8 @@ struct VehicleLayerTests {
         screen.addSubview(host.view)
         screen.layoutIfNeeded()
         #expect(await until { layer.debugArt("a").first.map { $0.isTurned == !goesUp } == true })
-        // in the world by its heights, also where they say otherwise than the survey
+        // in the world by its heights, also where they say otherwise than the survey (a flat map hands it no vehicles)
+        model.setCamera(center: way[way.count / 2], zoom: 18, heading: 0, pitch: 45, duration: 0)
         let world = MapHostTests.World("world"), low = way[goesUp ? 0 : way.count - 1]
         (world.landVersion, world.drives) = (1, 1)
         for sign in [1.0, -1.0] {
