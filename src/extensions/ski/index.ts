@@ -304,7 +304,7 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
       });
       const busyInput = busyRow.querySelector('input')!;
       busyInput.addEventListener('change', () => {
-        if (!(busyOn = busyInput.checked)) forgetStatus();
+        if (!(busyOn = busyInput.checked)) ((dayAsked = false), forgetStatus());
         c.storage.set('busy', busyOn ? '1' : '0');
         a.redrawAreas();
         a.replan(false);

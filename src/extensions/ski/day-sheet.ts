@@ -30,7 +30,7 @@ export interface DayDeps {
   /** Whether Lift busyness is on: else lift status is read only once asked for here. */
   busy: () => boolean; status: (id: string, a: SkiArea) => Promise<LiftStatus | null>;
 }
-type Choice = { v: Valley; trip: Trip; j: Journey | null; home?: LastConnection | 'failed' | null };
+type Choice = { v: Valley; trip: Trip; j: Journey | null; far: boolean; home?: LastConnection | 'failed' | null };
 type Kept = { id: string; from: JourneyDest | null; day: string; by: string };
 type Plan = { data: SkiArea; start: LngLat; day: string; soonest: boolean; list: Choice[]; picked: Choice | null; missed: boolean };
 const ICON = '<path d="M3 20l6.5-10 3.5 5 2.5-3.5L21 20zM3 7l18-4"/>', SIZE_KM = 4;
@@ -80,7 +80,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   fromIn.addEventListener('input', () => {
     clearTimeout(typing);
     const text = fromIn.value.trim();
-    if (!text) return void (from ? setFrom(null) : hits.replaceChildren());
+    if (!text) return void (from || (lost && hereLately()) ? setFrom(null) : hits.replaceChildren());
     typing = window.setTimeout(async () => {
       const got = await searchKante(text).catch(() => null);
       if (fromIn.value.trim() !== text || from?.title === text || !isOpen()) return;
@@ -125,11 +125,11 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
     const errors: unknown[] = [], got = await Promise.all((by > now ? stations : []).map(async (v): Promise<Choice[]> => {
       const o = await KanteJourney.plans(start, { lngLat: v.ll }, query).catch((e) => void errors.push(e));
       const t = o ? pickTrip(o.list.filter(runs), o.walk && (!o.list.length || o.walk.durationS <= SETTINGS.prefs().maxWalkMin * 60) ? o.walk.durationS : null, morning, by, soonest) : null;
-      return t ? [{ v, ...t }] : [];
+      return t ? [{ v, ...t, far: !t.j && t.trip.arr - t.trip.dep > SETTINGS.prefs().maxWalkMin * 60_000 }] : [];
     }));
     if (known) await Promise.race([known, new Promise((r) => setTimeout(r, 3000))]);
     if (stale()) return;
-    const list = got.flat();
+    const all = got.flat(), list = all.some((c) => !c.far) ? all.filter((c) => !c.far) : all;
     if (!list.length) {
       const why = errors.length ? engineFailure(errors[0]) : null;
       if (errors.some(noTimetable)) return say('There is no timetable for that day yet.');
@@ -152,6 +152,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   const info = (icon: Node, ...kids: (Node | null)[]) => h('li', null, icon, h('div', null, ...kids));
   const changes = (n: number) => (n === 0 ? 'direct' : n === 1 ? '1 change' : `${n} changes`);
   function goTo(to: JourneyDest, start: JourneyDest | null, query: { mode: 'dep' | 'arr'; date: string; time: string }) {
+    showFrom();
     if (start && sameEnds(to, start)) return void showToast("Start and destination can't be the same");
     if (searchState.tripStart !== start) setStart(start);
     showDestinationJourney(to, false, undefined, { query });
@@ -257,6 +258,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   const layer = ctx.layer('skiday', {
     close() {
       req++;
+      plan = null;
       clearTimeout(typing);
       sheet.classList.remove('open');
       document.body.classList.remove('skiday-open', 'skiday-over');
@@ -285,6 +287,13 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
       show();
       layer.open();
     },
+  });
+  // (left open over night: yesterday's lifts go, today's are read)
+  ctx.listen(document, 'visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !plan) return;
+    const p = plan, a = area!;
+    draw();
+    if (mayAsk(a)) void readStatus(a, p.data).then(() => { if (plan === p) draw(); });
   });
   // (it and Hikes: only the one opened last shows)
   ctx.onDispose(LAYERS.onChange(() => ((top) => { if (/^(skiday|hike)/.test(top)) document.body.classList.toggle('skiday-over', top.startsWith('skiday')); })(LAYERS.top() ?? '')));
