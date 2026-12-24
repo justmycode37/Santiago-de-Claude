@@ -117,8 +117,7 @@ export function pickMap(maps: Record<string, AreaMaps>, ids: string[], p: LngLat
   for (const id of ids) if (!best) for (const m of [maps[id] ?? []].flat()) {
     if (id === ids[0]) first ??= { id, m };
     if (!('p' in m) || !onMap(m, p)) continue;
-    const avg = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;
-    const d = ((avg(0) - p[0]) * k) ** 2 + (avg(1) - p[1]) ** 2;
+    const d = Math.min(...m.p.map((q) => ((q[0] - p[0]) * k) ** 2 + (q[1] - p[1]) ** 2));
     if (d < bd) [bd, best] = [d, { id, m }];
   }
   return best ?? first;
