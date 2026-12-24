@@ -102,7 +102,7 @@ struct OperatorText: View {
         Button(action: action) {
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(.words)
         .padding(.vertical, -6) // (a finger's height, without the room for it)
     }
 }

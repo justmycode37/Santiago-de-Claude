@@ -93,7 +93,7 @@ struct StopCardBoard: View {
                 if list.hasMore {
                     Button("Later departures") { withAnimation(.smooth) { limit += DepartureBoard.few } }
                         .font(.body.weight(.medium)).foregroundStyle(Palette.accentInk)
-                        .buttonStyle(PressFade()).frame(minHeight: 48)
+                        .buttonStyle(.words).frame(minHeight: 48)
                 }
             }
         }

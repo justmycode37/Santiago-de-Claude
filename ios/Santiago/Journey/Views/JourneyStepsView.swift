@@ -189,7 +189,7 @@ private struct Expander: View {
             .frame(minHeight: 36)
             .contentShape(Rectangle().inset(by: -4))
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(.words)
         .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
     }
 }
@@ -666,7 +666,7 @@ private struct OtherWays: View {
         Button { if isOpen { open.remove(key) } else { open.insert(key) } } label: {
             HStack(spacing: 5) {
                 Text("Or")
-                ForEach(Array(ways.badges.enumerated()), id: \.offset) { LineBadge($1, compact: true) }
+                ForEach(Array(ways.badges.enumerated()), id: \.offset) { LineBadge($1, compact: true).underline(false) }
                 if ways.onFoot { Text(ways.badges.isEmpty ? "walk" : "· walk") }
                 Image(systemName: "chevron.down").imageScale(.small).fontWeight(.semibold).rotationEffect(.degrees(isOpen ? 180 : 0))
             }
@@ -675,7 +675,7 @@ private struct OtherWays: View {
             .frame(minHeight: 36)
             .contentShape(Rectangle().inset(by: -4))
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(.words)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Other ways to do this ride")
         .accessibilityValue(isOpen ? "Expanded" : "Collapsed")

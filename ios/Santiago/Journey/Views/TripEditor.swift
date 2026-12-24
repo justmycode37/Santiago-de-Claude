@@ -182,7 +182,7 @@ struct TripEditor: View {
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(PressFade())
+            .buttonStyle(.words)
         }
     }
 }

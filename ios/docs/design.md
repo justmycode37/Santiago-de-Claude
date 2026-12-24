@@ -61,6 +61,7 @@ lighter) in turn. `PaletteTests` computes that accent, red and orange have 4.5 :
 - **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)): it is what stands on the vehicle. A
   line without one is petrol.
 - A colour is never the only sign: a word, a symbol or a shape says the same.
+- Words alone that are a button get `.buttonStyle(.words)`: they are underlined with iOS's Button Shapes on.
 - Grouped lists and forms are a `GroupedList`, which has the page, the cards and switches in the accent.
 - The web app keeps its own four colours; they are not used here.
 

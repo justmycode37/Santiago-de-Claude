@@ -36,7 +36,7 @@ struct EventsScreen: View {
                         Button { Haptics.play(.success); withAnimation(.snappy) { addons.install(.events) } } label: {
                             Text("Turn on").foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
                         }
-                            .buttonStyle(PressFade())
+                            .buttonStyle(.words)
                     }
                 }
                 .listRowBackground(Color.clear)
