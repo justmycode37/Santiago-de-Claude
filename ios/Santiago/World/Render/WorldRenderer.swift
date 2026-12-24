@@ -57,7 +57,7 @@ final class WorldRenderer {
     /// Keeps the numbers of this iPhone, and says when it is too much for it.
     var watch: WorldWatch? { didSet { watch?.isBehind = isBehind } }
     /// Another page lies over the map, and what is missing is still being got. Such frames are few on purpose: they say nothing about the phone, and the diary is not open.
-    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0; if !isBehind { hurry() } } } }
+    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0 } } }
     /// Nothing of the picture is on its way: the world has taken the flat map's place, whole, or the map lies flat. (With the flat map's picture on the land it may be
     /// shown, but is not whole: some of the ground's own is still to come.)
     var isWhole: Bool {
@@ -89,7 +89,14 @@ final class WorldRenderer {
     /// Begun behind another page they are not in a hurry, and all they begin is not either.
     private var builds: [Task<Void, Never>] = []
     /// The map is asked for: what is being built, and what that waits for, comes first from now on. (Swift lifts what somebody in a hurry waits for.)
-    private func hurry() { for t in builds { Task(priority: .userInitiated) { await t.value } } }
+    func hurry() { for t in builds { Task(priority: .userInitiated) { await t.value } } }
+
+    /// Nobody needs it any more. (What is being built would keep it, and all it has, until the last of it is there.)
+    func end() {
+        builds.forEach { $0.cancel() }
+        builds = []
+        context.feed.rest()
+    }
 
     /// Points the land in the middle may be off for the world to come in.
     private static let clear = 12.0
@@ -132,6 +139,7 @@ final class WorldRenderer {
             WorldStages.reach("compose built")
             wantsFrame()
         } catch {
+            guard !Task.isCancelled else { return }
             giveUp("no world: \(error)")
             watch?.close()
         }
@@ -160,7 +168,9 @@ final class WorldRenderer {
         let mark = signposts.beginInterval("build", "\(String(describing: type(of: part)), privacy: .public)")
         defer { building -= 1; if part is any WorldDecks { context.awaitsDecks = false }; signposts.endInterval("build", mark) }
         do {
+            try Task.checkCancellation()
             try await part.build(gpu)
+            try Task.checkCancellation()
             let at = ranks.firstIndex { $0 > rank } ?? ranks.count
             parts.insert(part, at: at)
             ranks.insert(rank, at: at)
@@ -168,7 +178,7 @@ final class WorldRenderer {
             if let d = part as? any WorldDecks { context.decks = d }
             WorldStages.reach("built \(type(of: part))")
             wantsFrame()
-        } catch { giveUp("without \(type(of: part)): \(error)") }
+        } catch { if !Task.isCancelled { giveUp("without \(type(of: part)): \(error)") } }
     }
     /// Programs, textures and packs are being made still.
     private var isLoading: Bool { troubles.isEmpty && (compose == nil || building > 0 || !waiting.isEmpty) }
@@ -307,7 +317,7 @@ final class WorldRenderer {
     }
 
     /// The flat map's picture is wanted in this frame.
-    private var takesSight = false
+    private var takesSight = false { didSet { if oldValue, !takesSight { context.sight.rests() } } }
     /// Called in each frame that is so.
     var takes: () -> Void = {}
     /// There is one of all that is seen, and nobody holds the map: nothing grows under a finger.
@@ -418,7 +428,7 @@ final class WorldRenderer {
         parts.forEach { $0.shrink() }
         gpu.arena.pause = WorldArena.soonest
         targets = nil
-        if blend == 0 { context.sight.leave() }
+        if blend == 0 { context.sight.leave() } else { context.sight.rests() }
         free()
         // (what the frames on their way still read is free only after the last of them)
         let last = gpu.ring.frame

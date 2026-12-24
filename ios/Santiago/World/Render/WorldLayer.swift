@@ -124,7 +124,7 @@ final class WorldMap: MapWorld {
             center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.warned(); r?.shrink() } },
             center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.watch?.isAway = true } },
             center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.renderer.watch?.isAway = false; self?.asksForFrame() } },
-            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.shrink() } },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.context.feed.rest(); r?.shrink() } },
             center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
             center.addObserver(forName: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil, queue: .main) { [weak r] _ in MainActor.assumeIsolated { r?.context.isCalm = UIAccessibility.isReduceMotionEnabled } },
             center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.strain() } },
@@ -159,14 +159,18 @@ final class WorldMap: MapWorld {
         cover()
         Task { [weak self] in let t = await RailTunnels.loadHeights(); self?.tunnels = t }
         // (for the next start; not while the map is still being drawn for the first time)
-        Task(priority: .background) {
-            try? await Task.sleep(for: .seconds(20))
+        dated = Task(priority: .background) {
+            guard (try? await Task.sleep(for: .seconds(20))) != nil else { return }
             await BuildingSets.ask(door.fetch)
             await DatedSet.askAll(door.fetch)
         }
     }
 
+    private var dated: Task<Void, Never>?
+
     isolated deinit {
+        dated?.cancel()
+        renderer.end()
         watching.forEach(NotificationCenter.default.removeObserver)
         path.cancel()
     }
@@ -178,14 +182,18 @@ final class WorldMap: MapWorld {
             // (it says so before the value is the new one)
             Task { @MainActor [weak self] in self?.cover() }
         }
-        if was, !isCovered { layerNow?.setNeedsDisplay() }
+        if was, !isCovered { asksForFrame() }
     }
 
-    /// (none in the background: iOS ends an app whose graphics chip works there. What came meanwhile is drawn once it is in front again.)
-    private func asksForFrame() {
-        guard let host, !host.model.isBehind, !isCovered || renderer.isBehind else { return }
+    /// The one place for it. (None in the background: iOS ends an app whose graphics chip works there. What came meanwhile is drawn once it is in front again.)
+    /// - Parameter always: the map asks, not the world: also while it is covered
+    private func asksForFrame(always: Bool = false) {
+        guard let host, !host.model.isBehind, always || !isCovered || renderer.isBehind else { return }
+        asks += 1
         layerNow?.setNeedsDisplay()
     }
+    /// For the tests.
+    private(set) var asks = 0
 
     private func heard(_ offline: Bool, _ path: WorldDoor.Path) {
         (renderer.context.lean, network) = (path.isConstrained, path)
@@ -253,7 +261,7 @@ final class WorldMap: MapWorld {
 
     /// (the vehicles are the map's own still)
     var labels: [CGRect] { [] }
-    func laidOut(_ signs: [WorldSign], reserved: [CGRect]) { if names.stand(beside: signs, labels: labels, reserved: reserved), renderer.blend > 0 { layerNow?.setNeedsDisplay() } }
+    func laidOut(_ signs: [WorldSign], reserved: [CGRect]) { if names.stand(beside: signs, labels: labels, reserved: reserved), renderer.blend > 0 { asksForFrame(always: true) } }
 
     func place(under p: CGPoint) -> CLLocationCoordinate2D? {
         guard renderer.blend > 0, let f = renderer.frame else { return nil }
@@ -267,14 +275,15 @@ final class WorldMap: MapWorld {
 
     func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { renderer.fly(to: c, takes: takes, evenly: evenly) }
     func asleep(_ now: Bool) {
-        guard now else { layerNow?.setNeedsDisplay(); return }
+        guard now else { asksForFrame(always: true); return }
         renderer.isBehind = false
         renderer.sleep()
     }
     func behind(_ now: Bool) {
         renderer.isBehind = now
+        if !now { renderer.hurry() }
         mayFetch()
-        layerNow?.setNeedsDisplay()
+        asksForFrame(always: true)
     }
     var isWhole: Bool { renderer.isWhole || (isOffline || !door.isOpen) && renderer.hasWhatThereIs }
     func stop() { renderer.stop() }
@@ -308,6 +317,6 @@ final class WorldMap: MapWorld {
                 LinePart.Look(colour: s.zooms.contains(zoom) ? ink : SIMD4(ink.x, ink.y, ink.z, 0), width: s.width.value(at: zoom), dash: s.dash, isRound: s.cap == .round)
             }
         }
-        layerNow?.setNeedsDisplay()
+        asksForFrame(always: true)
     }
 }

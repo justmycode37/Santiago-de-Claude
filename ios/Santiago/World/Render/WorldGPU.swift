@@ -35,6 +35,8 @@ final class WorldGPU {
 
     /// The programs in `source`, which may use all of `WorldShaders.common`.
     func library(_ source: String) async throws -> any MTLLibrary {
+        // (between two steps of a part whose world has gone: `WorldRenderer.end`)
+        try Task.checkCancellation()
         if let l = libraries[source] { return try await l.value }
         made.libraries += 1
         let task = Task { [device] in
@@ -53,6 +55,7 @@ final class WorldGPU {
 
     /// A program for one of those passes.
     func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, into: Picture = .world, isSilent: Bool = false, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
+        try Task.checkCancellation()
         guard values == nil else { return try await make(library, vertex, fragment, blend, into, isSilent, values) }
         let program = Program(library: ObjectIdentifier(library), vertex: vertex, fragment: fragment, blend: blend, into: into, isSilent: isSilent)
         if let p = pipelines[program] { return try await p.value }

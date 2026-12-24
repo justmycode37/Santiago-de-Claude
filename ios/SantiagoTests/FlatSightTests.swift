@@ -160,6 +160,13 @@ import UniformTypeIdentifiers
         // (what is compared are the heights as they are known: land that has just come in is still on its way there)
         #expect(try await p.rest(camera, within: Self.long) { try right(p) > 0.97 })
         #expect(covered.isEmpty, "the flat map goes on under it")
+        // Short of memory: only the picture in use stays, and the next frame has room for another again.
+        let sight = r.context.sight
+        #expect(sight.kept == 2)
+        r.shrink()
+        #expect(sight.kept == 1 && sight.view != nil)
+        await p.draw(camera)
+        #expect(sight.kept == 2 && sight.isWhole)
         // Half a screen further, and nearer: the picture has gone along.
         let there = p.camera(46.9495, 7.4515, 16.4, 55, 100)
         for _ in 0..<4 { await p.draw(there) }
@@ -226,6 +233,7 @@ import UniformTypeIdentifiers
         #expect(await p.rest(first, within: Self.long) { !shows && r.blend == 1 })
         let land = try #require(r.context.ground as? LandPart)
         #expect(r.context.sight.view != nil && land.pictures == .most, "\(land.pictures)")
+        #expect(r.context.sight.kept == 1, "the flat map is hidden, no more are taken")
         // (in steps, as under two fingers)
         for i in 1...4 { await p.draw(p.camera(46.948, 7.449, 15.5 + Double(i) * 0.1, 55, 80)) }
         #expect(!shows && !land.isBare && land.pictures != .all && r.context.sight.view != nil)
