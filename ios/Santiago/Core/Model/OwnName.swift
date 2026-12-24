@@ -7,7 +7,7 @@ nonisolated enum OwnName: Hashable, Codable, Sendable {
     case kind(word: String)
     /// What it is and whose: "Pharmacy (Amavita)".
     case kindOf(word: String, name: String)
-    /// "Bern, platform 7", "Schanzenstrasse, bay B"
+    /// "Bern, platform 7", "Zytglogge, bay B"
     case platform(stop: String, ref: String, of: QuayText.Kind)
     /// "Dropped pin"
     case pin
