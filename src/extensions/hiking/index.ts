@@ -320,7 +320,7 @@ export function activate(ctx: ExtensionContext): void {
     const t = trekOn(hk), w = t?.walk, away = w?.off ?? 0;
     if (!t || !w || away > FAR_M) return null;
     if (lost()) return { say: ['Waiting for GPS…'] };
-    const off = away > NEAR_M || (away > 0 && t.seenT - w.t >= OFF_MS), p = away > NEAR_M ? null : progressOf(t.line, w), whole = t.line.cum.at(-1)!;
+    const off = away > NEAR_M || w.unseen || (away > 0 && t.seenT - w.t >= OFF_MS), p = away > NEAR_M || w.unseen ? null : progressOf(t.line, w), whole = t.line.cum.at(-1)!;
     if (!p) return { say: [off ? 'Off the trail' : 'Walk on a little to see how far is left.'] };
     if (p.arrived) return { say: [p.dir > 0 ? 'You have reached the end.' : 'You have reached the start.'], at: p.km };
     const km = p.left * hikeKm(hk.points, hk.gapKm) / whole, c = heightsAre === 'ok' ? climb(heightsAhead(heights.hs, heights.kms, p)) : null;

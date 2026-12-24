@@ -942,6 +942,9 @@ test('a hike: what is left on a loop, there and back, and between hairpins', () 
     ['8.0 left, to the end', '5.0 left, to the end', '0.0 left, to the end, there', '7.0 left, to the start', '2.0 left, to the end', '5.0 left, to the start']);
   eq([run(BACK, [0, 0]), run(BACK, [0, 3]), run(BACK, [0, 5]), run(BACK, [0, 8]), run(BACK, [2, 2]), run(BACK, [2, 2.2]), run(BACK, [6, 6.2])],
     ['8.0 left, to the end', '5.0 left, to the end', '3.0 left, to the end', '0.0 left, to the end, there', 'unsure', '5.8 left, to the end', '1.8 left, to the end']);
+  // At the far end of the trail, then back the way you came.
+  const { seen: back } = hikeWalk(LOOP, [[4, 8], [8, 8], [8, 7.8]]), there = back.findIndex((p) => p?.arrived);
+  assert(there > 0 && back.slice(there).every((p) => !p || p.arrived || p.dir < 0 || p.left < 0.15) && hikeSays(back.at(-1)) === '7.8 left, to the start');
   // Turned round before the far end: what is left is the way back, not the way on.
   eq([run(BACK, [0, 3], [3, 2]), run(HAIRPIN, [0, 1.56]), run(HAIRPIN, [0, 2.56])], ['2.0 left, to the start', '1.5 left, to the end', '0.5 left, to the end']);
   // Never a wrong number on the way.
@@ -955,9 +958,9 @@ test('a hike: the phone back out of the pocket, breaks, and off the trail', () =
   // Away for 45 min: 3 km on, past the far end; or for 5 min only: 300 m on, still before it.
   eq([[1, 4, 2700], [2.8, 5.8, 2700], [3.4, 3.7, 270]].map(([a, b, s]) => hikeSays(hikeWalk(BACK, [[0, a], [b, b, s]]).last)),
     ['4.0 left, to the end', '2.2 left, to the end', '4.3 left, to the end']);
-  // Away for 2 h on a there-and-back, seen 500 m from where it was last: a long rest, or already on the way back? Not said until you walk on.
-  const rest = hikeWalk(BACK, [[0, 3.5], [3.5, 3.5, 60], [3.4, 3.4, 600]]);
-  assert(!rest.last || Math.abs(rest.last.left - 4.6) < 0.1, hikeSays(rest.last));
+  // Ten minutes later at a place passed both ways: 100 m on after a rest, or already on the way back? Not said until you walk on.
+  eq([hikeWalk(BACK, [[0, 3.5], [3.6, 3.6, 600]]), hikeWalk(BACK, [[0, 3.5], [3.6, 3.8, 600]]), hikeWalk(BACK, [[0, 3.5], [4.4, 4.6, 600]])].map((r) => hikeSays(r.last)),
+    ['unsure', '4.2 left, to the end', '3.4 left, to the end']);
   // An hour on a bench by the trail changes nothing.
   const bench = hikeWalk(LOOP, [[0, 3], ...Array.from({ length: 180 }, (): [number, number] => [3, 3])]);
   assert(bench.seen.slice(-300).every((p) => p && Math.abs(p.left - 5) < 0.05 && p.dir > 0));
@@ -965,6 +968,8 @@ test('a hike: the phone back out of the pocket, breaks, and off the trail', () =
   const hut = HP.follow(LOOP, walk, { ll: at(3, 200), acc: 10, t: walk.t + 300_000 })!;
   assert(Math.abs(hut.off! - 200) < 15 && hikeSays(HP.progressOf(LOOP, hut)) === '5.0 left, to the end');
   eq([hikeSays(hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).last), hikeWalk(LOOP, [[3.1, 3.2, 1800]], hut).walk.off], ['4.8 left, to the end', undefined]);
+  // Out of the pocket beside the trail: not where it was last seen.
+  eq([hut.unseen, HP.follow(LOOP, walk, { ll: at(3, 200), acc: 10, t: walk.t + 30_000 })!.unseen], [true, false]);
   // Too coarse to use, or never on the trail: nothing.
   eq([HP.follow(LOOP, walk, { ll: at(5, 0), acc: 200, t: walk.t + 10_000 }) === walk, HP.follow(LOOP, null, { ll: at(3, 900), acc: 5, t: 1 })], [true, null]);
 });
