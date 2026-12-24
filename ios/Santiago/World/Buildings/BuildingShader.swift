@@ -4,7 +4,7 @@ enum BuildingShader {
     struct Info { float foot, top; uint key, flags; };
     constant uint station = 1, hidden = 4, canopy = 8;
 
-    /// `Place.a`: how much of it is there, 0…1 of the pixels; below 0: the other pixels, of a level that goes.
+    /// `Place.a`: how much of it is there, 0…1 of the pixels; below 0: the other pixels, of a level that goes. `Place.b`: how much of its height it still lacks.
     struct Out {
         float4 at [[position]];
         float3 p, n;
@@ -12,8 +12,6 @@ enum BuildingShader {
         float height;
         float tint [[flat]], isStation [[flat]];
     };
-
-    inline float3 cornerOf(constant Place& place, Corner c) { return place.at(float3(c.x, c.y, c.z) * 0.1); }
 
     /// As `BuildingFaces.way` has written it.
     inline float3 wayOut(float3 n, uint way) {
@@ -25,7 +23,8 @@ enum BuildingShader {
     inline Out cornerOut(Corner c, Info info, bool isLeftOut, constant World& w, constant Place& place) {
         Out o;
         o.n = float3(c.nx, c.ny, c.nz) / 127;
-        o.p = cornerOf(place, c);
+        o.height = (c.z * 0.1 - info.foot) * (1 - place.b);
+        o.p = place.at(float3(c.x * 0.1, c.y * 0.1, info.foot + o.height));
         // A roof is a hair wider than it is, half a pixel: nothing shines through where houses, or parts of one, only nearly meet.
         // Walls stand back by the breadth of a pixel, and those that are partly indoors by some more: they end exactly in a roof or a front
         // and would draw a dotted line through it.
@@ -36,7 +35,6 @@ enum BuildingShader {
         // (reversed: what is further away by a part of its distance has a depth smaller by that part)
         o.at.z *= 1 - back / w.focal;
         o.isStation = info.flags & station ? 1 : 0;
-        o.height = c.z * 0.1 - info.foot;
         o.tint = float((info.key * 2654435761u) >> 24) / 255 - 0.5;
         return o;
     }
