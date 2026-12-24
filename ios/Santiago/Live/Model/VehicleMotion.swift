@@ -22,17 +22,28 @@ nonisolated struct EncodedPath: Hashable, Sendable {
     let text: String
     /// Where beside that line it is driven.
     let side: TrackSide?
+    /// That line, where it is known already: a train's over the points to its platform (`TrackNet`). It follows from the other two.
+    private let laid: LiveLine?
     private let hash: Int
 
-    init(_ text: String, side: TrackSide? = nil) {
+    init(_ text: String, side: TrackSide? = nil, laid: LiveLine? = nil) {
         self.text = text
         self.side = side
+        self.laid = laid
         var h = Hasher()
         h.combine(text)
         h.combine(side)
         hash = h.finalize()
     }
 
+    /// What is driven on.
+    var line: LiveLine {
+        if let laid { return laid }
+        let points = Polyline.decode(text, precision: Polyline.hopPrecision)
+        return side?.line(points) ?? LiveLine(points)
+    }
+
+    static func == (a: EncodedPath, b: EncodedPath) -> Bool { a.hash == b.hash && a.side == b.side && a.text == b.text }
     func hash(into h: inout Hasher) { h.combine(hash) }
 }
 
@@ -51,10 +62,9 @@ nonisolated struct HopWayData: Sendable, Equatable {
         self.motion = motion
     }
 
-    /// Of a vehicle on its way between two stops (nil: not known which).
-    init(_ w: Kante_V1_HopWay, _ mode: Kante_V1_Mode = .unspecified, from: CLLocationCoordinate2D? = nil, to: CLLocationCoordinate2D? = nil) {
+    init(_ w: Kante_V1_HopWay, _ mode: Kante_V1_Mode = .unspecified) {
         if w.hasSpan { start = Double(w.span.start); end = Double(w.span.end) }
-        path = w.hasPath && !w.path.isEmpty ? EncodedPath(w.path, side: .of(mode, from: start <= 0 ? from : nil, to: end >= 1 ? to : nil)) : nil
+        path = w.hasPath && !w.path.isEmpty ? EncodedPath(w.path, side: .of(mode)) : nil
         if w.hasMotion { motion = HopMotion(accel: Double(w.motion.accel), brake: Double(w.motion.brake), cruise: Double(w.motion.cruise), lenM: Double(w.motion.lenM)) }
     }
 }
@@ -111,12 +121,12 @@ nonisolated struct VehicleHop: Sendable {
         nextSeq = Int(v.nextSeq)
         frac = Double(v.frac)
         self.t = t
-        way = v.hasWay ? HopWayData(v.way, v.line.mode, from: from, to: to) : nil
+        way = v.hasWay ? HopWayData(v.way, v.line.mode) : nil
         point = v.hasPoint && !v.point.isZero ? v.point.coordinate : nil
         onward = v.hasOnward && v.onward.hasTo ? OnwardHop(nextSeq: Int(v.onward.nextSeq), to: v.onward.to.coordinate, dep: Double(v.onward.dep),
-                                                           arr: Double(v.onward.arr), way: v.onward.hasWay ? HopWayData(v.onward.way, v.line.mode, from: to, to: v.onward.to.coordinate) : HopWayData()) : nil
+                                                           arr: Double(v.onward.arr), way: v.onward.hasWay ? HopWayData(v.onward.way, v.line.mode) : HopWayData()) : nil
         mode = v.line.mode
-        behind = v.hasBehind ? HopWayData(v.behind, v.line.mode, to: from) : nil
+        behind = v.hasBehind ? HopWayData(v.behind, v.line.mode) : nil
         lineName = v.line.name
     }
 }
@@ -131,7 +141,7 @@ nonisolated final class HopPaths {
 
     func line(_ path: EncodedPath) -> LiveLine {
         if let l = lines[path] { return l }
-        let points = Polyline.decode(path.text, precision: Polyline.hopPrecision), l = path.side?.line(points) ?? LiveLine(points)
+        let l = path.line
         lines[path] = l
         order.append(path)
         if order.count > capacity { lines[order.removeFirst()] = nil }
@@ -299,7 +309,8 @@ nonisolated enum VehicleMotion {
                 if !v.standing { goal = share(v, tNow); goalRate = rate(v) }
                 // the way as it was first sent while it still reaches well past the vehicle: kept (another part sent for
                 // another box is the same way, give or take a metre: none of that shows)
-                if let was = s.hop.way?.path, v.way?.path != was, wayLeft(s.hop, s.f, paths: paths) > 0.4 {
+                // (but for a train whose platform at the next stop is known only now, or is another one: it is led there while that is still far ahead)
+                if let was = s.hop.way?.path, v.way?.path != was, wayLeft(s.hop, s.f, paths: paths) > 0.4, !isLedOn(s, to: v, paths: paths) {
                     rec.way = s.hop.way
                     rec.way?.motion = v.way?.motion ?? s.hop.way?.motion
                 }
@@ -361,10 +372,21 @@ nonisolated enum VehicleMotion {
         return Shown(hop: rec, f: f, coordinate: at, speed: speed, before: before)
     }
 
+    /// The way it is shown on and the one of a newer answer lead to two tracks of a stop, but are the same where it is now.
+    private static func isLedOn(_ s: Shown, to v: VehicleHop, paths: HopPaths) -> Bool {
+        guard let was = s.hop.way, let new = v.way, was.path?.side != new.path?.side, new.start <= s.f, new.end >= s.f else { return false }
+        let len = wayLenM(v, paths: paths), a = was.path?.side, b = new.path?.side
+        /// How much of the hop such a way is led at each of its ends, at most.
+        func led(_ w: HopWayData) -> Double { min(TrackNet.farthest / len, TrackNet.share(w.start <= 0 && w.end >= 1) * (w.end - w.start)) }
+        let most = max(led(was), led(new))
+        return (a?.from == b?.from || s.f > most) && (a?.to == b?.to || 1 - s.f > most)
+    }
+
     /// Where one that stands at a stop is: where the way it came on ends, or the one it leaves on begins.
     static func standing(_ v: VehicleHop, paths: HopPaths) -> CLLocationCoordinate2D {
-        if let w = v.behind, w.end >= 1, let path = w.path, path.side != nil, let p = paths.line(path).points.last { return p }
-        if let w = v.onward?.way, w.start <= 0, let path = w.path, path.side != nil, let p = paths.line(path).points.first { return p }
+        func isOwn(_ p: EncodedPath) -> Bool { p.side != nil || v.mode == .rail }
+        if let w = v.behind, w.end >= 1, let path = w.path, isOwn(path), let p = paths.line(path).points.last { return p }
+        if let w = v.onward?.way, w.start <= 0, let path = w.path, isOwn(path), let p = paths.line(path).points.first { return p }
         return v.point ?? v.from
     }
 

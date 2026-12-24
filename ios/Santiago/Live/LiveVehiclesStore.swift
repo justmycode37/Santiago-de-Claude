@@ -202,7 +202,7 @@ final class LiveVehiclesStore {
                         fails = 0
                         stopPolling()
                         lastStreamAnswer = AppClock.now
-                        apply(answer)
+                        await apply(answer, id)
                     }
                 } catch {
                     // (refused or failed: polled meanwhile, and asked again)
@@ -232,7 +232,7 @@ final class LiveVehiclesStore {
                 guard let self, id == generation else { return }
                 var request = Kante_V1_VehiclesRequest()
                 request.bbox = box.proto
-                if let answer = try? await kante.vehicles(request), id == generation, !Task.isCancelled { apply(answer) }
+                if let answer = try? await kante.vehicles(request), id == generation, !Task.isCancelled { await apply(answer, id) }
                 try? await Task.sleep(for: .seconds(Self.pollSeconds))
             }
         }
@@ -245,10 +245,9 @@ final class LiveVehiclesStore {
 
     // MARK: Answers
 
-    private func apply(_ answer: Kante_V1_VehiclesResponse) {
+    private func apply(_ answer: Kante_V1_VehiclesResponse, _ id: Int) async {
         let now = AppClock.now
         lastAnswer = now
-        if line != nil, !lineAnswered { lineAnswered = true }
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { v in
@@ -266,9 +265,13 @@ final class LiveVehiclesStore {
             }
             list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
         }
+        // (a train goes over the points to its platform from the first moment it is seen)
+        let hops = await TrackWays.app.lay(list.map { VehicleHop($0, t: t) })
+        guard id == generation, !Task.isCancelled else { return }
+        if line != nil, !lineAnswered { lineAnswered = true }
         for v in list { answers[v.tripKey] = v }
-        vehicles = MapVehicle.merge(vehicles, list.map { v in
-            MapVehicle(id: v.tripKey, hop: VehicleHop(v, t: t), make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
+        vehicles = MapVehicle.merge(vehicles, zip(list, hops).map { v, hop in
+            MapVehicle(id: v.tripKey, hop: hop, make: makes.of(mode: v.line.mode, category: v.line.category, operator: v.line.operator, name: v.line.name),
                        line: ShownLine(v.line, to: v.headsign), headsign: v.headsign,
                        live: v.liveInfo.state != .stale && v.liveInfo.state != .timetable, extra: v.extra)
         })
