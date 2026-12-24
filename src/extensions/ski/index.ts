@@ -292,12 +292,12 @@ export async function activate(ctx: ExtensionContext): Promise<void> {
     onPosition: updatePisteMap, onAreaLoaded: () => { if (api?.here()) updatePisteMap(api.here()!); },
     async onInit(c, a) {
       api = a;
+      busyOn = c.storage.get('busy') === '1'; // (before the sheet: a reload opens it at once)
       startDay(c, {
         areas: a.areas, load: a.load, busy: () => busyOn, liftNames: LIFT_NAMES,
         status: (id, area) => ((dayAsked = true), liftStatus(id, area)),
       });
       maps = await fetch(atUrl('ski/maps.json'), { cache: 'no-cache', signal: c.signal }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-      busyOn = c.storage.get('busy') === '1';
       const busyRow = switchRow({
         id: 'skiBusy', title: 'Lift busyness', note: 'Which lifts are open, and about how long the wait is (an estimate).',
         icon: { path: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2', color: 'var(--navy)' },

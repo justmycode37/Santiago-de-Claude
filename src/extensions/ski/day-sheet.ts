@@ -253,6 +253,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
         return info(kIcon('cable'), mk('b', null, 'Which lifts are open'), mk('small', null, 'Looking it up…'));
       }
       return tap('lifts', kIcon('cable'), 'Check which lifts are open', 'Asks liftradar.eu.', () => {
+        statuses.delete(a.id); // (one kept from before Lift busyness was switched off)
         asked.add(a.id);
         draw();
       });
@@ -312,7 +313,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
 
   // Opening and closing
   const refill = (...kids: Node[]) => {
-    const held = body.contains(document.activeElement);
+    const held = sheet.contains(document.activeElement);
     body.replaceChildren(...kids);
     if (held) title.focus({ preventScroll: true });
   };
@@ -387,6 +388,7 @@ export function startDay(ctx: ExtensionContext, deps: DayDeps): void {
   ctx.listen(document, 'visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !plan) return;
     const p = plan, a = area!;
+    for (const c of p.list) if (c.home === 'failed') c.home = undefined;
     draw();
     if (mayAsk(a)) void readStatus(a, p.data).then(() => redraw(p));
   });
