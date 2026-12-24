@@ -77,11 +77,12 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var tripTask: Task<Void, Never>?
     @ObservationIgnored private var active = true
     @ObservationIgnored private let makes = VehicleMakes()
+    @ObservationIgnored private let ways: TrackWays
     @ObservationIgnored private var sectorsAt: [String: PlatformPack.Detail.Sector] = [:]
 
     /// - Parameter kante: nil: the engine the app asks
-    init(app: AppModel, kante: KanteClient? = nil, clock: EngineClock = EngineClock()) {
-        self.clock = clock
+    init(app: AppModel, kante: KanteClient? = nil, clock: EngineClock = EngineClock(), ways: TrackWays = .app) {
+        (self.clock, self.ways) = (clock, ways)
         self.app = app
         self.kante = kante ?? app.kante
     }
@@ -265,9 +266,16 @@ final class LiveVehiclesStore {
             }
             list = list.sorted { near($0) < near($1) }.prefix(Self.cap).map { $0 }
         }
-        // (a train goes over the points to its platform from the first moment it is seen)
-        let hops = await TrackWays.app.lay(list.map { VehicleHop($0, t: t) })
+        let hops = list.map { VehicleHop($0, t: t) }
+        guard hops.contains(where: { $0.mode == .rail }) else { return show(list, hops) }
+        // A train goes over the points to its platform from the first moment it is seen. The others do not wait for that when the map has none yet.
+        if vehicles.isEmpty, case let others = zip(list, hops).filter({ $1.mode != .rail }), !others.isEmpty { show(others.map(\.0), others.map(\.1)) }
+        let laid = await ways.lay(hops)
         guard id == generation, !Task.isCancelled else { return }
+        show(list, laid)
+    }
+
+    private func show(_ list: [Kante_V1_Vehicle], _ hops: [VehicleHop]) {
         if line != nil, !lineAnswered { lineAnswered = true }
         for v in list { answers[v.tripKey] = v }
         vehicles = MapVehicle.merge(vehicles, zip(list, hops).map { v, hop in
