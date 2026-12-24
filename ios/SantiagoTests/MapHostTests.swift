@@ -298,19 +298,52 @@ struct MapHostTests {
         #expect(world != nil && s.host.world === world, "somebody has looked at it")
     }
 
-    /// The real one, over a map that is open, with the phone in the pocket: whatever comes, no frame is asked for.
-    @Test func theWorldAsksForNoFrameInTheBackground() throws {
+    /// The real one, over a map that is open, with the phone in the pocket: whoever wants one, the map, the vehicles, the names or a part of the world, no frame is asked for.
+    @Test func theWorldAsksForNoFrameInTheBackground() async throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
-        let world = try #require(WorldMap(host, device: device))
-        func all() -> [Int] {
-            let steps: [() -> Void] = [{ world.shapesChanged() }, { world.behind(false) }, { world.asleep(false) }, { world.themeChanged(MapTheme(dark: true, satellite: false, textScale: 1, strong: false)) }]
-            return steps.map { let was = world.asks; $0(); return world.asks - was }
+        let world = try #require(WorldMap(host, device: device)), traffic = Self.train()
+        world.renderer.blend = 1
+        var signs = 0.0
+        func all() async -> [Int] {
+            let steps: [() -> Void] = [
+                { world.shapesChanged() }, { world.behind(false) }, { world.asleep(false) }, { world.themeChanged(MapTheme(dark: true, satellite: false, textScale: 1, strong: false)) },
+                { world.drive(traffic, now: true) }, { signs += 1; world.laidOut([WorldSign(at: Self.hb, area: CGRect(x: 0, y: 0, width: signs, height: 9))], reserved: []) },
+            ]
+            var asked = steps.map { let was = world.asks; $0(); return world.asks - was }
+            // (a part of the world is heard a moment later)
+            let was = world.asks
+            world.renderer.wantsFrame()
+            await withCheckedContinuation { go in DispatchQueue.main.async { go.resume() } }
+            asked.append(world.asks - was)
+            return asked
         }
-        #expect(all() == [1, 1, 1, 1])
+        #expect(await all() == [1, 1, 1, 1, 1, 1, 1])
         model.isBehind = true
-        #expect(all() == [0, 0, 0, 0])
+        #expect(await all() == [0, 0, 0, 0, 0, 0, 0])
         model.isBehind = false
-        #expect(all() == [1, 1, 1, 1])
+        #expect(await all() == [1, 1, 1, 1, 1, 1, 1])
+    }
+    private static func train() -> Traffic {
+        let t = Traffic()
+        t.begin(round: hb)
+        t.add([Traffic.Coach(height: 4)])
+        return t
+    }
+
+    /// Behind another page the world asks for the frames of its first picture, and what drives asks for none.
+    @Test func behindAnotherPageTheVehiclesAskForNoFrame() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let world = try #require(WorldMap(host, device: device)), traffic = Self.train()
+        world.renderer.blend = 1
+        func asked(_ step: () -> Void) -> Int { let was = world.asks; step(); return world.asks - was }
+        #expect(asked { world.drive(traffic, now: true) } == 1)
+        model.isCovered = true
+        world.behind(true)
+        #expect(await until { asked { world.drive(traffic, now: true) } == 0 })
+        let was = world.asks
+        world.renderer.wantsFrame()
+        #expect(await until { world.asks > was })
+        #expect(asked { world.drive(traffic, now: true) } == 0)
     }
 
     /// The phone is locked while the map is drawn behind another page (a followed trip may keep the app going): that ends at once, a place that comes then draws nothing
