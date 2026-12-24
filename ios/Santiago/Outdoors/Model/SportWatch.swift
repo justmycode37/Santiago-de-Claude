@@ -24,6 +24,8 @@ nonisolated struct SportWatch: Sendable {
     static let awayS = 60.0
     /// A fix older than this (s) is not where you are now: iOS may give the last one it knew first.
     static let oldS = 60.0
+    /// At rest a fix is only looked at once you moved so far, or so long after the last one (m, s): they may come every second.
+    static let restM = 50.0, restS = 30.0
     /// Before the first run, so far across the area or up (m), you are on your way to it: by a mountain railway that is not among the lifts, say.
     static let goesM = 1000.0, climbsM = 100.0
 
@@ -111,12 +113,5 @@ nonisolated struct SportWatch: Sendable {
         guard level != .off else { return }
         latest = fix.time
         if timeLeft <= 0 { end() }
-    }
-}
-
-nonisolated extension SportArea {
-    /// Whether p is within so many metres of a run, trail or lift.
-    func isNear(_ p: SportPoint, within m: Double) -> Bool {
-        ways.contains { SportGeo.beside($0.path, p).d <= m } || lifts.contains { SportGeo.beside($0.path, p).d <= m }
     }
 }

@@ -454,8 +454,11 @@ final class ExploreTests: XCTestCase {
         let top = sight("top", "viewpoint", km: 12, top: 1885)
         XCTAssertNil(only(top, winter), "up in the snow")
         XCTAssertNotNil(only(top, summer))
-        let early = question(at("2027-07-15T06:30")) { $0.data.trips = [town] }.choose()[0]
-        XCTAssertEqual(early.query(leaving: nil, now: at("2027-07-15T06:30")), JourneyTimeQuery(arriveBy: true, date: at("2027-07-15T09:00")))
+        let early = at("2027-07-15T06:30")
+        XCTAssertEqual(only(sight("near", "town", km: 5), early)?.query(leaving: nil, now: early), JourneyTimeQuery(arriveBy: true, date: at("2027-07-15T09:00")))
+        XCTAssertEqual(only(town, early)?.query(leaving: nil, now: early), JourneyTimeQuery(date: at("2027-07-15T08:00")), "not off at seven for what is far")
+        let saturday = at("2027-01-16T08:00")
+        XCTAssertEqual(only(town, saturday)?.query(leaving: saturday, now: winter), JourneyTimeQuery(date: saturday))
         XCTAssertNil(only(town, winter).map { ExploreText.facts($0, now: winter) }?.range(of: "open"))
     }
 

@@ -56,14 +56,18 @@ final class IndoorNavigator {
         if let session, key == model.key { await session.shownAgain(); return session }
         stop()
         let s = await Self.make(model, day: day)
-        // (closed or another one opened meanwhile)
+        // (the signs read before, and those read while it hears them: they stay kept until it is the one that is open)
+        var told = -Double.infinity
+        while let x = signs.first(where: { $0.at > told }) {
+            told = x.at
+            if now - x.at < Self.signKeptS { await s.sign(x.text, now: now) }
+        }
+        // (closed or another one opened meanwhile; nothing is waited for from here on, so that no sensor starts for a session that has ended)
         guard opening == openings, self.viewer === viewer, !Task.isCancelled else { return nil }
+        signs = []
         session = s
         key = model.key
         if let f = lastFix, -f.timestamp.timeIntervalSinceNow < IndoorSession.gpsFreshS { feed(f) }
-        let t = now
-        for x in signs where t - x.at < Self.signKeptS { await s.sign(x.text, now: t) }
-        signs = []
         start(s)
         return s
     }

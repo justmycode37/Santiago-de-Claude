@@ -99,6 +99,7 @@ struct DeparturesScreen: View {
     @Environment(SearchStore.self) private var search
     @Environment(\.scenePhase) private var scene
     @Environment(\.page) private var page
+    @Environment(\.route) private var route
     @State private var model: DeparturesModel
     @State private var limit = DepartureBoard.few
     @State private var near: [PlatformStop] = []
@@ -140,7 +141,7 @@ struct DeparturesScreen: View {
     }
 
     private var turn: BoardTurn {
-        BoardTurn(stop: stop.id, round: round, isOnline: model.isOnline, isLookedAt: isLive && app.isLookedAt(page, search), isInBackground: scene == .background)
+        BoardTurn(stop: stop.id, round: round, isOnline: model.isOnline, isLookedAt: isLive && app.isLookedAt(page, route, search), isInBackground: scene == .background)
     }
 
     /// The stop is brought into view where the map shows something else.

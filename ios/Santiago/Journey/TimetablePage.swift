@@ -90,7 +90,7 @@ struct TimetableRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             JourneyRowPair {
-                Text(verbatim: "\(row.leave) – \(row.arrive)")
+                Text(line: "\(row.leave) – \(row.arrive)")
                     .font(.title3.bold()).monospacedDigit()
                     .strikethrough(row.cancelled)
                     .foregroundStyle(row.cancelled ? .secondary : .primary)
@@ -125,7 +125,7 @@ struct TimetableRow: View {
     private var words: some View {
         var rest = [row.changes]
         if let clock = row.boards { rest.append(String(localized: "Board \(clock)")) }
-        let grey = Text(verbatim: (row.state == nil ? "" : " · ") + rest.joined(separator: " · ")).foregroundStyle(.secondary)
+        let grey = Text(line: (row.state == nil ? "" : " · ") + rest.joined(separator: " · ")).foregroundStyle(.secondary)
         let state = Text(verbatim: row.state ?? "").fontWeight(row.soon ? .semibold : .regular).foregroundStyle(row.soon ? .primary : .secondary)
         return Text("\(state)\(grey)").monospacedDigit().fixedSize(horizontal: false, vertical: true)
     }

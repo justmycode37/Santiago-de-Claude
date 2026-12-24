@@ -93,7 +93,10 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
             let c = opens.split(separator: ":").compactMap { Int($0) }
             if c.count == 2, let at = SwissTime.calendar.date(bySettingHour: c[0], minute: c[1], second: 0, of: from), at > from { return JourneyTimeQuery(arriveBy: true, date: at) }
         case .check: if let at = Self.clock(10, on: from), at > from { return JourneyTimeQuery(arriveBy: true, date: at) }
-        case .sight: if let at = Self.clock(Self.firstHour, on: from), at > from { return JourneyTimeQuery(arriveBy: true, date: at) }
+        case .sight:
+            if km < Self.nearKm, let at = Self.clock(Self.firstHour, on: from), at > from { return JourneyTimeQuery(arriveBy: true, date: at) }
+            // (nobody waits there: further away one gets there later rather than leaving at seven)
+            if km >= Self.nearKm, let at = Self.clock(Self.firstHour - 1, on: from), at > from { return JourneyTimeQuery(date: at) }
         default: break
         }
         return JourneyTimeQuery(date: start)
@@ -101,6 +104,8 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
 
     /// The day begins for what lies in the open; what has a door has mostly opened an hour later.
     static let firstHour = 9
+    /// So near one is there within the hour before.
+    private static let nearKm = 10.0
     private static func clock(_ hour: Int, on day: Date) -> Date? { SwissTime.calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) }
 }
 

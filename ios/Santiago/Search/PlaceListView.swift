@@ -97,7 +97,7 @@ struct ListedPlaceRow: View {
     /// "Italian · 170 m · Bubenbergplatz 8, Bern"
     private var about: String {
         let kind = place.category.flatMap { $0.isEmpty ? nil : $0 } ?? place.subtitle.components(separatedBy: " · ")[0]
-        return SearchWords.join([SearchWords.line(kind), place.distance.map(Distance.place) ?? "", place.address ?? ""].filter { !$0.isEmpty }, stacked: typeSize.isAccessibilitySize)
+        return SearchWords.join([SearchWords.line(kind), place.distance.map(Distance.shown) ?? "", place.address ?? ""].filter { !$0.isEmpty }, stacked: typeSize.isAccessibilitySize)
     }
 }
 

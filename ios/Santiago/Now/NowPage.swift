@@ -156,7 +156,7 @@ struct LeaveCard: View {
                             DelayText(minutes: next.late)
                         }
                         if let quay = next.quay, quay.planned != nil {
-                            Label { Text(verbatim: quay.text) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
+                            Label { Text(line: quay.text) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
                         }
                     }
                     PartsText([String(localized: "there \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText].compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()

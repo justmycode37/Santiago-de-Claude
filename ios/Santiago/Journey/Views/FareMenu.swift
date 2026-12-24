@@ -47,7 +47,7 @@ struct FareMenu: View {
             let id = FareStore.tripID(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature), before = fares.routeFare(from: trip.from, to: trip.to)?.0
             Button { isOpen = true } label: {
                 Label("Trip fares", systemImage: fares.findConfirmed(id: id) == nil ? "francsign" : "checkmark")
-                if let kept = fares.profile.hasHalfFare == true ? before?.halfFare : before?.fare { Text("\(Text("Saved price")) · \(FareQuote.money(kept))") }
+                if let kept = fares.profile.hasHalfFare == true ? before?.halfFare : before?.fare { Text(line: "\(String(localized: "Saved price")) · \(FareQuote.money(kept))") }
             }
             .accessibilityHint("Fare options")
         }
@@ -88,7 +88,7 @@ private struct FareSheet: View {
                                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
                         }
                         Toggle("Half Fare Travelcard", isOn: Binding(get: { half }, set: { fares.setHalfFare($0); amount = proposal(half: $0) }))
-                    } header: { Text(verbatim: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { footer(half: half) }
+                    } header: { Text(line: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { footer(half: half) }
                     Section {
                         Button(isKept ? "Save fares" : "Confirm trip") { save(half: half) }.fontWeight(.semibold).disabled((amount ?? 0) < 0)
                         NavigationLink { FareSuggestionsScreen() } label: { Text("Fare suggestions") }
@@ -113,7 +113,7 @@ private struct FareSheet: View {
                 }
             }
             Toggle("Half Fare Travelcard", isOn: Binding(get: { half }, set: { fares.setHalfFare($0) }))
-        } header: { Text(verbatim: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { Text("Standard second-class fare") }
+        } header: { Text(line: "\(trip.from) → \(trip.to)").textCase(nil) } footer: { Text("Standard second-class fare") }
     }
 
     private func proposal(half: Bool) -> Double? {

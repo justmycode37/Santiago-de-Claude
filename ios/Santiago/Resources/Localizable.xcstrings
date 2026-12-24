@@ -49,6 +49,7 @@
       }
     },
     "%@": {},
+    "%@  %@": {},
     "%@ %@": {},
     "%@ %@ from %@": {
       "localizations": {
@@ -1438,6 +1439,7 @@
     },
     "%@ · %@": {},
     "%@%@": {},
+    "%@%@%@": {},
     "%@, %@": {},
     "%@, %lld km/h measured": {
       "localizations": {
@@ -15489,28 +15491,6 @@
         }
       }
     },
-    "Fare": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preis"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tarif"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tariffa"
-          }
-        }
-      }
-    },
     "Fare optimizer": {
       "localizations": {
         "de": {
@@ -16903,7 +16883,6 @@
       }
     },
     "Fountain": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
@@ -31456,7 +31435,6 @@
       }
     },
     "Park": {
-      "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {

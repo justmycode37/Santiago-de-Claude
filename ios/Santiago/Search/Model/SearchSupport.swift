@@ -90,6 +90,15 @@ nonisolated enum Distance {
         return "\(Int((m / 1000 + 0.5).rounded(.down))) km"
     }
 
+    /// The same as it is shown, in the language of the app: "120 מ׳". (The others are parts of texts that are kept and compared.)
+    static func shown(_ m: Double) -> String {
+        guard !AppText.language.isOwn else { return place(m) }
+        let (value, unit, digits): (Double, UnitLength, Int) = m < 950 ? (Double(max(10, tens(m))), .meters, 0)
+            : m < 9950 ? ((m / 100 + 0.5).rounded(.down) / 10, .kilometers, 1) : ((m / 1000 + 0.5).rounded(.down), .kilometers, 0)
+        return Measurement(value: value, unit: unit).formatted(
+            .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(digits)).locale(AppText.locale)).locale(AppText.locale))
+    }
+
     /// The other rows' (src/util.ts `fmtDist`): "850 m", "1.2 km" (to 10 m, at least 10 m).
     static func engine(_ m: Double) -> String { tens(m) >= 1000 ? tenths(m) : "\(max(10, tens(m))) m" }
 }

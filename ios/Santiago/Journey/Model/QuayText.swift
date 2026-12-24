@@ -58,9 +58,9 @@ nonisolated enum QuayText {
     }
 
     /// "−1", "2": a floor.
-    static func level(_ l: Float) -> String {
+    static func level(_ l: Float, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
         let n = Int(l.rounded())
-        return n < 0 ? "−\(-n)" : String(n)
+        return SignedNumber.kept(n < 0 ? "−\(-n)" : String(n), isRightToLeft: isRightToLeft)
     }
 
     /// "Platform 7", "Bay B": where a ride is boarded; nil where the engine only knows the stop.

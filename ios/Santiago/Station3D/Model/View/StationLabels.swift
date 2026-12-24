@@ -41,9 +41,9 @@ nonisolated enum StationLabels {
         case .arrive: String(localized: "Arrive")
         }
     }
-    static func signed(_ l: Double) -> String {
+    static func signed(_ l: Double, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
         let r = (l * 10).rounded() / 10
-        return (r > 0 ? "+" : r < 0 ? "−" : "") + (abs(r) == abs(r).rounded() ? String(Int(abs(r))) : String(abs(r)))
+        return SignedNumber.kept((r > 0 ? "+" : r < 0 ? "−" : "") + (abs(r) == abs(r).rounded() ? String(Int(abs(r))) : String(abs(r))), isRightToLeft: isRightToLeft)
     }
     static func levelName(_ l: Double, _ levels: [Station3D.Level]) -> String {
         guard let lv = levels.first(where: { $0.id == l }) ?? levels.first(where: { $0.id == l.rounded(.toNearestOrAwayFromZero) }) else { return signed(l) }

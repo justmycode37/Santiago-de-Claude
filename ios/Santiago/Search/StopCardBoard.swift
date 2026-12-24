@@ -8,6 +8,7 @@ struct StopCardBoard: View {
     @Environment(SearchStore.self) private var search
     @Environment(\.scenePhase) private var scene
     @Environment(\.page) private var page
+    @Environment(\.route) private var route
     /// Made once the card is on the screen: the card is drawn again at every fix, and a default would be made anew each time.
     @State private var model: DeparturesModel?
     @State private var limit = DepartureBoard.few
@@ -32,7 +33,7 @@ struct StopCardBoard: View {
     }
 
     private var turn: BoardTurn {
-        BoardTurn(stop: stop.id, round: round, isOnline: model?.isOnline ?? true, isLookedAt: app.isLookedAt(page, search), isInBackground: scene == .background)
+        BoardTurn(stop: stop.id, round: round, isOnline: model?.isOnline ?? true, isLookedAt: app.isLookedAt(page, route, search), isInBackground: scene == .background)
     }
 
     private var alsoNear: some View {

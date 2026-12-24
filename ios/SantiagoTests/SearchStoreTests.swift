@@ -193,11 +193,11 @@ final class SearchStoreTests: XCTestCase {
         app.page = .map
         app.open(.journeys)
         store.pickOnMap(.trip(.from))
-        app.open(.stations3D)
-        let opened = app.mapPath
-        XCTAssertTrue(store.hasLeftPick)
-        store.dropPick()
-        XCTAssertEqual(app.mapPath, [.journeys] + opened, "over the trip")
+        app.open(.stations3D) // (what takes the map ends the pick itself: `mapIsTaken`)
+        XCTAssertNil(store.pickingOnMap)
+        XCTAssertFalse(store.hasLeftPick)
+        XCTAssertEqual(app.mapPath, [.journeys, .stations3D], "over the trip, which is there again")
+        XCTAssertEqual(app.detent, .half)
 
         store.pickOnMap(.saved(.home))
         app.searching = true

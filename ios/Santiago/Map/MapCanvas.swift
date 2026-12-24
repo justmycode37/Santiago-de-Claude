@@ -123,12 +123,16 @@ final class MarkerBoard: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
 }
 
-/// Who the map is from, small, above the sheet; a tap leads to them.
+/// Who the map is from, small, above the sheet; a tap leads to them. Names keep out from under it while the map rests (`MapHost.layOutNames`);
+/// what is there while it moves, and lines and houses at any time, fade out into the ground's colour round the words. That is one still picture.
 final class MapCredit: UIButton {
+    private let backing = UIImageView()
+    private var shown: MapTheme?
     private static let sources = [("© swisstopo", "https://www.swisstopo.admin.ch/en"), ("MapLibre", "https://maplibre.org")]
 
     init() {
         super.init(frame: .zero)
+        addSubview(backing)
         accessibilityLabel = Self.sources[0].0
         showsMenuAsPrimaryAction = true
         menu = UIMenu(children: Self.sources.map { name, address in
@@ -141,8 +145,34 @@ final class MapCredit: UIButton {
     /// (a finger covers more than the words)
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -8, dy: -14).contains(point) }
 
+    /// The words lie on top.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if subviews.first !== backing { sendSubviewToBack(backing) }
+    }
+
     func show(_ theme: MapTheme) {
+        guard theme != shown else { return }
+        shown = theme
         setImage(MapNameStyle(size: 10, weight: .regular, ink: 0x515151, darkInk: 0xBDBDBD, maxWidth: 220).image(Self.sources[0].0, theme), for: .normal)
         sizeToFit()
+        backing.image = Self.backing(bounds.size, theme)
+        backing.frame = bounds.insetBy(dx: -Self.fade, dy: -Self.fade)
+    }
+
+    /// Points round the words until nothing is left of the backing.
+    private static let fade: CGFloat = 12
+
+    /// The ground's colour, whole behind the words and without an edge: only the shadow of a shape that lies outside of the picture.
+    private static func backing(_ words: CGSize, _ theme: MapTheme) -> UIImage {
+        let size = CGSize(width: words.width + 2 * fade, height: words.height + 2 * fade)
+        let color = theme.satellite ? UIColor(hex: 0x212121).withAlphaComponent(0.85) : MapStyle(theme).ground
+        return UIGraphicsImageRenderer(size: size).image { r in
+            let g = r.cgContext, scale = abs(g.ctm.a), shape = CGRect(origin: .zero, size: size).insetBy(dx: fade / 2, dy: fade / 2)
+            // (a shadow is measured in pixels, whatever the scale)
+            g.setShadow(offset: CGSize(width: size.width * 2 * scale, height: 0), blur: fade / 2 * scale, color: color.cgColor)
+            UIColor.black.setFill()
+            UIBezierPath(roundedRect: shape.offsetBy(dx: -size.width * 2, dy: 0), cornerRadius: shape.height / 2).fill()
+        }
     }
 }

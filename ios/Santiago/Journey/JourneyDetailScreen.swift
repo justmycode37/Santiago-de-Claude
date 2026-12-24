@@ -14,6 +14,7 @@ struct JourneyDetailScreen: View {
     @Environment(TripAddons.self) private var tripAddons: TripAddons?
 
     @Environment(\.page) private var page
+    @Environment(\.route) private var route
 
     @State private var focus: StepFocus?
     /// The step the list goes to: the map opened at it, and half a sheet would show the first ones.
@@ -71,7 +72,7 @@ struct JourneyDetailScreen: View {
         }
         .onChange(of: store.stepWanted) { _, _ in takeStep() }
         // (its live times stand still meanwhile)
-        .onChange(of: app.isLookedAt(page, search)) { _, isBack in if isBack { Task { await store.poll() } } }
+        .onChange(of: app.isLookedAt(page, route, search)) { _, isBack in if isBack { Task { await store.poll() } } }
         .onDisappear { if !isPage { store.focusedPart = nil } }
     }
 
@@ -194,7 +195,7 @@ private struct JourneyHead: View {
     }
 
     private func times(_ s: String) -> some View {
-        Text(verbatim: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
+        Text(line: s).font(.title.bold().monospacedDigit()).strikethrough(isCancelled).foregroundStyle(isCancelled ? .secondary : .primary).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
     }
     private var isCancelled: Bool { timeline.isCancelled(context) }
     private func summary(_ s: String) -> some View { Text(line: s).font(.subheadline).foregroundStyle(.secondary) }

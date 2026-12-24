@@ -282,6 +282,73 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertTrue(s.watching != .off && !s.hasEnded, "the app is opened")
     }
 
+    /// The app was only put away, and is opened the next day at home: where you were is not where you are.
+    func testYesterdaysPlace() async {
+        final class Clock { var now = OutdoorsStoresTests.noon }
+        let clock = Clock(), files = Self.ski
+        let s = SportStore(.ski, recorder: SportRecorder(.ski, defaults: defaults, folder: folder), lifts: LiftStates(defaults: defaults, fetch: { _ in throw URLError(.notConnectedToInternet) }),
+                           files: SiteFiles { files[$0].map { Data($0.utf8) } }, now: { clock.now }, you: { nil })
+        s.setOn(true)
+        await s.ready()
+        _ = await s.load("test")
+        s.recorder.isOn = true
+        s.position(Out.fix(Self.hut, seconds: 0), simulated: false)
+        XCTAssertEqual(s.watching, .measure)
+        s.recorder.isOn = false
+        s.wake()
+        s.recorder.isOn = true
+        clock.now += SportWatch.oldS - 1
+        s.wake()
+        XCTAssertEqual(s.watching, .measure, "just now you were")
+        s.recorder.isOn = false
+        s.wake()
+        s.recorder.isOn = true
+        clock.now += 86_400
+        s.wake()
+        XCTAssertEqual(s.watching, .off)
+        // (an old fix is no newer for having come now)
+        s.position(Out.fix(Self.hut, seconds: 86_400), ageS: 50, simulated: false)
+        XCTAssertEqual(s.watching, .measure)
+        s.recorder.isOn = false
+        s.wake()
+        s.recorder.isOn = true
+        clock.now += 11
+        s.wake()
+        XCTAssertEqual(s.watching, .off)
+    }
+
+    /// Three hours in a hut, a fix every second: one in half a minute is looked at, and the one with which you go on.
+    func testFewFixesAreLookedAtInAHut() async {
+        let s = await store(here: Here(nil))
+        _ = await s.load("test")
+        s.recorder.isOn = true
+        var looked = 0, last: Double?
+        func at(_ p: SportPoint, _ t: Double) {
+            s.position(Out.fix(p, seconds: t), simulated: false)
+            if s.seen?.time != last { (looked, last) = (looked + 1, s.seen?.time) }
+        }
+        for t in 0...600 { at(Self.hut, Double(t)) }
+        XCTAssertEqual(looked, 601, "each, while you may only be waiting for somebody")
+        at(Self.hut, 601)
+        XCTAssertEqual(s.watching, .rest)
+        looked = 0
+        for t in 602...2990 { at(Self.hut, Double(t)) }
+        XCTAssertEqual(looked, 79)
+        at(SportPoint(8.012, 46.0094), 2991)
+        XCTAssertEqual(looked, 79, "44 m: to the bar")
+        at(SportPoint(8.012, 46.0105), 2992)
+        XCTAssertEqual(looked, 80)
+        XCTAssertEqual(s.watching, .measure, "167 m: on you go")
+        for t in 2993...3000 { at(SportPoint(8.012, 46.0105), Double(t)) }
+        XCTAssertEqual(looked, 88)
+        // for the map only, no more is needed either
+        s.recorder.isOn = false
+        s.wake()
+        looked = 0
+        for t in 3001...3090 { at(SportPoint(8.012, 46.0105), Double(t)) }
+        XCTAssertEqual(looked, 3)
+    }
+
     /// One fix from a mast far off, in a hut: only a good one says that you left.
     func testARoughFixIsNoWayOut() async {
         let s = await store(here: Here(nil)), far = SportPoint(8, 45.979) // (2.3 km from the valley station)

@@ -47,7 +47,10 @@ final class SportStore {
     @ObservationIgnored private var asked: Set<String> = []
     @ObservationIgnored private var tried: Set<String> = []
     @ObservationIgnored private var welcomed: Set<String> = []
-    @ObservationIgnored private var here: SportPoint?
+    /// The last fix, and when you were there. (Kept in memory the app may be opened a day later, elsewhere.)
+    @ObservationIgnored private var here: (point: SportPoint, at: Date)?
+    /// The last fix that was looked at (its time in ms).
+    @ObservationIgnored private(set) var seen: (time: Double, point: SportPoint)?
     @ObservationIgnored private var watch: SportWatch
     private let patience: SportWatch.Patience
     /// When it ends by itself, and what waits for that.
@@ -91,7 +94,7 @@ final class SportStore {
             self.areas = areas ?? []
             self.maps = pictures ?? [:]
             // (while little is asked for, the next fix can be long in coming)
-            if let p = you() ?? here { arrive(at: p) }
+            if let p = place { arrive(around(p)) }
             look()
             await showView()
         }
@@ -106,7 +109,7 @@ final class SportStore {
         (starting, loading, areas, loaded, inView, maps) = (nil, [:], [], [:], [], [:])
         (asked, tried, welcomed) = ([], [], [])
         (welcome, way, picked, pisteMap, isShown) = (nil, nil, nil, nil, false)
-        (here, watch, showsYou) = (nil, SportWatch(patience: patience), false)
+        (here, seen, watch, showsYou) = (nil, nil, SportWatch(patience: patience), false)
         settle()
         viewNumber += 1
         planNumber += 1
@@ -179,6 +182,11 @@ final class SportStore {
 
     var position: SportPoint? { you() }
     var isPositionKnown: Bool { you() != nil }
+    /// Where you are, also while only this store has heard of it.
+    private var place: SportPoint? { you() ?? here.flatMap { abs(now().timeIntervalSince($0.at)) <= SportWatch.oldS ? $0.point : nil } }
+    private func around(_ p: SportPoint, within m: Double = SportGeo.reachM) -> SportAround {
+        SportAround(areas, loaded: loaded, p, margin: max(SportGeo.reachM, m) / SportGeo.mPerDeg, sport)
+    }
 
     /// Every fix, as it comes.
     /// - Parameters:
@@ -187,13 +195,24 @@ final class SportStore {
     func position(_ fix: LiveFix, height: Double? = nil, ageS: Double = 0, simulated: Bool) {
         guard isOn, ageS <= SportWatch.oldS else { return }
         let p = SportPoint(fix.coordinate)
-        here = p
-        arrive(at: p)
-        let snap = SportAreas.at(areas, loaded: loaded, p, margin: sport.snapM / SportGeo.mPerDeg)
-        let area = ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil
-        look(fix, height: height, measured: !isStoppedToday && recorder.record(fix, in: area, simulated: simulated))
+        here = (p, now() - ageS)
+        let measures = recorder.isOn && !isStoppedToday
+        guard isNews(fix, p, isMeasured: measures && watch.level != .rest) else { return }
+        seen = (fix.time, p)
+        // (one pass over the area's lines, a few thousand pieces, for all that is asked of them)
+        let around = around(p, within: measures ? watch.reachM(accuracy: fix.accuracy) ?? 0 : 0)
+        arrive(around)
+        let snap = around.at(margin: sport.snapM / SportGeo.mPerDeg), area = ask(snap) ? snap.first.flatMap { loaded[$0.id] } : nil
+        look(fix, around, height: height, measured: measures && recorder.record(fix, in: area, sight: area.flatMap { around.sight(of: $0.id) }, simulated: simulated))
         // A way without a start waits for you to be known, or to come to its area.
         if let way, way.from == nil, !way.isLoading, now() >= again, way.areas.contains(where: { $0.box.contains(p, margin: SportGeo.margin) }) { plan() }
+    }
+
+    /// Whether a fix is worth looking at: each while your speed is measured, else (in a hut, or for the map only) once you moved or a
+    /// while has passed. Rough ones say nothing of your speed.
+    private func isNews(_ fix: LiveFix, _ p: SportPoint, isMeasured: Bool) -> Bool {
+        guard let seen, !isMeasured || fix.accuracy > SportWatch.vagueM, (0..<SportWatch.restS * 1000).contains(fix.time - seen.time) else { return true }
+        return SportGeo.distM(seen.point, p) > SportWatch.restM
     }
 
     /// The app is opened, or the recorder switched on or off.
@@ -206,7 +225,7 @@ final class SportStore {
         watch.begin()
         // (without a network an area's file, or the list of them, could not be loaded: now perhaps it can)
         asked.formIntersection(loaded.keys)
-        if areas.isEmpty { Task { await ready() } } else if let p = you() ?? here { _ = ask(areas(at: p)) }
+        if areas.isEmpty { Task { await ready() } } else if let p = place { _ = ask(areas(at: p)) }
         look(isAsked: isAsked)
     }
 
@@ -232,12 +251,12 @@ final class SportStore {
 
     /// Whether you are where something is to be measured, or shown closely.
     /// `isAsked`: "Measure again" was tapped, at night too.
-    private func look(_ fix: LiveFix? = nil, height: Double? = nil, measured: Bool = false, isAsked: Bool = false) {
+    private func look(_ fix: LiveFix? = nil, _ around: SportAround? = nil, height: Double? = nil, measured: Bool = false, isAsked: Bool = false) {
         guard isOn else { return }
-        let p = fix.map { SportPoint($0.coordinate) } ?? you() ?? here
+        let p = fix.map { SportPoint($0.coordinate) } ?? place
         if recorder.isOn, !isStoppedToday {
             // (without a fix, how accurate the place is is not known: it may begin there, but only a fix can say that you left)
-            let near = p.flatMap { p in watch.reachM(accuracy: fix?.accuracy ?? 0).map { isNear(p, within: $0) } }
+            let near = p.flatMap { p in watch.reachM(accuracy: fix?.accuracy ?? 0).map { m in (around ?? self.around(p, within: m)).isNear(within: m) } }
             watch.step(isNear: near, fix: fix, height: height, isInside: p.map { p in areas.contains { $0.box.contains(p) } } == true, measured: measured,
                        mayBegin: isAsked || watch.level != .off || mayBegin)
         } else {
@@ -246,10 +265,6 @@ final class SportStore {
         settle()
         let shows = p.map { p in view.map { $0.zoom >= Self.minZoom && $0.box.contains(p) } == true && areas.contains { $0.box.contains(p, margin: SportGeo.margin) } } == true
         if showsYou != shows { showsYou = shows }
-    }
-
-    private func isNear(_ p: SportPoint, within m: Double) -> Bool {
-        areas.contains { a in a.box.contains(p, margin: m / SportGeo.mPerDeg) && loaded[a.id]?.isNear(p, within: m) == true }
     }
 
     /// What the watch says now holds, and its time runs, also while no fix comes.
@@ -281,11 +296,11 @@ final class SportStore {
         onWatching?()
     }
 
-    private func arrive(at p: SportPoint) {
-        let near = areas(at: p)
+    private func arrive(_ around: SportAround) {
+        let near = around.at(margin: SportGeo.margin)
         _ = ask(near)
-        greet(p)
-        let picked = PisteMap.pick(maps, areas: near.map(\.id), at: p)
+        greet(around)
+        let picked = PisteMap.pick(maps, areas: near.map(\.id), at: around.point)
         if picked?.area != pisteMap?.area || picked?.map != pisteMap?.map { pisteMap = picked }
     }
 
@@ -296,15 +311,15 @@ final class SportStore {
                 _ = await self?.load(a.id)
                 guard let self, isOn else { return }
                 tried.insert(a.id)
-                if let p = you() ?? here { arrive(at: p) }
+                if let p = place { arrive(around(p)) }
                 look()
             }
         }
         return list.allSatisfy { loaded[$0.id] != nil || tried.contains($0.id) }
     }
 
-    private func greet(_ p: SportPoint) {
-        let at = areas(at: p, margin: 0)
+    private func greet(_ around: SportAround) {
+        let at = around.at(margin: 0)
         guard let a = at.first, ask(at), welcomed.insert(a.id).inserted else { return }
         welcome = sport.welcome(a.shortName)
     }

@@ -15,12 +15,14 @@ final class OperatorTexts {
     private struct Key: Hashable { var text: String, to: String }
     private enum State { case translated(String), needsLanguages, asWritten }
     private var known: [Key: State] = [:]
+    /// Being translated: the same notice stands on many rows, and whoever asks meanwhile waits for the one answer.
+    @ObservationIgnored private var coming: [Key: Task<Void, Never>] = [:]
     @ObservationIgnored private let translator: Translator
 
     init(translator: @escaping Translator = OperatorTexts.onDevice) { self.translator = translator }
 
-    /// The operators write in the languages of the country, or in English.
-    static func language(of text: String) -> NLLanguage? {
+    /// The operators write in the languages of the country, or in English. (Off the main actor: the first time the system loads what it knows of them.)
+    @concurrent nonisolated static func language(of text: String) async -> NLLanguage? {
         let r = NLLanguageRecognizer()
         r.languageConstraints = [.german, .french, .italian, .english]
         r.processString(text)
@@ -43,13 +45,27 @@ final class OperatorTexts {
         case .translated, .asWritten: return
         default: break
         }
-        guard let from = Self.language(of: text), from.rawValue != to.languageCode?.identifier else { return known[key] = .asWritten }
-        switch await translator(text, Locale.Language(identifier: from.rawValue), to) {
-        case .some(.some(let t)): known[key] = .translated(t)
-        case .some(.none): known[key] = .needsLanguages
-        case .none: known[key] = .asWritten
+        // (a task of its own: a row that scrolls away does not end it for the others)
+        let task = coming[key] ?? Task {
+            known[key] = await state(of: text, in: to)
+            coming[key] = nil
+        }
+        coming[key] = task
+        await task.value
+    }
+    private func state(of text: String, in to: Locale.Language) async -> State {
+        guard let from = await Self.language(of: text), from.rawValue != to.languageCode?.identifier else { return .asWritten }
+        return switch await translator(text, Locale.Language(identifier: from.rawValue), to) {
+        case .some(.some(let t)): .translated(t)
+        case .some(.none): .needsLanguages
+        case .none: .asWritten
         }
     }
+
+    #if DEBUG
+    /// As if the iPhone had translated it (scenes: a simulator has no languages to translate with).
+    func pretend(_ text: String, says: String) { known[key(text)] = .translated(says) }
+    #endif
 
     static func onDevice(_ text: String, _ from: Locale.Language, _ to: Locale.Language) async -> String?? {
         switch await LanguageAvailability().status(from: from, to: to) {

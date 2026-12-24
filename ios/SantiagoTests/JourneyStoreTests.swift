@@ -20,8 +20,9 @@ final class JourneyStoreTests: XCTestCase {
         var share: () throws -> Kante_V1_SharedJourney = { throw KanteError(reason: .down) }
         var now = Date(kante: Fx.noon)
         var walkGeometry = ""
-        /// An answer to a walk waits for this where it is set.
+        /// An answer to a walk waits for this where it is set, and the walk is one of these.
         var walkGate: Gate?
+        var isHeld: @Sendable (Kante_V1_WalkRequest) -> Bool = { _ in true }
         /// An answer to a plan waits for this where it is set.
         var gate: Gate?
         var isOnline = true
@@ -34,7 +35,7 @@ final class JourneyStoreTests: XCTestCase {
                               await self.gate?.wait()
                               return try answer.get()
                           },
-                          walk: { _ in self.lock.withLock { self._walks += 1 }; await self.walkGate?.wait(); return .with { $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry } },
+                          walk: { r in self.lock.withLock { self._walks += 1 }; if self.isHeld(r) { await self.walkGate?.wait() }; return .with { $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry } },
                           trip: { try self.trip($0) }, saveShare: { _ in .with { $0.id = "Ab3dE6fG9h" } }, share: { _ in
                               await self.gate?.wait()
                               return try self.share()
@@ -145,6 +146,51 @@ final class JourneyStoreTests: XCTestCase {
         for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(store.timeline?.steps[0].isStations, true, "it has come")
         XCTAssertEqual(store.timeline?.steps[0].walkS.map { Int32($0) }, store.journey(id: "a")?.parts[0].walk?.durationS)
+    }
+
+    /// The engine is asked in the meantime, and the station's own way comes before its answer: that one stays.
+    func testAStationsWayIsNotLostToALaterStreetWalk() async throws {
+        let station = Gate(), street = Gate()
+        store = newStore { key in await station.wait(); return try StationWayTests.madeUp(key) }
+        store.stationS = 0.05
+        engine.walkGate = street
+        engine.isHeld = { !$0.to.quay.isEmpty } // (the whole walk to the platform; the one to the station's edge is answered)
+        engine.walkGeometry = Polyline.encode([.init(latitude: 46.9461, longitude: 7.4391), .init(latitude: 46.9470, longitude: 7.4380), .init(latitude: 46.9488, longitude: 7.4391)])
+        answer(fromBern)
+        await plan()
+        try await trainLeaves(from: "3", waits: false)
+        for _ in 0..<100 where engine.walks < 1 { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(engine.walks, 1, "the engine is being asked")
+        XCTAssertEqual(store.timeline?.steps[0].isStations, false)
+
+        await station.open()
+        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(store.timeline?.steps[0].isStations, true)
+        let seconds = try XCTUnwrap(store.timeline?.steps[0].walkS)
+        await street.open()
+        await store.walked()
+        XCTAssertEqual(store.timeline?.steps[0].isStations, true, "the later answer does not take its place")
+        XCTAssertEqual(store.timeline?.steps[0].walkS, seconds)
+        XCTAssertEqual(store.journey(id: "a")?.parts[0].walk?.durationS, Int32(seconds))
+    }
+
+    /// The list still works out its ways as the trip is started: both wait for the same answer.
+    func testAWayThatIsBeingWorkedOutIsNotAskedForTwice() async throws {
+        let gate = Gate()
+        store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
+        answer(fromBern)
+        await plan()
+        let f = TripFollower(try XCTUnwrap(store.timelines["a"]), options: .init(plan: app.settings.settings.planOptions), destination: zurich.coordinate)
+        let ask = try XCTUnwrap(f.stationAsk(0) { [settings = app.settings.settings] in settings.stationPrefs(day: $0) })
+        let store = store!, one = Task { await store.ways([ask]) }, two = Task { await store.ways([ask]) }
+        await turns()
+        await gate.open()
+        let first = await one.value, second = await two.value
+        XCTAssertNotNil(first[ask])
+        XCTAssertNotNil(second[ask])
+        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(store.timeline?.steps[0].isStations, true, "and the list has it")
+        XCTAssertEqual(engine.walks, 1, "the street to the station, once")
     }
 
     /// The engine is slow with a walk: the live times go on, and the walk is asked for anew where the platform has moved again meanwhile.
@@ -495,22 +541,54 @@ final class JourneyStoreTests: XCTestCase {
     }
 
     /// All three pages are always there: what is open on one that is not in front, or under the search, neither asks nor counts.
-    func testOnlyThePageInFrontIsLookedAt() {
-        let search = SearchStore()
+    func testOnlyTheScreenInFrontIsLookedAt() {
+        let search = SearchStore(), board = SheetRoute.departures(AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop))
         app.page = .now
-        app.open(.departures(AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop)))
-        XCTAssertTrue(app.isLookedAt(.now, search), "also what is open on it")
+        XCTAssertTrue(app.isLookedAt(.now, nil, search), "the page itself")
+        app.open(board)
+        XCTAssertTrue(app.isLookedAt(.now, board, search), "what was opened on it")
+        XCTAssertFalse(app.isLookedAt(.now, nil, search), "the page is under it")
+        app.open(.journeys)
+        XCTAssertFalse(app.isLookedAt(.now, board, search), "something was opened over it")
+        XCTAssertTrue(app.isLookedAt(.now, .journeys, search))
+        app.path.removeLast()
+        XCTAssertTrue(app.isLookedAt(.now, board, search), "back on top")
         app.page = .explore
-        XCTAssertFalse(app.isLookedAt(.now, search))
+        XCTAssertFalse(app.isLookedAt(.now, board, search), "behind another page")
         app.page = .now
-        XCTAssertTrue(app.isLookedAt(.now, search))
         app.searching = true
-        XCTAssertFalse(app.isLookedAt(.now, search))
+        XCTAssertFalse(app.isLookedAt(.now, board, search))
         app.searching = false
         search.page = .saved
-        XCTAssertFalse(app.isLookedAt(.now, search), "under whatever covers the app (`hasCover`)")
+        XCTAssertFalse(app.isLookedAt(.now, board, search), "under whatever covers the app (`hasCover`)")
         search.page = nil
-        XCTAssertTrue(app.isLookedAt(.now, search))
+        XCTAssertTrue(app.isLookedAt(.now, board, search))
+    }
+
+    /// The store asks for the times of the trip under the same rule.
+    func testATripIsKeptUpToDateOnlyInFront() {
+        let search = SearchStore()
+        store.isCovered = { [app] in app!.hasCover(search) }
+        app.page = .now
+        XCTAssertFalse(store.isOpen)
+        for route in [SheetRoute.journeys, .journeyDetail("a"), .tracking("a")] {
+            app.path = [route]
+            XCTAssertTrue(store.isOpen, "\(route)")
+        }
+        app.path = [.journeys, .journeyDetail("a"), .events]
+        XCTAssertFalse(store.isOpen, "something was opened over it")
+        app.path = [.journeys, .journeyDetail("a")]
+        XCTAssertTrue(store.isOpen)
+        app.page = .explore
+        XCTAssertFalse(store.isOpen, "behind another page")
+        app.page = .now
+        app.searching = true
+        XCTAssertFalse(store.isOpen, "under the search")
+        app.searching = false
+        app.showSettings = true
+        XCTAssertFalse(store.isOpen, "under a cover")
+        app.showSettings = false
+        XCTAssertTrue(store.isOpen)
     }
 
     /// In a real view: behind another page the asking stops, and back in front it begins anew.
@@ -519,7 +597,7 @@ final class JourneyStoreTests: XCTestCase {
             let search: SearchStore, asked: () -> Void
             @Environment(AppModel.self) private var app
             var body: some View {
-                Color.clear.boardTurns(BoardTurn(stop: "b", isLookedAt: app.isLookedAt(.now, search)), every: 0.02) {} ask: { asked() }
+                Color.clear.boardTurns(BoardTurn(stop: "b", isLookedAt: app.isLookedAt(.now, nil, search)), every: 0.02) {} ask: { asked() }
             }
         }
         var asked = 0

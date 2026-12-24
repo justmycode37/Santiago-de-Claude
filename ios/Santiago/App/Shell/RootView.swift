@@ -36,6 +36,7 @@ struct RootView: View {
         .onAppear {
             search.attach(app)
             search.hasEvents = { [addons] in addons.isEnabled(.events) }
+            app.journeys.isCovered = { [weak app, weak search] in search.map { app?.hasCover($0) ?? false } ?? false }
             app.started()
         }
         // (VoiceOver stays on the tab that was chosen, and leaves what went with the other page)
