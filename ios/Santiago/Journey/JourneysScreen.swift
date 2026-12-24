@@ -255,7 +255,7 @@ struct JourneysScreen: View {
                     .buttonStyle(PressFade())
             }
         }
-        .task(id: alerts) { for text in Set(alerts) { await texts.translate(text) } }
+        .task(id: [AppText.language.tag] + alerts) { for text in Set(alerts) { await texts.translate(text) } }
     }
 
     /// What can be done with a journey without opening it.
