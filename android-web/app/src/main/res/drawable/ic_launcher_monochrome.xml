@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The app icon's pin for Android 13's themed icons (the launcher tints it): icons/icon.svg's glyph, the dot cut out,
-     placed as on ic_launcher_foreground (108 dp = 640 of the SVG's units). -->
+<!-- The app icon's signpost for Android 13's themed icons (the launcher tints it): icons/icon.svg's glyph, the post
+     fainter than the boards, placed as on ic_launcher_foreground (108 dp = 640 of the SVG's units). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -8,8 +8,19 @@
     android:viewportHeight="640">
     <group android:translateX="64" android:translateY="60">
         <path
+            android:fillColor="#99FFFFFF"
+            android:pathData="M239,139 V132 A17,17 0 0,1 273,132 V139 Z M239,253 H273 V271 H239 Z M239,355 H273 V388 A17,17 0 0,1 239,388 Z" />
+        <path
             android:fillColor="#FFFFFFFF"
-            android:fillType="evenOdd"
-            android:pathData="M256,422 L157.5,280.5 A120,120 0 1,1 354.5,280.5 Z M206,212 A50,50 0 1,0 306,212 A50,50 0 1,0 206,212 Z" />
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="22"
+            android:strokeLineJoin="round"
+            android:pathData="M150 150H330L385 196L330 242H150Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="18"
+            android:strokeLineJoin="round"
+            android:pathData="M362 280H235L190 313L235 346H362Z" />
     </group>
 </vector>

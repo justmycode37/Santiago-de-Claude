@@ -155,7 +155,7 @@ to the home screen as "Santiago". The site is served from a sub-path (`/Santiago
 every address in the manifest (`start_url`, `scope`, the icons) is relative to it. It has no `id`: a relative one
 would be read against the domain's root, so the app's id is its `start_url`. Chrome needs a name,
 `start_url`, `display: standalone` and icons of 192 and 512 pixels; the maskable one (the launcher cuts its own
-shape) keeps the pin inside the central safe zone, a circle of 40% of the width. The theme and background colour are
+shape) keeps the signpost inside the central safe zone, a circle of 40% of the width. The theme and background colour are
 the light page's `#fcfcfc`; the page's `theme-color` follows the theme from there (`src/theme.ts`).
 
 `icons/icon.svg` is the drawing; `scripts/build.mts` renders the PNGs from it with `rsvg-convert` (librsvg).
