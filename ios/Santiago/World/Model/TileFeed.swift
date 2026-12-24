@@ -226,8 +226,10 @@ final class TileFeed {
     /// Something is being loaded, or waits to be handed over.
     var isBusy: Bool { !queue.running.isEmpty || !ready.isEmpty }
 
-    /// It was asked for in vain, and has not come since. (It is asked for again.)
-    func hasFailed(_ job: TileQueue.Job) -> Bool { queue.hasFailed(job) }
+    /// It was asked for in vain and has not come since, or its service wants no questions and it is not on the disk. (It is asked for again.)
+    func hasFailed(_ job: TileQueue.Job) -> Bool { queue.hasFailed(job) || queue.isPaused(job) && !isLocalJob(job) }
+    /// There may be such tiles: else nobody has to look for them.
+    var hasFailures: Bool { queue.hasFailures }
 
     /// After the network comes back.
     func again() { queue.again(); pump() }

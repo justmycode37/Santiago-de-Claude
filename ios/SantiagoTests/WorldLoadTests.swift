@@ -45,6 +45,48 @@ import Testing
         func decode(_ data: Data, _ k: TileKey) throws -> TileBlob? { nil }
     }
 
+    /// A service asks for five minutes without a question: what is on the disk comes all the same, and of what is not it is known that it cannot be had, so that something else comes in its place.
+    @Test @MainActor func aServiceThatWantsQuietDoesNotHoldBackTheDisk() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "load-quiet-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let now = OSAllocatedUnfairLock(initialState: 0.0), isQuiet = OSAllocatedUnfairLock(initialState: false), asked = OSAllocatedUnfairLock(initialState: 0)
+        let source = NetSource(name: "quiet"), kept = TileKey(12, 1, 0), first = TileKey(12, 2, 0), second = TileKey(12, 3, 0)
+        let fetch: TileFeed.Fetch = { _ in
+            asked.withLock { $0 += 1 }
+            if isQuiet.withLock({ $0 }) { throw TileFeed.Busy(seconds: 300) }
+            return (Data([1]), 200)
+        }
+        func wait(_ feed: TileFeed, until isDone: () -> Bool) async throws { for _ in 0..<4000 where !isDone() { feed.deliver(); try await Task.sleep(for: .milliseconds(2)) } }
+        let seed = TileFeed(folder: folder, fetch: fetch)
+        var seeded = false
+        let from = seed.add(source) { _, _ in seeded = true }
+        seed.want(from, [TileQueue.Wish(key: kept, rank: 0)])
+        try await wait(seed) { seeded }
+        let file = folder.appending(path: "quiet-1/12-1-0")
+        for _ in 0..<4000 where !FileManager.default.fileExists(atPath: file.path) { try await Task.sleep(for: .milliseconds(2)) }
+
+        isQuiet.withLock { $0 = true }
+        let feed = TileFeed(folder: folder, clock: { now.withLock { $0 } }, fetch: fetch)
+        var got: [TileKey] = [], frames = 0
+        feed.arrived = { frames += 1 }
+        let n = feed.add(source) { key, _ in got.append(key) }
+        func hasFailed(_ k: TileKey) -> Bool { feed.hasFailed(TileQueue.Job(source: n, key: k)) }
+        #expect(!feed.hasFailures && !hasFailed(first))
+        feed.want(n, [TileQueue.Wish(key: first, rank: 0)])
+        try await wait(feed) { feed.counts.failed == 1 && !feed.isBusy }
+        #expect(feed.hasFailures && hasFailed(first) && hasFailed(second) && !hasFailed(kept) && frames > 0)
+        feed.want(n, [TileQueue.Wish(key: first, rank: 0), TileQueue.Wish(key: kept, rank: 1)])
+        try await wait(feed) { !got.isEmpty }
+        #expect(got == [kept] && asked.withLock { $0 } == 2, "it is not asked")
+        // The time is over: it is asked again.
+        isQuiet.withLock { $0 = false }
+        now.withLock { $0 = 301 }
+        feed.want(n, [TileQueue.Wish(key: first, rank: 0)])
+        try await wait(feed) { got.count == 2 }
+        #expect(got.last == first && !feed.hasFailures)
+        feed.rest()
+    }
+
     /// Stored and bundled tiles run in the local lane and deliver immediately even when all network slots are blocked.
     @Test @MainActor func localLaneNeverWaitsBehindNetwork() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-local-\(UUID().uuidString)")
@@ -1200,8 +1242,11 @@ import Testing
         let wantsNext = busyMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: coarseKey, rank: 10)], frame, busyCtx, isBusy: true)
         try await Task.sleep(for: .milliseconds(25))
         #expect(wantsNext && !busyFeed.isBusy, "GroundMaker.prepare must honour isBusy by deferring look/ask and requesting another frame")
-        _ = busyMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: coarseKey, rank: 10)], frame, busyCtx, isBusy: false)
-        for _ in 0..<40 where !busyFeed.isBusy { try await Task.sleep(for: .milliseconds(5)) }
+        // (as long as it is being looked up which pages are on the disk it asks for another frame)
+        for _ in 0..<400 where !busyFeed.isBusy {
+            _ = busyMaker.prepare(.map(dark: false, decks: false), [GroundPages.Wish(key: coarseKey, rank: 10)], frame, busyCtx, isBusy: false)
+            try await Task.sleep(for: .milliseconds(5))
+        }
         #expect(busyFeed.isBusy, "GroundMaker.prepare must ask for missing tiles on the next non-busy frame")
         busyMaker.clear()
         busyFeed.rest()
@@ -1256,7 +1301,8 @@ import Testing
         }
         #expect(hit?.key == coarseKey, "coarse pages (< BridgePart.level) must load from bridge-free shelf while decks == nil")
         #expect(deckMaker.openPageShelfCount == 1, "fine deck shelf must not open with bridges=0 while decks == nil")
-        #expect(deckFeed.counts.network == 0 && deckFeed.counts.failed == 0)
+        // (the fine page's tile may have been asked for by now, in vain)
+        #expect(deckFeed.counts.network == 0 && deckFeed.counts.disk == 0)
         deckMaker.clear()
         deckFeed.rest()
 

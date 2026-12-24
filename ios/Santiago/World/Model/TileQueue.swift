@@ -153,6 +153,10 @@ nonisolated struct TileQueue: Sendable {
 
     /// It was asked for in vain, and has not come since.
     func hasFailed(_ job: Job) -> Bool { failed[job] != nil }
+    /// Its service is asked nothing for now, and it was not on its way before.
+    func isPaused(_ job: Job) -> Bool { pauses[job.source] != nil && !running.contains(job) }
+    /// Some have failed, or have to wait for their service.
+    var hasFailures: Bool { !failed.isEmpty || !pauses.isEmpty }
 
     /// The network is back: what failed is asked for at once.
     mutating func again() { failed = [:] }
