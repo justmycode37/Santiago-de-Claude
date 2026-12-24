@@ -30,6 +30,30 @@ import Testing
         #expect(land.isThere && feed.counts.failed > 0 && feed.counts.network > 0)
     }
 
+    /// Another page was in front of the map, and the world gave back what it could: the first frame after that is the last one before, all of it.
+    @Test func theWorldWakesAsItWas() async throws {
+        guard Self.hasLand else { return }
+        let folder = Self.folder(), feed = TileFeed(folder: folder) { _ in throw URLError(.notConnectedToInternet) }, land = LandPart(pictures: 24 << 20)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let made = await WorldPicture(feed: feed) { $0.add(land) }, p = try #require(made), c = p.camera(46.5935, 7.9091, 14.2, 60, 180)
+        var last: [UInt8] = [], same = 0
+        let isAtRest = await p.rest(c) {
+            let now = p.bytes
+            same = now == last ? same + 1 : 0
+            last = now
+            return land.isThere && p.renderer.blend == 1 && same >= 3
+        }
+        // (a map at rest asks for no more frames)
+        if !isAtRest { #expect(land.isThere && p.renderer.blend == 1) }
+        await p.draw(c)
+        let before = p.bytes
+        p.renderer.sleep()
+        try await Task.sleep(for: .milliseconds(1200))
+        await p.draw(c)
+        let after = p.bytes, other = zip(before, after).count { abs(Int($0) - Int($1)) > 3 }
+        #expect(p.renderer.blend == 1 && Double(other) < Double(before.count) * 0.001, "\(other) of \(before.count)")
+    }
+
     /// The trees of a tile that is given up while they are being placed take no memory.
     @Test func treesThatAreGivenUpLeaveNothing() async throws {
         guard Self.hasLand else { return }
