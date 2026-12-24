@@ -7,22 +7,23 @@ struct SetPage<Top: View, Content: View>: View {
     let title: Text
     /// The page it goes back to.
     let back: Text
-    /// Stays under the way back (the search of the languages).
+    /// The small print under the title (`.lang-note`).
+    let note: Text?
+    /// Scrolls up to the way back and stays under it (the search of the languages); with it only the rows in sight are made.
     @ViewBuilder let top: Top
     @ViewBuilder let content: Content
     @Environment(\.dismiss) private var dismiss
 
-    init(_ title: Text, back: Text = Text("Settings"), @ViewBuilder top: () -> Top, @ViewBuilder content: () -> Content) {
-        (self.title, self.back, self.top, self.content) = (title, back, top(), content())
+    init(_ title: Text, back: Text = Text("Settings"), note: Text? = nil, @ViewBuilder top: () -> Top, @ViewBuilder content: () -> Content) {
+        (self.title, self.back, self.note, self.top, self.content) = (title, back, note, top(), content())
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                title.type(34, 700, line: 37.4, tracking: 0.34).foregroundStyle(Palette.barText).fixedSize(horizontal: false, vertical: true)
-                    .padding(EdgeInsets(top: 4, leading: 0, bottom: 12, trailing: 0))
-                    .accessibilityAddTraits(.isHeader)
-                content
+            Group {
+                if Top.self == EmptyView.self { VStack(alignment: .leading, spacing: 0) { head; content } } else {
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) { head; Section { content } header: { top } }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
@@ -30,28 +31,34 @@ struct SetPage<Top: View, Content: View>: View {
         }
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                Button { dismiss() } label: {
-                    HStack(spacing: 2) { Icon(WebIcon.Bar.back, size: 24, line: 2.6); back.type(17) }
-                        .padding(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 10)).frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.setButton)
-                .accessibilityLabel(Text("Back"))
-                .accessibilityHint(back)
-                .padding(.leading, -10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                top
+            Button { dismiss() } label: {
+                HStack(spacing: 2) { Icon(WebIcon.Bar.back, size: 24, line: 2.6); back.type(17) }
+                    .padding(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 10)).frame(minHeight: 44).contentShape(Rectangle())
             }
+            .buttonStyle(.setButton)
+            .accessibilityLabel(Text("Back"))
+            .accessibilityHint(back)
+            .padding(.leading, -10)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(EdgeInsets(top: 10, leading: 16, bottom: 0, trailing: 16))
             .background(Palette.spBg.ignoresSafeArea())
         }
         .background(Palette.spBg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar) // (not only its button: the swipe back from the edge stays)
     }
+
+    @ViewBuilder private var head: some View {
+        title.type(34, 700, line: 37.4, tracking: 0.34).foregroundStyle(Palette.barText).fixedSize(horizontal: false, vertical: true)
+            .padding(EdgeInsets(top: 4, leading: 0, bottom: 12, trailing: 0))
+            .accessibilityAddTraits(.isHeader)
+        if let note { SetFoot(note).padding(.top, -8).padding(.bottom, 16) }
+    }
 }
 
 extension SetPage where Top == EmptyView {
-    init(_ title: Text, back: Text = Text("Settings"), @ViewBuilder content: () -> Content) { self.init(title, back: back, top: { EmptyView() }, content: content) }
+    init(_ title: Text, back: Text = Text("Settings"), note: Text? = nil, @ViewBuilder content: () -> Content) {
+        self.init(title, back: back, note: note, top: { EmptyView() }, content: content)
+    }
 }
 
 /// The words over a group (`.set-head`), with something to do at their end (`.set-headrow`).
@@ -88,6 +95,59 @@ struct SetFoot: View {
     var body: some View {
         text.type(13, line: 18.2).foregroundStyle(Palette.barSecondary).fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+    }
+}
+
+/// Small print that opens (`details.set-foot`), with the iPhone's own triangle.
+struct SetDetails<Content: View>: View {
+    let title: Text
+    @ViewBuilder let content: Content
+    @State private var isOpen = false
+
+    init(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) { (self.title, self.content) = (Text(title), content()) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { isOpen.toggle() } label: {
+                HStack(spacing: 5) {
+                    Triangle().fill(Palette.barSecondary).frame(width: 9, height: 9).rotationEffect(.degrees(isOpen ? 180 : 90))
+                    title.type(13, line: 18.2).foregroundStyle(Palette.barSecondary)
+                }
+                .contentShape(Rectangle().inset(by: -13))
+            }
+            .buttonStyle(.words)
+            .accessibilityValue(isOpen ? Text("Open") : Text("Closed"))
+            if isOpen { content }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+    }
+
+    private struct Triangle: Shape {
+        func path(in r: CGRect) -> Path {
+            Path { p in
+                p.move(to: CGPoint(x: r.midX, y: r.minY))
+                p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+                p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+                p.closeSubpath()
+            }
+        }
+    }
+}
+
+/// What stays private, behind its lock (`.set-private`): small print in the full colour of the words.
+struct SetPrivate: View {
+    let text: LocalizedStringKey
+    init(_ text: LocalizedStringKey) { self.text = text }
+    @ScaledMetric(relativeTo: .body) private var unit = 1.0
+
+    var body: some View {
+        // (the first line leaves room for the lock, the next go on under it)
+        Text("\(Text(verbatim: "\u{2003}\u{2004}\u{200A}"))\(Text(text))").type(13, line: 18.2).foregroundStyle(Palette.barText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topLeading) { Icon(WebIcon.Settings.lock, size: 13 * unit, line: 2.2).foregroundStyle(Palette.barText).padding(.top, 2 * unit) }
             .padding(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
     }
 }
@@ -205,6 +265,39 @@ private extension Shape {
     func knob() -> some View { fill(.white.shadow(.drop(color: .black.opacity(0.15), radius: 4, y: 3)).shadow(.drop(color: .black.opacity(0.16), radius: 0.5, y: 1))) }
 }
 
+/// A row that leads further (`.set-nav`), for a `Button` with `.buttonStyle(.setRow)`: what is chosen there goes under its words where the two
+/// do not fit side by side.
+struct SetNav: View {
+    let icon: WebIcon, title: Text
+    var value: Text?
+
+    init(_ icon: WebIcon, _ title: Text, value: Text? = nil) { (self.icon, self.title, self.value) = (icon, title, value) }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                IconTile(icon: icon)
+                words.fixedSize()
+                Spacer(minLength: 0)
+                if let value { SetValue(value).fixedSize() }
+                SetChevron()
+            }
+            HStack(spacing: 14) {
+                IconTile(icon: icon)
+                VStack(alignment: .leading, spacing: 4) { words; if let value { SetValue(value) } }.frame(maxWidth: .infinity, alignment: .leading)
+                SetChevron()
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var words: some View { title.type(17, line: 21.25).foregroundStyle(Palette.barText) }
+}
+
 /// The arrow at the end of a row that leads further (`.set-chev`).
 struct SetChevron: View {
     var body: some View { Icon(WebIcon.Settings.chevron, size: 14, line: 2.6).foregroundStyle(Palette.barSecondary).opacity(0.7).padding(.leading, -6) }
@@ -218,29 +311,60 @@ struct SetValue: View {
     var body: some View { text.type(17).lineLimit(1).foregroundStyle(Palette.barSecondary) }
 }
 
-/// One of a few, chosen from a menu (`.set-choice select`, `.set-pick`).
+/// A row whose choice is made from a menu (`.set-choice`): beside its words where both fit whole, else on a line of its own under them.
+struct SetChoice<Value: Hashable>: View {
+    let icon: WebIcon
+    let title: Text
+    @Binding var value: Value
+    let choices: [(value: Value, title: Text)]
+
+    init(_ icon: WebIcon, _ title: Text, value: Binding<Value>, choices: [(value: Value, title: Text)]) { (self.icon, self.title, _value, self.choices) = (icon, title, value, choices) }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { words.fixedSize(); Spacer(minLength: 0); select.fixedSize() }
+            VStack(alignment: .trailing, spacing: 6) { words.frame(maxWidth: .infinity, alignment: .leading); select }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 60)
+    }
+
+    private var words: some View {
+        HStack(spacing: 14) { IconTile(icon: icon); title.type(17, line: 21.25).foregroundStyle(Palette.barText) }.accessibilityHidden(true)
+    }
+    private var select: some View { SetSelect(label: title, value: $value, choices: choices) }
+}
+
+/// One of a few, chosen from a menu, as the iPhone draws the web's `select`: as wide as its longest choice.
 struct SetSelect<Value: Hashable>: View {
     let label: Text
     @Binding var value: Value
     let choices: [(value: Value, title: Text)]
 
+    private var chosen: Text { choices.first { $0.value == value }?.title ?? Text(verbatim: "") }
+
     var body: some View {
         Menu {
             Picker(selection: $value) { ForEach(choices, id: \.value) { $0.title.tag($0.value) } } label: { label }
         } label: {
-            HStack(spacing: 6) {
-                (choices.first { $0.value == value }?.title ?? Text(verbatim: "")).type(16).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.web(11, 600)).foregroundStyle(Palette.barSecondary)
+            HStack(spacing: 8) {
+                ZStack(alignment: .leading) {
+                    ForEach(choices, id: \.value) { $0.title.hidden() }
+                    chosen
+                }
+                .type(16).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.web(12, 600)).frame(width: 10)
             }
             .foregroundStyle(Palette.barText)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .frame(minHeight: 44)
+            .padding(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 7))
+            .frame(minHeight: 32)
             .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle().inset(by: -6))
         }
         .haptic(.select, trigger: value)
         .accessibilityLabel(label)
-        .accessibilityValue(choices.first { $0.value == value }?.title ?? Text(verbatim: ""))
+        .accessibilityValue(chosen)
     }
 }
 
@@ -343,33 +467,13 @@ struct SetAction: View {
             Text(title).type(17).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).padding(.horizontal, 16).contentShape(Rectangle())
         }
         .buttonStyle(.setButton)
-        .overlay(alignment: .top) { if hasLine { Palette.hair.frame(height: 0.5) } }
+        .setLine(hasLine)
     }
 }
 
-/// Words that open what is under them (the web's `details`), with its triangle.
-struct SetDetails<Content: View>: View {
-    let title: LocalizedStringKey
-    @Binding var isOpen: Bool
-    @ViewBuilder let content: Content
-
-    init(_ title: LocalizedStringKey, isOpen: Binding<Bool>, @ViewBuilder content: () -> Content) { (self.title, _isOpen, self.content) = (title, isOpen, content()) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { isOpen.toggle() } label: {
-                HStack(spacing: 7) {
-                    Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 8, y: 4.5), CGPoint(x: 0, y: 9)]) }.fill().frame(width: 8, height: 9).rotationEffect(.degrees(isOpen ? 90 : 0))
-                    Text(title).type(14, line: 19.6)
-                }
-                .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.feltPlain)
-            .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
-            if isOpen { content }
-        }
-        .foregroundStyle(Palette.barText)
-    }
+extension View {
+    /// The line between it and what is over it in its group (`.set-line`).
+    func setLine(_ isOn: Bool = true) -> some View { overlay(alignment: .top) { if isOn { Palette.hair.frame(height: 0.5) } } }
 }
 
 /// Words that are a button in the settings, fainter while pressed (`.set-link`, `.set-mini`, `.lang-back`).

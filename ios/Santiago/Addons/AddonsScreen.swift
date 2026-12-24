@@ -89,7 +89,7 @@ private struct AddonCard: View {
 
     @ViewBuilder
     private var about: some View {
-        SetDetails("About this add-on", isOpen: $isAboutOpen) {
+        AboutAddon(isOpen: $isAboutOpen) {
             Text(addon.details).type(14, line: 19.6).fixedSize(horizontal: false, vertical: true).padding(.vertical, 14)
         }
         .accessibilityHint(Text(verbatim: addon.name))
@@ -244,4 +244,26 @@ private struct MapLayers: View {
 extension Binding<Settings> {
     /// The switch of a group on the map.
     func shows(_ group: MapGroup) -> Binding<Bool> { Binding<Bool> { wrappedValue.shows(group) } set: { wrappedValue.show(group, $0) } }
+}
+
+/// "About this add-on", which opens what is under it (the web's `details`), with its triangle.
+private struct AboutAddon<Content: View>: View {
+    @Binding var isOpen: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { isOpen.toggle() } label: {
+                HStack(spacing: 7) {
+                    Path { $0.addLines([CGPoint(x: 0, y: 0), CGPoint(x: 8, y: 4.5), CGPoint(x: 0, y: 9)]) }.fill().frame(width: 8, height: 9).rotationEffect(.degrees(isOpen ? 90 : 0))
+                    Text("About this add-on").type(14, line: 19.6)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.feltPlain)
+            .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
+            if isOpen { content }
+        }
+        .foregroundStyle(Palette.barText)
+    }
 }

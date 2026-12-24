@@ -132,6 +132,7 @@ const GROUPS = [
     chevron: '<svg viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>', plus: path("M12 5v14M5 12h14"), options: element("journeyPrefs"), back: element("jEdit"),
     dots: ofClass("ic-dots"), close: ofClass("ic-close"), maps: ofClass("ic-map"), satellite: element("barSatellite"), events: element("eventsBtn"), addons: element("addonsBtn"),
     settings: element("settingsBtn"), views: element("viewsBtn"), north: element("northBtn"), locate: element("locateBtn"), closePage: element("settingsClose"),
+    find: /<label class="lang-find">\s*(<svg[\s\S]*?<\/svg>)/.exec(html)[1],
   }],
   ["Settings", "index.html: the rows of the settings by their titles, with the colour of their tiles", 2.1, {
     ...settings, chevron: ofClass("set-chev"), minus: '<svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg>', plus: '<svg viewBox="0 0 16 16"><path d="M3 8h10M8 3v10"/></svg>',
