@@ -645,13 +645,6 @@ def without_deck(ids, kinds, widths, lines, survey, cache):
     while more := bridge_gaps.linked(road, *(now := named()[1:]), joins(*now)): out, links = out + more, links + len(more)
     more, no = bridge_gaps.onward(rail, road, *(now := named()), joins(*now[1:]), {(int(i, 16), e) for i, e in BY_EYE})
     out += (more := bridge_gaps.single(more))
-    # (one may only reach what the last step has led on, or what `make` leads on to close a joint)
-    def closed():
-        k, w, l = named()[1:]
-        j = joins(k, w, l)
-        for i, e, q in bridge_gaps.open_gaps(k, l, j): l[i] = np.concatenate([l[i], [q]] if e else [[q], l[i]])
-        return k, w, l, j
-    while late := bridge_gaps.linked(road, *closed()): out, links = out + late, links + len(late)
     print(f"{links} roads that ended in the air beside another one on a bridge are joined to it along the survey's link")
     print(f"{len(more)} ends in the air go on along their way to the land, by {np.median([bridge_gaps.run(m[3])[-1] for m in more]):.1f} m; left: " + ", ".join(f"{n} {w}" for w, n in collections.Counter(m[5] for m in no).most_common()))
     left += [["rail" if k in (RAIL, NARROW, TRAM) else "road", f"{i:08X}", round(float(q[0]), 1), round(float(q[1]), 1), long, round(over, 1), w] for i, k, q, long, over, w in no]

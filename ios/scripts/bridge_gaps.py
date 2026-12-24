@@ -42,6 +42,8 @@ TWICE = 8
 LINK = 30
 # And so near to the end of a deck it begins: each roadway is moved from the survey's line, up to 5 m, and the end was led on.
 LINK_BESIDE = 7.5
+# … and how far from the link's other end the middle of the deck it leads to may be: with 5 m the centimetres decided (8D2B59B8: 4.999), from 5.5 to 7 it is the same ones.
+LINK_TO = 6.0
 # How far a deck reaches onto the one that goes on at its end.
 ONTO = 3.0
 # As steep as this a way may be, metres for each metre, for a deck no map has to go along it: what is steeper is a lift, a ladder or a step in the survey's line. (Railways have their own steepest ones, and funiculars go as they go.)
@@ -707,11 +709,11 @@ def linked(road, kinds, widths, lines, joined):
             to, best = link[-1] if m < len(some) else link[0], None
             if abs(ends[m][2] - q[2]) > 1.5: continue
             # (to the middle of the nearest deck for cars there: a roadway of its own lies beside the survey's line)
-            for j in np.flatnonzero(cars & ((low < to[:2] + APART_BESIDE) & (top > to[:2] - APART_BESIDE)).all(1)):
+            for j in np.flatnonzero(cars & ((low < to[:2] + LINK_TO) & (top > to[:2] - LINK_TO)).all(1)):
                 if j == n: continue
                 p = at(lines[j], np.append(np.arange(0, run(lines[j])[-1], 0.5), run(lines[j])[-1]))
                 d = np.where(np.abs(p[:, 2] - to[2]) < 1, np.hypot(*(p - to)[:, :2].T), np.inf)
-                if d.min() < APART_BESIDE and (best is None or d.min() < best[0]): best = d.min(), p[d.argmin()]
+                if d.min() < LINK_TO and (best is None or d.min() < best[0]): best = d.min(), p[d.argmin()]
             if best is None: continue
             long = np.hypot(*(best[1] - q)[:2])
             if long < 2 or abs(best[1][2] - q[2]) > 0.1 * long: continue
