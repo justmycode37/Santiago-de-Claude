@@ -36,18 +36,24 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 
 All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.secondary`, `.tertiary` and the system's fills.
 
-| | Light | Dark | For |
-|---|---|---|---|
-| `accent`, `accentInk` | Petrol `#176B87` | Petrol `#65B5CE` | what can be tapped or is chosen, switches, the way and its end on the map, live and open (`live`, `pin`) |
-| `onAccent` | White | Midnight `#151515` | text and symbols on the accent |
-| `page` | Milk `#F6F6F6` | Midnight `#151515` | behind the cards of a grouped list |
-| `card` | White | Charcoal `#212121` | a card, a place's disc on the map |
-| `sheet` | White | Midnight `#151515` | the pages Now and Explore, the sheet at its full height (lower it is glass) |
-| `chosen` | `#EBEBEB` | `#383838` | the pill of the chosen tab |
-| `line` | Cloud `#E5E5E5` | Iron `#444444` | between rows |
-| `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | walks; a place's glyph on the map |
-| `alert` | red | red | late, cancelled, not possible; nothing else |
-| `warn` | orange | orange | a tight change, a notice; nothing else |
+With Increase Contrast on some are stronger (light · dark): the grounds stand out from each other, and what is written on them is darker (at night
+lighter) in turn. `PaletteTests` computes that accent, red and orange have 4.5 : 1 on every ground, in all four looks.
+
+| | Light | Dark | Increase Contrast | For |
+|---|---|---|---|---|
+| `accent`, `accentInk` | Petrol `#176B87` | Petrol `#65B5CE` | `#0F4C61` · `#9AD8EB` | what can be tapped or is chosen, switches, the way and its end on the map, live and open (`live`, `pin`) |
+| `onAccent` | White | Midnight `#151515` | | text and symbols on the accent |
+| `page` | Milk `#F6F6F6` | Midnight `#151515` | `#DEDEDE` · black | behind the cards of a grouped list |
+| `card` | White | Charcoal `#212121` | White · `#333333` | a card, a place's disc on the map |
+| `tile` | Milk `#F6F6F6` | Charcoal `#212121` | `#DEDEDE` · `#3A3A3A` | a card on `sheet` (Now) |
+| `quiet` | Cloud `#E5E5E5`, 60 % | Iron `#444444`, 55 % | `#D6D6D6` · `#4A4A4A` | behind a field, a chip or a grey button |
+| `sheet` | White | Midnight `#151515` | | the pages Now and Explore, the sheet at its full height (lower it is glass) |
+| `chosen` | `#EBEBEB` | `#383838` | `#949494` · `#6B6B6B` | the pill of the chosen tab |
+| `line` | Cloud `#E5E5E5` | Iron `#444444` | `#767676` · `#8E8E8E` | between rows |
+| `ink` | Midnight `#151515` | Milk `#F6F6F6` | | a shape drawn on glass |
+| `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | | walks; a place's glyph on the map |
+| `alert` | red `#D70015` | red `#FF6961` | `#9E0010` · `#FFABA6` | late, cancelled, not possible; nothing else |
+| `warn` | orange `#C93400` | orange `#FFB340` | `#8A2400` · `#FFC670` | a tight change, a notice; nothing else |
 
 - **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)): it is what stands on the vehicle. A
   line without one is petrol.
