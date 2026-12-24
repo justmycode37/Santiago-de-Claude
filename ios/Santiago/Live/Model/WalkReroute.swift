@@ -268,7 +268,7 @@ nonisolated extension TripFollower {
         relaid()
         let kmIn = walkedKm(i) + near.km
         track!.snap = TripSnap(cost: t.snap.cost, d: near.d, i: i, kmIn: kmIn, km: layout.km0[i] + kmIn)
-        (track!.version, track!.offCount, track!.off) = (version, 0, false)
+        (track!.version, track!.offCount, track!.off, track!.aside) = (version, 0, false, 0)
         reroute.taken(nowMs: nowMs, fixAt: fixAt, step: i, kmIn: kmIn, version: version)
         rerouteTimes(i, onKm: near.km, now: now)
         return true

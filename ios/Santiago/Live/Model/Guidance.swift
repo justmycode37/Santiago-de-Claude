@@ -247,7 +247,7 @@ nonisolated extension TripFollower {
     }
 
     private func byPosition(_ t: TrackState, now: Double, edges: Edges) -> Guidance {
-        let i = t.i, st = trip.steps[i], left = max(0, layout.lens[i] - t.kmIn) * 1000
+        let i = t.i, st = trip.steps[i], left = max(0, layout.lens[i] - t.kmIn) * 1000 + t.aside
         if st.kind == .ride {
             if waitsToBoard(i, kmIn: t.kmIn, now: now) { return boarding(st.ride!, step: i, left: nil, now: now) }
             let km = ridingPlace(t, now: now).kmIn, r = trip.rides[st.ride!], kms = layout.steps[i].stops
