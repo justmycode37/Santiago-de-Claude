@@ -55,12 +55,13 @@ up() { # boots simulator $1
   echo "SIMULATOR DOES NOT BOOT ($1). Is a macOS password prompt open (Developer Tools Access)? It holds every simulator up." >&2; exit 3
 }
 
-defaults_again() { # the settings the last scene left in simulator $1 (another language, large text) go: the tests expect the default ones
+defaults_again() { # the settings the last scene left in simulator $1 (another language, large text, the aerial photos) go: the tests
+  # expect the default ones, and over the photos the app never counts as at rest (HeldBlur), which real taps wait for
   local data key
   xcrun simctl ui "$1" content_size large; xcrun simctl ui "$1" increase_contrast disabled; xcrun simctl ui "$1" appearance light
   data=$(xcrun simctl get_app_container "$1" $bundle data 2>/dev/null) && [ -d "$data" ] || return 0
   xcrun simctl terminate "$1" $bundle 2>/dev/null
-  for key in santiago.settings.v1 santiago.language.system AppleLanguages; do
+  for key in santiago.settings.v1 santiago.language.system santiago.map.style AppleLanguages; do
     xcrun simctl spawn "$1" defaults delete "$data/Library/Preferences/$bundle" $key 2>/dev/null
   done
   true
