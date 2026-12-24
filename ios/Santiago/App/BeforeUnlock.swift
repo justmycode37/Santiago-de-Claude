@@ -12,7 +12,6 @@ final class AppParts {
     init() {
         app = AppModel()
         live = LiveServices(app: app)
-        OutsideStore.shared.lock?.leave()
     }
 }
 
@@ -47,10 +46,11 @@ final class BeforeUnlock: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
         nonisolated(unsafe) let content = r.notification.request.content
         let id = r.actionIdentifier
-        await MainActor.run { self.answer(content, id) }
+        await answer(content, id)
     }
 
-    private func answer(_ content: UNNotificationContent, _ id: String) {
+    /// (iOS may put the app to sleep as soon as this is done)
+    private func answer(_ content: UNNotificationContent, _ id: String) async {
         guard start.value == nil, id == ReminderCenter.Action.snooze.rawValue else {
             Task { await start.ready().live.reminders.answer(content, id) }
             return
@@ -58,7 +58,8 @@ final class BeforeUnlock: NSObject, UNUserNotificationCenterDelegate {
         // ("5 more minutes" cannot wait for the unlock: the same reminder again, with all that it carries; under the name that no other trip's has)
         guard let again = content.mutableCopy() as? UNMutableNotificationContent else { return }
         let notices = SystemNotices(), pressed = ContinuousClock.now
-        notices.add(UNNotificationRequest(identifier: TripReminders.snoozedID, content: again, trigger: UNTimeIntervalNotificationTrigger(timeInterval: TripReminders.snoozeS, repeats: false)))
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: TripReminders.snoozedID, content: again,
+                                                                                trigger: UNTimeIntervalNotificationTrigger(timeInterval: TripReminders.snoozeS, repeats: false)))
         Task {
             let reminders = await start.ready().live.reminders, ago = (ContinuousClock.now - pressed) / Duration.seconds(1)
             guard ago < TripReminders.snoozeS - 1 else { return } // (it has come)
