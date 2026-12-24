@@ -1,0 +1,69 @@
+import CoreLocation
+import Foundation
+
+/// Where the two cars of a funicular go. The engine sends both over one line, right through each other in the middle: here each has a side of the loop for itself, the right one in the way it goes,
+/// on the surveyed track (`Data/Map/funiculars.txt`, made by `ios/scripts/make-funiculars.py` from swisstopo's swissTLM3D). Those without a loop, with one car or two tracks, stay as they are.
+nonisolated struct FunicularTracks: Sendable {
+    /// From one end to the other by the loop's right track, and by its left one.
+    struct Line: Sendable { var right: [CLLocationCoordinate2D], left: [CLLocationCoordinate2D] }
+    let lines: [Line]
+
+    /// A line each: up to the loop, its right track, its left one, and on, as encoded polylines (precision 6) with spaces between.
+    init(text: String) {
+        lines = text.split(separator: "\n").compactMap { l in
+            let p = l.split(separator: " ").map { Polyline.decode(String($0), precision: 6) }
+            guard p.count == 4, p.allSatisfy({ $0.count > 1 }) else { return nil }
+            return Line(right: p[0] + p[1].dropFirst() + p[3].dropFirst(), left: p[0] + p[2].dropFirst() + p[3].dropFirst())
+        }
+    }
+
+    static let app: FunicularTracks = {
+        let url = Bundle.main.url(forResource: "funiculars", withExtension: "txt") ?? Bundle.main.url(forResource: "funiculars", withExtension: "txt", subdirectory: "Data/Map")
+        return FunicularTracks(text: url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+    }()
+
+    /// How far beside the track a way of it may lie, metres; and how far beyond its end, where the survey leaves out the last metres in a station.
+    private static let beside = 12.0, beyond = 40.0
+
+    /// The way on the track of its own side; as it is where it is none of these.
+    func lay(_ way: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
+        guard let a = way.first, let b = way.last, way.count > 1 else { return way }
+        for l in lines {
+            guard abs(l.right[0].latitude - a.latitude) < 0.05, abs(l.right[0].longitude - a.longitude) < 0.07 else { continue }
+            let from = Spot(a, l.right), to = Spot(b, l.right)
+            guard from.isNear, to.isNear, abs(to.along - from.along) > 20, way.allSatisfy({ let s = Spot($0, l.right); return s.isNear || Spot($0, l.left).isNear }) else { continue }
+            let track = to.along > from.along ? l.right : l.left.reversed(), s = Spot(a, track), e = Spot(b, track)
+            var out = s.isBeyond ? [a, s.place] : [s.place]
+            out += track[s.next..<max(s.next, e.next)]
+            // (a point that is one of the track's own is not there twice)
+            if LiveGeo.distM(out[out.count - 1], e.place) > 0.1 { out.append(e.place) }
+            if e.isBeyond { out.append(b) }
+            return out
+        }
+        return way
+    }
+
+    /// The nearest place of a line.
+    private struct Spot {
+        var place: CLLocationCoordinate2D, along = 0.0, away = Double.infinity
+        /// The first point of the line after it.
+        var next = 1, isEnd = false
+        var isBeyond: Bool { isEnd && away > 1 }
+        var isNear: Bool { away < (isEnd ? FunicularTracks.beyond : FunicularTracks.beside) }
+
+        init(_ p: CLLocationCoordinate2D, _ line: [CLLocationCoordinate2D]) {
+            place = line[0]
+            var sum = 0.0
+            for k in 1..<line.count {
+                let a = LiveGeo.xy(line[k - 1], from: p), b = LiveGeo.xy(line[k], from: p), d = (x: b.x - a.x, y: b.y - a.y), l2 = d.x * d.x + d.y * d.y
+                let t = l2 > 0 ? min(1, max(0, -(a.x * d.x + a.y * d.y) / l2)) : 0, x = a.x + d.x * t, y = a.y + d.y * t, r = (x * x + y * y).squareRoot()
+                if r < away {
+                    (away, along, next) = (r, sum + l2.squareRoot() * t, k)
+                    place = LiveGeo.offset(p, east: x, north: y)
+                    isEnd = k == 1 && t == 0 || k == line.count - 1 && t == 1
+                }
+                sum += l2.squareRoot()
+            }
+        }
+    }
+}
