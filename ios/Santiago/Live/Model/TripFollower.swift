@@ -392,10 +392,11 @@ nonisolated struct TripFollower: Sendable {
             if clock == nil { here.bearing = wayFrom(p)?.bearing }
             return here
         }
-        // (who has not come to the trip yet may have its last walk nearest: that is not where they go)
-        guard let t = track, t.onRoute, let h = heading(now: now) else {
+        // (before it begins they are at most on its first walk: who lives beside its line does not ride yet, nor go where its last walk goes)
+        let hasJoined = track.map { $0.onRoute && (clock != nil || ($0.i == 0 && trip.steps[0].isFoot)) } ?? false
+        guard hasJoined, let t = track, let h = heading(now: now) else {
             // (long before the trip too: Start goes to where they are)
-            if clock == nil, track?.onRoute != true, let way = wayFrom(p) { (here.bearing, here.bend) = way }
+            if clock == nil, !hasJoined, let way = wayFrom(p) { (here.bearing, here.bend) = way }
             return here
         }
         (here.onRide, here.bearing) = (h.onRide, h.bearing)
@@ -418,13 +419,14 @@ nonisolated struct TripFollower: Sendable {
         return (LiveGeo.distM(a, b), st.stopAt.count)
     }
 
-    /// Which way the trip goes for somebody at `p` who is not on it yet: along its first walk where they stand at it, else towards it.
+    /// Which way the trip goes for somebody at `p` who is not on it yet: along it where they stand at its first walk, or where its first ride begins, else towards it.
     private func wayFrom(_ p: CLLocationCoordinate2D) -> (bearing: Double?, bend: Double?)? {
         guard let first = trip.steps.indices.first else { return nil }
         let line = layout.steps[first].line
         guard let on = line.project(p) else { return nil }
-        guard on.d > Self.atWayM else {
-            return (FollowCam.lineBearing(line, atKm: on.km), trip.steps[first].isFoot ? FollowCam.bend(line, fromKm: on.km) : nil)
+        let walks = trip.steps[first].isFoot
+        guard on.d > Self.atWayM || (!walks && on.km * 1000 > Self.atWayM) else {
+            return (FollowCam.lineBearing(line, atKm: on.km), walks ? FollowCam.bend(line, fromKm: on.km) : nil)
         }
         return line.point(atKm: 0).map { (LiveGeo.bearing(p, $0), nil) }
     }

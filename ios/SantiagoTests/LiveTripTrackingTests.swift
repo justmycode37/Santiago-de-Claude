@@ -85,6 +85,24 @@ final class LiveTripTrackingTests: XCTestCase {
         }
     }
 
+    /// Who lives beside the line, a while before the trip: on foot, towards where it begins.
+    func testBesideTheLineBeforeTheTripIsNotOnBoard() throws {
+        let a = T.stop(1, "a", "Bern", at(100, 0), at: DEP), b = T.stop(2, "b", "Zug", at(5000, 0), at: ARR), ride = T.ride("a", a, b)
+        for legs in [[T.walk(.access, [at(0, 0), at(100, 0)], dep: NOW, seconds: 120, to: a), ride], [ride]] {
+            var m = Traveller(legs, to: "Zug")
+            for s in [0.0, 10, 20] {
+                m.fix(2100, 10, NOW - 600 + s)
+                let here = try XCTUnwrap(m.f.here(now: NOW - 600 + s))
+                XCTAssertFalse(here.onRide)
+                XCTAssertEqual(try XCTUnwrap(here.bearing), 270, accuracy: 2)
+            }
+        }
+        // (at the stop: the way the ride goes)
+        var there = Traveller([ride], to: "Zug")
+        there.fix(105, 0, NOW - 600)
+        XCTAssertEqual(try XCTUnwrap(there.f.here(now: NOW - 600)?.bearing), 90, accuracy: 2)
+    }
+
     /// Without a position it goes along by the timetable: on the ride as far away as one sees a ride from.
     func testTheCameraByTheClock() throws {
         let m = town()
