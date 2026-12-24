@@ -129,6 +129,27 @@ import Testing
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/traffic-\(isDark).png") }
     }
 
+    /// While the map is being tilted all heights grow together, or a house would come up through a tram that is there already.
+    @MainActor @Test func itGrowsWithTheTown() async throws {
+        let part = TrafficPart(), traffic = Traffic()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
+            $0.add(GridPart(Self.bern, height: 540))
+            $0.add(part)
+        }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 18, 7)
+        part.blend = { 1 }
+        // (as high as a house, for a few degrees to show it)
+        traffic.begin(round: Self.bern)
+        traffic.add([Traffic.Coach(rear: SIMD3(-30, 12, 540), width: 3, front: SIMD3(-5, 12, 540), height: 40, colour: Traffic.colour(0xE3000F, 1))])
+        part.drive(traffic)
+        for _ in 0..<3 { await p.draw(camera) }
+        let f = try #require(p.renderer.frame), place = LocalFrame(Self.bern).place(SIMD2(-18, 13))
+        #expect(f.rise > 0.05 && f.rise < 0.6)
+        func red(_ up: Double) throws -> Double { Self.saturation(p.colour(try #require(f.point(f.metres(place, height: 540 + up))))) }
+        #expect(try red(34) > 0.4)
+        #expect(try red(34 / f.rise) < 0.2, "as high as if all had grown already")
+    }
+
     /// The big stations as the app has them, on a flat ground a little under their tracks.
     @MainActor private struct Station {
         let row: StationFile.Row, plan: WorldStationPlan, mesh: WorldStationMesh, part: StationPart, traffic = TrafficPart(), list = Traffic(), picture: WorldPicture
