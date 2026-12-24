@@ -130,6 +130,8 @@ nonisolated struct BridgeMesh {
     static func eased(_ s: Double, _ length: Double) -> Double { let t = min(1, max(0, s / min(BridgeIndex.ease, max(1, length / 2)))); return t * t * (3 - 2 * t) }
     /// Metres the land and an end of a deck may differ for the deck to come down to it: beyond that it ends in a wall.
     static let most = 2.5
+    /// Metres an end comes down or up, for so many it lies under the land. Up only a little: a bank may cover the end of a deck, but no road leaps up before it.
+    static func comes(_ gap: Double) -> Double { abs(gap) < most ? min(gap, 0.6) : 0 }
 
     private mutating func deck(_ given: Line, _ goesOn: BridgeFile.Ends, tone: UInt8, width: Double, thick: Double, under: Bool, sink: Double) {
         guard given.points.count > 1 else { return }
@@ -139,8 +141,8 @@ nonisolated struct BridgeMesh {
         for e in 0..<2 where !(e == 0 ? goesOn.first : goesOn.last) {
             let end = e == 0 ? line.points.first! : line.points.last!
             guard let l = ground(SIMD2(end.x, end.y)) else { continue }
-            let gap = l + 0.06 - end.z
-            if abs(gap) < Self.most { gaps[e] = gap; let s = [0.25, 0.5, 0.75, 1].map { $0 * ease }; line.add(e == 0 ? s : s.map { whole - $0 }) }
+            let gap = Self.comes(l + 0.06 - end.z)
+            if gap != 0 { gaps[e] = gap; let s = [0.25, 0.5, 0.75, 1].map { $0 * ease }; line.add(e == 0 ? s : s.map { whole - $0 }) }
         }
         let n = line.points.count
         for i in 0..<n {

@@ -117,17 +117,26 @@ struct BridgeTests {
 
     /// Where the land begins the deck is on it, and nothing on it feels a step: the drawn height and the one asked for are the same.
     @Test func bothEndsMeetTheLand() throws {
-        let i = try Self.index([Self.across]), land = { (p: SIMD2<Double>) in Self.valley(p) + (p.x > 0 ? 1.4 : 0) }
+        let i = try Self.index([Self.across]), land = { (p: SIMD2<Double>) in Self.valley(p) + (p.x > 0 ? 1 : 0) }
         func height(_ x: Double) throws -> Double {
-            let s = try #require(i.on(.roads, at: Self.frame.place(SIMD2(x, 0)), toward: SIMD2(1, 0)))
-            return s.height + i.gap(s) { land(Self.frame.metres($0)) }
+            let p = Self.frame.place(SIMD2(x, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0)))
+            return i.height(s, at: p) { land(Self.frame.metres($0)) }
         }
         let (west, middle, east) = (try height(-60), try height(0), try height(60))
-        #expect(abs(west - 540.06) < 0.05 && abs(east - 541.46) < 0.05 && abs(middle - 541) < 0.05)
+        #expect(abs(west - 540.06) < 0.05 && abs(east - 541.06) < 0.05 && abs(middle - 541) < 0.05)
         for x in stride(from: -59.5, to: 60, by: 0.5) { let step = try height(x) - height(x - 0.5); #expect(abs(step) < 0.12) }
         let top = Self.corners(try Self.mesh(i, land)).filter { $0.v.nz > 120 && $0.v.tone == 3 }
         #expect(top.count > 12)
         for c in top { let h = try height(max(-60, min(60, c.p.x))); #expect(abs(c.p.z - h) < 0.1, "at \(c.p.x)") }
+    }
+
+    /// A bank higher than the deck covers its end: the road does not leap up before it, and what drives there is on the bank.
+    @Test func aBankCoversAnEnd() throws {
+        let i = try Self.index([Self.across]), land = { (p: SIMD2<Double>) in Self.valley(p) + (p.x > 0 ? 2.4 : 0) }
+        let top = Self.corners(try Self.mesh(i, land)).filter { $0.v.nz > 120 && $0.v.tone == 3 && $0.p.x > 59 }.map(\.p.z)
+        #expect(!top.isEmpty && top.allSatisfy { abs($0 - 541.1) < 0.1 })
+        let p = Self.frame.place(SIMD2(59.9, 0)), s = try #require(i.on(.roads, at: p, toward: SIMD2(1, 0)))
+        #expect(abs(i.height(s, at: p) { land(Self.frame.metres($0)) } - land(SIMD2(59.9, 0))) < 0.05)
     }
 
     /// Where the land falls away beside its end one does not look into the deck: a wall goes down into the land there.
