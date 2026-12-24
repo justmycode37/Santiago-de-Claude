@@ -79,6 +79,8 @@ nonisolated struct Suggestion: Identifiable, Hashable, Sendable {
     var km: Double
     /// nil: nobody has said yet.
     var travel: ExploreTravel?
+    /// Whether it stays is being asked: grey until then, so that nothing one reads or taps goes away.
+    var isAsked = false
     /// Not where its hours have to be looked up first.
     var isSure: Bool { if case .check = why { false } else { true } }
     /// The day it is for, where that is not today.
@@ -384,11 +386,29 @@ nonisolated struct ExploreQuestion: Sendable {
 
     /// Open for an hour once one is there, by its own hours; where these cannot be read, in the middle of the day.
     private func inside(_ t: ExploreData.Trip, from arrival: Date) -> Suggestion.Why? {
-        switch Visit.ask(t.hours, from: arrival) {
-        case .open(let v): .visit(kind: t.kind, from: v.from, until: v.until)
-        case .closed: nil
-        case .unknown: arrival <= clock(15, 0) ? .check(kind: t.kind) : nil
+        switch t.hours.isEmpty ? .open(Visit()) : Visit.ask(t.hours, from: arrival) {
+        // (nobody shuts it)
+        case .open(let v) where t.isOpenAir && v == Visit(): return outside(t, from: arrival)
+        case .open(let v):
+            guard t.isOpenAir else { return .visit(kind: t.kind, from: v.from, until: v.until) }
+            guard let v = byDay(v, from: arrival, at: t.at) else { return nil }
+            return .visit(kind: t.kind, from: v.from, until: v.until)
+        case .closed: return nil
+        case .unknown: return arrival <= clock(15, 0) && (!t.isOpenAir || isLight(from: arrival, for: 60, at: t.at) != nil) ? .check(kind: t.kind) : nil
         }
+    }
+
+    /// In the open the visit ends at sunset, where the hours go on; nil: no hour of light is left.
+    private func byDay(_ v: Visit, from arrival: Date, at p: SportPoint) -> Visit? {
+        let opens = v.from.flatMap { t in
+            let c = t.split(separator: ":").compactMap { Int($0) }
+            return c.count == 2 ? clock(c[0], c[1]) : nil
+        }
+        let start = max(arrival, opens ?? arrival)
+        guard let light = isLight(from: start, for: 60, at: p) else { return nil }
+        let dusk = SwissTime.clock(light.set)
+        // ("02:00" is after midnight)
+        return Visit(from: v.from, until: v.until.map { $0 > SwissTime.clock(start) ? min($0, dusk) : dusk } ?? dusk)
     }
 
     /// With an hour of daylight, and not up in the snow. That nobody shuts it is all that is known: nothing says "open".

@@ -129,6 +129,11 @@ async function hikes() {
 
 // MARK: Day trips
 
+/** Of these the hours are not those of a door: the Staubbach falls all year, and is seen from the village. */
+const NO_HOURS = ['node/948595022'];
+/** In the open, besides viewpoints, towers and what is open day and night: the lift and the path of Hammetschwand, a path among treetops, two gardens. */
+const OPEN_AIR = ['node/2314702789', 'node/5422373661', 'way/29995256', 'relation/8224276', ...NO_HOURS];
+const isOpenAir = (i) => ['viewpoint', 'tower'].includes(i.category) || i.opening_hours === '24/7' || OPEN_AIR.includes(i.id);
 const KINDS = ['museum', 'castle', 'zoo', 'aquarium', 'theme_park', 'attraction', 'viewpoint', 'tower'];
 const places = () => JSON.parse(gunzipSync(read('data/ch/osm-places.json.gz'))).groups;
 function trips() {
@@ -139,8 +144,8 @@ function trips() {
     .filter((i) => !(i.category === 'viewpoint' && /lift$/i.test(i.name)))
     // (one place mapped twice has one Wikidata item)
     .filter((i) => !seen.has(i.wikidata) && seen.add(i.wikidata))
-    // [id, kind, name, town, opening hours, website, wheelchair, latitude, longitude]
-    .map((i) => [i.id, i.category, i.name, i.city ?? '', i.opening_hours, i.website, i.wheelchair ?? '', r5(i.lat), r5(i.lon)])
+    // [id, kind, name, town, opening hours, website, wheelchair, latitude, longitude, 1 where it lies in the open]
+    .map((i) => [i.id, i.category, i.name, i.city ?? '', NO_HOURS.includes(i.id) ? '' : i.opening_hours, i.website, i.wheelchair ?? '', r5(i.lat), r5(i.lon), ...(isOpenAir(i) ? [1] : [])])
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 

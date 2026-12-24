@@ -209,7 +209,7 @@ struct EventRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
                 when.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                Text(verbatim: place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                Text(line: place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
         }
         .padding(.vertical, 2)
@@ -217,7 +217,7 @@ struct EventRow: View {
     }
 
     private var when: Text {
-        let next = Text(verbatim: event.whenLine)
+        let next = Text(line: event.whenLine)
         return more > 0 ? Text("\(next) · \(Text("+\(more) dates").foregroundStyle(.secondary))") : next
     }
 

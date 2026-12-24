@@ -41,6 +41,8 @@ only where the other kinds have nothing. In the ski season skiing comes first, e
   - With a door: from 8 km away, open for an hour once one is there, by its own opening hours (below). Where these cannot be read, or say nothing of holidays on a day that is one, if only in some cantons (26 December), or on 24 December, the row says "check the opening hours",
     comes after those that are open and is suggested for the middle of the day only.
   - In the open: with an hour of daylight; a viewpoint one walks up to only where there is usually no snow; parks, bridges and fountains at most 30 minutes away. That nobody shuts them is all the app knows, so the row says what it is and never "open". Early in the morning one is there at 09:00, or from 10 km on leaves at 08:00 at the earliest.
+  - In the open but with hours (viewpoints, towers, gardens, a path among treetops: `isOpenAir`, marked by the script): until its hours end or the sun sets, whichever is earlier, and only with an hour of daylight. What is open day and night is
+    a sight like any other. So is the Staubbach fall: its hours in OpenStreetMap are the same all year and say nothing of the fall itself (`NO_HOURS`).
 - **Without stairs or in a wheelchair**: ways signed as barrier-free and places marked accessible, no skiing or biking.
 
 Of hikes the day picks among the eight nearest that hold, of day trips among the nearest three of each sort: another one tomorrow, the same all day. What was shown stays as long as it is true, until one is more than 5 km further on.
@@ -56,7 +58,9 @@ before those of Saturday. Whether lifts are open is not known days ahead. On a S
 
 The engine is asked only for what is shown (`ExploreStore`): at most fourteen questions at a time, kept for an hour, cancelled when one leaves the page or something lies over it (`AppModel.isOnShow`), not again on every step or in a train (300 m and
 five minutes). A way that leaves within half an hour is asked for again after four minutes, or once one is 100 m further on. The position is rounded to about 100 m. Where
-none is good enough (`LocationService.goodFix`: under two minutes old, under 500 m off) a new one is waited for, three seconds at most (`keepFixGood` renews it while the page is on show), and then the map's middle is taken. What turns out to take too long, or cannot be reached, gives way to the next one. Until an answer is there, and offline, the line says how far away it is.
+none is good enough (`LocationService.goodFix`: under two minutes old, under 500 m off) a new one is waited for, three seconds at most (`keepFixGood` renews it while the page is on show), and then the map's middle is taken. What turns out to take too long, or cannot be reached, gives way to the next one, in the same row (`inPlace`). So that nothing goes away under a finger, a suggestion that may still go is a grey row (`isAsked`) until its answer is there, for four seconds at most (`patience`); one within a kilometre is there at once.
+A row that can be read stays while the page is in front: a late answer adds the time, and one that says there is no way, or too long a one, leaves the row with its distance until the page is left.
+Offline, and where the questions are used up, the line says how far away it is.
 To an event and to a place that opens later it asks for the journey that arrives in time, else, or when that one has left already, for the next one. One that is cancelled or misses a change is no way there. Once the time to leave has gone by it asks again.
 On foot one leaves in time for it, or now. An event whose way nobody has said yet has the time it starts at the end of its row.
 Settings › Privacy says all of this.
