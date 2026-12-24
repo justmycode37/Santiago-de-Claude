@@ -119,8 +119,9 @@ struct JourneyDetailScreen: View {
                 Text(verbatim: JourneyTimeline.senderNote).type(12, line: 16).foregroundStyle(Palette.ink3).padding(.top, 16).padding(.horizontal, 8)
             }
             if store.all.count < 2 { aboard(isOnboard: c.onboard) }
-            if focus != nil {
-                Button { focus = nil } label: { HStack(spacing: 8) { Icon(WebIcon.K.map, size: 16); Text("Show full journey") } }
+            // (a direction has its cross in the head)
+            if let focus, focus.direction == nil {
+                Button { self.focus = nil } label: { HStack(spacing: 8) { Icon(WebIcon.K.map, size: 16); Text("Show full journey") } }
                     .buttonStyle(.pill(ground: Palette.card))
                     .padding(.top, 4).padding([.horizontal, .bottom], 8)
             }

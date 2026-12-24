@@ -53,14 +53,6 @@ enum JourneyScenes {
         "journeys-pick": { app, text in await list(app, ""); pick(.to, text) },
         "journeys-pick-from": { app, text in await list(app, ""); pick(.from, text) },
         "journeys-pick-on-map": { app, trip in await all["journeys-via"]!(app, trip); SearchScenes.pickOnMap(.trip(.via)) },
-        "journeys-saved": { app, trip in
-            await list(app, trip)
-            if !app.journeys.isSaved { app.journeys.toggleSaved() }
-            try? await Task.sleep(for: .seconds(1))
-            app.journeys.end()
-            (app.from, app.to) = (nil, nil)
-            app.detent = .full
-        },
         "journeys-back": { app, stop in // the list, asked for on a stop's board
             await all["board"]!(app, stop)
             app.from = await DebugScene.place("Bern", app)

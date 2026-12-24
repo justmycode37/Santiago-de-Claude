@@ -16,7 +16,7 @@ struct JourneyLiveLine: View {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                 switch part {
                 case .text(let s): Text(line: s).fixedSize(horizontal: false, vertical: true)
-                case .badge(let line): LineBadge(line)
+                case .badge(let line): LineBadge(line, size: .small)
                 case .late(let minutes): DelayText(minutes: minutes)
                 case .moved(let s): Text(line: s).foregroundStyle(Palette.warn)
                 }

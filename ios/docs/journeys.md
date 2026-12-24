@@ -160,7 +160,7 @@ under `Resources/Data/Journey/` (about 460 kB). Run it again when those change.
 ## Scenes
 
 For `scripts/dev.sh shot` (a trip is `from>to`, nothing: Bern to Zürich HB): `journeys`, `journeys-full`, `-via`, `-arrive`, `-walk`,
-`-loading`, `-none`, `-busy`, `-time`, `-pick:<text>`, `-pick-from`, `-saved`, `-notice`, `-offer` (an add-on's), `-link`, `-gone`, `-join`, `-back:<UIC>` (asked for on a stop's board); `journeys-disrupted[:off|:notice]`; `journey-full`, `-more`, `-direction`, `-open`
+`-loading`, `-none`, `-busy`, `-time`, `-pick:<text>`, `-pick-from`, `-notice`, `-offer` (an add-on's), `-link`, `-gone`, `-join`, `-back:<UIC>` (asked for on a stop's board); `journeys-disrupted[:off|:notice]`; `journey-full`, `-more`, `-direction`, `-open`
 (everything unfolded), `-step`, `-half`, `-offer`, `-shared`, `-track` (a late one, if there is one), `-gone`; `board:<UIC>[/<platform>]`, `board-full`. With
 `-- -santiago.scene-scroll 0.5` a screen starts half way down.
 

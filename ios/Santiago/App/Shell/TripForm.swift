@@ -266,11 +266,11 @@ private struct TripChips: View {
                 WrapLayout(spacing: 6, lineSpacing: 14) {
                     chip(Text(verbatim: store.query.title), opens: true) { app.tripSheet = .time }
                         .accessibilityLabel(Text("Change the time: \(store.query.title)"))
-                    if app.vias.count == 1 {
-                        StayMenu(n: 0) { words(Text(verbatim: JourneyVia.stayText(app.vias[0].stayS, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
-                    }
                     if app.vias.count < JourneyVia.most, !app.editsVia, store.features.contains("via"), store.join == nil {
                         chip(Text("Via"), WebIcon.Bar.plus, size: 16) { search.begin(.via, isMore: !app.vias.isEmpty) }.accessibilityLabel("Add a via stop")
+                    }
+                    if app.vias.count == 1 {
+                        StayMenu(n: 0) { words(Text(verbatim: JourneyVia.stayText(app.vias[0].stayS, chip: true)), WebIcon.K.clock, size: 16, opens: true) }
                     }
                     chip(Text("Options"), WebIcon.Bar.options, size: 12) { app.openSettings(at: .access) }.accessibilityHint("Walking and accessibility")
                 }
