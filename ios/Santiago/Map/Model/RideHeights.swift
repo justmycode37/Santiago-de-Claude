@@ -31,11 +31,20 @@ nonisolated final class WayHeights: Sendable {
         self.old = old.map { o in heights.indices.map { Float(o.sea(Double($0) * Self.step, now)) } } ?? []
     }
 
+    /// The first of a way, whose parts stood at heights of their own until `now`: `before`, as many.
+    init(_ heights: [Float], under: [Bool], version: Int, from before: [Float], now: Double) {
+        (self.heights, self.under, self.version, born, old) = (heights, under, version, now, before.count == heights.count ? before : [])
+    }
+
     /// Until when they still move.
     var settles: Double { old.isEmpty ? -.infinity : born + Self.glide }
 
+    /// Which of so many heights is at a metre, and how far it is to the next. (Before the first is the first; so is what is no number.)
+    private static func spot(_ metres: Double, _ count: Int) -> Double { metres > 0 ? min(metres / step, Double(count - 1)) : 0 }
+
     private static func read(_ all: [Float], _ metres: Double) -> Double {
-        let x = min(max(0, metres / step), Double(all.count - 1)), i = min(Int(x), all.count - 2), a = Double(all[i])
+        guard all.count > 1 else { return Double(all.first ?? 0) }
+        let x = spot(metres, all.count), i = min(Int(x), all.count - 2), a = Double(all[i])
         return a + (Double(all[i + 1]) - a) * (x - Double(i))
     }
 
@@ -46,7 +55,7 @@ nonisolated final class WayHeights: Sendable {
         return was + (h - was) * t * t * (3 - 2 * t)
     }
 
-    func isUnder(_ metres: Double) -> Bool { under[min(max(0, Int((metres / Self.step).rounded())), under.count - 1)] }
+    func isUnder(_ metres: Double) -> Bool { !under.isEmpty && under[Int(Self.spot(metres, under.count).rounded())] }
 }
 
 /// The heights of a ride, to be asked at any of its metres a thousand times in a frame: nothing is looked up for it and nothing allocated.
@@ -62,23 +71,23 @@ nonisolated struct RideHeights: Sendable {
         version = [now, behind, next].reduce(0) { $0 &* 31 &+ ($1?.version ?? 0) }
     }
 
-    /// Two ways meet at one height: each leads there over its last metres.
+    /// Two ways meet at one height, in the middle between their two: each leads there over its last metres, a short one over half of it, so that both its ends do.
     private static let joint = 40.0
 
     /// Metres above the sea of the rails or the road at a metre of the ride, and whether it is under the ground there.
     /// - Parameter time: `CACurrentMediaTime()`
     func at(_ metres: Double, now time: Double) -> (sea: Double, under: Bool) {
-        if metres < 0, let behind { return Self.near(behind, back + metres, end: back, -metres, now, 0, time) }
-        if metres > length, let next { return Self.near(next, metres - length, end: 0, metres - length, now, length, time) }
-        if metres < Self.joint, metres >= 0, let behind { return Self.near(now, metres, end: 0, metres, behind, back, time) }
-        if length - metres < Self.joint, metres <= length, let next { return Self.near(now, metres, end: length, length - metres, next, 0, time) }
+        if metres < 0, let behind { return Self.near(behind, back + metres, end: back, -metres, of: back, now, 0, time) }
+        if metres > length, let next { return Self.near(next, metres - length, end: 0, metres - length, of: next.length, now, length, time) }
+        if metres < length / 2, let behind { return Self.near(now, metres, end: 0, max(0, metres), of: length, behind, back, time) }
+        if metres >= length / 2, let next { return Self.near(now, metres, end: length, max(0, length - metres), of: length, next, 0, time) }
         return (now.sea(metres, time), now.isUnder(metres))
     }
 
-    /// `away` metres from the end at which `way` meets `other`.
-    private static func near(_ way: WayHeights, _ metres: Double, end: Double, _ away: Double, _ other: WayHeights, _ there: Double, _ time: Double) -> (sea: Double, under: Bool) {
-        let h = way.sea(metres, time)
-        guard away < joint else { return (h, way.isUnder(metres)) }
-        return (h + (other.sea(there, time) - way.sea(end, time)) / 2 * (1 - away / joint), way.isUnder(metres))
+    /// `away` metres from the end at which `way`, `length` metres long, meets `other`.
+    private static func near(_ way: WayHeights, _ metres: Double, end: Double, _ away: Double, of length: Double, _ other: WayHeights, _ there: Double, _ time: Double) -> (sea: Double, under: Bool) {
+        let h = way.sea(metres, time), over = max(1, min(joint, length / 2))
+        guard away < over else { return (h, way.isUnder(metres)) }
+        return (h + (other.sea(there, time) - way.sea(end, time)) / 2 * (1 - away / over), way.isUnder(metres))
     }
 }
