@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Checks `Resources/Data/Map/bridges.bin`, as `make-bridges.py` has written it: that it reads back whole, that all of the country's bridges are in it, that known ones have their height and
-length, that the ends where no other piece goes on lie on swisstopo's land (its height service, for a few hundred of them), and that the bridges a landmark or a station stands for are there.
+length, that the ends where no other piece goes on lie on swisstopo's land (its height service), and that the bridges a landmark or a station stands for are there.
 
-Usage: python ios/scripts/prove-bridges.py [--ends 200]        (numpy; some seconds, or a minute with the ends)
+Usage: python ios/scripts/prove-bridges.py [--ends]        (numpy; some seconds, or a minute with the ends)
 """
-import argparse, collections, json, math, pathlib, random, struct, sys, urllib.request, zlib
-from concurrent.futures import ThreadPoolExecutor
+import argparse, collections, json, math, pathlib, struct, sys, zlib
 import numpy as np
+from swiss_land import land, metres
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FILE = ROOT / "ios/Santiago/Resources/Data/Map/bridges.bin"
@@ -91,19 +91,24 @@ def heights(f):
     return np.concatenate(out)
 
 
-def land(p):
-    e = 2600072.37 + 211455.93 * (l := (p[0] * 3600 - 26782.5) / 1e4) - 10938.51 * l * (b := (p[1] * 3600 - 169028.66) / 1e4) - 0.36 * l * b * b - 44.54 * l ** 3
-    n = 1200147.07 + 308807.95 * b + 3745.25 * l * l + 76.63 * b * b - 194.56 * l * l * b + 119.79 * b ** 3
-    try:
-        r = urllib.request.Request(f"https://api3.geo.admin.ch/rest/services/height?easting={e:.1f}&northing={n:.1f}&sr=2056", headers={"User-Agent": "MapClient/1.0"})
-        return float(json.load(urllib.request.urlopen(r, timeout=20))["height"])
-    except Exception:
-        return math.nan
+def ends(f):
+    """Every end where no other piece goes on: its place in LV95 and its height, the way on from there (the last 6 m's), how it climbs, and how long the piece is."""
+    out = []
+    for i, (a, b) in enumerate(zip(f["first"][:-1], f["first"][1:])):
+        l = np.column_stack([*metres(f["line"][a:b, 0], f["line"][a:b, 1]), f["line"][a:b, 2]])
+        for e in (0, 1):
+            if not f["joined"][i] >> e & 1:
+                q = l if e else l[::-1]
+                s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))])
+                d = q[-1] - [np.interp(max(0, s[-1] - 6), s, q[:, c]) for c in range(3)]
+                run = max(1e-6, math.hypot(*d[:2]))
+                out.append((*q[-1], *d[:2] / run, max(-0.1, min(0.1, d[2] / run)), s[-1]))
+    return np.array(out)
 
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("--ends", type=int, default=0)
+    a.add_argument("--ends", action="store_true")
     a = a.parse_args()
     f, bad = read(), []
     first, line = f["first"], f["line"]
@@ -149,15 +154,18 @@ if __name__ == "__main__":
             there = [u for u in m.get("replaces", []) if int(u.removeprefix("ID_").strip("{}")[:8], 16) in ids]
             if there: print(f"  {m['id']} stands for {len(there)} of them")
     if a.ends:
-        free = [(first[i] if e == 0 else first[i + 1] - 1) for i in range(len(f["way"])) for e in (0, 1) if not f["joined"][i] >> e & 1]
-        some = random.Random(7).sample(free, min(a.ends, len(free)))
-        with ThreadPoolExecutor(4) as p:
-            under = np.array(list(p.map(land, line[some])))
-        d = (line[some][:, 2] - under)[~np.isnan(under)]
-        s = np.sort(np.abs(d))
-        if len(s) < a.ends / 2: bad.append("the height service did not answer")
-        else:
-            print(f"  {len(free)} ends meet the land; of {len(s)} asked: half within {s[len(s) // 2]:.2f} m of it, nine tenths within {s[len(s) * 9 // 10]:.2f} m, {np.mean(s < 2.5) * 100:.0f} % within 2.5 m")
-            if s[len(s) // 2] > 0.6 or np.mean(s < 2.5) < 0.85: bad.append("ends off the land")
+        free = ends(f)
+        over = free[:, 2] - land(free[:, :2])
+        known = ~np.isnan(over)
+        d = np.abs(over[known])
+        print(f"  {len(free)} ends meet the land: half within {np.median(d):.2f} m of it, nine tenths within {np.quantile(d, 0.9):.2f} m, {np.mean(d < 2.5) * 100:.1f} % within 2.5 m")
+        if known.mean() < 0.95 or np.median(d) > 0.6 or np.mean(d < 2.5) < 0.95: bad.append("ends off the land")
+        # An end may hang in the air over water or where a ramp was never finished, but not a few metres before its own bank (`led_on` in make-bridges.py; what is left are pieces shorter than the hole, and ends before another bridge).
+        hang, t = free[over > 2.5], np.arange(1, 16)
+        there = land((hang[:, None, :2] + hang[:, None, 3:5] * t[None, :, None]).reshape(-1, 2)).reshape(len(hang), -1) >= hang[:, 2:3] + hang[:, 5:6] * t - 0.6
+        gap = there.any(1)
+        long = gap & (t[there.argmax(1)] <= hang[:, 6])
+        print(f"  {len(hang)} hang more than 2.5 m over the land; to {gap.sum()} of them it comes up within 15 m, {long.sum()} of these longer than that hole")
+        if long.sum() > 60: bad.append("bridges that end before their bank")
     print("all as it should be" if not bad else "NOT RIGHT: " + "; ".join(bad))
     sys.exit(bool(bad))
