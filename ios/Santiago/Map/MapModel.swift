@@ -97,14 +97,20 @@ final class MapModel {
     var isCovered = false { didSet { if isCovered != oldValue { host?.sightChanged() } } }
     /// Connections, or the trip that is followed, are drawn: other lines keep quiet. `JourneyMapLayer` sets it.
     var showsJourney = false
-    /// Nothing of the map can be seen: another page is on show, or the camera, a station or a piste map lies over the whole screen. The
-    /// shell sets it.
-    var isAway = false {
+    /// Why nothing of the map can be seen: another page is on show, or the camera, a station in 3D or a piste map lies over the whole screen, which need the
+    /// phone for themselves.
+    enum Away { case no, page, under }
+    /// The shell sets it.
+    var away = Away.no {
         didSet {
-            guard isAway != oldValue else { return }
-            if !isAway { looksAtMap() }
+            guard away != oldValue else { return }
+            if away == .no { looksAtMap() }
             host?.awayChanged()
         }
+    }
+    var isAway: Bool {
+        get { away != .no }
+        set { away = newValue ? .page : .no }
     }
     /// It has been away for a moment: it draws nothing, and nothing is fetched for it. `MapHost` says so.
     var isAsleep = false { didSet { if isAsleep != oldValue { host?.sightChanged() } } }
@@ -182,20 +188,37 @@ final class MapModel {
         let isScene = false
         #endif
         if Self.has3D, !isScene { start = WorldDiary.start(in: defaults) }
-        ahead.start(build: WorldDiary.app)
-        ahead.keep(in: defaults)
         in3D = Self.has3D && wants3D && start == .asChosen
         if start == .off { fall = .ended }
         return wants3D && start != .off
     }
-    /// Whether 3D is made before anybody looks at the map.
     @ObservationIgnored private lazy var ahead = WorldAhead.last(in: defaults)
-    var mayMake3DAhead: Bool {
-        let p = ProcessInfo.processInfo
-        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical)
+    /// The app is in front. (iOS also starts it in the background, for a button or a notice: that is no start without a look at the map.)
+    /// - Returns: whether it was not until now
+    @discardableResult private func begins() -> Bool {
+        guard !hasBegun else { return false }
+        hasBegun = true
+        ahead.start(build: WorldDiary.app)
+        ahead.keep(in: defaults)
+        return true
+    }
+    @ObservationIgnored private var hasBegun = false
+    /// Somebody has looked at the map since the app was started.
+    @ObservationIgnored private(set) var wasLookedAt = false
+    /// In this start, or in the one before.
+    var usesMap: Bool { wasLookedAt || hasBegun && ahead.wasUsed }
+    /// Whether 3D is made before anybody looks at the map; asked with the app in front. Again after the app was in the background only for who uses the map.
+    func mayMake3DAhead() -> Bool {
+        let isFirst = begins(), p = ProcessInfo.processInfo
+        return ahead.may(isSparing: p.isLowPowerModeEnabled || p.thermalState == .serious || p.thermalState == .critical) && (isFirst || usesMap)
     }
     func makes3DAhead(_ now: Bool) { if ahead.making(now) { ahead.keep(in: defaults) } }
-    private func looksAtMap() { if ahead.looked() { ahead.keep(in: defaults) } }
+    func made3DAhead() { if ahead.made() { ahead.keep(in: defaults) } }
+    func looksAtMap() {
+        begins()
+        wasLookedAt = true
+        if ahead.looked() { ahead.keep(in: defaults) }
+    }
     /// Settings › Map and display: two fingers turn the map.
     var turns = true { didSet { if turns != oldValue { host?.optionsChanged() } } }
 
