@@ -7,8 +7,8 @@ import UIKit
 struct EdgeBlur: View {
     let edge: VerticalEdge
     let span: EdgeReach.Span
-    /// Over the aerial photos the photo itself goes on to the edge of the screen, blurred: only what is bright there is held back, for the
-    /// white clock and signs on it (`OnPhoto`).
+    /// Over the aerial photos the photo itself goes on to the edge of the screen, softer and darker, for the white clock and signs on it
+    /// (`OnPhoto`).
     var isPhoto = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -17,7 +17,7 @@ struct EdgeBlur: View {
     var body: some View {
         let isPhoto = isPhoto && !isOpaque && contrast != .increased
         ZStack {
-            if !isOpaque { Backdrop(edge: edge, span: span, isDark: scheme == .dark, isPhoto: isPhoto) }
+            if !isOpaque { Backdrop(edge: edge, span: span, isDark: isPhoto || scheme == .dark, isHeld: isPhoto) }
             colour(.black, EdgeReach.shade).opacity(isPhoto ? 1 : 0)
             colour(Palette.sheet, isOpaque ? 1 : EdgeReach.colour).opacity(isPhoto ? 0 : 1)
         }
@@ -39,13 +39,13 @@ struct EdgeBlur: View {
         let edge: VerticalEdge
         let span: EdgeReach.Span
         let isDark: Bool
-        let isPhoto: Bool
+        let isHeld: Bool
 
         func makeUIView(context: Context) -> EdgeBlurView { EdgeBlurView(edge) }
         func updateUIView(_ view: EdgeBlurView, context: Context) {
             view.span = span
-            view.isPhoto = isPhoto
             view.overrideUserInterfaceStyle = isDark ? .dark : .light
+            view.isHeld = isHeld
         }
         func sizeThatFits(_ proposal: ProposedViewSize, uiView: EdgeBlurView, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
     }
@@ -72,17 +72,10 @@ struct BarRoom: View {
 final class EdgeBlurView: UIView {
     var span = EdgeReach.Span(end: 0, full: 0) { didSet { if span != oldValue { showSpan() } } }
 
-    /// Over an aerial photo: only soft, and what is bright in it is held back (`EdgeReach.brightest`).
-    var isPhoto = false {
-        didSet {
-            guard isPhoto != oldValue else { return }
-            for b in blurs { b.view.isPlain = isPhoto }
-            UIView.animate(withDuration: 0.3) { self.dim.alpha = self.isPhoto ? 1 : 0 }
-        }
-    }
+    /// At its own small radius, so that the shapes of a photo stay to be seen; else as strong as the system's, all one colour.
+    var isHeld = false { didSet { if isHeld != oldValue { for b in blurs { b.view.isStill = !isHeld } } } }
 
     private let edge: VerticalEdge
-    private let dim = DimView()
     /// Each comes in over a part of the edge's own curve.
     private let blurs: [(view: HeldBlur, from: CGFloat, to: CGFloat)] = [(HeldBlur(radius: EdgeReach.radius * 0.4, isStill: true), 0, 0.5), (HeldBlur(radius: EdgeReach.radius, isStill: true), 0.3, 1)]
 
@@ -92,8 +85,6 @@ final class EdgeBlurView: UIView {
         isUserInteractionEnabled = false
         isHidden = Self.isLeftOut
         for b in blurs { addSubview(b.view) }
-        dim.alpha = 0
-        addSubview(dim)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
@@ -101,26 +92,12 @@ final class EdgeBlurView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         for b in blurs where b.view.frame != bounds { b.view.frame = bounds }
-        if dim.frame != bounds { dim.frame = bounds }
     }
 
     private func showSpan() {
         let inner = CGPoint(x: 0.5, y: edge == .bottom ? 0 : 1), outer = CGPoint(x: 0.5, y: edge == .bottom ? 1 : 0)
         for b in blurs {
             b.view.fade(from: inner, to: outer, EdgeBlur.places.map { EdgeReach.part(span.share(at: span.end * (1 - $0)), from: b.from, to: b.to) })
-        }
-        dim.fade(from: inner, to: outer, EdgeBlur.places.map { span.share(at: span.end * (1 - $0)) })
-    }
-
-    /// A grey that is seen only where the photo is brighter than it. (SwiftUI's `blendMode` does not reach the map, which is UIKit's.)
-    private final class DimView: UIView {
-        override class var layerClass: AnyClass { CAGradientLayer.self }
-
-        func fade(from start: CGPoint, to end: CGPoint, _ shares: [CGFloat]) {
-            guard let g = layer as? CAGradientLayer else { return }
-            g.compositingFilter = "darkenBlendMode"
-            (g.startPoint, g.endPoint) = (start, end)
-            g.colors = shares.map { UIColor(white: EdgeReach.brightest, alpha: $0).cgColor }
         }
     }
 

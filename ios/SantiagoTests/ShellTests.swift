@@ -143,10 +143,11 @@ struct EdgeReachTests {
     @Test func whiteIsReadOverAnyPhoto() {
         func light(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
         func contrast(_ white: Double, _ share: Double) -> Double {
-            let ground = (1 + (EdgeReach.brightest - 1) * share) * (1 - EdgeReach.shade * share)
+            let blurred = 1 - 0.2 * share // (what the system's dark blur leaves of white at this radius)
+            let ground = blurred * (1 - EdgeReach.shade * share)
             return (light(white + ground * (1 - white)) + 0.05) / (light(ground) + 0.05)
         }
-        #expect(contrast(1, 1) >= 4.5)
+        #expect(contrast(1, EdgeReach.top(safe: 62).share(at: 34)) >= 4.5) // the clock
         let iconTop: CGFloat = 64 // from the foot of the screen
         #expect(contrast(EdgeReach.quiet, EdgeReach.foot(tabs: 80, gap: 10, strip: 54).share(at: iconTop)) >= 3)
     }
