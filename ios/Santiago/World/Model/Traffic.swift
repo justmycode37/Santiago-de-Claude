@@ -10,7 +10,7 @@ nonisolated final class Traffic {
         private var rearWidth: SIMD4<Float>, frontHeight: SIMD4<Float>
         /// The line's colour, 0xRRGGBB, and in the top byte how much of it is there (255: all).
         var colour: UInt32
-        /// Bits: `cabFront` …
+        /// Bits: `cabFront` … `aside`: it steps back from the one that is followed, a quarter of it is there; `faded`: it has not been heard of, half of it is.
         var flags: UInt32
         /// How much nearer to the eye than it is it counts as being, metres (`WorldContext.before`).
         var before: Float
@@ -31,7 +31,7 @@ nonisolated final class Traffic {
         }
 
         /// `turned`: its model's rear is ahead. `joint`: not a part but the rubber between two. The upper 16 bits: which model it is, counted from 1 (`VehicleRoster.cars`), 0: none.
-        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, turned: UInt32 = 8, joint: UInt32 = 16
+        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, aside: UInt32 = 8, faded: UInt32 = 16, turned: UInt32 = 32, joint: UInt32 = 64
         static func model(_ look: VehicleMake.Look) -> UInt32 { UInt32(look.car + 1) << 16 | (look.isTurned ? turned : 0) }
         /// Which model it is; nil: none.
         var model: Int? { flags >> 16 == 0 ? nil : Int(flags >> 16) - 1 }
@@ -41,8 +41,16 @@ nonisolated final class Traffic {
     private(set) var coaches: [Coach] = []
     /// The parts of each vehicle, from its rear to its front.
     private(set) var vehicles: [Range<Int>] = []
+    /// What there was before `begin`.
+    private var last: [Coach] = [], lastZero = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))
+    /// Whether anything is elsewhere, or looks otherwise, than before `begin`: only then has the world to be drawn for it.
+    var hasChanged: Bool {
+        coaches.count != last.count || !coaches.isEmpty && (zero != lastZero || !coaches.withUnsafeBytes { a in last.withUnsafeBytes { b in memcmp(a.baseAddress!, b.baseAddress!, a.count) == 0 } })
+    }
 
     func begin(round place: CLLocationCoordinate2D) {
+        lastZero = zero
+        swap(&coaches, &last)
         zero = LocalFrame(place)
         coaches.removeAll(keepingCapacity: true)
         vehicles.removeAll(keepingCapacity: true)
@@ -57,12 +65,16 @@ nonisolated final class Traffic {
     static func colour(_ hex: UInt32, _ there: Double) -> UInt32 { hex & 0xffffff | UInt32(min(1, max(0, there)) * 255 + 0.5) << 24 }
 
     /// All parts, those further from the eye first: what is seen through a house lies over itself in that order, and has no depth to go by.
-    /// - Parameter eye: metres round `zero`
-    func order(from eye: SIMD2<Double>, _ put: (_ n: Int, _ coach: Int) -> Void) {
+    /// - Parameters:
+    ///   - eye: metres round `zero`
+    ///   - reach: metres from the eye
+    /// - Returns: how many of them, the first ones, are of vehicles further away than that
+    @discardableResult func order(from eye: SIMD2<Double>, beyond reach: Double = 0, _ put: (_ n: Int, _ coach: Int) -> Void) -> Int {
         func away(_ i: Int) -> Double { let c = coaches[i], m = (c.rear + c.front) / 2; return simd_length_squared(SIMD2(Double(m.x), Double(m.y)) - eye) }
         let far = vehicles.map { v in (v, away((v.lowerBound + v.upperBound) / 2)) }.sorted { $0.1 > $1.1 }
-        var n = 0
-        for (parts, _) in far {
+        var n = 0, beyond = 0
+        for (parts, a) in far {
+            if a > reach * reach { beyond += parts.count }
             // (along a train the distance grows, or falls, or falls and grows again round the part that is nearest)
             var (i, j) = (parts.lowerBound, parts.upperBound - 1)
             var (a, b) = (away(i), away(j))
@@ -73,5 +85,6 @@ nonisolated final class Traffic {
             put(n, i)
             n += 1
         }
+        return beyond
     }
 }

@@ -98,7 +98,7 @@ final class VehicleLayer: MapLayer {
     /// On the flat map what was drawn a moment ago lies right when all of it is moved and scaled with the ground: that is one
     /// layer to change instead of thousands.
     private func goesAlong(_ ground: MapGround, _ camera: MapCameraFrame) -> Bool {
-        guard let d = drawnFor, d.pitch == 0, camera.pitch == 0, abs(d.heading - camera.heading) < 0.01, abs(camera.zoom - d.zoom) < 0.08, CACurrentMediaTime() - drawnAt < stands(camera),
+        guard !isDriven, let d = drawnFor, d.pitch == 0, camera.pitch == 0, abs(d.heading - camera.heading) < 0.01, abs(camera.zoom - d.zoom) < 0.08, CACurrentMediaTime() - drawnAt < stands(camera),
               drawnPlace?.latitude == ground.place.latitude, drawnPlace?.longitude == ground.place.longitude else { return false }
         let k = pow(2, camera.zoom - d.zoom)
         ground.content.setAffineTransform(k == 1 ? .identity : CGAffineTransform(scaleX: k, y: k))
@@ -212,7 +212,7 @@ final class VehicleLayer: MapLayer {
         // (while the map moves they are drawn with it: in between, they would be a frame ahead of it or behind)
         if now - drawnFrame < l.duration * 2.5 { return }
         let speed = fastest / max(surface.camera.metresPerPoint, 1e-6)
-        guard VehicleLook.due(since: now - drawnAt, pointsPerSecond: speed, tilted: surface.camera.pitch > 3, free: source.focusedVehicle != nil || isComing,
+        guard VehicleLook.due(since: now - drawnAt, pointsPerSecond: speed, tilted: surface.camera.pitch > 3, free: source.focusedVehicle != nil && fastest > 0 || isComing,
                               least: isDriven ? 1 / 30 : 0) else { return }
         draw()
     }
@@ -241,12 +241,17 @@ final class VehicleLayer: MapLayer {
         fastest = 0
         var seen = Set<String>()
         var scene = Scene(theme: surface.theme, camera: camera, project: project, origin: origin, artZoom: artZoom, focus: source.focusedVehicle,
-                          open: source.openVehicle, stale: source.isStale, world: camera.pitch > 0 ? surface.host.world : nil)
-        scene.drives = scene.world?.drives ?? 0
+                          open: source.openVehicle, stale: source.isStale)
+        // (laid flat the map has them again only once the world has gone)
+        let drives = surface.host.world?.drives ?? 0
+        scene.world = camera.pitch > 0 || drives > 0 ? surface.host.world : nil
+        (scene.drives, share) = (drives, drives)
+        // (it knows them before its first picture)
+        scene.fills = drives > 0 || scene.tilted && scene.world?.takes == true
         scene.paints = scene.drives < 1 || camera.pitch < Self.nearlyFlat
         if bodies.isHidden == scene.paints { bodies.isHidden = !scene.paints }
         if bodies.opacity != Float(1 - scene.drives) { bodies.opacity = Float(1 - scene.drives) }
-        if scene.drives > 0 { traffic.begin(round: camera.center); scene.zero = traffic.zero }
+        if scene.fills { traffic.begin(round: camera.center); scene.zero = traffic.zero }
         isComing = false
         hideBehindLand(scene)
         if zoom < VehicleLook.bodyZoom {
@@ -279,15 +284,15 @@ final class VehicleLayer: MapLayer {
             }
             if surface.isMoving, scene.paints {
                 scene.until = CACurrentMediaTime() + Self.newWork
-                turn += 1
-                scene.turn = turn
+                // (the world gets all parts anew in each frame, measured from the camera of that frame: then nobody waits for a turn)
+                if !scene.fills { turn += 1; scene.turn = turn }
             }
             MapCost.time("v draw") {
                 for p in placed {
                     fastest = max(fastest, p.speed)
                     seen.insert(p.vehicle.id)
                     let g = glyph(p.vehicle.id)
-                    if behind.contains(p.vehicle.id), !scene.isMarked(p.vehicle.id), !p.tunnel.contains(true) { g.hide(); continue }
+                    if behind.contains(p.vehicle.id), !scene.isMarked(p.vehicle.id), !scene.isUnder(p) { g.hide(); continue }
                     // (what takes making waits for its turn while the map moves: until then it is a badge)
                     if g.hasBody || !scene.paints || scene.hasTime {
                         g.body(p, scene)
@@ -295,10 +300,11 @@ final class VehicleLayer: MapLayer {
                         var s = scene
                         s.paints = false
                         g.body(p, s)
-                    } else if !scene.isAside(p.vehicle.id), let at = project.point(p.shown.coordinate, height: scene.height(p.shown)) {
+                    } else if !scene.isAside(p.vehicle.id), let at = project.point(p.shown.coordinate, height: scene.height(p)) {
                         g.badge(p.vehicle, at: at, scene)
                     }
-                    if scene.drives > 0 { traffic.add(g.coaches); isComing = isComing || g.isComing }
+                    isComing = isComing || g.isComing
+                    if scene.fills { traffic.add(g.coaches) }
                 }
             }
         }
@@ -308,12 +314,25 @@ final class VehicleLayer: MapLayer {
         }
         if zoom >= VehicleLook.bodyZoom { makeRoom(start) }
         if scene.tilted, scene.paints { nearestLast(start) }
-        if scene.drives > 0 { isDriven = true; scene.world?.drive(traffic, now: !surface.isMoving) } else if isDriven { park() }
+        if scene.fills { isDriven = true; scene.world?.drive(traffic, now: !surface.isMoving) } else if isDriven { park() }
         drawSectors(scene)
     }
 
-    /// One is just appearing in the world: frame by frame.
-    private var isComing = false
+    /// One is just appearing in the world, or glides to another height: frame by frame.
+    private(set) var isComing = false
+
+    /// How much of them the world drew when it last said so.
+    private var share = 0.0
+
+    /// In the middle of its frame: what the map draws of them gives way in the same one.
+    func drivesChanged() {
+        let now = surface?.host.world?.drives ?? 0, was = share
+        guard now != was else { return }
+        share = now
+        bodies.opacity = Float(1 - now)
+        // (what neither drew has to be laid out again, or put away)
+        if [now, was].contains(where: { $0 == 0 || $0 == 1 }) { DispatchQueue.main.async { [weak self] in self?.heightsChanged() } }
+    }
 
     /// The world has none of them any more.
     private func park() {
@@ -413,6 +432,8 @@ final class VehicleLayer: MapLayer {
         var turn: Int?
         /// How much of the parts the world draws, 0…1, what their places in it are measured from, and whether their layers are laid out as well.
         var drives = 0.0, zero: LocalFrame?, paints = true
+        /// Whether the world gets them: also a moment before it draws any.
+        var fills = false
 
         /// On the ground's content; nil: behind the camera.
         /// - Parameter height: metres above the map's plane
@@ -422,6 +443,22 @@ final class VehicleLayer: MapLayer {
             guard let world else { return 0 }
             let d = LiveGeo.xy(v.hop.to, from: v.hop.from)
             return world.height(at: v.coordinate, toward: SIMD2(d.x, d.y), v.hop.mode, under: false)
+        }
+        /// The heights of the way it lies on, when they are known.
+        func heights(_ p: VehicleLayout.Placed) -> RideHeights? {
+            guard let world, let ride = p.ride, let rear = p.along.first?.0, let front = p.along.last?.1 else { return nil }
+            return world.heights(of: ride, near: (rear + front) / 2)
+        }
+        /// How high the middle of one is.
+        func height(_ p: VehicleLayout.Placed) -> Double {
+            guard let world, let h = heights(p), let rear = p.along.first?.0, let front = p.along.last?.1 else { return height(p.shown) }
+            return world.up(h.at((rear + front) / 2, now: CACurrentMediaTime()).sea)
+        }
+        /// Whether any of it is under the ground: as its heights say, which are what it is drawn by; until they are known, as OpenStreetMap says.
+        func isUnder(_ p: VehicleLayout.Placed) -> Bool {
+            guard let h = heights(p) else { return p.tunnel.contains(true) }
+            let now = CACurrentMediaTime()
+            return p.along.contains { h.at(($0.0 + $0.1) / 2, now: now).under }
         }
         func isMarked(_ id: String) -> Bool { focus == id || open == id }
         func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
@@ -656,6 +693,7 @@ final class VehicleGlyph {
 
     func badge(_ v: MapVehicle, at p: CGPoint, _ s: VehicleLayer.Scene) {
         if !body.isHidden { body.isHidden = true }
+        coaches.removeAll(keepingCapacity: true)
         let c = s.place(p), marked = s.focus == v.id || s.open == v.id
         top.isHidden = false // (from near, those beside the one that is followed have none)
         // a dot in the line's colour; the followed one says which it is
@@ -703,7 +741,8 @@ final class VehicleGlyph {
         let v = p.vehicle, make = v.make, zoom = s.camera.zoom, perMetre = 1 / s.camera.metresPerPoint
         let W = CGFloat(VehicleLook.width(make, zoom: zoom, pointsPerMetre: perMetre)), words = words(v, signed: zoom >= VehicleLook.signZoom, s), fill = words.fill
         let marked = s.focus == v.id || s.open == v.id
-        let height = s.height(p.shown), pose = Pose(p.shown.coordinate, height: height, s)
+        let height = s.height(p), pose = Pose(p.shown.coordinate, height: height, s)
+        isComing = false
         if let turn = s.turn, turn % Self.turns != slot, !marked, !body.isHidden, let pose, let laid, laid.tilted == s.tilted, cars.count == p.cars?.count ?? 0 {
             let t = pose.turned(from: laid.pose), m = laid.middle.applying(t)
             body.position = pose.at
@@ -722,7 +761,7 @@ final class VehicleGlyph {
         var middle = s.point(p.shown.coordinate, height: height), lift = W / 2
         if let parts = p.cars {
             if s.paints, dot != nil || cars.count != parts.count { clearBody() }
-            middle = draw(parts, seen: p.seen, under: p.tunnel, v, W: W, fill: fill, doors: marked && zoom >= 17, s)
+            middle = draw(parts, p, v, W: W, fill: fill, doors: marked && zoom >= 17, s)
             if s.tilted { lift = 2 }
         } else if !s.paints {
             disc(p, W: W, fill: fill, s)
@@ -824,25 +863,42 @@ final class VehicleGlyph {
 
     /// How much of it is there in the world: in quarters, which are the smoothest to draw, but for the moment in which it comes.
     private func there(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> Double {
-        guard s.drives > 0 else { return 1 }
+        guard s.fills else { return 1 }
         let come = min(1, (CACurrentMediaTime() - born) / Self.comes)
-        isComing = come < 1
+        if come < 1 { isComing = true }
         return (s.alpha(v, faded: 0.55) * 4).rounded() / 4 * come
+    }
+
+    /// Whether it steps back from another one, or has not been heard of: hidden, that is all the same but for the first.
+    private func flags(_ v: MapVehicle, _ s: VehicleLayer.Scene) -> UInt32 { s.isAside(v.id) ? Traffic.Coach.aside : s.stale || !v.live ? Traffic.Coach.faded : 0 }
+
+    /// How much nearer to the eye than it is one end of a part counts as being. The line of its ride is smooth and the drawn land is not: where that lies a little over the line, a train would sink into it,
+    /// and what has sunk would be drawn as hidden. (What lies much higher is another way that goes over it.)
+    /// - Parameters:
+    ///   - on: what is drawn there
+    ///   - sea: how high the ride is there
+    nonisolated static func before(_ on: (sea: Double, before: Float)?, _ sea: Double) -> Float {
+        guard let on else { return 5 }
+        let deep = on.sea - sea
+        return deep > 0 && deep < 3 ? min(5, on.before + 2 * Float(deep)) : on.before
     }
 
     /// One whose way is not known, for the world.
     private func disc(_ p: VehicleLayout.Placed, W: CGFloat, fill: UInt32, _ s: VehicleLayer.Scene) {
         coaches.removeAll(keepingCapacity: true)
         let at = p.shown.coordinate, r = Double(W) * 0.8 * s.camera.metresPerPoint
-        guard s.drives > 0, let zero = s.zero, let on = s.world?.stand(at: at, toward: .zero, p.vehicle.hop.mode, under: false) else { return }
+        // (which way it goes tells the bridge it is on from the ground under it, as for its badge)
+        let d = LiveGeo.xy(p.shown.hop.to, from: p.shown.hop.from)
+        guard s.fills, let zero = s.zero, let on = s.world?.stand(at: at, toward: SIMD2(d.x, d.y), p.vehicle.hop.mode, under: false) else { return }
         let m = SIMD3(zero.metres(at), on.sea), e = SIMD3(r, 0, 0)
-        coaches.append(Traffic.Coach(rear: SIMD3(m - e), width: Float(2 * r), front: SIMD3(m + e), height: Float(Self.high(p.vehicle, p.vehicle.make.width)), colour: Traffic.colour(fill, there(p.vehicle, s)), flags: Traffic.Coach.disc, before: on.before))
+        coaches.append(Traffic.Coach(rear: SIMD3(m - e), width: Float(2 * r), front: SIMD3(m + e), height: Float(Self.high(p.vehicle, p.vehicle.make.width)), colour: Traffic.colour(fill, there(p.vehicle, s)), flags: Traffic.Coach.disc | self.flags(p.vehicle, s), before: on.before))
     }
 
     /// Lays each part along its stretch of the way; returns the middle of the vehicle on the screen, or of what is in front of
     /// the camera of it.
-    private func draw(_ parts: [(CLLocationCoordinate2D, CLLocationCoordinate2D)], seen: Range<Int>, under: [Bool], _ v: MapVehicle, W: CGFloat, fill: UInt32, doors: Bool, _ s: VehicleLayer.Scene) -> CGPoint? {
-        let make = v.make, n = parts.count
+    private func draw(_ parts: [(CLLocationCoordinate2D, CLLocationCoordinate2D)], _ lies: VehicleLayout.Placed, _ v: MapVehicle, W: CGFloat, fill: UInt32, doors: Bool, _ s: VehicleLayer.Scene) -> CGPoint? {
+        let make = v.make, n = parts.count, seen = lies.seen, heights = s.heights(lies), now = CACurrentMediaTime()
+        var under = lies.tunnel
         if artZoom == nil || artZoom != s.artZoom && s.hasTime { artZoom = s.artZoom }
         let art = artZoom ?? s.artZoom, artMetre = 1 / MapZoom.metresPerPoint(zoom: art, latitude: s.camera.center.latitude)
         let artW = (CGFloat(VehicleLook.width(make, zoom: art, pointsPerMetre: artMetre)) * 2).rounded() / 2
@@ -850,8 +906,10 @@ final class VehicleGlyph {
         let up = s.tilted ? CGFloat(Self.high(v, widthM) * sin(s.camera.pitch * .pi / 180)) : 0
         spans = []
         half = W / 2 + 2
-        let high = Self.high(v, widthM), there = there(v, s)
-        var start = 0.0, sea: Double?
+        let high = Self.high(v, widthM), there = there(v, s), flags = flags(v, s)
+        // (other heights have come and are glided to)
+        if let heights, heights.settles > now { isComing = true }
+        var start = 0.0, sea: Double?, ahead: Float?
         coaches.removeAll(keepingCapacity: true)
         for (i, (a, b)) in parts.enumerated() {
             let length = make.parts[i]
@@ -859,19 +917,35 @@ final class VehicleGlyph {
             // (what is behind the camera would come out mirrored, right across the screen)
             let look = i < make.looks.count ? make.looks[i] : nil, own = look?.colour ?? fill
             let h = LiveGeo.bearing(a, b) * .pi / 180, e = s.camera.heading * .pi / 180
-            let toward = SIMD2(sin(h), cos(h)), isUnder = i < under.count && under[i]
-            let sa = s.world?.stand(at: a, toward: toward, v.hop.mode, under: isUnder), sb = s.world?.stand(at: b, toward: toward, v.hop.mode, under: isUnder)
-            let ha = sa.map { s.world?.up($0.sea) ?? 0 } ?? 0, hb = sb.map { s.world?.up($0.sea) ?? 0 } ?? 0
+            let ha: Double, hb: Double, isUnder: Bool, from: Double?, to: Double?, before: Float
+            if let heights, let world = s.world {
+                let rear = heights.at(lies.along[i].0, now: now), front = heights.at(lies.along[i].1, now: now)
+                isUnder = rear.under && front.under
+                if i < under.count { under[i] = isUnder }
+                (from, to) = (rear.sea, front.sea)
+                if rear.under || front.under || !s.fills || !seen.contains(i) { (before, ahead) = (0, nil) } else {
+                    // (its rear is where the front of the one behind it is)
+                    let toward = SIMD2(sin(h), cos(h)), next = Self.before(world.stand(at: b, toward: toward, v.hop.mode, under: false), front.sea)
+                    before = max(ahead ?? Self.before(world.stand(at: a, toward: toward, v.hop.mode, under: false), rear.sea), next)
+                    ahead = next
+                }
+            } else {
+                let toward = SIMD2(sin(h), cos(h))
+                isUnder = i < under.count && under[i]
+                let rear = s.world?.stand(at: a, toward: toward, v.hop.mode, under: isUnder), front = s.world?.stand(at: b, toward: toward, v.hop.mode, under: isUnder)
+                (from, to, before) = (rear?.sea, front?.sea, min(rear?.before ?? 5, front?.before ?? 5))
+            }
+            (ha, hb) = (from.flatMap { s.world?.up($0) } ?? 0, to.flatMap { s.world?.up($0) } ?? 0)
             let isSeen = seen.contains(i)
             // (where the land is not known it is as high as the part before)
-            if s.drives > 0, isSeen, let zero = s.zero, let from = sa?.sea ?? sea ?? sb?.sea {
-                let to = sb?.sea ?? from, p = zero.metres(a), q = zero.metres(b)
-                sea = to
-                var c = Traffic.Coach(rear: SIMD3(SIMD3(p, from)), width: Float(widthM), front: SIMD3(SIMD3(q, to)), height: Float(high), colour: Traffic.colour(fill, there), before: min(sa?.before ?? 5, sb?.before ?? 5))
+            if s.fills, isSeen, let zero = s.zero, let aft = from ?? sea ?? to {
+                let fore = to ?? aft, p = zero.metres(a), q = zero.metres(b)
+                sea = fore
+                var c = Traffic.Coach(rear: SIMD3(SIMD3(p, aft)), width: Float(widthM), front: SIMD3(SIMD3(q, fore)), height: Float(high), colour: Traffic.colour(fill, there), flags: flags, before: before)
                 if let look {
                     // (as much wider and higher than it is as the whole vehicle is drawn from further away)
                     let wider = widthM / make.width
-                    (c.width, c.height, c.flags) = (Float(look.width * wider), Float(look.height * min(2, wider)), Traffic.Coach.model(look))
+                    (c.width, c.height, c.flags) = (Float(look.width * wider), Float(look.height * min(2, wider)), flags | Traffic.Coach.model(look))
                 }
                 if i == seen.upperBound - 1 { c.flags |= Traffic.Coach.cabFront } else { c.link = Float(simd_length(zero.metres(parts[i + 1].0) - q)) }
                 if i == seen.lowerBound, make.cabs == 2 { c.flags |= Traffic.Coach.cabRear }

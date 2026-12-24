@@ -12,10 +12,10 @@ import Testing
     private static let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
 
     /// Coaches of 25 m from west to east, the first beginning at a place.
-    private static func train(_ n: Int, east: Double, north: Double, sea: Double, colour: UInt32 = 0xE3000F, there: Double = 1) -> [Traffic.Coach] {
+    private static func train(_ n: Int, east: Double, north: Double, sea: Double, colour: UInt32 = 0xE3000F, there: Double = 1, flags: UInt32 = 0) -> [Traffic.Coach] {
         (0..<n).map { i in
             let x = Float(east + Double(i) * 25.9)
-            var c = Traffic.Coach(rear: SIMD3(x, Float(north), Float(sea)), width: 3, front: SIMD3(x + 25, Float(north), Float(sea)), height: 4, colour: Traffic.colour(colour, there), before: 0.7)
+            var c = Traffic.Coach(rear: SIMD3(x, Float(north), Float(sea)), width: 3, front: SIMD3(x + 25, Float(north), Float(sea)), height: 4, colour: Traffic.colour(colour, there), flags: flags, before: 0.7)
             if i < n - 1 { c.link = 0.9 } else { c.flags |= Traffic.Coach.cabFront }
             if i == 0 { c.flags |= Traffic.Coach.cabRear }
             return c
@@ -35,6 +35,29 @@ import Testing
         // one frame's are gone in the next
         t.begin(round: Self.bern)
         #expect(t.coaches.isEmpty && t.vehicles.isEmpty)
+    }
+
+    /// The world is drawn for them only when there is something new to see.
+    @Test func whatStandsStillAsksForNoFrame() {
+        let t = Traffic(), part = TrafficPart()
+        func hand(_ trains: [[Traffic.Coach]], _ place: CLLocationCoordinate2D = Self.bern) -> Bool { t.begin(round: place); trains.forEach(t.add); part.drive(t); return t.hasChanged }
+        #expect(!hand([]) && !hand([]) && !part.isNew)
+        let one = Self.train(4, east: 0, north: 0, sea: 540)
+        #expect(hand([one]) && part.isNew)
+        #expect(!hand([one]) && part.isNew, "no frame has shown it yet")
+        #expect(hand([Self.train(4, east: 0.01, north: 0, sea: 540)]))
+        #expect(hand([one], CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)))
+        #expect(hand([]) && !hand([]))
+    }
+
+    @Test func fromFurtherAwayTheyAreRougher() {
+        let t = Traffic()
+        t.begin(round: Self.bern)
+        t.add(Self.train(4, east: 0, north: 900, sea: 0))
+        t.add(Self.train(3, east: 0, north: 100, sea: 0))
+        #expect(t.order(from: .zero, beyond: 500) { _, _ in } == 4 && t.order(from: .zero, beyond: 50) { _, _ in } == 7 && t.order(from: .zero, beyond: 2000) { _, _ in } == 0)
+        // (all of a big station twice, at its roughest)
+        #expect(TrafficShader.triangles(TrafficShader.round) == 78 && 2 * 1500 * TrafficShader.triangles(TrafficShader.rough) <= Budget.triangles.vehicles)
     }
 
     /// The shader reads what Swift writes.
@@ -84,20 +107,128 @@ import Testing
         let hidden = try colour(0, 12, 1), open = try colour(-20, 10.4, 1)
         #expect(Self.saturation(open) > 0.5 && simd_distance(open, ground) > 0.2)
         let pale = abs(Self.saturation(hidden) - Self.saturation(post))
-        #expect(simd_distance(hidden, post) > 0.03 && pale < 0.45 * Self.saturation(open), "\(post) \(hidden) \(open)")
+        #expect(simd_distance(hidden, post) > 0.03 && pale < 0.2 * Self.saturation(open), "\(post) \(hidden) \(open)")
         // where two coaches meet there is a joint, and no ground
         #expect(Self.saturation(try colour(-26.3, 10.4, 1)) > 0.25)
         await look([Self.train(4, east: -51.8, north: 12, sea: 540), Self.train(4, east: -51.8, north: 12.5, sea: 540), Self.train(4, east: -51.8, north: 13, sea: 540)])
         #expect(simd_distance(try colour(0, 12, 1), hidden) < 0.06)
         // one that is only half there in the open (not heard of) is as strong as the others behind something; with Increase Contrast all are stronger
-        await look([Self.train(4, east: -51.8, north: 12, sea: 540, there: 0.5)])
+        await look([Self.train(4, east: -51.8, north: 12, sea: 540, there: 0.5, flags: Traffic.Coach.faded)])
         let (halfHidden, half) = (try colour(0, 12, 1), try colour(-20, 10.4, 1))
         #expect(simd_distance(halfHidden, hidden) < 0.02 && simd_distance(half, open) > 0.1)
         p.renderer.context.look.strong = true
         await look([Self.train(4, east: -51.8, north: 12, sea: 540)])
         let strong = try colour(0, 12, 1)
         #expect(simd_distance(strong, post) > 1.2 * simd_distance(hidden, post))
+        await look([Self.train(4, east: -51.8, north: 12, sea: 540, there: 0.5, flags: Traffic.Coach.faded)])
+        #expect(simd_distance(try colour(0, 12, 1), strong) < 0.02)
+        // (one that steps back from another is as faint as in the open)
+        await look([Self.train(4, east: -51.8, north: 12, sea: 540, there: 0.25, flags: Traffic.Coach.aside)])
+        #expect(simd_distance(try colour(0, 12, 1), post) < 0.6 * simd_distance(hidden, post))
         p.renderer.context.look.strong = false
         if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { p.write("\(folder)/traffic-\(isDark).png") }
+    }
+
+    /// While the map is being tilted all heights grow together, or a house would come up through a tram that is there already.
+    @MainActor @Test func itGrowsWithTheTown() async throws {
+        let part = TrafficPart(), traffic = Traffic()
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) {
+            $0.add(GridPart(Self.bern, height: 540))
+            $0.add(part)
+        }
+        let p = try #require(made), camera = p.camera(Self.bern.latitude, Self.bern.longitude, 18, 7)
+        part.blend = { 1 }
+        // (as high as a house, for a few degrees to show it)
+        traffic.begin(round: Self.bern)
+        traffic.add([Traffic.Coach(rear: SIMD3(-30, 12, 540), width: 3, front: SIMD3(-5, 12, 540), height: 40, colour: Traffic.colour(0xE3000F, 1))])
+        part.drive(traffic)
+        for _ in 0..<3 { await p.draw(camera) }
+        let f = try #require(p.renderer.frame), place = LocalFrame(Self.bern).place(SIMD2(-18, 13))
+        #expect(f.rise > 0.05 && f.rise < 0.6)
+        func red(_ up: Double) throws -> Double { Self.saturation(p.colour(try #require(f.point(f.metres(place, height: 540 + up))))) }
+        #expect(try red(34) > 0.4)
+        #expect(try red(34 / f.rise) < 0.2, "as high as if all had grown already")
+    }
+
+    /// The big stations as the app has them, on a flat ground a little under their tracks.
+    @MainActor private struct Station {
+        let row: StationFile.Row, plan: WorldStationPlan, mesh: WorldStationMesh, part: StationPart, traffic = TrafficPart(), list = Traffic(), picture: WorldPicture
+
+        init(_ name: String) async throws {
+            let file = try StationFile(Data(contentsOf: RepoFiles.root.appendingPathComponent("ios/Santiago/Resources/Stations/stations.bin")))
+            let i = try #require(file.rows.indices.first { try file.plan($0).name == name }), row = file.rows[i]
+            (self.row, plan, part) = (row, try file.plan(i), StationPart(file: { file }))
+            mesh = WorldStationMesh(plan, reach: Float(row.reach))
+            let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { [part, traffic] in
+                $0.add(GridPart(row.place, height: row.level - 3))
+                $0.add(part)
+                $0.add(traffic)
+            }
+            picture = try #require(made)
+            #expect(picture.renderer.troubles == [])
+            traffic.blend = { 1 }
+        }
+
+        /// A corner of its triangles, metres round it.
+        func corner(_ k: Int) -> SIMD3<Double> { let v = mesh.vertices[Int(mesh.indices[k])]; return SIMD3(Double(v.x), Double(v.y), Double(v.z)) * Double(mesh.step) }
+
+        /// The colour at a point, seen from the south, with a coach round some place or without.
+        func colour(_ at: SIMD3<Double>, pitch: Double, _ coach: Traffic.Coach?) async throws -> SIMD3<Double> {
+            let place = row.frame.place(SIMD2(at.x, at.y)), camera = picture.camera(place.latitude, place.longitude, 18.5, pitch)
+            list.begin(round: place)
+            if let coach { list.add([coach]) }
+            traffic.drive(list)
+            #expect(await picture.rest(camera) { part.numbers.standing > 0 && part.numbers.coming == 0 })
+            for _ in 0..<3 { await picture.draw(camera) }
+            let f = try #require(picture.renderer.frame)
+            return picture.colour(try #require(f.point(f.metres(place, height: row.level + at.z))))
+        }
+    }
+
+    /// The tracks of a station count as nearer than they are, for the land not to come through: the train on them does by as much, and is seen down to its wheels.
+    @MainActor @Test func onAStationsTrackItIsAllThere() async throws {
+        let s = try await Station("Bern")
+        // Places on its tracks with nothing else near them.
+        let others = s.plan.platforms.flatMap { $0.rings.flatMap { $0 } } + s.plan.bodies.flatMap(\.points)
+        let free = s.plan.tracks.filter { !$0.inStreet && !$0.onBridge }.compactMap { t -> SIMD3<Float>? in
+            t.line.first { p in others.allSatisfy { simd_distance(SIMD2($0.x, $0.y), SIMD2(p.x, p.y)) > 30 } }
+        }
+        let some = free.prefix(5)
+        #expect(some.count == 5)
+        var gains: [Double] = []
+        for p in some {
+            let rail = Double(p.z), place = s.row.frame.place(SIMD2(Double(p.x), Double(p.y)))
+            let before = s.part.rail(at: place)?.before ?? 1.25, sea = Float(s.row.level + rail)
+            // (30 cm over the rails, on the side that looks at us; the coach is measured from there)
+            let at = SIMD3(Double(p.x), Double(p.y) - 1.5, rail + 0.3)
+            let coach = Traffic.Coach(rear: SIMD3(-12, 1.5, sea), width: 3, front: SIMD3(12, 1.5, sea), height: 4, colour: Traffic.colour(0xE3000F, 1), before: before)
+            gains.append(Self.saturation(try await s.colour(at, pitch: 60, coach)) - Self.saturation(try await s.colour(at, pitch: 60, nil)))
+        }
+        gains.sort()
+        #expect(gains[1] > 0.35, "\(gains)")
+    }
+
+    /// A platform's roof is a sheet through which a quarter of what is under it is seen: a train there is as pale as behind a wall.
+    @MainActor @Test func underARoofItIsPale() async throws {
+        let s = try await Station("Bern")
+        // The largest flat pieces of such roofs.
+        let roofs = stride(from: s.mesh.panes.lowerBound, to: s.mesh.panes.upperBound, by: 3).compactMap { k -> (at: SIMD3<Double>, size: Double)? in
+            let (a, b, c) = (s.corner(k), s.corner(k + 1), s.corner(k + 2)), n = simd_cross(b - a, c - a), size = simd_length(n)
+            return size > 0 && abs(n.z) / size > 0.95 ? ((a + b + c) / 3, size) : nil
+        }.sorted { $0.size > $1.size }.prefix(5)
+        #expect(roofs.count == 5)
+        var gains: [Double] = [], strong: [Double] = []
+        for (at, _) in roofs {
+            // (what is seen through that point is a metre and a half further on)
+            let sea = Float(s.row.level + at.z - 5.5), coach = Traffic.Coach(rear: SIMD3(-12, 1.5, sea), width: 3, front: SIMD3(12, 1.5, sea), height: 4, colour: Traffic.colour(0xE3000F, 1), before: 0.7)
+            let roof = try await s.colour(at, pitch: 45, nil), with = try await s.colour(at, pitch: 45, coach)
+            gains.append(Self.saturation(with) - Self.saturation(roof))
+            s.picture.renderer.context.look.strong = true
+            strong.append(Self.saturation(try await s.colour(at, pitch: 45, coach)) - Self.saturation(roof))
+            s.picture.renderer.context.look.strong = false
+            if let folder = ProcessInfo.processInfo.environment["WORLD_PICTURES"] { s.picture.write("\(folder)/traffic-roof-\(gains.count).png") }
+        }
+        // (red in the open has more than 0.6)
+        #expect(gains.sorted()[2] > 0.01 && gains.sorted()[4] < 0.13 && strong.sorted()[4] < 0.2, "\(gains) \(strong)")
     }
 }

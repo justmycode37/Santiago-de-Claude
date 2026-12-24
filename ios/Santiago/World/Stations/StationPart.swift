@@ -53,7 +53,7 @@ final class StationPart: WorldPart, WorldRails {
     private var picture: (any MTLTexture)?
     private var solid: (any MTLRenderPipelineState)?, fading: (any MTLRenderPipelineState)?, tail: (any MTLRenderPipelineState)?, well: (any MTLRenderPipelineState)?
     private var letter: (any MTLRenderPipelineState)?, glass: (any MTLRenderPipelineState)?, wire: (any MTLRenderPipelineState)?
-    private var sheet: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
+    private var sheet: (any MTLRenderPipelineState)?, cover: (any MTLRenderPipelineState)?, shadow: (any MTLRenderPipelineState)?
     private var gpu: WorldGPU?
     private weak var world: WorldContext?
 
@@ -101,6 +101,7 @@ final class StationPart: WorldPart, WorldRails {
         glass = try await gpu.pipeline(l, "stationVertex", "glassFragment", blend: .over)
         wire = try await gpu.pipeline(l, "wireVertex", "wireFragment", blend: .over)
         sheet = try await gpu.pipeline(l, "stationVertex", "sheetFragment")
+        cover = try await gpu.pipeline(l, "stationVertex", "sheetCover", blend: .unseen)
         shadow = try await gpu.pipeline(l, "sheetShadowVertex", "sheetShadowFragment", blend: .over)
         picture = letters?.texture(gpu.device)
         self.gpu = gpu
@@ -297,6 +298,9 @@ final class StationPart: WorldPart, WorldRails {
         return nil
     }
 
+    /// Of all that are up.
+    var drawn: [StationRails] { tracks.compactMap(\.rails) }
+
     nonisolated private struct Place: @unchecked Sendable { let to: UnsafeMutableRawPointer }
 
     @concurrent nonisolated private static func make(_ row: Int, _ file: StationFile, _ letters: [Character: StationLetter], _ apart: Set<UInt64>, _ land: [LandSheet]?) async -> (mesh: WorldStationMesh?, level: Double, place: Footprint?, rails: StationRails?)? {
@@ -349,7 +353,7 @@ final class StationPart: WorldPart, WorldRails {
     var numbers: (standing: Int, coming: Int, bytes: Int, triangles: Int, calls: Int, tight: Double) {
         let details = near.reduce(0) { n, s in
             let m = s.station.mesh
-            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 2) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
+            return n + (s.tails > 0 && !m.tails.isEmpty ? 1 : 0) + (m.panes.isEmpty ? 0 : 3) + (s.detail > 0 ? [m.wells, m.letters, m.glass, m.wires].count { !$0.isEmpty } : 0)
         }
         return (standing.count, coming.count, bytes, triangles, draws.count + details, tight)
     }
@@ -368,6 +372,9 @@ final class StationPart: WorldPart, WorldRails {
             details(e, frame, shadow, \.panes, copies: 4) { _ in 1 }
             details(e, frame, tail, \.tails) { $0.tails }
             if let picture { e.setFragmentTexture(picture, index: 4); details(e, frame, letter, \.letters) { $0.detail } }
+        case .moving:
+            e.setDepthStencilState(world.gpu.nearest)
+            details(e, frame, cover, \.panes) { _ in 1 }
         case .glass:
             details(e, frame, glass, \.glass) { $0.detail }
             details(e, frame, wire, \.wires) { $0.detail }

@@ -212,8 +212,9 @@ final class TrafficModels {
             }
             texture = t
         }
-        let i = k.pages.count - k.waiting.count, bytes = k.waiting.removeFirst()
+        let i = k.pages.count - k.waiting.count, bytes = k.waiting[0]
         guard let texture, let b = room(bytes.count, world) else { return }
+        k.waiting.removeFirst()
         bytes.withUnsafeBytes { b.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
         var at = 0
         for (l, n) in head.pages[i].levels.enumerated() where l < texture.mipmapLevelCount {

@@ -1,9 +1,7 @@
 enum TrafficShader {
-    /// Corners of the outline seen from above; triangles and corners of one part.
-    static let round = 16, triangles = triangles(round), corners = 3 * triangles
-    /// The same from further away, where nobody sees how round it is.
-    static let plain = 8
-    static func triangles(_ round: Int) -> Int { 5 * round - 2 }
+    /// Corners of the outline seen from above, and from further away; the triangles of one part.
+    static let round = 16, rough = 8
+    static func triangles(_ round: Int) -> Int { 4 * round + round - 2 }
     /// How much is seen of what is hidden, 0…1; with Increase Contrast.
     static let hidden: Float = 0.5, strong: Float = 0.75
 
@@ -28,7 +26,7 @@ enum TrafficShader {
     /// A box whose upright edges are round, more so where a cab is, and whose roof goes over into its sides: all of it worked out from the number of the corner.
     /// `which`: the coaches of this draw.
     vertex Out coachVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
-                           const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]], constant float& hidden [[buffer(7)]], constant uint& kRound [[buffer(8)]]) {
+                           const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]], constant float& hidden [[buffer(7)]], constant uint& round [[buffer(8)]]) {
         Coach c = coaches[which[i]];
         float3 a = t.at(c.rear), b = t.at(c.front), way = b - a;
         float len = max(length(way), 0.01);
@@ -39,21 +37,21 @@ enum TrafficShader {
 
         // Which corner: of the sides, of the round edge above them, or of the roof.
         uint tri = v / 3, k = v % 3, point, ring;
-        if (tri < 4 * kRound) {
-            uint band = tri / (2 * kRound), q = tri % (2 * kRound), side = q / 2;
+        if (tri < 4 * round) {
+            uint band = tri / (2 * round), q = tri % (2 * round), side = q / 2;
             // (0, 1, 2 and 0, 2, 3 of the four corners, against the clock seen from outside)
             uint n = q & 1 ? (k == 0 ? 0 : k + 1) : k;
-            point = (side + (n == 1 || n == 2 ? 1 : 0)) % kRound;
+            point = (side + (n == 1 || n == 2 ? 1 : 0)) % round;
             ring = band * 2 + (n >= 2 ? 1 : 0);
         } else {
-            uint f = tri - 4 * kRound;
+            uint f = tri - 4 * round;
             point = k == 0 ? 0 : f + k;
             ring = 4;
         }
-        uint each = kRound / 4, corner = point / each;
+        uint each = round / 4, corner = point / each;
         bool isFront = corner < 2, isCab = c.flags & (isFront ? kCabFront : kCabRear);
         float round_ = c.flags & kDisc ? half_ : min(isCab ? 0.4 * c.width : 0.07 * c.width, min(half_, whole / 2));
-        float turn = (corner + (point % each) / float(each - 1)) * M_PI_2_F;
+        float turn = (corner + float(point % each) / (each - 1)) * M_PI_2_F;
         float2 out = float2(cos(turn), sin(turn));
         // rings: 0 foot, 1 top of the sides, 2 the same with the roof's edge, 3 and 4 the roof
         bool isRoof = ring >= 3;
@@ -68,7 +66,7 @@ enum TrafficShader {
         float high = ring == 0 ? 0 : isRoof ? c.height : c.height - bevel;
 
         Out o;
-        o.p = a + u * at.y + r * at.x + up * high;
+        o.p = a + u * at.y + r * at.x + up * (high * t.rise);
         o.n = isRoof ? up : r * out.x + u * out.y;
         o.along = at.y; o.right = at.x; o.high = high / c.height;
         o.len = len;
@@ -77,8 +75,8 @@ enum TrafficShader {
         o.flags = c.flags; o.doors = c.doors;
         o.width = c.width; o.ahead = isRoof ? 0 : out.y;
         o.at = clipOf(w, o.p);
-        // It stands on the land, whose mesh is a little off: tested that much nearer to the eye than it is.
-        o.at.z *= o.at.w / (o.at.w - min(o.at.w * 0.5, c.before));
+        // It stands on the land, whose mesh is a little off, or on tracks that do the same.
+        o.at = forward(o.at, o.p, c.before);
         return o;
     }
 
@@ -131,8 +129,8 @@ enum TrafficShader {
             // Much paler: near one of the map's greys, that of no roof and no street, with a fifth of the line's colour. A dark line and a bright one are as easy to find.
             float grey = mix(dot(c, float3(0.3, 0.59, 0.11)), w.dark > 0 ? 0.54 : 0.55, 0.75);
             c = mix(float3(grey), c, 0.2);
-            // (one strength for all, also for those that are only half there in the open)
-            there = min(there, hidden);
+            // (one strength for all, also for those that are only half there in the open; those that step back stay as faint as they are)
+            if (!(in.flags & kAside)) there = min(1.0, in.flags & kFaded ? 2 * there : there) * hidden;
         }
         return { softly(hazed(w, c, in.p), isModel ? 0 : 0.35), samplesOf(there, in.at) };
     }

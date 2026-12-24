@@ -3,7 +3,7 @@ enum ModelShader {
     /// Before `TrafficShader`'s own text.
     static let common = """
     struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; };
-    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kTurned = 8, kJoint = 16;
+    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kAside = 8, kFaded = 16, kTurned = 32, kJoint = 64;
     /// `TrafficModels.Car`
     struct Car { float4 side, left, front, rear, roof, size, join; float page, born, a, b; };
     constexpr sampler paints(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
@@ -27,9 +27,9 @@ enum ModelShader {
         float3 pane = w.dark > 0 ? mix(c, float3(0.62, 0.53, 0.38), 0.42) : mix(c, w.sky.rgb, 0.10 + 0.5 * edge * edge * edge);
         return mix(lit, pane, glass);
     }
-    /// What is only partly there covers some of a pixel's four samples: the same for all, so that nothing adds up where a train lies over itself.
+    /// What is only partly there covers some of a pixel's four samples: the same for all, so that nothing adds up where a train lies over itself; the first, which roofs have, is the last to go.
     inline uint samplesOf(float there, float4 at) {
-        const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}, masks[5] = {0, 0b0100, 0b0110, 0b0111, 0b1111};
+        const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}, masks[5] = {0, 0b0100, 0b0110, 0b1110, 0b1111};
         uint2 px = uint2(at.xy) & 3;
         return masks[min(4u, uint(there * 4 + (float(m[px.x + px.y * 4]) + 0.5) / 16 - 0.001))];
     }
@@ -56,7 +56,7 @@ enum ModelShader {
         // (as long as the stretch of the way it lies on; wider than it is only from further away)
         float3 at = float3(q.x, q.y, q.z) / 1000 * float3(turn * len / m.size.x, turn * k, c.height / m.size.z), n = float3(q.nx * turn, q.ny * turn, q.nz) / 127;
         Seen o;
-        o.p = (a + b) / 2 + u * at.x + l * at.y + up * at.z * (t.rise > 0 ? 1 : 0);
+        o.p = (a + b) / 2 + u * at.x + l * at.y + up * (at.z * t.rise);
         o.n = u * n.x + l * n.y + up * n.z;
         o.uv = float2(q.u, q.v) / 65535;
         o.open = q.open / 255.0;
@@ -71,7 +71,7 @@ enum ModelShader {
         o.there = float(c.colour >> 24) / 255;
         o.fresh = freshOf(w, m);
         o.at = clipOf(w, o.p);
-        o.at.z *= o.at.w / (o.at.w - min(o.at.w * 0.5, c.before));
+        o.at = forward(o.at, o.p, c.before);
         return o;
     }
 
@@ -99,8 +99,8 @@ enum ModelShader {
         o.half_ = h;
         o.along = s * (h + 0.7);
         o.there = c.flags & (kDisc | kJoint) ? 0 : float(c.colour >> 24) / 255;
-        o.at = clipOf(w, (a + b) / 2 + u * (o.along.x + (c.link > 0 ? c.link / 2 : 0)) + l * o.along.y + float3(0, 0, 0.06));
-        o.at.z *= o.at.w / (o.at.w - min(o.at.w * 0.5, c.before));
+        float3 p = (a + b) / 2 + u * (o.along.x + (c.link > 0 ? c.link / 2 : 0)) + l * o.along.y + float3(0, 0, 0.06);
+        o.at = forward(clipOf(w, p), p, c.before);
         return o;
     }
     fragment float4 shadeFragment(Shade in [[stage_in]], constant World& w [[buffer(0)]]) {

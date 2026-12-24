@@ -62,7 +62,7 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
         for (i, c) in job.coaches.enumerated() {
             guard let n = number["\(c.file)/\(c.name)"] else { fail("no car \(c.file)/\(c.name)") }
             let k = cars[n]
-            var o = Coach(rear: SIMD4(c.x, c.y, 0, k.size.y), front: SIMD4(c.x + k.size.x, c.y, 0, k.size.z), colour: 0xffe3000f, flags: UInt32(n + 1) << 16 | (c.turned ? 8 : 0))
+            var o = Coach(rear: SIMD4(c.x, c.y, 0, k.size.y), front: SIMD4(c.x + k.size.x, c.y, 0, k.size.z), colour: 0xffe3000f, flags: UInt32(n + 1) << 16 | (c.turned ? 32 : 0))
             let next = i + 1 < job.coaches.count && job.coaches[i + 1].y == c.y ? job.coaches[i + 1] : nil, before = i > 0 && job.coaches[i - 1].y == c.y
             if let next { o.link = next.x - c.x - k.size.x } else { o.flags |= 1 }
             if !before, job.cabRear { o.flags |= 2 }
@@ -72,7 +72,7 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
         for i in 0..<real where coaches[i].link > 0 {
             let a = coaches[i], b = coaches[i + 1], p = cars[ofCar[i]].join, q = cars[ofCar[i + 1]].join, low = max(p.y, q.y), high = min(p.z, q.z), wide = min(p.x, q.x)
             guard wide > 0, high > low else { continue }
-            coaches.append(Coach(rear: SIMD4(a.front.x - 0.3, a.front.y, low, wide), front: SIMD4(b.rear.x + 0.3, a.front.y, low, high - low), colour: a.colour, flags: a.flags & 0xffff0000 | 16))
+            coaches.append(Coach(rear: SIMD4(a.front.x - 0.3, a.front.y, low, wide), front: SIMD4(b.rear.x + 0.3, a.front.y, low, high - low), colour: a.colour, flags: a.flags & 0xffff0000 | 64))
         }
         let coachBuffer = device.makeBuffer(bytes: coaches, length: coaches.count * MemoryLayout<Coach>.stride)!, carBuffer = device.makeBuffer(bytes: cars, length: cars.count * MemoryLayout<Car>.stride)!
         precondition(MemoryLayout<Coach>.stride == 64 && MemoryLayout<Car>.stride == 128)
@@ -103,14 +103,14 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
             e.setCullMode(.none); e.setDepthStencilState(nearest); e.setRenderPipelineState(floor); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             e.setVertexBuffer(coachBuffer, offset: 0, index: 3); e.setVertexBuffer(carBuffer, offset: 0, index: 5); e.setFragmentBuffer(carBuffer, offset: 0, index: 5); e.setFragmentTexture(texture, index: 4)
             if v.half == true {
-                var hidden = TrafficShader.hidden, all = (0..<real).map(UInt16.init); e.setDepthStencilState(behind); e.setCullMode(.back); e.setRenderPipelineState(boxes); var round = UInt32(TrafficShader.round); e.setVertexBytes(&round, length: 4, index: 8); e.setVertexBytes(&all, length: all.count * 2, index: 6); e.setVertexBytes(&hidden, length: 4, index: 7); e.setFragmentBytes(&hidden, length: 4, index: 2); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: TrafficShader.corners, instanceCount: real); e.setCullMode(.none)
+                var hidden = TrafficShader.hidden, all = (0..<real).map(UInt16.init); e.setDepthStencilState(behind); e.setCullMode(.back); e.setRenderPipelineState(boxes); var round = UInt32(TrafficShader.round); e.setVertexBytes(&round, length: 4, index: 8); e.setVertexBytes(&all, length: all.count * 2, index: 6); e.setVertexBytes(&hidden, length: 4, index: 7); e.setFragmentBytes(&hidden, length: 4, index: 2); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3 * TrafficShader.triangles(Int(round)), instanceCount: real); e.setCullMode(.none)
             }
             var shaded = (0..<real).map(UInt16.init); e.setVertexBytes(&shaded, length: shaded.count * 2, index: 6); e.setDepthStencilState(tested); e.setRenderPipelineState(shades); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: real)
             e.setDepthStencilState(nearest); e.setCullMode(.back)
             let near = u.focal / max(1, away), level = v.level >= 0 ? v.level : near > 17 ? 0 : near > 4.5 ? 1 : 2
             var round = UInt32(TrafficShader.round), plain = (real..<coaches.count).map { UInt16($0) }, none: Float = 0
-            if level == 2 { plain = (0..<real).map(UInt16.init); round = UInt32(near > 12 ? TrafficShader.round : TrafficShader.plain) }
-            if !plain.isEmpty { e.setRenderPipelineState(boxes); e.setVertexBytes(&round, length: 4, index: 8); e.setVertexBytes(&plain, length: plain.count * 2, index: 6); e.setVertexBytes(&none, length: 4, index: 7); e.setFragmentBytes(&none, length: 4, index: 2); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: TrafficShader.corners, instanceCount: plain.count) }
+            if level == 2 { plain = (0..<real).map(UInt16.init); round = UInt32(near > 12 ? TrafficShader.round : TrafficShader.rough) }
+            if !plain.isEmpty { e.setRenderPipelineState(boxes); e.setVertexBytes(&round, length: 4, index: 8); e.setVertexBytes(&plain, length: plain.count * 2, index: 6); e.setVertexBytes(&none, length: 4, index: 7); e.setFragmentBytes(&none, length: 4, index: 2); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3 * TrafficShader.triangles(Int(round)), instanceCount: plain.count) }
             guard level < 2 else { continue }
             e.setRenderPipelineState(bodies)
             for i in 0..<real { var n = UInt16(i); let s = shapes[ofCar[i]][level]; e.setVertexBytes(&n, length: 2, index: 6); e.setVertexBuffer(s.0, offset: 0, index: 4); e.drawIndexedPrimitives(type: .triangle, indexCount: s.2, indexType: .uint16, indexBuffer: s.0, indexBufferOffset: s.1) }
