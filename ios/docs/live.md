@@ -35,10 +35,17 @@ platform's own length is not known: the known edges are single points.
 
 The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
 lowest says what to do now, to be read at arm's length: a very large heading, the platform with the line and where it goes, one grey line with
-the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). Pulled up come the time still
-to go and the steps; the sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
+the times, then a hurry, a moved platform, a cue. That height grows with what is said (`AppModel.nowHeight`). At half height come the time still
+to go and the step under way; pulled up it is the whole journey from its start, scrolled to that step, with the note about notifications after it. The sheet stops below the bar. End, Recenter (only while the map does not follow them) and ••• (Replan, Share, Ticket, AR camera) float at
 its foot; where the journey no longer works "Find another way" takes Recenter's place, as the one filled button. A question ("Looks like you're on …") is
 glass under the bar, whatever the sheet shows. Everywhere else the strip says how it goes, and a tap on it leads back.
+
+**Start** goes to where they are at once, however long before the trip: as close as one walks (up to one zoom level further out for the next bend to be seen), tilted, turned to where the
+phone points. While the compass is disturbed (`FollowCam.trusts`) the map is turned the way the trip goes. Until a position comes it waits at the trip's first place, and the location button does not say
+that the map follows (`FollowCamera.isHere`). A move by hand ends it, the location button brings it back.
+
+**A vehicle's card** has a way out at every height, whether it is followed or only open: the round arrow at its top left, the ✕ of the small card, a swipe down (`AppModel.leave(vehicle:)`). The map stays
+where it is.
 
 ## GPS and the battery
 
