@@ -154,11 +154,13 @@ final class LiveVehiclesStore {
     func show(line group: LineSearch.Group?) {
         guard line?.id != group?.id else { return }
         line = group
+        lineAnswered = false
         stop()
         update()
     }
-    /// Those of the line shown: as last heard, else as they were found.
-    var lineVehicles: [Kante_V1_Vehicle] { lastAnswer == nil || line == nil ? line?.vehicles ?? [] : vehicles.compactMap { answers[$0.id] } }
+    /// Those of the line shown: as they were found until its first answer, then as last heard (none after a while without the map: those found may be long gone).
+    var lineVehicles: [Kante_V1_Vehicle] { lineAnswered ? vehicles.compactMap { answers[$0.id] } : line?.vehicles ?? [] }
+    private var lineAnswered = false
 
     private func cancelFetching() {
         streamTask?.cancel()
@@ -243,6 +245,7 @@ final class LiveVehiclesStore {
     private func apply(_ answer: Kante_V1_VehiclesResponse) {
         let now = AppClock.now
         lastAnswer = now
+        if line != nil, !lineAnswered { lineAnswered = true }
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
         clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { v in

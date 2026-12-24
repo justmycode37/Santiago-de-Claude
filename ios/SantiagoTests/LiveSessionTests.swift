@@ -46,6 +46,7 @@ final class LiveSessionTests: XCTestCase {
     private nonisolated final class Wire: URLProtocol {
         nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
         nonisolated(unsafe) static var trip: Kante_V1_Trip? // (nil: no internet for that either)
+        nonisolated(unsafe) static var vehicles: Kante_V1_VehiclesResponse?
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -54,6 +55,7 @@ final class LiveSessionTests: XCTestCase {
             let answer: Data? = switch request.url?.lastPathComponent {
             case "Plan": try? Kante_V1_PlanResponse.with { $0.journeys = [Self.journey] }.serializedData()
             case "GetTrip": try? Self.trip?.serializedData()
+            case "Vehicles": try? Self.vehicles?.serializedData()
             default: nil
             }
             guard let answer else {
@@ -667,6 +669,31 @@ final class LiveSessionTests: XCTestCase {
             return abs(east() - 13_333) < 200
         }
         vehicles.close(key)
+    }
+
+    /// A line's card after a while on another page: the nearest to follow is not one of those the search once found.
+    func testALinesCardForgetsWhatTheSearchFound() async {
+        let line = Fx.line("6", category: "T", mode: .tram)
+        func tram(_ id: String) -> Kante_V1_Vehicle {
+            .with { ($0.tripID, $0.serviceDate, $0.line, $0.from, $0.to) = (id, "2026-12-08", line, Kante_V1_Coord(Town.at(0, 0)), Kante_V1_Coord(Town.at(500, 0))) }
+        }
+        defer { Wire.vehicles = nil }
+        Wire.vehicles = .with { $0.vehicles = [tram("now")] }
+        wire()
+        let vehicles = LiveVehiclesStore(app: app, kante: wired), p = Town.at(0, 0)
+        vehicles.show(line: .init(id: LineSearch.key(line), line: line, vehicles: [tram("found")],
+                                  box: .init(west: p.longitude - 0.02, south: p.latitude - 0.02, east: p.longitude + 0.02, north: p.latitude + 0.02)))
+        XCTAssertEqual(vehicles.lineVehicles.map(\.tripID), ["found"])
+        await until("the line's own answer is here") { vehicles.lineVehicles.map(\.tripID) == ["now"] }
+        app.map.isAsleep = true
+        vehicles.update()
+        XCTAssertEqual(vehicles.lineVehicles.map(\.tripID), [])
+        Wire.vehicles = .with { $0.vehicles = [tram("later")] }
+        app.map.isAsleep = false
+        vehicles.update()
+        XCTAssertEqual(vehicles.lineVehicles.map(\.tripID), [])
+        await until("it is heard of again") { vehicles.lineVehicles.map(\.tripID) == ["later"] }
+        vehicles.show(line: nil)
     }
 
     func testAVehiclesTripIsNotAskedForWhileTheMapSleeps() {
