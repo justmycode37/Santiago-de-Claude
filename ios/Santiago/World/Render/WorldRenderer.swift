@@ -78,11 +78,11 @@ final class WorldRenderer {
     private var namesStand: Bool { names.isDone && told == .done }
     /// All is built that can be, and the map has drawn a frame since: before, nobody has asked for anything.
     private var hasBegun: Bool { !isLoading && building == 0 && camera != nil }
-    /// The world is not on its way in. (Without a network it comes with what it has where there is land, a few seconds later: `WorldEntry.waits`.)
-    var hasComeIn: Bool {
-        guard let camera, camera.pitch > WorldFrame.flat, context.ground?.isThere == true else { return true }
-        return blend == 1 && growing == 1
-    }
+    /// Nothing more happens without somebody who looks. (Without a network it still comes in with what it has where the land is good enough, a few seconds later: `WorldEntry.waits`.)
+    /// - Parameter alone: nothing more comes from the network
+    func isDone(alone: Bool) -> Bool { isWhole || alone && hasWhatThereIs && !comesIn }
+    /// It is on its way into the flat map's place, or will be when it has waited long enough.
+    private var comesIn = false
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
     /// Seconds between the last two frames.
@@ -211,7 +211,7 @@ final class WorldRenderer {
         // (before anything big is made: a phone that has no room for it is to know so the next time)
         if wanted || asks && isLoading { watch?.wanted(began) }
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else {
-            (last, isComing, takesSight) = (0, false, false)
+            (last, isComing, comesIn, takesSight) = (0, false, false, false)
             context.sight.leave()
             entry.ends()
             if blend == 0, !wanted, !isLoading { watch?.close() }
@@ -265,6 +265,7 @@ final class WorldRenderer {
             again = again || blend != goal
             if blend == 0 { left() }
         }
+        comesIn = blend == 0 ? wanted && isBuilt && isClear && context.ground?.isThere == true : blend != goal || growing < 1
         reach(isClear: isClear)
         // (the flat map's names lie over the world: they come back at the same tilt as the rest of it, before it is seen)
         let ours = names.isOurs

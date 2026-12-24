@@ -23,6 +23,8 @@ final class GroundPicture {
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
     private var heights: [TileKey: (low: Double, high: Double, version: Int)] = [:]
     static let looks = 6
+    /// The state of the land all of them were looked up in; nil: not yet.
+    private var known: Int?
 
     init(memory: Int = 48 << 20) {
         self.memory = memory
@@ -63,7 +65,7 @@ final class GroundPicture {
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
         var left = isBusy ? 1 : Self.looks, late = false
         let version = store.version, metre = frame.anchor.metre
-        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last) { [self] k in
+        pages.choose(frame, sharp: sharp, count: ring.frame, bounds: kind.bounds, most: kind.last, lacks: { [maker, feed = world.feed] in maker.lacks(kind, $0, feed) }) { [self] k in
             let old = heights[k]
             if let old, old.version == version { return (old.low, old.high) }
             let r = GroundPages.rect(k), half = r.width / metre / 2
@@ -80,6 +82,7 @@ final class GroundPicture {
             return out
         }
         var again = maker.prepare(kind, Self.due(pages.wishes, kind, awaitsDecks: world.awaitsDecks), frame, world, isBusy: isBusy) || pages.moving || late
+        if late { known = nil } else if known != version { known = version; if pages.landIsKnown() { again = true } }
         // (its layer is taken before the table is written, so that this frame does not look for another page in it)
         if let next = maker.next(pages.wishes), let layer = pages.take(next.key, count: ring.frame) { (coming, again) = ((next.key, layer), true) }
         pages.fill(frame)

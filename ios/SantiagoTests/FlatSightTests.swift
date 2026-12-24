@@ -43,8 +43,7 @@ import UniformTypeIdentifiers
     private nonisolated final class Gate: Sendable {
         private struct State { var open = 0, waiting: [CheckedContinuation<Void, Never>] = [], refused: [Int: Int] = [:] }
         private let state = Mutex(State())
-        /// All come at once, but for the finer ones of the place in the middle: those cannot be had. The page there is made of one of them however coarse all is, so
-        /// always one is lacking, whatever comes first.
+        /// All come at once, but for the finest ones of the place in the middle: those cannot be had, and one page is lacking for good.
         let lacksOne: Bool
         init(lacksOne: Bool = false) { self.lacksOne = lacksOne }
         /// How many times the same one was asked for in vain.
@@ -52,7 +51,7 @@ import UniformTypeIdentifiers
         func pass(_ level: Int, _ x: Int, _ y: Int) async throws {
             if lacksOne {
                 let at = LocalFrame(FlatSightTests.bern), n = Double(1 << level)
-                if level >= 15, x == Int(at.x * n), y == Int(at.y * n) {
+                if level >= 17, x == Int(at.x * n), y == Int(at.y * n) {
                     state.withLock { $0.refused[level, default: 0] += 1 }
                     throw URLError(.notConnectedToInternet)
                 }
@@ -98,8 +97,9 @@ import UniformTypeIdentifiers
 
     /// - Parameter side: metres of a field
     /// - Returns: the world over that map, with nothing but the coarsest land; nil: this chip cannot take such pictures
-    private func world(photos: Gate? = nil, side: Double = side) async throws -> WorldPicture? {
-        let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: 24 << 20)) }), gpu = p.renderer.gpu
+    /// - Parameter pictures: MB for the ground's pictures
+    private func world(photos: Gate? = nil, pictures: Int = 24, side: Double = side) async throws -> WorldPicture? {
+        let feed = try Self.feed(photos: photos), p = try #require(await WorldPicture(feed: feed) { $0.add(LandPart(pictures: pictures << 20)) }), gpu = p.renderer.gpu
         await p.renderer.context.sight.build()
         guard p.renderer.context.sight.isPossible else {
             // (every phone's can: there a mistake in the program must not pass for a chip without it)
@@ -230,17 +230,29 @@ import UniformTypeIdentifiers
         return (Double(flat) / Double(all), bare)
     }
 
+    /// The land's heights come after the first frames, in which far too many pages are wanted: the ground is as sharp in the end as there is room for.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: 1...4) func theGroundIsNotCoarserThanItNeedBe(_ run: Int) async throws {
+        guard let p = try await world(photos: Gate(lacksOne: true), pictures: 48) else { return }
+        let land = try #require(p.renderer.context.ground as? LandPart), camera = p.camera(46.948, 7.449, 15.5, 55, 80)
+        #expect(await p.rest(camera, within: Self.long) {
+            let q = land.picture.pages
+            return q.lacking <= 1 && q.bare == 0 && !q.moving && (q.strain == 1 || q.wanted * 4 >= q.layers.count * 3)
+        }, "\(land.picture.numbers)")
+        p.renderer.context.feed.rest()
+    }
+
     /// Who goes nearer right after 3D has come sees the ground's own pages, however coarse, and not the picture of where they were before, drawn out over the land.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) func thePictureOfBeforeIsNotDrawnOut() async throws {
         let gate = Gate(lacksOne: true)
-        guard let p = try await world(photos: gate) else { return }
+        // (room for all pages: with less, all is coarser or not, as the photos come in, and with it which page is lacking)
+        guard let p = try await world(photos: gate, pictures: 64) else { return }
         let r = p.renderer, draws = p.flat, first = p.camera(46.948, 7.449, 15.5, 55, 80)
         var shows = true
         r.covering = { shows = !$0 }
         p.flat = { e, c in if shows { draws?(e, c) } }
         let land = try #require(r.context.ground as? LandPart)
         // (all the others are there; or it was asked for four times, and nothing took its place)
-        _ = await p.rest(first, within: Self.long) { !shows && r.blend == 1 && land.picture.numbers.missing == 1 || gate.refused > 3 }
+        _ = await p.rest(first, within: Self.long) { !shows && r.blend == 1 && land.picture.numbers.missing == 1 && land.picture.numbers.strain == 1 || gate.refused > 3 }
         #expect(!shows && r.blend == 1 && land.picture.numbers.missing == 1)
         #expect(r.context.sight.view != nil && land.pictures == .most, "\(land.pictures)")
         #expect(r.context.sight.kept == 1, "the flat map is hidden, no more are taken")
