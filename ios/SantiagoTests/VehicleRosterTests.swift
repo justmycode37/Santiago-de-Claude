@@ -216,8 +216,8 @@ struct VehicleRosterTests {
             } }
             return sum / n
         }
-        // (over and under the windows; from far away a pixel is half a metre)
-        let bands = [0.6, 2.75], all = Array(stride(from: 0.4, to: 3, by: 0.25))
+        // (over and under the windows, clear of the white stripe and the white roof by the 17 cm a point is; from far away a pixel is half a metre)
+        let bands = [0.45, 2.55], all = Array(stride(from: 0.4, to: 3, by: 0.25))
         let near = p.camera(Self.bern.latitude, Self.bern.longitude - 0.0003, 18.5, 60), far = p.camera(Self.bern.latitude, Self.bern.longitude, 16, 60)
         await p.draw(near)
         let first = try yellow(bands)
