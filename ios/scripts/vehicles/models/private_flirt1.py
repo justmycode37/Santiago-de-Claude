@@ -70,7 +70,7 @@ def cab(v, l, length=20.5, door=10.6):
     f.poly([(-0.5, 1.22, 0.1), (0.5, 1.22, 0.1), (0.42, 0.7, 0.05), (-0.42, 0.7, 0.05)], '#1a1c1e'); f.band(-1, 0.52, '#4b5055')
     for s, _ in sides(c, l): cut(s, L - 4.95); cut(s, -0.2, 1.75, 0.86, 0.38)
     c.body(PROFILE, nose=NOSE, front_from=0.5, roof_from=0.87); c.lamps([(0.98, 1.58)], r=0.1, n=8); c.lamps([(0, 3.62)], r=0.08, n=6); c.coupler(0.95, out=0.2, size=0.36); pods(c, y=0.95, z=1.0, wide=0.36, high=0.34, out=0.3)
-    c.bogie(L - 4.95, base=2.7, wheel=0.86); c.under(2.0, L - 7.0, z=0.24); return c
+    c.bogie(-0.2, base=2.7, wheel=0.76); c.bogie(L - 4.95, base=2.7, wheel=0.86); c.under(2.0, L - 7.0, z=0.24); return c
 
 
 def cut(s, x, half=2.05, high=0.93, r=0.42): opening(type('C', (), {'side': s}), x, half, high, r=r)

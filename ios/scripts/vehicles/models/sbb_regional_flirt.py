@@ -90,14 +90,14 @@ def end(v, livery, rim=RED, new=False, length=20.7):
     tub(c, 1.75, L - 6.5, FLOOR); c.bogie(-0.3, base=2.7, wheel=0.76); c.bogie(L - 4.7, base=2.7, wheel=0.87); c.under(L - 2.3, L - 0.5, wide=2.0, z=0.18, top=0.6)
 
 
-def mid(v, livery, rim=RED, name='mid', length=15.2, pantograph=False, bogie=True):
+def mid(v, livery, rim=RED, name='mid', length=15.2, pantograph=False):
     c = v.car(name, length, W, H, Z0); L = length; wall(c, livery, rim, (4.95, 10.25), -1, L + 1, False); c.body(BODY, n=3, roof_from=0.8); roof(c, ((4.2, 7.0, 1.7, 0.2), (8.4, 12.6, 1.7, 0.2)) if pantograph else ((1.4, 5.4, 1.7, 0.2), (7.0, 9.4, 1.5, 0.12), (10.4, 13.8, 1.7, 0.2)))
     tub(c, 1.75, L - 1.75, FLOOR)
-    if bogie: c.bogie(-0.3, base=2.7, wheel=0.76)
+    c.bogie(-0.3, base=2.7, wheel=0.76)
     if pantograph: c.pantograph(2.1, z=H + 0.08)
 
 
-def flirt(v, livery, rim=RED, **k): end(v, livery, rim, **k); mid(v, livery, rim, pantograph=True); mid(v, plain, rim, 'midb', bogie=False)
+def flirt(v, livery, rim=RED, **k): end(v, livery, rim, **k); mid(v, livery, rim, pantograph=True); mid(v, plain, rim, 'midb')
 
 
 @vehicle('sbb-flirt', px=42)
@@ -140,7 +140,7 @@ def gtw(v):
     ahead(c, [(0.4, 1.7), (0.58, 2.1), (0.95, 2.6), (1.45, 2.98), (2.1, 3.16), (3.0, 3.2)], RED); s.rect(-1, 3.46, L - 1.3, 9, ROOF); s.poly([(L - 2.95, 1.6, 0.14), (L - 2.95, 2.72, 0.16), (L - 2.15, 2.7, 0.5), (L - 1.4, 2.26, 0.5), (L - 0.85, 1.62, 0.06)], SCREEN, glass=1); s.rect(L - 2.36, 1.62, L - 2.28, 2.7, PANEL)
     c.roof.rect(L - 2.4, -0.95, L + 1, 0.95, '#2b3137'); lamps = old_front(c, 0.94); c.body(GBODY, nose=GNOSE, front_from=0.5, roof_from=0.8); c.lamps(lamps, r=0.09, n=8); c.lamps([(0, 3.44)], r=0.07, n=6); c.coupler(0.9, out=0.3); [c.gear(L - 0.6, L + 0.14, 0.4, 0.3, z=0.78, y=y, colour='#373c40', bevel=0.05, lods=(0,)) for y in (-0.92, 0.92)]
     roof(c, ((2.0, 5.0, 1.5, 0.2), (7.0, 10.4, 1.5, 0.22)), b=L - 3.4); tub(c, 0.1, L - 4.6, 0.62); c.bogie(L - 3.0, base=2.1, wheel=0.72); c.under(L - 1.5, L - 0.4, wide=1.9, z=0.18, top=0.55)
-    c = v.car('mid', 14.5, GW, GH, 0.36); gwall(c, (4.6, 8.4), -1, 15.5); c.body(GBODY, n=3, roof_from=0.8); roof(c, ((3.0, 6.4, 1.5, 0.2), (8.4, 11.6, 1.5, 0.22))); tub(c, 1.5, 14.4, 0.62); c.bogie(-0.2, base=2.0, wheel=0.72)
+    c = v.car('mid', 14.5, GW, GH, 0.36); gwall(c, (4.6, 8.4), -1, 15.5); c.body(GBODY, n=3, roof_from=0.8); roof(c, ((3.0, 6.4, 1.5, 0.2), (8.4, 11.6, 1.5, 0.22))); tub(c, 1.5, 14.4, 0.62); c.bogie(-0.2, base=2.0, wheel=0.72, whole=True)
     # The motors' module: no panes but the gangway's, louvres, and the pantograph over it.
     c = v.car('power', 4.5, GW, 3.9, 0.5); s = c.side; s.fill(WHITE); s.band(-1, 0.95, '#23282c'); s.band(3.2, 3.46, RED); s.band(3.46, 9, ROOF); c.roof.fill(ROOF); [s.grille(a, 1.3, a + 1.2, 2.9, '#c9cccc', lines=12) for a in (0.35, 2.95)]; s.window(1.85, 1.6, 2.65, 2.6)
     c.body([(1.325, 0.5, 0.1), (1.325, 2.8, 0.4), (1.2, 3.4, 0.4), (0.85, 3.77, 0.3), (0, 3.9)], n=3, roof_from=0.8); c.bogie(2.25, base=2.1, wheel=0.86); c.gear(0.3, 1.5, 1.6, 0.25, colour=GEAR); c.gear(3.2, 4.2, 1.6, 0.25, colour=GEAR); c.pantograph(2.3, z=4.0)

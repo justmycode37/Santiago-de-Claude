@@ -53,7 +53,7 @@ def tram2000(v):
     def low(s, side):
         wall(s, 6.0, [(0.35, 1.05, 1), (1.27, 2.15, 1), (3.85, 4.75, 1), (4.97, 5.65, 1)] + ([] if side == 'right' else [(2.4, 3.6, 1)]), ())
         if side == 'right': old_door(s, 3.0, z0=0.40)
-    sides(m, low); m.body([(1.04, 0.36), *PROFILE[1:]], end=0.03); m.under(0.5, 5.5, z=0.24, wide=1.9); top(m, 0.2, 5.8, boxes=[(1.0, 4.8, 1.3, 0.2)])
+    sides(m, low); m.body([(1.04, 0.36), *PROFILE[1:]], end=0.03); bogie(m, -0.30, wheel=0.66); m.under(0.5, 5.5, z=0.24, wide=1.9); top(m, 0.2, 5.8, boxes=[(1.0, 4.8, 1.3, 0.2)])
     # The pony: no cab, but a front of the same shape; a door at its rear, one in the middle and one before.
     P = 14.7; c = v.car('pony', P, W, H, Z0, join=False); doors = (1.55, 6.75, 11.35); c.doors = list(doors)
     sides(c, lambda s, side: wall(s, P, [(2.5, 5.85, 3), (7.65, 10.45, 2), (12.4, 14.0, 1), (0.25, 0.75, 1)] + ([] if side == 'right' else [(1.05, 2.2, 1), (6.2, 7.3, 1), (10.8, 11.95, 1)]), doors if side == 'right' else (), low=[(2.6, 3.4), (3.8, 4.6)]))

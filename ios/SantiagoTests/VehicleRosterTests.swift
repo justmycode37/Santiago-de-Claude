@@ -1,4 +1,5 @@
 // LOGIC_TEST
+import Compression
 import CoreGraphics
 import CoreLocation
 import Foundation
@@ -67,6 +68,33 @@ nonisolated struct VehicleRosterTests {
         #expect(!VehicleMake.climbs(rear: 410, front: 410.1, length: 8.8, before: false) && VehicleMake.climbs(rear: 410.1, front: 410, length: 8.8, before: true))
     }
 
+    /// A cabin hangs level however steep its rope is, also one with a model of its own; a lift is a small one, and no bus. What runs on rails or a road leans with it.
+    @Test func whatHangsStaysLevel() throws {
+        let fleet = try #require(Self.fleet), makes = VehicleMakes(roster: { fleet })
+        for op in ["Nowhere Transport", "Luftseilbahn Wengen-Männlichen"] {
+            let m = makes.of(mode: .cableway, category: "GB", operator: op, name: "")
+            #expect(m.hangs && !m.road && !m.rail && !m.facesUp, "\(op)")
+        }
+        for (cat, op) in [("ASC", "Nowhere Transport"), ("", "Nowhere Transport"), ("GB", "Bergbahnen Meiringen-Hasliberg")] {
+            let lift = makes.of(mode: .lift, category: cat, operator: op, name: "")
+            #expect(lift.hangs && !lift.road && !lift.rail && lift.length < 3 && lift.looks.allSatisfy { fleet.cars[$0.car].id.hasPrefix("neutral-lift") }, "\(cat) \(op)")
+        }
+        for mode: Kante_V1_Mode in [.rail, .tram, .metro, .funicular, .rack, .bus, .boat] { #expect(!makes.of(mode: mode, category: "", operator: "", name: "").hangs, "\(mode)") }
+    }
+
+    /// The Stoosbahn's four drums turn about their own axles, each with what is painted on it; its frame, and everything on other vehicles, leans with the track.
+    @Test func theDrumsOfStoosTurn() throws {
+        func turns(_ file: String) throws -> (VehicleModel, [[Set<UInt8>]]) {
+            let m = try VehicleModel(#require(Self.file(file)))
+            // (byte 11 of each corner)
+            return (m, try m.levels().enumerated().map { i, raws in raws.enumerated().map { l, raw in Set((0..<m.head.cars[i].lods[l].corners).map { raw[$0 * 16 + 11] }) } })
+        }
+        let (stoos, by) = try turns("others-stoos"), axles = try #require(stoos.head.cars[0].turns)
+        #expect(axles.x.count == 4 && zip(axles.x, axles.x.dropFirst()).allSatisfy { abs($1 - $0) > 3 } && axles.z > 1.5 && by[0] == [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4]], "\(axles) \(by)")
+        let (bus, none) = try turns("post-solo")
+        #expect(bus.head.cars.allSatisfy { $0.turns == nil } && none.joined().allSatisfy { $0 == [0] })
+    }
+
     /// Two trains coupled nose to nose, and an engine before its coaches, have nothing between them that one could walk through; the coaches of one train do.
     @Test func nothingJoinsTwoCabs() throws {
         let vehicles = Data(#"{"cars":[{"id":"a/end","length":20,"width":2.8,"height":4,"cabs":[false,true],"doors":[],"tone":"f1f2f2"},{"id":"a/mid","length":20,"width":2.8,"height":4,"cabs":[false,false],"doors":[],"tone":"f1f2f2"},{"id":"b/loco","length":18,"width":2.9,"height":4,"cabs":[true,true],"doors":[],"tone":"e1001a"}]}"#.utf8)
@@ -117,9 +145,10 @@ nonisolated struct VehicleRosterTests {
             let m = try VehicleModel(#require(Self.file(file), "\(file)"))
             #expect(Set(m.head.cars.map { "\(file)/\($0.name)" }) == Set(fleet.cars.filter { $0.file == file }.map(\.id)), "\(file)")
             #expect(m.head.pages.count <= 4, "\(file)")
+            let levels = try m.levels()
             for (i, c) in m.head.cars.enumerated() {
                 #expect(c.lods[0].numbers <= 3 * 3600 && c.lods[1].numbers <= 3 * 900, "\(file)/\(c.name): \(c.lods.map { $0.numbers / 3 })")
-                for l in 0..<2 { #expect(try !m.level(i, l).isEmpty) }
+                for l in 0..<2 { #expect(levels[i][l].count == c.lods[l].corners * 16 + c.lods[l].numbers * 2) }
             }
             for (i, c) in m.head.cars.enumerated() {
                 let top = try #require(CGImageSourceCreateWithData(m.top(i) as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }, "\(file)/\(c.name)")
@@ -131,29 +160,44 @@ nonisolated struct VehicleRosterTests {
 
     @Test func aDamagedFileIsRefused() throws {
         let fleet = try #require(Self.fleet), data = try #require(Self.file(fleet.cars[0].file))
-        for bad in [Data(), Data("SVM1".utf8), data.prefix(100), Data("SVM2".utf8) + data.dropFirst(4)] { #expect(throws: (any Error).self) { try VehicleModel(bad) } }
-        // (the last thing in a file is its last car's picture from above, before it are that car's shapes)
-        let whole = try VehicleModel(data), last = whole.head.cars.count - 1, cut = try VehicleModel(data.prefix(data.count - whole.head.cars[last].top[1] - 20))
-        #expect(throws: VehicleModel.Failure.self) { try cut.top(last) }
-        #expect(throws: VehicleModel.Failure.self) { try cut.level(last, 1) }
+        for bad in [Data(), Data("SVM2".utf8), data.prefix(100), Data("SVM1".utf8) + data.dropFirst(4)] { #expect(throws: (any Error).self) { try VehicleModel(bad) } }
+        // (the last thing in a file are its shapes, before them is the last car's picture from above)
+        let whole = try VehicleModel(data), last = whole.head.cars.count - 1, end = data.count - whole.head.shapes[1]
+        #expect(throws: VehicleModel.Failure.self) { try VehicleModel(data.prefix(data.count - 20)).levels() }
+        #expect(throws: VehicleModel.Failure.self) { try VehicleModel(data.prefix(end - 20)).top(last) }
+        // a page in which a few bytes are others
+        var bent = data
+        let page = whole.head.pages[0].data, start = end - whole.head.shapes[0] + page[0]
+        for i in 0..<8 { bent[start + page[1] / 2 + i] ^= 0x5a }
+        #expect(throws: VehicleModel.Failure.self) { try VehicleModel(bent).page(0) }
         #expect(MemoryLayout<VehicleCorner>.stride == 16)
     }
 
     /// A head that can be read, but says what cannot be.
     @Test func aHeadThatMakesNoSenseIsRefused() throws {
-        func file(_ change: (String) -> String = { $0 }) -> Data {
-            let head = Data(change(#"{"id":"a","pages":[{"data":[0,1,1],"levels":[1,1,1,1,1,1,1,1]}],"cars":[{"name":"x","length":20,"width":2.8,"height":4,"floor":0.4,"lean":0,"page":0,"join":[1,1,3],"faces":{"side":[0,0,1,1],"roof":[0,0,1,1]},"lods":[{"corners":3,"numbers":3,"data":[0,1,54]},{"corners":3,"numbers":3,"data":[0,1,54]}],"top":[0,1,1]}]}"#).utf8)
+        func file(_ shapes: [UInt8] = [0], _ change: (String) -> String = { $0 }) -> Data {
+            let head = Data(change(#"{"id":"a","pages":[{"data":[0,1,1],"levels":[1,1,1,1,1,1,1,1]}],"cars":[{"name":"x","length":20,"width":2.8,"height":4,"floor":0.4,"lean":0,"page":0,"join":[1,1,3],"faces":{"side":[0,0,1,1],"roof":[0,0,1,1]},"lods":[{"corners":3,"numbers":3},{"corners":3,"numbers":3}],"top":[0,1,1]}],"shapes":[0,\#(shapes.count),108]}"#).utf8)
             var n = UInt32(head.count).littleEndian
-            return Data("SVM1".utf8) + Data(bytes: &n, count: 4) + head + Data([0])
+            return Data("SVM2".utf8) + Data(bytes: &n, count: 4) + head + Data(shapes)
         }
         #expect(try VehicleModel(file()).head.cars.count == 1)
         for (is_, bad) in [(#""page":0"#, #""page":1"#), (#""numbers":3"#, #""numbers":4"#), (#""corners":3"#, #""corners":-1"#), (#""join":[1,1,3]"#, #""join":[1]"#), (#""length":20"#, #""length":0"#), (#""height":4"#, #""height":0.3"#),
                            (#""roof":[0,0,1,1]"#, #""roof":[0,0]"#), (#""levels":[1,1,1,1,1,1,1,1]"#, #""levels":[1]"#)] {
-            #expect(throws: VehicleModel.Failure.self, "\(bad)") { try VehicleModel(file { $0.replacingOccurrences(of: is_, with: bad) }) }
+            #expect(throws: VehicleModel.Failure.self, "\(bad)") { try VehicleModel(file([0]) { $0.replacingOccurrences(of: is_, with: bad) }) }
         }
         // a place outside the file is refused when it is read
-        let far = try VehicleModel(file { $0.replacingOccurrences(of: #""data":[0,1,54]"#, with: #""data":[9000000000000000000,9000000000000000000,54]"#) })
-        #expect(throws: VehicleModel.Failure.self) { try far.level(0, 0) }
+        let far = try VehicleModel(file([0]) { $0.replacingOccurrences(of: #""shapes":[0,1,108]"#, with: #""shapes":[9000000000000000000,9000000000000000000,108]"#) })
+        #expect(throws: VehicleModel.Failure.self) { try far.levels() }
+        // and so is a corner there is none of
+        func packed(_ raw: [UInt8]) -> [UInt8] {
+            var out = [UInt8](repeating: 0, count: 1000)
+            return Array(out.prefix(compression_encode_buffer(&out, 1000, raw, raw.count, nil, COMPRESSION_ZLIB)))
+        }
+        var raw = [UInt8](repeating: 0, count: 108)
+        #expect(try VehicleModel(file(packed(raw))).levels() == [[Array(repeating: 0, count: 54), Array(repeating: 0, count: 54)]])
+        // (its number is the highest so far less this)
+        raw[48] = 1
+        #expect(throws: VehicleModel.Failure.self) { try VehicleModel(file(packed(raw))).levels() }
     }
 
     // MARK: As the world draws them
@@ -176,7 +220,7 @@ nonisolated struct VehicleRosterTests {
     }
 
     /// A formation as the map hands it over, from west to east.
-    @MainActor private static func coaches(_ make: VehicleMake, east: Double, north: Double, sea: Double, there: Double = 1) -> [Traffic.Coach] {
+    @MainActor static func coaches(_ make: VehicleMake, east: Double, north: Double, sea: Double, there: Double = 1) -> [Traffic.Coach] {
         var x = east, out: [Traffic.Coach] = []
         for (i, l) in make.looks.enumerated() {
             var c = Traffic.Coach(rear: SIMD3(Float(x), Float(north), Float(sea)), width: Float(l.width), front: SIMD3(Float(x + make.parts[i]), Float(north), Float(sea)), height: Float(l.height),
@@ -259,7 +303,8 @@ nonisolated struct VehicleRosterTests {
             _ = part.prepare(f, world)
             cpu.append(Double(t.duration(to: .now).components.attoseconds) / 1e15)
         }
-        #expect(world.triangles <= TrafficPart.most.triangles && world.calls <= TrafficPart.most.groups + 5, "\(world.triangles) triangles, \(world.calls) draws")
+        // (the draws of the whole world: with fewer left they take fewer, `withFewDrawsLeftTheyArePlainer`)
+        #expect(world.triangles <= TrafficPart.most.triangles && world.calls <= world.quality.calls, "\(world.triangles) triangles, \(world.calls) of \(world.quality.calls) draws")
         #expect(part.counts.whole + part.counts.simple > 100, "\(part.counts)")
         // (no limits for the times: a test is built without the optimizer, and not on a phone)
         func times(_ v: [Double]) -> String { [20, 38].map { String(format: "%.2f", v.sorted()[$0]) }.joined(separator: " / ") }

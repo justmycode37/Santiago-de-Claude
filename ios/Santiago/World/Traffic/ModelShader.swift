@@ -4,8 +4,13 @@ enum ModelShader {
     static let common = """
     struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; };
     constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kAside = 8, kFaded = 16, kTurned = 32, kJoint = 64, kTail = 128;
+    /// The pages of all models, in pieces of a few layers.
+    constant uint kLayers = \(VehicleModel.layers);
+    typedef array<texture2d_array<float>, \(VehicleModel.pieces)> Pages;
+    /// A list of coaches says which, and with its highest bit that this is the shape that gives way (`TrafficPart.going`).
+    constant uint kWhich = 0x7fff;
     /// `TrafficModels.Car`
-    struct Car { float4 side, left, front, rear, roof, size, join; float page, born, a, b; };
+    struct Car { float4 side, left, front, rear, roof, size, join, turns; float page, born, turnsAt, a; };
     constexpr sampler paints(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
 
     /// A vehicle nobody has painted, and one whose picture is not there yet.
@@ -33,6 +38,9 @@ enum ModelShader {
         uint2 px = uint2(at.xy) & 3;
         return masks[min(4u, uint(there * 4 + (float(m[px.x + px.y * 4]) + 0.5) / 16 - 0.001))];
     }
+    /// How much of this shape there is while one takes the place of another: 0…255 of the finer one, and 256 more for the other, which has the samples that one leaves.
+    inline uint mixOf(Coach c, ushort which) { return (c.flags >> 8 & 255) | (which & 0x8000 ? 256 : 0); }
+    inline uint partOf(uint mix, float4 at) { uint m = samplesOf(float(mix & 255) / 255, at); return mix > 255 ? 15 & ~m : m; }
     /// A lamp: white ahead, red behind; dark where the vehicle goes on.
     inline float3 lamp(bool isLit, bool isAhead) { return !isLit ? float3(0.32, 0.33, 0.34) : isAhead ? float3(1.0, 0.98, 0.90) : float3(0.86, 0.09, 0.07); }
 
@@ -41,13 +49,13 @@ enum ModelShader {
     static let calm = 0.88
 
     static let source = common + """
-    struct Corner { short x, y, z; uchar material, open; char nx, ny, nz; uchar spare; ushort u, v; };
+    struct Corner { short x, y, z; uchar material, open; char nx, ny, nz; uchar turns; ushort u, v; };
 
-    struct Seen { float4 at [[position]]; float3 p, n; float2 uv; float open; float3 plain [[flat]]; float gloss [[flat]]; float there [[flat]]; int page [[flat]]; float fresh [[flat]]; };
+    struct Seen { float4 at [[position]]; float3 p, n; float2 uv; float open; float3 plain [[flat]]; float gloss [[flat]]; float there [[flat]]; int page [[flat]]; float fresh [[flat]]; uint mix [[flat]]; };
 
     vertex Seen modelVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
                             const device Corner* corners [[buffer(4)]], const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]]) {
-        Coach c = coaches[which[i]];
+        Coach c = coaches[which[i] & kWhich];
         Car m = cars[(c.flags >> 16) - 1];
         Corner q = corners[v];
         float3 a = t.at(c.rear), b = t.at(c.front), way = b - a;
@@ -56,7 +64,15 @@ enum ModelShader {
         // (as long as the stretch of the way it lies on; wider than it is only from further away)
         float3 at = float3(q.x, q.y, q.z) / 1000 * float3(turn * len / m.size.x, turn * k, c.height / m.size.z), n = float3(q.nx * turn, q.ny * turn, q.nz) / 127;
         Seen o;
-        o.p = (a + b) / 2 + u * at.x + l * at.y + up * (at.z * t.rise);
+        o.p = (a + b) / 2;
+        if (q.turns > 0) {
+            // (it stays level: from its axle on there is no slope)
+            float2 axle = float2(m.turns[(q.turns - 1) & 3] * turn * len / m.size.x, m.turnsAt * c.height / m.size.z);
+            o.p += u * axle.x + up * (axle.y * t.rise);
+            at -= float3(axle.x, 0, axle.y);
+            up = float3(0, 0, 1); u = cross(l, up);
+        }
+        o.p += u * at.x + l * at.y + up * (at.z * t.rise);
         o.n = u * n.x + l * n.y + up * n.z;
         o.uv = float2(q.u, q.v) / 65535;
         o.open = q.open / 255.0;
@@ -71,6 +87,7 @@ enum ModelShader {
         }
         o.there = float(c.colour >> 24) / 255;
         o.fresh = freshOf(w, m);
+        o.mix = mixOf(c, which[i]);
         o.at = clipOf(w, o.p);
         o.at = forward(o.at, o.p, c.before);
         return o;
@@ -78,14 +95,15 @@ enum ModelShader {
 
     struct Drawn { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
 
-    fragment Drawn modelFragment(Seen in [[stage_in]], constant World& w [[buffer(0)]], texture2d_array<float> pages [[texture(4)]]) {
+    fragment Drawn modelFragment(Seen in [[stage_in]], constant World& w [[buffer(0)]], Pages pages [[texture(4)]]) {
         float3 n = normalize(in.n), c = in.plain;
         float glass = 0;
         // (asked for everywhere, or its size on the screen would not be known at the edges)
-        float4 t = pages.sample(paints, in.uv, uint(max(in.page, 0)));
+        uint page = uint(max(in.page, 0));
+        float4 t = pages[page / kLayers].sample(paints, in.uv, page % kLayers);
         if (in.page >= 0) { c = t.rgb; glass = t.a; }
         c = in.gloss > 1 ? c : painted(w, mix(unpainted(w), c, in.fresh), glass, n, in.p, in.open);
-        return { float4(hazed(w, c, in.p), 1), samplesOf(in.there, in.at) };
+        return { float4(hazed(w, c, in.p), 1), samplesOf(in.there, in.at) & partOf(in.mix, in.at) };
     }
 
     // The soft shade a vehicle has under it: it is what makes it stand on the ground.

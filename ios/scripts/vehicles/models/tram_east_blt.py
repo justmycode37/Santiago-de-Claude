@@ -44,7 +44,7 @@ def tango(v):
     # The two in the middle share a bogie, whose lid is seen under the joint: m behind it, n before it.
     for name, spans, doors, at in (('m', [(2.02, 3.05, 1), (4.92, 6.42, 1)], (1.18, 3.92), M), ('n', [(0.28, 1.78, 1), (3.65, 4.68, 1)], (2.78, 5.52), 0)):
         c = car(name, M, spans, doors); [s.rect(at - 1.0, 0.1, at + 1.0, 0.78, shade(YELLOW, 0.93), r=0.08) for s in (c.side, c.left)]; c.body(PROFILE, end=0.03); c.under(*((0.3, 5.4) if at else (1.3, 6.4)), z=0.2, wide=1.8)
-        if at: bogie(c, M + 0.375, base=1.8, wheel=0.62)
+        bogie(c, M + 0.375 if at else -0.375, base=1.8, wheel=0.62, both=False)
     for c in v.cars: roof(c, '#8c9194', edge=YELLOW, wide=0.72, boxes={'a': [(0.5, 3.0, 1.4, 0.2, '#6d7377'), (3.6, 6.4, 1.4, 0.2, '#6d7377')], 'z': [(0.6, 3.4, 1.4, 0.2, '#6d7377'), (4.0, 6.2, 1.3, 0.16, '#6d7377')], 's': [(0.5, 3.2, 1.35, 0.17, '#6d7377')], 'm': [(0.5, 2.9, 1.4, 0.2, '#6d7377'), (3.4, 6.0, 1.4, 0.2, '#6d7377')], 'n': [(0.6, 3.2, 1.4, 0.2, '#6d7377'), (3.7, 6.2, 1.4, 0.2, '#6d7377')]}[c.name])
     # (the windscreen reaches up into the roof: its sign is there, too)
     wire(a, 8.3, ahead=False)

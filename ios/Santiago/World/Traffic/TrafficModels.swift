@@ -14,11 +14,13 @@ final class TrafficModels {
         var size = SIMD4<Float>()
         /// What joins it to the next: its width, from which height to which; and how far its front leans back.
         var join = SIMD4<Float>()
-        /// Its page, below 0: not there yet; since when it is (`WorldUniforms.time`).
-        var page: Float = -1, born: Float = 0, a: Float = 0, b: Float = 0
+        /// What turns to stay level: how far before its middle each axle is.
+        var turns = SIMD4<Float>()
+        /// Its page, below 0: not there yet; since when it is (`WorldUniforms.time`); and how high those axles are.
+        var page: Float = -1, born: Float = 0, turnsAt: Float = 0, a: Float = 0
     }
     /// One level of a car in its kind's buffer.
-    struct Level { var corners: Int, numbers: Int, count: Int }
+    nonisolated struct Level: Sendable { var corners: Int, numbers: Int, count: Int }
 
     final class Kind {
         let file: String
@@ -27,11 +29,19 @@ final class TrafficModels {
         enum State { case none, loading, copying, there, broken }
         var state = State.none
         fileprivate(set) var slice: WorldArena.Slice?
-        fileprivate var pages: [Int] = [], waiting: [[UInt8]] = [], head: VehicleModel.Head?
-        fileprivate var seen = 0.0, tried = -Double.infinity
+        /// Its layers, `VehicleModel.layers` of them in each piece; and what is still being copied.
+        fileprivate(set) var pages: [Int] = []
+        fileprivate var coming: Opened?
+        fileprivate(set) var seen = -Double.infinity
+        fileprivate var tried = -Double.infinity
+        /// It is being read; and when there was no room for it, how much it needs: it is not read again before there is.
+        fileprivate var reading: Task<Void, Never>?
+        fileprivate(set) var needs: (pages: Int, bytes: Int)?
+        /// How often it was read.
+        fileprivate(set) var reads = 0
         /// The frames that copied its pages.
-        fileprivate var made: [Int] = []
-        /// Since when its colours come up; nil: they are there.
+        fileprivate(set) var made: [Int] = []
+        /// Since when it comes in; nil: it is there.
         fileprivate var born: Double?
         init(file: String) { (self.file, cars, names) = (file, [], []) }
     }
@@ -41,22 +51,24 @@ final class TrafficModels {
     /// For each car of the fleet its kind, and its two levels once they are there.
     private(set) var kindOf: [Int] = [], levels: [(near: Level, middle: Level)?] = []
     private var cars: [Car] = []
-    private(set) var table: (any MTLBuffer)?
-    private(set) var texture: (any MTLTexture)?
-    /// Stands in for it as long as there is none.
+    /// The cars as the shaders read them: a few buffers in turn, for a frame may still be reading the one before. `until`: the last frame that may.
+    private var tables: [(buffer: any MTLBuffer, until: Int)] = [], current = 0
+    var table: (any MTLBuffer)? { tables.isEmpty ? nil : tables[current].buffer }
+    /// The pages, in pieces of a few layers each: one more is made in the background when it is needed, and goes when nothing is in it.
+    private(set) var pieces: [(any MTLTexture)?] = Array(repeating: nil, count: VehicleModel.pieces)
+    /// Stands in for those that are not there.
     private(set) var blank: (any MTLTexture)?
-    private var isStale = true
-    /// Which layers of the texture are taken, and those given back that a frame on its way may still read.
-    private var taken: [Bool] = [], leaving: [(layer: Int, frame: Int)] = []
-    private var staging: [(buffer: any MTLBuffer, frame: Int)] = []
-    /// How many lost frames it knows of (`WorldRing.lost`), and which one copied the texture into a larger one.
-    private var told = 0, moved = 0
-    private weak var gpu: WorldGPU?
+    private var isStale = false
+    /// Which layers are taken, and those given back that a frame on its way may still read.
+    private var taken = Array(repeating: false, count: VehicleModel.pieces * VehicleModel.layers), leaving: [(layer: Int, frame: Int)] = []
+    /// How many lost frames it knows of (`WorldRing.lost`).
+    private var told = 0
+    /// The time of the last frame: what was seen then is in the picture.
+    private var now = -Double.infinity
 
-    /// Layers at first and at most: one is 0.6 MB, and holds a whole tram or some coaches of a train.
-    private static let first = 12, most = 60
-    /// Seconds after which what nobody sees goes when its room is wanted.
-    private static let idle = 6.0
+    /// Seconds after which what nobody sees goes when its room is wanted; and in which one that has come takes the plain shape's place.
+    var idle = 6.0
+    private static let comes = 0.25
 
     init(files: @escaping Files = TrafficModels.bundled) { self.files = files }
 
@@ -69,7 +81,6 @@ final class TrafficModels {
     }
 
     func build(_ gpu: WorldGPU, roster: VehicleRoster?) {
-        self.gpu = gpu
         let d = MTLTextureDescriptor()
         (d.textureType, d.pixelFormat, d.usage) = (.type2DArray, .rgba8Unorm, .shaderRead)
         blank = gpu.device.makeTexture(descriptor: d)
@@ -84,45 +95,91 @@ final class TrafficModels {
             cars.append(Car(size: SIMD4(Float(c.length), Float(c.width), Float(c.height), 0.4)))
         }
         levels = Array(repeating: nil, count: cars.count)
-        write()
+        guard !cars.isEmpty else { return }
+        tables = (0..<4).compactMap { _ in gpu.device.makeBuffer(bytes: cars, length: cars.count * MemoryLayout<Car>.stride, options: .storageModeShared).map { ($0, 0) } }
+        tables.forEach { $0.buffer.label = "Vehicles' cars" }
     }
 
-    private func make(_ layers: Int) -> (any MTLTexture)? {
+    @concurrent private nonisolated static func piece(_ device: any MTLDevice) async -> sending (any MTLTexture)? {
         let d = MTLTextureDescriptor()
         (d.textureType, d.pixelFormat, d.usage, d.storageMode) = (.type2DArray, .astc_6x6_ldr, .shaderRead, .private)
-        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (VehicleModel.page, VehicleModel.page, layers, VehicleModel.levels)
-        let t = gpu?.device.makeTexture(descriptor: d)
+        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (VehicleModel.page, VehicleModel.page, VehicleModel.layers, VehicleModel.levels)
+        let t = device.makeTexture(descriptor: d)
         t?.label = "Vehicles"
         return t
     }
 
-    /// The table is made anew, not changed: a frame may still be reading the old one.
-    private func write() {
-        isStale = false
-        guard !cars.isEmpty else { return }
-        table = gpu?.device.makeBuffer(bytes: cars, length: cars.count * MemoryLayout<Car>.stride, options: .storageModeShared)
-        table?.label = "Vehicles' cars"
+    /// Into the next buffer no frame reads any more. (Is there none, the next frame does it.)
+    private func write(_ ring: WorldRing) {
+        guard let i = tables.indices.first(where: { $0 != current && tables[$0].until <= ring.finished }) else { return }
+        cars.withUnsafeBytes { tables[i].buffer.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        tables[current].until = ring.frame
+        (current, isStale) = (i, false)
     }
 
-    /// Something is on its way, or its colours still come up: another frame has to follow.
-    var isMoving: Bool { kinds.contains { $0.state == .copying || $0.born != nil } }
+    /// Something is on its way, or comes in: another frame has to follow.
+    var isMoving: Bool { isStale || kinds.contains { $0.state == .copying || $0.born != nil } }
 
     /// Whether there is a model of this car, or will be: without one it stays a plain shape in its line's colour.
-    func has(_ car: Int) -> Bool { table != nil && kindOf.indices.contains(car) && kinds[kindOf[car]].state != .broken }
+    func has(_ car: Int) -> Bool { !tables.isEmpty && kindOf.indices.contains(car) && kinds[kindOf[car]].state != .broken }
 
-    /// A car of this kind is in the picture.
-    func want(_ kind: Int, _ now: Double, _ world: WorldContext) {
-        let k = kinds[kind]
-        k.seen = now
-        guard k.state == .none, now - k.tried > world.gpu.arena.pause, kinds.count(where: { $0.state == .loading }) < 2 else { return }
+    /// How much of a car's own shape is there, 0…1: it takes the plain one's place little by little.
+    func share(_ car: Int) -> Float { kinds[kindOf[car]].born.map { Float(min(1, max(0, (now - $0) / Self.comes))) } ?? 1 }
+
+    /// At the start of each frame, also of one without vehicles. What a lost frame was to copy is not there: it is read once more.
+    func begin(_ time: Double, _ world: WorldContext) {
+        now = time
+        let gone = world.gpu.ring.lost(&told)
+        if !gone.isEmpty { for k in kinds where k.made.contains(where: gone.contains) { leave(k, world) } }
+    }
+
+    /// Cars of these kinds are in the picture. (All are marked before anybody asks for room: none of them makes any.)
+    func want(_ isSeen: [Bool], _ world: WorldContext) {
+        for (k, is_) in zip(kinds, isSeen) where is_ { k.seen = now }
+        for (k, is_) in zip(kinds, isSeen) where is_ && k.state == .none { read(k, world) }
+    }
+
+    private func read(_ k: Kind, _ world: WorldContext) {
+        // (it had no room, or was lost: again after a while, also when nothing moves)
+        let left = k.tried + world.gpu.arena.pause - now
+        guard left <= 0 else { world.soon(min(60, max(0.1, left))); return }
+        guard kinds.count(where: { $0.state == .loading }) < 2, hasRoom(k, world) else { return }
         (k.state, k.tried) = (.loading, now)
-        Task { [weak self, weak world, files, file = k.file] in
-            let out = await Self.open(file, files)
-            guard let self, let world else { return }
-            guard let out else { k.state = .broken; world.feed.arrived(); return }
-            arrived(k, out, world)
+        k.reads += 1
+        k.reading = Task { [weak self, weak world, files, file = k.file, device = world.gpu.device] in
+            let out = await Self.open(file, files, device)
+            // (nobody waits for it any more: `stop`)
+            guard !Task.isCancelled, let self, let world else { return }
+            if let out { await arrived(k, out, world) } else { k.state = .broken }
+            guard !Task.isCancelled else { return }
+            k.reading = nil
             world.feed.arrived()
         }
+    }
+
+    /// Whether what found no room before has some now. If not, who has not been seen for a while goes, and a frame follows when its room is free, or when the next one may go;
+    /// is all that there is in the picture, it stays a plain shape, and nothing is asked for.
+    private func hasRoom(_ k: Kind, _ world: WorldContext) -> Bool {
+        guard let needs = k.needs else { return true }
+        let short = needs.pages - room(world)
+        if short > 0 {
+            let others = kinds.filter { $0.state == .there && $0.seen < now }.sorted { $0.seen < $1.seen }
+            var goes = 0
+            for o in others where now - o.seen > idle && goes < short { goes += o.pages.count; leave(o, world) }
+            if goes > 0 { world.soon(0.05) } else if !leaving.isEmpty { world.soon(0.05) } else if let next = others.first { world.soon(max(0.05, idle - (now - next.seen))) }
+            return false
+        }
+        guard let slice = world.gpu.arena.take(needs.bytes) else { k.tried = now; world.soon(world.gpu.arena.pause); return false }
+        world.gpu.arena.give(slice, after: 0)
+        k.needs = nil
+        return true
+    }
+
+    /// Nobody waits for it: its file is not read to its end, and it takes no room and asks for no frame.
+    private func stop(_ k: Kind) {
+        guard k.state == .loading else { return }
+        k.reading?.cancel()
+        (k.reading, k.state, k.tried) = (nil, .none, -.infinity)
     }
 
     /// How wide what joins a coach to the next one is, and from which height to which; as much wider and higher as the coach is drawn.
@@ -132,138 +189,117 @@ final class TrafficModels {
         return cars[n].page < 0 ? SIMD3(c.width * 0.55, 0.9, 3.0 * up) : SIMD3(m.join.x * c.width / m.size.y, m.join.y * up, m.join.z * up)
     }
 
-    nonisolated private struct Opened: Sendable { var head: VehicleModel.Head, shapes: [UInt8], places: [[(corners: Int, numbers: Int, count: Int)]], pages: [[UInt8]] }
+    /// A file, read: its pages lie in a buffer the graphics chip copies them from, one after the other.
+    nonisolated fileprivate struct Opened { var head: VehicleModel.Head, shapes: [UInt8], places: [[Level]], pages: any MTLBuffer }
 
-    @concurrent private nonisolated static func open(_ file: String, _ files: Files) async -> Opened? {
-        guard let data = files(file), let m = try? VehicleModel(data) else { return nil }
-        var out = Opened(head: m.head, shapes: [], places: [], pages: [])
-        do {
-            for (i, c) in m.head.cars.enumerated() {
-                out.places.append(try c.lods.indices.map { l in
-                    let raw = try m.level(i, l), at = out.shapes.count
-                    out.shapes += raw
-                    out.shapes += [UInt8](repeating: 0, count: (16 - out.shapes.count % 16) % 16)
-                    return (at, at + c.lods[l].corners * MemoryLayout<VehicleCorner>.stride, c.lods[l].numbers)
-                })
-            }
-            out.pages = try m.head.pages.indices.map(m.page)
-        } catch { return nil }
-        return out
-    }
-
-    private func arrived(_ k: Kind, _ o: Opened, _ world: WorldContext) {
-        // (a list and a file that do not belong together: nothing of it is drawn)
-        let at = o.head.cars.map { c in k.names.firstIndex(of: c.name).map { k.cars[$0] } }
-        guard at.count == k.cars.count, !at.contains(nil), o.pages.count <= Self.most else { k.state = .broken; return }
-        guard let slice = world.gpu.arena.take(o.shapes.count) else { k.state = .none; return }
-        guard let pages = layers(o.pages.count, world) else { world.gpu.arena.give(slice, after: world.gpu.ring.frame); k.state = .none; return }
-        o.shapes.withUnsafeBytes { slice.contents.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
-        for (i, n) in at.enumerated() {
-            let p = o.places[i], c = o.head.cars[i], f = c.faces
-            guard let n, p.count == 2 else { continue }
-            levels[n] = (Level(corners: p[0].corners, numbers: p[0].numbers, count: p[0].count), Level(corners: p[1].corners, numbers: p[1].numbers, count: p[1].count))
-            func four(_ a: [Float]?) -> SIMD4<Float> { a.map { SIMD4($0[0], $0[1], $0[2], $0[3]) } ?? .zero }
-            cars[n] = Car(side: four(f.side), left: four(f.left ?? f.side), front: four(f.front), rear: four(f.rear), roof: four(f.roof), size: SIMD4(c.length, c.width, c.height, c.floor),
-                          join: SIMD4(c.join[0], c.join[1], c.join[2], c.lean))
+    @concurrent private nonisolated static func open(_ file: String, _ files: Files, _ device: any MTLDevice) async -> sending Opened? {
+        guard !Task.isCancelled, let data = files(file), let m = try? VehicleModel(data), let levels = try? m.levels(), let pages = device.makeBuffer(length: max(1, m.head.pages.reduce(0) { $0 + VehicleModel.bytes($1) }), options: .storageModeShared) else { return nil }
+        var shapes: [UInt8] = [], places: [[Level]] = [], at = 0
+        for (c, raws) in zip(m.head.cars, levels) {
+            places.append(zip(c.lods, raws).map { l, raw in
+                let from = shapes.count
+                shapes += raw
+                shapes += [UInt8](repeating: 0, count: (16 - shapes.count % 16) % 16)
+                return Level(corners: from, numbers: from + l.corners * MemoryLayout<VehicleCorner>.stride, count: l.numbers)
+            })
         }
-        (k.slice, k.pages, k.waiting, k.head, k.state) = (slice, pages, o.pages, o.head, .copying)
+        for i in m.head.pages.indices {
+            guard !Task.isCancelled, let raw = try? m.page(i) else { return nil }
+            raw.withUnsafeBytes { (pages.contents() + at).copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+            at += raw.count
+        }
+        return Opened(head: m.head, shapes: shapes, places: places, pages: pages)
     }
 
-    /// Free layers for the pages of one kind: more of them, or those of who has not been seen the longest.
-    private func layers(_ n: Int, _ world: WorldContext) -> [Int]? {
+    private func arrived(_ k: Kind, _ o: Opened, _ world: WorldContext) async {
+        // (a list and a file that do not belong together: nothing of it is drawn)
+        guard Set(o.head.cars.map(\.name)) == Set(k.names), o.head.cars.count == k.cars.count, o.head.pages.count <= taken.count else { k.state = .broken; return }
+        // (made while nobody waits; the other file that comes may need one, too)
+        while free(world).count < o.head.pages.count, pieces.contains(where: { $0 == nil }) {
+            guard let t = await Self.piece(world.gpu.device), !Task.isCancelled else { break }
+            if let i = pieces.firstIndex(where: { $0 == nil }) { pieces[i] = t }
+        }
+        guard !Task.isCancelled else { return }
+        let layers = free(world).prefix(o.head.pages.count)
+        guard layers.count == o.head.pages.count, let slice = world.gpu.arena.take(o.shapes.count) else {
+            // (no room: `hasRoom` sees to it, in the next frame that shows one)
+            (k.needs, k.state, k.tried) = ((o.head.pages.count, o.shapes.count), .none, -.infinity)
+            return
+        }
+        o.shapes.withUnsafeBytes { slice.contents.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        for i in layers { taken[i] = true }
+        (k.slice, k.pages, k.coming, k.state) = (slice, Array(layers), o, .copying)
+    }
+
+    /// The layers nothing is in, of the pieces there are.
+    private func free(_ world: WorldContext) -> [Int] {
         let done = world.gpu.ring.finished
         for l in leaving where l.frame <= done { taken[l.layer] = false }
         leaving.removeAll { $0.frame <= done }
-        var free = taken.indices.filter { !taken[$0] }
-        if free.count < n, taken.count < Self.most {
-            grown = min(Self.most, max(Self.first, taken.count * 2, taken.count + n))
-            taken += Array(repeating: false, count: grown - taken.count)
-            free = taken.indices.filter { !taken[$0] }
-        }
-        guard free.count >= n else {
-            let now = kinds.map(\.seen).max() ?? 0
-            for k in kinds.filter({ $0.state == .there && now - $0.seen > Self.idle }).sorted(by: { $0.seen < $1.seen }).prefix(3) { leave(k, world) }
-            return nil
-        }
-        let out = Array(free.prefix(n))
-        for i in out { taken[i] = true }
-        return out
+        return taken.indices.filter { !taken[$0] && pieces[$0 / VehicleModel.layers] != nil }
     }
-    /// The texture is to have so many layers.
-    private var grown = first
+
+    /// How many pages would find a place, also in pieces that are not made yet.
+    private func room(_ world: WorldContext) -> Int { free(world).count + pieces.count { $0 == nil } * VehicleModel.layers }
 
     private func leave(_ k: Kind, _ world: WorldContext) {
         guard k.state == .there || k.state == .copying else { return }
         if let s = k.slice { world.gpu.arena.give(s, after: world.gpu.ring.frame) }
         leaving += k.pages.map { ($0, world.gpu.ring.frame) }
         for n in k.cars { cars[n].page = -1; levels[n] = nil }
-        (k.slice, k.pages, k.waiting, k.made, k.head, k.born, k.state, isStale) = (nil, [], [], [], nil, nil, .none, true)
+        (k.slice, k.pages, k.coming, k.made, k.born, k.state, isStale) = (nil, [], nil, [], nil, .none, true)
     }
 
     /// Copies one page of what has come: 0.6 MB are all a frame uploads.
-    func before(_ commands: any MTLCommandBuffer, _ frame: WorldFrame, _ world: WorldContext) {
-        // What a lost frame was to copy is not there: it is read once more.
-        let gone = world.gpu.ring.lost(&told)
-        if !gone.isEmpty { for k in kinds where gone.contains(moved) || k.made.contains(where: gone.contains) { leave(k, world) } }
-        for k in kinds where k.born != nil && frame.time - k.born! > 0.4 {
+    func before(_ commands: any MTLCommandBuffer, _ world: WorldContext) {
+        for k in kinds where k.born != nil && now - k.born! > Self.comes + 0.1 {
             // (the shaders' clock begins anew every hour: from here on it does not matter)
             k.born = nil
             for n in k.cars { cars[n].born = -10 }
             isStale = true
         }
-        defer { if isStale { write() } }
-        guard let k = kinds.first(where: { $0.state == .copying }), let head = k.head, !k.waiting.isEmpty, let e = commands.makeBlitCommandEncoder() else { return }
-        defer { e.endEncoding() }
-        if grown > texture?.arrayLength ?? 0 {
-            guard let t = make(grown) else { later(k, frame, world); return }
-            if let old = texture { for l in 0..<old.mipmapLevelCount {
-                let side = max(1, VehicleModel.page >> l)
-                for i in 0..<old.arrayLength { e.copy(from: old, sourceSlice: i, sourceLevel: l, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: side, height: side, depth: 1), to: t, destinationSlice: i, destinationLevel: l, destinationOrigin: MTLOrigin()) }
-            } }
-            (texture, moved) = (t, world.gpu.ring.frame)
+        defer { if isStale { write(world.gpu.ring) } }
+        guard let k = kinds.first(where: { $0.state == .copying }), let o = k.coming, let slice = k.slice else { return }
+        if k.made.count < k.pages.count {
+            let layer = k.pages[k.made.count]
+            guard let piece = pieces[layer / VehicleModel.layers], let e = commands.makeBlitCommandEncoder() else { return }
+            var at = o.head.pages[..<k.made.count].reduce(0) { $0 + VehicleModel.bytes($1) }
+            for (l, n) in o.head.pages[k.made.count].levels.enumerated() {
+                let side = VehicleModel.page >> l, row = (side + VehicleModel.block - 1) / VehicleModel.block * 16
+                e.copy(from: o.pages, sourceOffset: at, sourceBytesPerRow: row, sourceBytesPerImage: n, sourceSize: MTLSize(width: side, height: side, depth: 1), to: piece, destinationSlice: layer % VehicleModel.layers, destinationLevel: l, destinationOrigin: MTLOrigin())
+                at += n
+            }
+            e.endEncoding()
+            k.made.append(world.gpu.ring.frame)
         }
-        let i = k.pages.count - k.waiting.count, bytes = k.waiting[0]
-        guard let texture, let b = room(bytes.count, world) else { later(k, frame, world); return }
-        k.waiting.removeFirst()
-        k.made.append(world.gpu.ring.frame)
-        bytes.withUnsafeBytes { b.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
-        var at = 0
-        for (l, n) in head.pages[i].levels.enumerated() where l < texture.mipmapLevelCount {
-            let side = VehicleModel.page >> l, row = (side + VehicleModel.block - 1) / VehicleModel.block * 16
-            e.copy(from: b, sourceOffset: at, sourceBytesPerRow: row, sourceBytesPerImage: n, sourceSize: MTLSize(width: side, height: side, depth: 1), to: texture, destinationSlice: k.pages[i], destinationLevel: l, destinationOrigin: MTLOrigin())
-            at += n
+        guard k.made.count == k.pages.count else { return }
+        let born = Float(now.truncatingRemainder(dividingBy: 3600))
+        for (c, p) in zip(o.head.cars, o.places) {
+            guard let q = k.names.firstIndex(of: c.name) else { continue }
+            func four(_ a: [Float]?) -> SIMD4<Float> { a.map { SIMD4($0[0], $0[1], $0[2], $0[3]) } ?? .zero }
+            let f = c.faces, n = k.cars[q]
+            func inBuffer(_ l: Level) -> Level { Level(corners: slice.offset + l.corners, numbers: slice.offset + l.numbers, count: l.count) }
+            levels[n] = (inBuffer(p[0]), inBuffer(p[1]))
+            cars[n] = Car(side: four(f.side), left: four(f.left ?? f.side), front: four(f.front), rear: four(f.rear), roof: four(f.roof), size: SIMD4(c.length, c.width, c.height, c.floor),
+                          join: SIMD4(c.join[0], c.join[1], c.join[2], c.lean), turns: SIMD4(c.turns.map { $0.x + Array(repeating: 0, count: 4 - $0.x.count) } ?? [0, 0, 0, 0]), page: Float(k.pages[c.page]), born: born, turnsAt: c.turns?.z ?? 0)
         }
-        guard k.waiting.isEmpty else { return }
-        let born = Float(frame.time.truncatingRemainder(dividingBy: 3600))
-        for (i, c) in head.cars.enumerated() { if let q = k.names.firstIndex(of: c.name) { cars[k.cars[q]].page = Float(k.pages[head.cars[i].page]); cars[k.cars[q]].born = born } }
-        (k.state, k.head, k.born, isStale) = (.there, nil, frame.time, true)
+        (k.state, k.coming, k.born, isStale) = (.there, nil, now, true)
     }
 
-    /// There is no memory for it now: it is tried again after a pause, and no frame is asked for until then.
-    private func later(_ k: Kind, _ frame: WorldFrame, _ world: WorldContext) {
-        leave(k, world)
-        k.tried = frame.time
-    }
+    /// Another part needs memory: what has not been seen for a while goes.
+    func makeRoom(_ world: WorldContext) { for k in kinds where now - k.seen > idle { leave(k, world) } }
 
-    /// A buffer no frame reads any more.
-    private func room(_ bytes: Int, _ world: WorldContext) -> (any MTLBuffer)? {
-        let now = world.gpu.ring.frame, done = world.gpu.ring.finished
-        if let i = staging.firstIndex(where: { $0.frame <= done && $0.buffer.length >= bytes }) { staging[i].frame = now; return staging[i].buffer }
-        guard let b = world.gpu.device.makeBuffer(length: bytes, options: .storageModeShared) else { return nil }
-        staging.append((b, now))
-        return b
-    }
-
-    /// What has not been seen for a while goes; all of it when nobody sees the world.
-    func makeRoom(_ world: WorldContext) {
-        let now = kinds.map(\.seen).max() ?? 0
-        for k in kinds where !world.isSeen || now - k.seen > Self.idle { leave(k, world) }
-    }
-
-    /// The same, and with it what is only there for the copying. (Frames on their way keep the buffers and the texture they read.)
+    /// The system does, or the map rests: all goes that was not in the last picture, and with it the pieces nothing is left in. (Frames on their way keep those they read.)
     func shrink(_ world: WorldContext) {
-        makeRoom(world)
-        staging = []
-        if !world.isSeen { (texture, taken, leaving, grown) = (nil, [], [], Self.first) }
+        for k in kinds where !world.isSeen || k.seen < now { stop(k); leave(k, world); k.needs = nil }
+        for (p, piece) in pieces.enumerated() where piece != nil {
+            let own = p * VehicleModel.layers..<(p + 1) * VehicleModel.layers, going = Set(leaving.map(\.layer))
+            guard own.allSatisfy({ !taken[$0] || going.contains($0) }) else { continue }
+            pieces[p] = nil
+            for i in own { taken[i] = false }
+            leaving.removeAll { own.contains($0.layer) }
+        }
+        // (one that could not be read may be the next time)
+        if !world.isSeen { for k in kinds where k.state == .broken { k.state = .none } }
     }
 }

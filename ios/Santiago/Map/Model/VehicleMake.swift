@@ -26,7 +26,7 @@ nonisolated final class VehicleMakes {
             let plain = VehicleMake.of(mode: mode, category: category, operator: owner, name: name)
             return own.isEmpty ? [plain] : own.map { m in
                 var m = m
-                (m.rail, m.road) = (plain.rail, plain.road)
+                (m.rail, m.road, m.hangs) = (plain.rail, plain.road, plain.hangs)
                 m.facesUp = mode == .funicular && m.parts.count == 1
                 return m
             }
@@ -70,6 +70,8 @@ nonisolated struct VehicleMake: Hashable, Sendable {
     var looks: [Look] = []
     /// A funicular's car: its model's front is the end uphill, also when it goes down.
     var facesUp = false
+    /// A cabin on a rope: it stays level, however steep its way.
+    var hangs = false
 
     /// Whether it goes up, by how high its rear and its front are; where the way is nearly level, as `before`.
     static func climbs(rear: Double, front: Double, length: Double, before: Bool) -> Bool { abs(front - rear) < 0.03 * length ? before : front > rear }
@@ -114,7 +116,8 @@ nonisolated struct VehicleMake: Hashable, Sendable {
         case .rack: return VehicleMake(parts: [24, 24], width: 2.65, cabs: 2, gap: 0.8)
         // (about the Polybahn's; two of them pass each other in loops whose tracks are 2.3 m apart)
         case .funicular: return VehicleMake(parts: [8.8], width: 2.2, cabs: 2, gap: 0)
-        case .cableway: return VehicleMake(parts: [8], width: 3, cabs: 2, gap: 0, rail: false)
+        case .cableway: return VehicleMake(parts: [8], width: 3, cabs: 2, gap: 0, rail: false, hangs: true)
+        case .lift: return VehicleMake(parts: [1.8], width: 1.8, cabs: 2, gap: 0, rail: false, hangs: true)
         case .boat: return VehicleMake(parts: [50], width: 9, cabs: 1, gap: 0, rail: false)
         case .bus, .onDemand:
             return VehicleMake(parts: matches(op, "PostAuto|CarPostal|AutoPostale") ? [12] : [10.5, 7.2], width: 2.55, cabs: 1, gap: 0.6, rail: false, road: true)

@@ -112,7 +112,7 @@ RIGI = Look('#f0f1f0', door=GOLD, paint=rigi_paint, after=rigi_after, roof='#d3d
 
 
 @vehicle('rigi-bhe46', px=44)
-def rigi(v): sister(v, 'end', 16.4, RIGI, W=2.65, H=3.75, Z0=0.4, sect=[(1.22, 0.4), (1.325, 0.62, 0.05), (1.325, 2.95, 0.06), (1.02, 3.6, 0.06), (0.9, 3.72, 0.05), (0, 3.75)], nose=Nose(top=[(0, 3.3), (0.25, 3.75)], low=[(0, 0.75), (0.35, 0.45)], wide=[(0, 0.88), (0.25, 1)], rings=3, straight=True), front=rigi_front, glass=False, win=row(0.3, 4.7, 2) + row(8.6, 13.9, 3), doors=[6.56], zwin=(1.82, 2.96), bogies=(0.4, 13.2), base=2.0, wheel=0.76, gauge=1.435, pans=[(3.0, True)], n=4)
+def rigi(v): sister(v, 'end', 16.4, RIGI, W=2.65, H=3.75, Z0=0.4, sect=[(1.22, 0.4), (1.325, 0.62, 0.05), (1.325, 2.95, 0.06), (1.02, 3.6, 0.06), (0.9, 3.72, 0.05), (0, 3.75)], nose=Nose(top=[(0, 3.3), (0.25, 3.75)], low=[(0, 0.75), (0.35, 0.45)], wide=[(0, 0.88), (0.25, 1)], rings=3, straight=True), front=rigi_front, glass=False, win=row(0.3, 4.7, 2) + row(8.6, 13.9, 3), doors=[6.56], zwin=(1.82, 2.96), bogies=(-0.25, 13.2), base=2.0, wheel=0.76, gauge=1.435, pans=[(3.0, True)], n=4)
 
 
 # -- Rigi, the older trains: red from Vitznau, blue and white from Arth-Goldau
@@ -208,7 +208,7 @@ HEID = Look('#f1f2f2', door=AR, paint=rhb_paint, band=(1.64, 2.92, '#22272b'), a
 
 
 @vehicle('ab-bdeh36', px=48)
-def heiden(v): sister(v, 'end', 13.4, HEID, H=3.75, nose=leaning(3.75, 0.85), front=face(glass=((-1.06, 1.68, 1.06, 1.68), (0.96, 2.96)), lamps=((0.86, 1.3),), square=(0.3, 0.17), foot=(0.7, '#4a4f54')), glass=False, win=row(0.6, 4.4, 2) + row(6.4, 10.8, 3), doors=[5.4], bogies=(0.6, 10.2), pans=[(2.8, True)], n=3, gauge=1.435)
+def heiden(v): sister(v, 'end', 13.4, HEID, H=3.75, nose=leaning(3.75, 0.85), front=face(glass=((-1.06, 1.68, 1.06, 1.68), (0.96, 2.96)), lamps=((0.86, 1.3),), square=(0.3, 0.17), foot=(0.7, '#4a4f54')), glass=False, win=row(0.6, 4.4, 2) + row(6.4, 10.8, 3), doors=[5.4], bogies=(-0.25, 10.2), pans=[(2.8, True)], n=3, gauge=1.435)
 
 
 # -- Rheineck - Walzenhausen: one small car of 1958

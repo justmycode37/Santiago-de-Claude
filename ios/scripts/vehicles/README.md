@@ -8,6 +8,7 @@ PY=$(ios/scripts/vehicles/setup.sh)
 $PY ios/scripts/vehicles/make.py sbb-rabe511 --quick      # builds what has this in its name, and the lists
 $PY ios/scripts/vehicles/look.py rabe511-6 --out /tmp/a.png    # draws it with the app's own shaders
 $PY ios/scripts/vehicles/look.py rabe511-6 --side --out /tmp/b.png   # only the side, long
+$PY ios/scripts/vehicles/look.py others-stoos/car --slope 90 --out /tmp/d.png   # on a track that climbs by 90 in 100
 $PY ios/scripts/vehicles/look.py zvb-solo post-solo --row --out /tmp/c.png   # several beside each other
 $PY ios/scripts/vehicles/make.py --fleet                  # only the lists, checked against the timetable
 ```
@@ -38,6 +39,9 @@ def kiss(v):
 - **Which face takes which picture** goes by where it looks: a windscreen that leans back a lot counts as roof from `roof_from` (0.72 = 46° from upright… raise it to 0.8–0.9 for flat noses, so that the windscreen is painted from `front`), a rounded corner as front from `front_from`.
 - **Budget**: at most 3000 / 520 triangles a car (near / middle), a car of 65 m at most, and one page of 1024 × 1024 pixels for a whole type where it can be: lower `px` until it fits (36–40 for trains of 25 m, 44–60 for trams and buses). Similar cars share a model: coaches that differ only in a detail nobody sees from 200 m are one.
 - **Roofs count most**: the map looks down on them. Give them their real colour, air conditioning, converters, pantographs, walkways.
+- **Bogies**: `c.bogie(x)`. At an end of the car (x = -0.2: the middle of the joint, half of the formation's `gap`) it is one that two cars share: each car draws the half on its own side, so it does not matter which one comes next, or which way round. A car without a cab gets the
+  other end's, too, unless you say `both=False`. Give both neighbours the same `base` and `wheel`. `whole=True`: this car alone brings all of it. The lists are only made without an error when at each joint of each formation there is exactly one shared bogie, or none, and no two bogies lie in one another.
+- **What stays level** on a slope, like the drums of the Stoosbahn: `with c.level(x, z):` round what is added, the axle's place. Four a car at most, all at one height.
 - **Colours**: the paint's own, as in a data sheet or in even light. The app calms them a little. No logos, no lettering, no word marks, no numbers: the bare shapes and stripes of a livery only.
 - **Nothing copied**: dimensions and photographs are looked at, never traced into files or used as textures.
 

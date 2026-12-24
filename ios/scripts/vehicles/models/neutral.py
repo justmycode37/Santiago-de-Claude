@@ -36,9 +36,9 @@ def regional_end(v):
 def regional_mid(v, name, pantograph):
     c = v.car(name, 16.4, FW, FH, FZ); walls(c); c.side.glazing(0.6, 15.8, 1.95, 2.95, posts=(2.5, 6.4, 8.2, 10.0, 13.9))
     for x in (4.4, 12.0): c.door(x, 0.55, 2.75, wide=1.3, colour=INNER, pane=(0.9, 0.2))
-    c.body(FLAT); c.under(2.6, 13.8, z=0.3); c.gear(6.4, 9.8, 1.9, 0.24)
+    c.body(FLAT); c.bogie(-0.15, base=2.7); c.under(2.6, 13.8, z=0.3); c.gear(6.4, 9.8, 1.9, 0.24)
     if pantograph: c.pantograph(2.6, z=FH + 0.1); c.gear(11.4, 14.4, 1.7, 0.2)
-    else: c.bogie(-0.15, base=2.7); c.gear(2.0, 4.6, 1.7, 0.2); c.gear(11.4, 14.0, 1.7, 0.2)
+    else: c.gear(2.0, 4.6, 1.7, 0.2); c.gear(11.4, 14.0, 1.7, 0.2)
 
 
 @vehicle('neutral-regional', px=40)

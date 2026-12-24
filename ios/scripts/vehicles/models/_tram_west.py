@@ -35,7 +35,7 @@ def sides(c, right, left=None):
     if left: left(c.left)
 
 
-def bogie(c, x, base=1.8, wheel=0.62, gauge=1.0): return c.bogie(x, base=base, wheel=wheel, gauge=gauge, outside=False, length=base + 0.8)
+def bogie(c, x, base=1.8, wheel=0.62, gauge=1.0, **k): return c.bogie(x, base=base, wheel=wheel, gauge=gauge, outside=False, length=base + 0.8, **k)
 
 
 def cover(s, x, half=1.05, z0=0.42, z1=0.80, colour='#00000048', w=0.025):

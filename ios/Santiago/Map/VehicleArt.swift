@@ -30,6 +30,9 @@ enum VehicleArt {
         override func isEqual(_ o: Any?) -> Bool { (o as? Key)?.car == car }
     }
 
+    /// Whether that picture is drawn already.
+    static func has(_ car: Car) -> Bool { cache.object(forKey: Key(car)) != nil }
+
     static func image(_ car: Car) -> UIImage {
         let key = Key(car)
         if let hit = cache.object(forKey: key) { return hit }

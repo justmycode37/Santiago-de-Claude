@@ -71,8 +71,8 @@ def m1(v):
         f.rect(-2, 1.06, -0.92, 1.30, NAVY); f.rect(1.02, 1.06, 2, 1.56, NAVY); f.rect(-2, 0.93, 2, 0.96, '#5c6166')
         for k in (-1, 1): f.circle(k * 1.0, 0.76, 0.125, '#8b9094')
         c.body(RAIL, nose=SQUARE, front_from=0.6, end=0.03); c.lamps([(1.0, 0.76)], r=0.095); c.coupler(z=0.66, out=0.42, size=0.26)
-        bogie(c, L - 4.0, base=2.1, wheel=0.74, gauge=1.435); c.under(L - 10.8, L - 5.8, wide=2.2, z=0.24); c.gear(-0.56, 0.02, 2.30, 2.66, z=0.60, colour='#4b4f52', bevel=0.08); c.gear(6.6, 9.4, 1.7, 0.26, colour='#aeb3b6'); c.gear(L - 3.3, L - 1.9, 1.5, 0.20, colour=shade(NAVY, 0.9))
-        if name == 'pan': bogie(c, 0.0, base=2.1, wheel=0.74, gauge=1.435); c.pantograph(2.2, z=MH + 0.14, reach=5.5, colour='#4a4e52', wide=1.6); c.gear(3.6, 5.2, 1.4, 0.24, colour=GEAR)
+        bogie(c, -0.55, base=2.1, wheel=0.74, gauge=1.435); bogie(c, L - 4.0, base=2.1, wheel=0.74, gauge=1.435); c.under(L - 10.8, L - 5.8, wide=2.2, z=0.24); c.gear(-0.56, 0.02, 2.30, 2.66, z=0.60, colour='#4b4f52', bevel=0.08); c.gear(6.6, 9.4, 1.7, 0.26, colour='#aeb3b6'); c.gear(L - 3.3, L - 1.9, 1.5, 0.20, colour=shade(NAVY, 0.9))
+        if name == 'pan': c.pantograph(2.2, z=MH + 0.14, reach=5.5, colour='#4a4e52', wide=1.6); c.gear(3.6, 5.2, 1.4, 0.24, colour=GEAR)
         else: c.gear(1.0, 4.2, 1.6, 0.26, colour=GEAR)
 
 

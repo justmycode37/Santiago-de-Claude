@@ -33,14 +33,14 @@ def index():
     """The cars of all files, in an order that only grows with what is added: the app knows their sizes without opening a file."""
     cars = []
     for p in sorted(OUT.glob('*.svm')):
-        h = head(p); cars += [{'id': f"{h['id']}/{c['name']}", 'length': c['length'], 'width': c['width'], 'height': c['height'], 'cabs': c['cabs'], 'doors': c['doors'], 'tone': c.get('tone', 'c8cacc')} for c in h['cars']]
+        h = head(p); cars += [{'id': f"{h['id']}/{c['name']}", 'length': c['length'], 'width': c['width'], 'height': c['height'], 'cabs': c['cabs'], 'doors': c['doors'], 'tone': c.get('tone', 'c8cacc'), 'bogies': c.get('bogies', []), 'shared': c.get('shared', [0, 0])} for c in h['cars']]
     return cars
 
 
 def lists(cars):
     """Both lists, one right after the other: the lines' table names the cars by their number."""
     import fleet_table; new = OUT / 'fleet.new'; code = fleet_table.make(cars, new)
-    (OUT / 'vehicles.json').write_text('{"cars":[\n' + ',\n'.join(json.dumps(c, separators=(',', ':')) for c in cars) + '\n]}\n'); new.rename(OUT / 'fleet.json'); return code
+    (OUT / 'vehicles.json').write_text('{"cars":[\n' + ',\n'.join(json.dumps({k: v for k, v in c.items() if k not in ('bogies', 'shared')}, separators=(',', ':')) for c in cars) + '\n]}\n'); new.rename(OUT / 'fleet.json'); return code
 
 
 if __name__ == '__main__':

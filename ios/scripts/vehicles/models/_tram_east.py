@@ -13,8 +13,8 @@ def sides(c, paint):
     for s, side in ((c.side, 'right'), (c.left, 'left')): paint(s, side)
 
 
-def bogie(c, x, base=1.8, wheel=WHEEL):
-    c.bogie(x, base=base, wheel=wheel, gauge=GAUGE, frame='#33363a', outside=False, discs='#5d6165', length=base + 0.75)
+def bogie(c, x, base=1.8, wheel=WHEEL, **k):
+    c.bogie(x, base=base, wheel=wheel, gauge=GAUGE, frame='#33363a', outside=False, discs='#5d6165', length=base + 0.75, **k)
 
 
 def cover(s, x, half, z0, z1, colour=None):

@@ -21,13 +21,14 @@ enum TrafficShader {
         float width [[flat]];
         /// How far it looks ahead, -1…1: for which of a model's pictures it shows.
         float ahead;
+        uint mix [[flat]];
     };
 
     /// A box whose upright edges are round, more so where a cab is, and whose roof goes over into its sides: all of it worked out from the number of the corner.
     /// `which`: the coaches of this draw.
     vertex Out coachVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]], const device Coach* coaches [[buffer(3)]],
                            const device Car* cars [[buffer(5)]], const device ushort* which [[buffer(6)]], constant float& hidden [[buffer(7)]], constant uint& round [[buffer(8)]]) {
-        Coach c = coaches[which[i]];
+        Coach c = coaches[which[i] & kWhich];
         float3 a = t.at(c.rear), b = t.at(c.front), way = b - a;
         float len = max(length(way), 0.01);
         float3 u = way / len, r = normalize(float3(u.y, -u.x, 0) + float3(1e-6, 0, 0)), up = cross(r, u);
@@ -74,6 +75,8 @@ enum TrafficShader {
         o.there = float(c.colour >> 24) / 255;
         o.flags = c.flags; o.doors = c.doors;
         o.width = c.width; o.ahead = isRoof ? 0 : out.y;
+        // (what is hidden is a plain shape however much of another one stands in the open)
+        o.mix = hidden > 0 ? 255 : mixOf(c, which[i]);
         o.at = clipOf(w, o.p);
         // It stands on the land, whose mesh is a little off, or on tracks that do the same.
         o.at = forward(o.at, o.p, c.before);
@@ -83,7 +86,7 @@ enum TrafficShader {
     struct Seen { float4 colour [[color(0)]]; uint samples [[sample_mask]]; };
 
     /// A model from far away: its pictures on the box; `plain` as long as they are not there. Or the rubber between two cars.
-    inline float3 pictured(constant World& w, Out in, float3 n, float3 plain, Car m, texture2d_array<float> pages) {
+    inline float3 pictured(constant World& w, Out in, float3 n, float3 plain, Car m, Pages pages) {
         if (in.flags & kJoint || in.along > in.len) return (w.dark > 0 ? float3(0.15, 0.155, 0.16) : float3(0.30, 0.31, 0.32)) * (1 - w.sun.w * (0.5 - 0.5 * dot(n, w.sun.xyz)));
         float turn = in.flags & kTurned ? -1 : 1;
         // Along it from its own rear, across to its left, and down from the roof: 0…1.
@@ -97,13 +100,14 @@ enum TrafficShader {
         else { r = in.right * turn > 0 ? m.side : m.left; q = at.xz; }
         // (a little inside the picture: beyond its edge begins another one)
         float2 rim = min(1.0 / 1024, (r.zw - r.xy) / 2);
-        float4 t = pages.sample(paints, clamp(mix(r.xy, r.zw, q), r.xy + rim, r.zw - rim), uint(max(m.page, 0.0)), level(log2(max(points, 1e-3))));
+        uint page = uint(max(m.page, 0.0));
+        float4 t = pages[page / kLayers].sample(paints, clamp(mix(r.xy, r.zw, q), r.xy + rim, r.zw - rim), page % kLayers, level(log2(max(points, 1e-3))));
         if (m.page < 0) return plain;
         return mix(plain, painted(w, t.rgb, t.a, n, in.p, 1), freshOf(w, m));
     }
 
     /// `hidden`: this draw is of what something stands before, and how much of that is seen; 0: of what is in the open.
-    fragment Seen coachFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& hidden [[buffer(2)]], const device Car* cars [[buffer(5)]], texture2d_array<float> pages [[texture(4)]]) {
+    fragment Seen coachFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], constant float& hidden [[buffer(2)]], const device Car* cars [[buffer(5)]], Pages pages [[texture(4)]]) {
         float3 n = normalize(in.n), c = in.colour;
         bool isModel = hidden == 0 && in.flags >> 16;
         if (isModel) c = unpainted(w);
@@ -132,7 +136,7 @@ enum TrafficShader {
             // (one strength for all, also for those that are only half there in the open; those that step back stay as faint as they are)
             if (!(in.flags & kAside)) there = min(1.0, in.flags & kFaded ? 2 * there : there) * hidden;
         }
-        return { softly(hazed(w, c, in.p), isModel ? 0 : 0.35), samplesOf(there, in.at) };
+        return { softly(hazed(w, c, in.p), isModel ? 0 : 0.35), samplesOf(there, in.at) & partOf(in.mix, in.at) };
     }
     """
 }

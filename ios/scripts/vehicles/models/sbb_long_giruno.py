@@ -23,12 +23,12 @@ def gear(c, a, b):
 
 
 def middle(v, name, restaurant=False, pantograph=False):
-    """Its bogie is the one it shares with the car behind it (none under the restaurant's ends, which its neighbours bring)."""
+    """It rests on the bogies it shares with the cars behind and before it."""
     c = v.car(name, 17.1, W, H, Z0); livery(c); dark_ends(c)
     if restaurant: c.side.rect(-1, 1.0, 20, 3.42, RED); glass(c, 1.2, 15.9, 8)
     else: glass(c, 0.75, 7.95, 4); glass(c, 9.15, 16.35, 4); door(c, 8.55)
     c.body(PROFILE, roof_from=0.8)
-    if not restaurant: c.bogie(-0.2, base=2.7)
+    c.bogie(-0.2, base=2.7)
     c.under(2.2, 14.9, z=0.22)
     if pantograph: c.pantograph(4.4, z=H + 0.1); c.gear(7.4, 9.8, 1.2, 0.2, colour='#8f959a'); gear(c, 11.2, 15.6)
     else: gear(c, 1.4, 6.0); gear(c, 11.1, 15.7)

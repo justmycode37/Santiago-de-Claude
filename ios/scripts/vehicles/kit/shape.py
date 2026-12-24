@@ -55,7 +55,8 @@ class Nose:
 
 class Mesh:
     """Triangles with what the app needs of each corner. `mat`: 0 the painted picture, 1 one plain colour, 2 and 3 lamps at the front and at the rear."""
-    def __init__(self): self.parts = []
+    #: Which parts turn about an axle to stay level: {number of the part: which axle, from 1}
+    def __init__(self): self.parts, self.turns = [], {}
 
     def add(self, P, F, mat, uv=None, colour=None, gloss=0.0, shade=None, crease=38, N=None):
         P, F = np.asarray(P, float), np.asarray(F, int).reshape(-1, 3)

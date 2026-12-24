@@ -1,5 +1,5 @@
 {"formations": {
-  "traverso-8": {"cars": ["sob-traverso/cab<", "sob-traverso/mid<", "sob-traverso/pan<", "sob-traverso/inner<", "sob-traverso/inner", "sob-traverso/pan", "sob-traverso/mid", "sob-traverso/cab"], "gap": 0.4},
+  "traverso-8": {"cars": ["sob-traverso/cab<", "sob-traverso/mid<", "sob-traverso/pan<", "sob-traverso/inner", "sob-traverso/inner<", "sob-traverso/pan", "sob-traverso/mid", "sob-traverso/cab"], "gap": 0.4},
   "sob-flirt3-4": {"cars": ["sob-flirt3/cab<", "sob-flirt3/mid<", "sob-flirt3/mid", "sob-flirt3/cab"], "gap": 0.4},
   "mika-6": {"cars": ["bls-mika/cab<", "bls-mika/mid<", "bls-mika/pan<", "bls-mika/pan", "bls-mika/mid", "bls-mika/cab"], "gap": 0.4},
   "mika-s-6": {"cars": ["bls-mika-s/cab<", "bls-mika-s/mid<", "bls-mika-s/pan<", "bls-mika-s/pan", "bls-mika-s/mid", "bls-mika-s/cab"], "gap": 0.4},

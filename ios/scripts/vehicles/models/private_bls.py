@@ -26,7 +26,7 @@ def nina_cab(v, white, band, low, face, doors, top, stripe):
     f.fill(face); f.poly([(-1.16, 1.92, 0.1), (1.16, 1.92, 0.1), (1.08, 3.3, 0.1), (-1.08, 3.3, 0.1)], BLACK); f.poly([(-1.05, 2.02, 0.08), (1.05, 2.02, 0.08), (0.99, 2.9, 0.08), (-0.99, 2.9, 0.08)], GLASS, glass=1); f.rect(-0.62, 3.0, 0.62, 3.2, '#a9c23a', r=0.02)
     if face != low: f.band(-1, 1.86, white); f.poly([(-1.25, 1.62, 0.1), (1.25, 1.62, 0.1), (1.35, 0.95, 0.1), (-1.35, 0.95, 0.1)], low); f.band(3.36, 9, stripe)
     f.rect(-0.62, 0.78, 0.62, 1.34, '#17191b', r=0.06); f.band(-1, 0.78, '#3f4448' if face != low else '#d5d8da'); f.rect(-0.62, 0.7, 0.62, 1.3, '#17191b', r=0.06); f.rect(-0.2, 3.44, 0.2, 3.62, '#2a2e31', r=0.03); c.roof.rect(L - 1.9, -2, L + 1, 2, top if face != low else face)
-    ends(s, L, L - 4.0); c.body(NPROFILE, nose=NNOSE, front_from=0.5, roof_from=0.86); c.lamps([(0.98, 1.4)], r=0.11, n=8); c.lamps([(0, 3.5)], r=0.07, n=6); c.coupler(1.02, out=0.3, size=0.36); c.bogie(L - 4.0, base=2.3, wheel=0.75); c.under(1.8, L - 5.8, z=0.24)
+    ends(s, L, L - 4.0); c.body(NPROFILE, nose=NNOSE, front_from=0.5, roof_from=0.86); c.lamps([(0.98, 1.4)], r=0.11, n=8); c.lamps([(0, 3.5)], r=0.07, n=6); c.coupler(1.02, out=0.3, size=0.36); c.bogie(-0.2, base=2.3, wheel=0.75); c.bogie(L - 4.0, base=2.3, wheel=0.75); c.under(1.8, L - 5.8, z=0.24)
     roof(c, ((1.2, 5.0, 1.7, 0.2), (6.0, 10.0, 1.7, 0.2), (10.8, 13.4, 1.6, 0.16)), trough='#8a9095', b=13.8, gear='#a7adb1')
 
 
@@ -64,7 +64,7 @@ def loetschberger(v):
     f.poly([(-0.86, 1.72, 0.05), (0.86, 1.72, 0.05), (0.8, 1.24, 0.05), (-0.8, 1.24, 0.05)], GREEN); f.rect(-0.62, 0.62, 0.62, 1.24, '#17191b', r=0.05); f.band(-1, 0.6, '#3f4448')
     for q in (-1, 1): f.poly([(q * 0.84, 1.36, 0.06), (q * 1.3, 1.36, 0.08), (q * 1.3, 1.76, 0.08), (q * 0.84, 1.68, 0.06)], '#17191b')
     c.roof.rect(L - 2.2, -0.98, L + 1, 0.98, '#1c2024'); ends(s, L, L - 4.1); c.body(LPROFILE, nose=LNOSE, front_from=0.5, roof_from=0.87); c.lamps([(1.0, 1.55)], r=0.095, n=8); c.lamps([(0, 3.66)], r=0.07, n=6); c.coupler(0.95, out=0.25, size=0.36); pods(c, y=1.0, z=0.95, wide=0.34, high=0.3, out=0.18)
-    c.bogie(L - 4.1, base=2.3, wheel=0.75); c.under(1.8, L - 5.9, z=0.24); roof(c, ((1.2, 5.0, 1.7, 0.2), (6.0, 10.0, 1.7, 0.2), (10.8, 13.4, 1.6, 0.16)), trough='#7b8186', b=13.9, gear='#8d9397')
+    c.bogie(-0.2, base=2.3, wheel=0.75); c.bogie(L - 4.1, base=2.3, wheel=0.75); c.under(1.8, L - 5.9, z=0.24); roof(c, ((1.2, 5.0, 1.7, 0.2), (6.0, 10.0, 1.7, 0.2), (10.8, 13.4, 1.6, 0.16)), trough='#7b8186', b=13.9, gear='#8d9397')
     L = 13.95; c = v.car('mid', L, LW, LH, LZ); loe_wall(c, -1, L + 1, (L / 2,), L - 0.05); ends(c.side, L, None); c.body(LPROFILE, n=3); c.bogie(-0.2, base=2.3, wheel=0.75); c.under(1.8, L - 1.8, z=0.24); roof(c, ((4.6, 8.4, 1.7, 0.2), (9.2, 12.8, 1.7, 0.2)), gear='#8d9397'); c.pantograph(2.0, z=LH + 0.12)
 
 

@@ -1,4 +1,5 @@
 """A vehicle's cars: each a body with its painted faces, and what is on, under and beside it. See ../README.md."""
+from contextlib import contextmanager
 import numpy as np
 from . import shape as S
 from .paint import Canvas, shade
@@ -28,7 +29,9 @@ class Car:
     def __init__(self, v, name, length, width, height, z0, px, join=None):
         self.v, self.name, self.length, self.width, self.height, self.z0, self.px = v, name, float(length), float(width), float(height), float(z0), min(px, 1010 / length)
         px = self.px; L, w = self.length, self.width / 2; self.side, self.left = Canvas(0, L, z0, height, px), Canvas(0, L, z0, height, px); self.front, self.rear = Canvas(-w, w, z0, height, px), Canvas(-w, w, z0, height, px); self.roof = Canvas(0, L, -w, w, px, '#a9adb0')
-        self.mesh = [S.Mesh(), S.Mesh()]; self.doors = []; self.shell = None; self.lean = 0.0
+        self.mesh = [S.Mesh(), S.Mesh()]; self.doors = []; self.shell = None; self.lean = 0.0; self.nose = self.tail = None
+        #: Its own bogies (where, metres between the axles); whether it shares one with the next car at its rear and at its front; what stays level (`level`).
+        self.bogies, self.shared, self.turns = [], [0, 0], []
         #: What joins it to the next car: how wide, from which height to which (None: as wide as rubber gangways of coaches are). False: nothing.
         self.join = join
 
@@ -72,6 +75,12 @@ class Car:
         u = (v2[:, 0] * v1[:, 1] - v1[:, 0] * v2[:, 1]) / d; w = (v0[:, 0] * v2[:, 1] - v2[:, 0] * v0[:, 1]) / d; hit = ok & (u >= -1e-6) & (w >= -1e-6) & (u + w <= 1 + 1e-6); x = A[:, 0] + u * (B[:, 0] - A[:, 0]) + w * (C[:, 0] - A[:, 0])
         return float(x[hit].max() if front else x[hit].min()) if hit.any() else (self.length if front else 0.0)
 
+    @contextmanager
+    def level(self, x, z):
+        """What is added meanwhile stays level however steep the way is, and turns about an axle at (x, z). Four a car at most, all at the same height."""
+        self.turns.append((float(x), float(z))); n = [len(m.parts) for m in self.mesh]; yield
+        for m, k in zip(self.mesh, n): m.turns.update({i: len(self.turns) for i in range(k, len(m.parts))})
+
     # -- lamps
     def lamps(self, places, r=0.09, front=True, n=10, bar=None):
         """Lamps on an end, at [(y, z), ...] (y to the left; give one side, the other is the same): white while this end leads, red while it is the last. `bar` = (wide, high): flat strips."""
@@ -111,18 +120,27 @@ class Car:
         return self
 
     # -- below
-    def bogie(self, x, base=2.5, wheel=0.86, gauge=1.435, frame='#3b3e41', outside=True, discs='#6f7376', length=None):
-        """A bogie round x; `outside`: its frame hides half of the wheels, as with most coaches."""
-        g = gauge / 2 + 0.03
-        for dx in (-base / 2, base / 2):
-            for s in (-1, 1): P, F = S.disc((x + dx, s * (g + 0.06), wheel / 2), wheel / 2, 'y', s, 16, 0.13); self.add(P, F, discs)
-            P, F = S.bar((x + dx, -g, wheel / 2), (x + dx, g, wheel / 2), 0.16); self.add(P, F, DARK)
-        l = (length or base + 0.9) / 2; o = g + (0.2 if outside else -0.2)
-        for s in (-1, 1):
-            a, b = sorted((s * o, s * (o + 0.16))); P, F = S.box(x - l, x + l, a, b, wheel * 0.42, wheel * 0.95, 0.06, foot=True); self.add(P, F, frame)
-            if outside:
-                for dx in (-base / 2, base / 2): P, F = S.disc((x + dx, s * (o + 0.18), wheel / 2), 0.15, 'y', s, 8, 0.1); self.add(P, F, shade(frame, 1.35))
-        P, F = S.box(x - l * 0.95, x + l * 0.95, -g - 0.1, g + 0.1, 0.12, max(self.z0 + 0.05, wheel * 0.9), 0); self.add(P, F, DARK, lods=(1,)); P, F = S.box(x - 0.35, x + 0.35, -o, o, wheel * 0.4, max(self.z0 + 0.1, wheel * 0.8)); return self.add(P, F, DARK)
+    def bogie(self, x, base=2.5, wheel=0.86, gauge=1.435, frame='#3b3e41', outside=True, discs='#6f7376', length=None, both=None, whole=False):
+        """A bogie round x; `outside`: its frame hides half of the wheels, as with most coaches.
+        At an end of the car (x = -0.2, the middle of the joint) it is one that two cars share: each has the half on its own side, so it does not matter which car comes next and which way round it is. Without a cab
+        there is one at the other end, too; `both` says otherwise. `whole`: this car alone brings it, both halves (its neighbour comes in trains where it has none, too). `fleet_table.py` checks that the halves meet."""
+        L = self.length; ends = [x] if 0.7 <= x <= L - 0.7 else [x, L - x] if (not (self.nose or self.tail or whole) if both is None else both) else [x]; g = gauge / 2 + 0.03; l = (length or base + 0.9) / 2; o = g + (0.2 if outside else -0.2)
+        for x in ends:
+            half = 1 if x < 0.7 else -1 if x > L - 0.7 else 0; at = [d * base / 2 for d in (-1, 1) if d * half >= 0]
+            if half: self.shared[0 if half > 0 else 1] = [2 if whole else 1, round(float(-x if half > 0 else x - L), 2), base]
+            else: self.bogies.append((round(float(x), 2), base))
+            if whole: half, at = 0, [-base / 2, base / 2]
+            # (the halves go a little over the middle)
+            span = lambda q: (x - (0.08 if half > 0 else q), x + (0.08 if half < 0 else q))
+            for dx in at:
+                for s in (-1, 1): P, F = S.disc((x + dx, s * (g + 0.06), wheel / 2), wheel / 2, 'y', s, 16, 0.13); self.add(P, F, discs)
+                P, F = S.bar((x + dx, -g, wheel / 2), (x + dx, g, wheel / 2), 0.16); self.add(P, F, DARK)
+            for s in (-1, 1):
+                a, b = sorted((s * o, s * (o + 0.16))); P, F = S.box(*span(l), a, b, wheel * 0.42, wheel * 0.95, 0.06, foot=True); self.add(P, F, frame)
+                if outside:
+                    for dx in at: P, F = S.disc((x + dx, s * (o + 0.18), wheel / 2), 0.15, 'y', s, 8, 0.1); self.add(P, F, shade(frame, 1.35))
+            P, F = S.box(*span(l * 0.95), -g - 0.1, g + 0.1, 0.12, max(self.z0 + 0.05, wheel * 0.9), 0); self.add(P, F, DARK, lods=(1,)); P, F = S.box(*span(0.35), -o, o, wheel * 0.4, max(self.z0 + 0.1, wheel * 0.8)); self.add(P, F, DARK)
+        return self
 
     def under(self, x0, x1, wide=None, z=0.3, colour=DARK, lods=(0, 1), top=None):
         """What hangs between the bogies: a dark box."""

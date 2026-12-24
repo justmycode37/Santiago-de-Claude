@@ -16,6 +16,27 @@ def cars_of(spec, numbers, where, wrong):
     return out
 
 
+def bogies(cars, formation, gap, where):
+    """Two cars share the bogie between them, or each stands on its own: both have a half of it (or one has the whole of it) or neither has, the halves meet in the middle of the joint, and no two bogies lie in one place."""
+    wrong, at, end = [], 0.0, None
+    for n, turned in formation:
+        c = cars[n]; rear, front = c['shared'][::-1] if turned else c['shared']; L = c['length']; own = sorted((at + (L - x if turned else x), base) for x, base in c['bogies'])
+        if end is None and rear: wrong.append(f'{where}: {c["id"]} shares a bogie with nobody behind it')
+        if end is not None:
+            shares, last, before = end
+            halves = [q for q in (shares, rear) if q]; joint = f'{where}: between {before} and {c["id"]}'
+            if sum(q[0] for q in halves) not in (0, 2): wrong.append(f'{joint} {"only one of them has its half of the bogie" if len(halves) == 1 else "there are two bogies"}')
+            elif len(halves) == 2 and halves[0][2] != halves[1][2]: wrong.append(f'{joint} the axles of the bogie are {halves[0][2]} m and {halves[1][2]} m apart')
+            elif halves and abs(sum(q[1] for q in halves) * 2 / len(halves) - gap) > 0.21: wrong.append(f'{joint} the bogie is not in the middle: {[q[1] for q in halves]} in {gap} m')
+            if last and own and own[0][0] - last[0] < (own[0][1] + last[1]) / 2 + 0.5: wrong.append(f'{where}: the bogies of {before} and {c["id"]} lie in one another')
+        for x, base in (own[0], own[-1]) if own else ():
+            for s, e in ((rear, at), (front, at + L)):
+                if s and abs(x - e) < base + 0.5: wrong.append(f'{where}: {c["id"]} has a bogie of its own where it shares one')
+        end = (front, own[-1] if own else None, c['id']); at += L + gap
+    if end and end[0]: wrong.append(f'{where}: {end[2]} shares a bogie with nobody before it')
+    return wrong
+
+
 def words(x): return x.split() if isinstance(x, str) else list(x)
 
 
@@ -43,6 +64,7 @@ def make(cars, out):
             c = cars_of(q['cars'], numbers, f'{f.name}: {name}', wrong)
             if not c: continue
             first, last = cars[c[0][0]]['cabs'][c[0][1]], cars[c[-1][0]]['cabs'][1 - c[-1][1]]
+            wrong += bogies(cars, c, q.get('gap', 0.6), f'{f.name}: {name}')
             table['formations'][name] = {'cars': c, 'gap': q.get('gap', 0.6), 'cabs': q.get('cabs', 2 if first else 1)}
         for key, names in t.get('operators', {}).items():
             have = table['operators'].setdefault(key, []); have += [n for n in names if n not in have]

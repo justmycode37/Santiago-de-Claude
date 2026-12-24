@@ -2,6 +2,7 @@
 """Draws vehicles as the app does: look.py <formation, or a list of cars like "sbb-rabe511/end< sbb-rabe511/mid sbb-rabe511/end"> [more ...] --out picture.png
   Without more: a sheet of one formation: its front and its rear from near, its side, its roofs, and as the map shows it at zoom 19, 17.5 and 16, light and dark.
   --row     several formations beside each other, from the map's usual camera: do they belong together?
+  --slope P the track climbs by P in a hundred, seen from the side
   --side    only the sides, long and large (all cars, in rows of 80 m)
   --level N 0 the near shapes, 1 the middle ones, 2 the far box (else: what the app would take)"""
 import argparse, hashlib, json, math, re, subprocess, sys, tempfile
@@ -31,7 +32,7 @@ def cars(what, table, sizes):
 
 
 def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('what', nargs='+'); a.add_argument('--out', required=True); a.add_argument('--row', action='store_true'); a.add_argument('--side', action='store_true'); a.add_argument('--level', type=int, default=-1); a.add_argument('--dark', action='store_true'); q = a.parse_args()
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('what', nargs='+'); a.add_argument('--out', required=True); a.add_argument('--row', action='store_true'); a.add_argument('--side', action='store_true'); a.add_argument('--slope', type=float, default=0); a.add_argument('--level', type=int, default=-1); a.add_argument('--dark', action='store_true'); q = a.parse_args()
     sys.path.insert(0, str(HERE)); from kit.turn import wait; wait()
     sizes = {c['id']: c for c in json.loads((OUT / 'vehicles.json').read_text())['cars']}; table = json.loads((OUT / 'fleet.json').read_text()) if (OUT / 'fleet.json').exists() else {'formations': {}}
     coaches, rows, cabs = [], [], 2
@@ -46,6 +47,8 @@ def main():
     longest = max(r[1] for r in rows)
     for c in coaches: c['x'] += longest - rows[round(-c['y'] / 5.0)][1]
     for r in rows: r[1] = longest
+    # (a slope: along it as far as before, its lower end on the ground)
+    if q.slope: k = math.hypot(1, q.slope / 100); [c.update(z=c['x'] * q.slope / 100 / k + 0.02, x=longest + (c['x'] - longest) / k, rise=q.slope / 100) for c in coaches]
     L, H, first = rows[0][1], rows[0][2], rows[0][3]; V = []
 
     def view(box, eye, at, degrees=30, dark=q.dark, level=q.level): V.append({'box': list(map(int, box)), 'eye': list(map(float, eye)), 'at': list(map(float, at)), 'degrees': degrees, 'dark': dark, 'level': level})
@@ -57,7 +60,10 @@ def main():
         """The map's camera, tilted by 60 degrees; `zoom` as the app counts, 3 pixels a point."""
         px = 512 * 2 ** zoom / (40075016.7 * math.cos(math.radians(46.9))) * 3; deg = 36.87; d = box[3] / 2 / math.tan(math.radians(deg / 2)) / px; b = math.radians(bearing); s, c = math.sin(math.radians(60)), math.cos(math.radians(60))
         view(box, (at[0] + d * s * math.sin(b), at[1] - d * s * math.cos(b), d * c), (*at, 0), deg, dark)
-    if q.side:
+    if q.slope:
+        run = L / math.hypot(1, q.slope / 100); w = min(run, 60) + 4; up = w * q.slope / 100 + H + 3; size = (1800, int(1800 * up / w)); d = 900.0; m = L + 2 - w / 2; z = (m - L + run) * q.slope / 100 + H / 2
+        view((0, 0, *size), (m, -d, z), (m, 0, z), math.degrees(2 * math.atan(up / 2 / d)), q.dark, q.level if q.level >= 0 else 0)
+    elif q.side:
         W, n = 2400, math.ceil(L / 80); wide = min(L + 1, 80); h = int(W / wide * (H + 1.4)); size = (W, h * n)
         for i in range(n): flat((0, i * h, W, h), i * wide - 0.5, (i + 1) * wide - 0.5)
     elif q.row or len(q.what) > 1:

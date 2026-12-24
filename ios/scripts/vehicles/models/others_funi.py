@@ -180,7 +180,8 @@ def stoos(v):
     for x in X:
         s.circle(x, z, R + 0.05, '#f0b400'); s.circle(x, z, R - 0.13, BLACK); s.poly([(x - 1.2, z + 0.62), (x + 1.2, z + 0.62), (x + 1.28, z - 0.4), (x - 1.28, z - 0.4)], GLASS, glass=1.0); s.rect(x - 0.03, z - 1.3, x + 0.03, z + 1.2, '#0f1112')
         c.doors.append(round(x, 2)); [c.roof.rect(x - R, k * 1.24 - 0.1, x + R, k * 1.24 + 0.1, '#f0b400') for k in (-1, 1)]; c.roof.rect(x - 0.7, -1.0, x + 0.7, 1.0, '#363b3f', r=0.1)
-        for l, n in ((0, 22), (1, 10)): t = np.linspace(0, 2 * np.pi, n, endpoint=False); prism(c, [(x + R * np.cos(a), z + R * np.sin(a)) for a in t], 0, 1.32, lods=(l,))
+        with c.level(x, z):
+            for l, n in ((0, 22), (1, 10)): t = np.linspace(0, 2 * np.pi, n, endpoint=False); prism(c, [(x + R * np.cos(a), z + R * np.sin(a)) for a in t], 0, 1.32, lods=(l,))
     P, F = S.box(0.1, L - 0.1, -1.1, 1.1, 0.6, 0.92, 0.04, foot=True); c.add(P, F, '#5d6367', lods=(0, 1)); P, F = S.box(0.2, 3.0, -1.2, 1.2, 0.9, 1.05); c.add(P, F, '#8d9296', lods=(0, 1)); railing(c, [(0.3, 1.1), (2.9, 1.1)], 1.05, 0.9, '#c9cdd0', every=1.3)
     c.shell = (P, F); c.nose = c.tail = True
     for x in (1.6, 6.6, 11.0, 15.8): c.bogie(x, base=1.2, wheel=0.6, gauge=1.435, outside=False)

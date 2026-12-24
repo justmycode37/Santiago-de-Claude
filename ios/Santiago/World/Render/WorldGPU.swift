@@ -126,6 +126,10 @@ final class WorldRing {
         guard failures != told else { return [] }
         return done.lost.withLock { l in defer { told = l.count }; return Array(l.dropFirst(told)) }
     }
+    #if DEBUG
+    /// For the tests: as if the graphics chip had lost that frame.
+    func lose(_ frame: Int) { done.lost.withLock { $0.append(frame) }; done.failures.add(1, ordering: .relaxed) }
+    #endif
     var buffer: any MTLBuffer { buffers[turn] }
 
     func begin(_ commands: any MTLCommandBuffer) {

@@ -22,6 +22,8 @@ nonisolated struct VehicleRoster: Sendable {
     }
 
     let cars: [Car]
+    /// The numbers of the cars of each file, by their names in there.
+    let ofFile: [String: [String: Int]]
     private let table: Table
     private let makes: [String: VehicleMake]
     /// The rules of each operator, and those for everybody, as they are looked through.
@@ -59,6 +61,10 @@ nonisolated struct VehicleRoster: Sendable {
         cars = try JSONDecoder().decode(List.self, from: vehicles).cars
         table = try JSONDecoder().decode(Table.self, from: fleet)
         let cars = cars
+        ofFile = cars.enumerated().reduce(into: [:]) { all, c in
+            let file = c.element.file
+            all[file, default: [:]][String(c.element.id.dropFirst(file.count + 1))] = c.offset
+        }
         makes = table.formations.compactMapValues { f in
             guard !f.cars.isEmpty, f.cars.allSatisfy({ $0.count == 2 && cars.indices.contains($0[0]) }) else { return nil }
             let all = f.cars.map { (car: cars[$0[0]], number: $0[0], turned: $0[1] != 0) }
@@ -86,6 +92,9 @@ nonisolated struct VehicleRoster: Sendable {
         return !c.isEmpty && n.hasPrefix(c) && n.count > c.count ? String(n.dropFirst(c.count)) : n
     }
 
+    /// The category of lifts.
+    private static let lift = "ASC"
+
     static func kind(_ mode: Kante_V1_Mode) -> String {
         switch mode {
         case .rail: "rail"
@@ -107,11 +116,12 @@ nonisolated struct VehicleRoster: Sendable {
 
     /// The formations that run on a line, each as often as it is likely: its operator's, or neutral ones of that kind.
     func names(mode: Kante_V1_Mode, category: String, operator owner: String, name: String, in here: Set<String>) -> [String] {
-        let kind = Self.kind(mode), cat = category.uppercased(), line = Self.number(name, category: category)
+        // (whatever the timetable calls it: a lift is no cable car's cabin)
+        let kind = Self.kind(mode), cat = mode == .lift ? Self.lift : category.uppercased(), line = Self.number(name, category: category)
         func fits(_ r: Rule, _ kind: String) -> Bool {
             (r.mode?.contains(kind) ?? true) && (r.cat?.contains(cat) ?? true) && (r.line?.contains(line) ?? true) && (r.in.map { !here.isDisjoint(with: $0) } ?? true)
         }
-        let own = operators[Self.fold(owner)].flatMap { rules[$0] } ?? []
+        let own = (operators[Self.fold(owner)].flatMap { rules[$0] } ?? []).filter { mode != .lift || $0.cat?.contains(Self.lift) == true }
         // (a railway's rules are for its rack trains, too: the timetable calls the same trains now this, now that)
         let its = own.first { fits($0, kind) } ?? (mode == .rack ? own.first { fits($0, "rail") } : nil)
         return (its ?? rules[""]?.first { fits($0, kind) })?.use ?? []

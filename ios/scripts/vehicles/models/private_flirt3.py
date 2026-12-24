@@ -6,7 +6,7 @@ W, H, Z0 = 2.88, 4.06, 0.34
 BLACK, DARK, GLASS = '#16191c', '#24272a', '#1d2328'
 PROFILE = [(1.22, Z0), (1.38, 0.62, 0.15), (1.44, 1.15, 0.4), (1.44, 2.55, 0.6), (1.33, 3.35, 0.5), (1.02, 3.93, 0.3), (0, H)]
 #: The long-distance front: a short bluff, a hood, the windscreen leaning back by 40 degrees; well rounded seen from above.
-LONG = Nose(top=[(0, 1.25), (0.14, 1.72), (0.45, 2.1), (1.1, 2.92), (1.72, 3.55), (2.3, 3.88), (3.2, H)], low=[(0, 0.5), (0.35, 0.37), (0.8, Z0)], wide=[(0, 0.70), (0.14, 0.82), (0.5, 0.915), (1.2, 0.97), (2.3, 1)], rings=8)
+LONG = Nose(top=[(0, 1.25), (0.14, 1.72), (0.45, 2.1), (1.1, 2.92), (1.72, 3.55), (2.3, 3.88), (3.2, H)], low=[(0, 0.5), (0.35, 0.37), (0.8, Z0)], wide=[(0, 0.70), (0.14, 0.82), (0.5, 0.915), (1.2, 0.97), (2.3, 1)], rings=7)
 #: The Evo's: steeper and broader.
 EVO = Nose(top=[(0, 1.4), (0.12, 1.85), (0.36, 2.25), (0.85, 3.05), (1.28, 3.6), (1.8, 3.9), (2.7, H)], low=[(0, 0.5), (0.36, 0.36), (0.85, Z0)], wide=[(0, 0.78), (0.12, 0.88), (0.36, 0.935), (0.85, 0.978), (1.8, 1)], rings=7)
 
@@ -82,15 +82,15 @@ def cab(v, l, name='cab', length=21.4, doors=(10.95,), colours=None, gear=((2.2,
     if l.over: l.over(c)
     c.body(PROFILE, nose=EVO if l.evo else LONG, front_from=0.5, roof_from=0.87); c.lamps(lamps, r=0.085, n=8); c.lamps([(0, 3.8)], r=0.06, n=6); c.coupler(0.9, out=0.12, size=0.36)
     if l.evo: pods(c)
-    c.bogie(L - 5.3, base=2.7, wheel=0.87); c.under(2.0, L - 7.4, z=0.24); return c
+    c.bogie(-0.2, base=2.7, wheel=0.76); c.bogie(L - 5.3, base=2.7, wheel=0.87); c.under(2.0, L - 7.4, z=0.24); return c
 
 
-def middle(v, l, name='mid', length=16.3, doors=(8.6,), colours=None, pan=None, blind=(), gear=((1.6, 5.6, 1.66, 0.2), (9.8, 14.2, 1.66, 0.2)), bogie=True):
-    """`pan`: where its pantograph stands; `bogie`: it has the one under its rear end."""
+def middle(v, l, name='mid', length=16.3, doors=(8.6,), colours=None, pan=None, blind=(), gear=((1.6, 5.6, 1.66, 0.2), (9.8, 14.2, 1.66, 0.2))):
+    """`pan`: where its pantograph stands."""
     c = v.car(name, length, W, H, Z0); wall(c, l, -1, length + 1, doors, colours or [l.doors] * 9, blind=blind); roofs(c, l, gear); opening(c, -0.2, 1.75, 0.86, r=0.38); opening(c, length + 0.2, 1.75, 0.86, r=0.38)
     if l.over: l.over(c)
     c.body(PROFILE, n=3); c.under(2.2, length - 2.2, z=0.24)
-    if bogie: c.bogie(-0.2, base=2.7, wheel=0.76)
+    c.bogie(-0.2, base=2.7, wheel=0.76)
     if pan: c.pantograph(pan, z=H + 0.12)
     return c
 
@@ -107,12 +107,12 @@ def frame(c, a, b):
 def end_inside(v, l):
     """The Traverso's end without a cab, in the train's middle: over its own driven bogie the floor is high."""
     c = v.car('inner', 19.6, W, H, Z0); wall(c, l, -1, 20.6, (8.8,), [l.doors], high=(13.4, 19.6)); roofs(c, l, ((1.8, 5.8, 1.66, 0.2), (7.0, 10.8, 1.66, 0.22)), b=12.6, vents=(14.2, 15.8)); opening(c, 16.0); opening(c, -0.2, 1.75, 0.86, r=0.38)
-    c.body(PROFILE, n=3); c.bogie(16.0, base=2.7, wheel=0.87); c.under(2.0, 13.8, z=0.24)
+    c.body(PROFILE, n=3); c.bogie(-0.2, base=2.7, wheel=0.76, both=False); c.bogie(16.0, base=2.7, wheel=0.87); c.under(2.0, 13.8, z=0.24)
 
 
 @vehicle('sob-traverso', px=35)
 def traverso(v):
-    l = Livery(COPPER, '#b4b9bd', top=COPPER, cap='#9ba1a6', sill='#868c90', paint=frame); cab(v, l); middle(v, l); middle(v, l, 'pan', pan=2.4, gear=((4.6, 8.4, 1.66, 0.2), (9.8, 14.2, 1.66, 0.2)), bogie=True); end_inside(v, l)
+    l = Livery(COPPER, '#b4b9bd', top=COPPER, cap='#9ba1a6', sill='#868c90', paint=frame); cab(v, l); middle(v, l); middle(v, l, 'pan', pan=2.4, gear=((4.6, 8.4, 1.66, 0.2), (9.8, 14.2, 1.66, 0.2))); end_inside(v, l)
 
 
 @vehicle('sob-flirt3', px=42)

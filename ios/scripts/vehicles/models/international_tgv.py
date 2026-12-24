@@ -24,10 +24,10 @@ def power(v, body, flank, hood, edge, roof, tail):
 
 
 def coach(v, name, length, paint, door, own=False, bar=False):
-    """`own`: next to a power car: a bogie of its own at its front. Else it rests on the bogie it shares with the car behind it."""
+    """`own`: next to a power car: a bogie of its own at its front. Else it rests on the bogies it shares with the cars behind and before it."""
     c = v.car(name, length, W, HC, 0.32); L = c.length; paint(c); s = c.side; last = L - (3.4 if own else 0.8)
     n = int((last - 2.6) / 1.95); s.windows(2.4, last, 2.98, 3.50, count=n, gap=0.42, r=0.12); s.windows(2.9, L - (4.6 if own else 2.6), 1.12, 1.70, count=n - 2, gap=0.42, r=0.12)
-    c.door(1.3, 0.42, 2.45, wide=0.95, colour=door, leaves=1, pane=(0.95, 0.25), side=0.2); c.body(PC, n=3); c.bogie(-0.18, 3.0, 0.92)
+    c.door(1.3, 0.42, 2.45, wide=0.95, colour=door, leaves=1, pane=(0.95, 0.25), side=0.2); c.body(PC, n=3); c.bogie(-0.18, 3.0, 0.92, both=not own)
     if own: c.bogie(L - 3.0, 3.0, 0.92)
     c.under(2.2, L - (5.0 if own else 2.0), z=0.24); c.gear(L * 0.5 - 1.5, L * 0.5 + 1.5, 1.4, 0.08, z=HC - 0.05, bevel=0.05, colour=c.tone); return c
 

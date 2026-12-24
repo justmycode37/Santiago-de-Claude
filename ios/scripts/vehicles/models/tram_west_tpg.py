@@ -26,7 +26,7 @@ def tango(v, name, L, doors=(), wheels=None, cab=False, orange=False, white=Fals
     if orange and cab: s.poly([(L - 3.5, 0), (L + 1, 0), (L + 1, 4), (L - 1.9, 4), (L - 2.35, 2.86), (L - 2.35, 1.3)], WHITE); c.roof.rect(L - 1.95, -2, L + 1, 2, WHITE)
     glass(s, -0.3, L - 2.3 if cab else L + 0.3, 1.36, 2.80, doors, half=0.70, band=BLACK)
     for d in doors: door(c, d, 0.38, 2.78, wide=1.32, frame=WHITE)
-    if wheels is not None: cover(s, max(1.0, wheels), z1=0.86); bogie(c, wheels, base=1.75, wheel=0.66)
+    if wheels is not None: cover(s, wheels, z1=0.86); bogie(c, wheels, base=1.75, wheel=0.66, **({'both': False} if wheels < 0 else {}))
     if not cab: c.body(TANGO, end=0.05); return c
     # The cab: its side window runs down to a point behind the windscreen, a white post between them.
     s.poly([(L - 2.34, 1.36, 0.04), (L - 1.0, 1.30, 0.25), (L - 1.30, 2.0), (L - 1.62, 2.80, 0.08), (L - 2.34, 2.80, 0.04)], BLACK); s.poly([(L - 2.26, 1.42, 0.04), (L - 1.16, 1.38, 0.2), (L - 1.40, 2.0), (L - 1.68, 2.74, 0.06), (L - 2.26, 2.74, 0.04)], GLASS, glass=1)
@@ -47,8 +47,8 @@ def tangos(v, orange=False):
     c = tango(v, 'end', 9.95, (4.1,), 6.7, True, **k); c.gear(0.3, 7.6, 1.75, 0.24, z=TH - 0.13, colour='#fafafa', bevel=0.10)
     c = tango(v, 'bogie', 3.76, (), 1.88, **k); c.gear(0.2, 3.56, 1.75, 0.22, z=TH - 0.13, colour='#fafafa', bevel=0.10)
     if orange: c = tango(v, 'bogie-w', 3.76, (), 1.88, white=True, **k); c.gear(0.2, 3.56, 1.75, 0.22, z=TH - 0.13, colour='#fafafa', bevel=0.10)
-    c = tango(v, 'two', 7.0, (1.7, 4.65), None, **k); c.gear(0.3, 6.7, 1.75, 0.24, z=TH - 0.13, colour='#fafafa', bevel=0.10); c.under(1.4, 6.8, wide=1.8, z=0.18)
-    c = tango(v, 'one', 6.9, (5.75,), 0.1, white=orange, **k); c.gear(0.3, 6.6, 1.75, 0.24, z=TH - 0.13, colour='#fafafa', bevel=0.10); c.under(1.6, 6.7, wide=1.8, z=0.18)
+    c = tango(v, 'two', 7.0, (1.7, 4.65), -0.3, **k); c.gear(0.3, 6.7, 1.75, 0.24, z=TH - 0.13, colour='#fafafa', bevel=0.10); c.under(1.4, 6.8, wide=1.8, z=0.18)
+    c = tango(v, 'one', 6.9, (5.75,), -0.3, white=orange, **k); c.gear(0.3, 6.6, 1.75, 0.24, z=TH - 0.13, colour='#fafafa', bevel=0.10); c.under(1.6, 6.7, wide=1.8, z=0.18)
 
 
 @vehicle('tpg-tango', px=46)

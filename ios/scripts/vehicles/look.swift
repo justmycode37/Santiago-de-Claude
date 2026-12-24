@@ -8,13 +8,13 @@ import simd
 import UniformTypeIdentifiers
 
 struct Job: Decodable {
-    struct Coach: Decodable { let file: String, name: String, turned: Bool, joined: Bool, x: Float, y: Float }
+    struct Coach: Decodable { let file: String, name: String, turned: Bool, joined: Bool, x: Float, y: Float, z: Float?, rise: Float? }
     /// `box`: x, y, width, height in the picture. `span`: metres its height shows round `at` when `flat`; else degrees. `level`: 0 near, 1 middle, 2 box, below 0: as the app has it
     struct View: Decodable { let box: [Int], eye: [Float], at: [Float], degrees: Float, dark: Bool, level: Int, half: Bool? }
     let folder: String, coaches: [Coach], views: [View], width: Int, height: Int, out: String, cabRear: Bool
 }
 struct Coach { var rear = SIMD4<Float>(), front = SIMD4<Float>(), colour: UInt32 = 0, flags: UInt32 = 0, before: Float = 0.1, link: Float = 0, doors = SIMD4<Float>(repeating: -1) }
-struct Car { var faces = (SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>()), size = SIMD4<Float>(), join = SIMD4<Float>(), page: Float = 0, born: Float = -10, a: Float = 0, b: Float = 0 }
+struct Car { var faces = (SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>()), size = SIMD4<Float>(), join = SIMD4<Float>(), turns = SIMD4<Float>(), page: Float = 0, born: Float = -10, turnsAt: Float = 0, a: Float = 0 }
 struct Placed { var offset: SIMD3<Float>, scale: Float = 1, rise: Float = 1, a: Float = 0, b: Float = 0, c: Float = 0 }
 
 func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n").utf8)); exit(1) }
@@ -28,7 +28,9 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
         vertex G groundVertex(uint v [[vertex_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]]) { float2 s = float2(v & 1 ? 1 : -1, v & 2 ? 1 : -1) * 9000; G o; o.p = float3(s, 0) + t.offset; o.g = s; o.at = clipOf(w, o.p); return o; }
         fragment float4 groundFragment(G in [[stage_in]], constant World& w [[buffer(0)]]) { float3 c = w.dark > 0 ? float3(0.145, 0.15, 0.155) : float3(0.925, 0.93, 0.935); return float4(c, 1); }
         """
-        let lm = try device.makeLibrary(source: WorldShaders.common + ModelShader.source, options: nil), lb = try device.makeLibrary(source: WorldShaders.common + TrafficShader.source, options: nil), lg = try device.makeLibrary(source: WorldShaders.common + ground, options: nil)
+        // (all pages in one piece here, however many)
+        func vehicles(_ s: String) -> String { WorldShaders.common + s.replacingOccurrences(of: "kLayers = \(VehicleModel.layers);", with: "kLayers = 2048;") }
+        let lm = try device.makeLibrary(source: vehicles(ModelShader.source), options: nil), lb = try device.makeLibrary(source: vehicles(TrafficShader.source), options: nil), lg = try device.makeLibrary(source: WorldShaders.common + ground, options: nil)
         func pipe(_ l: MTLLibrary, _ v: String, _ f: String, _ blends: Bool = false) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor(); d.vertexFunction = l.makeFunction(name: v); d.fragmentFunction = l.makeFunction(name: f); d.rasterSampleCount = 4; d.depthAttachmentPixelFormat = .depth32Float
             let c = d.colorAttachments[0]!; c.pixelFormat = .bgra8Unorm; c.isBlendingEnabled = blends; (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
@@ -42,13 +44,14 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
             let m: VehicleModel
             do { m = try VehicleModel(Data(contentsOf: URL(fileURLWithPath: "\(job.folder)/\(c.file).svm"))) } catch { fail("\(c.file): \(error)") }
             let first = pages.count; models[c.file] = (m, first)
+            let both = try m.levels()
             for i in m.head.pages.indices { pages.append(try m.page(i)); levels.append(m.head.pages[i].levels) }
             for (i, k) in m.head.cars.enumerated() {
                 func four(_ a: [Float]?) -> SIMD4<Float> { a.map { SIMD4($0[0], $0[1], $0[2], $0[3]) } ?? .zero }
                 let f = k.faces
                 number["\(c.file)/\(k.name)"] = cars.count
-                cars.append(Car(faces: (four(f.side), four(f.left ?? f.side), four(f.front), four(f.rear), four(f.roof)), size: SIMD4(k.length, k.width, k.height, k.floor), join: SIMD4(k.join[0], k.join[1], k.join[2], k.lean), page: Float(first + k.page)))
-                shapes.append(try (0..<2).map { l in let raw = try m.level(i, l); return (device.makeBuffer(bytes: raw, length: raw.count)!, k.lods[l].corners * 16, k.lods[l].numbers) })
+                cars.append(Car(faces: (four(f.side), four(f.left ?? f.side), four(f.front), four(f.rear), four(f.roof)), size: SIMD4(k.length, k.width, k.height, k.floor), join: SIMD4(k.join[0], k.join[1], k.join[2], k.lean), turns: SIMD4(k.turns.map { $0.x + Array(repeating: 0, count: 4 - $0.x.count) } ?? [0, 0, 0, 0]), page: Float(first + k.page), turnsAt: k.turns?.z ?? 0))
+                shapes.append((0..<2).map { l in let raw = both[i][l]; return (device.makeBuffer(bytes: raw, length: raw.count)!, k.lods[l].corners * 16, k.lods[l].numbers) })
             }
         }
         let td = MTLTextureDescriptor(); (td.textureType, td.pixelFormat, td.usage, td.storageMode) = (.type2DArray, .astc_6x6_ldr, .shaderRead, .shared); (td.width, td.height, td.arrayLength, td.mipmapLevelCount) = (1024, 1024, pages.count, 8)
@@ -62,9 +65,10 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
         for (i, c) in job.coaches.enumerated() {
             guard let n = number["\(c.file)/\(c.name)"] else { fail("no car \(c.file)/\(c.name)") }
             let k = cars[n]
-            var o = Coach(rear: SIMD4(c.x, c.y, 0, k.size.y), front: SIMD4(c.x + k.size.x, c.y, 0, k.size.z), colour: 0xffe3000f, flags: UInt32(n + 1) << 16 | (c.turned ? 32 : 0))
+            let z = c.z ?? 0, rise = c.rise ?? 0, run = k.size.x / (1 + rise * rise).squareRoot()
+            var o = Coach(rear: SIMD4(c.x, c.y, z, k.size.y), front: SIMD4(c.x + run, c.y, z + run * rise, k.size.z), colour: 0xffe3000f, flags: UInt32(n + 1) << 16 | 0xff00 | (c.turned ? 32 : 0))
             let next = i + 1 < job.coaches.count && job.coaches[i + 1].y == c.y ? job.coaches[i + 1] : nil, before = i > 0 && job.coaches[i - 1].y == c.y
-            if let next { o.link = c.joined ? next.x - c.x - k.size.x : 0 } else { o.flags |= 1 }
+            if let next { o.link = c.joined ? next.x - c.x - run : 0 } else { o.flags |= 1 }
             if !before { o.flags |= job.cabRear ? 130 : 128 }
             coaches.append(o); ofCar.append(n)
         }
@@ -72,10 +76,10 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
         for i in 0..<real where coaches[i].link > 0 {
             let a = coaches[i], b = coaches[i + 1], p = cars[ofCar[i]].join, q = cars[ofCar[i + 1]].join, low = max(p.y, q.y), high = min(p.z, q.z), wide = min(p.x, q.x)
             guard wide > 0, high > low else { continue }
-            coaches.append(Coach(rear: SIMD4(a.front.x - 0.3, a.front.y, low, wide), front: SIMD4(b.rear.x + 0.3, a.front.y, low, high - low), colour: a.colour, flags: a.flags & 0xffff0000 | 64))
+            coaches.append(Coach(rear: SIMD4(a.front.x - 0.3, a.front.y, a.front.z + low, wide), front: SIMD4(b.rear.x + 0.3, a.front.y, b.rear.z + low, high - low), colour: a.colour, flags: a.flags & 0xffff0000 | 0xff00 | 64))
         }
         let coachBuffer = device.makeBuffer(bytes: coaches, length: coaches.count * MemoryLayout<Coach>.stride)!, carBuffer = device.makeBuffer(bytes: cars, length: cars.count * MemoryLayout<Car>.stride)!
-        precondition(MemoryLayout<Coach>.stride == 64 && MemoryLayout<Car>.stride == 128)
+        precondition(MemoryLayout<Coach>.stride == 64 && MemoryLayout<Car>.stride == 144)
 
         func target(_ f: MTLPixelFormat, _ samples: Int, _ m: MTLStorageMode) -> MTLTexture { let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: f, width: job.width, height: job.height, mipmapped: false); d.usage = .renderTarget; d.storageMode = m; if samples > 1 { d.textureType = .type2DMultisample; d.sampleCount = samples }; return device.makeTexture(descriptor: d)! }
         let picture = target(.bgra8Unorm, 1, .shared), many = target(.bgra8Unorm, 4, .private), depth = target(.depth32Float, 4, .private)
@@ -101,7 +105,7 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
             e.setViewport(MTLViewport(originX: Double(box[0]), originY: Double(box[1]), width: Double(box[2]), height: Double(box[3]), znear: 0, zfar: 1)); e.setScissorRect(MTLScissorRect(x: box[0], y: box[1], width: box[2], height: box[3]))
             e.setFrontFacing(.counterClockwise); e.setVertexBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 0); e.setFragmentBytes(&u, length: MemoryLayout<WorldUniforms>.stride, index: 0); e.setVertexBytes(&place, length: MemoryLayout<Placed>.stride, index: 2)
             e.setCullMode(.none); e.setDepthStencilState(nearest); e.setRenderPipelineState(floor); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-            e.setVertexBuffer(coachBuffer, offset: 0, index: 3); e.setVertexBuffer(carBuffer, offset: 0, index: 5); e.setFragmentBuffer(carBuffer, offset: 0, index: 5); e.setFragmentTexture(texture, index: 4)
+            e.setVertexBuffer(coachBuffer, offset: 0, index: 3); e.setVertexBuffer(carBuffer, offset: 0, index: 5); e.setFragmentBuffer(carBuffer, offset: 0, index: 5); for i in 0..<VehicleModel.pieces { e.setFragmentTexture(texture, index: 4 + i) }
             if v.half == true {
                 var hidden = TrafficShader.hidden, all = (0..<real).map(UInt16.init); e.setDepthStencilState(behind); e.setCullMode(.back); e.setRenderPipelineState(boxes); var round = UInt32(TrafficShader.round); e.setVertexBytes(&round, length: 4, index: 8); e.setVertexBytes(&all, length: all.count * 2, index: 6); e.setVertexBytes(&hidden, length: 4, index: 7); e.setFragmentBytes(&hidden, length: 4, index: 2); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3 * TrafficShader.triangles(Int(round)), instanceCount: real); e.setCullMode(.none)
             }
