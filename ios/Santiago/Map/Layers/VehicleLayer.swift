@@ -920,10 +920,10 @@ final class VehicleGlyph {
             let ha: Double, hb: Double, isUnder: Bool, from: Double?, to: Double?, before: Float
             if let heights, let world = s.world {
                 let rear = heights.at(lies.along[i].0, now: now), front = heights.at(lies.along[i].1, now: now)
-                isUnder = rear.under && front.under
+                isUnder = rear.under || front.under
                 if i < under.count { under[i] = isUnder }
                 (from, to) = (rear.sea, front.sea)
-                if rear.under || front.under || !s.fills || !seen.contains(i) { (before, ahead) = (0, nil) } else {
+                if isUnder || !s.fills || !seen.contains(i) { (before, ahead) = (0, nil) } else {
                     // (its rear is where the front of the one behind it is)
                     let toward = SIMD2(sin(h), cos(h)), next = Self.before(world.stand(at: b, toward: toward, v.hop.mode, under: false), front.sea)
                     before = max(ahead ?? Self.before(world.stand(at: a, toward: toward, v.hop.mode, under: false), rear.sea), next)
@@ -1023,8 +1023,8 @@ final class VehicleGlyph {
         } }
         if !s.tilted, !sides.isEmpty { walls.sublayers = nil; (sides, end) = ([], nil) }
         let k = (seen.lowerBound + seen.upperBound) / 2, middle = seen.count % 2 == 1 ? spans[k] : spans[k - 1].flatMap { rear in spans[k].map { (rear.1, $0.0) } }
-        let seen = middle ?? spans.indices.filter { spans[$0] != nil }.min { abs($0 - k) < abs($1 - k) }.flatMap { spans[$0] }
-        return seen.map { CGPoint(x: ($0.0.x + $0.1.x) / 2, y: ($0.0.y + $0.1.y) / 2) }
+        let nearest = middle ?? spans.indices.filter { spans[$0] != nil }.min { abs($0 - k) < abs($1 - k) }.flatMap { spans[$0] }
+        return nearest.map { CGPoint(x: ($0.0.x + $0.1.x) / 2, y: ($0.0.y + $0.1.y) / 2) }
     }
 
     private func part() -> CALayer {
