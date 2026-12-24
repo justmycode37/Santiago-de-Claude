@@ -53,9 +53,9 @@ struct Station3DControls: View {
             RoundGlassButton("xmark", label: "Close the 3D view", action: close)
             VStack(spacing: 1) {
                 Text(store.title).font(.headline).lineLimit(1)
-                if let sub { Text(sub).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
+                if let sub { Text(line: sub).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
                 if let you = StationSay.you(store.user) {
-                    Text(you.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(you.sure ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(line: you.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(you.sure ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .multilineTextAlignment(.center)

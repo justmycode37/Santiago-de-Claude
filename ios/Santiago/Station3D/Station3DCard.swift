@@ -76,14 +76,14 @@ struct Station3DCard: View {
             Station3DPicker(store: store) { rest = .low }
         }
         if let note = store.model?.layoutNote { Note(note) }
-        if !store.sources.isEmpty { Text(store.sources).font(.caption2).foregroundStyle(.tertiary).padding(.top, 14) }
+        if !store.sources.isEmpty { Text(line: store.sources).font(.caption2).foregroundStyle(.tertiary).padding(.top, 14) }
     }
 
     private struct Note: View {
-        let text: LocalizedStringKey
-        init(_ s: LocalizedStringKey) { text = s }
-        init(_ s: String) { text = "\(s)" }
-        var body: some View { Text(text).font(.footnote).foregroundStyle(.secondary).padding(.vertical, 6) }
+        let text: Text
+        init(_ s: LocalizedStringKey) { text = Text(s) }
+        init(_ s: String) { text = Text(line: s) }
+        var body: some View { text.font(.footnote).foregroundStyle(.secondary).padding(.vertical, 6) }
     }
 }
 
@@ -150,7 +150,7 @@ private struct Station3DGuide: View {
     /// The coach to use, where the way leads to it.
     @ViewBuilder private var lead: some View {
         if let ride = store.rides.first(where: { $0.isBoarding && !$0.hidden }), let l = store.say(ride).lead {
-            Text(l).font(.subheadline.weight(.medium))
+            Text(line: l).font(.subheadline.weight(.medium))
         }
     }
 
@@ -161,7 +161,7 @@ private struct Station3DGuide: View {
                 StepSign(step: s, size: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.text).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                    Text(StationSay.step(i, of: r, in: store.model?.levels ?? [])).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    Text(line: StationSay.step(i, of: r, in: store.model?.levels ?? [])).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                     if last { lead.padding(.top, 2) } else { Text("Then: \(r.steps[i + 1].text)").font(.footnote).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? 2 : 1).padding(.top, 2) }
                 }
             }
@@ -346,7 +346,7 @@ private struct Station3DPicker: View {
                 FlowRow(spacing: 8) {
                     ForEach(g.goals) { goal in
                         Button { Haptics.play(.select); Task { await store.go(to: goal); if store.route != nil { chosen() } else { Haptics.play(.warning) } } } label: {
-                            Text(goal.title).frame(minWidth: 20)
+                            Text(line: goal.title).frame(minWidth: 20)
                         }
                         .buttonStyle(.chip())
                         .accessibilityLabel(goal.spoken)
