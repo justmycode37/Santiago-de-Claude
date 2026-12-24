@@ -30,7 +30,7 @@ enum NameShader {
     static let source = """
     struct Name { float2 corner, size, from, part; packed_float3 at; float came, left, spare; };
     struct Now { float2 pixels; float scale, blend, time, began, fade; };
-    struct Out { float4 at [[position]]; float2 uv; float alpha [[flat]]; };
+    struct Out { float4 at [[position]]; float2 uv; float4 place [[flat]]; float alpha [[flat]]; };
 
     /// Upright and as large as on the flat map, wherever its place is seen.
     vertex Out nameVertex(uint v [[vertex_id]], uint i [[instance_id]], constant World& w [[buffer(0)]], constant Place& t [[buffer(2)]],
@@ -39,12 +39,16 @@ enum NameShader {
         float4 c = clipOf(w, t.at(n.at));
         float came = n.came < 0 ? now.began : n.came, left = n.left < 0 ? now.began : n.left;
         float a = saturate((now.time - came) / now.fade) * saturate(1 - (now.time - left) / now.fade) * now.blend;
-        if (a <= 0 || c.w < 1) return { float4(2, 2, 2, 1), float2(0), 0 };
+        if (a <= 0 || c.w < 1) return { float4(2, 2, 2, 1), float2(0), float4(0), 0 };
         float2 q = float2(v & 1, v >> 1), points = n.corner + q * n.size;
         float2 at = c.xy / c.w + points * now.scale * float2(2, -2) / now.pixels;
-        return { float4(at, 0, 1), n.from + q * n.part, a };
+        return { float4(at, 0, 1), n.from + q * n.part, float4(n.from, n.from + n.part), a };
     }
     constexpr sampler smooth_(filter::linear, address::clamp_to_edge);
-    fragment float4 nameFragment(Out in [[stage_in]], texture2d<float> all [[texture(0)]]) { return all.sample(smooth_, in.uv) * in.alpha; }
+    /// (never beyond the middle of the name's own last pixels: what is next to them is another's, or was never written)
+    fragment float4 nameFragment(Out in [[stage_in]], texture2d<float> all [[texture(0)]]) {
+        float2 half_ = 0.5 / float2(all.get_width(), all.get_height());
+        return all.sample(smooth_, clamp(in.uv, in.place.xy + half_, in.place.zw - half_)) * in.alpha;
+    }
     """
 }
