@@ -217,7 +217,7 @@ struct EventRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if !typeSize.isAccessibilitySize { SearchIconView(icon: SearchIcon(symbol: event.cat.symbol)) }
+            if !typeSize.isAccessibilitySize { SearchIconView(icon: .symbol(event.cat.symbol)) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
                 when.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)

@@ -163,17 +163,6 @@ nonisolated struct SavedLog: Sendable {
         return true
     }
 
-    /// A place kept before its name was known (a pin just dropped) is called what stands there.
-    @discardableResult
-    mutating func retitle(_ p: HistoryPlace, _ title: String) -> Bool {
-        var all = list
-        guard let i = all.firstIndex(where: { HistoryRules.sameKept($0.p, p) }) ?? all.firstIndex(where: { HistoryRules.samePlace($0.p, p) }) else { return false }
-        all[i].p.title = title
-        guard all[i].sanitized != nil else { return false }
-        items = all
-        return true
-    }
-
     /// A symbol of your own for a starred place; the star takes it away.
     @discardableResult
     mutating func setIcon(_ id: String, _ icon: String) -> Bool {
@@ -247,8 +236,6 @@ final class SavedPlaces {
     func addFav(_ p: HistoryPlace, now: Double = SearchHistory.now()) -> Bool { change { $0.addFav(p, now: now) } }
     @discardableResult
     func rename(_ id: String, _ name: String) -> Bool { change { $0.rename(id, name) } }
-    @discardableResult
-    func retitle(_ p: HistoryPlace, _ title: String) -> Bool { change { $0.retitle(p, title) } }
     @discardableResult
     func setIcon(_ id: String, _ icon: String) -> Bool { change { $0.setIcon(id, icon) } }
     func order(_ ids: [String]) { _ = change { $0.order(ids); return true } }

@@ -33,7 +33,7 @@ struct SavedPlacesScreen: View {
                 Section {
                     ForEach(trips) { t in
                         Button { search.openTrip(t) } label: {
-                            RowLabel(title: Text(verbatim: t.title), subtitle: t.subtitle, icon: SearchIcon(symbol: "bookmark"))
+                            RowLabel(title: Text(verbatim: t.title), subtitle: t.subtitle, icon: .journey)
                         }
                         .buttonStyle(.row)
                         .groupedRow()

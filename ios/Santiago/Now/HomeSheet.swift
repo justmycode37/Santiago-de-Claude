@@ -15,7 +15,7 @@ struct HomeSheet: View {
         VStack(spacing: 0) {
             TripForm(isHome: true).padding(.horizontal, 16)
             VStack(spacing: 0) {
-                SavedPlacesBar(offersEdit: true)
+                SavedChips(isHome: true)
                 LastWayLine()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -56,7 +56,7 @@ private struct LastWayLine: View {
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.row)
+            .buttonStyle(.row(bleed: 0))
         }
     }
 }

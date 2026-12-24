@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a place's card says (src/app/map-places.ts `openPlace`): short facts such as Free, Eurokey or Wheelchair accessible, and what
-/// has a row. Search/PlaceSheet.swift shows them. Plain functions of the data, so they are tested.
+/// has a row. Search/MapPlaceCard.swift shows them. Plain functions of the data, so they are tested.
 nonisolated enum PlaceCard {
     /// Short facts about the place, in English (the strings of the string catalog).
     static func tags(_ x: MapPlaceDetails) -> [String] {
@@ -51,7 +51,7 @@ nonisolated enum PlaceCard {
 }
 
 extension MapPlace {
-    /// The place as the app's shared place type, for `app.open(.place(…))`. What is known of it goes in `info`, under the keys the place
+    /// The place as the app's shared place type, for `app.open(.mapPlace(…))`. What is known of it goes in `info`, under the keys its
     /// card reads (`PlaceInfo`).
     @MainActor func appPlace(sources: [String]) -> AppPlace {
         var info: [String: String] = [:]
@@ -67,9 +67,9 @@ extension MapPlace {
             let tags = PlaceCard.tags(x)
             if !tags.isEmpty { info[PlaceInfo.facts] = tags.joined(separator: "\n") }
         }
+        info[PlaceInfo.glyph] = SearchIcon.glyph(category.glyph, on: category.group).glyph
         if let s = PlaceCard.source(row.details, sources: sources) { info[PlaceInfo.source] = s }
         return AppPlace(id: "place:\(id)", name: title, ownName: ownName, subtitle: row.name == nil ? row.details?.a : category.label,
-                        coordinate: coordinate, kind: .poi, symbol: PlaceGlyph.symbol(category.glyph),
-                        category: category.label, info: info.isEmpty ? nil : info)
+                        coordinate: coordinate, kind: .poi, category: category.label, info: info)
     }
 }

@@ -79,7 +79,6 @@ final class StopsMapLayer: MapLayer {
         let parts = id.split(separator: "#")
         guard let uic = parts.first.flatMap({ Int($0.dropFirst("stop:".count)) }), let stop = store.index?.pack.stop(uic: uic) else { return }
         let edge = parts.count > 1 ? Int(parts[1]).flatMap { stop.edges.indices.contains($0) ? stop.edges[$0] : nil } : nil
-        if case .departures? = app.path.last { app.path.removeLast() }
         app.open(.departures(stop.place(edge: edge)))
     }
 }

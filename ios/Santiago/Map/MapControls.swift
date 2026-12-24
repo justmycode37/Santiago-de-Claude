@@ -28,7 +28,7 @@ struct MapControls: View {
         .allowsHitTesting(isShown)
         .accessibilityHidden(!isShown)
         .padding(.trailing, 12)
-        .padding(.top, 66)
+        .padding(.top, app.hasBar && app.isTripOpen ? 12 : 66) // (the bottom bar has the menu: over it, beside the trip's card, there is room)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
 }

@@ -79,6 +79,9 @@ final class MapModel {
             host?.styleChanged()
         }
     }
+    /// The other look, while a finger on the bottom bar rests on it.
+    var previewed: MapStyleChoice? { didSet { if previewed != oldValue { host?.styleChanged() } } }
+    var shownStyle: MapStyleChoice { previewed ?? style }
 
     /// Counts the times the satellite's pictures did not come (`PictureWatch`): the page says so. `MapHost` counts.
     var picturesMissed = 0

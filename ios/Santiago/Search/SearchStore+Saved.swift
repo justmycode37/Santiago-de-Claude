@@ -202,6 +202,6 @@ extension SearchStore {
         app?.searching = false
         guard role == .fav else { return setRole(role, p) }
         if self.role(of: p) == nil { toggleStar(p) }
-        if self.role(of: p) != nil { flash(String(localized: "“\(latest(p).name)” saved"), .done) }
+        if self.role(of: p) != nil { flash(String(localized: "“\(p.name)” saved"), .done) }
     }
 }
