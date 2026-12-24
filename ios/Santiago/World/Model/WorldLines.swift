@@ -140,6 +140,9 @@ nonisolated struct WorldLines: Sendable {
 
     /// Metres of rock over a line in a tunnel, and how far from the portal it is that deep.
     static let cover = 4.0, ramp = 60.0
+    /// How steeply a line in a tunnel may go down to stay under a valley. Without it the line falls off a bridge's end where the known
+    /// tunnel begins some metres before the real one, over the slope.
+    static let dip = 0.15
     /// Metres outside of a portal where its height is taken.
     static let outside = 10.0
 
@@ -160,8 +163,8 @@ nonisolated struct WorldLines: Sendable {
                 let s = corners[k].along, share = min(1, max(0, (s - tunnel.from) / max(tunnel.to - tunnel.from, 1e-9)))
                 // (a gap is better than a line over the mountain)
                 guard let from = a ?? b, let to = b ?? a else { out[k] = nil; continue }
-                let straight = from + (to - from) * share, deep = min(1, max(0, min(s - tunnel.from, tunnel.to - s) / Self.ramp)) * Self.cover
-                out[k] = min(straight, (land[k] ?? straight) - deep)
+                let straight = from + (to - from) * share, inside = max(0, min(s - tunnel.from, tunnel.to - s)), deep = min(1, inside / Self.ramp) * Self.cover
+                out[k] = min(straight, max((land[k] ?? straight) - deep, straight - inside * Self.dip))
             }
             i = e + 1
         }
