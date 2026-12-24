@@ -929,7 +929,7 @@ final class VehicleGlyph {
         let up = s.tilted ? CGFloat(Self.high(v, widthM) * sin(s.camera.pitch * .pi / 180)) : 0
         spans = []
         half = W / 2 + 2
-        let high = Self.high(v, widthM), there = there(p, s), flags = flags(v, s)
+        let high = Self.high(v, widthM), there = there(lies, s), flags = flags(v, s)
         // (other heights have come and are glided to)
         if let heights, heights.settles > now { isComing = true }
         var start = 0.0, sea: Double?, ahead: Float?
