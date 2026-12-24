@@ -290,7 +290,7 @@ struct ARLiveView: View {
                     if store.photo != nil { GlassRound("camera.fill", label: "Use the camera again") { store.use(nil) } }
                     else {
                         PhotosPicker(selection: $picked, matching: .images) { GlassRound.face("photo", on: false) }
-                            .buttonStyle(.feltPlain)
+                            .buttonStyle(.plain)
                             .accessibilityLabel("Use a photo instead")
                     }
                 }
@@ -311,7 +311,7 @@ struct ARLiveView: View {
             }
             #endif
         }
-        .buttonStyle(.feltBordered)
+        .buttonStyle(.bordered) // (a `ShareLink` is among them)
         .controlSize(.small)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)

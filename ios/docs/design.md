@@ -116,6 +116,8 @@ Which call:
 - Of all that is asked for in one turn of the main actor only what says most is felt (`HapticGate`): a tapped row that opens a journey is `open`, not `select` too.
   At most one in a tenth of a second: while one is still felt, one that says more waits for its end and any other is left out.
 - `TouchWatch` tells of the fingers. A sheet's height that the app sets, or that changes as a card grows, has no finger and is silent.
+- Our styles are for a `Button` only: they wrap its action. A `Menu`, picker or link takes the look alone (`ChipLook`, `PressFadeLook`) or the system's style;
+  what opens or is chosen is felt all the same (`AppModel.paths`, `.haptic(_:trigger:)`).
 - A chip whose tap is answered a moment later, by what comes of it, has `haptic: nil`.
 - Never on scrolling, nor on text being typed.
 - Not felt either: a plan made again on coming back or online (`JourneyStore.isAutomatic`), a step reached by walking in the 3D stations, the tour's film.
