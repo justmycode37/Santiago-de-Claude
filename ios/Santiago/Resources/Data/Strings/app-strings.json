@@ -35,6 +35,7 @@
 {"key":"%@ km of runs"},
 {"key":"%@ km of trails"},
 {"key":"%@ leaves %lld min early, at %@."},
+{"key":"%@ leaves at %@"},
 {"key":"%@ leaves first"},
 {"key":"%@ lifts open"},
 {"key":"%@ m down"},

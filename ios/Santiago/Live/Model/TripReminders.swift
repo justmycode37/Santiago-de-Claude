@@ -97,7 +97,7 @@ nonisolated struct TripReminders: Sendable, Equatable {
     /// Whether the bell is worth showing: for a trip that can be made, or to take back one that is set.
     func offersLeave(_ t: JourneyTimeline, now: Double) -> Bool {
         let isSet = isLeaveSet(t)
-        return Self.leaveTime(t).map { isSet ? $0 > now : $0 - now > Self.offerS && !t.rides.contains { $0.trouble() != nil } } ?? false
+        return Self.leaveTime(t).map { isSet ? $0 > now : $0 - now > Self.offerS && !t.rides.contains { $0.trouble() != nil } && !t.isBroken(now: now) } ?? false
     }
     static func leaveNotice(_ t: JourneyTimeline, now: Double) -> TripNotice? {
         guard let at = leaveTime(t) else { return nil }

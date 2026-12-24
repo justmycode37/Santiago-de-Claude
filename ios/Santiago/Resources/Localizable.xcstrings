@@ -799,6 +799,28 @@
         }
       }
     },
+    "%@ leaves at %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ fährt um %2$@ ab"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ part à %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ parte alle %2$@"
+          }
+        }
+      }
+    },
     "%@ leaves first": {
       "localizations": {
         "de": {

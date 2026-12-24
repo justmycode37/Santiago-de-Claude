@@ -126,12 +126,12 @@ struct JourneyDetailScreen: View {
     /// (a journey ends, and can no longer be joined, by itself: nothing is asked of the engine by then)
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
         Ticking(every: 10) { _ in
-            let c = context(j), isOver = t.hasEnded(now: c.now, c.span), isCancelled = t.isCancelled(c)
-            JourneyActions(journey: j, timeline: t, canStart: !isOver && !isCancelled, canJoin: store.canJoin, instead: isCancelled && !isOver ? instead(of: j, c) : nil, focus: $focus)
+            let c = context(j), isOver = t.hasEnded(now: c.now, c.span)
+            JourneyActions(journey: j, timeline: t, canStart: !isOver && !t.isCancelled(c), canJoin: store.canJoin, instead: isOver || t.canBeMade(c) ? nil : instead(of: j, c), focus: $focus)
         }
     }
 
-    /// Where to go from a journey that does not run: the next one of the list that does.
+    /// Where to go from a journey that cannot be made: the next one of the list that can.
     private func instead(of j: Journey, _ c: SheetContext) -> JourneyActions.Instead {
         let list = store.journeys.filter { store.join?.meetings[$0.id]?.offered != false }
         let spans = Dictionary(list.compactMap { j in tripAddons.map { (j.id, $0.times(of: j)) } }, uniquingKeysWith: { a, _ in a })
@@ -209,7 +209,7 @@ private struct JourneyHead: View {
     private var isCancelled: Bool { timeline.isCancelled(context) }
     private func summary(_ s: String) -> some View { Text(line: s).font(.subheadline).foregroundStyle(.secondary) }
 
-    /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late.
+    /// "Leave in 5 min +3 min" and "Platform 7" at the other end; red only where it is late or cannot be made.
     @ViewBuilder private func first(_ a: FirstAction) -> some View {
         if !a.text.isEmpty || a.platform?.label.isEmpty == false {
             let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -217,7 +217,7 @@ private struct JourneyHead: View {
                 if !a.text.isEmpty {
                     Text("\(a.text)\(a.stop.map { " \($0)" } ?? "")")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(a.state == .cancelled ? AnyShapeStyle(Palette.alert) : a.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .foregroundStyle(a.state == .cancelled || a.state == .lost ? AnyShapeStyle(Palette.alert) : a.state == .gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 DelayText(minutes: a.late)
@@ -233,7 +233,7 @@ private struct JourneyHead: View {
 
 /// What stays at the bottom while the steps scroll under it: Start, round buttons for the ticket, sharing and saving, and ••• with the rest.
 private struct JourneyActions: View {
-    /// In Start's place where the journey does not run.
+    /// In Start's place where the journey cannot be made: a ride is cancelled or leaves out a stop, or a change is lost.
     enum Instead { case next(String, at: String), others }
 
     let journey: Journey
@@ -292,9 +292,9 @@ private struct JourneyActions: View {
     }
 
     @ViewBuilder private var more: some View {
-        if joins, canStart { Button("Start journey", systemImage: "location") { start() } }
+        if canStart, joins || instead != nil { Button("Start journey", systemImage: "location") { start() } }
         if keepsInMenu { JourneyKeepItems(journey: journey, share: $share) }
-        if canJoin, store.shared == nil { Button("Join this trip", systemImage: "person.2") { join() } }
+        if canJoin, !joins, store.shared == nil || canStart { Button("Join this trip", systemImage: "person.2") { join() } }
         Button("Add to calendar", systemImage: "calendar.badge.plus") { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) }
         if addons.isEnabled(.ar) {
             Button("AR camera", systemImage: "camera.viewfinder") {
