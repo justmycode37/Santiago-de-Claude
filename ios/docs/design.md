@@ -31,7 +31,8 @@ Views take their colours from `Palette` and nothing else. Which one depends on w
 
 - `userBlue` is behind what is chosen, `accentInk` what can be tapped among words, `brand` (yellow) the one button a sheet is mostly opened for.
 - `warn` is a tight change or a platform that changed, `alarm` late, cancelled or closed, each with a ground of its own (`warnBg`, `alarmBg`).
-- **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)).
+- **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)): it is what stands on the vehicle.
+  Without one, long-distance and fast trains are SBB's red, all others grey.
 - A colour is never the only sign: a word, an icon or a shape says the same.
 - With Increase Contrast quiet words and lines are stronger (`strong`); the web has nothing like it. `PaletteTests` checks that they can be read.
 - The names below "The names of before" are on their way out.

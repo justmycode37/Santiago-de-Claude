@@ -188,7 +188,7 @@ struct JourneysScreen: View {
                 Button("See available routes") { withAnimation(.snappy) { showOthers = true } }
                 Button { share = .init { await store.shareShared() } } label: { HStack(spacing: 8) { Icon(WebIcon.K.share, size: 18); Text("Share journey") } }.disabled(share != nil)
             }
-            .buttonStyle(.pill(ground: Palette.card))
+            .buttonStyle(.pill)
         }
     }
 

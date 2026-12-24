@@ -210,7 +210,7 @@ struct RoughStartNote: View {
                 Button("Use exact location") { app.location.askForPrecise(to: .plan) }
                 Button("Choose a start") { search.begin(.from) }
             }
-            .buttonStyle(.pill(ground: Palette.card))
+            .buttonStyle(.pill)
         }
         .padding(.bottom, 10)
     }

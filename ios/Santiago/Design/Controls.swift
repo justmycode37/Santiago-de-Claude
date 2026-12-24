@@ -158,7 +158,7 @@ struct PillStyle: PrimitiveButtonStyle {
     }
     var kind = Kind.plain
     var haptic: Haptic? = .select
-    var ground = Palette.tonal
+    var ground = Palette.card
 
     func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(PillLook(kind: kind, ground: ground)) }
 }
@@ -166,7 +166,7 @@ struct PillStyle: PrimitiveButtonStyle {
 /// How it looks alone, for a `Menu` or a link.
 struct PillLook: ButtonStyle {
     var kind = PillStyle.Kind.plain
-    var ground = Palette.tonal
+    var ground = Palette.card
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -186,8 +186,7 @@ struct PillLook: ButtonStyle {
 
 extension PrimitiveButtonStyle where Self == PillStyle {
     static var pill: PillStyle { PillStyle() }
-    /// - Parameter ground: `card` in a journey's sheet
-    static func pill(_ kind: PillStyle.Kind = .plain, haptic: Haptic? = .select, ground: Color = Palette.tonal) -> PillStyle { PillStyle(kind: kind, haptic: haptic, ground: ground) }
+    static func pill(_ kind: PillStyle.Kind = .plain, haptic: Haptic? = .select, ground: Color = Palette.card) -> PillStyle { PillStyle(kind: kind, haptic: haptic, ground: ground) }
 }
 
 extension View {
@@ -286,6 +285,7 @@ struct RoundButton: View {
     private let label: LocalizedStringKey
     private let look: Look
     private let haptic: Haptic?
+    private let floats: Bool
     private let action: () -> Void
 
     /// - Parameter floats: over what scrolls under it (`.ps-head.bare`)

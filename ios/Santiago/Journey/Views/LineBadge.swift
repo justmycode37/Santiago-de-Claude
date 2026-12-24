@@ -48,20 +48,18 @@ struct LineBadge: View {
     var body: some View {
         let color = LineColors.color(for: line), look = size.look, shape = RoundedRectangle(cornerRadius: look.corner, style: .circular)
         HStack(spacing: 3) {
-            if hasIcon { Icon(line.mode.icon, size: size == .board || size == .large ? 16 : 13) }
-            if !line.label.isEmpty { Text(verbatim: line.label) }
+            if hasIcon { Icon(line.mode.icon, size: size == .large || size == .board ? 16 : 13) }
+            if !line.label.isEmpty { Text(verbatim: line.label).type(look.type, 700, tracking: look.tracking).monospacedDigit() }
         }
-        .type(look.type, 700, tracking: look.tracking)
-        .monospacedDigit()
-        .foregroundStyle(color.badgeForeground)
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.horizontal, look.side)
-        .frame(minWidth: look.width, minHeight: look.height)
-        .background(color.badgeBackground, in: shape)
-        .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(line.mode.word) \(line.label)"))
+            .foregroundStyle(color.badgeForeground)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, look.side)
+            .frame(minWidth: look.width, minHeight: look.height)
+            .background(color.badgeBackground, in: shape)
+            .overlay { if let edge = color.outline { shape.strokeBorder(edge, lineWidth: 1) } }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "\(line.mode.word) \(line.label)"))
     }
 }
 

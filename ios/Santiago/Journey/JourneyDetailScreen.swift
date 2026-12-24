@@ -122,7 +122,7 @@ struct JourneyDetailScreen: View {
             // (a direction has its cross in the head)
             if let focus, focus.direction == nil {
                 Button { self.focus = nil } label: { HStack(spacing: 8) { Icon(WebIcon.K.map, size: 16); Text("Show full journey") } }
-                    .buttonStyle(.pill(ground: Palette.card))
+                    .buttonStyle(.pill)
                     .padding(.top, 4).padding([.horizontal, .bottom], 8)
             }
             ForEach(Array(t.notices().enumerated()), id: \.offset) { _, n in
@@ -324,7 +324,7 @@ private struct JourneyFoot: View {
             }
             if let ticket = TicketLink.url(for: journey) {
                 Button { openURL(ticket) } label: { HStack(spacing: 8) { Icon(WebIcon.K.ticket, size: 18); Text("Ticket") } }
-                    .buttonStyle(.pill(ground: Palette.card))
+                    .buttonStyle(.pill)
                     .fixedSize()
                     .accessibilityLabel("Get a ticket for this journey on sbb.ch")
             }
@@ -409,7 +409,7 @@ private struct JourneyMore: View {
                 }
                 if store.canJoin, store.shared == nil { JoinButton() }
                 Button { share = .init { await store.share(journey) } } label: { HStack(spacing: 8) { Icon(WebIcon.K.share, size: 18); Text("Share") } }
-                    .buttonStyle(.pill(ground: Palette.card))
+                    .buttonStyle(.pill)
                     .disabled(share != nil)
                     .accessibilityLabel("Share journey")
                 if store.draft != nil {
@@ -417,7 +417,7 @@ private struct JourneyMore: View {
                         .accessibilityAddTraits(store.isSaved ? .isSelected : [])
                 }
                 Button("Add to calendar") { event = timeline.event(from: store.plannedFrom?.shownName ?? JourneyEnd.shown(JourneyEnd.yourLocation)) }
-                    .buttonStyle(.pill(ground: Palette.card))
+                    .buttonStyle(.pill)
             }
             JourneyFare(journey: journey)
         }
