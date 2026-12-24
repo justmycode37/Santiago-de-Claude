@@ -165,13 +165,14 @@ struct QuietLine: View {
 /// Above the connections where "Precise Location" is off (`AppModel.isStartRough`): what that means for the start, and both ways out.
 struct RoughStartNote: View {
     @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             QuietLine(text: Text("Precise location is off: your start may be a few kilometres off."), symbol: "location.slash", color: Palette.warn)
             WrapLayout(spacing: 8, lineSpacing: 8) {
                 Button("Use exact location") { app.location.askForPrecise(to: .plan) }.buttonStyle(.chip())
-                Button("Choose a start") { app.tripSheet = .end(.from) }.buttonStyle(.chip())
+                Button("Choose a start") { search.begin(.from) }.buttonStyle(.chip())
             }
         }
         .padding(.vertical, 10)

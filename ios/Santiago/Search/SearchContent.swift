@@ -20,8 +20,7 @@ struct SearchContent: View {
     }
 }
 
-/// While Home, Work, a new favourite or a place of the trip waits for a tap on the map: it takes the place of the field, so that it is seen with the
-/// sheet down.
+/// While Home, Work, a new favourite or a place of the trip waits for a tap on the map (`.pin-hint`).
 struct MapPickHint: View {
     let pick: MapPick
     @Environment(SearchStore.self) private var search
@@ -38,18 +37,21 @@ struct MapPickHint: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            if search.isNamingSpot {
-                ProgressView().accessibilityLabel("Searching…")
-            } else {
-                Image(systemName: "hand.tap").font(.title3).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
+        HStack(spacing: 10) {
+            if search.isNamingSpot { ProgressView().controlSize(.small).accessibilityLabel("Searching…") }
+            Text(title).type(14.5, 600).foregroundStyle(Palette.barText)
+            Button { search.leavePicking() } label: {
+                Text("Cancel").type(13.5, 600).foregroundStyle(Palette.barSecondary)
+                    .padding(.horizontal, 10).padding(.vertical, 3).frame(minHeight: 26)
+                    .background(Palette.pressed, in: Capsule())
+                    .contentShape(Rectangle().inset(by: -9))
             }
-            Text(title).font(.headline).lineLimit(2).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
-            Button("Cancel") { search.leavePicking() }.buttonStyle(.chip())
+            .buttonStyle(PressFade())
         }
-        .padding(.leading, 24)
-        .padding(.trailing, 20)
-        .modifier(SmallCardPlace())
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
+        .surface(Palette.barBg, in: Capsule())
         .task { AccessibilityNotification.ScreenChanged().post() }
     }
 }
@@ -57,17 +59,25 @@ struct MapPickHint: View {
 // MARK: - Nothing typed
 
 private struct EmptySearch: View {
+    @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @State private var allTrips = false
     static let tripsShown = 3
 
     var body: some View {
-        if let role = search.assigning {
-            Button { search.pickOnMap(.saved(role)) } label: {
-                RowLabel(title: Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap"))
+        if search.assigning != nil || search.field != .to {
+            if search.assigning == nil, search.field == .from, app.location.isKnown {
+                Button { search.pickEnd(nil) } label: { RowLabel(title: Text("Your location"), icon: SearchIcon(symbol: "location")) }.buttonStyle(.row).sheetRow()
             }
-            .buttonStyle(.row)
-            .sheetRow()
+            // (a spot is no station)
+            if !search.onlyStations {
+                Button { search.pickOnMap(search.assigning.map { .saved($0) } ?? .trip(search.field)) } label: {
+                    RowLabel(title: Text("Pick a spot on the map"), icon: SearchIcon(symbol: "hand.tap"))
+                }
+                .buttonStyle(.row)
+                .sheetRow()
+            }
+            if search.assigning == nil { ForEach(search.saved.list.filter { search.fits($0.p.searchResult) }) { SavedRow(place: $0).sheetRow() } }
             HistorySections()
         } else {
             SavedPlacesBar(offersEdit: true).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
@@ -205,7 +215,7 @@ private struct TypedSearch: View {
                 .buttonStyle(.row).sheetRow()
         }
         if session.placeCategory != nil { showPlaces }
-        ForEach(session.visible) { FoundRow(result: $0).sheetRow() }
+        ForEach(session.visible.filter(search.fits)) { FoundRow(result: $0).sheetRow() }
         if session.placeCategory == nil { showPlaces }
         if session.hasMore {
             Button("Show more…") { withAnimation { session.isExpanded = true } }.buttonStyle(.moreRow).sheetRow(separator: .hidden)
@@ -318,6 +328,7 @@ struct SearchPageScreen: View {
             }
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { search.page = nil } } }
         }
+        .searchNotices()
         .presentationDragIndicator(.visible)
     }
 }

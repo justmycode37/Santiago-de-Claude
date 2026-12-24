@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import Santiago
 
-/// The Now page stands still but for the minute, and for what has gone.
+/// The home sheet stands still but for the minute, and for what has gone.
 struct MinuteTicksTests {
     private func date(_ s: Double) -> Date { Date(timeIntervalSince1970: s) }
     private func ticks(_ t: MinuteTicks, from s: Double, _ n: Int) -> [Double] {
@@ -39,8 +39,8 @@ struct MinuteTicksTests {
         for leave in stride(from: 6300.0, to: 6360, by: 7) {
             for minute in 0..<5 {
                 let start = 6000 + Double(minute) * 60 + MinuteTicks.after, end = start + 59.9
-                let shown = NowOption.minutes(leave, now: start)
-                #expect(shown == NowOption.minutes(leave, now: end))
+                let shown = NearbyBoard.minutes(leave, now: start)
+                #expect(shown == NearbyBoard.minutes(leave, now: end))
                 #expect(Double(shown ?? 99) * 60 <= leave - end)
             }
         }

@@ -66,12 +66,6 @@ final class Outdoors {
 
     /// The piste map open over everything.
     var openMap: OpenMap? { get { app.pisteMap } set { app.pisteMap = newValue } }
-    /// Asked for in a sheet that has to go first (the map's layers).
-    @ObservationIgnored var nextMap: OpenMap?
-    func openNextMap() {
-        guard let next = nextMap else { return }
-        (openMap, nextMap) = (next, nil)
-    }
     struct OpenMap: Identifiable {
         var area: SportAreaInfo
         var map: PisteMap
@@ -156,7 +150,7 @@ struct OutdoorStores: ViewModifier {
             .onChange(of: way(outdoors.ski)) { _, _ in outdoors.skiTrip.follow() }
             .onChange(of: way(outdoors.bike)) { _, _ in outdoors.bikeTrip.follow() }
             .onChange(of: app.map.visibleBounds, initial: true) { _, _ in showRegion() }
-            .onChange(of: app.paths) { old, new in follow(old.everywhere, new.everywhere) }
+            .onChange(of: app.path) { old, new in follow(old, new) }
             .onChange(of: outdoors.ski.isShown) { _, _ in showWay(outdoors.ski) }
             .onChange(of: outdoors.bike.isShown) { _, _ in showWay(outdoors.bike) }
             .onChange(of: outdoors.hikes.fit) { _, _ in showHike() }
@@ -167,9 +161,9 @@ struct OutdoorStores: ViewModifier {
     private func receive(_ url: URL) {
         let isOn = addons.isEnabled(.hiking)
         Task {
-            // (its page, or the add-ons, are in the sheet under them; what went wrong is said in an alert)
+            // (its page is in the sheet under them; what went wrong is said in an alert)
             await app.uncovered()
-            if !isOn { app.open(.addons) }
+            if !isOn { app.openSettings(at: .addons) }
             await outdoors.hikes.receive(url, isOn: isOn)
         }
     }
@@ -192,20 +186,19 @@ struct OutdoorStores: ViewModifier {
     private func showWay(_ s: SportStore) {
         let route = SheetRoute.outdoor(.way(s.sport))
         if s.isShown {
-            if !app.mapPath.contains(route) { app.open(route) }
+            if !app.path.contains(route) { app.open(route) }
         } else {
-            app.paths.removeAll { $0 == route }
+            app.path.removeAll { $0 == route }
         }
     }
 
     /// A GPX file was opened: its page, over the list.
     private func showHike() {
-        guard let hike = outdoors.hikes.shown, !app.mapPath.contains(.outdoor(.hike(hike.id))) else { return }
+        guard let hike = outdoors.hikes.shown, !app.path.contains(.outdoor(.hike(hike.id))) else { return }
         app.freeMap(ofList: true)
-        app.page = .map
         app.path = [.outdoor(.hikes), .outdoor(.hike(hike.id))]
         app.searching = false
-        if app.detent == .peek { app.detent = .half }
+        if app.detent == .low { app.detent = .mid }
     }
 
     private func switchAddons() {
@@ -220,7 +213,7 @@ struct OutdoorStores: ViewModifier {
             outdoors.hikes.closeList()
             outdoors.hikes.close()
         }
-        app.paths.removeAll { if case .outdoor(let r) = $0 { return !isOn(r) } else { return false } }
+        app.path.removeAll { if case .outdoor(let r) = $0 { return !isOn(r) } else { return false } }
         updateTrip()
     }
 

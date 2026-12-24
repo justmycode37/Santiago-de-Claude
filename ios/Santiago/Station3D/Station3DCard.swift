@@ -26,7 +26,6 @@ struct Station3DCard: View {
                 .opacity(min(1, max(0, (height - guide - 12) / 40)))
         }
         .scrollBounceBehavior(.basedOnSize)
-        .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) {
             Station3DGuide(store: store, done: done)
                 .padding(.horizontal, 20)
@@ -39,14 +38,14 @@ struct Station3DCard: View {
         .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea(edges: .bottom)
         .onGeometryChange(for: [CGFloat].self) { [$0.size.height, $0.safeAreaInsets.bottom] } action: { height = $0[0] + $0[1]; safeBottom = $0[1] }
-        .presentationDetents([.height(low), .half, .large], selection: Binding(
+        .presentationDetents([.height(low), Station3DRest.middle, .large], selection: Binding(
             get: { rest.detent(low: low) },
             set: { d in
-                let to: Station3DRest = d == .large ? .large : d == .half ? .half : .low
+                let to: Station3DRest = d == .large ? .large : d == Station3DRest.middle ? .half : .low
                 if to != rest { Haptics.answer(.snap) }
                 rest = to
             }))
-        .presentationBackgroundInteraction(.enabled(upThrough: low > screen * 0.45 ? .height(low) : .half))
+        .presentationBackgroundInteraction(.enabled(upThrough: low > screen * 0.45 ? .height(low) : Station3DRest.middle))
         .presentationContentInteraction(.resizes)
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled()

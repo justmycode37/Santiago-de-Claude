@@ -1,23 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// What stands over the aerial photos wears the dark look, white on the blurred photo (`EdgeBlur`), whatever the app looks like: a page's
-/// pale colour there would be a fog. With Increase Contrast or Reduce Transparency the edges are solid, and it all looks as on every page.
-struct OnPhoto: ViewModifier {
-    @Environment(AppModel.self) private var app
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var isOpaque
-
-    func body(content: Content) -> some View {
-        let isOn = app.isOnPhoto && contrast != .increased && !isOpaque
-        content
-            .environment(\.colorScheme, isOn ? .dark : scheme)
-            .animation(.smooth(duration: 0.3), value: isOn)
-    }
-}
-
-/// The clock and the signs beside it in white over the aerial photos. SwiftUI has them only with the whole window's look, sheets and all; so
+/// The clock and the signs beside it in white by day, on the darker strip under them. SwiftUI has them only with the whole window's look, sheets and all; so
 /// an empty window over the app's own, which nothing touches, says it, and only while it is needed.
 struct WhiteClock: UIViewRepresentable {
     let isOn: Bool
@@ -72,9 +56,4 @@ struct WhiteClock: UIViewRepresentable {
             view.backgroundColor = .clear
         }
     }
-}
-
-extension AppModel {
-    /// The map is on show with its aerial photos.
-    var isOnPhoto: Bool { page == .map && map.style == .satellite && !searching }
 }

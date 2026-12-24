@@ -856,7 +856,6 @@ final class LiveSessionTests: XCTestCase {
         wire()
         let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live, isActive: true)
         defer { window.isHidden = true }
-        app.page = .explore
         app.searching = true
         app.journeys.plan()
         await until("it is planned") { app.journeys.phase == .loaded }
@@ -877,7 +876,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(app.path, [.journeys, .journeyDetail("a")])
     }
 
-    /// "Remind me", and back to Now: the trip is over with its page, and the reminder hears of its train. So it does after the app was ended,
+    /// "Remind me", and back to the home sheet: the trip is over with its page, and the reminder hears of its train. So it does after the app was ended,
     /// and then the notification opens the journey though the planner has it no more.
     func testTheTimeToLeaveHearsOfACancelledTrainOnceItsPageIsLeft() async throws {
         Wire.journey = journey("a", in: 20)
@@ -886,7 +885,6 @@ final class LiveSessionTests: XCTestCase {
         app.journeys.awaitedPace = 0.01
         var live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live, isActive: true)
         defer { window.isHidden = true }
-        app.page = .now
         app.path = [.journeys]
         app.journeys.plan()
         await until("it is planned") { app.journeys.phase == .loaded }
@@ -894,7 +892,7 @@ final class LiveSessionTests: XCTestCase {
         let t = try XCTUnwrap(app.journeys.timelines["a"])
         _ = await live.reminders.toggleLeave(t, journey: app.journeys.keepable(t))
         XCTAssertNotNil(notices.pending[TripReminders.leaveID])
-        // (as the back button does, on each page)
+        // (as the close button does, on each sheet)
         app.path.removeLast()
         try await Task.sleep(for: .milliseconds(50))
         app.path.removeLast()
@@ -944,7 +942,7 @@ final class LiveSessionTests: XCTestCase {
         app.journeys.plan()
         await app.journeys.settled()
         tracking.open(try XCTUnwrap(app.journeys.journey(id: "a")))
-        XCTAssertEqual(app.mapPath.last, .tracking("a"))
+        XCTAssertEqual(app.path.last, .tracking("a"))
         tracking.start(journeyID: "a")
         XCTAssertEqual(tracking.journeyID, "a")
         app.popToRoot()
@@ -955,14 +953,14 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(new.id, "a2")
         XCTAssertTrue(tracking.follows("a2"))
         tracking.open(new)
-        XCTAssertEqual(app.mapPath.last, .tracking("a"), "the page of the trip")
+        XCTAssertEqual(app.path.last, .tracking("a"), "the page of the trip")
         tracking.start(journeyID: "a2")
         XCTAssertEqual(tracking.journeyID, "a", "not begun again")
 
         list("b", in: 20)
         XCTAssertFalse(tracking.follows("b"))
         tracking.open(try XCTUnwrap(app.journeys.journey(id: "b")))
-        XCTAssertEqual(app.mapPath.last, .tracking("b"), "another one is started")
+        XCTAssertEqual(app.path.last, .tracking("b"), "another one is started")
     }
 
     func testATripLeftWhileItWasFollowedIsOverWithIt() async throws {
@@ -976,10 +974,10 @@ final class LiveSessionTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         live.tracking.stop()
         await until("it is over") { app.to == nil }
-        XCTAssertTrue(app.mapPath.isEmpty)
+        XCTAssertTrue(app.path.isEmpty)
         // its page is open: that is for them to leave
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
-        app.paths[.now] = [.journeys]
+        app.path = [.journeys]
         live.hasEnded()
         XCTAssertNotNil(app.to)
     }

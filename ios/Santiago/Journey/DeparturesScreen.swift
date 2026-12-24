@@ -98,7 +98,6 @@ struct DeparturesScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(\.scenePhase) private var scene
-    @Environment(\.page) private var page
     @Environment(\.route) private var route
     @State private var model: DeparturesModel
     @State private var limit = DepartureBoard.few
@@ -128,10 +127,8 @@ struct DeparturesScreen: View {
             .padding(.bottom, 24)
         }
         .sceneScroll()
-        .softEdges()
-        .navigationTitle(Text("Departures"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Close", systemImage: "xmark") { app.path.removeAll { if case .departures = $0 { return true } else { return false } } } } }
+        .sheetHead { SheetHeader(Text("Departures"), onClose: close) }
+        .accessibilityAction(.escape, close)
         .refreshable {
             await model.load(stop)
             Haptics.refreshed(model.staleNote == nil && model.phase == .loaded)
@@ -144,13 +141,14 @@ struct DeparturesScreen: View {
     }
 
     private var turn: BoardTurn {
-        BoardTurn(stop: stop.id, round: round, isOnline: model.isOnline, isLookedAt: isLive && app.isLookedAt(page, route, search), isInBackground: scene == .background)
+        BoardTurn(stop: stop.id, round: round, isOnline: model.isOnline, isLookedAt: isLive && app.isLookedAt(route, search), isInBackground: scene == .background)
     }
+
+    private func close() { app.path.removeAll { if case .departures = $0 { true } else { false } } }
 
     /// The stop is brought into view where the map shows something else.
     private func showOnMap() {
         let at = stop.coordinate
-        guard app.page == .map else { return }
         if app.map.zoom < 15 || !app.map.isInSight(at) { app.map.show(at, zoom: 17) }
     }
 

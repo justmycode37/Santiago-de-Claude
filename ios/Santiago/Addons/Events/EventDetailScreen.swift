@@ -35,8 +35,7 @@ struct EventDetailScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)
             }
-            .softEdges()
-            .safeAreaBar(edge: .bottom, spacing: 0) { actions(event) }
+            .sheetFoot { actions(event) }
             .navigationTitle(Text(LocalizedStringKey(event.cat.label)))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { app.map.show(event.place.coordinate) }
@@ -62,15 +61,15 @@ struct EventDetailScreen: View {
     private func actions(_ event: CommunityEvent) -> some View {
         let over = event.isOver(at: AppClock.now)
         return FootBar(title: over ? nil : finding != nil ? "Finding your current location…" : "Journey", isBusy: finding != nil) { showJourney(event) } others: {
-            if !over, event.start != nil { RoundGlassButton("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
+            if !over, event.start != nil { Fab("calendar.badge.plus", label: "Calendar") { addingToCalendar = true } }
             if let url = event.link {
                 ShareLink(item: url, subject: Text(verbatim: event.title), message: Text(verbatim: "\(event.title), \(event.whenLine)")) {
-                    RoundGlassLabel("square.and.arrow.up")
+                    FabLabel("square.and.arrow.up")
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Share")
             }
-            if let url = URL(string: event.url) { RoundGlassButton("safari", label: "Website") { openURL(url) } }
+            if let url = URL(string: event.url) { Fab("safari", label: "Website") { openURL(url) } }
         }
     }
 

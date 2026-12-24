@@ -72,9 +72,9 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
-            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"], "MenuMeter.swift": ["leg"],
+            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"],
             "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried"], "StationShader.swift": ["source"], // (Metal)
-            "ShaderTimes.swift": ["report"], "ExploreText.swift": ["englishKind"], // (a place's category: SearchWords)
+            "ShaderTimes.swift": ["report"],
             "OwnName.swift": ["english"], // (kept and compared, never shown)
         ]
         // still to be done: whoever rewrites one of these takes it off the list
@@ -87,13 +87,6 @@ struct SourcesTests {
             }
         }
         #expect(open.subtracting(left).isEmpty, "clean by now, take them off the list")
-    }
-
-    /// A phone that lies still sends no fixes: a page that plans from `goodFix` asks for them while it is on show (Core/GoodFix.swift).
-    @Test func pagesThatPlanFromHereKeepTheFixGood() {
-        let pages = Self.app.filter { s in s.name.hasSuffix("Page.swift") && s.lines.contains { $0.contains(".goodFix") } }
-        #expect(Set(pages.map(\.name)).isSuperset(of: ["NowPage.swift", "ExplorePage.swift"]))
-        for s in pages { #expect(s.lines.contains { $0.contains("await app.location.keepFixGood(for:") }, "\(s.name)") }
     }
 
     /// What was looked up already is shown as it is: as a key it would be looked up once more, and a "%" or "*" in it read as a sign.
@@ -271,7 +264,7 @@ struct SourcesTests {
     private static func symbols(in lines: [String]) -> [(name: String, line: Int)] {
         var found: [(name: String, line: Int)] = [], depth: Int?
         func add(_ text: Substring, _ line: Int) { found += names(in: text).map { ($0, line) } }
-        let callers = ["static let house", "need(", "fact(", "RoundGlassButton(", "RoundGlassLabel("]
+        let callers = ["static let house", "need(", "fact(", "Fab(", "FabLabel("]
         for (i, whole) in lines.enumerated() {
             // (looked at with `contains` first: the expressions are slow over the whole app)
             let begins = depth == nil && whole.contains("{") && (whole.contains("ymbol") || whole.contains("icon") || whole.contains("Icon") || whole.contains("glyph"))

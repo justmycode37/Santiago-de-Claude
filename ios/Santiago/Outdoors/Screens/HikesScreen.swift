@@ -64,8 +64,7 @@ struct HikesScreen: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 0)
-        .softEdges() // (and no bar at the foot: with an `EmptyView` in one the list gets no taps)
-        .cardHead {
+        .sheetHead {
             VStack(spacing: 0) {
                 SheetHeader(Text("Hikes"), subtitle: Text("Signed routes in Switzerland and your own"), onClose: { app.close(.hikes) }) {
                     RoundButton("square.and.arrow.down", label: "Import a GPX file") { picksFile = true }
@@ -73,9 +72,8 @@ struct HikesScreen: View {
                 HikeSearchField(text: $store.query, isTyping: $isTyping).padding(.horizontal, 20).padding(.bottom, 8)
             }
         }
-        .ownHeader()
         .accessibilityAction(.escape) { app.close(.hikes) }
-        .onChange(of: isTyping) { _, typing in if typing { app.detent = .large } }
+        .onChange(of: isTyping) { _, typing in if typing { app.detent = .full } }
         .fileImporter(isPresented: $picksFile, allowedContentTypes: [.gpx, .xml]) { result in
             if case .success(let url) = result { Task { await store.importFile(url) } }
         }

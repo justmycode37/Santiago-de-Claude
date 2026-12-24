@@ -62,15 +62,7 @@ struct OpenText: View {
 }
 
 extension SavedRole {
-    /// What is being set, as the head of the search and its field say it.
-    var setTitle: LocalizedStringKey {
-        switch self {
-        case .home: "Set your home"
-        case .work: "Set your work"
-        case .fav: "Save a place"
-        }
-    }
-
+    /// What is being set, as the search field says it.
     var searchPrompt: LocalizedStringKey {
         switch self {
         case .home: "Search for your home"

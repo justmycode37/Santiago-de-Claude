@@ -60,7 +60,7 @@ struct StationCardAction: View {
     var body: some View {
         if addons.isEnabled(.station3D), let v = view(app.plannedStationViews) {
             if isRound {
-                RoundGlassButton("cube.transparent", label: "3D view") { open(v) }.accessibilityLabel(v.title)
+                Fab("cube.transparent", label: "3D view") { open(v) }.accessibilityLabel(v.title)
             } else {
                 CardAction("3D view", symbol: "cube.transparent") { open(v) }.accessibilityLabel(v.title)
             }

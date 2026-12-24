@@ -377,11 +377,10 @@ final class JourneyStoreTests: XCTestCase {
         await plan()
         try await Task.sleep(for: .milliseconds(100)) // (the store's own round has begun, with nothing on show: the next is in half a minute)
         engine.trip = { r in .with { ($0.tripID, $0.serviceDate, $0.cancelled) = (r.id, r.date, true) } }
-        app.page = .now
         app.path = [.journeys, .journeyDetail("a")]
         XCTAssertNil(store.timeline?.rides.first?.trouble())
         let live = LiveServices(app: app, defaults: defaults), window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        window.rootViewController = UIHostingController(rootView: JourneyDetailScreen(journeyID: "a").environment(\.page, .now).environment(\.route, .journeyDetail("a"))
+        window.rootViewController = UIHostingController(rootView: JourneyDetailScreen(journeyID: "a").environment(\.route, .journeyDetail("a"))
             .environment(app!).environment(store!).environment(app.settings).environment(SearchStore()).environment(FareStore(defaults: defaults))
             .environment(Addons(defaults: defaults, existingDevice: false)).environment(live.onboard).environment(live.tracking).environment(live.reminders))
         window.isHidden = false
@@ -912,36 +911,31 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertNil(model.edge)
     }
 
-    /// All three pages are always there: what is open on one that is not in front, or under the search, neither asks nor counts.
+    /// What is open under something else, or under the search, neither asks nor counts.
     func testOnlyTheScreenInFrontIsLookedAt() {
         let search = SearchStore(), board = SheetRoute.departures(AppPlace(id: "8507000", name: "Bern", coordinate: bern.coordinate, kind: .stop))
-        app.page = .now
-        XCTAssertTrue(app.isLookedAt(.now, nil, search), "the page itself")
+        XCTAssertTrue(app.isLookedAt(nil, search), "the home sheet")
         app.open(board)
-        XCTAssertTrue(app.isLookedAt(.now, board, search), "what was opened on it")
-        XCTAssertFalse(app.isLookedAt(.now, nil, search), "the page is under it")
+        XCTAssertTrue(app.isLookedAt(board, search), "what was opened over it")
+        XCTAssertFalse(app.isLookedAt(nil, search))
         app.open(.journeys)
-        XCTAssertFalse(app.isLookedAt(.now, board, search), "something was opened over it")
-        XCTAssertTrue(app.isLookedAt(.now, .journeys, search))
+        XCTAssertFalse(app.isLookedAt(board, search), "something was opened over it")
+        XCTAssertTrue(app.isLookedAt(.journeys, search))
         app.path.removeLast()
-        XCTAssertTrue(app.isLookedAt(.now, board, search), "back on top")
-        app.page = .explore
-        XCTAssertFalse(app.isLookedAt(.now, board, search), "behind another page")
-        app.page = .now
+        XCTAssertTrue(app.isLookedAt(board, search), "back on top")
         app.searching = true
-        XCTAssertFalse(app.isLookedAt(.now, board, search))
+        XCTAssertFalse(app.isLookedAt(board, search))
         app.searching = false
         search.page = .saved
-        XCTAssertFalse(app.isLookedAt(.now, board, search), "under whatever covers the app (`hasCover`)")
+        XCTAssertFalse(app.isLookedAt(board, search), "under whatever covers the app (`hasCover`)")
         search.page = nil
-        XCTAssertTrue(app.isLookedAt(.now, board, search))
+        XCTAssertTrue(app.isLookedAt(board, search))
     }
 
     /// The store asks for the times of the trip under the same rule.
     func testATripIsKeptUpToDateOnlyInFront() {
         let search = SearchStore()
         store.isCovered = { [app] in app!.hasCover(search) }
-        app.page = .now
         XCTAssertFalse(store.isOpen)
         for route in [SheetRoute.journeys, .journeyDetail("a"), .tracking("a")] {
             app.path = [route]
@@ -951,9 +945,6 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertFalse(store.isOpen, "something was opened over it")
         app.path = [.journeys, .journeyDetail("a")]
         XCTAssertTrue(store.isOpen)
-        app.page = .explore
-        XCTAssertFalse(store.isOpen, "behind another page")
-        app.page = .now
         app.searching = true
         XCTAssertFalse(store.isOpen, "under the search")
         app.searching = false
@@ -963,17 +954,16 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertTrue(store.isOpen)
     }
 
-    /// In a real view: behind another page the asking stops, and back in front it begins anew.
-    func testABoardOnTheScreenStopsAskingBehindAnotherPage() async throws {
+    /// In a real view: under another screen the asking stops, and back in front it begins anew.
+    func testABoardOnTheScreenStopsAskingUnderAnother() async throws {
         struct Board: View {
             let search: SearchStore, asked: () -> Void
             @Environment(AppModel.self) private var app
             var body: some View {
-                Color.clear.boardTurns(BoardTurn(stop: "b", isLookedAt: app.isLookedAt(.now, nil, search)), every: 0.02) {} ask: { asked() }
+                Color.clear.boardTurns(BoardTurn(stop: "b", isLookedAt: app.isLookedAt(nil, search)), every: 0.02) {} ask: { asked() }
             }
         }
         var asked = 0
-        app.page = .now
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: Board(search: SearchStore()) { asked += 1 }.environment(app!))
         window.isHidden = false
@@ -982,12 +972,12 @@ final class JourneyStoreTests: XCTestCase {
 
         try await asks(3)
         XCTAssertGreaterThanOrEqual(asked, 3)
-        app.page = .explore
+        app.path = [.events]
         try await Task.sleep(for: .milliseconds(500)) // (SwiftUI has seen it)
         let before = asked
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(asked, before, "nobody looks")
-        app.page = .now
+        app.path = []
         try await asks(before + 2)
         XCTAssertGreaterThanOrEqual(asked, before + 2, "it is looked at again")
     }
@@ -1156,7 +1146,7 @@ final class JourneyStoreTests: XCTestCase {
         store.open(saved: e)
         app.path = []
         await store.settled()
-        XCTAssertTrue(app.paths.everywhere.isEmpty)
+        XCTAssertTrue(app.path.isEmpty)
         store.saved.remove(e.id, now: engine.now)
         XCTAssertTrue(SavedJourneyStore(defaults: defaults).list(now: engine.now).isEmpty)
     }
@@ -1348,27 +1338,6 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertTrue(followed([]))
         XCTAssertFalse(followed([.journeys]), "another trip is being looked at")
         XCTAssertTrue(followed([.journeys], selected: false), "which has no journeys yet")
-    }
-
-    /// "Show on the map", and closed there: back to the page it came from, with the trip.
-    func testATripClosedOnTheMapGoesBackToItsPage() async {
-        app.page = .now
-        app.path = [.journeys, .journeyDetail("a")]
-        app.showOnMap()
-        XCTAssertEqual(app.page, .map)
-        app.closeTrip()
-        XCTAssertEqual(app.page, .now)
-        XCTAssertEqual(app.path, [.journeys, .journeyDetail("a")])
-        XCTAssertTrue(app.mapPath.isEmpty)
-        XCTAssertEqual(app.to, zurich)
-        // one that was opened over the map is over
-        app.page = .map
-        app.open(.journeys)
-        XCTAssertTrue(app.paths[.now].isEmpty, "one trip at a time")
-        app.closeTrip()
-        XCTAssertEqual(app.page, .map)
-        XCTAssertTrue(app.mapPath.isEmpty)
-        XCTAssertNil(app.to)
     }
 
     func testComingBackAsksForTheLiveTimesAtOnce() async {

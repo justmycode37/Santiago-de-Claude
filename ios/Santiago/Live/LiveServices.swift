@@ -59,11 +59,11 @@ final class LiveServices {
         app.searching = false
     }
 
-    /// Nothing is followed any more. It may have ended while another page is on show: its guide does not wait on the map then. A trip whose
-    /// page was left meanwhile was only kept for this: it is over too, with its way on the map and the precise position.
+    /// Nothing is followed any more: its guide goes, wherever it is in what is open. A trip whose
+    /// journeys were left meanwhile was only kept for this: it is over too, with its way on the map and the precise position.
     func hasEnded() {
-        app.paths[.map].removeAll { if case .tracking = $0 { true } else { false } }
-        if !app.paths.everywhere.contains(where: \.isTrip) { app.journeys.close() }
+        app.path.removeAll { if case .tracking = $0 { true } else { false } }
+        if !app.path.contains(where: \.isTrip) { app.journeys.close() }
     }
 
     /// A notification was tapped, or one of its buttons: to the journey it is about.
@@ -87,6 +87,6 @@ final class LiveServices {
         } else if app.journeys.plannedTo != nil || app.journeys.copy != nil { app.path = [.journeys] }
     }
     private func show(_ j: Journey, isStarted: Bool) {
-        if isStarted { app.open(.tracking(j.id)) } else if app.detent == .peek { app.detent = .half }
+        if isStarted { app.open(.tracking(j.id)) } else if app.detent == .low { app.detent = .mid }
     }
 }

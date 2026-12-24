@@ -1,16 +1,14 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// What a screen was opened as (`SheetDestination`); nil on a page itself.
+    /// What a screen was opened as (`SheetDestination`); nil in the home sheet.
     @Entry var route: SheetRoute?
 }
 
 extension AppModel {
-    /// A screen is looked at: its page is on show, it is what was opened there last (nil: the page itself, with nothing opened), and neither
-    /// the search nor a cover lies over it. (All three pages are always there, with everything that is open on them: `RootView`.)
-    func isLookedAt(_ page: AppPage, _ route: SheetRoute?, _ search: SearchStore) -> Bool {
-        self.page == page && paths[page].last == route && !searching && !hasCover(search)
-    }
+    /// A screen is looked at: it is what was opened last (nil: the home sheet, with nothing opened), and neither the search, Settings nor a
+    /// cover lies over it.
+    func isLookedAt(_ route: SheetRoute?, _ search: SearchStore) -> Bool { path.last == route && !searching && !showSettings && !hasCover(search) }
 }
 
 extension View {
@@ -30,12 +28,11 @@ struct Ticking<Content: View>: View {
     @ViewBuilder let content: (Date) -> Content
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
-    @Environment(\.page) private var page
     @Environment(\.route) private var route
 
     init(every seconds: Double, @ViewBuilder content: @escaping (Date) -> Content) { (self.seconds, self.content) = (seconds, content) }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: seconds, paused: !app.isLookedAt(page, route, search))) { _ in content(AppClock.now) }
+        TimelineView(.animation(minimumInterval: seconds, paused: !app.isLookedAt(route, search))) { _ in content(AppClock.now) }
     }
 }

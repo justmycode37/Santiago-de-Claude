@@ -63,7 +63,7 @@ extension AppModel {
     func openCard(_ route: OutdoorRoute) {
         if case .outdoor(let last) = path.last, last.isCard {
             path[path.count - 1] = .outdoor(route)
-            if detent == .peek { detent = .half }
+            if detent == .low { detent = .mid }
         } else {
             open(.outdoor(route))
         }
@@ -71,7 +71,7 @@ extension AppModel {
 
     /// A way on skis or by bike to a place, on its screen.
     func openWay(_ store: SportStore, to end: SportStore.End) {
-        if let i = mapPath.lastIndex(of: .outdoor(.way(store.sport))) { paths[.map].removeSubrange((i + 1)...); page = .map } else { open(.outdoor(.way(store.sport))) }
+        if let i = path.lastIndex(of: .outdoor(.way(store.sport))) { path.removeSubrange((i + 1)...) } else { open(.outdoor(.way(store.sport))) }
         store.go(to: end)
     }
 
@@ -79,13 +79,12 @@ extension AppModel {
     func startWay(_ store: SportStore, at title: String, _ p: SportPoint) {
         let hadWay = store.way != nil && store.way?.trip == nil
         store.start(at: title, p)
-        page = .map
-        if hadWay, let i = mapPath.lastIndex(of: .outdoor(.way(store.sport))) { paths[.map].removeSubrange((i + 1)...) } else { popToRoot() }
+        if hadWay, let i = path.lastIndex(of: .outdoor(.way(store.sport))) { path.removeSubrange((i + 1)...) } else { popToRoot() }
     }
 
     /// Whether the map's sheet shows a journey: an add-on's part of it is on the map then.
     var showsJourney: Bool {
-        mapPath.contains { route in
+        path.contains { route in
             switch route {
             case .journeys, .journeyDetail, .tracking: return true
             default: return false

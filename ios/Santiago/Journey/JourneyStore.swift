@@ -657,8 +657,8 @@ final class JourneyStore {
         let saved = restoring != nil
         restoring = nil
         // (left before the answer came: nothing opens again)
-        guard !isRefresh, trip.wanted != nil, app.paths.everywhere.contains(.journeys) else { return }
-        if let found = r.shared { app.showJourneys([.journeys, .journeyDetail(found.id)]) } else if saved, !hasKept { say(SharedJourney.Message.gone, felt(.warning)) }
+        guard !isRefresh, trip.wanted != nil, app.path.contains(.journeys) else { return }
+        if let found = r.shared { app.path = [.journeys, .journeyDetail(found.id)] } else if saved, !hasKept { say(SharedJourney.Message.gone, felt(.warning)) }
     }
 
     private func show(_ r: PlanResult?, timelines: [String: JourneyTimeline] = [:], selected: String? = nil) {
@@ -743,7 +743,7 @@ final class JourneyStore {
     func cameOnline() async { await returned() }
     private var isHereNow: Bool { app.location.fixAge.map { $0 < 90 } ?? false }
     private var isListGone: Bool {
-        let detail = app.paths.everywhere.contains { route in switch route { case .journeyDetail, .tracking: return true; default: return false } }
+        let detail = app.path.contains { route in switch route { case .journeyDetail, .tracking: return true; default: return false } }
         return phase == .loaded && query.isNow && shared == nil && sharedBySender == nil && join == nil && onboardJourney == nil && !detail
             && selected?.isWalkOnly != true && JourneyListModel.isGone(journeys.compactMap { timelines[$0.id] }, now: now())
     }
@@ -1114,7 +1114,7 @@ final class JourneyStore {
     }
     private func noLink(_ text: String) {
         (phase, isReadingLink) = (.idle, false)
-        for page in AppPage.allCases where app.paths[page] == [.journeys] { app.paths[page] = [] }
+        if app.path == [.journeys] { app.path = [] }
         say(text)
     }
 
@@ -1162,7 +1162,7 @@ final class JourneyStore {
         while phase == .loading, waited != generation { waited = generation; await settled() }
         guard app.to?.id == s.to.place.id, app.from?.id == s.from.place.id else { return .unanswered }
         if phase == .loaded, let j = JourneyPlanning.find(.init(rides: s.rides), in: all, arriveBy: s.arriveBy) { return .found(j) }
-        if let kept, phase != .idle, app.paths.everywhere.contains(.journeys), let j = await show(kept, of: s) { return .found(j) }
+        if let kept, phase != .idle, app.path.contains(.journeys), let j = await show(kept, of: s) { return .found(j) }
         return phase == .loaded || phase == .noRoute ? .gone : .unanswered
     }
     /// Puts a kept journey in its place in the list, or alone where there is no list, and opens it.
@@ -1188,7 +1188,7 @@ final class JourneyStore {
             show(PlanResult(list: [j], best: j, request: request), timelines: [j.id: t], selected: j.id)
             phase = .loaded
         }
-        app.showJourneys([.journeys, .journeyDetail(j.id)])
+        app.path = [.journeys, .journeyDetail(j.id)]
         return j
     }
 

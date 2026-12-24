@@ -466,7 +466,7 @@ extension LiveVehiclesStore: VehicleSource {
 
     func vehicleTapped(_ id: String) {
         (selectedKey, tappedKey) = (id, id)
-        if case .vehicle? = app.mapPath.last { app.paths[.map].removeLast() }
+        if case .vehicle? = app.path.last { app.path.removeLast() }
         app.open(.vehicle(id))
     }
 }

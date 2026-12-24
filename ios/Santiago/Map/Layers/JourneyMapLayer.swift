@@ -54,7 +54,7 @@ final class JourneyMapLayer: MapLayer {
 
     /// The chosen journey while the sheet shows journeys; the followed one over its own screen, and whatever else the sheet shows.
     private var shown: Journey? {
-        let selected = app.journeys.selected, path = app.mapPath
+        let selected = app.journeys.selected, path = app.path
         if let followed = tracking.trip?.journey, Self.showsFollowed(path, hasSelected: selected != nil) { return followed }
         return path.contains { route in if case .tracking = route { true } else { route.isTrip } } ? selected : nil
     }

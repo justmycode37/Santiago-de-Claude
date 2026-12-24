@@ -48,7 +48,6 @@ struct SavedPlacesScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { if favs.count + trips.count > 0 { ToolbarItem(placement: .topBarLeading) { EditButton() } } }
         .sheet(item: $edited) { SavedPlaceEditor(place: $0) }
-        .searchNotices()
     }
 
     @ViewBuilder private func role(_ role: SavedRole) -> some View {

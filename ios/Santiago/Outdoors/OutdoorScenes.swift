@@ -10,20 +10,20 @@ enum OutdoorScenes {
 
     static let all: [String: DebugScene.Run] = [
         // ski-map:46.02,7.75,12
-        "ski-map": { app, at in on(.ski); app.detent = .peek; go(app, at, or: zermatt, zoom: 12.5) },
-        "ski-map-near": { app, at in on(.ski); app.detent = .peek; go(app, at, or: SportPoint(7.7700, 45.9900), zoom: 14.6) },
-        "ski-signs": { app, at in on(.ski); app.detent = .peek; go(app, at, or: SportPoint(8.1, 46.5), zoom: 9) },
-        // the map's layers with the piste map in it, while you are on the slopes (--loc 46.0045,7.7900)
+        "ski-map": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: zermatt, zoom: 12.5) },
+        "ski-map-near": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: SportPoint(7.7700, 45.9900), zoom: 14.6) },
+        "ski-signs": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: SportPoint(8.1, 46.5), zoom: 9) },
+        // the menu with the piste map in it, while you are on the slopes (--loc 46.0045,7.7900)
         "ski-menu": { app, at in
             on(.ski)
-            app.detent = .peek
+            app.homeDetent = .low
             go(app, at, or: zermatt, zoom: 12.5)
             await until { outdoors?.mapHere != nil }
-            app.showMapLayers = true
+            app.menu = .open
         },
         // ski-area:aletsch-arena
         "ski-area": { app, id in on(.ski); await area(app, .ski, id) },
-        "ski-area-full": { app, id in on(.ski); await area(app, .ski, id); app.detent = .large },
+        "ski-area-full": { app, id in on(.ski); await area(app, .ski, id); app.detent = .full },
         "ski-lift": { app, name in on(.ski); await lift(app, .ski, zermattID, name.isEmpty ? "Sunnegga" : name) },
         "ski-place": { app, _ in on(.ski); if let a = await load(.ski, zermattID), !a.places.isEmpty { app.open(.outdoor(.place(.ski, a.id, 0))) } },
         // a spot held on the slopes: the pin's card
@@ -35,13 +35,13 @@ enum OutdoorScenes {
             app.open(.place(AppPlace(name: "Dropped pin", coordinate: at, kind: .pin)))
         },
         "ski-way": { app, _ in on(.ski); await way(app, .ski, zermattID) },
-        "ski-way-full": { app, _ in on(.ski); await way(app, .ski, zermattID); app.detent = .large },
+        "ski-way-full": { app, _ in on(.ski); await way(app, .ski, zermattID); app.detent = .full },
         // Lift busyness on (it asks LiftRadar)
         "ski-busy": { app, id in
             on(.ski)
             outdoors?.ski.setLiftStates(true)
             await area(app, .ski, id)
-            app.detent = .large
+            app.detent = .full
         },
         // from the top of Sunnegga to Bern ("ski-trip:Gornergrat>Bern" between others): "Ski down", and that way taken
         "ski-trip": { app, ends in on(.ski); await trip(app, ends) },
@@ -52,7 +52,7 @@ enum OutdoorScenes {
             await until { !planner.offers(now: AppClock.now).isEmpty }
             planner.offers(now: AppClock.now).first?.take()
             await until { app.journeys.selected.map { planner.part(.start, of: $0) != nil } == true }
-            if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .large }
+            if let j = app.journeys.selected { app.open(.journeyDetail(j.id)); app.detent = .full }
         },
         // the settings, with some speeds measured on made-up runs
         "ski-settings": { app, _ in
@@ -60,7 +60,7 @@ enum OutdoorScenes {
             guard let recorder = outdoors?.ski.recorder, let a = await load(.ski, zermattID) else { return }
             ski(a, recorder)
             app.openSettings(at: .addon(.ski))
-            app.detent = .large
+            app.detent = .full
         },
         "ski-no-start": { app, _ in
             on(.ski)
@@ -74,19 +74,19 @@ enum OutdoorScenes {
                   let map = o.ski.pisteMaps(id).first(where: \.isPicture) else { return }
             o.show(.init(area: info, map: map))
         },
-        "mtb-map": { app, at in on(.mtb); app.detent = .peek; go(app, at, or: SportPoint(9.86, 46.5), zoom: 12.5) },
+        "mtb-map": { app, at in on(.mtb); app.homeDetent = .low; go(app, at, or: SportPoint(9.86, 46.5), zoom: 12.5) },
         "mtb-area": { app, id in on(.mtb); await area(app, .mtb, id) },
         "mtb-way": { app, id in on(.mtb); await way(app, .mtb, id) },
         "hikes": { app, _ in on(.hiking); go(app, "", or: SportPoint(7.35, 46.72), zoom: 11); app.open(.outdoor(.hikes)) },
         "hikes-search": { app, text in
             on(.hiking)
             app.open(.outdoor(.hikes))
-            app.detent = .large
+            app.detent = .full
             outdoors?.hikes.query = text.isEmpty ? "Gantrisch" : text
         },
         // hike:38.01, swisstopo's id
         "hike": { app, id in on(.hiking); hike(app, id) },
-        "hike-full": { app, id in on(.hiking); hike(app, id); app.detent = .large },
+        "hike-full": { app, id in on(.hiking); hike(app, id); app.detent = .full },
         // a GPX file opened from another app; "hike-opened:parts" has a stretch in the middle that was not walked, "hike-opened:tall" the sheet at its tallest
         "hike-opened": { app, parts in
             on(.hiking)
@@ -98,13 +98,13 @@ enum OutdoorScenes {
             try? Data("<gpx><trk><name>Gurten round (Wabern - Kehrsatz)</name><trkseg>\(track)</trkseg></trk></gpx>".utf8).write(to: file)
             await hikes.receive(file, isOn: true)
             guard parts == "tall" else { return }
-            await until { app.mapPath.contains(where: \.isHike) }
-            app.detent = .large
+            await until { app.path.contains(where: \.isHike) }
+            app.detent = .full
         },
         "hike-touched": { app, id in
             on(.hiking)
             hike(app, id)
-            app.detent = .large
+            app.detent = .full
             await until { outdoors?.hikes.profile != nil }
             if let p = outdoors?.hikes.profile, let end = p.samples.last?.km { outdoors?.hikes.touched = p.nearest(km: end * 0.4) }
         },
@@ -152,14 +152,14 @@ enum OutdoorScenes {
         guard ends.isEmpty else {
             await DebugScene.plan(app, ends)
             app.open(.journeys)
-            app.detent = .large
+            app.detent = .full
             return
         }
         guard let a = await load(.ski, zermattID), let lift = a.lifts.first(where: { $0.name?.contains("Sunnegga") == true }) else { return }
         app.from = AppPlace(name: "Sunnegga", coordinate: lift.top.coordinate, kind: .pin)
         app.to = await DebugScene.place("Bern", app)
         app.open(.journeys)
-        app.detent = .large
+        app.detent = .full
     }
 
     /// Down one long run of each difficulty, a fix a second.

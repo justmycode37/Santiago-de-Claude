@@ -23,13 +23,13 @@ struct TrackingScreen: View {
                             TripNowHead()
                             hint
                         }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { app.nowHeight = $0 }
+                        .sheetHead() // (at its lowest the sheet shows this and the buttons)
                         VStack(alignment: .leading, spacing: 14) {
                             TimelineView(.periodic(from: .now, by: 10)) { _ in TripArrival(trip: trip) }
                             steps(trip)
                         }
                         // (at the lowest height only what to do now)
-                        .opacity(app.detent == .peek && !size.isAccessibilitySize ? 0 : 1)
+                        .opacity(app.detent == .low && !size.isAccessibilitySize ? 0 : 1)
                         .animation(.smooth(duration: 0.25), value: app.detent)
                     }
                     .padding(.horizontal, 24)
@@ -37,8 +37,7 @@ struct TrackingScreen: View {
                     .padding(.bottom, 24)
                 }
                 .sceneScroll()
-                .softEdges()
-                .safeAreaBar(edge: .bottom, spacing: 0) { TripButtons(trip: trip, onEnd: end) }
+                .sheetFoot { TripButtons(trip: trip, onEnd: end) }
             } else if wasFollowed {
                 SheetNote("This journey has ended", symbol: "flag.checkered").frame(maxHeight: .infinity, alignment: .top)
             } else if app.journeys.journey(id: journeyID) == nil {
@@ -47,12 +46,11 @@ struct TrackingScreen: View {
             } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
         }
         // (the way back is on the bar over the map; VoiceOver has its own gesture for it)
-        .toolbar(tracking.follows(journeyID) ? .hidden : .automatic, for: .navigationBar)
-        .accessibilityAction(.escape) { if app.mapPath.last == .tracking(journeyID) { app.paths[.map].removeLast() } }
+        .accessibilityAction(.escape) { if app.path.last == .tracking(journeyID) { app.path.removeLast() } }
         .onAppear {
             if !wasFollowed { tracking.start(journeyID: journeyID) }
             wasFollowed = wasFollowed || tracking.follows(journeyID)
-            app.detent = .peek
+            app.detent = .low
         }
         .onChange(of: tracking.isTracking) { _, on in if !on { leave() } }
         .onChange(of: focus) { _, f in show(f) }
@@ -61,7 +59,7 @@ struct TrackingScreen: View {
         .onChange(of: tracking.journeyID) { _, _ in focus = nil }
         .onDisappear {
             app.journeys.focusedPart = nil
-            if app.detent == .peek, !app.mapPath.isEmpty { app.detent = .half }
+            if app.detent == .low, !app.path.isEmpty { app.detent = .mid }
         }
     }
 
@@ -101,7 +99,7 @@ struct TrackingScreen: View {
         tracking.stop()
         leave()
     }
-    private func leave() { app.paths[.map].removeAll { $0 == .tracking(journeyID) } }
+    private func leave() { app.path.removeAll { $0 == .tracking(journeyID) } }
 
     /// A step on the map; the map comes back to the traveller with "Recenter".
     private func show(_ f: StepFocus?) {
@@ -113,7 +111,7 @@ struct TrackingScreen: View {
         }
         app.journeys.focusedPart = trip.part(ofStep: f.step)
         tracking.camera.pause()
-        if app.detent == .large { app.detent = .half }
+        if app.detent == .full { app.detent = .mid }
         if let n = f.direction, case let all = trip.directions(f.step), all.indices.contains(n), !all[n].coordinates.isEmpty {
             app.map.fit(all[n].coordinates, maxZoom: 18.5)
         } else if f.platform, let at = trip.steps[f.step].depAt?.coordinate {
@@ -220,7 +218,7 @@ private struct TripButtons: View {
                 .accessibilityLabel("AR camera for the whole trip: your stop, your vehicle and the way")
             }
         } label: {
-            RoundGlassLabel("ellipsis")
+            FabLabel("ellipsis")
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More")
