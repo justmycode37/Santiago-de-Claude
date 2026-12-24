@@ -206,13 +206,19 @@ final class WorldRides {
     /// What is drawn, for `RideProfile`.
     nonisolated static func ground(_ sheets: [LandSheet], _ stations: [StationRails], _ bridges: BridgeIndex?) -> RideGround {
         let land = BridgeLand(sheets), there = land.isEmpty ? nil : land
-        return RideGround(land: { p in there?.spot(p) }, rails: { p in stations.lazy.compactMap { $0.height(at: p) }.first }, decks: { p, toward, onRails, add in
-            guard let bridges else { return }
-            bridges.each(at: p, toward: toward, room: onRails ? 4 : 2.5) { s in
-                guard s.along > 0.85, (onRails ? BridgeFile.Ways.rails : .roads).has(bridges.file.pieces[s.piece].way) else { return }
-                add(bridges.height(s, at: p) { there?.spot($0)?.sea }, s.beside)
-            }
+        return RideGround(land: { p in there?.spot(p) }, rails: { p in stations.lazy.compactMap { $0.height(at: p) }.first }, decks: { p, toward, mode, add in
+            if let bridges { decks(bridges, p, toward, mode, land: { there?.spot($0)?.sea }, add) }
         })
+    }
+    /// The decks one of this kind may be on. A funicular keeps to the height they were measured at, also where a deck's end is drawn down to the land: it lies on its own bed, and its bridge may be a landmark (Zürich's Polybahn), whose ends stay where they are.
+    nonisolated static func decks(_ bridges: BridgeIndex, _ p: CLLocationCoordinate2D, _ toward: SIMD2<Double>, _ mode: Kante_V1_Mode, land: (CLLocationCoordinate2D) -> Double?, _ add: (Double, Double) -> Void) {
+        let onRails = RideTrack.runsOnRails(mode)
+        bridges.each(at: p, toward: toward, room: onRails ? 4 : 2.5) { s in
+            guard s.along > 0.85, (onRails ? BridgeFile.Ways.rails : .roads).has(bridges.file.pieces[s.piece].way) else { return }
+            guard mode == .funicular else { return add(bridges.height(s, at: p, land), s.beside) }
+            // (some metres beyond its end the deck is still near, but as steep as a funicular is no longer as high)
+            if s.toLand > 0 { add(s.height, s.beside) }
+        }
     }
 
     private static func square(_ p: ArraySlice<CLLocationCoordinate2D>) -> MercatorRect {
