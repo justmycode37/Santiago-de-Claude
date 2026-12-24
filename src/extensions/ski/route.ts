@@ -112,13 +112,13 @@ export function onMap(m: PisteMap, p: LngLat): [number, number] | null {
   return x >= 0 && x <= m.w && y >= 0 && y <= m.h ? [x, y] : null;
 }
 export function pickMap(maps: Record<string, AreaMaps>, ids: string[], p: LngLat): { id: string; m: PisteMap | MapLink } | null {
+  if (!maps[ids[0]]) return null; // a practice lift (Bünda) is not on the big neighbour's painting
   let first: { id: string; m: PisteMap | MapLink } | null = null, best: { id: string; m: PisteMap | MapLink } | null = null, bd = Infinity;
   const k = cosLat(p[1]);
-  for (const id of ids) for (const m of [maps[id] ?? []].flat()) {
+  for (const id of ids) if (!best) for (const m of [maps[id] ?? []].flat()) {
     if (id === ids[0]) first ??= { id, m };
     if (!('p' in m) || !onMap(m, p)) continue;
-    const avg = (i: number) => m.p.reduce((s, q) => s + q[i], 0) / m.p.length;
-    const d = ((avg(0) - p[0]) * k) ** 2 + (avg(1) - p[1]) ** 2;
+    const d = Math.min(...m.p.map((q) => ((q[0] - p[0]) * k) ** 2 + (q[1] - p[1]) ** 2));
     if (d < bd) [bd, best] = [d, { id, m }];
   }
   return best ?? first;
