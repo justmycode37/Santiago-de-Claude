@@ -60,7 +60,7 @@ nonisolated struct RideTrack: Sendable {
                     var c = states[j].cost + own
                     if let s, let last = states[j].last {
                         // (what is steeper than any railway is a step)
-                        let steep = s.kind.isDisjoint(with: [.funicular, .rack]) ? 0.15 : 0.6
+                        let steep = s.kind.contains(.funicular) ? 1.2 : s.kind.contains(.rack) ? 0.6 : 0.15
                         c += climb * max(0, abs(s.sea - last.sea) - steep * WayHeights.step * Double(i - last.at))
                     }
                     if let was = states[j].spot, let s { c += was.line == s.line ? 0 : change } else if (states[j].spot == nil) != (s == nil) { c += 2 }
@@ -111,6 +111,8 @@ nonisolated struct RideGround: Sendable {
 }
 
 nonisolated enum RideProfile {
+    /// Whether it goes on rails or a road: not what hangs from a rope, and no boat. These keep the heights they had (`MapWorld.height(at:toward:_:under:)`).
+    static func isOnGround(_ m: Kante_V1_Mode) -> Bool { switch m { case .boat, .cableway, .lift: false; default: true } }
     /// How steep they climb at most, metres a metre, where the survey does not say that it is steeper.
     static func steepest(_ m: Kante_V1_Mode) -> Double { switch m { case .rail: 0.04; case .tram, .metro: 0.08; case .funicular, .rack: 0.5; default: 0.15 } }
 
@@ -145,9 +147,13 @@ nonisolated enum RideProfile {
         // What lies far off from what is round it (the land over a portal, a wall, a hole the survey of the land has) counts less.
         for _ in 0..<3 { over = solve(want, sure.indices.map { sure[$0] < 5 ? sure[$0] * min(1, 0.4 / max(0.01, abs(want[$0] - over[$0]))) : sure[$0] }, stiff) }
         var h = zip(base, over).map(+)
-        // As steep as the survey is over 200 m, and a little more.
-        let most = steepest(t.mode)
-        let steep = h.indices.map { k -> Double in let a = max(0, k - 20), b = min(n - 1, k + 20); return b > a ? min(1.2, max(most, abs(base[b] - base[a]) / (Double(b - a) * step) * 1.15)) : most }
+        // As steep as the survey is near here, and a little more; without one, as most of the land and decks it goes over near here are: a single step in them is none of the road's.
+        let most = steepest(t.mode), slopes = h.indices.dropLast().map { k in abs((t.sea[k].isNaN || t.sea[k + 1].isNaN ? want[k + 1] + base[k + 1] - want[k] - base[k] : base[k + 1] - base[k]) / step) }
+        let steep = h.indices.map { k -> Double in
+            guard onRails || window.contains(k), n > 1 else { return most }
+            let isSurveyed = !t.sea[k].isNaN, reach = isSurveyed ? 4 : 10, near = slopes[max(0, k - reach)...min(n - 2, k + reach)]
+            return min(1.3, max(most, (isSurveyed ? near.max()! : near.sorted()[near.count / 2]) * 1.15))
+        }
         var up = h, down = h
         for k in 1..<max(1, n) { up[k] = min(up[k], up[k - 1] + min(steep[k], steep[k - 1]) * step); down[k] = max(down[k], down[k - 1] - min(steep[k], steep[k - 1]) * step) }
         for k in stride(from: n - 2, through: 0, by: -1) { up[k] = min(up[k], up[k + 1] + min(steep[k], steep[k + 1]) * step); down[k] = max(down[k], down[k + 1] - min(steep[k], steep[k + 1]) * step) }
@@ -155,6 +161,24 @@ nonisolated enum RideProfile {
         // (in a cut that the land knows nothing of it is under the ground as well)
         let under = h.indices.map { k in t.kinds[k].contains(.under) || !base[k].isNaN && onRails && window.contains(k) && isCovered(t, g, k, h[k]) }
         return (h.map(Float.init), under)
+    }
+
+    /// How high each place of a part is by itself, as parts of vehicles are laid while their way is not known yet: on a station's rails, a deck, in a tunnel straight from portal to portal, else on the land; nil: not known.
+    static func apart(_ t: RideTrack, _ g: RideGround, in part: Range<Int>, _ tunnels: RailTunnels?, _ deep: TunnelHeights?) -> [Double?] {
+        let onRails = RideTrack.runsOnRails(t.mode)
+        var deep = deep
+        func way(_ p: CLLocationCoordinate2D, _ toward: SIMD2<Double>) -> Double? {
+            if onRails, let r = g.rails(p) { return r }
+            var deck: (sea: Double, beside: Double)?
+            g.decks(p, toward, onRails) { h, beside in if beside < deck?.beside ?? .infinity { deck = (h, beside) } }
+            return deck?.sea ?? g.land(p)?.sea
+        }
+        return part.map { k in
+            let p = t.places[k]
+            // (nil: the land at a far portal is not among what is here)
+            if onRails, tunnels?.isUnder(t.places[max(0, k - 2)], t.places[min(t.places.count - 1, k + 2)], t.mode) == true { return deep?.height(at: p, t.mode, version: 0, way: way) }
+            return way(p, t.toward[k])
+        }
     }
 
     /// How far what is drawn at a place on a known track lies above the survey.
