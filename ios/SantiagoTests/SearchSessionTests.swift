@@ -54,7 +54,7 @@ final class SearchSessionTests: XCTestCase {
         let s = session()
         s.type("ber")
         await clock.pass(SearchSession.pauseMs / 1000)
-        await clock.isAwaited(4) // (its search runs)
+        await clock.isAwaited(1.5) // (its search runs, and the engine is asked)
         s.type("bern")
         await gate.open()
         await aMoment()

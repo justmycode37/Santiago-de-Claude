@@ -1,5 +1,7 @@
 import CoreImage
 import ImageIO
+import SwiftUI
+import Synchronization
 
 /// A camera picture handed to the readers, upright.
 nonisolated struct CameraFrame: @unchecked Sendable {
@@ -19,6 +21,14 @@ nonisolated struct CameraFrame: @unchecked Sendable {
     }
 }
 
+/// Lets one picture through at a time; those that come while it is in work are dropped, so that they do not pile up.
+nonisolated final class FrameGate: Sendable {
+    private let busy = Mutex(false)
+    /// True: go on, and `leave` when done.
+    func enter() -> Bool { busy.withLock { b in defer { b = true }; return !b } }
+    func leave() { busy.withLock { $0 = false } }
+}
+
 /// What the camera is doing, for the line at the top.
 enum CameraState: Equatable {
     case starting, live
@@ -27,4 +37,7 @@ enum CameraState: Equatable {
     /// ARKit cannot follow the phone's movement well; what helps.
     case limited(String)
     case failed
+
+    /// Whether the camera, ARKit and the compass run at all: not behind a photo, and only while the app is in front.
+    nonisolated static func runs(behindPhoto: Bool, _ phase: ScenePhase) -> Bool { !behindPhoto && phase == .active }
 }

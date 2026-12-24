@@ -86,6 +86,32 @@ final class TripEndsTests: XCTestCase {
         XCTAssertEqual(trip.resets, 0)
     }
 
+    func testTheWayBack() {
+        let here = AppPlace.currentLocation(.init(latitude: 46.95, longitude: 7.30))
+        (trip.from, trip.to) = (place("Bern", 7.44), place("Thun", 7.63))
+        XCTAssertEqual(ends.swap(here: here), .trip)
+        XCTAssertEqual([trip.from?.name, trip.to?.name], ["Thun", "Bern"])
+        XCTAssertEqual(remembered, ["Thun → Bern"])
+        XCTAssertEqual(trip.resets, 0, "the time stays")
+        // from where you are, and back again
+        (trip.from, trip.to) = (nil, place("Thun", 7.63))
+        XCTAssertEqual(ends.swap(here: here), .trip)
+        XCTAssertEqual([trip.from?.name, trip.to?.kind.rawValue], ["Thun", "currentLocation"])
+        XCTAssertEqual(ends.swap(here: here), .trip)
+        XCTAssertNil(trip.from, "from where you are now, not where you were")
+        XCTAssertEqual(trip.to?.name, "Thun")
+        XCTAssertEqual(remembered, ["Thun → Bern"], "where you are is no trip to remember")
+        // nobody knows where you are: the destination is asked for
+        XCTAssertEqual(ends.swap(here: nil), .asksDestination)
+        XCTAssertEqual(trip.from?.name, "Thun")
+        XCTAssertNil(trip.to)
+        XCTAssertEqual(ends.swap(here: nil), .trip, "and back into the destination")
+        XCTAssertNil(trip.from)
+        XCTAssertEqual(trip.to?.name, "Thun")
+        (trip.from, trip.to) = (place("Bern", 7.44), place("Bern", 7.44))
+        XCTAssertEqual(ends.swap(here: here), .sameSpot)
+    }
+
     func testBothEndsAtOneSpotAreRefused() {
         trip.from = place("Bern", 7.44)
         XCTAssertFalse(ends.choose(place("Bern again", 7.4401)))

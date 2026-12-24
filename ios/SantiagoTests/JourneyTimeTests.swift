@@ -16,6 +16,19 @@ final class JourneyTimeTests: XCTestCase {
         XCTAssertEqual(SwissTime.exactDuration(65 * 60 + 40), "1 h 05 min")
     }
 
+    /// In the language of the app, whatever the phone's: the system's short units where the app has no words of its own.
+    func testLengthsOfTimeInOtherLanguages() throws {
+        let before = AppText.shared.table
+        defer { AppText.shared.table = before }
+        for code in ["ar", "ja", "ru"] {
+            let language = try XCTUnwrap(AppLanguage.of(code))
+            AppText.shared.table = .init(language: language, bundle: before.bundle)
+            let all = [SwissTime.minutes(23), SwissTime.shortDuration(20), SwissTime.shortDuration(65 * 60), SwissTime.shortDuration(7200), SwissTime.exactDuration(75)]
+            for s in all { XCTAssertNil(s.firstMatch(of: #/[a-z]/#), "\(code): \(s)"); XCTAssertLessThan(s.count, 13, "\(code): short enough for a row: \(s)") }
+            XCTAssertTrue(all[2].contains("05"), all[2])
+        }
+    }
+
     func testTheClockIsSwiss() {
         // 11:00 UTC is 12:00 in winter, 13:00 in summer
         XCTAssertEqual(SwissTime.clock(Fx.noon), "12:00")

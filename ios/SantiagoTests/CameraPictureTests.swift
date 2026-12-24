@@ -1,4 +1,5 @@
 import CoreImage
+import SwiftUI
 import UIKit
 import XCTest
 @testable import Santiago
@@ -18,6 +19,22 @@ final class CameraPictureTests: XCTestCase {
         XCTAssertFalse(try isRed(frame.picture, x: 50, fromTop: 190))
         let lying = CameraFrame(picture: sensor.oriented(CameraOrientation.of(.landscapeLeft)), at: 0, pose: CameraPose(heading: nil, pitch: 0), field: (40, 60))
         XCTAssertTrue(try isRed(lying.picture, x: 195, fromTop: 50), "turned round")
+    }
+
+    func testPicturesDoNotPileUp() {
+        let g = FrameGate()
+        XCTAssertTrue(g.enter())
+        XCTAssertFalse(g.enter(), "one is in work")
+        XCTAssertFalse(g.enter())
+        g.leave()
+        XCTAssertTrue(g.enter())
+    }
+
+    func testTheCameraRunsOnlyWhereItIsSeen() {
+        XCTAssertTrue(CameraState.runs(behindPhoto: false, .active))
+        XCTAssertFalse(CameraState.runs(behindPhoto: true, .active))
+        XCTAssertFalse(CameraState.runs(behindPhoto: false, .inactive))
+        XCTAssertFalse(CameraState.runs(behindPhoto: false, .background))
     }
 
     private func isRed(_ p: CIImage, x: Double, fromTop y: Double) throws -> Bool {

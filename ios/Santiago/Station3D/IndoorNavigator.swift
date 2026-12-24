@@ -1,17 +1,24 @@
 import CoreLocation
 import CoreMotion
 import Foundation
+import UIKit
 
 /// Keeps track of where you are in the station that is open in 3D, with the phone's motion sensors, barometer, compass and
 /// GPS, and with the signs the AR camera reads. It goes on for ten minutes after the view was closed, so that opening it
-/// again knows your floor. Nothing leaves the phone.
+/// again knows your floor. Out of sight it rests, also while a journey keeps the app running. Nothing leaves the phone.
 final class IndoorNavigator {
     static let shared = IndoorNavigator()
-    private static let keepS = 600.0, signKeptS = 120.0
+    private static let signKeptS = 120.0
 
     private(set) var session: IndoorSession?
     private var key: String?
-    private var open = false
+    /// The view that is open, and how many were opened so far: an answer for an earlier one comes too late.
+    private weak var viewer: AnyObject?
+    private var openings = 0
+    private let keep: Duration
+    /// The app is out of sight: no sensor runs.
+    private(set) var isResting = false
+    private var watchers: [NSObjectProtocol] = []
     private let motion = CMMotionManager(), altimeter = CMAltimeter()
     private var retained: Task<Void, Never>?
     private var signs: [(text: String, at: Double)] = []
@@ -20,31 +27,60 @@ final class IndoorNavigator {
 
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
-    /// The station's view opened.
-    func opened(_ model: Station3D.Model, day: String?) async -> IndoorSession {
+    /// `keep`: how long it goes on after the view was closed.
+    init(keep: Duration = .seconds(600)) {
+        self.keep = keep
+        for (name, rests) in [(UIApplication.didEnterBackgroundNotification, true), (UIApplication.willEnterForegroundNotification, false)] {
+            watchers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.rest(rests) }
+            })
+        }
+    }
+    isolated deinit { watchers.forEach(NotificationCenter.default.removeObserver) }
+
+    private func rest(_ on: Bool) {
+        guard on != isResting else { return }
+        isResting = on
+        // (how long it was away, the session sees by the time of the next reading)
+        if on { stopSensors() } else if let session { start(session) }
+    }
+
+    /// The station's view opened; `viewer` is what shows it. Nil: it has closed again by now, or another one is open.
+    func opened(_ model: Station3D.Model, day: String?, by viewer: AnyObject) async -> IndoorSession? {
+        // (closed while the station was still being made ready: a station that is kept ends in its own time)
+        guard !Task.isCancelled else { return nil }
         retained?.cancel()
-        open = true
+        openings += 1
+        self.viewer = viewer
+        let opening = openings
         if let session, key == model.key { await session.shownAgain(); return session }
         stop()
         let s = await Self.make(model, day: day)
-        // (closed or another one opened meanwhile)
-        guard open, !Task.isCancelled else { return s }
+        // (the signs read before, and those read while it hears them: they stay kept until it is the one that is open)
+        var told = -Double.infinity
+        while let x = signs.first(where: { $0.at > told }) {
+            told = x.at
+            if now - x.at < Self.signKeptS { await s.sign(x.text, now: now) }
+        }
+        // (closed or another one opened meanwhile; nothing is waited for from here on, so that no sensor starts for a session that has ended)
+        guard opening == openings, self.viewer === viewer, !Task.isCancelled else { return nil }
+        signs = []
         session = s
         key = model.key
         if let f = lastFix, -f.timestamp.timeIntervalSinceNow < IndoorSession.gpsFreshS { feed(f) }
-        let t = now
-        for x in signs where t - x.at < Self.signKeptS { await s.sign(x.text, now: t) }
-        signs = []
         start(s)
         return s
     }
     @concurrent private static func make(_ m: Station3D.Model, day: String?) async -> IndoorSession { IndoorSession(m, day: day) }
 
-    func closed() {
-        open = false
-        retained = Task {
-            try? await Task.sleep(for: .seconds(Self.keepS))
-            if !Task.isCancelled { stop() }
+    /// The view closed. (Where another one is open by now, or this one had closed already, nothing changes.)
+    func closed(by viewer: AnyObject) {
+        guard self.viewer === viewer else { return }
+        self.viewer = nil
+        retained?.cancel()
+        retained = Task { [weak self, keep] in
+            try? await Task.sleep(for: keep)
+            if !Task.isCancelled, let self, self.viewer == nil { self.stop() }
         }
     }
 
@@ -52,15 +88,16 @@ final class IndoorNavigator {
 
     func feed(_ fix: CLLocation) {
         lastFix = fix
-        guard let session, fix.horizontalAccuracy >= 0 else { return }
+        guard let session, !isResting, fix.horizontalAccuracy >= 0 else { return }
         let c = fix.coordinate, age = max(0, -fix.timestamp.timeIntervalSinceNow), t = now
         Task { await session.gps(latitude: c.latitude, longitude: c.longitude, accuracy: fix.horizontalAccuracy, course: fix.course, at: t - age, now: t) }
     }
 
-    func feed(heading: Double) {
-        guard let session else { return }
+    /// `accuracy`: how far off the compass says it may be, in degrees; below zero while it is disturbed.
+    func feed(heading: Double, accuracy: Double?) {
+        guard let session, !isResting else { return }
         let t = now
-        Task { await session.compass(heading, accuracy: nil, now: t) }
+        Task { await session.compass(heading, accuracy: accuracy, now: t) }
     }
 
     /// A sign the camera read; kept for the station's view for two minutes where none is open.
@@ -75,6 +112,7 @@ final class IndoorNavigator {
     // MARK: - Sensors
 
     private func start(_ s: IndoorSession) {
+        guard !isResting else { return }
         let q = OperationQueue()
         q.maxConcurrentOperationCount = 1
         q.underlyingQueue = s.queue
@@ -90,7 +128,7 @@ final class IndoorNavigator {
             guard let m, let s else { return }
             let g = m.gravity, a = m.userAcceleration, r = m.rotationRate, t = m.timestamp
             s.assumeIsolated {
-                $0.moved(t: t, dt: 1 / 60, gravity: .init(g.x, g.y, g.z), acceleration: .init(a.x, a.y, a.z), rotation: .init(r.x, r.y, r.z))
+                $0.moved(t: t, gravity: .init(g.x, g.y, g.z), acceleration: .init(a.x, a.y, a.z), rotation: .init(r.x, r.y, r.z))
             }
         }
     }
@@ -102,10 +140,14 @@ final class IndoorNavigator {
         }
     }
 
-    private func stop() {
-        retained?.cancel()
+    private func stopSensors() {
         motion.stopDeviceMotionUpdates()
         altimeter.stopRelativeAltitudeUpdates()
+    }
+
+    private func stop() {
+        retained?.cancel()
+        stopSensors()
         session = nil
         key = nil
     }

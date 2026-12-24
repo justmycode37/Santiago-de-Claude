@@ -32,6 +32,18 @@ final class OutdoorsScreensTests: XCTestCase {
         XCTAssertEqual(names.count, 3, "nothing without a name")
     }
 
+    /// A journey is louder than the runs under it, unless one of the areas is open.
+    func testRunsAreQuietUnderAJourney() {
+        func look(way: Bool = false, journey: Bool = false, open: Bool = false) -> SportMapLook { SportMapLook(hasWay: way, hasJourney: journey, isOpen: open) }
+        XCTAssertEqual(look(), .full)
+        XCTAssertEqual(look(journey: true), .underJourney)
+        XCTAssertEqual(look(journey: true, open: true), .full)
+        XCTAssertEqual(look(way: true, journey: true, open: true), .underWay)
+        XCTAssertEqual(look(journey: true).lines, 1 / 3, accuracy: 0.05)
+        XCTAssertFalse(look(journey: true).hasNames)
+        XCTAssertTrue(look().hasNames && look().lines == 1 && look().areaSigns == 1 && look().placeSigns == 1)
+    }
+
     func testSignsKeepTheirDistance() {
         func info(_ id: String, _ lon: Double, _ size: Double) -> SportAreaInfo { SportAreaInfo(id: id, name: id, box: SportBox(lon - size, 46 - size, lon + size, 46 + size)) }
         let areas = [info("small", 8.02, 0.01), info("large", 8, 0.05), info("away", 9, 0.01)]

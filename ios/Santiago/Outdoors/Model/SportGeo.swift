@@ -78,9 +78,9 @@ nonisolated enum SportGeo {
     }
 
     /// The nearest of `ways` within `maxD` metres of p, and where p lies beside it.
-    static func nearestWay(_ ways: [SportWay], _ p: SportPoint, within maxD: Double, skip: (SportWay) -> Bool = { _ in false }) -> (way: Int, at: Beside)? {
+    static func nearestWay(_ ways: [SportWay], _ p: SportPoint, within maxD: Double) -> (way: Int, at: Beside)? {
         var best: (way: Int, at: Beside)?
-        for (k, w) in ways.enumerated() where !skip(w) {
+        for (k, w) in ways.enumerated() {
             let b = beside(w.path, p)
             if b.d < (best?.at.d ?? maxD) { best = (k, b) }
         }

@@ -81,7 +81,7 @@ nonisolated extension LatLon {
 nonisolated enum Distance {
     // (rounded half up, as the web does)
     private static func tenths(_ m: Double) -> String { String(format: "%.1f km", (m / 100 + 0.5).rounded(.down) / 10) }
-    private static func tens(_ m: Double) -> Int { Int((m / 10 + 0.5).rounded(.down)) * 10 }
+    static func tens(_ m: Double) -> Int { Int((m / 10 + 0.5).rounded(.down)) * 10 }
 
     /// The place search's words (src/places.ts `formatDistance`): "120 m", "1.4 km", "12 km".
     static func place(_ m: Double) -> String {

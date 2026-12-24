@@ -19,7 +19,7 @@ enum SearchScenes {
         "search-category": { app, _ in type(app, "pharmacy") },
         "search-none": { app, _ in type(app, "xqzvkw") },
         "search-set-home": { app, _ in store?.startAssigning(.home) },
-        "search-pick-on-map": { app, _ in store?.startAssigning(.home); store?.pickOnMap(.home) },
+        "search-pick-on-map": { app, _ in store?.startAssigning(.home); store?.pickOnMap(.saved(.home)) },
         // list:restaurants
         "list": { app, key in list(app, key) },
         "list-open-now": { app, key in
@@ -39,7 +39,7 @@ enum SearchScenes {
         "place-map": { app, _ in // one of the add-on "Places on the map", with all it can say
             var x = MapPlaceDetails()
             (x.a, x.h, x.f, x.pr, x.w, x.tw, x.e, x.c) = ("Bahnhofplatz 10, 3011 Bern", "Mo-Su 05:00-24:00", "yes", "CHF 1.50", "yes", "yes", 1, 1)
-            (x.ft, x.l, x.d, x.o) = ("Shower CHF 12.00", "-1", "Beside the lifts to the platforms", "SBB")
+            (x.ft, x.l, x.d, x.o) = ("Fr. 1.-- oder Eurokey", "-1", "Shown at the middle of the station, the exact spot is not recorded. · À côté des ascenseurs", "SBB")
             let category = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
             app.open(.place(MapPlace(tile: "scene", index: 0, row: PlaceRow(lon: 7.4391, lat: 46.9489, cat: 0, name: nil, details: x), category: category).appPlace(sources: ["OpenStreetMap"])))
             app.detent = .large
@@ -112,6 +112,7 @@ enum SearchScenes {
 
     /// Home, Work, a few stars and searches, when there are none.
     static func fill() { if let store { fill(store) } }
+    static func pickOnMap(_ pick: MapPick) { store?.pickOnMap(pick) }
 
     static func fill(_ store: SearchStore) {
         if store.saved.count == 0 {

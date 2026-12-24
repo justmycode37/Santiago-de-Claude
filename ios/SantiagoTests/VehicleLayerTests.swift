@@ -148,13 +148,30 @@ struct VehicleLayerTests {
     }
 
     @Test func voiceOverHasTheNearestFirstAndKeepsThem() async throws {
-        await start(["far": Self.at(60, 100), "near": Self.at(5, 0), "out": Self.at(900, 0)], zoom: 16)
+        // (on a window, and with the system's accessibility on, as it is for VoiceOver: once any test has switched that on, UIKit no longer
+        // says where on the screen a view without a window is)
+        VoiceOverTree.read(true)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.addSubview(screen)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            VoiceOverTree.read(false)
+        }
+        let near = Self.at(5, 0)
+        await start(["far": Self.at(60, 100), "near": near, "out": Self.at(900, 0)], zoom: 16)
         #expect(await until { spoken() == ["near", "far"] })
-        let was = elements(), before = was[0].accessibilityFrame
+        let was = elements(), before = try #require(was.first).accessibilityFrame, there = mapHas(near)
+        // (at once: nothing here waits for a frame)
         model.setCamera(center: Self.at(0, 40), duration: 0)
-        #expect(await until { was[0].accessibilityFrame.midY > before.midY + 10 }, "its frame goes with the map")
-        #expect(elements().allSatisfy { e in was.contains { $0 === e } })
+        let after = was[0].accessibilityFrame, way = mapHas(near).y - there.y
+        #expect(way > 10, "the map has moved")
+        #expect(abs(after.midY - before.midY - way) < 2, "its frame goes with the map: \(before) → \(after), the map by \(way)")
+        #expect(elements().count == 2 && elements().allSatisfy { e in was.contains { $0 === e } })
         #expect(was[0].accessibilityActivate() && source.openVehicle == "near")
+        // moved to the other one, the map has that first once it rests
+        model.setCamera(center: Self.at(60, 100), duration: 0)
+        #expect(await until { spoken() == ["far", "near"] })
     }
 
     @Test func theOpenOneLiesOnTop() async {

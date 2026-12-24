@@ -13,10 +13,7 @@ struct NowPage: View {
     /// A missing Home or Work is not asked for any more.
     @AppStorage("santiago.now.enough-places") private var hasEnough = false
 
-    /// It is looked at, with nothing over it: only then it asks for anything, and only then your position is sent (Settings › Privacy).
-    private var isOnShow: Bool {
-        app.page == .now && app.path.isEmpty && scene == .active && !app.searching && !app.showSettings && !app.showAR && app.station3D == nil
-    }
+    private var isOnShow: Bool { scene == .active && app.isOnShow(.now, search) }
 
     /// (allowed to know where you are, everything begins at once)
     private var watch: [Bool] { [isOnShow, app.location.isAuthorized] }
@@ -155,14 +152,14 @@ struct LeaveCard: View {
                 Group {
                     if let line = next.lineText {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(verbatim: [line, next.quay?.planned == nil ? next.quay?.title : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
+                            PartsText([line, next.quay?.planned == nil ? next.quay?.title : nil].compactMap(\.self).joined(separator: "\u{A0}· "))
                             DelayText(minutes: next.late)
                         }
                         if let quay = next.quay, quay.planned != nil {
-                            Label { Text(verbatim: quay.text) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
+                            Label { Text(line: quay.text) } icon: { Image(systemName: "exclamationmark.triangle") }.foregroundStyle(Palette.alert)
                         }
                     }
-                    Text(verbatim: [String(localized: "there \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText].compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
+                    PartsText([String(localized: "there \(SwissTime.clock(UInt32(next.arrive)))"), next.changesText].compactMap(\.self).joined(separator: "\u{A0}· ")).monospacedDigit()
                 }
                 .opacity(isDim ? 0.5 : 1)
                 if let note { Text(verbatim: note.text) }
@@ -230,13 +227,13 @@ struct LeaveIn: View {
         VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
             (option.isWalk ? Text("On foot") : m == nil ? Text("Leave at") : m == 0 ? Text("Leave") : Text("Leave in")).font(.subheadline).foregroundStyle(.secondary)
             Group {
-                if let m { m == 0 ? Text("Now") : Text("\(m) min") } else { Text(verbatim: SwissTime.clock(UInt32(option.leave))) }
+                if let m { m == 0 ? Text("Now") : Text(verbatim: SwissTime.minutes(m)) } else { Text(verbatim: SwissTime.clock(UInt32(option.leave))) }
             }
             .font(.title.bold().monospacedDigit())
             .contentTransition(.numericText(countsDown: true))
             .animation(.snappy, value: m)
         }
-        .fixedSize()
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true) // (under the name it has the card's width and may break)
     }
 }
 

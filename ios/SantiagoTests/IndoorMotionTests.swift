@@ -18,6 +18,15 @@ final class IndoorMotionTests: XCTestCase {
         XCTAssertNil(m.pressure(0))
     }
 
+    /// The sensors do not keep to 60 readings a second.
+    func testAReadingStandsForTheTimeSinceTheLast() {
+        XCTAssertEqual(IndoorMotion.interval(since: nil, 5), 1.0 / 60)
+        XCTAssertEqual(try XCTUnwrap(IndoorMotion.interval(since: 5, 5.04)), 0.04, accuracy: 1e-9)
+        XCTAssertEqual(IndoorMotion.interval(since: 5, 300), 0.2, "the app was away")
+        XCTAssertNil(IndoorMotion.interval(since: 5, 5))
+        XCTAssertNil(IndoorMotion.interval(since: 5, 4.9))
+    }
+
     func testHeadingTurnsWithThePhone() throws {
         var m = IndoorMotion()
         m.compass(90, accuracy: 5, t: 0)

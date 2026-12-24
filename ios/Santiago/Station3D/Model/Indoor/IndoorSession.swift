@@ -10,7 +10,7 @@ actor IndoorSession {
     typealias Fix = StationFollower.Fix
     struct GPS: Sendable { var xy: Station3D.XY; var accuracy: Double; var course: Double?; var at: Double }
 
-    static let farM = 300.0, signRepeatS = 15.0, gpsFreshS = 60.0, longGapS = 3.0
+    static let farM = 300.0, signRepeatS = 15.0, gpsFreshS = 60.0, longGapS = 3.0, worstCompass = 60.0
 
     private let model: Station3D.Model
     private let graph: IndoorModel
@@ -24,13 +24,15 @@ actor IndoorSession {
     private(set) var away = false
     private var fromKey: String?
     private var seenSigns: [String: Double] = [:]
-    private var changed = false, tickedAt = 0.0, heardAt: Double?
+    private var changed = false, tickedAt = 0.0, heardAt: Double?, movedAt: Double?
 
     init(_ model: Station3D.Model, day: String? = nil, options: IndoorFilter.Options = .init()) {
         self.model = model
         graph = IndoorModel(model, day: day)
         filter = IndoorFilter(graph, options)
         signs = SignLocator(graph)
+        // (no floors, nothing to be on: the position as the phone has it)
+        away = graph.levels.isEmpty
     }
 
     // MARK: - What the sensors say
@@ -40,15 +42,21 @@ actor IndoorSession {
         let xy = model.toLocal(.init(latitude: latitude, longitude: longitude)), acc = accuracy > 0 ? accuracy : 30
         gps = GPS(xy: xy, accuracy: acc, course: course.flatMap { $0 >= 0 ? $0 : nil }, at: taken)
         changed = true
-        away = graph.outside(xy) - max(0, accuracy) > Self.farM
+        away = graph.levels.isEmpty || graph.outside(xy) - max(0, accuracy) > Self.farM
         if away { return }
         filter.gps(t: now, x: xy.x, y: xy.y, accuracy: acc)
         if now - taken < Self.gpsFreshS { live = true }
     }
 
-    func compass(_ deg: Double, accuracy: Double?, now: Double) { motion.compass(deg, accuracy: accuracy, t: now) }
+    func compass(_ deg: Double, accuracy: Double?, now: Double) {
+        // (disturbed, or wrong by so much that it says nothing)
+        if let accuracy, accuracy < 0 || accuracy > Self.worstCompass { return }
+        motion.compass(deg, accuracy: accuracy, t: now)
+    }
 
-    func moved(t: Double, dt: Double, gravity: SIMD3<Double>, acceleration: SIMD3<Double>, rotation: SIMD3<Double>) {
+    func moved(t: Double, gravity: SIMD3<Double>, acceleration: SIMD3<Double>, rotation: SIMD3<Double>) {
+        guard let dt = IndoorMotion.interval(since: movedAt, t) else { return }
+        movedAt = t
         heard(t)
         if let s = motion.motion(t: t, dt: dt, gravity: gravity, acceleration: acceleration, rotation: rotation) {
             filter.step(t: t, length: s.length, heading: s.heading, headingSigma: s.sigma)
@@ -71,12 +79,14 @@ actor IndoorSession {
         guard seenSigns[key] == nil else { return nil }
         seenSigns[key] = now
         let m = signs.match(text)
+        if graph.levels.isEmpty { return m }
         if !m.observations.isEmpty { SignLocator.apply(m, to: filter, t: now); live = true; changed = true }
         return m
     }
 
     /// You say where you are.
     func here(level: Double, xy: Station3D.XY? = nil) {
+        guard !graph.levels.isEmpty else { return }
         filter.prior(li: graph.index(ofLevel: level) ?? graph.floor(of: level), x: xy?.x, y: xy?.y, r: xy == nil ? 60 : 15)
         live = true; changed = true
     }

@@ -78,6 +78,23 @@ struct TripEnds {
         return true
     }
 
+    enum Swapped { case trip, asksDestination, sameSpot }
+
+    /// The way back (`swapNow`): where you are, `here`, is the start where none is picked, and the trip is remembered. With neither, the
+    /// destination becomes the start, and where to is still to be said.
+    func swap(here: AppPlace?) -> Swapped {
+        guard let start = trip.from ?? here else {
+            (trip.from, trip.to) = (trip.to, nil)
+            return .asksDestination
+        }
+        if start.isSameEnd(as: trip.to) { return .sameSpot }
+        // (where you were when it became the destination is not where you start from now)
+        let from = trip.to?.kind == .currentLocation && here != nil ? nil : trip.to
+        (trip.from, trip.to) = (from, start)
+        rememberTrip(from: from, to: start)
+        return .trip
+    }
+
     /// Opened from outside (a shortcut, a shared place): from where you are, now, whatever was planned before.
     func startAfresh() {
         trip.beginAnew()

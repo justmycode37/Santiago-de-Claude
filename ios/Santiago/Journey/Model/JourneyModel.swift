@@ -230,6 +230,8 @@ nonisolated struct Journey: Identifiable, Sendable {
     var waits: [Int: Int] = [:]
     /// Planned without the via: it was too close to the start or the destination.
     var viaLeftOut = false
+    /// The engine's walks where the parts have a station's own way in their place (`setWalk`), by part.
+    var engineWalks: [Int: Kante_V1_Walk] = [:]
     /// How long it keeps the traveller outside ("Less outside"), set by the planner.
     var outside: Outside?
 

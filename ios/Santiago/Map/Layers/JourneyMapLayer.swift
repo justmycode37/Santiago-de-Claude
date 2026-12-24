@@ -14,6 +14,8 @@ final class JourneyMapLayer: MapLayer {
     /// The stop on the way that was asked for, and the trip of the friend who is joined.
     private var via: (name: String, coordinate: CLLocationCoordinate2D)?
     private var friend: [[CLLocationCoordinate2D]] = []
+    /// What the map's model has been told (read there, this layer would draw again for its own news).
+    private var isShowing = false
     /// You are where it starts: your dot is there, and no pin.
     private var isAtStart = false
 
@@ -53,6 +55,10 @@ final class JourneyMapLayer: MapLayer {
 
     private func read() {
         let journey = shown
+        if isShowing != (journey != nil) {
+            isShowing.toggle()
+            app.map.showsJourney = isShowing
+        }
         // (what the planner has beside the followed journey may be another trip's by now)
         let isFollowed = journey != nil && journey?.id == tracking.trip?.journey.id, isPlanned = journey.flatMap { app.journeys.journey(id: $0.id) } != nil
         focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : nil
@@ -227,7 +233,8 @@ final class JourneyMapLayer: MapLayer {
         case .lift: String(localized: "Lift")
         case .ramp: String(localized: "Ramp")
         }
-        return l.up ? String(localized: "\(way) up to level \(l.level)") : String(localized: "\(way) down to level \(l.level)")
+        let floor = SignedNumber.spoken(l.level)
+        return l.up ? String(localized: "\(way) up to level \(floor)") : String(localized: "\(way) down to level \(floor)")
     }
 
     /// Shows a journey, or one step of it, in the free part of the map.

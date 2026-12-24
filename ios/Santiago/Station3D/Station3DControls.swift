@@ -53,9 +53,9 @@ struct Station3DControls: View {
             RoundGlassButton("xmark", label: "Close the 3D view", action: close)
             VStack(spacing: 1) {
                 Text(store.title).font(.headline).lineLimit(1)
-                if let sub { Text(sub).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
+                if let sub { Text(line: sub).font(.caption).foregroundStyle(.secondary).monospacedDigit() }
                 if let you = StationSay.you(store.user) {
-                    Text(you.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(you.sure ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(line: you.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(you.sure ? .primary : .secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .multilineTextAlignment(.center)
@@ -73,7 +73,7 @@ struct Station3DControls: View {
 
     private var sub: String? {
         guard store.phase == .ready, let m = store.model else { return nil }
-        if let r = store.route { return StationSay.summary(r, layout: store.isLayout) }
+        if let r = store.route { return StationSay.summary(r, in: m.levels, layout: store.isLayout) }
         if let id = store.state.floor { return StationSay.level(id, in: m.levels) }
         return store.isLayout ? String(localized: "Station layout") : String(localized: "Drag to move, turn with two fingers")
     }
@@ -116,7 +116,7 @@ struct Station3DControls: View {
         .glassEffect(.regular.interactive(), in: .circle)
         .glassEffectID("floors", in: glass)
         .accessibilityLabel(picksFloor ? Text("Close") : Text("Floors"))
-        .accessibilityValue(store.state.floor.map { StationSay.level($0, in: store.model?.levels ?? []) } ?? "")
+        .accessibilityValue(store.state.floor.map { SignedNumber.spoken(StationSay.level($0, in: store.model?.levels ?? [])) } ?? "")
     }
 
     /// The floors the way uses (without one, all), the uppermost first, each with its name. A tap lifts away what is above; another shows
@@ -128,7 +128,7 @@ struct Station3DControls: View {
                 line("floor \(l.id)", Text(StationRouter.placeName(l.name)), action: pick) {
                     Button(action: pick) { FloorTag(store: store, id: l.id) }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(StationSay.level(l.id, in: store.model?.levels ?? []))
+                        .accessibilityLabel(SignedNumber.spoken(StationSay.level(l.id, in: store.model?.levels ?? [])))
                         .accessibilityValue(store.isHere(l.id) ? Text("You are here") : Text(verbatim: ""))
                         .accessibilityAddTraits(on ? .isSelected : [])
                 }
@@ -213,10 +213,6 @@ private struct LiftSign: View {
 }
 
 extension Station3DStore {
-    var floors: [Station3D.Level] {
-        guard let m = model else { return [] }
-        let used = Set((route?.points ?? []).map { $0.level.rounded() })
-        return m.levels.sorted { $0.id > $1.id }.filter { route == nil || used.contains($0.id) }
-    }
-    func isHere(_ id: Double) -> Bool { user.visible && user.level?.rounded() == id }
+    var floors: [Station3D.Level] { model?.floors(of: route) ?? [] }
+    func isHere(_ id: Double) -> Bool { user.visible && user.level.flatMap { model?.levels.floor(of: $0) } == id }
 }

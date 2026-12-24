@@ -5,7 +5,9 @@ struct SheetDestination: View {
     let route: SheetRoute
     @Environment(\.page) private var page
 
-    var body: some View {
+    var body: some View { screen.environment(\.route, route) }
+
+    @ViewBuilder private var screen: some View {
         switch route {
         case .place(let place): PlaceSheet(place: place).id(place.id) // (another place is another card, with nothing of the last one)
         case .journeys: if page == .map { JourneysScreen() } else { TimetablePage() }

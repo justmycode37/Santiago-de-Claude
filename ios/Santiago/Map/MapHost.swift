@@ -148,10 +148,20 @@ final class MapHost: NSObject {
 
     func placeCredit() {
         let r = seenRect, size = view.credit.bounds.size
+        let before = view.credit.frame, wasHidden = view.credit.isHidden
         view.credit.frame.origin = CGPoint(x: r.minX + 16, y: r.maxY - size.height - 4)
         view.credit.isHidden = r.height < size.height + 8
         view.handle.frame = r
+        guard isReady, view.credit.frame != before || view.credit.isHidden != wasHidden else { return }
+        // (not in every frame in which a finger pulls the sheet)
+        creditStays?.cancel()
+        creditStays = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, let self, !isMoving else { return }
+            namesSoon()
+        }
     }
+    private var creditStays: Task<Void, Never>?
 
     // MARK: Moving the camera
 
@@ -646,7 +656,8 @@ final class MapHost: NSObject {
                 owners.append(a)
             }
         }
-        let sides = MapLabelLayout.place(items)
+        let credit = view.credit.isHidden ? nil : view.credit.frame
+        let sides = MapLabelLayout.place(items, taken: credit.map { [$0] } ?? [])
         for (a, side) in zip(owners, sides) where a.nameSide != side {
             if side != nil {
                 guard shown == 0 || CACurrentMediaTime() < until + 0.004 else { later = true; continue }
@@ -655,7 +666,12 @@ final class MapHost: NSObject {
             a.nameSide = side
             a.view?.placeName(theme: theme, animated: true)
         }
-        room.take(owners.compactMap { $0.nameRoom(theme) }, in: style)
+        var taken = owners.compactMap { $0.nameRoom(theme) }
+        // (its place on the map is another in every frame of a move: only at rest)
+        if !isMoving, let c = credit {
+            taken.append(.init(at: view.coordinate(at: CGPoint(x: c.midX, y: c.midY)), area: CGRect(x: -c.width / 2, y: -c.height / 2, width: c.width, height: c.height)))
+        }
+        room.take(taken, in: style)
         if later { namesSoon() }
     }
 

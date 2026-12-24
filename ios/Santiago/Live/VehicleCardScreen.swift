@@ -19,6 +19,7 @@ struct VehicleCardScreen: View {
             // (what is said of it moves on by the clock)
             TimelineView(.periodic(from: .now, by: 1)) { _ in content }
                 .padding(.horizontal, 24)
+                .padding(.top, app.mapPath.first == .vehicle(key) ? 26 : 0) // (the first in the sheet has no bar above it, and the sheet's edge is there)
                 .padding(.bottom, 24)
         }
         .sceneScroll()

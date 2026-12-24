@@ -118,7 +118,7 @@ struct SavedPlaceEditor: View {
                 } header: {
                     Text("Name")
                 } footer: {
-                    Text(verbatim: [place.p.title, SearchWords.line(place.p.sub)].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text(line: [place.p.title, SearchWords.line(place.p.sub)].filter { !$0.isEmpty }.joined(separator: " · "))
                 }
                 Section {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: min(cell, 84)), spacing: 8)], spacing: 8) {

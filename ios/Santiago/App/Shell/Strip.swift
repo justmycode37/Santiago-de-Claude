@@ -44,7 +44,7 @@ private struct SearchStrip: View {
             }
             if app.searching { field } else {
                 Button { app.searching = true } label: {
-                    Text("Where to?").font(.title3.weight(.medium)).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
+                    Text("Where to?").font(.title3.weight(.medium)).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens the search")
@@ -60,7 +60,6 @@ private struct SearchStrip: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 6)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .onChange(of: app.searching) { _, on in isTyping = on }
         .onChange(of: search.wantsField) { _, _ in if app.searching { isTyping = true } }
     }
@@ -95,17 +94,20 @@ private struct TripStrip: View {
     let trip: StripContent.Trip
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var asks = false
 
     var body: some View {
+        let isLarge = typeSize.isAccessibilitySize // (then the badge stands over the words, which get a line more)
+        let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
         HStack(spacing: 0) {
             Button { app.showGuide(trip.id) } label: {
-                HStack(spacing: 12) {
+                layout {
                     if let line = trip.line { LineBadge(line, icon: true) } else { Image(systemName: trip.symbol).font(.title3).frame(width: 30) }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: trip.title).font(.body.weight(.semibold)).foregroundStyle(trip.isAlert ? Palette.alert : .primary)
-                            .lineLimit(2).minimumScaleFactor(0.85).contentTransition(.numericText())
-                        if !trip.detail.isEmpty { Text(verbatim: trip.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                            .lineLimit(isLarge ? 3 : 2).minimumScaleFactor(0.85).contentTransition(.numericText())
+                        if !trip.detail.isEmpty { Text(line: trip.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -131,7 +133,7 @@ private struct TripStrip: View {
         }
         .padding(.trailing, 4)
         .animation(.smooth(duration: 0.25), value: trip.title)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2) // (larger it would cover half the page; the guide, a tap away, grows on)
     }
 }
 

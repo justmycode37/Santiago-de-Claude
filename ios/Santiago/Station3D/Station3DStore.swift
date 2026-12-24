@@ -37,6 +37,8 @@ final class Station3DStore {
     @ObservationIgnored private var asked = 0
     private struct Doors: Equatable { var from: StationRouter.StopRef?; var to: StationRouter.StopRef? }
     @ObservationIgnored private var aimed: Doors?
+    /// Where the walk that was asked for ends, at the platform: the nearest door is looked for from there, whatever way is shown meanwhile.
+    @ObservationIgnored private var platformEnd: Station3D.XY?
 
     // Find your way
     private(set) var choices: StationChoices?
@@ -97,8 +99,9 @@ final class Station3DStore {
             c.onUser = { [weak self] u, on in self?.user = u; self?.following = on }
             await c.setRoute(first)
             try Task.checkCancellation()
-            if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: level.rounded()) }
+            if first == nil, let end = request.to ?? request.from, let level = level(of: end, in: model) { c.show(floor: model.levels.floor(of: level)) }
             (self.model, controller, route, state) = (model, c, first, c.state)
+            platformEnd = first?.points.last?.xy
             // (light turned to dark meanwhile)
             await c.setLook(self.look)
             if model.layout == nil { choices = await Self.choices(model, day: request.day) }
@@ -121,7 +124,7 @@ final class Station3DStore {
         work.forEach { $0.cancel() }
         work = []
         controller?.halt()
-        IndoorNavigator.shared.closed()
+        IndoorNavigator.shared.closed(by: self)
     }
 
     private func level(of end: Station3DPoint, in m: Station3D.Model) -> Double? {
@@ -251,8 +254,8 @@ final class Station3DStore {
     /// The nearest door, where no coach of your class was found; then all is drawn again.
     private func door(of role: StationTrain.Role) async {
         if let r = ride(role), r.wantsNearestDoor, let shown = r.shown {
-            let ask = asked, end = route?.points.last?.xy
-            let p = await planner.nearestDoor(r.train, plan, sectors: shown.sectors, around: end, coaches: shown.coaches, missing: r.plan?.missing)
+            let ask = asked
+            let p = await planner.nearestDoor(r.train, plan, sectors: shown.sectors, around: platformEnd, coaches: shown.coaches, missing: r.plan?.missing)
             guard ask == asked, !Task.isCancelled else { return }
             if let p { update(role) { ($0.nearestWhy, $0.plan) = (r.plan?.missing, p) } }
         }
@@ -303,18 +306,18 @@ final class Station3DStore {
         if isLayout {
             // (a layout has no floors to tell apart: the position as it comes, on the journey's way)
             while !Task.isCancelled {
-                if route != nil, let l = location.location, l.horizontalAccuracy >= 0, -l.timestamp.timeIntervalSinceNow < 60 {
+                if route != nil, !IndoorNavigator.shared.isResting, let l = location.location, l.horizontalAccuracy >= 0, -l.timestamp.timeIntervalSinceNow < 60 {
                     controller?.setUser(.init(xy: model.toLocal(l.coordinate), accuracy: l.horizontalAccuracy, heading: l.course >= 0 ? l.course : nil))
                 }
                 try? await Task.sleep(for: .seconds(1))
             }
             return
         }
-        let s = await IndoorNavigator.shared.opened(model, day: request.day)
+        guard let s = await IndoorNavigator.shared.opened(model, day: request.day, by: self) else { return }
         session = s
         await s.start(of: route)
         while !Task.isCancelled {
-            if let fix = await s.news(now: ProcessInfo.processInfo.systemUptime) { controller?.setUser(fix) }
+            if !IndoorNavigator.shared.isResting, let fix = await s.news(now: ProcessInfo.processInfo.systemUptime) { controller?.setUser(fix) }
             try? await Task.sleep(for: .milliseconds(250))
         }
     }

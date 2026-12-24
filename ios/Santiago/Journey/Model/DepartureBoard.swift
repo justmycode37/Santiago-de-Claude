@@ -96,8 +96,7 @@ nonisolated enum DepartureBoard {
         let s = Int(date.timeIntervalSince(now).rounded(.down))
         if s < 45 && s > -60 { return String(localized: "now") }
         if s < 0 { return String(localized: "left") }
-        let m = Int((Double(s) / 60).rounded())
-        return m < 60 ? "\(m) min" : SwissTime.shortDuration(m * 60)
+        return SwissTime.shortDuration(max(60, s))
     }
 }
 
@@ -148,6 +147,23 @@ nonisolated extension DepartureBoard {
             if seen.insert([d.line.category, d.line.number, d.headsign.isEmpty ? d.api.towards : d.headsign, "\(d.cancelled)"]).inserted { out.append(d) }
         }
         return out
+    }
+}
+
+/// When a board that is open asks: another turn begins with each change, and asks at once. A stop left open on a page that is not looked at
+/// asks for nothing, nor does it in the background; back in front its turn is a new one.
+nonisolated struct BoardTurn: Equatable {
+    var stop: String, round = 0
+    var isOnline = true, isLookedAt = true, isInBackground = false
+    var asks: Bool { isLookedAt && !isInBackground }
+
+    /// Asks at once and every half minute until the turn is over: its task is cancelled then. Not at all where nobody looks.
+    func run(every seconds: Double = 30, pause: (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }, _ ask: () async -> Void) async {
+        guard asks else { return }
+        while !Task.isCancelled {
+            await ask()
+            try? await pause(seconds)
+        }
     }
 }
 

@@ -54,6 +54,26 @@ nonisolated extension Sport {
     }
 }
 
+/// How strongly the map draws an add-on's areas: what lies over them is what counts, and the colours stay the signs' own.
+nonisolated enum SportMapLook: Sendable {
+    case full
+    /// Connections, or the trip that is followed, are on the map.
+    case underJourney
+    /// A way of the add-on itself is.
+    case underWay
+
+    /// `isOpen`: the card of one of its areas, lifts or places is open.
+    init(hasWay: Bool, hasJourney: Bool, isOpen: Bool) { self = hasWay ? .underWay : hasJourney && !isOpen ? .underJourney : .full }
+
+    /// Runs, trails and lifts.
+    var lines: Double { self == .full ? 1 : self == .underJourney ? 0.35 : 0.25 }
+    /// (the way's own ends have signs)
+    var areaSigns: Double { self == .full ? 1 : self == .underJourney ? 0.45 : 0 }
+    var placeSigns: Double { self == .full ? 1 : 0.45 }
+    /// Of the runs, lifts and areas.
+    var hasNames: Bool { self == .full }
+}
+
 /// What the map draws of an area: its runs or trails gathered by difficulty, a few shapes instead of hundreds, and where the names
 /// of them and of the lifts stand.
 nonisolated struct SportMapParts: Sendable {

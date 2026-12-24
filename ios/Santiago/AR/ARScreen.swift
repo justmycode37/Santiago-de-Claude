@@ -41,11 +41,20 @@ struct ARScreen: View {
         .persistentSystemOverlays(.hidden)
         .task { await start() }
         .onChange(of: scenePhase) { _, p in
-            // (allowed in Settings meanwhile)
-            if p == .active, access != .authorized { access = AVCaptureDevice.authorizationStatus(for: .video); Task { await start() } }
-            if p == .background { store?.stop() } else if p == .active { store?.start() }
+            // (allowed in Settings meanwhile, or no longer)
+            if p == .active, !isScene { access = AVCaptureDevice.authorizationStatus(for: .video); Task { await start() } }
+            if p == .background { store?.stop() } else if p == .active { if access == .authorized { store?.start() } else { store?.stop() } }
         }
         .onDisappear { store?.stop() }
+    }
+
+    /// A picture plays the camera's part (`ARScenes`): no permission counts.
+    private var isScene: Bool {
+        #if DEBUG
+        ARScenes.current != nil
+        #else
+        false
+        #endif
     }
 
     private func start() async {
@@ -145,6 +154,7 @@ struct ARLiveView: View {
 
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var torch = false
     @State private var picked: PhotosPickerItem?
     /// The plain camera, without ARKit.
@@ -157,11 +167,12 @@ struct ARLiveView: View {
 
     var body: some View {
         ZStack {
-            pictures.ignoresSafeArea()
+            pictures.onPicture().ignoresSafeArea()
             GeometryReader { geo in
                 marks(ScreenFit(picture: store.pictureSize, screen: geo.size), in: geo.size)
                     .onChange(of: geo.size, initial: true) { _, s in store.screen = s }
             }
+            .onPicture()
             .ignoresSafeArea()
             VStack(spacing: 12) {
                 top
@@ -214,7 +225,7 @@ struct ARLiveView: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture(coordinateSpace: .global) { p in
+        .onTapGesture(coordinateSpace: .local) { p in
             if store.photo == nil, store.camera == .failed || store.camera == .busy { store.camera = .starting; attempt += 1 } else { store.tap(p) }
         }
         .accessibilityElement()
@@ -223,8 +234,9 @@ struct ARLiveView: View {
     }
 
     @ViewBuilder private var camera: some View {
-        if plain { PlainCameraView(torch: torch, events: events).id(attempt) }
-        else { ARCameraView(arrowBearing: found || !store.arrowOnGround ? nil : store.arrowBearing, northAgain: store.northAgain, torch: torch, events: events).id(attempt) }
+        let runs = CameraState.runs(behindPhoto: store.photo != nil, scenePhase)
+        if plain { PlainCameraView(runs: runs, torch: torch, events: events).id(attempt) }
+        else { ARCameraView(runs: runs, arrowBearing: found || !store.arrowOnGround ? nil : store.arrowBearing, northAgain: store.northAgain, torch: torch, events: events).id(attempt) }
     }
 
     // MARK: On the picture
@@ -249,6 +261,8 @@ struct ARLiveView: View {
         .animation(still ? nil : .smooth(duration: 0.25), value: store.vehicles.map(\.id))
         .animation(still ? nil : .smooth(duration: 0.25), value: store.tags.map(\.id))
         .allowsHitTesting(false)
+        // (they move all the time; what matters of them is announced, and the card says it)
+        .accessibilityHidden(true)
     }
 
     private func offset(_ s: CGSize, _ fit: ScreenFit) -> CGSize { CGSize(width: s.width * fit.picture.width * fit.scale, height: s.height * fit.picture.height * fit.scale) }

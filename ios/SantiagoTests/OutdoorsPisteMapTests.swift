@@ -27,6 +27,21 @@ final class OutdoorsPisteMapTests: XCTestCase {
         XCTAssertNil(inLine.spot(Out.p(8.01, 46.006)))
     }
 
+    /// The bending is worked out once for a map; asked at every fix, it is only looked up.
+    func testManyFixesAreQuick() {
+        let marks = (0..<200).map { i -> PisteMap.Mark in
+            let p = Out.p(7.98 + Double(i % 20) * 0.002, 45.99 + Double(i / 20) * 0.003)
+            return .init(at: p, x: affine(p).x + Double(i % 7), y: affine(p).y - Double(i % 5))
+        }
+        let large = map(marks), started = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9
+        for i in 0..<1000 { XCTAssertNotNil(large.pixel(Out.p(7.99 + Double(i) * 1e-5, 46))) }
+        XCTAssertLessThan(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1e9 - started, 5)
+        var moved = flat
+        for i in moved.marks.indices { moved.marks[i].x += 100 }
+        let p = Out.p(8.011, 46.013)
+        XCTAssertLessThan(off(moved.pixel(p), CGPoint(x: affine(p).x + 100, y: affine(p).y)), 1e-6, "other marks, another bending")
+    }
+
     func testWhichMap() {
         var moved = flat
         moved.url = URL(string: "https://x.ch/moved.jpg")!
@@ -148,7 +163,7 @@ final class OutdoorsTextTests: XCTestCase {
         XCTAssertEqual(SportText.summary(r), "4.2 km · 352 m up · 118 m down · hardest S2 · 1 lift")
         XCTAssertEqual(SportText.label(SportRoute(seconds: 60, metres: 60, legs: [r.legs[0]], hardest: 1), .ski), "On foot")
         XCTAssertEqual(SportText.label(SportRoute(seconds: 60, metres: 60, legs: [r.legs[1]], hardest: 1), .ski), "By lift")
-        XCTAssertEqual([10, 90, 3900].map(SportText.minutes), ["1 min", "2 min", "1 h 5 min"])
+        XCTAssertEqual([10, 90, 3900].map(SportText.minutes), ["1 min", "2 min", "1 h 05 min"])
         XCTAssertEqual([20, 940, 960].map(SportText.distance), ["0 m", "950 m", "1.0 km"])
         XCTAssertEqual(SportText.liftTop(Out.lift(nil, "chair_lift", path), .mtb), "Chair lift, top")
     }
