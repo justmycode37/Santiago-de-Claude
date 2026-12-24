@@ -2958,5 +2958,20 @@
 "The {1} at {2} from {3} no longer stops at {4}. Open the app for another way.": "{1} delle {2} da {3}: non ferma più a {4}. Aprire l’app per un’altra soluzione.",
 "The {1} at {2} from {3} leaves from Platform {4}, not {5}.": "{1} delle {2} da {3}: parte dal binario {4}, non {5}.",
 "The {1} at {2} from {3} leaves from Pier {4}, not {5}.": "{1} delle {2} da {3}: parte dall’imbarcadero {4}, non {5}.",
-"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} delle {2} da {3}: parte dalla corsia {4}, non {5}."
+"The {1} at {2} from {3} leaves from Bay {4}, not {5}.": "{1} delle {2} da {3}: parte dalla corsia {4}, non {5}.",
+"Still to go": "Ancora da fare",
+"Still up": "Ancora in salita",
+"Still down": "Ancora in discesa",
+"Arrival": "Arrivo",
+"At the start": "Alla partenza",
+"{1} km from the start": "{1} km dalla partenza",
+"{1} km from the end": "{1} km dall’arrivo",
+"{1} h {2} min to go": "ancora {1} h {2} min",
+"{1} h to go": "ancora {1} h",
+"{1} min to go": "ancora {1} min",
+"Off the trail": "Fuori dal sentiero",
+"Waiting for GPS…": "In attesa del GPS…",
+"Walk on a little to see how far is left.": "Prosegui un po’ per vedere quanto manca.",
+"You have reached the end.": "Hai raggiunto la fine.",
+"You have reached the start.": "Hai raggiunto la partenza."
 }
