@@ -6,6 +6,8 @@ nonisolated struct NameShift: Sendable {
     /// The world's stand: the flat map's may go.
     private(set) var isOurs = false
     private var isWanted = false, flatStands = true
+    /// They are the world's, or are not to be: nothing changes in front of whoever comes to see the map.
+    private(set) var isDone = true
 
     /// - Parameters:
     ///   - isWanted: the world is all that is seen, and tilted far enough for the flat map's names not to be right any more
@@ -17,6 +19,7 @@ nonisolated struct NameShift: Sendable {
         let goal = isWanted || !flatStands ? 1.0 : 0.0
         share = share < goal ? min(goal, share + step) : max(goal, share - step)
         if !isWanted { isOurs = false } else if share == 1 { (isOurs, flatStands) = (true, false) }
+        isDone = isOurs == wanted
         return share != goal
     }
 

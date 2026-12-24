@@ -46,6 +46,9 @@ final class WorldRenderer {
     /// The world's own names stand (true), or the flat map's are needed (false), over the world: never called from within a frame.
     var naming: (Bool) -> Void = { _ in }
     private var names = NameShift(), asksForNames = false
+    private enum Told { case not, told, done }
+    /// The map has been told of the last change, and has drawn since.
+    private var told = Told.done
     /// Degrees of tilt the flat map is needed again below, and hidden above.
     private static let hides = 6.0...8.0
     /// Frames the flat map has to come back in before the world fades.
@@ -67,10 +70,12 @@ final class WorldRenderer {
         // (also when one part cannot be built: the others are on their way still)
         guard hasBegun else { return false }
         guard let camera, camera.pitch > WorldFrame.flat, isBuilt, !parts.isEmpty else { return true }
-        return blend == 1 && growing == 1 && (context.ground?.pictures ?? .all) == .all && !context.feed.isBusy && parts.allSatisfy(\.isReady)
+        return blend == 1 && growing == 1 && (context.ground?.pictures ?? .all) == .all && !context.feed.isBusy && parts.allSatisfy(\.isReady) && namesStand
     }
     /// There is no more to be had without the network.
-    var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy }
+    var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy && namesStand }
+    /// The names are the world's, and a frame has been drawn without the flat map's.
+    private var namesStand: Bool { names.isDone && told == .done }
     /// All is built that can be, and the map has drawn a frame since: before, nobody has asked for anything.
     private var hasBegun: Bool { !isLoading && building == 0 && camera != nil }
     /// All of the last frames', for the measuring scene.
@@ -193,6 +198,7 @@ final class WorldRenderer {
     ///   - due: seconds between two frames of the screen
     func prepare(_ camera: MapCamera, _ commands: any MTLCommandBuffer, pixels: SIMD2<Int>, due: Double = 1 / 60) {
         drawn = false
+        if told == .told { told = .done }
         let isStill = self.camera == camera
         self.camera = camera
         // (without land there is nothing to look at: the flat map stays, tilted, and says nothing)
@@ -257,7 +263,7 @@ final class WorldRenderer {
         reach(isClear: isClear)
         // (the flat map's names lie over the world: they come back at the same tilt as the rest of it, before it is seen)
         let ours = names.isOurs
-        if names.frame(isWanted: goal == 1 && blend == 1 && hides, hasNames: parts.allSatisfy(\.hasNames), step: fades ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
+        if names.frame(isWanted: goal == 1 && blend == 1 && hides, hasNames: parts.allSatisfy(\.hasNames), step: fades && !isBehind ? min(step, 0.05) / Double(NameShader.fade) : 1) { again = true }
         if names.isOurs != ours { name(!ours) }
         if blend == 0 { names = NameShift() }
         // (as long as its picture is needed the flat map goes on under the world)
@@ -380,10 +386,10 @@ final class WorldRenderer {
     }
 
     private func name(_ ours: Bool) {
-        asksForNames = false
+        (asksForNames, told) = (false, .not)
         DispatchQueue.main.async { [weak self, naming] in
             naming(ours)
-            if let self, names.isOurs == ours { asksForNames = !ours }
+            if let self, names.isOurs == ours { (asksForNames, told) = (!ours, .told); wantsFrame() }
         }
     }
 

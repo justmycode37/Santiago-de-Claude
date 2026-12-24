@@ -665,6 +665,25 @@ struct WorldNamesTests {
         #expect(told == [true, false])
     }
 
+    /// Behind another page the map falls asleep once it is whole: not before its names are the world's, and those come at once there. Else they would change in front of who opens it.
+    @MainActor @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip"), arguments: [false, true]) func theMapIsNotWholeBeforeItsNamesAre(isOffline: Bool) async throws {
+        let door = Door(), part = NamePart()
+        let made = await WorldPicture(feed: Self.feed([Self.quarter("ABCDE", 0, 0)], letters: door, isOffline: isOffline)) { $0.add(GridPart(Self.valley, height: 800)); $0.add(part) }
+        let p = try #require(made), r = p.renderer, camera = p.camera(Self.valley.latitude, Self.valley.longitude, 15, 50)
+        (r.fades, r.isBehind) = (true, true)
+        var told: [Bool] = [], late = Set<Double>(), early = 0
+        r.naming = { told.append($0) }
+        #expect(await p.rest(camera) { r.blend == 1 })
+        door.isOpen.withLock { $0 = true }
+        #expect(await p.rest(camera) {
+            if part.hasNames, told.isEmpty, let f = r.frame { late.insert(f.time) }
+            if told.isEmpty, r.isWhole || r.hasWhatThereIs { early += 1 }
+            return r.isWhole && r.hasWhatThereIs
+        })
+        #expect(told == [true] && early == 0, "\(told), \(early) times too early")
+        #expect(late.count < 4, "no fade: \(late.count) frames")
+    }
+
     /// Coming, both are seen only while ours fade in; going, ours stay until the flat map has drawn its own again.
     @Test func oneTakesTheOthersPlace() {
         var n = NameShift()
