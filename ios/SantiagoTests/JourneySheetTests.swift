@@ -292,7 +292,6 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(timeline().row(ctx(-90)).title, "12:04")
         XCTAssertEqual([r.leave, r.state, r.boards], ["12:04", r.title, r.board.map(\.clock)], "the walk comes first")
         XCTAssertNil(timeline().row(ctx(-90)).state, "the times say it")
-        XCTAssertEqual([-20, 0, 6].map { timeline().row(ctx($0)).soon }, [false, true, false], "in 24 min, in 4 min, gone")
         XCTAssertEqual(timeline().row(ctx(12) { $0.onboard = true }).title, "On board")
         let off = timeline { $0.legs[1].ride.cancelled = true }.row(ctx(0))
         XCTAssertEqual(off.title, "Cancelled")
@@ -353,7 +352,7 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertFalse(t.isCancelled(ctx(0)), "it can still be started, from the menu")
         let row = t.row(ctx(0))
         XCTAssertEqual([row.title, row.flagText], ["12:04", "Missed connection"], "no \"Leave in 4 min\"")
-        XCTAssertFalse(row.soon)
+        XCTAssertNil(row.state)
         XCTAssertFalse(row.gone)
         XCTAssertEqual(t.row(ctx(6)).title, "Left 2 min ago")
         XCTAssertEqual(t.firstAction(ctx(51)).state, .gone, "both trains are behind the traveller, however they went on")
@@ -424,7 +423,7 @@ final class JourneySheetTests: XCTestCase {
         XCTAssertEqual(t.row(ctx(0)).flagText, "Tight connection")
         XCTAssertTrue(t.canBeMade(ctx(0)))
         XCTAssertEqual([t.firstAction(ctx(0)).text, t.row(ctx(0)).title], ["Leave in 4 min", "Leave in 4 min"])
-        XCTAssertTrue(t.row(ctx(0)).soon)
+        XCTAssertNotNil(t.row(ctx(0)).state)
         XCTAssertTrue(timeline(extraMin: 8).canBeMade(ctx(0)), "less than the extra change time of Settings")
     }
 

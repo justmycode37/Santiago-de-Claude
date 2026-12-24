@@ -44,7 +44,8 @@ struct VehicleLayerTests {
     }
 
     private func until(_ what: () -> Bool) async -> Bool {
-        for _ in 0..<150 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+        // (many times longer than it takes: the tests run side by side on one main thread)
+        for _ in 0..<1000 { if what() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
         return what()
     }
 

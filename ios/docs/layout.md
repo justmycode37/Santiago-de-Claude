@@ -64,11 +64,12 @@ tile with one word more ("Get"). What needs a map opens it on the Map page.
 ## The side menu
 
 As in the ChatGPT app: on **Now and Explore a swipe from left to right** anywhere brings it in with the finger; on the map only the two lines do (a swipe moves the map). The page
-**stays where it is and blurs** the further the menu is in: softly all over, and strongly where the menu's words are, as far as each of them reaches: a long name
-in German or in large text takes the blur further into the page than a short one. One connected shape with wide soft ends, no boxes. The page keeps its colours: what the blur takes from
-them is given back, and the page's own colour lies thinly under the words only, as much as they need to be read (`MenuVeil` has the numbers). The menu's texts slide in over it. Not a panel, no
-edge, no shadow. The page blurs itself for the soft part (`UnderMenu`); the strong part is one of the system's blurs with a mask made from the rows' frames (`MenuBackdrop`), made anew
-only when the rows change, never while the finger moves. Over the aerial photos the menu is white on dark, by day too. With Reduce Transparency the page's solid colour is there instead.
+**stays where it is and blurs** the further the menu is in: softly all over, and strongly along the whole side the menu comes from, from the top of the screen to its foot. Where words stand
+it reaches as far as they do, elsewhere much less far; the contour is so calm that no single line is to be seen in it, and it ends in one long fade (250 pt). The page keeps its colours, and gets no
+grey or white layer; over a photo the words have a soft shade close to them instead, so that they are readable over snow (`MenuVeil` has the numbers). The menu's texts slide in over it. Not a
+panel, no edge, no shadow. The page itself is not touched: three of the system's blurs lie over it (`MenuBackdrop`, `HeldBlur`), two of them with a mask made from the rows' frames, anew only
+when the rows change, never while the finger moves; and nothing goes on once the menu stands still. Over the aerial photos the menu is white on dark, by day too. With Reduce Transparency the
+page's solid colour is there instead.
 
 - Now, Map, Explore (large)
 - **More**: Stations in 3D, AR camera, Follow a train, Saved places, Events, the piste map (while you are on the slopes), Add-ons. An add-on that is off

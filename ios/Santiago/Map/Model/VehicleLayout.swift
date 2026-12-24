@@ -225,7 +225,7 @@ nonisolated final class VehicleLayout {
             let was = cuts[best.id]
             cuts[best.id] = Cut(rear: max(best.cut.rear, was?.rear ?? 0), front: max(best.cut.front, was?.front ?? 0), at: metAt)
         }
-        for i in tracks.indices { for j in tracks.indices.dropFirst(i + 1) where tracks[i].kind == tracks[j].kind {
+        for (i, j) in VehicleTrack.close(tracks.map { ($0.kind, $0.track) }) {
             guard let m = tracks[i].track.meeting(tracks[j].track), let c = m.a ?? m.b else { continue }
             // (one under the ground and one above it do not meet)
             if tracks[i].kind > 1, let tunnels {
@@ -265,7 +265,7 @@ nonisolated final class VehicleLayout {
             }
             kept[key] = front
             if front == b { if let x { wait(A, for: B, x, c.turn); shorten(A, m.a, nil, nil) } } else if let y { wait(B, for: A, y, c.turn); shorten(B, m.b, nil, nil) }
-        } }
+        }
         order = kept
         // three that wait for each other in a ring: one of them goes
         for id in waits.keys.sorted() {
