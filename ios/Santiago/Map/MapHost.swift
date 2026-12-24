@@ -138,6 +138,8 @@ final class MapHost: NSObject {
     }
     private static let withSheet = 0.5
     private var wasFree = CGRect.zero
+    /// It stands still, and nothing holds it any more to where it was sent last.
+    var isAtRest: Bool { !isMoving && move == nil && (lastFit?.until ?? 0) < CACurrentMediaTime() }
 
     /// What is chosen on the map (a stop, a place) and is under the sheet now comes to the middle of the free part, up or down only.
     /// - Parameter isNew: chosen this moment; else only what the sheet has come over: what the traveller has moved away from stays there

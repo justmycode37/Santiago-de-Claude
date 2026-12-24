@@ -460,7 +460,7 @@ struct MapHostTests {
     @Test(arguments: [0.0, 45]) func theGroundStaysUnderTheSheet(pitch: Double) async throws {
         #expect(await until { layer.settled > 0 })
         model.setCamera(center: Self.hb, zoom: 15, pitch: pitch, duration: 0)
-        try await Task.sleep(for: .seconds(1.3))
+        #expect(await until { host.isAtRest })
         let there = [Self.hb, Self.c(8.545, 47.382), Self.c(8.536, 47.375)], before = there.map(host.view.point(for:)), settled = layer.settled
         for foot in [120.0, 260, 450] {
             model.insets.bottom = foot
@@ -479,7 +479,7 @@ struct MapHostTests {
         #expect(await until { layer.settled > 0 })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 100, right: 0)
         model.setCamera(center: Self.hb, zoom: 15, duration: 0)
-        try await Task.sleep(for: .seconds(1.3))
+        #expect(await until { host.isAtRest })
         let low = host.view.coordinate(at: CGPoint(x: 120, y: 700))
         layer.surface.setMarkers([marker("stop", low) { $0.selected = true }])
         #expect(abs(host.view.point(for: low).y - 700) < 1, "it is seen as it is")
@@ -493,7 +493,7 @@ struct MapHostTests {
         #expect(await until { layer.settled > 0 })
         model.located(Self.hb)
         model.follow = .location
-        try await Task.sleep(for: .seconds(1.3))
+        #expect(await until { host.isAtRest })
         model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 450, right: 0)
         #expect(await until { abs(host.view.point(for: Self.hb).y - host.freeRect.midY) < 2 })
         #expect(model.follow == .location)

@@ -75,9 +75,10 @@ final class WorldRenderer {
     var keepsUp = true
     /// Seconds the flat map takes to give way, and to come back.
     private static let fade = 0.18
-    /// Seconds the flat map waits at most for the pictures of the ground and the houses, once the land is there; and those in which all of it then grows
-    /// out of a map that lies tilted.
-    private static let waits = 5.0, grows = 0.7
+    /// Seconds the flat map waits at most for the pictures of the ground and the houses, once the land is there.
+    var waits = 5.0
+    /// Seconds in which all of it then grows out of a map that lies tilted.
+    private static let grows = 0.7
     private var clearAt: Double?, isComing = false, growing = 1.0
     /// A finger is on the map: nothing grows out of it under that.
     var isHeld: () -> Bool = { false }
@@ -230,7 +231,7 @@ final class WorldRenderer {
     private func comes(_ now: Double) -> Bool {
         let from = clearAt ?? now
         clearAt = from
-        if !fades || (now - from > Self.waits || parts.allSatisfy(\.isReady)) && !(isTilted && isHeld()) { clearAt = nil; return true }
+        if !fades || (now - from > waits || parts.allSatisfy(\.isReady)) && !(isTilted && isHeld()) { clearAt = nil; return true }
         context.soon(0.2)
         return false
     }
