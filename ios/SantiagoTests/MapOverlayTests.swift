@@ -1,5 +1,4 @@
 import CoreGraphics
-import SwiftUI
 import Testing
 @testable import Santiago
 
@@ -23,11 +22,5 @@ struct MapOverlayTests {
         #expect(CardFade.small(-300) == 1 && CardFade.tall(-300) == 0) // (pulled away)
         #expect(CardFade.small(200) == 0 && CardFade.tall(200) == 1)
         for above in stride(from: CGFloat(0), through: 200, by: 2) { #expect(min(CardFade.small(above), CardFade.tall(above)) < 0.05) }
-    }
-
-    /// Where the glass has its middle, in pictures of an iPhone 17 Pro and an iPhone SE (from the upper edge of the sheet).
-    @Test(arguments: [(DynamicTypeSize.large, CGFloat(34), CGFloat(38.6)), (.large, 0, 38.75), (.accessibility3, 34, 78.4), (.accessibility3, 0, 61.5)])
-    func aSmallCardStandsInTheMiddleOfItsGlass(size: DynamicTypeSize, foot: CGFloat, middle: CGFloat) {
-        #expect(abs(SmallCardPlace.ground(size, foot: foot) / 2 - middle) <= 0.5)
     }
 }
