@@ -25,10 +25,16 @@ nonisolated struct BuildingFile {
     }
 
     init(_ data: Data) throws {
-        self = try data.withUnsafeBytes { try BuildingFile($0) }
+        self = try data.withUnsafeBytes { try BuildingFile($0, isolateAllocations: false) }
     }
 
-    private init(_ b: UnsafeRawBufferPointer) throws {
+    #if DEBUG
+    init(_ data: Data, isolateAllocations: Bool) throws {
+        self = try data.withUnsafeBytes { try BuildingFile($0, isolateAllocations: isolateAllocations) }
+    }
+    #endif
+
+    private init(_ b: UnsafeRawBufferPointer, isolateAllocations: Bool) throws {
         @inline(__always) func word(_ at: Int) throws -> Int {
             guard at >= 0, at + 4 <= b.count else { throw Failure.notAFile }
             return Int(UInt32(littleEndian: b.loadUnaligned(fromByteOffset: at, as: UInt32.self)))
@@ -79,7 +85,12 @@ nonisolated struct BuildingFile {
                     let v = views[p.bufferView]
                     guard v.byteOffset >= 0, v.byteLength >= 0, v.byteOffset <= bin.count, v.byteLength <= bin.count - v.byteOffset else { throw Failure.notAFile }
                     let dracoBuf = UnsafeRawBufferPointer(rebasing: bin[v.byteOffset..<(v.byteOffset + v.byteLength)])
-                    out.append(Mesh(mesh: try DracoMesh(dracoBuf, position: p.position, batch: p.batch), transform: m))
+                    #if DEBUG
+                    let draco = try DracoMesh(dracoBuf, position: p.position, batch: p.batch, isolateAllocations: isolateAllocations)
+                    #else
+                    let draco = try DracoMesh(dracoBuf, position: p.position, batch: p.batch)
+                    #endif
+                    out.append(Mesh(mesh: draco, transform: m))
                 }
             }
             for c in node.children { try visit(c, m, depth + 1) }

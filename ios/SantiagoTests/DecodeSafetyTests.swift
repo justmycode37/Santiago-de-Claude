@@ -7,7 +7,7 @@ import Testing
 
 /// Fuzz and bounds-safety tests for raw-pointer network decoders (Draco, BuildingFile/Mesh, and later pieces).
 /// Every cut, seeded byte flip, and oversized header count/offset must throw or return nil — never read out of bounds or crash.
-@Suite(.serialized) struct DecodeSafetyTests {
+@Suite struct DecodeSafetyTests {
     private static let cell = BuildingCell(BuildingSets.built.sets[0], 1320, 1630)
     private static func b3dmFixture() throws -> Data {
         try Data(contentsOf: RepoFiles.root.appendingPathComponent("tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm"))
@@ -62,7 +62,7 @@ import Testing
     }
 
     private static func checkDraco(_ bytes: [UInt8], position: Int, batch: Int?) {
-        let decoded = bytes.withUnsafeBytes { try? DracoMesh($0, position: position, batch: batch) }
+        let decoded = bytes.withUnsafeBytes { try? DracoMesh($0, position: position, batch: batch, isolateAllocations: true) }
         if let m = decoded {
             let vCount = m.positions.count / 3
             #expect(m.positions.count % 3 == 0 && vCount > 0)
@@ -73,7 +73,7 @@ import Testing
     }
 
     private static func checkBuilding(_ data: Data) {
-        guard let file = try? BuildingFile(data),
+        guard let file = try? BuildingFile(data, isolateAllocations: true),
               let mesh = try? BuildingMesh(file, origin: cell.middle) else { return }
         for p in mesh.parts {
             #expect(p.vertices.range.upperBound <= mesh.vertices.count)
@@ -86,8 +86,6 @@ import Testing
     }
 
     @Test func dracoCutsFlipsAndHugeHeaderCounts() throws {
-        DracoMesh.isolateAllocations = true
-        defer { DracoMesh.isolateAllocations = false }
         let b3dm = try Self.b3dmFixture()
         let buffers = try Self.extractDraco(b3dm)
         var rng = SplitMix(state: 0xD1AC_05AF_E711_0001)
@@ -95,7 +93,7 @@ import Testing
         for (raw, pos, batch) in buffers {
             let good = [UInt8](raw)
             // Sanity: real buffer decodes cleanly.
-            let ok = try good.withUnsafeBytes { try DracoMesh($0, position: pos, batch: batch) }
+            let ok = try good.withUnsafeBytes { try DracoMesh($0, position: pos, batch: batch, isolateAllocations: true) }
             #expect(!ok.positions.isEmpty && !ok.corners.isEmpty)
 
             // 1. Cut at every header length, strided interior lengths, and every tail length.
@@ -156,8 +154,6 @@ import Testing
     }
 
     @Test func buildingFileAndMeshCutsFlipsAndHugeHeaders() throws {
-        DracoMesh.isolateAllocations = true
-        defer { DracoMesh.isolateAllocations = false }
         let raw = try Self.b3dmFixture()
         let good = [UInt8](raw)
         var rng = SplitMix(state: 0xB3D3_5AF3_7E57_0002)
@@ -380,9 +376,6 @@ import Testing
     /// Findings 1, 4, 7a: isolated-allocation ASan tests for `walk=0`, `parted()`, `order(byDegree:false)`,
     /// `plainNumbers`, `lut64`, and `skipSymbols` mode 1 (plus crafted `parted()` overflow attempts).
     @Test func dracoWalk0PartedOrderPlainLut64AndSkipSymbols() throws {
-        DracoMesh.isolateAllocations = true
-        defer { DracoMesh.isolateAllocations = false }
-
         // 1. Valid walk=0 + order(byDegree: false) + plainNumbers (Int32) + skipSymbols mode 1 (red without Finding 7 fix!).
         let tri1Coords: [Int32] = [0, 0, 0, 10, 0, 0, 0, 10, 0]
         let tri1Raw = tri1Coords.flatMap { le32(UInt32(bitPattern: $0)) }
@@ -391,7 +384,7 @@ import Testing
             byDegree: false, prefixSkippedRansLen: 12,
             posCoding: 0, posType: 5, posPayload: tri1Raw
         )
-        let mSkip = try skippedMode1.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil) }
+        let mSkip = try skippedMode1.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         #expect(mSkip.positions.count == 9 && mSkip.corners.count == 3)
 
         // 2. Valid walk=0 + seam-parted (`parted()`) + order(byDegree: false) on 2-face strip (E, R) with all seam edges split.
@@ -402,7 +395,7 @@ import Testing
             seams: 1, seamZeroProb: 1, cornerParted: true, byDegree: false,
             posCoding: 0, posType: 5, posPayload: sixPts
         )
-        let mParted = try partedMesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil) }
+        let mParted = try partedMesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         #expect(mParted.corners.count == 6 && mParted.positions.count >= 12)
 
         // 3. Valid lut64 (length = 10 => bits = 15 => 32768-entry UInt64 LUT) on POSITION attribute.
@@ -413,7 +406,7 @@ import Testing
             byDegree: false, posCoding: 2, posType: 9,
             posPayload: lut64Payload, posPostBytes: lut64Post
         )
-        let mLut64 = try lut64Mesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil) }
+        let mLut64 = try lut64Mesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         #expect(mLut64.positions == [1, 2, 3, 1, 2, 3, 1, 2, 3])
 
         // 4. plainNumbers float type 9 including NaN and ±Inf (must never trap on Double/Float -> Int32).
@@ -427,7 +420,7 @@ import Testing
             byDegree: true, posCoding: 0, posType: 9,
             posPayload: weirdFloats.flatMap { le32($0) }
         )
-        let mPlainF = try plainFloatMesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil) }
+        let mPlainF = try plainFloatMesh.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         #expect(mPlainF.positions.count == 9)
 
         // 5. Crafted walk=0 + seam-parted meshes with Step.c/Step.s/Step.r/Step.l combinations designed to drive
@@ -511,9 +504,6 @@ import Testing
     /// (520 `newPoint`, 608 `Step.s`, 671 closing `made < faces`, 677 closing `p == before(a)`, 774/780 `parted()`,
     /// 813 `order` `visit`, 1101 uncompressed zigzag `total*size <= left`, 1326 method-4 crease bounds) turns this test RED under ASan.
     @Test func dracoTargetedHostileGuardBreaches() throws {
-        DracoMesh.isolateAllocations = true
-        defer { DracoMesh.isolateAllocations = false }
-
         // A. Exact `gen.py` hostile mesh (closing triangle with `p != before(a)` + seam-parted `out.points >= cornerCount` overflow):
         //    previously segfaulted even WITHOUT ASan on K=400, M=100 (and overflows ASan immediately on K=1, M=1).
         func makeClosingOverflow(k: Int, m: Int) -> [UInt8] {
@@ -533,7 +523,7 @@ import Testing
         for (k, m) in [(1, 1), (4, 2), (40, 10), (400, 100)] {
             let hostile = makeClosingOverflow(k: k, m: m)
             #expect(throws: DracoMesh.Failure.self) {
-                try hostile.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+                try hostile.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
             }
         }
         // A2. Guard 677 isolated (`p == m.at(C.beforePos(a))` without seam parting, byDegree: true): removing 677 alone
@@ -544,7 +534,7 @@ import Testing
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 144)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach677.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+            try breach677.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
 
         // B. Guard 520 (`newPoint`: `m.points < most`): written=2, splits=0 => most=2, Step.e tries to allocate 3 points.
@@ -553,7 +543,7 @@ import Testing
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 36)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach520.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+            try breach520.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
 
         // C. Guard 671 (closing loop: `made < faces`): single triangle [7] has a valid 3-gon boundary (`p == before(a)` passes 677!),
@@ -563,7 +553,7 @@ import Testing
             posCoding: 0, posType: 5, posPayload: [UInt8](repeating: 0, count: 36)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach671.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+            try breach671.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
 
         // D. `Step.s` + seam-parted (`order(byDegree: true/false)`): exercises Step.s vertex merge and parted traversal.
@@ -588,7 +578,7 @@ import Testing
             posPayload: [UInt8(bitPattern: Int8(-2)), 0, 4, 1, 2, 3, 4]
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach1101Short.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+            try breach1101Short.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
         let breach1101BadSize = makeWalk0Draco(
             written: 3, faces: 1, steps: [7],
@@ -596,7 +586,7 @@ import Testing
             posPayload: [UInt8(bitPattern: Int8(-2)), 0, 5] + [UInt8](repeating: 0, count: 64)
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach1101BadSize.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+            try breach1101BadSize.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
 
         // F. Guard 1326 (`predict` method 4 creases: `uIdx + foundN <= crLen`):
@@ -611,7 +601,7 @@ import Testing
             posCoding: 2, posType: 9, posPayload: method4Payload, posPostBytes: method4Post
         )
         #expect(throws: DracoMesh.Failure.self) {
-            try breach1326.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil) }
+            try breach1326.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
         }
     }
 

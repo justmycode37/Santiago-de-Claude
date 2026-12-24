@@ -19,9 +19,6 @@ nonisolated struct DracoMesh {
     /// The number of the building at each of `corners`; empty when the mesh has none.
     var batches: [Int32]
 
-    /// Test hook: when true, every scratch allocation in `DracoMemory` gets its own exact-sized heap block so ASan catches 1-element overflows.
-    nonisolated(unsafe) static var isolateAllocations = false
-
     /// - Parameters:
     ///   - position: the number the glTF gives the positions
     ///   - batch: the one it gives the buildings' numbers
@@ -31,6 +28,16 @@ nonisolated struct DracoMesh {
         guard decoder.memory.isSound, !decoder.positions.isEmpty else { throw Failure.damaged }
         (positions, corners, batches) = (decoder.positions, decoder.corners, decoder.batches)
     }
+
+    #if DEBUG
+    /// Debug/test entry point: when `isolateAllocations` is true, every scratch buffer gets its own exact-sized heap block for ASan.
+    init(_ data: UnsafeRawBufferPointer, position: Int, batch: Int?, isolateAllocations: Bool) throws {
+        let decoder = DracoDecoder(DracoBytes(data), position: position, batch: batch, isolateAllocations: isolateAllocations)
+        try decoder.run()
+        guard decoder.memory.isSound, !decoder.positions.isEmpty else { throw Failure.damaged }
+        (positions, corners, batches) = (decoder.positions, decoder.corners, decoder.batches)
+    }
+    #endif
 }
 
 // MARK: Memory
@@ -41,10 +48,20 @@ private nonisolated final class DracoMemory {
     private var cur: UnsafeMutableRawPointer?
     private var curUsed = 0, curCap = 0
     private var totalUsed = 0
+    #if DEBUG
+    private let isolate: Bool
+    #endif
     let bad = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
     var isSound: Bool { !bad.pointee }
 
-    init() { bad.initialize(to: false) }
+    #if DEBUG
+    init(isolate: Bool = false) {
+        self.isolate = isolate
+        bad.initialize(to: false)
+    }
+    #else
+    init(isolate: Bool = false) { bad.initialize(to: false) }
+    #endif
     deinit {
         for s in slabs { s.ptr.deallocate() }
         bad.deallocate()
@@ -72,7 +89,8 @@ private nonisolated final class DracoMemory {
     func raw<T: BitwiseCopyable>(_ count: Int, as _: T.Type = T.self) throws -> UnsafeMutablePointer<T> {
         guard count >= 0, count <= 100_000_000 else { throw DracoMesh.Failure.damaged }
         let bytes = count * MemoryLayout<T>.stride
-        if DracoMesh.isolateAllocations {
+        #if DEBUG
+        if isolate {
             let exact = max(1, bytes)
             totalUsed += exact
             guard totalUsed <= 400_000_000 else { throw DracoMesh.Failure.damaged }
@@ -80,6 +98,7 @@ private nonisolated final class DracoMemory {
             slabs.append((raw, exact))
             return raw.bindMemory(to: T.self, capacity: max(1, count))
         }
+        #endif
         let ptr = try allocBytes(bytes)
         return ptr.bindMemory(to: T.self, capacity: max(1, count))
     }
@@ -418,7 +437,7 @@ private nonisolated final class DracoDecoder {
     typealias Failure = DracoMesh.Failure
     private typealias C = DracoCorners
 
-    let memory = DracoMemory()
+    let memory: DracoMemory
     private(set) var positions: [Float] = [], corners: [Int32] = [], batches: [Int32] = []
     private var bytes: DracoBytes
     private let position: Int, batch: Int?
@@ -427,7 +446,8 @@ private nonisolated final class DracoDecoder {
     /// Of each attribute with edges of its own, the corners across from them.
     private var seams: [[Int32]] = []
 
-    init(_ bytes: DracoBytes, position: Int, batch: Int?) {
+    init(_ bytes: DracoBytes, position: Int, batch: Int?, isolateAllocations: Bool = false) {
+        self.memory = DracoMemory(isolate: isolateAllocations)
         (self.bytes, self.position, self.batch) = (bytes, position, batch)
     }
 
