@@ -16,7 +16,7 @@ struct JourneyRow: View {
             // (where nothing is to be said of when to leave, the duration stands beside the times)
             if row.cancelled || row.state != nil {
                 VStack(alignment: .leading, spacing: 3) {
-                    top { when } trailing: { duration.font(.subheadline) }
+                    top { when } trailing: { duration }
                     times
                 }
             } else {
@@ -79,6 +79,7 @@ struct JourneyRow: View {
             if isOnMap { Image(systemName: "map").imageScale(.small) }
             Text(verbatim: row.duration).foregroundStyle(.secondary)
         }
+        .font(.subheadline)
         .opacity(pale)
     }
 
