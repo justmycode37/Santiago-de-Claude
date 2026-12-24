@@ -19406,6 +19406,28 @@
         }
       }
     },
+    "Historic town": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Historische Stadt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ville historique"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Città storica"
+          }
+        }
+      }
+    },
     "Historical area": {
       "extractionState": "manual",
       "localizations": {
@@ -43785,6 +43807,28 @@
         }
       }
     },
+    "The historic towns in Explore, from the federal inventory of townscapes worth protecting.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die historischen Städte unter «Entdecken», aus dem Bundesinventar der schützenswerten Ortsbilder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les villes historiques sous « Explorer », tirées de l’Inventaire fédéral des sites construits à protéger."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le città storiche in «Esplora», dall’Inventario federale degli insediamenti svizzeri da proteggere."
+          }
+        }
+      }
+    },
     "The journey engine can't be reached right now.": {
       "localizations": {
         "de": {
@@ -53988,6 +54032,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "soppresso"
+          }
+        }
+      }
+    },
+    "check the opening hours": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnungszeiten prüfen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vérifiez les heures d’ouverture"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "controlla gli orari d’apertura"
           }
         }
       }
