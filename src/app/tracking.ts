@@ -19,7 +19,7 @@ import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
-import { LiveState, PositionState, type Trip } from '../kante-api.ts';
+import { LiveState, PositionState, type RideLeg, type StopCall, type Trip } from '../kante-api.ts';
 
 interface TripPlace { i: number; kmIn: number; walkedKmIn?: number }
 export interface TimedPlace extends TripPlace { ended?: boolean }
@@ -31,7 +31,7 @@ export interface TrackState extends TripSnap {
 type VehicleState = { km: number; at?: string | null; from?: string | null; to?: string | null }
   & ({ engine: KanteAdvancedPosition; tNow: number; trip: Trip } | { engine?: undefined; tNow?: undefined; trip?: undefined });
 type MapTile = NonNullable<ReturnType<typeof map.style.tileManagers[string]['getTileByID']>>;
-const POOR_ACC = 50, OFF_POOR_MS = 8000, BOARDED_KM = 0.3, RIDE_STALE_MS = 15000, ASK_MS = 10000;
+const POOR_ACC = 50, OFF_ACC = 150, OFF_POOR_MS = 8000, BOARDED_KM = 0.3, RIDE_STALE_MS = 15000, ASK_MS = 10000;
 const ROLLING = { ms: 8000, windowMs: 20000, speed: 6, maxAcc: 30, maxAccMoving: 60, jump: 0.7 };
 const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 };
 const cumOf = new WeakMap<LngLat[], number[]>(), streetCache = new WeakMap<MapTile, StreetSegment[]>(), resolvedGrade = new WeakMap<RoutedWalk, HillCue | null>();
@@ -247,7 +247,7 @@ function trackOnce() {
     ...rest, i: journey.steps.length - 1, kmIn: 0, km: lay.total, v: tracking.geoVersion, offCount: 0, off: false, onRoute: true, arrived: true, missed: null, ...extra,
   });
   if (tracking.arrivedAt === journey.steps) return void (tracking.track = arrive(s));
-  const here = journey.steps[s.i], tolAcc = Math.min(Math.max(userAccuracy, rawAcc), 150);
+  const here = journey.steps[s.i], tolAcc = Math.min(Math.max(userAccuracy, rawAcc), OFF_ACC);
   const tol = isRoutedFoot(here) && !s.guess ? Math.max(25, tolAcc) + 20 : Math.max(35, tolAcc) + 30;
   const plat = s.d > 30 ? toPlatform(s) : Infinity, onPlat = plat <= tol, near = Math.min(s.d, free ? free.d : Infinity, plat), onRoute = !!tracking.track?.onRoute || near <= tol;
   if (notOnItYet() && !onRoute) return void (tracking.track = null);
@@ -291,6 +291,21 @@ export function journeyProgress(): TripPlace | null {
   const t = activeTrack(), p = t && ridingPlace(t, nowMs());
   return t ? (p === t ? p : { ...t, ...p }) : journey.steps.length ? timeProgress() : null;
 }
+export interface Aboard { leg: RideLeg; last: StopCall; lastSeq: number; nextSeq: number }
+/** The vehicle you are on, and the stops around you: by GPS, or without any good enough (a tunnel) by the live times of the trip you follow. */
+export function aboardNow(now = nowMs()): Aboard | null {
+  const t = activeTrack(), blind = !gpsOn() || ((takenFix()?.acc ?? 0) > OFF_ACC && !notOnItYet());
+  const p = t || (blind && document.body.classList.contains('following')) ? journeyProgress() : null, st = p && journey.steps[p.i];
+  if (st?.type !== 'ride' || gotAt(st) != null || t?.missed || t?.arrived) return null;
+  if (t ? !st.s.legs[0].onboard && !movedOff(st, t.kmIn) : now >= st.t1!) return null;
+  const { s } = st, k = st.stopIdx[Math.max(0, stopKms(st).findLastIndex((km) => km <= p!.kmIn + 0.03))];
+  const n = Math.max(0, s.seqIdx.findLastIndex((m) => Math.min(...m.values()) <= k)), calls = [...s.seqIdx[n]];
+  const next = calls.find(([, x]) => x > k && !s.stops[x].skipped);
+  return next ? { leg: s.legs[n], last: s.stops[k], lastSeq: calls.findLast(([, x]) => x <= k)![0], nextSeq: next[0] } : null; // (null: as good as where you get off)
+}
+/** Without GPS, not on a vehicle: the stop where you got off last by the live times (or are about to). */
+export const gotOffAt = (now = nowMs()): StopCall | null =>
+  (gpsOn() ? null : journey.steps.findLast((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 <= now)?.s.to) ?? null;
 export const sayViaLeftOut = () =>
   void (journey.via && showToast([{ asIs: journey.via.title }, 'is too close to the start or destination to route through it. Planned without it this time.'], 6000));
 export function viaDone(onBoard = false): boolean {

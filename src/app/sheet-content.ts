@@ -10,7 +10,7 @@ import { sayViaLeftOut } from './tracking.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs,
+import { dayLabel, endOf, fmtTime, hasForecast, isOnboard, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs,
   modeOf, spareOf, startOf, stopName, viaArrival, viaMark, viaSpareOf, viaStep, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep,
   type JourneyStep, type JourneyWalkStep, type LineLike, type StopTime } from './journey-steps.ts';
 import { liveParts, replan, scheduleProgress, waitingToBoard } from './live-line.ts';
@@ -37,7 +37,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
 import { followLayer, joinTrip, tripClosed, tripOpened } from './journey-nav.ts';
 import { meetingOf, type Meeting } from '../join-trip.ts';
-import { rememberMode, setFollowing } from './trip-ends.ts';
+import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
@@ -243,7 +243,7 @@ type OnboardState =
   | { kind: 'idle' } | { kind: 'busy'; what: 'find' | 'plan' } | { kind: 'pick'; picks: OnboardPick[]; walkFirst: boolean }
   | { kind: 'fail'; why: 'gps' | 'down' | 'noroute'; line?: Line } | { kind: 'chosen'; conn: Journey; pick: OnboardPick };
 let run: { key: JourneyOptions | JourneyDest; dest: JourneyDest; via: JourneyVia | null; state: OnboardState; seq: number } | null = null;
-const onboardConns = new WeakSet<Journey>(), planKey = () => journey.options || journey.dest;
+const planKey = () => journey.options || journey.dest;
 const onboardLayer = LAYERS.kind('onboard', { close: () => resetOnboard() });
 const sameRun = (r: typeof run) => !!r && r.key === planKey() && r.dest === journey.dest;
 function current() {
@@ -263,10 +263,9 @@ function setOnboard(r: NonNullable<typeof run>, state: OnboardState) {
 const wanted = (r: NonNullable<typeof run>, seq: number) => run === r && seq === r.seq && sameRun(r);
 export const canOnboard = () => !!journey.dest && !searchState.tripStart && !journey.origin?.query && !journey.query.date && !journey.query.time && !!userLngLat && !isFollowing();
 export const onboardState = (): OnboardState => current()?.state || { kind: 'idle' };
-export const isOnboard = (conn: Journey | null | undefined) => !!conn && onboardConns.has(conn);
 export const chosenOnboard = (): Journey | null => (sameRun(run) && run!.state.kind === 'chosen' ? run!.state.conn : null);
 export const resetOnboard = () => ((r) => r && setOnboard(Object.assign(r, { seq: r.seq + 1 }), { kind: 'idle' }))(current());
-export const walkingOnboard = () => resetOnboard(), lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
+export const walkingOnboard = () => (isOnboard(journey.options?.best) ? void startJourney(journey.dest!, true) : resetOnboard()), lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
 const walkFirst = (pace: RidePace, picks: OnboardPick[]) =>
   !picks.some((p) => p.track) && (pace === 'walk' || (pace === 'still' && !picks.some((p) => p.distM != null && p.distM <= 150)));
 export async function findOnboard() {
@@ -308,7 +307,6 @@ export async function pickOnboard(p: OnboardPick) {
   if (!still()) return drop();
   if (viaLeftOut(opts)) sayViaLeftOut();
   if (!opts) return setOnboard(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line });
-  onboardConns.add(opts.best);
   r.state = { kind: 'chosen', conn: opts.best, pick: { ...p, trip, at, match } };
   openJourney(opts.best);
 }
@@ -887,7 +885,7 @@ function buildBody() {
     return frag;
   }
   if (optionCount() < 2) {
-    const ob = !isOnboard(journey.conn) || onboardState().kind !== 'chosen' ? onboardCard() : canOnboard() ? kBtn('ob-link', null, findOnboard, 'Not this vehicle?') : null;
+    const ob = !isOnboard(journey.conn) || !['idle', 'chosen'].includes(onboardState().kind) ? onboardCard() : canOnboard() ? kBtn('ob-link', null, findOnboard, 'Not this vehicle?') : null;
     if (ob) frag.append(ob);
   }
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));
@@ -966,17 +964,18 @@ function renderBody(): void {
   sc.scrollTop = options && options !== bodyFor ? 0 : top;
   if (journey.list) bodyFor = journey.options;
 }
-let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; slots: number; bar: HTMLElement; refresh?: () => void } | null = null;
+let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; slots: number; via: string | false; bar: HTMLElement; refresh?: () => void } | null = null;
 export function renderFoot() {
   if (!journey.conn || journey.list) {
     jBody.querySelector('.trip-extras')?.remove();
     return ((ticketFoot = null), jFoot.replaceChildren());
   }
-  const trackingOn = SETTINGS.prefs().fareTracking, following = isFollowing(), slots = SLOTS.version;
+  const trackingOn = SETTINGS.prefs().fareTracking, following = isFollowing(), slots = SLOTS.version, via = KANTE.has('via') && (journey.via ? 'Change the via stop' : 'Add a via stop');
   if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === trackingOn
-    && ticketFoot.following === following && ticketFoot.slots === slots && ticketFoot.bar.isConnected) return refreshSave();
+    && ticketFoot.following === following && ticketFoot.slots === slots && ticketFoot.via === via && ticketFoot.bar.isConnected) return refreshSave();
   const ticket = ticketLink(), pricing = fareRow(!!ticket), previous = jBody.querySelector<HTMLElement>('.trip-extras');
   const extras = Object.assign(dv('trip-extras', SLOTS.render('journey.actions', (action) => action()), following ? ticket : null,
+    following && via ? kBtn('pill-btn', null, () => (setDetent('low'), openVia()), via) : null,
     canJoin() && !journey.shared ? joinBtn() : null, kBtn('pill-btn', 'Share journey', shareJourney, kIcon('share', 18), 'Share'), saveButton(), pricing?.row, pricing?.form),
     { id: 'tripExtras', hidden: !previous || previous.hidden || ticketFoot?.following !== following || ticketFoot?.conn !== journey.conn });
   const more = attrs(kBtn('round-btn trip-more', 'More journey options', () => {
@@ -996,7 +995,7 @@ export function renderFoot() {
   previous?.remove();
   jBody.prepend(extras);
   jFoot.replaceChildren(bar);
-  ticketFoot = { conn: journey.conn, tracking: trackingOn, following, slots, bar, refresh: pricing?.refresh };
+  ticketFoot = { conn: journey.conn, tracking: trackingOn, following, slots, via, bar, refresh: pricing?.refresh };
   const all = focused >= 0 && (!document.activeElement || document.activeElement === document.body) ? bar.querySelectorAll<HTMLElement>('button, a') : [];
   all[turned ? 0 : Math.min(focused, all.length - 1)]?.focus({ preventScroll: true });
 }
