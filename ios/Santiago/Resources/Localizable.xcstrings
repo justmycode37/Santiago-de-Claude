@@ -58639,6 +58639,29 @@
         }
       }
     },
+    "{1} on foot": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{1} zu Fuss"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{1} à pied"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{1} a piedi"
+          }
+        }
+      }
+    },
     "{1} to spare": {
       "extractionState": "manual",
       "localizations": {
