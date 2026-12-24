@@ -585,7 +585,7 @@ struct MapHostTests {
         // right after the map went somewhere, before it says so
         model.setCamera(center: Self.hb, zoom: 16, duration: 0)
         model.reveal(under, zoom: 15.5)
-        #expect(await until { isInMiddle(under) } && model.zoom >= 15.5)
+        #expect(await until { isInMiddle(under) } && abs(host.frame.zoom - 16) < 0.01)
         // while the traveller is followed
         model.located(Self.hb)
         model.follow = .location
