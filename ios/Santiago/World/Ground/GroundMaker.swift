@@ -46,7 +46,7 @@ final class GroundMaker {
     /// Parallel drawing workers: each holds up to 2 parsed `VectorTile`s (8 total across 4 workers) so four pages rasterize simultaneously.
     private let drawings = (0..<4).map { _ in GroundDrawing() }
     private var workerLoad = [0, 0, 0, 0]
-    /// Disk caches of LZ4-compressed rendered map pages keyed by `Kind.look` (20 MB per look; stays within base map's 120 MB total).
+    /// Disk caches of LZ4-compressed rendered map pages keyed by `Kind.look` / `Kind.coarse` (15 MB per look × 4 = 60 MB; 140 MB base map disk total with 40 MB each for `base` and `relief`).
     private var pageShelves: [Int: TileShelf] = [:]
     private var cacheFolder: URL?
     private var cacheMissed: Set<TileKey> = []
@@ -164,7 +164,7 @@ final class GroundMaker {
         if usesDecks, decks == nil { return nil }
         let bridges = usesDecks ? (decks?.file.fingerprint ?? 0) : 0
         let version = Self.cacheVersion(look: look, styleHash: styleHash, bridgeFingerprint: bridges, build: Self.appBuild)
-        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 20_000_000)
+        let shelf = TileShelf(folder: folder, name: "ground-page-\(look)", version: version, limit: 15_000_000)
         pageShelves[look] = shelf
         return shelf
     }
@@ -412,8 +412,8 @@ nonisolated struct PhotoSource: TileSource {
 /// swisstopo's vector tiles, the same as the flat map's: "base" or "relief". What neither the ground nor its names need is left out (their own shading), the rest kept packed.
 nonisolated struct VectorSource: TileSource {
     let name: String, version = 3, networkHost = "vectortiles.geo.admin.ch"
-    /// 80 MB vector tiles + 20 MB per rendered-page cache look in `GroundMaker` = within 120 MB base map disk budget.
-    let limit = 80_000_000
+    /// 40 MB each for `base` and `relief` vector tiles + 15 MB × 4 rendered-page cache looks in `GroundMaker` = 140 MB base map disk budget.
+    let limit = 40_000_000
     var countsTowardUpload: Bool { false }
     private static let names: Set<String> = ["landcover", "landuse", "water", "waterway", "transportation", "building", "building_ln", "contour_line", "aeroway", "construct", "boundary", "park", "hachure", "scree",
                                               "place", "mountain_peak", "water_name", "poi", "transportation_name", "area_name", "aerodrome_label", "spot_elevation"]
