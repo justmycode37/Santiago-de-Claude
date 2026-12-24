@@ -50,28 +50,59 @@ final class LandStore {
             let gen = generation
             busy.insert(key)
             Task {
-                if case let .tile(baked) = await Self.readBaked(shelf, key), let meta = Self.parseBaked(baked) {
-                    defer { busy.remove(key) }
-                    guard self.generation == gen, slots[key] == nil else { return }
-                    let verticesBytes = meta.points * MemoryLayout<LandVertex>.stride
-                    let indexBytes = meta.corners * (meta.short ? 2 : 4)
-                    let size = verticesBytes + indexBytes
-                    drop(to: limit - size, gpu)
-                    guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
-                    let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points), triangles: slice.contents + verticesBytes)
-                    await Self.copyBaked(baked, to, verticesBytes: verticesBytes, indexBytes: indexBytes)
-                    guard self.generation == gen, slots[key] == nil else { gpu.arena.give(slice, after: gpu.ring.frame); return }
-                    bytes += slice.bytes
-                    let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
-                    let place = places.firstIndex { $0 == nil } ?? places.count
-                    if place == places.count { places.append(nil); uses.append(0) }
-                    places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes)
-                    uses[place] = gpu.ring.frame
-                    slots[key] = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, sourceBlob: blob, cuts: Self.cuts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born)
-                    version += 1
-                    cascadeChildren(of: key, gpu: gpu, now: now, done: done)
-                    done()
-                    return
+                if case let .tile(baked) = await Self.readBaked(shelf, key) {
+                    if let meta = await Self.validateBaked(baked) {
+                        defer { busy.remove(key) }
+                        guard self.generation == gen, slots[key] == nil else { return }
+                        let verticesBytes = meta.points * MemoryLayout<LandVertex>.stride
+                        let indexBytes = meta.corners * (meta.short ? 2 : 4)
+                        let size = verticesBytes + indexBytes
+                        drop(to: limit - size, gpu)
+                        guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
+                        let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points), triangles: slice.contents + verticesBytes)
+                        await Self.copyBaked(baked, to, verticesBytes: verticesBytes, indexBytes: indexBytes)
+                        guard self.generation == gen, slots[key] == nil else { gpu.arena.give(slice, after: gpu.ring.frame); return }
+                        bytes += slice.bytes
+                        let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
+                        let place = places.firstIndex { $0 == nil } ?? places.count
+                        if place == places.count { places.append(nil); uses.append(0) }
+                        places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes)
+                        uses[place] = gpu.ring.frame
+                        slots[key] = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born)
+                        version += 1
+                        cascadeChildren(of: key, gpu: gpu, now: now, done: done)
+                        done()
+                        // Open the height-query LandSheet off the main thread right after publishing GPU geometry;
+                        // until then `height(at:)` uses the parent and `sheets(in:)` keeps the parent until children have sheets.
+                        Task { [weak self] in
+                            let opened = await Self.open(key, blob)
+                            guard let self, self.generation == gen, var slot = self.slots[key], slot.place == place else { return }
+                            if let (sheet, own) = opened {
+                                slot.sheet = sheet
+                                self.slots[key] = slot
+                                self.bytes += own
+                                if var p = self.places[place] { p.bytes += own; self.places[place] = p }
+                                self.version += 1
+                                self.cascadeChildren(of: key, gpu: gpu, now: now, done: done)
+                                done()
+                            } else {
+                                await Self.removeBaked(shelf, key)
+                                guard self.generation == gen, self.slots[key]?.place == place else { return }
+                                self.slots[key] = nil
+                                if let p = self.places[place] {
+                                    gpu.arena.give(p.slice, after: gpu.ring.frame)
+                                    self.bytes -= p.bytes
+                                    self.places[place] = nil
+                                }
+                                self.empty.insert(key)
+                                for q in 0..<4 { self.early[LandGrid.child(key, q)] = nil; self.earlySheets[LandGrid.child(key, q)] = nil }
+                                self.version += 1
+                                done()
+                            }
+                        }
+                        return
+                    }
+                    await Self.removeBaked(shelf, key)
                 }
                 busy.remove(key)
                 guard self.generation == gen else { return }
@@ -86,7 +117,7 @@ final class LandStore {
     private func putStandard(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
         guard slots[key] == nil, !busy.contains(key) else { return }
         let aboveSlot = slots[LandGrid.parent(key)]
-        guard aboveSlot != nil || key.level == LandTree.first else {
+        guard key.level == LandTree.first || aboveSlot?.sheet != nil else {
             early[key] = blob
             if earlySheets[key] == nil {
                 Task { [weak self] in
@@ -154,12 +185,35 @@ final class LandStore {
         return LandSheet(key, new).map { ($0, $0.bytes + (isSame ? 0 : new.bytes)) }
     }
     @concurrent private nonisolated static func readBaked(_ shelf: TileShelf, _ key: TileKey) async -> TileShelf.Kept? { shelf.read(key, isMapped: true) }
+    @concurrent private nonisolated static func removeBaked(_ shelf: TileShelf, _ key: TileKey) async { shelf.remove(key) }
+    @concurrent private nonisolated static func validateBaked(_ blob: TileBlob) async -> BakedMeta? { parseBaked(blob) }
 
     private nonisolated static func parseBaked(_ blob: TileBlob) -> BakedMeta? {
         let head = blob.array(0, as: Float.self), parts = blob.array(1, as: LandMesh.Part.self)
-        guard head.count == 7, parts.count == 17 else { return nil }
-        let points = Int(head[2]), corners = Int(head[3]), short = points <= 65536
-        guard points > 2, corners >= 3, blob.size(2) == points * MemoryLayout<LandVertex>.stride, blob.size(3) == corners * (short ? 2 : 4) else { return nil }
+        guard head.count == 7, parts.count == 17, head.allSatisfy(\.isFinite) else { return nil }
+        guard head[1] > 0, (3...1e7).contains(head[2]), (3...1e8).contains(head[3]),
+              head[4] >= 0, head[5] >= 0, head[6] >= 0 else { return nil }
+        let points = Int(head[2]), corners = Int(head[3]), short = points <= LandMesh.narrow
+        guard points > 2, corners >= 3,
+              blob.size(2) == points * MemoryLayout<LandVertex>.stride,
+              blob.size(3) == corners * (short ? 2 : 4),
+              Int(parts[16].first) <= corners,
+              parts.allSatisfy({
+                  Int($0.first) + Int($0.count) <= corners &&
+                  $0.west.isFinite && $0.east.isFinite && $0.north.isFinite && $0.south.isFinite &&
+                  $0.low.isFinite && $0.high.isFinite
+              }) else { return nil }
+        var valid = true
+        if short {
+            blob.read(3, as: UInt16.self) { idx in
+                for i in 0..<corners where Int(idx[i]) >= points { valid = false; return }
+            }
+        } else {
+            blob.read(3, as: UInt32.self) { idx in
+                for i in 0..<corners where Int(idx[i]) >= points { valid = false; return }
+            }
+        }
+        guard valid else { return nil }
         return BakedMeta(low: head[0], range: head[1], points: points, corners: corners, short: short,
                          steps: LandSheet.Steps(usual: head[4], most: head[5], edge: head[6]), parts: parts)
     }
@@ -228,7 +282,7 @@ final class LandStore {
         return nil
     }
 
-    /// The land slots within a square, the finest first, skipping parents fully covered by four children.
+    /// The land slots within a square, the finest first, skipping parents fully covered by four children that already have height sheets.
     func slots(in rect: MercatorRect) -> [LandSlot] {
         var queue: [LandSlot] = [], out: [LandSlot] = [], i = 0
         let roots = LandGrid.bounds(LandTree.first)
@@ -240,6 +294,7 @@ final class LandStore {
             for q in 0..<4 {
                 if let child = slots[LandGrid.child(slot.key, q)] {
                     if child.rect.meets(rect) { queue.append(child) }
+                    if child.sheet == nil { allChildren = false }
                 } else {
                     allChildren = false
                 }
@@ -249,8 +304,8 @@ final class LandStore {
         return out.reversed()
     }
 
-    /// The land that is there within a square, the finest first.
-    func sheets(in rect: MercatorRect) -> [LandSheet] { slots(in: rect).map(\.sheet) }
+    /// The land that is there within a square, the finest first (never decodes on the main thread).
+    func sheets(in rect: MercatorRect) -> [LandSheet] { slots(in: rect).compactMap(\.sheet) }
 
     /// How far off that height may be, metres; 0 where no finer mesh exists, nil where there is no land yet.
     func off(at p: CLLocationCoordinate2D) -> Double? {

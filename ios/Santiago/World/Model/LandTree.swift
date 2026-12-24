@@ -1,37 +1,6 @@
 import CoreLocation
 import Foundation
-import os
 import simd
-
-/// Lazily materializes `LandSheet` (with its triangle spatial index) only when height/slope queries actually touch this tile.
-nonisolated final class LazyLandSheet: Sendable {
-    private let key: TileKey, blob: TileBlob, cuts: [LandCut]
-    private let state = OSAllocatedUnfairLock<LandSheet?>(initialState: nil)
-
-    init(sheet: LandSheet) {
-        self.key = sheet.key
-        self.blob = sheet.blob
-        self.cuts = []
-        state.withLock { $0 = sheet }
-    }
-
-    init(key: TileKey, blob: TileBlob, cuts: [LandCut] = []) {
-        self.key = key
-        self.blob = blob
-        self.cuts = cuts
-    }
-
-    var sheet: LandSheet? {
-        if let existing = state.withLock({ $0 }) { return existing }
-        let prepared = cuts.isEmpty ? blob : LandCut.apply(cuts, to: blob, key)
-        guard let built = LandSheet(key, prepared) else { return nil }
-        return state.withLock { s in
-            if let existing = s { return existing }
-            s = built
-            return built
-        }
-    }
-}
 
 /// A tile of the land that is on the graphics chip, as the choice of what is drawn sees it.
 nonisolated struct LandSlot: Sendable {
@@ -39,9 +8,8 @@ nonisolated struct LandSlot: Sendable {
     let rect: MercatorRect
     let low: Float, range: Float
     let parts: [LandMesh.Part]
-    private let lazySheet: LazyLandSheet
-    /// The decoded mesh for height queries (materialized lazily when loaded from the GPU-layout disk cache).
-    var sheet: LandSheet { lazySheet.sheet! }
+    /// The decoded mesh for height queries; populated asynchronously off the main thread on warm GPU-cache starts.
+    var sheet: LandSheet?
     /// How far down its height the line between its northern and its southern children lies: not quite the middle on Mercator's map.
     let waist: Double
     /// How far it is from the tile above it.
@@ -57,21 +25,21 @@ nonisolated struct LandSlot: Sendable {
         self.low = sheet.low
         self.range = sheet.range
         self.parts = sheet.parts
-        self.lazySheet = LazyLandSheet(sheet: sheet)
+        self.sheet = sheet
         (self.steps, self.place, self.born) = (steps, place, born)
         let k = sheet.key, n = Double(1 << Int(k.level)), r = sheet.rect
         waist = (LocalFrame.y((Double(k.y) + 0.5) / n * 180 - 90) - r.north) / r.height
     }
 
-    /// Fast initializer from pre-baked GPU-layout disk cache without eagerly building `LandSheet`'s spatial grid.
-    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], sourceBlob: TileBlob, cuts: [LandCut] = [], steps: LandSheet.Steps, place: Int, born: Double) {
+    /// Fast initializer from pre-baked GPU-layout disk cache; `sheet` is attached off the main thread right after upload.
+    init(key: TileKey, low: Float, range: Float, parts: [LandMesh.Part], steps: LandSheet.Steps, place: Int, born: Double) {
         let r = LandGrid.rect(key)
         self.key = key
         self.rect = r
         self.low = low
         self.range = range
         self.parts = parts
-        self.lazySheet = LazyLandSheet(key: key, blob: sourceBlob, cuts: cuts)
+        self.sheet = nil
         (self.steps, self.place, self.born) = (steps, place, born)
         let n = Double(1 << Int(key.level))
         waist = (LocalFrame.y((Double(key.y) + 0.5) / n * 180 - 90) - r.north) / r.height

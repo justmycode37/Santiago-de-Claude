@@ -382,18 +382,19 @@ import Testing
         #expect(z10Min < z15Min, "coarse levels must rank ahead of finer levels")
     }
 
-    /// `LandStore` persists pre-baked GPU-layout meshes so a warm store loads child tiles directly without waiting for their parent.
+    /// `LandStore` persists pre-baked GPU-layout meshes on disk so a warm store uploads child geometry immediately, opens `LandSheet` off the main thread (accounting for its memory), and renders through `LandTree.choose`.
     @Test @MainActor func landStoreCachesGPULayoutMeshesForWarmStart() async throws {
         guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
         let folder = FileManager.default.temporaryDirectory.appending(path: "land-gpu-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
 
-        let parent = LandGrid.key(6, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let parent = LandGrid.key(6, bern)
         let child = LandGrid.child(parent, 0)
         let parentBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { x, y in 520 + 80 * x + 40 * y }), parent).blob()
         let childBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { x, y in 540 + 60 * x + 20 * y }), child).blob()
 
-        // Cold store writes both tiles and asynchronously bakes GPU-layout cache.
+        // Cold store writes both tiles and persists baked GPU-layout files on disk.
         let cold = LandStore()
         cold.configureCache(folder: folder)
         var coldDone = 0
@@ -403,18 +404,129 @@ import Testing
         for _ in 0..<200 where cold.slots[child] == nil { try await Task.sleep(for: .milliseconds(5)) }
         #expect(cold.slots[child] != nil && coldDone == 2)
 
-        // Warm store loads child directly from pre-baked GPU-layout cache even BEFORE parent is present!
+        // Wait until the baked file physically exists on disk.
+        var bakedFile: URL?
+        for _ in 0..<200 where bakedFile == nil {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }) {
+                let f = dir.appending(path: "\(child.level)-\(child.x)-\(child.y)")
+                if FileManager.default.fileExists(atPath: f.path) { bakedFile = f }
+            }
+            if bakedFile == nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        #expect(bakedFile != nil)
+
+        // Warm store loads child directly from pre-baked GPU-layout cache even BEFORE parent is present; `LandSheet` opens off-main and counts in `bytes`.
         let warm = LandStore()
         warm.configureCache(folder: folder)
         warm.put(child, childBlob, gpu, now: { 3 }) {}
-        for _ in 0..<200 where warm.slots[child] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<200 where warm.slots[child]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
         let warmSlot = try #require(warm.slots[child])
+        let sheet = try #require(warmSlot.sheet)
+        let warmPlace = try #require(warm.places[warmSlot.place])
         #expect(warmSlot.key == child && warmSlot.steps.most > 0)
-        // Lazy LandSheet height query still returns the exact mesh height.
+        #expect(warm.bytes >= warmPlace.slice.bytes + sheet.bytes, "off-main LandSheet memory must be counted in LandStore.bytes")
+
+        // Load parent too and verify `LandTree.choose` renders the warm child slot.
+        warm.put(parent, parentBlob, gpu, now: { 3 }) {}
+        for _ in 0..<200 where warm.slots[parent] == nil { try await Task.sleep(for: .milliseconds(5)) }
         let mid = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (warmSlot.rect.north + warmSlot.rect.south)))) * 180 / .pi,
                                          longitude: (warmSlot.rect.west + warmSlot.rect.east) * 180 - 180)
+        let cam = MapCamera(middle: mid, zoom: 10, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
+        let frame = WorldFrame(cam, anchor: LocalFrame(mid), shift: 560, rise: 1, time: 10)
+        var tree = LandTree()
+        tree.choose(frame, error: 0.5, slots: warm.slots, empty: warm.empty)
+        #expect(tree.tiles >= 1 && !tree.runs.isEmpty && tree.visited.contains(warmSlot.place))
         let h = try #require(warm.height(at: mid))
         #expect(h > 530 && h < 640)
+    }
+
+    /// Corrupt baked `land-gpu` files (NaN header, out-of-range index, out-of-range part) and damaged source tiles alongside a valid baked file never trap and fall back cleanly.
+    @Test @MainActor func damagedBakedLandAndSourceFallBackWithoutCrash() async throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let gpu = WorldGPU(device) else { return }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "land-bad-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let parent = LandGrid.key(6, CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391))
+        let child = LandGrid.child(parent, 0)
+        let parentBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { x, y in 520 + 80 * x + 40 * y }), parent).blob()
+        let childBlob = try LandMesh(QuantizedMesh(LandTests.tile(4, low: 500, high: 700) { x, y in 540 + 60 * x + 20 * y }), child).blob()
+
+        // Seed a valid baked file first.
+        let cold = LandStore()
+        cold.configureCache(folder: folder)
+        cold.put(parent, parentBlob, gpu, now: { 1 }) {}
+        for _ in 0..<200 where cold.slots[parent] == nil { try await Task.sleep(for: .milliseconds(5)) }
+        cold.put(child, childBlob, gpu, now: { 2 }) {}
+        for _ in 0..<200 where cold.slots[child] == nil { try await Task.sleep(for: .milliseconds(5)) }
+
+        var bakedFile: URL?
+        for _ in 0..<200 where bakedFile == nil {
+            let subs = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            if let dir = subs.first(where: { $0.lastPathComponent.hasPrefix("land-gpu-") }) {
+                let f = dir.appending(path: "\(child.level)-\(child.x)-\(child.y)")
+                if FileManager.default.fileExists(atPath: f.path) { bakedFile = f }
+            }
+            if bakedFile == nil { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        let file = try #require(bakedFile)
+        let validBaked = try Data(contentsOf: file)
+        let validBlob = try TileBlob(validBaked)
+
+        // Helper: overwrite baked file with mutated bytes and verify warm store rejects it and falls back to `putStandard`.
+        func verifyCorruptBakedFallsBack(_ mutate: (inout Data) -> Void) async throws {
+            let copyFolder = FileManager.default.temporaryDirectory.appending(path: "land-corrupt-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: copyFolder) }
+            try FileManager.default.copyItem(at: folder, to: copyFolder)
+            let target = copyFolder.appending(path: file.deletingLastPathComponent().lastPathComponent).appending(path: file.lastPathComponent)
+            var bad = validBaked
+            mutate(&bad)
+            try bad.write(to: target, options: .atomic)
+
+            let store = LandStore()
+            store.configureCache(folder: copyFolder)
+            store.put(parent, parentBlob, gpu, now: { 1 }) {}
+            for _ in 0..<200 where store.slots[parent]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+            store.put(child, childBlob, gpu, now: { 2 }) {}
+            for _ in 0..<200 where store.slots[child]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(store.slots[child]?.sheet != nil)
+        }
+
+        // 1. NaN in head[2] (points) must not trap `Int(head[2])`.
+        try await verifyCorruptBakedFallsBack { data in
+            let nan = Float.nan
+            let off = validBlob.offset(0) + 2 * MemoryLayout<Float>.stride
+            withUnsafeBytes(of: nan) { data.replaceSubrange(off..<off + 4, with: $0) }
+        }
+        // 2. Out-of-range vertex index 0xFFFF in section 3 must be rejected before GPU upload.
+        try await verifyCorruptBakedFallsBack { data in
+            let off = validBlob.offset(3)
+            data[off] = 0xff; data[off + 1] = 0xff
+        }
+        // 3. Out-of-range part count in section 1 must be rejected.
+        try await verifyCorruptBakedFallsBack { data in
+            let huge: UInt32 = 999_999
+            let off = validBlob.offset(1) + 4
+            withUnsafeBytes(of: huge) { data.replaceSubrange(off..<off + 4, with: $0) }
+        }
+
+        // 4. Valid baked file + damaged sourceBlob must never trap on `sheet!` and must cleanly evict & mark empty.
+        let badSourceFolder = FileManager.default.temporaryDirectory.appending(path: "land-badsrc-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: badSourceFolder) }
+        try FileManager.default.copyItem(at: folder, to: badSourceFolder)
+        var brokenSrc = childBlob.data
+        let idxOff = childBlob.offset(3)
+        brokenSrc[idxOff + 2] = 0xff; brokenSrc[idxOff + 3] = 0xff
+        let damagedSourceBlob = try TileBlob(brokenSrc)
+
+        let badSrcStore = LandStore()
+        badSrcStore.configureCache(folder: badSourceFolder)
+        badSrcStore.put(child, damagedSourceBlob, gpu, now: { 3 }) {}
+        for _ in 0..<200 where !badSrcStore.empty.contains(child) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(badSrcStore.empty.contains(child) && badSrcStore.slots[child] == nil && badSrcStore.bytes == 0)
+        // Height and sheets queries must stay safe without trapping.
+        #expect(badSrcStore.height(at: CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)) == nil)
+        #expect(badSrcStore.sheets(in: LandGrid.rect(child)).isEmpty)
     }
 
     // MARK: Piece 4 — Kept rendered ground pages (LZ4) + background prefetch
