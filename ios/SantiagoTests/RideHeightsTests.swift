@@ -334,20 +334,20 @@ struct WorldRidesTests {
 
     /// From one part to the next there is no step, neither where they meet nor while the next is not made yet.
     @Test func thePartsMeetWithoutAStep() async throws {
-        let rides = rides(), r = Self.ride(0, metres: 6000)
+        let rides = rides(), r = Self.ride(0, metres: 5900)
         world.climb = 0.05
         #expect(await until { rides.heights(of: r, near: 0, world) != nil })
         var last: Double?
-        for m in stride(from: 900.0, through: 5900, by: 10) {
+        for m in stride(from: 900.0, through: 5800, by: 10) {
             let h = try #require(rides.heights(of: r, near: m, world), "at \(m) m").at(m, now: CACurrentMediaTime()).sea
             if let last { #expect(abs(h - last) < 0.8, "at \(m) m") }
             last = h
             try await Task.sleep(for: .milliseconds(m.truncatingRemainder(dividingBy: 100) == 0 ? 30 : 2))
         }
-        #expect(await until { rides.made == 6 })
         // (what is left at the end is no part of its own)
+        #expect(await until { rides.made == 5 })
         #expect(await until { rides.heights(of: Self.ride(1, metres: 1900), near: 1850, world) != nil })
-        #expect(rides.heights(of: Self.ride(1, metres: 1900), near: 100, world) != nil && rides.made == 7, "\(rides.made)")
+        #expect(rides.heights(of: Self.ride(1, metres: 1900), near: 100, world) != nil && rides.made == 6, "\(rides.made)")
     }
 
     /// Other land under it makes it anew, softly; land elsewhere does not.

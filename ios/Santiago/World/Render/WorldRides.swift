@@ -107,9 +107,14 @@ final class WorldRides {
     }
 
     /// Once all of this frame have asked: those without heights go first, not those that are drawn first.
-    private func startSoon() {
+    /// - Parameter wait: seconds, for what is left to another frame
+    private func startSoon(after wait: Double = 0) {
         isStarting = true
-        Task { isStarting = false; start() }
+        Task {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            isStarting = false
+            start()
+        }
     }
 
     /// Makes as many as may be made at once, and goes on when one is done: not only when a frame asks.
@@ -122,7 +127,7 @@ final class WorldRides {
         var same = 0
         for d in due {
             guard busy < Self.atOnce else { return }
-            guard same < Self.looks else { if !isStarting { startSoon() }; return }
+            guard same < Self.looks else { if !isStarting { startSoon(after: 0.016) }; return }
             if d.part.heights != nil, !isOther(d.part, world) { same += 1 } else if !d.way.isBusy { make(d.name, d.way, d.i, d.part, files, world) }
         }
     }
