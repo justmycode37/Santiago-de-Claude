@@ -56,6 +56,7 @@ final class FollowCamera {
         if state == .off { (bearing, zoomBias, isWaiting) = (nil, 0, true) }
         state = .on
         (aim, held, walkZoom, wasUnseen) = (nil, nil, nil, false)
+        insets = (app.map.insets, CACurrentMediaTime()) // (at rest for long already, but Start lets the sheet down)
         app.map.takeCamera(self, losesTo: [.pan, .rotate]) { [weak self] in self?.pause() }
         loop?.cancel()
         step(first: true)
