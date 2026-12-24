@@ -32,6 +32,14 @@ final class JourneyScreensTests: XCTestCase {
         XCTAssertEqual(row.spoken, "Leave in 4 min. Starts at 12:04. arrive 13:13. Walk 5 minutes, Train IC 8, Walk 5 minutes, Train S3. 1 h 09 min. 1 change. Board 12:10, Platform 7")
     }
 
+    func testARowSaysThatItsNoticeIsTranslated() {
+        var row = timeline().row(context(0))
+        row.alert = ("Construction work", .warning)
+        XCTAssertTrue(row.spoken.hasSuffix(". Construction work"), row.spoken)
+        row.isAlertTranslated = true
+        XCTAssertTrue(row.spoken.hasSuffix(". Construction work (Translated)"), row.spoken)
+    }
+
     func testOnlyAFullTrainIsWorthAWordOnTheRow() {
         func crowd(_ a: Kante_V1_OccupancyLevel, _ b: Kante_V1_OccupancyLevel) -> Int? {
             timeline { $0.legs[1].ride.from.occupancy.second = a; $0.legs[3].ride.from.occupancy.second = b }.row(context(0)).crowd

@@ -103,10 +103,14 @@ struct JourneyRowNotes: View {
 
     var body: some View {
         if let alert = row.alert {
-            Label { Text(verbatim: alert.text).lineLimit(size.isAccessibilitySize ? 3 : 1) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
-                .labelStyle(TightLabel())
-                .font(.subheadline)
-                .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
+            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            layout {
+                Label { Text(verbatim: alert.text).lineLimit(size.isAccessibilitySize ? 3 : 1) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                    .labelStyle(TightLabel())
+                    .font(.subheadline)
+                    .foregroundStyle(alert.severity == .severe ? Palette.alert : Palette.warn)
+                if row.isAlertTranslated { Text("Translated").font(.footnote).foregroundStyle(.secondary).fixedSize() }
+            }
         }
         if let outside = row.outside {
             Label { Text(verbatim: outside) } icon: { Image(systemName: "thermometer.medium") }

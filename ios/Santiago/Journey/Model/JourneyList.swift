@@ -41,6 +41,8 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
     /// "No longer stops at Olten": the stop where the traveller gets on or off.
     var skipped: String?
     var alert: (text: String, severity: Kante_V1_AlertSeverity)?
+    /// Its text is not as the operator wrote it.
+    var isAlertTranslated = false
     /// "12 min outside", when asked for.
     var outside: String?
     var meeting: Meeting?
@@ -235,7 +237,7 @@ nonisolated extension JourneyRowModel {
         }
         if let skipped { out.append(skipped) }
         if let flagText { out.append(flagText) }
-        if let alert { out.append(alert.text) }
+        if let alert { out.append(isAlertTranslated ? "\(alert.text) (\(String(localized: "Translated")))" : alert.text) }
         if let crowd { out.append(Crowding.text(crowd)) }
         if let outside { out.append(outside) }
         if let meeting { out.append("\(String(localized: "Meet at \(meeting.stop)")), \(SwissTime.clock(UInt32(max(0, meeting.at)))), \(meeting.text)") }
