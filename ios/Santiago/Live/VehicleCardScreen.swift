@@ -116,8 +116,8 @@ struct VehicleCardScreen: View {
                 .padding(.horizontal, 20)
                 .transition(.opacity)
             }
-            FootBar(title: isFollowed ? nil : "Follow") { Haptics.play(.select); vehicles.follow(key) } others: {
-                if isFollowed { word(Text("Stop following")) { Haptics.play(.select); vehicles.stopFollowing() } }
+            FootBar(title: isFollowed ? nil : "Follow") { Haptics.play(.toggle(true)); vehicles.follow(key) } others: {
+                if isFollowed { word(Text("Stop following")) { Haptics.play(.toggle(false)); vehicles.stopFollowing() } }
                 if isMine { word(Text("I’m on this")) { Task { await onboard.choose(vehicle: key) } }.disabled(said != nil && onboard.state.isBusy) }
                 if isFollowed { Spacer(minLength: 0) }
             }
