@@ -16,7 +16,8 @@ final class WhenUnlocked<Value> {
     @ObservationIgnored private var wasLocked = false
     /// It was locked for certain while this process ran.
     @ObservationIgnored private var sawLock = false
-    @ObservationIgnored private var looksAtEmpty = 0, refusals = 0
+    @ObservationIgnored private var looksAtEmpty = 0
+    @ObservationIgnored private var refusals = 0
     /// So many looks are waited (3 s) for defaults that are empty, or a file that is refused, though it is unlocked.
     private static var patience: Int { 15 }
 
