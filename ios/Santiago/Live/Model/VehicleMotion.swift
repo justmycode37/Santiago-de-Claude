@@ -260,6 +260,12 @@ nonisolated enum VehicleMotion {
     static let glideS = 3.0, jumpS = 60.0
     static let accelMax = 2.0, brakeInto = 1.2 // m/s²: the most its shown speed changes; how it brakes into a place it is to reach
 
+    /// One hop, and driven on the same lines: a share of it is one place.
+    static func isSameWay(_ a: VehicleHop, _ b: VehicleHop) -> Bool {
+        a.nextSeq == b.nextSeq && a.standing == b.standing && a.goesOn == b.goesOn && same(a.from, b.from) && same(a.to, b.to) && a.way?.path == b.way?.path && span(a.way) == span(b.way)
+            && a.behind?.path == b.behind?.path && a.onward?.way.path == b.onward?.way.path && a.point.map { p in b.point.map { same(p, $0) } ?? false } ?? (b.point == nil)
+    }
+
     /// Metres of a hop's whole way (its motion's `lenM`, else as sent and drawn, else as the crow flies).
     static func wayLenM(_ v: VehicleHop, paths: HopPaths) -> Double {
         if let len = v.way?.motion?.lenM, len > 0 { return len }

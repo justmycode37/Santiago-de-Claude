@@ -80,7 +80,7 @@ enum WorldScenes {
             NamePart.isOff = true
             await meter(app, at)
         },
-        // The live vehicles there; and what they cost while the map turns round and while it stands, drawn by the map and by the world (picture after 60 s).
+        // The live vehicles there; and what they cost while the map turns round and while it stands, drawn by the map and by the world (picture after 60 s): a sixth number says how many there are.
         "world-traffic": { app, at in await show(app, at, isLive: true) },
         // The same for a film: from 10 s on it is pushed quickly to and fro four times, then laid flat and tilted again twice.
         "world-traffic-pan": { app, at in
@@ -151,6 +151,7 @@ enum WorldScenes {
     }
 
     private static func trafficMeter(_ app: AppModel, _ at: String) async {
+        LiveVehiclesStore.crowd = at.split(separator: ",").dropFirst(5).first.flatMap { Int($0) }
         await show(app, at, isLive: true)
         label(app.map.hostView())
         note.frame.size.height = 300
@@ -178,7 +179,7 @@ enum WorldScenes {
                 func share(_ v: [Double]) -> String { [0.5, 0.95].map { String(format: "%.1f", WorldNumbers.share(v, $0) * 1000) }.joined(separator: "/") }
                 lines.append("\(isOff ? "MAP" : "WORLD") \(isTurning ? "turning" : "at rest") \(n.cpu.count) frames, at most \(n.calls) draws and \(n.triangles / 1000)k triangles, in " + String(format: "%.1f s, main %.0f ms a second", took, all / took)
                     + (isTurning ? String(format: ", %.2f a frame", all / frames) : "") + "\n  gpu \(share(n.gpu)) world cpu \(share(n.cpu)) ms, "
-                    + own.filter { $0.key.hasPrefix("v ") }.sorted { $0.key < $1.key }.map { "\($0.key) " + String(format: "%.0f", $0.value * 1000 / took) }.joined(separator: ", ") + " ms/s")
+                    + own.filter { $0.key.hasPrefix("v ") || $0.key == "render" }.sorted { $0.key < $1.key }.map { "\($0.key) " + String(format: "%.0f", $0.value * 1000 / took) }.joined(separator: ", ") + " ms/s")
             }
         }
         note.text = "\(LiveScenes.vehicles?.vehicles.count ?? 0) vehicles known\n" + lines.joined(separator: "\n")
