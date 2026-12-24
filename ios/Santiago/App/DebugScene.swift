@@ -51,7 +51,7 @@ enum DebugScene {
         app.settings.settings.language = Locale.preferredLanguages.first.flatMap(AppLanguage.of).flatMap { $0.isOwn ? nil : $0.code }
         try? await Task.sleep(for: .milliseconds(700)) // the pages are up
         guard let scene = all[requested.name] else { print("no scene \(requested.name)"); return }
-        if ShellScenes.all[requested.name] == nil { app.page = .map } // (those of the shell choose their page)
+        if ShellScenes.all[requested.name] == nil, !["world-open", "world-behind"].contains(requested.name) { app.page = .map } // (those of the shell choose their page)
         await scene(app, requested.argument)
         // (the sheet at its lowest, whatever is in it: `-- -santiago.low YES`)
         guard UserDefaults.standard.bool(forKey: "santiago.low") else { return }

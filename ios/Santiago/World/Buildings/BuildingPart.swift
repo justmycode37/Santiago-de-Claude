@@ -24,13 +24,13 @@ final class BuildingPart: WorldPart {
     }
 
     func build(_ gpu: WorldGPU) async throws {
+        async let had = Self.read(stations)
         let l = try await gpu.library(GroundShader.source + BuildingShader.source)
-        solid = try await gpu.pipeline(l, "buildingVertex", "buildingFragment")
-        fading = try await gpu.pipeline(l, "buildingVertex", "buildingFading")
-        canopy = try await gpu.pipeline(l, "canopyVertex", "canopyFragment")
-        cover = try await gpu.pipeline(l, "canopyVertex", "canopyCover", blend: .unseen)
-        shadow = try await gpu.pipeline(l, "canopyShadowVertex", "canopyShadowFragment", blend: .over)
-        store.stations = await Self.read(stations)
+        async let solid = gpu.pipeline(l, "buildingVertex", "buildingFragment"), fading = gpu.pipeline(l, "buildingVertex", "buildingFading")
+        async let canopy = gpu.pipeline(l, "canopyVertex", "canopyFragment"), shadow = gpu.pipeline(l, "canopyShadowVertex", "canopyShadowFragment", blend: .over)
+        async let cover = gpu.pipeline(l, "canopyVertex", "canopyCover", blend: .unseen)
+        (self.solid, self.fading, self.canopy, self.cover, self.shadow) = try await (solid, fading, canopy, cover, shadow)
+        store.stations = await had
         self.gpu = gpu
     }
     @concurrent private nonisolated static func read(_ list: @Sendable () -> StationBuildings?) async -> StationBuildings? { list() }

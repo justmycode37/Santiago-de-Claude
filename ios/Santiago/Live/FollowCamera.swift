@@ -20,8 +20,9 @@ final class FollowCamera {
     /// Where the trip goes on, for as long as nobody knows where they are.
     @ObservationIgnored var place: () -> Here? = { nil }
     @ObservationIgnored var course: () -> LiveCourse? = { nil }
-    /// The app may draw. (Coming from the background it is on its way for a moment, and the map counts as seen already.)
-    @ObservationIgnored var isActive: () -> Bool = { UIApplication.shared.applicationState == .active }
+    /// It may draw but in the background. (On its way back from there the map counts as seen a moment before. Under a question of the system, as the first
+    /// Start brings them, the app is not active, but the map is seen beside it and goes to them.)
+    @ObservationIgnored var appState: () -> UIApplication.State = { UIApplication.shared.applicationState }
     /// Nobody has seen where the map was: it goes to them at once, as soon as it may.
     @ObservationIgnored private var wasUnseen = false
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -112,7 +113,7 @@ final class FollowCamera {
     }
 
     private func step(first: Bool = false) {
-        guard state == .on, app.map.isSeen, isActive(), let view = app.map.viewport else { return }
+        guard state == .on, app.map.isSeen, appState() != .background, let view = app.map.viewport else { return }
         var now = here()
         // (one from before Start may be of another place)
         if isWaiting, now?.isOld == true { now = nil }

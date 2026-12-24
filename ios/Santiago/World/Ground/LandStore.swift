@@ -64,8 +64,8 @@ final class LandStore {
     }
 
     private nonisolated struct Memory: @unchecked Sendable { let vertices: UnsafeMutablePointer<LandVertex>, triangles: UnsafeMutableRawPointer }
-    /// Where the landmarks in the app want the land lower or higher. (Read once, by the first tile, away from the main thread.)
-    private nonisolated static let cuts = LandmarkPart.bundled("landmarks.json").flatMap { try? LandmarkIndex($0) }?.cuts ?? []
+    /// Where the landmarks in the app want the land lower or higher. (Made once, by the first tile, away from the main thread.)
+    private nonisolated static let cuts = LandmarkPart.app?.cuts ?? []
     /// - Returns: the tile, and the bytes it keeps in memory: its file is mapped from the disk, unless a landmark has changed it.
     @concurrent private nonisolated static func open(_ key: TileKey, _ blob: TileBlob) async -> (LandSheet, Int)? {
         let new = LandCut.apply(cuts, to: blob, key), isSame = blob.data.withUnsafeBytes { a in new.data.withUnsafeBytes { a.baseAddress == $0.baseAddress } }

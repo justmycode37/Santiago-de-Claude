@@ -221,8 +221,7 @@ nonisolated enum RideProfile {
         return true
     }
 
-    /// Whether a track that the survey has in a tunnel lies open in what is drawn: no train fits under land that is less than 3 m over its rails. So it is at Zürich Stadelhofen, whose track 3 the survey
-    /// and OpenStreetMap have under the promenade, open to the platform on one side.
+    /// Whether a track that the survey has in a tunnel lies open in what is drawn: no train fits under land that is less than 3 m over its rails, as at a portal or in a cut. (Zürich Stadelhofen's track 3 is none of these: the drawn hill is 9 to 14 m over it.)
     private static func isOpen(_ t: RideTrack, _ g: RideGround, _ i: Int, _ h: Double) -> Bool { g.land(t.places[i]).map { $0.off < 1.5 && $0.sea - h < 3 } ?? false }
 
     /// Without a survey: the land and the decks, as one line that takes the fewest steps. What goes under a bridge stays under it.

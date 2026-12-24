@@ -79,6 +79,7 @@ final class LiveSessionTests: XCTestCase {
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        app.map.isAway = false // (the map is open; the app itself starts on Now)
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
         // (the simulator's own position, where it may tell it, is none of the trip's)
         app.location.pretend(CLLocation(coordinate: Town.at(0, 0), altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -3600)))
@@ -688,7 +689,7 @@ final class LiveSessionTests: XCTestCase {
     private func off(_ p: CLLocationCoordinate2D) -> Double { LiveGeo.distM(app.map.viewport?.center ?? Town.at(90_000, 0), p) }
 
     /// However long before the trip Start is: the map goes to where they are at once, turned the way the phone points.
-    func testStartGoesToWhereTheyAreHalfAnHourBeforeTheTrip() async throws { try await startGoesToThem(minutesAhead: 35) }
+    func testStartGoesToWhereTheyAreHalfAnHourBeforeTheTrip() async throws { try await startGoesToThem(minutesAhead: 41) } // (36 before the walk begins)
     func testStartGoesToWhereTheyAreTheDayBeforeTheTrip() async throws { try await startGoesToThem(minutesAhead: 20 * 60) }
     private func startGoesToThem(minutesAhead: Double) async throws {
         let map = mapOnScreen()
@@ -706,6 +707,19 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertTrue(tracking.camera.isHere)
     }
 
+    /// The first Start of all: the system asks for the position and for notifications, and the app is not active until both are answered. The map does not wait.
+    func testStartGoesToThemUnderAQuestionOfTheSystem() async throws {
+        let map = mapOnScreen()
+        defer { map.host.view.removeFromSuperview() }
+        list("a", in: 41, walk: 300)
+        app.location.pretend(fix(Town.at(-5000, 0), ago: 3600))
+        tracking.camera.appState = { .inactive }
+        tracking.start(journeyID: "a")
+        await until("the map is at the first place") { off(Town.at(-300, 0)) < 150 }
+        app.location.pretend(fix(Town.at(-900, 0)), heading: 40)
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-900, 0)) < 150 }
+    }
+
     /// Start on a small iPhone: the sheet stands at half its height and goes down only then. How close the map is comes from what is free in the end.
     func testHowCloseTheMapIsWaitsForTheSheet() async throws {
         let map = mapOnScreen(CGSize(width: 375, height: 667))
@@ -716,16 +730,21 @@ final class LiveSessionTests: XCTestCase {
         let free = 667.0 - 150 - 230, seen = FollowCam.ahead(below: free * 0.2, above: free * 0.42, height: 667, zoom: FollowCam.walkZoom, latitude: way[0].latitude, pitch: FollowCam.pitch)
         let close = FollowCam.walkZoom(bend: try XCTUnwrap(FollowCam.bend(LiveLine(way), fromKm: 0)), seen: seen)
         XCTAssertLessThan(close, FollowCam.walkZoom - 0.1, "(the bend is out of sight at the usual one)")
-        // (the second time the sheet has long been where it is as Start is touched)
-        for _ in 0..<2 {
+        // (the second time after a trip that was ended before the sheet had come down: it has long been where it is as Start is touched)
+        for endsFirst in [false, true] {
             app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 440, right: 0)
+            if endsFirst {
+                tracking.start(journeyID: "a")
+                await until("the map is at the traveller") { tracking.camera.isHere }
+                try await Task.sleep(for: .milliseconds(200))
+                tracking.stop()
+                try await Task.sleep(for: .milliseconds(800))
+            }
             tracking.start(journeyID: "a")
             await until("the map is at the traveller") { tracking.camera.isHere }
             try await Task.sleep(for: .milliseconds(200))
             app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 230, right: 0)
-            await until("the bend is seen") { abs(app.map.zoom - close) < 0.06 }
-            app.map.insets = UIEdgeInsets(top: 150, left: 0, bottom: 440, right: 0)
-            try await Task.sleep(for: .milliseconds(1200))
+            await until("the bend is seen, \(endsFirst)") { abs(app.map.zoom - close) < 0.06 }
             tracking.stop()
             app.map.setCamera(zoom: 10, duration: 0)
         }
@@ -748,26 +767,68 @@ final class LiveSessionTests: XCTestCase {
         await until("it is where they are now") { off(Town.at(-900, 0)) < 150 }
     }
 
+    /// The trip goes on with the phone in the pocket, and the map is open: the way behind them is not drawn, and is right at once when the app is back.
+    func testTheWayBehindThemIsNotDrawnInTheBackground() async throws {
+        let map = mapOnScreen(), layer = JourneyMapLayer(app: app, tracking: tracking), world = MapHostTests.World("world")
+        defer { app.map.remove(layer); map.host.view.removeFromSuperview() }
+        list("a", in: 5, walk: 300)
+        app.location.pretend(fix(Town.at(-300, 0)), heading: 90)
+        tracking.start(journeyID: "a")
+        app.map.add(layer)
+        map.host.world = world
+        await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 }
+        // (what is drawn at first has come to its end)
+        func settled() async { var was = -1; while was != world.shapes { was = world.shapes; try? await Task.sleep(for: .milliseconds(700)) } }
+        await settled()
+        let before = world.shapes
+        app.location.pretend(fix(Town.at(-250, 0)), heading: 90)
+        await until("the way behind them is drawn") { world.shapes > before }
+        await settled()
+        app.map.isBehind = true
+        let was = world.shapes
+        for x in [-200.0, -150, -100] {
+            app.location.pretend(fix(Town.at(x, 0)), heading: 90)
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        XCTAssertEqual(world.shapes, was, "nothing is drawn")
+        app.map.isBehind = false
+        await until("it is drawn now") { world.shapes > was }
+    }
+
     /// Back from the background the map counts as seen a moment before the app may draw: it is where they are at once, and does not glide the whole way.
     func testTheMapDoesNotGlideAfterThePhoneWasInThePocket() async throws {
         let map = mapOnScreen()
-        defer { map.host.view.removeFromSuperview() }
+        // (in a window: only there it glides)
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIViewController()
+        window.rootViewController!.view.addSubview(map.screen)
+        window.isHidden = false
+        defer {
+            map.host.view.removeFromSuperview()
+            window.isHidden = true
+        }
         list("a", in: 35, walk: 300)
         app.location.pretend(fix(Town.at(-300, 0)), heading: 40)
         tracking.start(journeyID: "a")
         await until("the map is at the traveller") { tracking.camera.isHere && off(Town.at(-300, 0)) < 150 }
         try await Task.sleep(for: .seconds(1))
-        var isActive = false
-        tracking.camera.isActive = { isActive }
+        var state = UIApplication.State.background
+        tracking.camera.appState = { state }
         app.map.isBehind = true
         app.location.pretend(fix(Town.at(-3000, 0)), heading: 40)
         try await Task.sleep(for: .milliseconds(400))
         app.map.isBehind = false
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertLessThan(off(Town.at(-300, 0)), 150, "not before the app may draw")
-        isActive = true
-        await until("it moves") { off(Town.at(-300, 0)) > 160 }
-        XCTAssertLessThan(off(Town.at(-3000, 0)), 150, "in one step")
+        // (each frame: `viewport` tells only of where it comes to rest)
+        var onTheWay: [Double] = []
+        app.map.onCameraMove(self) { f in
+            let left = LiveGeo.distM(f.center, Town.at(-3000, 0))
+            if left > 150, LiveGeo.distM(f.center, Town.at(-300, 0)) > 150 { onTheWay.append(left) }
+        }
+        state = .inactive
+        await until("it is where they are now") { off(Town.at(-3000, 0)) < 150 }
+        XCTAssertEqual(onTheWay, [], "in one step")
     }
 
     /// Moved by hand the day before the trip: the way back is there. A step they looked at is let go once the trip goes on, and the map stays.
@@ -1047,6 +1108,7 @@ final class LiveSessionTests: XCTestCase {
     /// An app that asks its engine over the `Wire`.
     private func wire() {
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: wired)
+        app.map.isAway = false
         app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
         app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
     }

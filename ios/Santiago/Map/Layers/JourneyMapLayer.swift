@@ -103,8 +103,9 @@ final class JourneyMapLayer: MapLayer {
 
     /// Draws the way behind them up to where they are. True: what stands along it looks different too.
     private func advance() -> Bool {
-        let p = tracking.mapProgress, isAsleep = app.map.isAsleep // (both read each time, or their news would not come)
-        guard isFollowed, !isAsleep, let surface else { return false }
+        // (behind another page the map would not come to rest, and in the background nothing is drawn)
+        let p = tracking.mapProgress, isAway = app.map.isAway, isBehind = app.map.isBehind // (all read each time, or their news would not come)
+        guard isFollowed, !isAway, !isBehind, let surface else { return false }
         let was = parts?.lines ?? [], new = drawing.go(to: p, metresPerPoint: surface.camera.metresPerPoint)
         guard new.lines else { return new.marks }
         drawLines()

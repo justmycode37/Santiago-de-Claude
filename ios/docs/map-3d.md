@@ -35,6 +35,14 @@ The whole world has one look: every shape, height and place is true, and every e
   The world comes in with one fade of 150–200 ms at 2° of tilt. At that moment it is as flat as the map: **all heights, land and
   buildings, are multiplied by a factor that grows from 0 at 2° to 1 at 15°**, so the land rises as the map tilts and nothing is seen
   double. (Drawn at its full height at once, land 1,500 m above the middle would sit 65 pt off the flat map before any tilt.)
+- **3D comes with the flat map's picture on the land** (`FlatSight`). As soon as there is land, however coarse, and the flat map has drawn a frame with all its tiles, the world is there: it looks as the map just
+  did, and rises. The ground's own pictures fade in over it one by one, and the houses grow out of it as they arrive. The picture has no lines, signs or names in it: a layer of ours right above the ground of the
+  flat map (`SightLayer`) reads in the map's own pass what is drawn by then, and writes it into a texture. `FlatView` says which place is where in it. Until four fifths of the ground's pictures are there the flat map
+  goes on under the world, and its picture is taken anew in each frame: so it follows the camera. Land that is higher or lower than the flat map comes into view beside it: there its edge goes on, some points wide, until a picture is there. At no moment is a spot bare.
+  There are two such pictures: whether all tiles were there in a frame is known only when it is drawn, and only a whole one comes into use. Against pages that are too coarse it counts fully as long as the camera is
+  where it was taken, less with each step away, and half a screen or a zoom level away it is gone; a frame with tiles missing then fills only what has no page at all. It goes too when 3D is left and when the map gets
+  another look. Over the photos the layer lies under the flat map's lines: the world draws its own. After a leap to somewhere far away the flat map comes back under the world in the same way, for as long as the ground there has no pictures. It never comes under a finger. The simulator's chip cannot read in a pass
+  what was drawn there; in debug builds a second map takes the picture (`SightStandIn`), so films there show the look and not the cost. What follows is what holds where there is no such picture.
 - **Nobody looks at an empty town.** The app opens tilted, and until the world is ready one sees the flat map in that tilt, with its streets, plans of houses, stops and names. The world
   comes in once the land in the middle is right to 12 points, four fifths of the ground's pictures are there and no houses are missing up to a little beyond the middle (`WorldPart.isReady`), or 5 s
   after the land with what there is, as long as that is a picture of the ground everywhere, at most three levels too coarse (`WorldPart.isBare`): over the photos the bare ground
@@ -118,7 +126,25 @@ that fails is left out), adds its `TileSource` to the feed, and draws in the pas
 `WorldMap` is what `MapHost` sees of it all (`MapWorld`); its layer is made anew for each style, the renderer stays.
 
 Shaders are text in Swift, made into programs as the app starts: the Mac needs no Metal toolchain to build the app. `WorldRenderTests` makes all of them on the Mac, so a
-mistake in one fails a test and is not first seen on a phone.
+mistake in one fails a test and is not first seen on a phone. All parts are built at once, and what two of them share (stations and stops) is made once.
+
+Metal keeps what it has compiled: from the second start on all nine texts together took 5–16 ms (24 December 2026, on a Mac that was very busy, so rather too much). Only the first start after an install or an update compiles them: on the
+same Mac with little else to do the whole world then took 0.55–0.68 s to build, behind Now for most. (Once a second start compiled again, seconds after the first. An iPhone has not been measured.) A later step, should that first start
+ever be too slow: a library made with the app, or a binary archive.
+
+### Before the map is opened
+The app opens on Now. 0.4 s after that page is there the world is made behind it, and the map draws its first picture to the end, so that opening it shows 3D in the first frame (`MapHost.makeWorldAhead`).
+It is left until the map is opened in Low Power Mode, on a hot phone, and for who has not looked at the map in the last five starts (only starts that somebody sees count). Went the app meanwhile, the next start leaves it, and after
+two such falls in a row this build does not try again (`WorldAhead`); only a world made ahead that came to its end lies between two falls, not the start that leaves it. The diary below is not open for it: 3D is not on the screen.
+
+- **It has time until somebody asks.** What is built runs at low priority; is the map opened meanwhile, all of it is lifted (`WorldRenderer.hurry`). While the page in front is scrolled the map draws nothing.
+- **It costs no data that somebody pays for** (`WorldDoor`). As long as nobody looks at the map, Low Data Mode and, unless the map was looked at in this start or the last, mobile data mean: only what is in the app and on the disk. As
+  the map is opened the rest is asked for at once.
+- **It ends with the app out of sight.** Nothing is begun unless the app is in front. In the background the map is hidden, nothing is loaded and no frame asked for (a followed trip keeps the app going there, and iOS ends one whose
+  graphics chip works, also with the map open: `WorldMap.asksForFrame` is the one door); it goes on as the app comes back (`MapHost.wentBehind`, `cameBack`).
+- **It gives way.** On a memory warning behind another page the map goes to sleep at once. Has nobody looked at it since the app was started, the world goes, and is not made ahead again in this start; the same when the app goes to the
+  background. On the way back it is then made again for who used the map the last time, but only if it had not been done yet: not at each return. What goes ends what it has begun (`WorldRenderer.end`).
+- **Under the camera (AR), a station in 3D or a piste map** nothing is waited for: they need the phone, and the map sleeps after 2 s, whole or not (`MapModel.Away`).
 
 ### The land
 A quadtree of the terrain's tiles chosen by screen error, drawn coarse to fine, 4 px at first and finer where the budget allows; at most 380,000 triangles
@@ -268,7 +294,7 @@ One smooth line for each way a vehicle goes on (`MapWorld.heights(of:near:)`, `R
 - **Which track** (`RideTrack`, once for a way): of the surveyed tracks beside it, every 5 m, those that make one line all the way, with as few changes and no jumps up or down. So a train under a station is not on the
   tracks over it, though they may lie nearer. The engine's ways lie 0.3 m beside the survey in the middle, 1.5 m at most in 99 of 100 places in Bern, Zürich and Zug: they are not moved sideways.
 - **How high** (`RideProfile`): the survey's height, and on top how far what is drawn lies above or below it: a station's rails, a bridge's deck, the land. That is led along without a step, and no steeper than such vehicles climb
-  (trains 4 %, trams and metros 8 %, roads 15 %, all of them more where the survey, or most of the land near by, is steeper). Land that lies over a track is not climbed: the train is under the ground there. Nor is every tunnel of the survey one here: where the drawn land is less than 3 m over the rails (Stadelhofen, track 3) the train is in the open.
+  (trains 4 %, trams and metros 8 %, roads 15 %, all of them more where the survey, or most of the land near by, is steeper). Land that lies over a track is not climbed: the train is under the ground there. Nor is every tunnel of the survey one here: where the drawn land is less than 3 m over the rails the train is in the open. (At Stadelhofen the hill is 9 to 14 m over track 3 as it is drawn, so a train there is pale; the cut beside it ends 7 m before that track.)
 - **Without a survey** (buses): the decks and the land as the line with the fewest steps, so what goes under a bridge stays under it.
 - **Funiculars** lie on their survey all the way, never on the land or the street under them, on a deck at the height that was measured, not where its end is drawn down to the land (the Polybahn's bridge is a landmark), and climb on at the same slope to the end of both stations and beyond, so a car tilts with its track there too. Their two cars go over
   one line in the engine's data: `FunicularTracks` gives each its own track of the loop half way, the right one in the way it goes, on the flat map as well (`make-funiculars.py`, 43 of them, 9 KB).
@@ -357,7 +383,7 @@ On an iPhone 15 (A16, 60 Hz; only the Pro has 120 Hz), central Zürich and the L
 | Memory | ≤ 250 MB with everything on, 150 MB after a warning |
 | First tilt | land and landmarks in the first frame; near buildings within 1 s from disk, 3 s cold on 4G. Fetched ahead while the flat map rests at zoom 15 or nearer, not in Low Data Mode |
 | App size | ≤ 20 MB compressed for all the world adds, bridges included. Now 16.2: stations 5.6, tracks 1.3, landmarks 3.3, stops of trams, buses and boats 2.5 (3.1 on the phone; the others are packed as tightly as they get), overview of the land 2.2, bridges 1.3. Before it gets more: pack tighter (quantised coordinates, parts the stops share) |
-| At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`) |
+| At rest | no frames drawn, also when tiles are missing and cannot be had (what comes later wakes the map), except for vehicles that move in view; none are asked for while a page or a sheet covers the map (`MapModel.isCovered`), but for the first picture behind another page (above) |
 
 **Few draws first.** The limit of draws is the phone's own (`Budget.room`): it begins with 450, and gets 150 more, up to 900, for every 3 s of moving frames that were nearly full of them, on time, and took the graphics
 chip less than half of the frame. Late frames with more than 450 take 150 back, and the next try waits four times as long. What was reached is kept with the diary (below) for the next start. With 450 a town seen from zoom 14 ends
@@ -410,7 +436,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 | 429, or 503 with `Retry-After` | the service is asked nothing for as long as it says, five minutes at most |
 | Low Data Mode | buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
 | The map is flat again | loading stops at once; after 20 s, or with a memory warning, all of it goes, but for the coarse land that is in the app |
-| Another page is in front of the map (`MapModel.isAsleep`) | no frames, no loading, and at once all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again |
+| Another page is in front of the map (`MapModel.isAway`) | the picture is finished first, at 30 frames a second and for 16 s at most, scrolling not counted (`WorldRenderer.isWhole`; as long as the flat map's picture is needed on the land it is not). Then the map sleeps (`isAsleep`): no frames, no loading, and all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again. The first position, or another theme, wakes it for one picture |
 | 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
 | A damaged tile or model | it is left out, a tile for a day; the decoders check every length and every index before they read |
 | A frame lost on the graphics chip (`MTLCommandBufferError.memoryless`) | stored targets for half a minute, and one step less detail; then memoryless ones again; pages it was to copy are made again |
@@ -421,7 +447,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 
 - **The diary** (`WorldDiary`, written by `WorldWatch`): frames and how many were late, the most memory, how long the world took to come in and to be all there, tiles from the network and the disk, detail given up, lost
   frames, memory warnings, heat. It is about the last time in 3D, stays on the iPhone, and is a line to copy in Settings › About. Nothing is sent.
-- **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it, or the app is not in front any more. Is the mark still set at the next start of the same
+- **The mark.** While 3D is on the screen or loading the diary says so (`isOpen`), from before the first big texture is made until the map is flat, another page lies over it (what is made behind that has a mark of its own, `WorldAhead`), or the app is not in front any more. Is the mark still set at the next start of the same
   build, the app was ended or crashed in 3D, or the battery was empty: the map begins flat this one time, and the setting stays. Only at the second time in a row, with no good 10 s in 3D between, the setting goes off and says
   why (`WorldDiary.start`, `MapModel.startAgain`, `fall`). Switching it on again is all it takes.
 - **Too slow.** With the least detail and still over a quarter of the frames late in 10 s of moving, the map goes flat by itself (`WorldPatience`, `MapModel.giveUp3D`), and the setting says so.

@@ -67,7 +67,7 @@ enum StationShader {
         return mix(c, rail, stripe(across, 0.952, 1.048, dy) * mix(1.0, 0.5, smoothstep(0.15, 1.2, dy)));
     }
 
-    inline float3 stationColour(Out in, constant World& w, const device Ground& g, texture2d_array<float> pages, bool isAbove = true) {
+    inline float3 stationColour(Out in, constant World& w, const device Ground& g, texture2d_array<float> pages, texture2d<float> sight, bool isAbove = true) {
         int dark = w.dark > 0.5;
         // (roofs and walls have the tones of all houses)
         float3 c = in.tone == 6 ? w.roof.rgb : in.tone == 7 ? w.wall.rgb : tones[dark][in.tone], n = normalize(in.n);
@@ -87,7 +87,7 @@ enum StationShader {
         // (what is painted, signs and clocks keep their colours; the sun is in the photo already)
         if (w.satellite > 0 && !(in.tone >= kSign && in.tone <= kFace)) {
             // (no photo shows what lies under the ground)
-            c = mix(min(c, 1.0) * 0.72, groundPicture(g, pages, in.p).rgb, isAbove ? isRoof : 0);
+            c = mix(min(c, 1.0) * 0.72, groundPicture(g, pages, sight, in.p).rgb, isAbove ? isRoof : 0);
             light = mix(light, 1, 0.65 * isRoof);
         }
         c *= 1 - w.sun.w * (1 - light);
@@ -103,19 +103,19 @@ enum StationShader {
     /// Roofs and walls as the houses, platforms and furniture half of it; what is painted on the ground, signs and letters stay sharp.
     inline float softness(int tone) { return tone == 6 || tone == 7 ? 1 : tone == kTrack || tone == kKerb || tone == kStreet || tone == kSign || tone == kInk || tone == kFace || tone == 4 ? 0 : 0.5; }
 
-    fragment float4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) {
-        return softly(stationColour(in, w, g, pages), softness(in.tone));
+    fragment float4 stationFragment(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
+        return softly(stationColour(in, w, g, pages, sight), softness(in.tone));
     }
 
-    fragment float4 stationFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]]) {
+    fragment float4 stationFading(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         if (shown >= 0 ? dithered(in.at, shown) : !dithered(in.at, 1 + shown)) discard_fragment();
-        return softly(stationColour(in, w, g, pages), softness(in.tone));
+        return softly(stationColour(in, w, g, pages, sight), softness(in.tone));
     }
 
     /// The end of a track: thinner and thinner, over the lines of the ground.
-    fragment float4 stationTail(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]]) {
+    fragment float4 stationTail(Out in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], constant float& shown [[buffer(2)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         float a = smoothstep(0, 1, in.share) * abs(shown);
-        return float4(stationColour(in, w, g, pages), 1) * a;
+        return float4(stationColour(in, w, g, pages, sight), 1) * a;
     }
 
     // A flight under the ground, seen through its mouth. The land has no hole there: so each corner gets the depth its ray has in the mouth's
@@ -135,7 +135,7 @@ enum StationShader {
         if (r.at.w > 0.5 && q.w > 0.5) { float4 f = forward(q, o.p * t, place.c + 0.04); r.at.z = mix(f.z / f.w, own, 0.0002) * r.at.w; }
         return r;
     }
-    fragment float4 wellFragment(Well in [[stage_in]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Mouth* mouths [[buffer(4)]], constant float& shown [[buffer(3)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) {
+    fragment float4 wellFragment(Well in [[stage_in]], constant World& w [[buffer(0)]], constant Place& place [[buffer(2)]], device const Mouth* mouths [[buffer(4)]], constant float& shown [[buffer(3)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         Mouth m = mouths[in.well];
         float h = m.height * place.rise + place.offset.z + 0.03;
         if (h > -0.5) discard_fragment();
@@ -143,7 +143,7 @@ enum StationShader {
         float2 a = abs(float2(dot(d, m.along), dot(d, float2(-m.along.y, m.along.x)))) / place.scale;
         if (a.x > m.size.x || a.y > m.size.y || dithered(in.at, abs(shown))) discard_fragment();
         Out o = { in.at, in.p, in.n, float2(0, 3200), in.shade, 1, in.tone, 0 };
-        float3 c = stationColour(o, w, g, pages, false);
+        float3 c = stationColour(o, w, g, pages, sight, false);
         // darker the deeper it is
         float deep = max(0.0, (h - in.p.z) / max(place.rise, 0.05));
         return float4(c * mix(0.42, 1.0, exp(-deep / 3.2)), 1);
