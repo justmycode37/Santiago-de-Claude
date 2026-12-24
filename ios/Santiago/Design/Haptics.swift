@@ -28,7 +28,8 @@ enum Haptics {
     /// Not at once but at the end of this turn of the main actor: of several only the one that says most is felt (`HapticGate`).
     static func play(_ h: Haptic) {
         if h == .start { prepare(.getOff) } // (a trip begins: its engine is there when it is needed)
-        guard h.plays(isOn: isOn), UIApplication.shared.applicationState != .background, gate.ask(h) else { return }
+        let state = UIApplication.shared.applicationState // (in the background the system plays nothing: a notification says it there)
+        guard h.plays(isOn: isOn), h.plays(isInFront: state == .active), state != .background, gate.ask(h) else { return }
         Task {
             guard let (h, wait) = gate.next(at: ProcessInfo.processInfo.systemUptime) else { return }
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }

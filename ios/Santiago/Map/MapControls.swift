@@ -84,6 +84,7 @@ private struct MapCompass: View {
     /// Degrees from north, while the map moves too.
     @State private var heading = 0.0
     @State private var ears = Ears()
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private final class Ears {}
     private var isTurned: Bool { min(heading, 360 - heading) > 1 }
@@ -102,7 +103,7 @@ private struct MapCompass: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("North up")
-                .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
         }
         .animation(.easeOut(duration: 0.2), value: isTurned)

@@ -233,7 +233,7 @@ struct LeaveIn: View {
             .contentTransition(.numericText(countsDown: true))
             .animation(.snappy, value: m)
         }
-        .fixedSize()
+        .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true) // (under the name it has the card's width and may break)
     }
 }
 

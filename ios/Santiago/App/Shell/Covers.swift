@@ -69,6 +69,8 @@ private struct Covers: ViewModifier {
     let isOn: Bool
     let gone: () -> Void
     @Environment(AppModel.self) private var app
+    @Environment(Addons.self) private var addons
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(SearchStore.self) private var search
     @Environment(Outdoors.self) private var outdoors
 
@@ -84,7 +86,7 @@ private struct Covers: ViewModifier {
             .sheet(isPresented: $app.showMapLayers.only(isOn), onDismiss: {
                 outdoors.openNextMap()
                 gone()
-            }) { MapLayersSheet() }
+            }) { MapLayersSheet(height: MapLayersSheet.height(app: app, addons: addons, outdoors: outdoors, size: typeSize)) }
             .sheet(item: Bindable(search).page.only(isOn), onDismiss: gone) { SearchPageScreen(page: $0) }
             .fullScreenCover(isPresented: $app.showAR.only(isOn), onDismiss: gone) { ARScreen() }
             .fullScreenCover(item: $app.station3D.only(isOn), onDismiss: gone) { r in

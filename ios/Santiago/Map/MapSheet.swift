@@ -25,9 +25,23 @@ struct MapSheet: View {
     /// sheet goes over it. While a journey is followed the lowest height has room for what to do now, and the bar over the map stays in sight.
     private var isFollowing: Bool { if case .tracking? = app.mapPath.last { return true }; return false }
     private var isBelowCard: Bool { (app.showsTrip || isFollowing) && !typeSize.isAccessibilitySize }
-    private var lowest: PresentationDetent { isFollowing ? typeSize.isAccessibilitySize ? .half : .now(app.nowHeight) : .peek }
+    private var lowest: PresentationDetent { isFollowing ? typeSize.isAccessibilitySize ? .half : .height(PresentationDetent.now(app.nowHeight)) : .peek }
     /// As far up as it goes.
-    private var top: PresentationDetent { isBelowCard ? .below(card: app.topCard, screen: screen, free: isFollowing ? 0 : 0.35) : .large }
+    private var top: PresentationDetent { isBelowCard ? belowCard.map { .height($0) } ?? .fraction(0.71) : .large }
+    private var belowCard: CGFloat? { PresentationDetent.below(card: app.topCard, screen: screen, free: isFollowing ? 0 : 0.35) }
+    private var hasHalf: Bool {
+        guard isBelowCard else { return true }
+        return PresentationDetent.hasHalf(low: isFollowing ? PresentationDetent.now(app.nowHeight) : 76, top: belowCard ?? .infinity, screen: screen)
+    }
+    /// Where it rests for the rest of the app's three heights. (Without a half of its own that is the lowest under way, else the top one.)
+    private var resting: PresentationDetent {
+        switch app.detent {
+        case .large: top
+        case .peek: lowest
+        case .half where !hasHalf: isFollowing ? lowest : top
+        default: app.detent
+        }
+    }
 
     /// The list of places, or the wait for a tap on the map, lies under what is opened from it; else what was opened first is the ground
     /// itself, with nothing to go back to.
@@ -50,8 +64,8 @@ struct MapSheet: View {
         .onChange(of: app.mapPath.first, initial: true) { _, now in if let now { first = now } }
         // (the rest of the app knows three heights: peek, half and large. The card and what to do now grow and shrink: any height but the
         // other two is the top one)
-        .presentationDetents([lowest, .half, top], selection: Binding { app.detent == .large ? top : app.detent == .peek ? lowest : app.detent }
-            set: { rest($0 == lowest ? .peek : $0 == .half ? .half : .large) })
+        .presentationDetents(hasHalf ? [lowest, .half, top] : [lowest, top], selection: Binding { resting }
+            set: { if $0 != resting { rest($0 == lowest ? .peek : $0 == .half ? .half : .large) } })
         .presentationBackgroundInteraction(.enabled(upThrough: isBelowCard ? top : .half))
         .presentationContentInteraction(.scrolls)
         .presentationDragIndicator(.visible)
