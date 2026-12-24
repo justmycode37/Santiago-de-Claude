@@ -11,6 +11,7 @@ final class GridPart: WorldPart, WorldGround {
     /// The land's heights as they are told away from the main thread.
     let heights: WorldHeights
     var isThere: Bool { true }
+    var pictures = GroundPictures.all
 
     init(_ middle: CLLocationCoordinate2D, height: Double = 0, heights: (@Sendable (CLLocationCoordinate2D) -> Double?)? = nil) {
         (self.middle, level, self.heights) = (LocalFrame(middle), height, WorldHeights(heights ?? { _ in height }))

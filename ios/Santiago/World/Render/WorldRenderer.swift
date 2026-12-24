@@ -11,7 +11,9 @@ import simd
 final class WorldRenderer {
     let gpu: WorldGPU, context: WorldContext
     private(set) var parts: [any WorldPart] = []
-    private var waiting: [any WorldPart] = []
+    /// Of each of `parts`: as the how manieth it was added, by which they are drawn.
+    private var ranks: [Int] = [], added = 0
+    private var waiting: [(rank: Int, part: any WorldPart)] = []
     private var anchor = WorldAnchor()
     private(set) var budget = Budget()
     private(set) var frame: WorldFrame?
@@ -25,8 +27,8 @@ final class WorldRenderer {
     var isBuilt: Bool { compose != nil && waiting.isEmpty && building == 0 }
     private var building = 0
     private var targets: Targets?
-    /// 0 while the flat map is seen, 1 once the world is all there is.
-    private(set) var blend = 0.0 { didSet { context.isSeen = blend > 0 } }
+    /// 0 while the flat map is seen, 1 once the world is all there is. (Set here only, and by tests.)
+    var blend = 0.0 { didSet { context.isSeen = blend > 0 } }
     /// The share of the targets this frame is drawn into.
     private var part = SIMD2<Float>(1, 1)
     private var drawn = false
@@ -53,7 +55,21 @@ final class WorldRenderer {
     /// Seconds the last frame took of the main thread.
     private(set) var cpu = 0.0
     /// Keeps the numbers of this iPhone, and says when it is too much for it.
-    var watch: WorldWatch?
+    var watch: WorldWatch? { didSet { watch?.isBehind = isBehind } }
+    /// Another page lies over the map, and what is missing is still being got. Such frames are few on purpose: they say nothing about the phone, and the diary is not open.
+    var isBehind = false { didSet { if isBehind != oldValue { watch?.isBehind = isBehind; last = 0 } } }
+    /// Nothing of the picture is on its way: the world has taken the flat map's place, whole, or the map lies flat. (With the flat map's picture on the land it may be
+    /// shown, but is not whole: some of the ground's own is still to come.)
+    var isWhole: Bool {
+        // (also when one part cannot be built: the others are on their way still)
+        guard hasBegun else { return false }
+        guard let camera, camera.pitch > WorldFrame.flat, isBuilt, !parts.isEmpty else { return true }
+        return blend == 1 && growing == 1 && (context.ground?.pictures ?? .all) == .all && !context.feed.isBusy && parts.allSatisfy(\.isReady)
+    }
+    /// There is no more to be had without the network.
+    var hasWhatThereIs: Bool { hasBegun && !context.feed.isBusy }
+    /// All is built that can be, and the map has drawn a frame since: before, nobody has asked for anything.
+    private var hasBegun: Bool { !isLoading && building == 0 && camera != nil }
     /// All of the last frames', for the measuring scene.
     var numbers = WorldNumbers()
     /// Seconds between the last two frames.
@@ -66,7 +82,20 @@ final class WorldRenderer {
         self.gpu = gpu
         context = WorldContext(gpu: gpu, feed: feed)
         feed.arrived = { [weak self] in self?.wantsFrame() }
-        Task { await build() }
+        WorldStages.reach("world made")
+        builds = [Task { [weak self, context] in await context.sight.build(); WorldStages.reach("sight built"); self?.wantsFrame() }, Task { await build() }]
+    }
+
+    /// Begun behind another page they are not in a hurry, and all they begin is not either.
+    private var builds: [Task<Void, Never>] = []
+    /// The map is asked for: what is being built, and what that waits for, comes first from now on. (Swift lifts what somebody in a hurry waits for.)
+    func hurry() { for t in builds { Task(priority: .userInitiated) { await t.value } } }
+
+    /// Nobody needs it any more. (What is being built would keep it, and all it has, until the last of it is there.)
+    func end() {
+        builds.forEach { $0.cancel() }
+        builds = []
+        context.feed.rest()
     }
 
     /// Points the land in the middle may be off for the world to come in.
@@ -86,9 +115,12 @@ final class WorldRenderer {
     func start(room: Int) { let s = budget.strain; budget = Budget(room: room); budget.strain = s }
 
     func add(_ part: any WorldPart) {
-        waiting.append(part)
+        waiting.append((added, part))
+        added += 1
         if let g = part as? any WorldGround { context.ground = g }
-        if compose != nil { Task { await buildParts() } }
+        if part is any WorldDecks { context.awaitsDecks = true }
+        // (once for all that are added together)
+        if waiting.count == 1 { builds.append(Task { await buildParts() }) }
     }
 
     private func build() async {
@@ -104,8 +136,10 @@ final class WorldRenderer {
             c.isBlendingEnabled = true
             (c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor) = (.one, .oneMinusSourceAlpha, .one, .oneMinusSourceAlpha)
             compose = try await gpu.device.makeRenderPipelineState(descriptor: d)
-            await buildParts()
+            WorldStages.reach("compose built")
+            wantsFrame()
         } catch {
+            guard !Task.isCancelled else { return }
             giveUp("no world: \(error)")
             watch?.close()
         }
@@ -118,19 +152,33 @@ final class WorldRenderer {
         Logger(subsystem: "app.omniroute.santiago", category: "World").error("\(why, privacy: .public)")
     }
 
+    /// All at once: each waits for the graphics chip's compiler or the disk most of the time. They are drawn in the order they were added in, whichever is there first.
     private func buildParts() async {
-        while !waiting.isEmpty {
-            let part = waiting.removeFirst()
-            building += 1
-            defer { building -= 1 }
-            do {
-                try await part.build(gpu)
-                parts.append(part)
-                wantsFrame()
-            } catch { giveUp("without \(type(of: part)): \(error)") }
+        let all = waiting
+        waiting = []
+        building += all.count
+        await withTaskGroup(of: Void.self) { group in
+            for (rank, part) in all { group.addTask { await self.build(part, rank) } }
         }
+        if building == 0 { gpu.allIsBuilt(); builds = [] }
         // (none came: the frame that would close the diary)
         wantsFrame()
+    }
+    private func build(_ part: any WorldPart, _ rank: Int) async {
+        let mark = signposts.beginInterval("build", "\(String(describing: type(of: part)), privacy: .public)")
+        defer { building -= 1; if part is any WorldDecks { context.awaitsDecks = false }; signposts.endInterval("build", mark) }
+        do {
+            try Task.checkCancellation()
+            try await part.build(gpu)
+            try Task.checkCancellation()
+            let at = ranks.firstIndex { $0 > rank } ?? ranks.count
+            parts.insert(part, at: at)
+            ranks.insert(rank, at: at)
+            // (before the next frame, in which the ground comes first)
+            if let d = part as? any WorldDecks { context.decks = d }
+            WorldStages.reach("built \(type(of: part))")
+            wantsFrame()
+        } catch { if !Task.isCancelled { giveUp("without \(type(of: part)): \(error)") } }
     }
     /// Programs, textures and packs are being made still.
     private var isLoading: Bool { troubles.isEmpty && (compose == nil || building > 0 || !waiting.isEmpty) }
@@ -149,7 +197,8 @@ final class WorldRenderer {
         // (before anything big is made: a phone that has no room for it is to know so the next time)
         if wanted || asks && isLoading { watch?.wanted(began) }
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else {
-            (last, isComing) = (0, false)
+            (last, isComing, takesSight) = (0, false, false)
+            context.sight.leave()
             entry.ends()
             if blend == 0, !wanted, !isLoading { watch?.close() }
             return
@@ -159,7 +208,7 @@ final class WorldRenderer {
         let step = last == 0 ? 0 : began - last
         last = began
         // (a frame that had time says nothing about whether the phone keeps up, nor does the first second, when all is made new)
-        if keepsUp, step > 0 {
+        if keepsUp, !isBehind, step > 0 {
             if hadTime { if isStill { budget.rest(min(step, 1)) } } else if blend == 1, began - cameAt > 1 { budget.frame(interval: step, due: due, gpu: gpu.ring.gpuTime, draws: context.calls, loads: context.feed.delivered > 0) }
         }
         if blend == 0 || step == 0 { cameAt = began }
@@ -180,9 +229,12 @@ final class WorldRenderer {
         self.frame = frame
         if lastHeights != SIMD2(frame.shift, frame.rise) { lastHeights = SIMD2(frame.shift, frame.rise); heightsMoved() }
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
+        context.sight.frame(camera, ground: context.look.ground)
         for p in parts where p.prepare(frame, context) { again = true }
         makeRoom(began, isStill: isStill)
-        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear && (isComing || comes(began, camera))), goal = isShown ? 1.0 : 0.0
+        // (with the flat map's picture on the land it is there as soon as there is land, however coarse: finer land and the ground's own pictures come in then)
+        // (and all parts are built: without its lines, names and stations the map would lose them for a moment)
+        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isBuilt) && (blend > 0 || isClear && (isComing || comes(began, camera)) || hasSight), goal = isShown ? 1.0 : 0.0
         if blend == 0 {
             // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on)
             if isShown, !isComing { growing = fades && isTilted && !context.isCalm ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
@@ -199,7 +251,16 @@ final class WorldRenderer {
             again = again || blend != goal
             if blend == 0 { left() }
         }
-        if blend == 1, goal == 1, hides, !covers { cover(true) }
+        reach(isClear: isClear)
+        // (as long as its picture is needed the flat map goes on under the world)
+        let pictures = context.ground?.pictures ?? .all, sight = context.sight
+        if blend == 1, goal == 1, hides, !covers, pictures != .few || !sight.isPossible { cover(true) }
+        // (far from where one was: until something of the ground is there the flat map comes back under the world)
+        if covers, goal == 1, fades, sight.isPossible, pictures == .few, parts.contains(where: \.isBare) { wait = 2; sight.end(); cover(false) }
+        takesSight = asks && fades && sight.isPossible && !covers && wait == 0 && pictures != .all
+        if pictures == .all, sight.view != nil { sight.end(); again = true }
+        if takesSight { takes() }
+        sight.before(commands)
         // (also while the flat map waits for them: only what is copied is there, and without that the wait would always be the longest)
         for p in parts { p.before(commands, frame, context) }
         guard blend > 0, let targets = targets(pixels) else { follow(again || !settled); return }
@@ -237,6 +298,40 @@ final class WorldRenderer {
         if budget.isLow { context.soon(0.3) }
         follow(again || !settled)
         (cpu, interval) = (CACurrentMediaTime() - began, step)
+    }
+
+    private func reach(isClear: Bool) {
+        #if DEBUG
+        guard let land = context.ground, land.isThere else { return }
+        WorldStages.reach("land")
+        WorldStages.reach("land clear", isClear)
+        WorldStages.reach("sight whole", context.sight.isWhole)
+        WorldStages.reach("3D begins", blend > 0)
+        WorldStages.reach("3D stands", blend == 1 && growing == 1)
+        WorldStages.reach("ground 4/5", land.pictures != .few)
+        WorldStages.reach("ground all", land.pictures == .all)
+        guard let houses = parts.lazy.compactMap({ $0 as? BuildingPart }).first else { return }
+        WorldStages.reach("first houses", houses.numbers.drawn > 0)
+        WorldStages.reach("houses near", houses.numbers.drawn > 0 && houses.isReady)
+        #endif
+    }
+
+    /// The flat map's picture is wanted in this frame.
+    private var takesSight = false { didSet { if oldValue, !takesSight { context.sight.rests() } } }
+    /// Called in each frame that is so.
+    var takes: () -> Void = {}
+    /// There is one of all that is seen, and nobody holds the map: nothing grows under a finger.
+    private var hasSight: Bool { fades && context.sight.counts > 0.5 && !(isTilted && isHeld()) }
+    /// In the map's pass, above its ground and under its lines and names.
+    /// - Parameter ground: which ground the map shows. (After a change of the look it is the old one, until the new style is there.)
+    func take(_ e: any MTLRenderCommandEncoder, pixels: SIMD2<Int>, ground: Int) {
+        if takesSight, ground == context.look.ground, let camera { context.sight.take(e, camera, pixels: pixels, ground: ground) }
+    }
+    /// The map has drawn a frame. - Parameter whole: with all of its tiles
+    func drawn(whole: Bool) {
+        guard takesSight else { return }
+        context.sight.drawn(whole: whole)
+        if whole, blend == 0 { wantsFrame() }
     }
 
     /// The map lies tilted: what comes in now does not grow with the tilt.
@@ -333,6 +428,7 @@ final class WorldRenderer {
         parts.forEach { $0.shrink() }
         gpu.arena.pause = WorldArena.soonest
         targets = nil
+        if blend == 0 { context.sight.leave() } else { context.sight.rests() }
         free()
         // (what the frames on their way still read is free only after the last of them)
         let last = gpu.ring.frame
@@ -353,19 +449,23 @@ final class WorldRenderer {
     }
 
     /// Another page lies over the map and it draws no more frames: nothing is loaded, and what can be had again goes. What is in the picture
-    /// stays, so that it is there again in the first frame, all of it.
+    /// stays, so that it is there again in the first frame, all of it. That is also what has come for a picture that was not whole yet.
     func sleep() {
         watch?.close()
         context.feed.rest()
         pausing?.cancel()
         last = 0
+        context.isSeen = blend > 0 || camera.map { $0.pitch > WorldFrame.flat } ?? false
         shrink()
+        context.isSeen = blend > 0
     }
 
     /// The map is flat: nothing more is loaded, and after a while what can be had again goes.
     private func left() {
         watch?.close()
         context.feed.rest()
+        // (whoever comes back may be somewhere else by then)
+        context.sight.leave()
         resting?.cancel()
         resting = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.restsAfter))

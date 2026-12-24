@@ -167,10 +167,12 @@ nonisolated struct BridgeIndex: Sendable {
         var bodies: [Int32] = [], pieces: [Int32] = []
         /// What they cover of Mercator's square, which may well be more than the square they belong to, and metres above the sea.
         private(set) var rect = MercatorRect(west: 1, north: 1, east: 0, south: 0), low = Double.infinity, high = -Double.infinity
-        fileprivate mutating func cover(_ p: BridgeFile.Point, _ wide: Double) {
-            let q = BridgeFile.place(p), x = LocalFrame.x(q.longitude), y = LocalFrame.y(q.latitude), r = wide / (LocalFrame.equatorM * cos(q.latitude * .pi / 180))
-            rect = MercatorRect(west: min(rect.west, x - r), north: min(rect.north, y - r), east: max(rect.east, x + r), south: max(rect.south, y + r))
-            (low, high) = (min(low, Double(p.z) / 100), max(high, Double(p.z) / 100))
+        /// (from the corners of what lies there: point by point it would take most of the time in which the world is made)
+        fileprivate mutating func cover(_ from: BridgeFile.Point, _ to: BridgeFile.Point, _ wide: Double) {
+            let a = BridgeFile.place(from), b = BridgeFile.place(to), r = wide / (LocalFrame.equatorM * cos(b.latitude * .pi / 180))
+            rect = MercatorRect(west: min(rect.west, LocalFrame.x(a.longitude) - r), north: min(rect.north, LocalFrame.y(b.latitude) - r),
+                                east: max(rect.east, LocalFrame.x(b.longitude) + r), south: max(rect.south, LocalFrame.y(a.latitude) + r))
+            (low, high) = (min(low, Double(from.z) / 100), max(high, Double(to.z) / 100))
         }
     }
     private(set) var cells: [TileKey: Cell] = [:]
@@ -184,19 +186,22 @@ nonisolated struct BridgeIndex: Sendable {
         self.file = file
         let squares = file.bodies.map { Self.key(file.spines[($0.points.lowerBound + $0.points.upperBound) / 2], Self.level) }
         for (i, b) in file.bodies.enumerated() {
+            var from = BridgeFile.Point(repeating: .max), to = BridgeFile.Point(repeating: .min), wide: Int32 = 0
+            for j in b.points { from = simd_min(from, file.spines[j]); to = simd_max(to, file.spines[j]); wide = max(wide, file.sides[j].x, file.sides[j].y) }
             cells[squares[i], default: Cell()].bodies.append(Int32(i))
-            for j in b.points { cells[squares[i]]!.cover(file.spines[j], Double(max(file.sides[j].x, file.sides[j].y)) / 100) }
+            cells[squares[i]]!.cover(from, to, Double(wide) / 100)
         }
         low.reserveCapacity(file.pieces.count)
         high.reserveCapacity(file.pieces.count)
         for (i, p) in file.pieces.enumerated() {
             // (with what it lies on: they come and go together)
             let square = p.body.map { squares[$0] } ?? Self.key(file.points[(p.points.lowerBound + p.points.upperBound) / 2], Self.level)
+            var corner = BridgeFile.Point(repeating: .max), other = BridgeFile.Point(repeating: .min)
+            for j in p.points { corner = simd_min(corner, file.points[j]); other = simd_max(other, file.points[j]) }
             cells[square, default: Cell()].pieces.append(Int32(i))
-            for j in p.points { cells[square]!.cover(file.points[j], Double(p.width) / 2 + 1) }
+            cells[square]!.cover(corner, other, Double(p.width) / 2 + 1)
             ids.append((p.id, square))
-            var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min)
-            for j in p.points { let q = SIMD2(file.points[j].x, file.points[j].y); a = simd_min(a, q); b = simd_max(b, q) }
+            var a = SIMD2(corner.x, corner.y), b = SIMD2(other.x, other.y)
             // (and as far as its edge and a little more, metres in these units: 1 to the north is 2.8 cm, to the east 1.9)
             let room = Double(p.width) / 2 + Self.beside.rails
             a &-= SIMD2(Int32(room / 0.019), Int32(room / 0.0278))
