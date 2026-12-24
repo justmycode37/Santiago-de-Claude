@@ -35,6 +35,13 @@ enum SearchScenes {
         // place:Zytglogge
         "place": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name) },
         "place-full": { app, name in await card(app, name.isEmpty ? "Restaurant Kornhauskeller Bern" : name); app.detent = .large },
+        // a sight, with no network needed (for SantiagoUITests)
+        "place-sight": { _, _ in
+            let sight = KanteSearch.engineIcon("sight")
+            var r = SearchResult(title: "Zytglogge", subtitle: "Attraction", kind: sight.kind ?? .other, origin: .kante, position: LatLon(lat: 46.9480, lon: 7.4478))
+            (r.iconOverride, r.category) = (sight.icon, "Attraction")
+            store?.openCard(r)
+        },
         "place-stop": { app, _ in await card(app, "Bern, Zytglogge", stop: true) },
         "place-map": { app, _ in // one of the add-on "Places on the map", with all it can say
             var x = MapPlaceDetails()
