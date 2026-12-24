@@ -43,6 +43,7 @@ jobs:
           cp "${TMPDIR%/}"/santiago-logic-*/test.log logic-full.txt
           exit $ok
       - name: Decode safety under AddressSanitizer
+        if: ${{ !cancelled() }}
         run: |
           set +e
           ios/scripts/test-logic.sh --asan --filter DecodeSafetyTests | tee logic-asan.txt; ok=${PIPESTATUS[0]}
