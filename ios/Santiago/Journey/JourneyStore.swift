@@ -243,7 +243,7 @@ final class JourneyStore {
     @ObservationIgnored var stationS = 4.0
     @ObservationIgnored private var stationTask: Task<Void, Never>?
     @ObservationIgnored private let stations: StationWalks
-    /// Something lies over the whole app (`AppModel.hasCover`; set by `RootView`).
+    /// Something lies over the whole app (`AppModel.isCovered`; set by `RootView`).
     @ObservationIgnored var isCovered: () -> Bool = { false }
     @ObservationIgnored private var links = Limited<SharedJourney, (url: URL, until: Date)>(30)
     /// (asked for as it is needed: the bundled one is read beside the main thread at the start, `SantiagoApp`)
@@ -311,6 +311,13 @@ final class JourneyStore {
             var other = other
             (other.from, other.isStartKnown) = (from, isStartKnown)
             return other == self
+        }
+
+        /// A detour taken for `was` still holds: the same trip, and no via that one had not (src/shared-journey.ts `viasKept`).
+        func keepsDetour(of was: TripKey) -> Bool {
+            var same = was
+            same.vias = vias
+            return same == self && vias.allSatisfy { v in was.vias.contains { $0.place.isSame(as: v.place) } }
         }
     }
     private var tripKey: TripKey {
@@ -422,7 +429,7 @@ final class JourneyStore {
             } else { linkKey = tripKey }
         }
         // (an add-on's way is for the trip it was offered for. Where the plan may come to nothing the journeys on show keep theirs until then)
-        let detour = detourKey == tripKey && linkKey == nil ? detour : nil
+        let detour = detourKey.map(tripKey.keepsDetour) == true && linkKey == nil ? detour : nil
         if back == nil { self.detour = detour }
         guard let own = app.to, let from = detour?.from ?? app.origin else {
             clear()
@@ -668,7 +675,7 @@ final class JourneyStore {
         restoring = nil
         // (left before the answer came: nothing opens again)
         guard !isRefresh, trip.wanted != nil, app.path.contains(.journeys) else { return }
-        if let found = r.shared { app.path = [.journeys, .journeyDetail(found.id)] } else if saved, !hasKept { say(SharedJourney.Message.gone, felt(.warning)) }
+        if let found = r.shared { app.path = app.underTrip + [.journeys, .journeyDetail(found.id)] } else if saved, !hasKept { say(SharedJourney.Message.gone, felt(.warning)) }
     }
 
     private func show(_ r: PlanResult?, timelines: [String: JourneyTimeline] = [:], selected: String? = nil) {
@@ -1151,15 +1158,16 @@ final class JourneyStore {
 
     /// Opens a saved journey: its exact rides, or the others of its trip where they are not offered any more.
     func open(saved e: SavedJourney) { open(kept: e.j, exactly: true) }
-    private func open(kept j: SharedJourney, exactly: Bool) {
+    /// The same for one that is known by its rides; without any its trip is planned.
+    func open(kept j: SharedJourney, exactly: Bool) {
         forgetLink()
         trip(j)
-        restoring = j
+        restoring = j.rides.isEmpty ? nil : j
         // (exactly its rides: no other bus to the same train)
         restoring?.core = nil
         if exactly { restoring?.rides = SharedJourney.ridesKey(j.rides) }
         linkKey = tripKey
-        app.path = [.journeys]
+        app.path = app.underTrip + [.journeys]
         plan()
     }
 

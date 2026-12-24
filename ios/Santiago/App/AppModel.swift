@@ -10,7 +10,6 @@ enum SheetRoute: Hashable {
     case journeyDetail(String)
     case tracking(String)
     case departures(AppPlace)
-    case events
     /// The community events that teach a language (the search's "Language courses").
     case languageCourses
     case event(String)
@@ -30,23 +29,34 @@ enum SheetRoute: Hashable {
     /// What a long press on the map offers for that spot.
     case pinMenu(AppPlace)
 
-    /// The sheet it opens in, with the heights the web has for it; nil: a card on the map, or a page over the whole screen.
-    var sheet: SheetKind? {
+    /// Where it opens.
+    enum Spot {
+        /// The sheet over the map, with the heights the web has for it.
+        case sheet(SheetKind)
+        /// A card that stands there on the map, over whatever else is open (App/Shell/MapCards.swift).
+        case card(CLLocationCoordinate2D)
+        /// Only something on the map; no sheet.
+        case map
+        /// A card at the foot of the map; the sheet it came from waits under it (Design/MapPanel.swift).
+        case panel
+        /// The whole screen.
+        case page
+    }
+    var spot: Spot {
         switch self {
-        case .journeys, .tracking: .journey(isOne: false)
-        case .journeyDetail: .journey(isOne: true)
-        case .place, .vehicle, .line, .outdoor: .place
-        case .departures, .mapPlace, .pinMenu, .events, .languageCourses, .event, .stations3D, .station3D, .station3DWalk: nil
+        case .journeys, .tracking: .sheet(.journey(isOne: false))
+        case .journeyDetail: .sheet(.journey(isOne: true))
+        case .place, .vehicle, .line: .sheet(.place)
+        case .departures(let place), .mapPlace(let place), .pinMenu(let place): .card(place.coordinate)
+        case .outdoor(let route): route.spot
+        case .languageCourses: .map
+        case .event, .stations3D, .station3D, .station3DWalk: .page
         }
     }
-    /// Where the card stands that it is on the map (App/Shell/MapCards.swift).
-    var mapCard: AppPlace? {
-        switch self {
-        case .departures(let place), .mapPlace(let place), .pinMenu(let place): place
-        default: nil
-        }
-    }
-    var isPage: Bool { sheet == nil && mapCard == nil }
+    var sheet: SheetKind? { if case .sheet(let kind) = spot { kind } else { nil } }
+    var mapCard: CLLocationCoordinate2D? { if case .card(let place) = spot { place } else { nil } }
+    var isPanel: Bool { if case .panel = spot { true } else { false } }
+    var isPage: Bool { if case .page = spot { true } else { false } }
     var isPinMenu: Bool { if case .pinMenu = self { true } else { false } }
 
     /// The trip's: its journeys, or one of them.
@@ -111,6 +121,8 @@ final class AppModel {
     var hasBar: Bool { settings.settings.alternativeSettings }
     /// Where Settings opens; nil at its top.
     var settingsPlace: SettingsPlace?
+    /// "Fare suggestions" lies over everything (Addons/Fares/FareDialog.swift), with this part of it unfolded.
+    var fareDialog: FareDialog.Part? { didSet { if fareDialog != nil, oldValue == nil { Haptics.answer(.open) } } }
     var showOnboarding = false
     var showAR = false { didSet { if showAR, !oldValue { Haptics.answer(.open) } } }
     /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
@@ -192,9 +204,15 @@ final class AppModel {
     var hasPage: Bool { !pages.isEmpty }
     /// What is open in the sheet, seen or under a page.
     var inSheet: SheetRoute? { path.last { $0.sheet != nil } }
+    /// The card at the foot of the map, over the sheet.
+    var panel: SheetRoute? { path.last { $0.sheet != nil || $0.isPanel }.flatMap { $0.isPanel ? $0 : nil } }
+
     /// The card that stands on the map. (One that waits under what was opened from it is not there.)
     var mapCard: SheetRoute? { path.last { !$0.isPage }.flatMap { $0.mapCard == nil || searching ? nil : $0 } }
     func closeMapCard() { if let card = mapCard { path.removeAll { $0 == card } } }
+
+    /// The search's "Language courses" are what the map shows.
+    var showsCourses: Bool { path.contains(.languageCourses) }
 
     /// Something else takes the map: a tap on it is no longer Home or Work, and with `ofList` the search's list goes from under it.
     func freeMap(ofList: Bool) { whenMapIsTaken?(ofList) }
@@ -204,11 +222,13 @@ final class AppModel {
     /// Journeys, or one of them, are open: the trip's fields are at the top.
     var showsTrip: Bool { path.last { $0.mapCard == nil }?.isTrip == true }
 
-    /// The trip is over, with all that is open.
+    /// The trip is over, with all that is open; the ski day its journey was looked up for is there again.
     func closeTrip() {
         journeys.close()
-        path = []
+        path = underTrip
     }
+    /// What waits under a trip (the web keeps the sheet of its Ski day so).
+    var underTrip: [SheetRoute] { Array(path.prefix(while: \.isSkiDay)) }
 
     /// The trip may move the map: its list or one of its journeys is on top of the sheet. What is opened over them (the guide, a vehicle, a place)
     /// has the map to itself, however they change below it.
@@ -223,7 +243,7 @@ final class AppModel {
     /// Closes the top one of what is open, as the web's Back does (docs/back.md): says whether there was anything.
     @discardableResult
     func back() -> Bool {
-        if showSettings { showSettings = false } else if menu != .closed { menu = menu == .views ? .open : .closed }
+        if fareDialog != nil { fareDialog = nil } else if showSettings { showSettings = false } else if menu != .closed { menu = menu == .views ? .open : .closed }
         else if searching { leaveSearch() }
         else if path.last?.sheet != nil, detent == .full { detent = .mid }
         else if path.last == .journeys { closeTrip() }
@@ -337,6 +357,7 @@ extension AppModel {
 
     /// From a journey back to the list it is of.
     func showJourneyList() {
+        closeMapCard()
         guard case .journeyDetail = path.last else { return }
         path.removeAll { if case .journeyDetail = $0 { true } else { false } }
         if path.last != .journeys { path.append(.journeys) }

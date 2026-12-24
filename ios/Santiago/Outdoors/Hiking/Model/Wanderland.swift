@@ -9,7 +9,7 @@ nonisolated enum Wanderland {
     /// Further out, the routes in view are not listed.
     static let minZoom = 9.0
     /// The network of all signed routes, as map tiles (`MapTiles`).
-    static let tilesMaxZoom = 16, tilesOpacity = 0.6, tilesAttribution = "© swisstopo, SchweizMobil"
+    static let tilesMaxZoom = 16, tilesOpacity = 0.6
 
     private static let api = URL(string: "https://api3.geo.admin.ch/rest/services")!
 

@@ -1,3 +1,4 @@
+import CoreLocation
 import XCTest
 @testable import Santiago
 
@@ -6,11 +7,17 @@ final class ShellTests: XCTestCase {
     private let app = AppModel()
     private let place = SheetRoute.place(AppPlace(name: "Zytglogge", coordinate: .init(latitude: 46.948, longitude: 7.4478), kind: .pin))
 
+    /// Its cards have the font the map library gives all that stands on the web's map; CSS takes the next heavier one for its 600.
+    func testTheCardsOfTheMapAreInHelveticaNeue() {
+        XCTAssertEqual([400, 500, 600, 700].map { UIFont.web(13, $0, .map).fontName }, ["HelveticaNeue", "HelveticaNeue-Medium", "HelveticaNeue-Bold", "HelveticaNeue-Bold"])
+        XCTAssertNotEqual(UIFont.web(13).familyName, "Helvetica Neue")
+    }
+
     func testPagesLieOverTheSheet() {
         app.open(place)
-        app.open(.events)
+        app.open(.stations3D)
         app.open(.event("a"))
-        XCTAssertEqual(app.pages, [.events, .event("a")])
+        XCTAssertEqual(app.pages, [.stations3D, .event("a")])
         XCTAssertEqual(app.inSheet, place, "still there under them")
         app.open(.line)
         XCTAssertEqual(app.path, [place, .line], "what opens in the sheet is seen")
@@ -36,9 +43,43 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(app.detent, .mid)
     }
 
+    func testACardOnTheMapStandsOverWhatIsOpen() {
+        let at = SportPoint(7.7, 46), lift = SheetRoute.outdoor(.lift(.ski, "a", 0, at: at)), hut = SheetRoute.outdoor(.place(.ski, "a", 0, at: at))
+        app.path = [.journeys]
+        app.detent = .low
+        app.open(lift)
+        XCTAssertEqual(app.mapCard, lift)
+        XCTAssertEqual(app.mapCard?.mapCard?.latitude, 46)
+        XCTAssertEqual(app.inSheet, .journeys, "the sheet stays")
+        XCTAssertEqual(app.detent, .low)
+        XCTAssertTrue(app.showsTrip)
+        app.open(hut)
+        XCTAssertEqual(app.path, [.journeys, hut], "one at a time")
+        app.back()
+        XCTAssertEqual(app.path, [.journeys])
+        app.open(hut)
+        app.open(place)
+        XCTAssertNil(app.mapCard, "what opens in the sheet closes it")
+    }
+
+    func testAPanelLiesOverTheSheet() {
+        let way = SheetRoute.outdoor(.way(.ski))
+        app.open(place)
+        app.detent = .full
+        app.open(way)
+        XCTAssertEqual(app.panel, way)
+        XCTAssertEqual(app.inSheet, place, "it waits")
+        app.back()
+        XCTAssertNil(app.panel)
+        XCTAssertEqual(app.path, [place])
+        app.open(way)
+        app.open(.line)
+        XCTAssertNil(app.panel, "the sheet is over it again")
+    }
+
     func testBackClosesOneAtATime() {
         app.leaveSearch = { [app] in app.searching = false }
-        (app.path, app.detent) = ([.journeys, .journeyDetail("a"), .events], .full)
+        (app.path, app.detent) = ([.journeys, .journeyDetail("a"), .event("e")], .full)
         app.menu = .views
         app.showSettings = true
         app.back()

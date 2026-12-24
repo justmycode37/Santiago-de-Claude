@@ -125,7 +125,6 @@ nonisolated enum LineColors {
     private static let longDistance: Set<String> = ["IC", "ICE", "ICN", "EC", "IR", "RJ", "RJX", "TGV", "NJ", "EN", "PE", "GEX", "BEX", "VAE", "EXT"]
     private static let fastRegional: Set<String> = ["RE", "IRE", "RB", "TER"]
 
-
     /// The colour of a line of `operator` (as the timetable names it) that goes by one of `refs` (the first the table
     /// has counts: "S7" before "7"); `other` where it has none.
     static func colorOf(operator op: String?, refs: [String], to: String? = nil, table: Table = bundled, else other: LineColor = plain) -> LineColor {

@@ -19,6 +19,13 @@ struct RootView: View {
                 PlacePinCard()
                 MapCardHost()
                 MapControls()
+                // (over who the map is from, which goes along with the sheet: `MapPage`)
+                SimulatedTime()
+                    .padding(.leading, 10)
+                    .padding(.bottom, max(app.sheetHeight, app.screen.foot) + 29)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .ignoresSafeArea()
+                    .animation(WebCurve.sheetSlide.animation(), value: app.sheetHeight)
                 if app.searching || app.menu != .closed { OutsideTap() }
                 SheetHost()
                 TopBar()
@@ -29,6 +36,7 @@ struct RootView: View {
                         .opacity(hasMenu ? 1 : 0)
                         .animation(.easeOut(duration: 0.15), value: hasMenu)
                         .allowsHitTesting(hasMenu)
+                        .accessibilityElement(children: .contain)
                         .accessibilityHidden(!hasMenu)
                 }
             }

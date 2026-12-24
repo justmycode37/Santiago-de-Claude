@@ -8,7 +8,7 @@ extension MapIcon {
     static let eventPhoto = 450
 
     static func event(_ e: CommunityEvent, photo: UIImage?) -> MapIcon {
-        let title = MapDraw.font(13, .bold), small = MapDraw.font(11, .regular), width: CGFloat = 150, tail: CGFloat = 10
+        let title = UIFont.web(13, 700, .map), small = UIFont.web(11, 400, .map), width: CGFloat = 150, tail: CGFloat = 10
         let words = wrapped(e.title, title, leading: 15.6, ink: .label), room = width - 18
         let high = min(ceil(words.boundingRect(with: CGSize(width: room, height: .infinity), options: [.usesLineFragmentOrigin], context: nil).height), 32)
         let when = (e.areaOnly == true ? String(localized: "Town area") + " · " : "") + e.when

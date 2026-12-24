@@ -6,10 +6,11 @@ struct MapControls: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @Environment(TrackingStore.self) private var tracking
+    @Environment(Outdoors.self) private var outdoors
     @State private var isTurned = false
 
     private var isShown: Bool {
-        let detent = app.isHomeOpen(search) ? app.homeDetent : app.sheetHeight > 0 ? app.detent : .low
+        let detent = app.isHomeOpen(search) ? app.homeDetent : app.sheetHeight > 0 && app.panel == nil ? app.detent : .low
         return !app.searching && app.menu == .closed && !app.askingLocation && !app.isSheetHigh && detent != .full
     }
 
@@ -19,6 +20,8 @@ struct MapControls: View {
         VStack(spacing: 10) {
             if hasLocate { LocateButton() }
             if isTurned { NorthButton(map: app.map) }
+            // (while a trip is followed the column is its)
+            if let here = outdoors.mapHere, !tracking.isTracking { Fab(WebIcon.Sport.map, label: "Piste map") { outdoors.show(here) } }
         }
         .frame(width: Fab.size)
         .background { MapTurn(map: app.map, isTurned: $isTurned) }

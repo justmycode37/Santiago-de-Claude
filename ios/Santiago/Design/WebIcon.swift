@@ -25,9 +25,18 @@ struct WebIcon {
     /// The disc or tile it stands on in a list, and its own colour there.
     var tile: Color?
     var ink = Color.white
+    /// It points along the words: the other way where one reads from the right.
+    var isAlong = false
 
-    init(box: CGRect = CGRect(x: 0, y: 0, width: 24, height: 24), width: CGFloat, _ parts: [Part], cap: CGLineCap = .round, tile: Color? = nil, ink: Color = .white) {
-        (self.box, self.width, self.parts, self.cap, self.tile, self.ink) = (box, width, parts, cap, tile, ink)
+    init(box: CGRect = CGRect(x: 0, y: 0, width: 24, height: 24), width: CGFloat, _ parts: [Part], cap: CGLineCap = .round, tile: Color? = nil, ink: Color = .white, isAlong: Bool = false) {
+        (self.box, self.width, self.parts, self.cap, self.tile, self.ink, self.isAlong) = (box, width, parts, cap, tile, ink, isAlong)
+    }
+
+    /// The same on a tile of another colour; on yellow the web draws in navy.
+    func on(_ tile: Color) -> WebIcon {
+        var icon = self
+        (icon.tile, icon.ink) = (tile, tile == Palette.sun ? Palette.onBrand : .white)
+        return icon
     }
 }
 
@@ -71,6 +80,9 @@ struct Icon: View {
             }
         }
         .frame(width: size.width, height: size.height)
+        // (a shape is mirrored by itself where one reads from the right)
+        .environment(\.layoutDirection, .leftToRight)
+        .flipsForRightToLeftLayoutDirection(icon.isAlong)
         .accessibilityHidden(true)
     }
 }
@@ -97,6 +109,6 @@ struct IconTile: View {
 
     var body: some View {
         Icon(icon, size: glyph, line: 2.1).foregroundStyle(icon.ink).frame(width: size, height: size)
-            .background(icon.tile ?? Palette.navy, in: RoundedRectangle(cornerRadius: 9))
+            .background(icon.tile ?? Palette.navy, in: RoundedRectangle(cornerRadius: 9, style: .circular))
     }
 }

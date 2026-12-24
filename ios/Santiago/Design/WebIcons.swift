@@ -5,7 +5,7 @@ extension WebIcon {
     /// src/app/sheet.ts KICON: journeys, places, everything in a sheet
     enum K {
         static let more = WebIcon(width: 2, [.line("M5 12L5.01 12M12 12L12.01 12M19 12L19.01 12", width: 4)])
-        static let back = WebIcon(width: 2, [.line("M19 12L5 12M11 6L5 12L11 18")])
+        static let back = WebIcon(width: 2, [.line("M19 12L5 12M11 6L5 12L11 18")], isAlong: true)
         static let close = WebIcon(width: 2, [.line("M6 6L18 18M18 6L6 18")])
         static let nav = WebIcon(width: 2, [.both("M12 3L19 20L12 16L5 20Z")])
         static let clock = WebIcon(width: 2, [.line("M3.5 12C3.5 16.694 7.306 20.5 12 20.5C16.694 20.5 20.5 16.694 20.5 12C20.5 7.306 16.694 3.5 12 3.5C7.306 3.5 3.5 7.306 3.5 12Z"), .line("M12 7.5L12 12L15 14")])
@@ -19,11 +19,11 @@ extension WebIcon {
         static let stairsDown = WebIcon(width: 2, [.line("M4 20L8 20L8 16L12 16L12 12L16 12L16 8L20 8M5 4L10 9M10 9L6.5 9M10 9L10 5.5")])
         static let flag = WebIcon(width: 2, [.line("M5 21L5 4M5 4.5L17 4.5L14.5 8.5L17 12.5L5 12.5")])
         static let dot = WebIcon(width: 2, [.both("M8 12C8 14.209 9.791 16 12 16C14.209 16 16 14.209 16 12C16 9.791 14.209 8 12 8C9.791 8 8 9.791 8 12Z")])
-        static let right = WebIcon(width: 2, [.line("M9 5L16 12L9 19")])
+        static let right = WebIcon(width: 2, [.line("M9 5L16 12L9 19")], isAlong: true)
         static let down = WebIcon(width: 2, [.line("M5 9L12 16L19 9")])
         static let up = WebIcon(width: 2, [.line("M5 15L12 8L19 15")])
         static let stay = WebIcon(width: 2, [.line("M12 4.5L12 19.5M6 13.5L12 19.5L18 13.5")])
-        static let go = WebIcon(width: 2, [.line("M5 12L19 12M13 6L19 12L13 18")])
+        static let go = WebIcon(width: 2, [.line("M5 12L19 12M13 6L19 12L13 18")], isAlong: true)
         static let check = WebIcon(width: 2, [.line("M5 12.5L9.5 17L19 7")])
         static let bookmark = WebIcon(width: 2, [.line("M7 4L17 4L17 20L12 16.2L7 20Z")])
         static let share = WebIcon(width: 2, [.line("M12 15L12 3.5M12 3.5L8 7.5M12 3.5L16 7.5M5 12.5L5 20L19 20L19 12.5")])
@@ -86,12 +86,12 @@ extension WebIcon {
     enum Bar {
         static let pin = WebIcon(box: CGRect(x: -2, y: -2, width: 30, height: 38), width: 2.4, [.line("M13 34C10 25 0 20 0 13C0 5.82 5.82 0 13 0C20.18 0 26 5.82 26 13C26 20 16 25 13 34Z"), .line("M8 13C8 15.761 10.239 18 13 18C15.761 18 18 15.761 18 13C18 10.239 15.761 8 13 8C10.239 8 8 10.239 8 13Z")])
         static let clear = WebIcon(box: CGRect(x: 0, y: 0, width: 10, height: 10), width: 2, [.line("M1.5 1.5L8.5 8.5M8.5 1.5L1.5 8.5")])
-        static let plan = WebIcon(width: 2.4, [.line("M5.5 20L5.5 13.5C5.5 11.291 7.291 9.5 9.5 9.5L18.5 9.5"), .line("M14.5 5.5L18.5 9.5L14.5 13.5")])
+        static let plan = WebIcon(width: 2.4, [.line("M5.5 20L5.5 13.5C5.5 11.291 7.291 9.5 9.5 9.5L18.5 9.5"), .line("M14.5 5.5L18.5 9.5L14.5 13.5")], isAlong: true)
         static let swap = WebIcon(width: 2.4, [.line("M8 20L8 5M4.5 8.5L8 5L11.5 8.5M16 4L16 19M12.5 15.5L16 19L19.5 15.5")])
         static let chevron = WebIcon(box: CGRect(x: 0, y: 0, width: 12, height: 12), width: 2.4, [.line("M2.5 4.5L6 8L9.5 4.5")])
         static let plus = WebIcon(width: 2.4, [.line("M12 5L12 19M5 12L19 12")])
         static let options = WebIcon(width: 2.4, [.line("M3 7L7 7M11 7L21 7M3 17L13 17M17 17L21 17"), .line("M7 7C7 8.105 7.895 9 9 9C10.105 9 11 8.105 11 7C11 5.895 10.105 5 9 5C7.895 5 7 5.895 7 7Z"), .line("M13 17C13 18.105 13.895 19 15 19C16.105 19 17 18.105 17 17C17 15.895 16.105 15 15 15C13.895 15 13 15.895 13 17Z")])
-        static let back = WebIcon(width: 2.4, [.line("M15 5L8 12L15 19")])
+        static let back = WebIcon(width: 2.4, [.line("M15 5L8 12L15 19")], isAlong: true)
         static let dots = WebIcon(width: 2.4, [.fill("M2.4 12C2.4 13.325 3.475 14.4 4.8 14.4C6.125 14.4 7.2 13.325 7.2 12C7.2 10.675 6.125 9.6 4.8 9.6C3.475 9.6 2.4 10.675 2.4 12Z"), .fill("M9.6 12C9.6 13.325 10.675 14.4 12 14.4C13.325 14.4 14.4 13.325 14.4 12C14.4 10.675 13.325 9.6 12 9.6C10.675 9.6 9.6 10.675 9.6 12Z"), .fill("M16.8 12C16.8 13.325 17.875 14.4 19.2 14.4C20.525 14.4 21.6 13.325 21.6 12C21.6 10.675 20.525 9.6 19.2 9.6C17.875 9.6 16.8 10.675 16.8 12Z")])
         static let close = WebIcon(width: 2.8, [.line("M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5")])
         static let maps = WebIcon(box: CGRect(x: 0, y: 0, width: 24, height: 34), width: 2.4, [.line("M7 6L12 2.5L17 6", width: 2.1), .line("M20 18C20 23.5 12 31 12 31C12 31 4 23.5 4 18C4 13.582 7.582 10 12 10C16.418 10 20 13.582 20 18Z"), .line("M9 18C9 19.657 10.343 21 12 21C13.657 21 15 19.657 15 18C15 16.343 13.657 15 12 15C10.343 15 9 16.343 9 18Z")])
@@ -103,6 +103,7 @@ extension WebIcon {
         static let north = WebIcon(width: 2.4, [.fill("M12 2.5L16 12L8 12Z", color: Color(hex: 0xE5484D)), .fill("M12 21.5L8 12L16 12Z", opacity: 0.45)])
         static let locate = WebIcon(width: 2.3, [.line("M19.5 4.5L4.5 11L11.1 12.9L13 19.5Z")], cap: .butt)
         static let closePage = WebIcon(box: CGRect(x: 0, y: 0, width: 14, height: 14), width: 2.4, [.line("M2.5 2.5L11.5 11.5M11.5 2.5L2.5 11.5")])
+        static let find = WebIcon(width: 2.4, [.line("M4 10.5C4 14.09 6.91 17 10.5 17C14.09 17 17 14.09 17 10.5C17 6.91 14.09 4 10.5 4C6.91 4 4 6.91 4 10.5Z"), .line("M15.5 15.5L20.5 20.5")])
     }
 
     /// index.html: the rows of the settings by their titles, with the colour of their tiles
@@ -133,7 +134,7 @@ extension WebIcon {
         static let experimentalAlternativeSettings = WebIcon(width: 2.1, [.line("M8 6L16 6C19.314 6 22 8.686 22 12L22 12C22 15.314 19.314 18 16 18L8 18C4.686 18 2 15.314 2 12L2 12C2 8.686 4.686 6 8 6Z"), .line("M7 12L7.01 12M11 12L13 12M17 12L17.01 12")], tile: Palette.navy)
         static let developerMode = WebIcon(width: 2.1, [.line("M8.5 7L3.5 12L8.5 17M15.5 7L20.5 12L15.5 17")], tile: Color(hex: 0x8E8E93))
         static let mapLayers = WebIcon(width: 2.1, [.line("M12 21C12 21 5.5 15 5.5 10C5.5 6.41 8.41 3.5 12 3.5C15.59 3.5 18.5 6.41 18.5 10C18.5 15 12 21 12 21Z"), .line("M9.7 10C9.7 11.27 10.73 12.3 12 12.3C13.27 12.3 14.3 11.27 14.3 10C14.3 8.73 13.27 7.7 12 7.7C10.73 7.7 9.7 8.73 9.7 10Z")], tile: Palette.rose)
-        static let chevron = WebIcon(width: 2.1, [.line("M9 5L16 12L9 19")])
+        static let chevron = WebIcon(width: 2.1, [.line("M9 5L16 12L9 19")], isAlong: true)
         static let minus = WebIcon(box: CGRect(x: 0, y: 0, width: 16, height: 16), width: 2.1, [.line("M3 8L13 8")])
         static let plus = WebIcon(box: CGRect(x: 0, y: 0, width: 16, height: 16), width: 2.1, [.line("M3 8L13 8M8 3L8 13")])
         static let lock = WebIcon(width: 2.1, [.line("M7.5 10.5L16.5 10.5C17.881 10.5 19 11.619 19 13L19 18C19 19.381 17.881 20.5 16.5 20.5L7.5 20.5C6.119 20.5 5 19.381 5 18L5 13C5 11.619 6.119 10.5 7.5 10.5Z"), .line("M8 10.5L8 7.5C8 5.291 9.791 3.5 12 3.5C14.209 3.5 16 5.291 16 7.5L16 10.5")])
@@ -151,6 +152,16 @@ extension WebIcon {
         static let mtb = WebIcon(width: 2.1, [.line("M2 16C2 17.933 3.567 19.5 5.5 19.5C7.433 19.5 9 17.933 9 16C9 14.067 7.433 12.5 5.5 12.5C3.567 12.5 2 14.067 2 16M15 16C15 17.933 16.567 19.5 18.5 19.5C20.433 19.5 22 17.933 22 16C22 14.067 20.433 12.5 18.5 12.5C16.567 12.5 15 14.067 15 16M5.5 16L9.5 8.5L15.5 8.5L18.5 16M9.5 8.5L12 16L5.5 16M12 16L15.5 8.5M15.5 8.5L14.7 5.5L17 5.5M8 8.5L11 8.5")], tile: Palette.navy)
     }
 
+    /// src/extensions: the add-ons' own settings, with the colour of their tiles
+    enum Preference {
+        static let firstPerson = WebIcon(width: 2.1, [.line("M2.5 12C2.5 12 6 5.5 12 5.5C18 5.5 21.5 12 21.5 12C21.5 12 18 18.5 12 18.5C6 18.5 2.5 12 2.5 12ZM12 9.5C10.619 9.5 9.5 10.619 9.5 12C9.5 13.381 10.619 14.5 12 14.5C13.381 14.5 14.5 13.381 14.5 12C14.5 10.619 13.381 9.5 12 9.5Z")], tile: Palette.navy)
+        static let lowVision = WebIcon(width: 2.1, [.line("M2.5 12C2.5 12 6 5.5 12 5.5C18 5.5 21.5 12 21.5 12C21.5 12 18 18.5 12 18.5C6 18.5 2.5 12 2.5 12ZM12 9C10.343 9 9 10.343 9 12C9 13.657 10.343 15 12 15C13.657 15 15 13.657 15 12C15 10.343 13.657 9 12 9Z")], tile: Palette.rose)
+        static let women = WebIcon(width: 2.1, [.line("M12 4C10.067 4 8.5 5.567 8.5 7.5C8.5 9.433 10.067 11 12 11C13.933 11 15.5 9.433 15.5 7.5C15.5 5.567 13.933 4 12 4ZM5 20.5C5 16.634 8.134 13.5 12 13.5C15.866 13.5 19 16.634 19 20.5")], tile: Palette.rose)
+        static let tripHistory = WebIcon(width: 2.1, [.line("M3 6L21 6L21 10C19.895 10 19 10.895 19 12C19 13.105 19.895 14 21 14L21 18L3 18L3 14C4.105 14 5 13.105 5 12C5 10.895 4.105 10 3 10ZM15 7L15 9M15 12L15 13M15 16L15 17")], tile: Palette.navy)
+        static let lifts = WebIcon(width: 2.1, [.line("M12 3C7.029 3 3 7.029 3 12C3 16.971 7.029 21 12 21C16.971 21 21 16.971 21 12C21 7.029 16.971 3 12 3ZM12 7L12 12L15 14")], tile: Palette.navy)
+        static let speed = WebIcon(width: 2.1, [.line("M4 17C4 12.582 7.582 9 12 9C16.418 9 20 12.582 20 17M12 17L16 12")], tile: Palette.navy)
+    }
+
     /// src/extensions/events: the kinds of events
     enum Event {
         static let language = WebIcon(width: 2, [.line("M5 5L19 5C20.105 5 21 5.895 21 7L21 15C21 16.105 20.105 17 19 17L11 17L7 20.5L7 17L5 17C3.895 17 3 16.105 3 15L3 7C3 5.895 3.895 5 5 5Z")], tile: Color(hex: 0x344D77))
@@ -164,11 +175,33 @@ extension WebIcon {
         static let health = WebIcon(width: 2, [.line("M12 5L12 19M5 12L19 12")], tile: Color(hex: 0xFF7241))
     }
 
+    /// src/extensions/events: the rows of an event's page
+    enum EventPage {
+        static let time = WebIcon(width: 2.4, [.line("M6.5 5L17.5 5C19.157 5 20.5 6.343 20.5 8L20.5 17.5C20.5 19.157 19.157 20.5 17.5 20.5L6.5 20.5C4.843 20.5 3.5 19.157 3.5 17.5L3.5 8C3.5 6.343 4.843 5 6.5 5Z"), .line("M3.5 10L20.5 10M8 3L8 7M16 3L16 7")])
+        static let place = WebIcon(width: 2.4, [.line("M12 21C12 21 5.5 15 5.5 10C5.5 6.41 8.41 3.5 12 3.5C15.59 3.5 18.5 6.41 18.5 10C18.5 15 12 21 12 21Z"), .line("M9.7 10C9.7 11.27 10.73 12.3 12 12.3C13.27 12.3 14.3 11.27 14.3 10C14.3 8.73 13.27 7.7 12 7.7C10.73 7.7 9.7 8.73 9.7 10Z")])
+        static let cost = WebIcon(width: 2.4, [.line("M4 7C4 5.895 4.895 5 6 5L18 5C19.105 5 20 5.895 20 7L20 9.5C18.619 9.5 17.5 10.619 17.5 12C17.5 13.381 18.619 14.5 20 14.5L20 17C20 18.105 19.105 19 18 19L6 19C4.895 19 4 18.105 4 17L4 14.5C5.381 14.5 6.5 13.381 6.5 12C6.5 10.619 5.381 9.5 4 9.5ZM14 6.5L14 8M14 11.25L14 12.75M14 16L14 17.5")])
+    }
+
+    /// src/extensions/hiking: a hike's card, beside those of a place's
+    enum Hike {
+        static let file = WebIcon(width: 2.2, [.line("M14 3L7 3C5.895 3 5 3.895 5 5L5 19C5 20.105 5.895 21 7 21L17 21C18.105 21 19 20.105 19 19L19 8ZM14 3L14 8L19 8M12 18L12 12M9 15L12 18L15 15")])
+        static let swap = WebIcon(width: 2.2, [.line("M7 4L7 20M4 7L7 4L10 7M17 20L17 4M14 17L17 20L20 17")])
+        static let trash = WebIcon(width: 2.2, [.line("M4 7L20 7M9 7L9 4L15 4L15 7M6 7L7 20L17 20L18 7")])
+    }
+
+    /// src/extensions/ski and mtb: on the slopes and the trails
+    enum Sport {
+        static let ski = WebIcon(width: 2, [.line("M3 20L9.5 10L13 15L15.5 11.5L21 20ZM3 7L21 3")])
+        static let bike = WebIcon(width: 2, [.line("M2 16C2 17.933 3.567 19.5 5.5 19.5C7.433 19.5 9 17.933 9 16C9 14.067 7.433 12.5 5.5 12.5C3.567 12.5 2 14.067 2 16M15 16C15 17.933 16.567 19.5 18.5 19.5C20.433 19.5 22 17.933 22 16C22 14.067 20.433 12.5 18.5 12.5C16.567 12.5 15 14.067 15 16M5.5 16L9.5 8.5L15.5 8.5L18.5 16M9.5 8.5L12 16L5.5 16M12 16L15.5 8.5")])
+        static let map = WebIcon(width: 2.3, [.line("M3 6.5L9 4L15 6.5L21 4L21 17.5L15 20L9 17.5L3 20ZM9 4L9 17.5M15 6.5L15 20")])
+        static let close = WebIcon(width: 2.8, [.line("M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5")])
+    }
+
     /// src/app/place-sheet.ts: a place's sheet
     enum Card {
-        static let back = WebIcon(width: 2.2, [.line("M15 5L8 12L15 19")])
+        static let back = WebIcon(width: 2.2, [.line("M15 5L8 12L15 19")], isAlong: true)
         static let close = WebIcon(width: 2.2, [.line("M6 6L18 18M18 6L6 18")])
-        static let go = WebIcon(width: 2.2, [.line("M12 3L20 11L12 19M20 11L4 11")])
+        static let go = WebIcon(width: 2.2, [.line("M12 3L20 11L12 19M20 11L4 11")], isAlong: true)
         static let start = WebIcon(width: 2.2, [.line("M8.5 12C8.5 13.933 10.067 15.5 12 15.5C13.933 15.5 15.5 13.933 15.5 12C15.5 10.067 13.933 8.5 12 8.5C10.067 8.5 8.5 10.067 8.5 12Z"), .line("M12 2.5L12 5.5M12 18.5L12 21.5M2.5 12L5.5 12M18.5 12L21.5 12")])
         static let phone = WebIcon(width: 2.2, [.line("M5 4L9 4L11 9L8.5 10.5C9.571 12.672 11.328 14.429 13.5 15.5L15 13L20 15L20 19C20 20.105 19.105 21 18 21C9.928 20.509 3.491 14.072 3 6C3 4.895 3.895 4 5 4Z")])
         static let web = WebIcon(width: 2.2, [.line("M3 12C3 16.971 7.029 21 12 21C16.971 21 21 16.971 21 12C21 7.029 16.971 3 12 3C7.029 3 3 7.029 3 12Z"), .line("M3 12L21 12M12 3C14.5 5.6 15.8 8.6 15.8 12C15.8 15.4 14.5 18.4 12 21C9.5 18.4 8.2 15.4 8.2 12C8.2 8.6 9.5 5.6 12 3Z")])
@@ -239,9 +272,8 @@ extension WebIcon {
         static let mask = WebIcon(width: 2, [.line("M4 5L20 5L20 12C20 16.418 16.418 20 12 20C7.582 20 4 16.418 4 12ZM8.5 10L8.51 10M15.5 10L15.51 10M9 14.5C9.759 15.361 10.852 15.854 12 15.854C13.148 15.854 14.241 15.361 15 14.5")])
         static let bread = WebIcon(width: 2, [.line("M5 11C5 8.515 8.134 6.5 12 6.5C15.866 6.5 19 8.515 19 11L19 19L5 19ZM9 9.5L9 12.5M12 9L12 12M15 9.5L15 12.5")])
         static let eye = WebIcon(width: 2, [.line("M2.5 12C2.5 12 6 5.5 12 5.5C18 5.5 21.5 12 21.5 12C21.5 12 18 18.5 12 18.5C6 18.5 2.5 12 2.5 12ZM9.5 12C9.5 13.381 10.619 14.5 12 14.5C13.381 14.5 14.5 13.381 14.5 12C14.5 10.619 13.381 9.5 12 9.5C10.619 9.5 9.5 10.619 9.5 12")])
-
-        /// By the names the places' data has.
-        static let named = ["calendar": calendar, "cross": cross, "wc": wc, "drop": drop, "hospital": hospital, "sign": sign, "bolt": bolt, "aed": aed, "tooth": tooth, "phone": phone, "shield": shield, "info": info, "people": people, "heart": heart, "mail": mail, "building": building, "briefcase": briefcase, "book": book, "glass": glass, "wifi": wifi, "brush": brush, "plug": plug, "lock": lock, "fork": fork, "icecream": icecream, "cup": cup, "bag": bag, "cart": cart, "bench": bench, "stall": stall, "shelter": shelter, "cash": cash, "tree": tree, "wheelchair": wheelchair, "elevator": elevator, "tactile": tactile, "sound": sound, "ticket": ticket, "bus": bus, "train": train, "bike": bike, "wrench": wrench, "car": car, "parking": parking, "swing": swing, "child": child, "school": school, "ball": ball, "star": star, "swim": swim, "bed": bed, "worship": worship, "bin": bin, "plane": plane, "castle": castle, "scissors": scissors, "tent": tent, "mask": mask, "bread": bread, "eye": eye]
+        /// By the names the web's data has for them.
+        static let named: [String: WebIcon] = ["calendar": calendar, "cross": cross, "wc": wc, "drop": drop, "hospital": hospital, "sign": sign, "bolt": bolt, "aed": aed, "tooth": tooth, "phone": phone, "shield": shield, "info": info, "people": people, "heart": heart, "mail": mail, "building": building, "briefcase": briefcase, "book": book, "glass": glass, "wifi": wifi, "brush": brush, "plug": plug, "lock": lock, "fork": fork, "icecream": icecream, "cup": cup, "bag": bag, "cart": cart, "bench": bench, "stall": stall, "shelter": shelter, "cash": cash, "tree": tree, "wheelchair": wheelchair, "elevator": elevator, "tactile": tactile, "sound": sound, "ticket": ticket, "bus": bus, "train": train, "bike": bike, "wrench": wrench, "car": car, "parking": parking, "swing": swing, "child": child, "school": school, "ball": ball, "star": star, "swim": swim, "bed": bed, "worship": worship, "bin": bin, "plane": plane, "castle": castle, "scissors": scissors, "tent": tent, "mask": mask, "bread": bread, "eye": eye]
     }
 
     /// src/app/journey-steps.ts: the steps of a followed journey
@@ -256,7 +288,7 @@ extension WebIcon {
         static let change = WebIcon(width: 2, [.line("M4 8L18 8L14.5 4.5M20 16L6 16L9.5 19.5")])
         static let arrow = WebIcon(width: 2, [.line("M5 12L19 12M13 6L19 12L13 18")])
         static let up = WebIcon(width: 2, [.line("M12 19L12 5M6 11L12 5L18 11")])
-        static let chevron = WebIcon(width: 2, [.line("M9 6L15 12L9 18")])
+        static let chevron = WebIcon(width: 2, [.line("M9 6L15 12L9 18")], isAlong: true)
         static let check = WebIcon(width: 2, [.line("M5 12.5L9.5 17L19 7.5")])
         static let left = WebIcon(width: 2, [.line("M9 14L4 9L9 4"), .line("M4 9L14 9C17.314 9 20 11.686 20 15L20 20")])
         static let right = WebIcon(width: 2, [.line("M15 14L20 9L15 4"), .line("M20 9L10 9C6.686 9 4 11.686 4 15L4 20")])
@@ -289,6 +321,31 @@ extension WebIcon {
         static let food = WebIcon(width: 2, [.line("M7 3L7 11M5 3L5 8C5 9.105 5.895 10 7 10C8.105 10 9 9.105 9 8L9 3M7 11L7 21M16 3C14 4 13 7 13 10L16 10L16 21")])
         static let tram = WebIcon(width: 2, [.line("M8.5 5L15.5 5C16.881 5 18 6.119 18 7.5L18 15.5C18 16.881 16.881 18 15.5 18L8.5 18C7.119 18 6 16.881 6 15.5L6 7.5C6 6.119 7.119 5 8.5 5Z"), .line("M6 12L18 12M9 2L15 2M12 2L12 5M9 21L10.5 18M15 21L13.5 18")])
         static let bus = WebIcon(width: 2, [.line("M6.5 4L17.5 4C18.881 4 20 5.119 20 6.5L20 14.5C20 15.881 18.881 17 17.5 17L6.5 17C5.119 17 4 15.881 4 14.5L4 6.5C4 5.119 5.119 4 6.5 4Z"), .line("M4 11L20 11M7 20L7 17M17 20L17 17M8 14L8.01 14M16 14L16.01 14")])
+    }
+
+    /// src/onboarding.ts, onboarding.css: the demo's signs, its button to go faster, the tick of a choice
+    enum Tour {
+        static let walk = WebIcon(width: 2, [.fill("M10.7 4.6C10.7 5.594 11.506 6.4 12.5 6.4C13.494 6.4 14.3 5.594 14.3 4.6C14.3 3.606 13.494 2.8 12.5 2.8C11.506 2.8 10.7 3.606 10.7 4.6Z"), .line("M12.5 8.2L9.9 13.2L13 15.8L13.6 20.8M9.9 13.2L8.7 16.8L6.3 19.8M12.5 8.2L15.7 10.8L18.5 11.4M12.3 8.4L8.7 9.8L7.8 12.8")])
+        static let tram = WebIcon(width: 2, [.line("M8.5 5L15.5 5C17.157 5 18.5 6.343 18.5 8L18.5 14.5C18.5 16.157 17.157 17.5 15.5 17.5L8.5 17.5C6.843 17.5 5.5 16.157 5.5 14.5L5.5 8C5.5 6.343 6.843 5 8.5 5Z"), .line("M5.5 11.5L18.5 11.5M9 20.5L10.5 17.5M15 20.5L13.5 17.5M9 5L12 2.5L15 5"), .fill("M8.1 14.5C8.1 14.997 8.503 15.4 9 15.4C9.497 15.4 9.9 14.997 9.9 14.5C9.9 14.003 9.497 13.6 9 13.6C8.503 13.6 8.1 14.003 8.1 14.5Z"), .fill("M14.1 14.5C14.1 14.997 14.503 15.4 15 15.4C15.497 15.4 15.9 14.997 15.9 14.5C15.9 14.003 15.497 13.6 15 13.6C14.503 13.6 14.1 14.003 14.1 14.5Z")])
+        static let wait = WebIcon(width: 2, [.line("M3.5 12C3.5 16.694 7.306 20.5 12 20.5C16.694 20.5 20.5 16.694 20.5 12C20.5 7.306 16.694 3.5 12 3.5C7.306 3.5 3.5 7.306 3.5 12Z"), .line("M12 7.5L12 12L15 14")])
+        static let off = WebIcon(width: 2, [.line("M12 21C12 21 5.5 15.4 5.5 10.5C5.5 6.91 8.41 4 12 4C15.59 4 18.5 6.91 18.5 10.5C18.5 15.4 12 21 12 21Z"), .line("M9.6 10.5C9.6 11.825 10.675 12.9 12 12.9C13.325 12.9 14.4 11.825 14.4 10.5C14.4 9.175 13.325 8.1 12 8.1C10.675 8.1 9.6 9.175 9.6 10.5Z")])
+        static let fast = WebIcon(width: 2, [.fill("M4 6.5L11 12L4 17.5ZM13 6.5L20 12L13 17.5Z")])
+        static let tick = WebIcon(box: CGRect(x: 0, y: 0, width: 14, height: 14), width: 2.4, [.line("M2.5 7.5L5.5 10.5L11.5 3.5")])
+    }
+
+    /// src/onboarding.ts ART: the drawing of the first page, by its classes
+    enum TourArt {
+        static let block = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M0 0L118 0L104 52L0 52ZM150 0L340 0L340 38L140 38ZM0 118L62 118L42 190L0 190ZM214 142L340 142L340 190L200 190Z")])
+        static let mon = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M101 76L109 76C111.761 76 114 78.239 114 81L114 89C114 91.761 111.761 94 109 94L101 94C98.239 94 96 91.761 96 89L96 81C96 78.239 98.239 76 101 76Z")])
+        static let `case` = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M62 150C84 112 118 108 150 118C182 128 212 122 234 96C256 70 260 56 280 48")])
+        static let way = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M62 150C84 112 118 108 150 118M234 96C256 70 260 56 280 48")])
+        static let tram = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M150 118C182 128 212 122 234 96")])
+        static let chev = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M100 124L108 119L106 128")])
+        static let stop = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M143.5 118C143.5 121.59 146.41 124.5 150 124.5C153.59 124.5 156.5 121.59 156.5 118C156.5 114.41 153.59 111.5 150 111.5C146.41 111.5 143.5 114.41 143.5 118Z"), .line("M227.5 96C227.5 99.59 230.41 102.5 234 102.5C237.59 102.5 240.5 99.59 240.5 96C240.5 92.41 237.59 89.5 234 89.5C230.41 89.5 227.5 92.41 227.5 96Z")])
+        static let you = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M62 136L73 162L62 156L51 162Z")])
+        static let pin = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M271 48C271 52.971 275.029 57 280 57C284.971 57 289 52.971 289 48C289 43.029 284.971 39 280 39C275.029 39 271 43.029 271 48Z")])
+        static let bay = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M143 134L155 134C158.866 134 162 137.134 162 141L162 153C162 156.866 158.866 160 155 160L143 160C139.134 160 136 156.866 136 153L136 141C136 137.134 139.134 134 143 134Z")])
+        static let line = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M191 92L203 92C206.866 92 210 95.134 210 99L210 107C210 110.866 206.866 114 203 114L191 114C187.134 114 184 110.866 184 107L184 99C184 95.134 187.134 92 191 92Z")])
     }
 
     /// src/onboarding.ts: what makes a way hard, with the colour of its tile

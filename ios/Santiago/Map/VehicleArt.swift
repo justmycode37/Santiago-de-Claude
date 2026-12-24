@@ -18,7 +18,7 @@ enum VehicleArt {
     }
 
     /// Room round a part for its edge and shadow.
-    private static let margin: CGFloat = 3
+    static let margin: CGFloat = 3
     private static let cache: NSCache<Key, UIImage> = { let c = NSCache<Key, UIImage>(); c.countLimit = 2500; return c }()
     private final class Key: NSObject {
         let car: Car
@@ -27,14 +27,11 @@ enum VehicleArt {
         override func isEqual(_ o: Any?) -> Bool { (o as? Key)?.car == car }
     }
 
-    /// Whether that picture is drawn already.
-    static func has(_ car: Car) -> Bool { cache.object(forKey: Key(car)) != nil }
-
     static func image(_ car: Car) -> UIImage {
         let key = Key(car)
         if let hit = cache.object(forKey: key) { return hit }
-        let image = UIGraphicsImageRenderer(size: CGSize(width: car.length + 2 * car.margin, height: car.width + 2 * car.margin)).image { r in
-            r.cgContext.translateBy(x: car.margin, y: car.margin)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: car.length + 2 * margin, height: car.width + 2 * margin)).image { r in
+            r.cgContext.translateBy(x: margin, y: margin)
             draw(car, r.cgContext)
         }
         cache.setObject(image, forKey: key)

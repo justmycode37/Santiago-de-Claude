@@ -760,6 +760,36 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(s.way?.to.area, "test")
     }
 
+    /// The stops on the way go along to the top. The last of them at the top itself is only stayed at, but not where there are others before it
+    /// (the engine leaves out a single one alone).
+    func testSkiThereThroughStops() async throws {
+        let s = await store(here: Here(Self.away))
+        let direct = Self.ride("B", category: "B", .bus, ("Bern", Self.away), ("Valley", Self.valley), dep: 10, mins: 60, then: 40)
+        let up = Self.ride("GB", category: "GB", .cableway, ("Bern", Self.away), ("Top", Self.top), dep: 10, mins: 70)
+        var asked: [[SportVia]] = []
+        let trips = SportTripPlanner(store: s, now: { Self.noon }, plan: { _, to, _, vias in
+            asked.append(vias)
+            return to.point == Self.top ? Self.plans(up) : nil
+        }, onDetour: { _ in nil }, take: { _ in })
+        func offers(_ vias: [SportVia]) async -> [TripOffer] {
+            asked = []
+            trips.update(.init(from: Self.place("Bern", Self.away), to: Self.place("Hut", Self.hut), query: JourneyTimeQuery(), plans: Self.plans(direct), vias: vias), detour: nil, otherIsOn: false)
+            await trips.settled()
+            return trips.offers(now: Self.noon)
+        }
+        func via(_ name: String, _ p: SportPoint) -> SportVia { SportVia(place: SportTripPlace(title: name, point: p), stayS: 600) }
+        let one = via("One", SportPoint(7.5, 46.9)), two = via("Two", SportPoint(7.6, 46.7)), top = via("Top", Self.top)
+        var got = await offers([one, two])
+        XCTAssertTrue(asked.contains([one, two]) && !asked.contains([]))
+        XCTAssertEqual(got.count, 1)
+        got = await offers([top])
+        XCTAssertTrue(asked.contains([]))
+        XCTAssertEqual(got.count, 1)
+        got = await offers([one, top])
+        XCTAssertFalse(asked.contains([]))
+        XCTAssertTrue(got.isEmpty)
+    }
+
     func testSkiThere() async throws {
         let s = await store(here: Here(Self.away))
         let direct = Self.ride("B", category: "B", .bus, ("Bern", Self.away), ("Valley", Self.valley), dep: 10, mins: 60, then: 40)
@@ -807,7 +837,7 @@ final class OutdoorsStoresTests: XCTestCase {
     // MARK: Hikes
 
     private func hikes(_ answer: @escaping @Sendable (URL) throws -> String = { _ in throw URLError(.notConnectedToInternet) }) -> HikeStore {
-        HikeStore(folder: folder) { request in Data(try answer(request.url!).utf8) }
+        HikeStore(folder: folder, fetch: { request in Data(try answer(request.url!).utf8) })
     }
 
     private func gpx(_ name: String, _ body: String) throws -> URL {
@@ -969,8 +999,8 @@ final class OutdoorsStoresTests: XCTestCase {
         XCTAssertEqual(s.minutes, Hike.minutes(km: s.shown?.km ?? 0, up: 0, down: 0))
         s.close()
         s.open("s:1.01")
-        await wait("the failure") { s.failed != nil }
-        XCTAssertEqual(s.failed, "s:1.01")
+        await wait("the failure") { s.message != nil }
+        XCTAssertEqual(s.message, "Could not load that route from swisstopo.")
 
         let offline = hikes()
         offline.query = "x"

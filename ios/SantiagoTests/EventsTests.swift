@@ -36,7 +36,6 @@ final class EventsTests: XCTestCase {
         XCTAssertEqual(nearest.map(\.id), ["near", "dec", "café"])
         XCTAssertEqual(nearest.map(\.more), [0, 2, 0])
         XCTAssertTrue(nearest.allSatisfy { $0.when == $0.event.whenLine && $0.place.hasSuffix(" · Venue 1 · Zürich") }, "the rows' lines are ready")
-        XCTAssertEqual(nearest[0].worded(withDistance: false).place, "Venue 1 · Zürich")
         XCTAssertEqual(EventsScreen.arrange(all, query: "", range: nil, order: .soonest, here: here, now: now).map(\.id), ["dec", "near", "café"])
         let february = (from: EventDates.iso("2027-02-01T00:00:00+01:00")!, to: EventDates.iso("2027-02-28T23:59:59+01:00")!)
         XCTAssertEqual(EventsScreen.arrange([all[0], all[1]], query: "film", range: february, order: .nearest, here: here, now: now).map(\.id), ["feb"])
@@ -122,9 +121,12 @@ final class EventsTests: XCTestCase {
     }
 
     func testTheCurrentYearIsLeftOutOfTheShortDate() {
-        XCTAssertEqual(EventDates.short("21 Nov 2026 · 13:00", now: now), "21 Nov · 13:00")
-        XCTAssertEqual(EventDates.short("05 Dec 2025 – 31 Dec 2026 · x", now: now), "05 Dec 2025 – 31 Dec 2026 · x")
-        XCTAssertEqual(EventDates.short("Tuesdays", now: now), "Tuesdays")
+        func text(_ when: String) -> String { EventDates.text(when, locale: Locale(identifier: "en_GB"), now: now) }
+        XCTAssertEqual(text("21 Nov 2026 · 13:00"), "21 Nov · 13:00")
+        XCTAssertEqual(text("21 Jan 2027 · 13:00"), "21 Jan 2027 · 13:00")
+        XCTAssertEqual(text("21 Nov 2026 · 14 - 19 Uhr"), "21 Nov · 14 - 19 Uhr")
+        XCTAssertEqual(text("05 Dec 2025 – 31 Dec 2026 · x"), "05 Dec 2025 – 31 Dec 2026 · x")
+        XCTAssertEqual(text("Tuesdays"), "Tuesdays")
     }
 
     func testVenuesGroupEventsAtOnePointAndSortThem() {

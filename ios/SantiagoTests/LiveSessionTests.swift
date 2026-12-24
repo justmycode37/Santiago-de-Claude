@@ -938,12 +938,12 @@ final class LiveSessionTests: XCTestCase {
     /// A part that a station's 3D view has chosen ("Done"): over with the way back to where they are, and with the guide.
     func testAChosenPartIsOverWithTheWayBackAndWithTheGuide() async throws {
         list("a", in: 3.0 / 60, walk: 200)
-        let live = LiveServices(app: app, notices: notices, defaults: defaults)
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), search = SearchStore()
         defer { live.tracking.stop() }
         app.open(.tracking("a"))
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.rootViewController = UIHostingController(rootView: TrackingScreen(journeyID: "a").environment(app!).environment(app.settings).environment(app.location)
-            .environment(SearchStore()).environment(app.journeys).outdoorStores(app).addonStores(app).liveStores(live))
+            .environment(search).environment(app.journeys).outdoorStores(app).addonStores(app, search).liveStores(live))
         window.isHidden = false
         defer { window.isHidden = true }
         await until("it is followed") { live.tracking.currentStep != nil }

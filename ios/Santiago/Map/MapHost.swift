@@ -1026,6 +1026,11 @@ final class MapHost: NSObject {
         return a.land!.ground.seen(at: CACurrentMediaTime()).map(world.up) ?? 0
     }
 
+    /// Where a place on the ground is seen; nil: nowhere.
+    func point(onGround c: CLLocationCoordinate2D) -> CGPoint? {
+        projection()?.point(c, height: frame.pitch > 0 ? world.flatMap { w in w.land(at: c).map(w.up) } ?? 0 : 0)
+    }
+
     // MARK: Behind the land
 
     /// Metres above the ground at which a sign has to be seen to be there.

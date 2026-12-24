@@ -28,7 +28,12 @@ struct Covers: ViewModifier {
 
     private var wanted: Cover? { Cover.allCases.first { app.wants($0, search) } }
 
-    private func next() { if up == nil { up = wanted } }
+    private func next() {
+        guard up == nil, let wanted else { return }
+        var how = Transaction()
+        how.disablesAnimations = wanted == .tour // (its page comes in by itself)
+        withTransaction(how) { up = wanted }
+    }
 
     /// (a moment later, once SwiftUI has seen that nothing is up)
     private func gone() {
@@ -70,5 +75,5 @@ extension AppModel {
     /// One of them lies over the whole app, or is asked for.
     func hasCover(_ search: SearchStore) -> Bool { tripSheet != nil || Covers.Cover.allCases.contains { wants($0, search) } }
     /// So does it, or a page or Settings do.
-    func isCovered(_ search: SearchStore) -> Bool { showSettings || hasPage || hasCover(search) }
+    func isCovered(_ search: SearchStore) -> Bool { showSettings || hasPage || hasCover(search) || fareDialog != nil }
 }

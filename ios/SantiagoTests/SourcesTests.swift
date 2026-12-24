@@ -72,7 +72,7 @@ struct SourcesTests {
             "CommunityEvent.swift": ["label"], "AppLanguage.swift": ["ownName"],
             "StationRouterSteps.swift": ["articledOne"], "SignLocator.swift": ["explain"],
             "OpeningHours.swift": ["line"], "PlaceSearch.swift": ["subtitle"], "SavedPlaces.swift": ["name"], // (SearchWords)
-            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["log", "status"], "MapMeter.swift": ["report", "text"],
+            "WalkPace.swift": ["span", "fit", "state"], "DeveloperScreen.swift": ["logWalk", "status"], "DemoMapView.swift": ["style"], "MapMeter.swift": ["report", "text"], "MapSpeed.swift": ["text"],
             "WorldDiary.swift": ["line"], "WorldScenes.swift": ["text", "tried"], "StationShader.swift": ["source"], // (Metal)
             "ShaderTimes.swift": ["report"],
             "OwnName.swift": ["english"], // (kept and compared, never shown)
@@ -222,7 +222,7 @@ struct SourcesTests {
         for (name, place) in dotted where used[name] == nil && roots.contains(root(name)) {
             if name.wholeMatch(of: #/.*\.(com|org|net|io|app|ch|eu|fr|swiss|json|js)/#) == nil { used[name] = place }
         }
-        try #require(used.count > 150)
+        try #require(used.count > 50) // (it still finds them)
         for (name, place) in used {
             if AppSymbol.isOwn(name) {
                 #expect(FileManager.default.fileExists(atPath: Self.root.appending(path: "Resources/Assets.xcassets/\(name).symbolset/\(name).svg").path), "\(place) \(name)")

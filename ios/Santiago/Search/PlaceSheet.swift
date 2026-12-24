@@ -34,7 +34,7 @@ struct PlaceSheet: View {
         }
         .sheetHead {
             if let list {
-                SheetHeader(Text(verbatim: SearchWords.string(list.title)), onBack: { app.back() }, onClose: { close(); search.closeList() })
+                SheetHeader(Text(verbatim: SearchWords.string(list.title)), back: SheetBack("Back to the list") { app.back() }, onClose: { close(); search.closeList() })
             }
         }
         .accessibilityAction(.escape) { app.back() }
@@ -125,7 +125,7 @@ private struct PlaceCardActions: View {
             action("Directions", WebIcon.Card.go, isMain: true) { search.directions(to: place) }
             action("Start here", WebIcon.Card.start) { search.startHere(place) }
             SavePlaceMenu(place: place)
-            ForEach(placeAddons?.actions(for: place) ?? []) { a in Button(action: a.run) { Label(a.title, systemImage: a.symbol) }.buttonStyle(PlaceActionStyle()) }
+            ForEach(placeAddons?.actions(for: place) ?? []) { a in action(a.title, a.icon, run: a.run) }
             if let tel = ContactText.telURL(details.phone) { action("Call", WebIcon.Card.phone) { openURL(tel) } }
             if let web = ContactText.webURL(details.website) { action("Website", WebIcon.Card.web) { openURL(web) } }
             if let url = PlaceLinks.share(place) {

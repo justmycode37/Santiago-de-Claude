@@ -42,7 +42,7 @@ struct JourneyStepsView: View {
                 let step = step(item), isActive = step != nil && step == (focus?.step ?? current)
                 VStack(alignment: .leading, spacing: 0) {
                     switch item {
-                    case .place(let p): PlaceStep(place: p, above: p.kind == .from ? before.map { _ in TripPartRows.rail } : nil, below: p.kind == .to ? after.map { _ in TripPartRows.rail } : nil)
+                    case .place(let p): PlaceStep(place: p, goesOn: p.kind == .to && after != nil)
                     case .walk(let w): WalkStep(item: w, isActive: isActive, focus: $focus, open: $open)
                     case .ladder(let l): LadderStep(item: l, isActive: isActive, focus: $focus, open: $open)
                     case .ride(let r): RideStep(item: r, vehicle: timeline.vehicle(ofRide: r.ride, now: context.now), coaches: CoachQuery(timeline.rides[r.ride]), focus: $focus, open: $open)
@@ -73,50 +73,48 @@ private struct TripPartRows: View {
     let part: TripPart
     let side: TripSide
 
-    /// The way of it, which runs into the journey's first place or out of its last.
-    static let rail: Rail = .line(Palette.accent)
-
     var body: some View {
-        if side == .start { place(.from, above: nil, below: Self.rail) }
-        RailRow(above: part.place != nil || side == .end ? Self.rail : nil, below: part.place != nil || side == .start ? Self.rail : nil) {
+        if side == .start { place(.from) }
+        RailRow(above: .sport, below: .sport) {
             if let duration = part.duration { WalkDuration(text: duration) }
         } mark: {
-            Image(systemName: part.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.onAccent).frame(width: 24, height: 24)
-                .background(Palette.accent, in: Circle()).accessibilityHidden(true)
+            // (its ground sits as the web's does, a little up and left of it)
+            Icon(part.sport.icon, size: 18).foregroundStyle(Palette.ink)
+                .background { Circle().fill(Palette.surface).frame(width: 18, height: 18).offset(x: -2, y: -2) }
+                .accessibilityHidden(true)
         } content: {
-            Button { part.open() } label: { StepTitle(Text(verbatim: part.title), detail: part.detail.isEmpty ? nil : part.detail) }
-                .buttonStyle(PressFade())
-                .accessibilityHint(Text("Shows the way on the map"))
-            if let note = part.note { Text(verbatim: note).sheetType(14).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true) }
-            ForEach(part.steps) { s in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: s.title).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                    Text(line: [s.what == s.title ? "" : s.what, s.detail].filter { !$0.isEmpty }.joined(separator: " · ")).type(12, line: 16).foregroundStyle(Palette.ink2)
-                }
-                .sheetType(14)
-                .padding(.top, 4)
-                .accessibilityElement(children: .combine)
+            if let open = part.open {
+                Button(action: open) { StepTitle(Text(verbatim: part.title), detail: part.detail) }
+                    .buttonStyle(PressFade())
+                    .accessibilityHint("Shows the way on the map")
+            } else {
+                Text(verbatim: part.title).sheetType(16, 700).foregroundStyle(Palette.ink)
+                words(part.detail)
             }
+            if let note = part.note { words(note) }
+            if !part.steps.isEmpty { VStack(spacing: 0) { ForEach(part.steps) { SportStepRow(step: $0, sport: part.sport) } }.padding(.bottom, 6) }
         }
-        if side == .end { place(.to, above: Self.rail, below: nil) }
+        if side == .end { place(.to) }
     }
 
-    @ViewBuilder private func place(_ kind: SheetPlace.Kind, above: Rail?, below: Rail?) -> some View {
-        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name), above: above, below: below) }
+    private func words(_ text: String) -> some View { Text(verbatim: text).sheetType(14).foregroundStyle(Palette.ink2).fixedSize(horizontal: false, vertical: true) }
+
+    @ViewBuilder private func place(_ kind: SheetPlace.Kind) -> some View {
+        if let p = part.place { PlaceStep(place: SheetPlace(kind: kind, clock: SwissTime.clock(UInt32(max(0, p.time.timeIntervalSince1970))), name: p.name)) }
     }
 }
 
 /// `placeRow`: the start, the destination or a via.
 private struct PlaceStep: View {
     let place: SheetPlace
-    let above: Rail?
-    let below: Rail?
+    /// The journey's end, with an add-on's part after it: a stop on the way.
+    var goesOn = false
 
     var body: some View {
-        RailRow(above: above, below: below) {
+        RailRow(above: nil, below: nil) {
             RailTime(clock: place.clock, strong: true)
         } mark: {
-            if place.kind == .to { DestinationPin() }
+            if place.kind == .to, !goesOn { DestinationPin() }
             else { Circle().fill(place.kind == .via ? Palette.sun : Palette.surface).overlay { Circle().strokeBorder(Palette.ink, lineWidth: 4) }.frame(width: 14, height: 14).offset(y: -1) }
         } content: {
             Text(verbatim: place.name).sheetType(16, 700).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)

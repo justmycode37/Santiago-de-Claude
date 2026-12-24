@@ -10,6 +10,9 @@ struct SheetHost: View {
     /// What is in the sheet, also while it goes.
     @State private var shown: Shown?
     @State private var list: PlaceList?
+    /// How much of the screen the sheet covers.
+    @State private var cover: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private struct Shown: Equatable {
         /// nil: the list of places.
@@ -29,28 +32,44 @@ struct SheetHost: View {
 
     var body: some View {
         @Bindable var app = app
+        let panel = app.panel, isFree = wanted == nil && !isHome && panel == nil && !app.searching
         ZStack {
             if isHome {
                 BottomSheet(kind: .home, space: space, detent: $app.homeDetent, gripLabel: { $0 == .full ? "Show more of the map" : "Show nearby departures" },
-                            onCover: { if isHome { app.sheetHeight = $0 } }, onHigh: { app.isSheetHigh = $0 }) {
+                            onCover: { if isHome { covers($0) } }, onHigh: { app.isSheetHigh = $0 }) {
                     HomeSheet(nearby: nearby)
                 }
                 .transition(.identity)
             }
             if let shown {
                 BottomSheet(kind: shown.kind, space: space, detent: $app.detent, isLeaving: wanted == nil,
-                            onCover: { if wanted != nil { app.sheetHeight = $0 } }, onHigh: { app.isSheetHigh = $0 }, onGone: gone) { screens(shown) }
+                            onCover: { if wanted != nil { covers($0) } }, onHigh: { app.isSheetHigh = $0 }, onGone: gone) { screens(shown) }
                     .id(shown.isTrip)
                     .transition(.identity)
+                    // (it waits under what stands at the foot of the map)
+                    .opacity(panel == nil ? 1 : 0)
+                    .allowsHitTesting(panel == nil)
+                    .accessibilityHidden(panel != nil)
             }
+            ZStack(alignment: .bottom) {
+                Color.clear.allowsHitTesting(false)
+                if let panel { SheetDestination(route: panel).id(panel).transition(still ? .identity : .move(edge: .bottom)) }
+            }
+            .animation(WebCurve.spring.animation(0.3), value: panel)
         }
         .ignoresSafeArea()
         .onChange(of: wanted, initial: true) { _, now in
             if let now { shown = now }
         }
         // (a card on the map, or nothing at all: all of the map is free)
-        .onChange(of: wanted == nil && !isHome && !app.searching, initial: true) { _, isFree in if isFree { app.sheetHeight = 0 } }
+        .onChange(of: isFree, initial: true) { _, isFree in if isFree { app.sheetHeight = 0 } }
+        .onChange(of: panel == nil) { _, isGone in if isGone, !isFree { app.sheetHeight = cover } }
         .onChange(of: search.list, initial: true) { _, now in if let now { list = now } }
+    }
+
+    private func covers(_ height: CGFloat) {
+        cover = height
+        if app.panel == nil { app.sheetHeight = height }
     }
 
     private var space: SheetSpace {
@@ -92,6 +111,7 @@ struct PageHost: View {
                     SheetDestination(route: first)
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { PageClose(label: "Close") { app.pages = [] } }.sharedBackgroundVisibility(.hidden) }
                         .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
+                        .swipesBack()
                 }
                 .background(Palette.spBg.ignoresSafeArea())
                 .accessibilityAction(.escape) { app.back() }
@@ -112,6 +132,7 @@ struct PageHost: View {
                     .transition(still ? .opacity : .move(edge: app.hasBar ? .trailing : .bottom))
                     .zIndex(1)
             }
+            if let part = app.fareDialog { FareDialog(part).zIndex(2).transition(.identity) }
         }
         .animation(WebCurve.spring.animation(0.32), value: first == nil)
         .animation(WebCurve.spring.animation(app.hasBar ? 0.25 : 0.32), value: app.showSettings)

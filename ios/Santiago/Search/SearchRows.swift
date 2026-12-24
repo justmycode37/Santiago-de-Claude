@@ -17,6 +17,7 @@ extension SearchIcon {
         case .departures: WebIcon.Search.board
         case .language: WebIcon.Event.language
         case .hiking: WebIcon.Addon.hiking
+        case .skiing: WebIcon.Sport.ski
         case .symbol: nil
         }
     }
@@ -35,7 +36,7 @@ extension SearchIcon {
         }
     }
     static func disc(_ name: String) -> Color? {
-        ["navy": Palette.navy, "rose": Palette.rose, "sun": Palette.sun, "tang": Palette.tang][name] ?? MapGroup(rawValue: name)?.tile
+        ["navy": Palette.navy, "rose": Palette.rose, "sun": Palette.sun, "tang": Palette.tang][name] ?? MapGroup(rawValue: name)?.color
     }
 }
 

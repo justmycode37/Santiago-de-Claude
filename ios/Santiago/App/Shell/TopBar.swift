@@ -35,7 +35,8 @@ struct TopBar: View {
             case .trip: TripPill().modifier(EndsAt()).padding(.top, -2).transition(still ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
             if app.searching {
-                SearchContent().padding(.bottom, 12).transition(.opacity)
+                // (above the tick on the keyboard)
+                SearchContent().padding(.bottom, 34).transition(.opacity)
             } else {
                 Group {
                     if let pick = search.pickingOnMap { MapPickHint(pick: pick) }
@@ -43,7 +44,6 @@ struct TopBar: View {
                 }
                 .padding(.trailing, Fab.size + 12)
                 TripQuestions()
-                SimulatedTime()
             }
         }
         .padding(.horizontal, 12)
@@ -92,8 +92,8 @@ private struct TripAsks: ViewModifier {
 }
 
 extension AppModel {
-    /// The home sheet is up: nothing else is in the sheet, and nothing is typed or picked.
-    func isHomeOpen(_ search: SearchStore) -> Bool { inSheet == nil && !searching && search.list == nil && search.pickingOnMap == nil && !askingLocation }
+    /// The home sheet is up: nothing else is in the sheet or stands on the map, and nothing is typed or picked.
+    func isHomeOpen(_ search: SearchStore) -> Bool { inSheet == nil && panel == nil && mapCard?.isPinMenu != false && !showsCourses && !searching && search.list == nil && search.pickingOnMap == nil && !askingLocation }
     /// The guide of the trip under way is what the sheet shows.
     func isGuiding(_ tracking: TrackingStore) -> Bool { if case .tracking = inSheet { tracking.isTracking } else { false } }
 }
