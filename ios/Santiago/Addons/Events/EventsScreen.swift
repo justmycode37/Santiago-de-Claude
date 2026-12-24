@@ -82,7 +82,7 @@ struct EventsScreen: View {
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search events"))
-        .task(id: Question(query: query, date: date, order: order, tags: store.settings.eventTags, newcomer: store.settings.newcomer, words: AppText.bundle.bundlePath)) { await fill() }
+        .task(id: Question(query: query, date: date, order: order, tags: store.settings.eventTags, newcomer: store.settings.newcomer, words: [AppText.language.code, AppText.bundle.bundlePath])) { await fill() }
     }
 
     struct Item: Identifiable, Sendable {
@@ -119,8 +119,9 @@ struct EventsScreen: View {
         var order: Order
         var tags: [String]
         var newcomer: Bool
-        /// Where the app's words are from: the rows hold theirs, and those of a new language come one after the other.
-        var words: String
+        /// The app's language and where its words are from: the rows hold theirs. (A new language writes its dates at once, and
+        /// its words come one after the other.)
+        var words: [String]
     }
 
     private func fill() async {
