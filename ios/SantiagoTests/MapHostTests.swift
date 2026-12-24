@@ -318,6 +318,26 @@ struct MapHostTests {
         #expect(world.looks == looks)
     }
 
+    /// The world is there and waits for its photos, up to 20 s: until it comes the tilted map is used as the flat one is.
+    @Test func theMapIsUsedWhileTheWorldWaits() async throws {
+        #expect(await until { layer.settled > 0 })
+        let world = World("one")
+        (world.sea, world.blend) = (500, 0)
+        host.world = world
+        layer.surface.setMarkers([marker("stop") { $0.rank = .stop }])
+        let stop = try #require(layer.surface.markers["stop"])
+        model.setCamera(pitch: 50, duration: 0)
+        #expect(await until { stop.view != nil && host.frame.pitch > 49 })
+        #expect(host.showsFlat)
+        let at = try #require(stop.view).center, seen = host.view.coordinate(at: at)
+        #expect(abs(seen.latitude - Self.hb.latitude) < 1e-4 && abs(seen.longitude - Self.hb.longitude) < 1e-4, "it lies on the flat map, where a tap finds it")
+        host.zoomed(byTaps: 1)
+        #expect(await until { abs(model.zoom - 16) < 0.01 })
+        model.setCamera(center: Self.c(8.55, 47.38), duration: 0)
+        #expect(await until { abs(model.center.longitude - 8.55) < 1e-4 && host.frame.pitch > 49 })
+        #expect(host.showsFlat && world.flights.last?.to.longitude == 8.55, "the world knows where it is to come")
+    }
+
     /// The world draws the ground's names: it is told where the map's own signs and their names are, seen from their places, from when the map begins to tilt.
     @Test func theWorldKnowsTheMapsSigns() async throws {
         #expect(await until { layer.settled > 0 })

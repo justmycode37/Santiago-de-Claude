@@ -79,7 +79,7 @@ final class WorldRenderer {
     var entry = WorldEntry()
     /// Seconds in which all of it then grows out of a map that lies tilted.
     private static let grows = 0.7
-    private var clearAt: Double?, isComing = false, growing = 1.0
+    private var isComing = false, growing = 1.0
     /// A finger is on the map: nothing grows out of it under that.
     var isHeld: () -> Bool = { false }
     /// What the phone may draw in a frame: what it could the last time.
@@ -149,7 +149,8 @@ final class WorldRenderer {
         // (before anything big is made: a phone that has no room for it is to know so the next time)
         if wanted || asks && isLoading { watch?.wanted(began) }
         guard wanted || blend > 0, pixels.x > 0, pixels.y > 0, camera.size.width > 0 else {
-            (last, clearAt, isComing) = (0, nil, false)
+            (last, isComing) = (0, false)
+            entry.ends()
             if blend == 0, !wanted, !isLoading { watch?.close() }
             return
         }
@@ -181,7 +182,7 @@ final class WorldRenderer {
         if isStill, blend == 1, !anchor.isLoose, let h = context.height(at: camera.middle), abs(h - frame.shift) > 0.5, h != restedAt { restedAt = h; middleMoved() }
         for p in parts where p.prepare(frame, context) { again = true }
         makeRoom(began, isStill: isStill)
-        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear && (isComing || comes(began))), goal = isShown ? 1.0 : 0.0
+        let isShown = wanted && context.ground?.isThere == true && (blend > 0 || isClear && (isComing || comes(began, camera))), goal = isShown ? 1.0 : 0.0
         if blend == 0 {
             // (from a map that is just being tilted it grows with that; else it begins flat, from the next frame on)
             if isShown, !isComing { growing = fades && isTilted && !context.isCalm ? 0.02 : 1; if growing < 1 { wait = max(wait, 1) } }
@@ -240,11 +241,9 @@ final class WorldRenderer {
     /// The map lies tilted: what comes in now does not grow with the tilt.
     private var isTilted: Bool { camera.map { WorldFrame.rise(pitch: $0.pitch) > 0.3 } ?? false }
     /// Whether the flat map gives way now: nobody is to look at an empty town.
-    private func comes(_ now: Double) -> Bool {
-        let from = clearAt ?? now
-        clearAt = from
-        let isTime = entry.isTime(after: now - from, isReady: parts.allSatisfy(\.isReady), isBare: parts.contains(where: \.isBare), isLoading: context.feed.isBusy)
-        if !fades || isTime && !(isTilted && isHeld()) { clearAt = nil; return true }
+    private func comes(_ now: Double, _ camera: MapCamera) -> Bool {
+        let isTime = entry.isTime(now, camera, isReady: parts.allSatisfy(\.isReady), isBare: parts.contains(where: \.isBare), isLoading: context.feed.isBusy)
+        if !fades || isTime && !(isTilted && isHeld()) { entry.ends(); return true }
         context.soon(0.2)
         return false
     }
