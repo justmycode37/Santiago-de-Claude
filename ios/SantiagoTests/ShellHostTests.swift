@@ -262,7 +262,7 @@ final class ShellHostTests: XCTestCase {
 
     /// Out of a vehicle that is followed, in one tap: the map stays where it is, with the strip and the tabs over it again.
     func testLeavingAVehicleEndsFollowingIt() {
-        let app = AppModel(), vehicles = LiveVehiclesStore(app: app)
+        let app = AppModel(kante: KanteClient(baseURL: nil)), vehicles = LiveVehiclesStore(app: app)
         app.page = .map
         app.open(.vehicle("1|2"))
         vehicles.open("1|2")
