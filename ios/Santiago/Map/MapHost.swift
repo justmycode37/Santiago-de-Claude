@@ -97,7 +97,7 @@ final class MapHost: NSObject {
             return
         }
         refreshTheme()
-        if MapModel.has3D, world == nil { world = WorldMap(self, device: MTLCreateSystemDefaultDevice()) }
+        makeWorld()
         place(Camera(center: keep, zoom: zoom, heading: 0, pitch: lie(at: zoom)))
         isReady = true
         readFrame()
@@ -217,7 +217,7 @@ final class MapHost: NSObject {
     }
 
     /// Fingers move the map now.
-    private var isHeld: Bool { [pan, pinch, turn].contains { $0.state == .began || $0.state == .changed } }
+    var isHeld: Bool { [pan, pinch, turn].contains { $0.state == .began || $0.state == .changed } }
 
     /// With Reduce Motion only what follows something glides, and only as far as that moves: how the map lies changes at once, or the land
     /// would grow out of it and sink again. (Fingers that tilt the map move it themselves.)
@@ -292,9 +292,13 @@ final class MapHost: NSObject {
     /// How the map lies at a zoom.
     private func lie(at zoom: Double) -> Double { model.in3D ? tilt.pitch(at: zoom) : 0 }
 
+    /// Only once it is wanted: a map that stays flat is MapLibre's alone.
+    private func makeWorld() { if model.in3D, world == nil { world = WorldMap(self, device: MTLCreateSystemDefaultDevice()) } }
+
     /// 3D was switched on or off.
     func tiltChanged() {
         guard isReady else { return }
+        makeWorld()
         if model.in3D, tilt.chosen < 5 { tilt = MapTilt() }
         let now = frame
         perform({ [unowned self] in Camera(center: now.center, zoom: now.zoom, heading: now.heading, pitch: lie(at: now.zoom)) }, duration: 0.45, curve: .smooth)
