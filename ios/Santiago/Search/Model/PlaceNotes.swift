@@ -32,15 +32,19 @@ nonisolated enum PlaceNotes {
         "Showers of this lido.",
     ]
 
-    /// The app's own sentences in its language, the others as they were written; "" where nothing is said ("-").
+    /// The app's own sentences in its language, the others as they were written; "" where nothing is said ("-"). What ends with a full stop
+    /// has its own line.
     static func shown(_ s: String) -> String {
         guard s.contains(where: { $0.isLetter || $0.isNumber }) else { return "" }
-        return s.components(separatedBy: " · ").map { all.contains($0) ? AppText.string($0) : $0 }.joined(separator: " · ")
+        return s.components(separatedBy: " · ").reduce("") { said, part in
+            said + (said.isEmpty ? "" : said.last.map(".!?…".contains) == true ? "\n" : " · ") + (all.contains(part) ? AppText.string(part) : part)
+        }
     }
 
     /// The others, where they are surely in another language than the app: these can be translated. A few words ("Marktplatz") say too little
-    /// to be sure.
-    static func foreign(_ notes: [String], language: String = AppText.language.tag) -> String? {
+    /// to be sure. (Off the main actor: the first time iOS loads what it knows of the languages.)
+    @concurrent
+    static func foreign(_ notes: [String], language: String = AppText.language.tag) async -> String? {
         let own = notes.flatMap { $0.components(separatedBy: " · ") }.filter { !all.contains($0) && $0.contains(where: \.isLetter) }.joined(separator: "\n")
         guard !own.isEmpty else { return nil }
         let r = NLLanguageRecognizer()

@@ -143,7 +143,7 @@ struct SportStepRow: View {
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: step.title)
-                Text(verbatim: step.title == step.what ? step.detail : "\(step.what) · \(step.detail)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                Text(line: step.title == step.what ? step.detail : "\(step.what) · \(step.detail)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
             }
             .multilineTextAlignment(.leading)
         }

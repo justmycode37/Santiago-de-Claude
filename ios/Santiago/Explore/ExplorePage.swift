@@ -204,8 +204,8 @@ private struct SuggestionRow: View {
                         Group {
                             if suggestion.kind == .event {
                                 HStack(alignment: .firstTextBaseline, spacing: 0) {
-                                    Text(verbatim: facts).lineLimit(1) // (a long venue is cut, not the time it takes)
-                                    if let way { Text(verbatim: facts.isEmpty ? way : " · \(way)").lineLimit(1).fixedSize() }
+                                    Text(line: facts).lineLimit(1) // (a long venue is cut, not the time it takes)
+                                    if let way { Text(line: facts.isEmpty ? way : " · \(way)").lineLimit(1).fixedSize() }
                                 }
                             } else {
                                 Parts([facts, way])
@@ -245,8 +245,8 @@ private struct SuggestionRow: View {
 
         var body: some View {
             ViewThatFits(in: .horizontal) {
-                Text(verbatim: parts.joined(separator: " · ")).lineLimit(1)
-                VStack(alignment: .leading, spacing: 2) { ForEach(parts, id: \.self) { Text(verbatim: $0) } }.multilineTextAlignment(.leading)
+                Text(line: parts.joined(separator: " · ")).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) { ForEach(parts, id: \.self) { PartsText($0) } }.multilineTextAlignment(.leading)
             }
         }
     }

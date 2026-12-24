@@ -92,7 +92,7 @@ struct PlaceSheet: View {
         let isNamedPin = current.kind == .pin && current.name != SearchStore.pinName
         let kind = c ?? (isNamedPin ? SearchStore.pinName : current.subtitle.map(HistoryRules.stableSubtitle))
         let metres = app.location.location.map { LatLon($0.coordinate).metres(to: LatLon(current.coordinate)) }
-        let parts = [kind.map { SearchWords.line($0) }.flatMap { $0 == current.name ? nil : $0 }, metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
+        let parts = [kind.map { SearchWords.line($0) }.flatMap { $0 == current.name ? nil : $0 }, metres.map(Distance.shown)].compactMap(\.self).filter { !$0.isEmpty }
         return parts.isEmpty ? nil : Text(line: SearchWords.join(parts, stacked: typeSize.isAccessibilitySize))
     }
 
@@ -245,11 +245,14 @@ private struct PlaceCardInfo: View {
             Button { PlaceLinks.openInMaps(place) } label: { rowLabel(symbol: "map") { Text("Open in Apple Maps").foregroundStyle(Palette.accentInk) } }
                 .buttonStyle(.row)
         }
-        .task(id: [details.fee, details.about, AppText.language.code]) { foreign = PlaceNotes.foreign([details.fee, details.about]) }
+        .task(id: [details.fee, details.about, AppText.language.code]) {
+            let found = await PlaceNotes.foreign([details.fee, details.about])
+            if !Task.isCancelled { foreign = found }
+        }
     }
 
     @ViewBuilder private func fact(_ label: LocalizedStringKey, _ value: String, symbol: String) -> some View {
-        if !value.isEmpty { row(label, symbol: symbol) { Text(verbatim: value) } }
+        if !value.isEmpty { row(label, symbol: symbol) { PartsText(value) } }
     }
 
     private static func host(_ url: URL) -> String {

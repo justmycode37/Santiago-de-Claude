@@ -331,7 +331,7 @@ nonisolated extension JourneyTimeline {
         if let platforms { spoken += ", \(platforms)" }
         if metres > 0 { spoken += ", \(Self.distance(Double(metres)))" }
         if climb > 0 { spoken += ", \(String(localized: "\(climb) m uphill"))" }
-        if let level { spoken += ", \(level.short)" }
+        if let level { spoken += ", \(SignedNumber.spoken(level.short))" }
         if !feats.text.isEmpty { spoken += ", \(feats.text.joined(separator: ", "))" }
         if feats.stepFree { spoken += ", \(String(localized: "step-free"))" }
         if let spare, spare.easy { spoken += ", \(spare.text)" }
