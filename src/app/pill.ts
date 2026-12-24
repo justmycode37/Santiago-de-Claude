@@ -98,7 +98,7 @@ export async function nearTrips(here: LngLat, heading: number | null, half: numb
   const trips = got.filter((x): x is { trip: Trip; at: number } => !!x);
   return { trips, crowded: picks.filter((x) => x.d <= 150).length > max, missing: got.length - trips.length };
 }
-const { decide, confirm, headingOf, motion, recentFixes } = RIDE_DETECT;
+const { fitsOf, choose, confirm, headingOf, motion, recentFixes } = RIDE_DETECT;
 const secs = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
 interface RideOffer { key: string; trip: Trip; tripAt: number; req: number; dest: JourneyDest; match: RideMatch; heldAt: number; opts: JourneyOptions }
 const R = {
@@ -251,12 +251,12 @@ export function checkRide() {
   R.lastFixAt = at;
   const now = nowMs(), fx = fixes.map((f) => ({ ...f, t: toNow(f.t) })), win = recentFixes(fx, now);
   if (!motion(win, now)) return void (R.seen = null);
-  const planned = plannedCands(), local = decide(fx, planned, now);
+  const planned = plannedCands(), fits = fitsOf(win, planned, now), local = choose(fits);
   if ((local.kind === 'planned' && local.score < RIDE.rivalS) || local.kind === 'unsure') return void ((R.seen = null), R.offer && hideNote());
   if (!R.offer) lookAround(win);
   const curRides = ridesOfConn(journey.conn), firstKeys = new Set(planned.map((c) => c.key)), legKeys = new Set(curRides.flatMap((s) => s.legs.map(tripKey)));
   const others = near.req === journey.req ? near.cands.filter((c) => !legKeys.has(c.key) || firstKeys.has(c.key)) : [];
-  const d: RideDecision = near.crowded && near.req === journey.req ? { kind: 'unsure' } : decide(fx, [...planned, ...others], now);
+  const d: RideDecision = near.crowded && near.req === journey.req ? { kind: 'unsure' } : choose([...fits, ...fitsOf(win, others, now)]);
   if (d.kind === 'unsure' || (d.kind === 'ride' && !dismissed.has(d.cand.key) && !((failed.get(d.cand.key) || 0) > Date.now()))) near.hit = true;
   const c = confirm(R.seen, d, at);
   R.seen = c.seen;

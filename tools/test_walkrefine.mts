@@ -247,9 +247,14 @@ await testAsync('1-3: cancelled walk, moved station walk & same-point platform c
   let ch = 0;
   J.requay([w, ride, { type: 'arrive' }], () => ch++);
   eq(ch, 0);
+  const line = (ride.path = ride.stops); // (straight from stop to stop)
   ride.s.stops[0].quay = qEdge(B, '2', false);
   J.requay([w, ride, { type: 'arrive' }], () => ch++);
   assert(ch === 1 && ride.depAt.edge.ref === '2' && w.lines[0][1] === B, 'requay same-point ref');
+  assert(ride.path === line, 'requay same point: the same line');
+  ride.s.stops[0].quay = qEdge(A, '2', false);
+  J.requay([w, ride, { type: 'arrive' }], nothing);
+  assert(ride.path === ride.stops && ride.path !== line && ride.path[0][0] === A[0] && ride.path.length === 2, 'requay: a new line, still straight');
 });
 
 test('4, 7 & 30: KanteJourney.routed() details, requay() cleanup & officialMinS', () => {

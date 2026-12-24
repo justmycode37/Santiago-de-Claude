@@ -3,6 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
 import { drawnLand, drawnLandVersion, overDraped, ramp } from './terrain.ts';
 import { ROUTE_FC, transitView } from './journey-map.ts';
+import { uncut } from './journey-steps.ts';
 import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
@@ -23,7 +24,7 @@ const RETRY_MS = 20000, TILESET_TIMEOUT = 20000, DECODER_TRIES = 3, SKIRT = 15, 
 const SEE_THROUGH = 0.7, MASK_WIDTH = 22;
 type PartMeta = { centers: Float32Array; lowest: Float32Array; bases: Float32Array; keys: Float64Array };
 type GpuPart = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number };
-type RouteSegs = { origin: LngLat; data: Float32Array; features: unknown; terrain: number; radius: number };
+type RouteSegs = { origin: LngLat; data: Float32Array; features: unknown; lines: LngLat[][]; terrain: number; radius: number };
 type VaoSpec = readonly [buf: WebGLBuffer, loc: number, size: number, type: number, stride: number, off: number, div?: number];
 type DropBag = { vao?: WebGLVertexArrayObject[]; buf?: (WebGLBuffer | null)[]; prog?: (Program | null)[]; fbo?: WebGLFramebuffer[]; tex?: WebGLTexture[] };
 interface Tile {
@@ -255,15 +256,25 @@ function syncBases(all: boolean) {
   if (changed || (left && !all)) map.triggerRepaint();
   if (left && all) arm('bases', 0, () => syncBases(true));
 }
-function syncRoute(at: LngLat, r: number) {
-  const s = S.routeSegs;
-  if (s && s.features === ROUTE_FC.features && s.terrain === S.terrainVersion && r <= s.radius * 1.1 && distM(s.origin, at) < Math.min(r, s.radius) / 3) return;
+/** The route's lines above ground, whole. */
+const maskLines = () => ROUTE_FC.features.flatMap(({ geometry: g, properties: p }) =>
+  (g.type !== 'LineString' || (p.kind !== 'ride' && p.kind !== 'walk') || p.under ? [] : [uncut.get(g.coordinates as LngLat[]) ?? (g.coordinates as LngLat[])])).filter((l) => l.length);
+/** Whether the route is still the one worked out: a redraw for how far you are makes new features of the same lines. */
+export function routeKept(s: Omit<RouteSegs, 'origin' | 'data' | 'radius'>): boolean {
+  if (s.features === ROUTE_FC.features) return true;
+  if (s.terrain !== S.terrainVersion) return false; // (the land came since: its heights are due)
+  const lines = maskLines(), same = (a: LngLat[], b: LngLat[]) => a === b || (a.length === b.length && a.every((p, i) => p === b[i]));
+  if (lines.length !== s.lines.length || !lines.every((l, i) => same(l, s.lines[i]))) return false;
+  return (s.features = ROUTE_FC.features), true;
+}
+export function syncRoute(at: LngLat, r: number) {
+  const s = S.routeSegs, far = s ? distM(s.origin, at) : 0;
+  if (s && routeKept(s) && s.terrain === S.terrainVersion && r <= s.radius * 1.1 && far < Math.min(r, s.radius) / 3 && far + r * 1.1 <= s.radius * ROUTE_REACH) return;
   const t0 = performance.now(), reach = r * ROUTE_REACH, out: number[] = [], cos0 = Math.cos((at[1] * Math.PI) / 180);
   const dLng = (reach * 1.1) / (111320 * cos0), dLat = (reach * 1.1) / 110540, [w, e, so, no] = [at[0] - dLng, at[0] + dLng, at[1] - dLat, at[1] + dLat];
   const pt = (p: LngLat) => [...mercatorMetres(at, p), ((map.queryTerrainElevation(p) ?? 0) * cos0) / Math.cos((p[1] * Math.PI) / 180)];
-  for (const f of ROUTE_FC.features) {
-    if (f.geometry.type !== 'LineString' || (f.properties.kind !== 'ride' && f.properties.kind !== 'walk') || f.properties.under) continue;
-    const line = f.geometry.coordinates as LngLat[];
+  const lines = maskLines();
+  for (const line of lines) {
     for (let i = 1; i < line.length; i++) {
       const q = line[i - 1], p = line[i];
       if ((q[0] < w && p[0] < w) || (q[0] > e && p[0] > e) || (q[1] < so && p[1] < so) || (q[1] > no && p[1] > no)) continue;
@@ -276,7 +287,7 @@ function syncRoute(at: LngLat, r: number) {
           ? (prev = null) : ((b) => (out.push(...(prev ?? atK(k - 1)), ...b), (prev = b)))(atK(k));
     }
   }
-  S.routeSegs = { origin: at, data: new Float32Array(out), features: ROUTE_FC.features, terrain: S.terrainVersion, radius: r };
+  S.routeSegs = { origin: at, data: new Float32Array(out), features: ROUTE_FC.features, lines, terrain: S.terrainVersion, radius: r };
   stats.routeMs = Math.max(stats.routeMs, performance.now() - t0);
 }
 const VS = `#version 300 es
@@ -488,7 +499,7 @@ function crossings(main: ArrayLike<number>, near: number): boolean {
 }
 function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
   if (!S.maskProg || map.getPitch() <= FLAT) return;
-  if (!S.routeSegs || S.routeSegs.features !== ROUTE_FC.features)
+  if (!S.routeSegs || !routeKept(S.routeSegs))
     return arm('route', 0, () => (syncRoute(centerLL(), radius()), map.triggerRepaint()));
   if (S.route?.of !== S.routeSegs) {
     if (S.route) glDrop(g, { vao: [S.route.vao], buf: [S.route.buffer] });

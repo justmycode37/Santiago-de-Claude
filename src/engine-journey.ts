@@ -379,8 +379,9 @@ function requay(steps: JourneyStep[], changed: () => void) {
         if (to && !next.walked) rewalk.set(next, [a.ll, (rewalk.get(next) || ([null, to] as [null, LngLat]))[1]]);
       }
     }
-    [st.stops[0], st.stops[st.stops.length - 1]] = [d.ll, a.ll];
-    st.path = st.path !== st.stops ? [d.ll, ...st.path.slice(1, -1), a.ll] : st.stops;
+    const straight = st.path === st.stops; // (a new line, not the old one changed: `cumOf()` keeps its distances)
+    st.stops = [d.ll, ...st.stops.slice(1, -1), a.ll];
+    st.path = straight ? st.stops : [d.ll, ...st.path.slice(1, -1), a.ll];
     Object.assign(st, { depAt: d, depLL: d.ll, arrAt: a, arrLL: a.ll });
   });
   rewalk.forEach(([a, b], st) => {

@@ -37,7 +37,9 @@ fakeModule('terrain.ts', {
   ramp: (v: number, a: number, b: number) => Math.min(1, Math.max(0, (v - a) / (b - a))),
 });
 fakeModule('xray.ts', { LAYER: 'xray' });
-fakeModule('journey-map.ts', { transitView: false, ROUTE_FC: { features: [] } });
+const ROUTE_FC = { features: [] as object[] }, uncut = new WeakMap<object, object>();
+fakeModule('journey-map.ts', { transitView: false, ROUTE_FC });
+fakeModule('journey-steps.ts', { uncut });
 fakeModule('follow-cam.ts', { followCamOn: () => false });
 fakeModule('tracking.ts', { tripHere: () => null });
 fakeModule('../theme.ts', { currentTheme: () => 'light' });
@@ -197,6 +199,23 @@ await testAsync('buildings.ts retries failed cells, stops worker when off, pause
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-12-10T10:00:00Z') });
   try {
     const B = await import(new URL('buildings.ts?real', APP_URL).href);
+    // The route's mask is kept while you move along the same lines, and worked out again for any others
+    const line = [pt(0), pt(0.5), pt(1)], walk = [pt(1), pt(1, 0.6)];
+    const route = (l: object[], at: number, under = false) => {
+      const [a, b] = [[...l.slice(0, 1), pt(at)], [pt(at), ...l.slice(1)]];
+      uncut.set(a, l).set(b, []);
+      return (ROUTE_FC.features = [a, b, walk].map((coordinates, i) => ({ geometry: { type: 'LineString', coordinates }, properties: { kind: i < 2 ? 'ride' : 'walk', under: under && i < 2 } })));
+    };
+    const kept = (now: () => void, terrain = 0) => { const s = { features: route(line, 0.2) as unknown, lines: [line, walk], terrain }; now(); const k = B.routeKept(s); assert(!k || s.features === ROUTE_FC.features, 'mask of the features now'); return k; };
+    eq([kept(nothing), kept(() => route(line, 0.3)), kept(() => route([...line], 0.3))], [true, true, true], 'mask kept');
+    eq([kept(() => route([line[0], pt(0.5, 0.7), line[2]], 0.3)), kept(() => route(line, 0.3, true)), kept(() => { ROUTE_FC.features = []; }), kept(() => route(line, 0.3), -1)], [false, false, false, false], 'mask due');
+    let looks = 0;
+    map.queryTerrainElevation = () => (looks++, 410);
+    const synced = (east: number, r: number, on = line) => ((looks = 0), route(on, 0.3), B.syncRoute([line[1][0] + east / 75400, line[1][1]], r), looks > 0);
+    eq([synced(0, 420), synced(130, 420), synced(125, 460), synced(125, 460), synced(300, 460), synced(300, 460, [...line].reverse())],
+      [true, false, true, false, true, true], 'worked out again when it would not reach 1.1 radii, or for other lines');
+    map.queryTerrainElevation = () => 410;
+    ROUTE_FC.features = [];
     const toggle3d = (on: boolean) => ((prefs.buildings3d = on), settingChanged({ buildings3d: on }), flush());
     const setHidden = (hidden: boolean) => ((doc.hidden = hidden), (listeners.get('visibilitychange') ?? []).forEach((f) => f()), flush());
     const drain = async (keep = new Set<string>(), wk = workers.at(-1)!) => {
