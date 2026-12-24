@@ -5,12 +5,45 @@ import numpy as np
 PROFILE = "https://api3.geo.admin.ch/rest/services/profile.json?distinct_points=true&nb_points=2&sr=2056"
 
 
+# Switzerland's own grid (LV95), as swisstopo's "Formeln und Konstanten" has it: Bessel's ellipsoid, the oblique cylinder through Bern, and the way from there to WGS84.
+_A, _E2, _WA, _WE2 = 6377397.155, 0.006674372230614, 6378137.0, 0.00669437999014
+_E, _SHIFT = math.sqrt(_E2), np.array([674.374, 15.056, 405.346])
+_B0, _L0 = math.radians(46 + 57 / 60 + 8.66 / 3600), math.radians(7 + 26 / 60 + 22.5 / 3600)
+_R, _TURN = _A * math.sqrt(1 - _E2) / (1 - _E2 * math.sin(_B0) ** 2), math.sqrt(1 + _E2 / (1 - _E2) * math.cos(_B0) ** 4)
+_b0 = math.asin(math.sin(_B0) / _TURN)
+_iso = lambda b: np.log(np.tan(np.pi / 4 + b / 2))
+_K = float(_iso(_b0) - _TURN * _iso(_B0) + _TURN * _E * math.atanh(_E * math.sin(_B0)))
+
+
+def _space(lon, lat, h, a, e2):
+    n = a / np.sqrt(1 - e2 * np.sin(lat) ** 2)
+    return np.stack([(n + h) * np.cos(lat) * np.cos(lon), (n + h) * np.cos(lat) * np.sin(lon), (n * (1 - e2) + h) * np.sin(lat)], -1)
+
+
+def _angles(x, a, e2):
+    p = np.hypot(x[..., 0], x[..., 1])
+    lat = np.arctan2(x[..., 2], p * (1 - e2))
+    for _ in range(5): lat = np.arctan2(x[..., 2] + e2 * a / np.sqrt(1 - e2 * np.sin(lat) ** 2) * np.sin(lat), p)
+    return np.arctan2(x[..., 1], x[..., 0]), lat
+
+
 def metres(lon, lat):
-    """LV95, by swisstopo's formula: a metre in the plan is a metre there."""
-    p, l = (np.asarray(lat) * 3600 - 169028.66) / 10000, (np.asarray(lon) * 3600 - 26782.5) / 10000
-    e = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3
-    n = 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3
-    return e, n
+    """LV95, to the millimetre: a metre in the plan is a metre there. (The height in between is that of the middle of the country: it moves nothing.)"""
+    l, b = _angles(_space(np.radians(np.asarray(lon, float)), np.radians(np.asarray(lat, float)), 550.0, _WA, _WE2) - _SHIFT, _A, _E2)
+    b, l = 2 * (np.arctan(np.exp(_TURN * _iso(b) - _TURN * _E * np.arctanh(_E * np.sin(b)) + _K)) - np.pi / 4), _TURN * (l - _L0)
+    y = np.arctan2(np.sin(l), math.sin(_b0) * np.tan(b) + math.cos(_b0) * np.cos(l))
+    x = np.arctanh(math.cos(_b0) * np.sin(b) - math.sin(_b0) * np.cos(b) * np.cos(l))
+    return 2600000 + _R * y, 1200000 + _R * x
+
+
+def degrees(e, n):
+    """Longitude and latitude (WGS84) of places in LV95."""
+    l, b = (np.asarray(e, float) - 2600000) / _R, 2 * (np.arctan(np.exp((np.asarray(n, float) - 1200000) / _R)) - np.pi / 4)
+    s = np.arcsin(math.cos(_b0) * np.sin(b) + math.sin(_b0) * np.cos(b) * np.cos(l))
+    lon, lat = _L0 + np.arctan2(np.sin(l), math.cos(_b0) * np.cos(l) - math.sin(_b0) * np.tan(b)) / _TURN, s
+    for _ in range(8): lat = 2 * np.arctan(np.exp((_iso(s) - _K) / _TURN + _E * np.arctanh(_E * np.sin(lat)))) - np.pi / 2
+    lon, lat = _angles(_space(lon, lat, 500.0, _A, _E2) + _SHIFT, _WA, _WE2)
+    return np.degrees(lon), np.degrees(lat)
 
 
 def land(places, at_once=2000):
