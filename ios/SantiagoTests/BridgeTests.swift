@@ -259,8 +259,8 @@ struct BridgeTests {
             i.each(at: CLLocationCoordinate2D(latitude: lat, longitude: lon), room: 2) { s in if f.pieces[s.piece].way == way, s.beside < best { (best, found) = (s.beside, s.height) } }
             #expect(abs(found - height) < off, "\(found) for \(height)")
         }
-        // A bridge ends at the land, not at its abutment some metres before: a motorway in Basel is led on by 5 m (swisstopo's height service has 259.5 m there). A staircase that would go on through a house is as the survey has it.
-        for (id, lon, lat, height) in [(0x7BA6B00A, 7.61336875, 47.55893375, 259.5), (0x1E416D49, 8.57524325, 47.41466975, 429.97)] as [(UInt32, Double, Double, Double)] {
+        // A bridge ends at the land, not at its abutment some metres before: a motorway in Basel is led on by 6 m (swisstopo's height service has 259.8 m there). A staircase that would go on through a house is as the survey has it.
+        for (id, lon, lat, height) in [(0x7BA6B00A, 7.6133635, 47.558942, 259.8), (0x1E416D49, 8.57524325, 47.41466975, 429.97)] as [(UInt32, Double, Double, Double)] {
             let piece = try #require(f.pieces.first { $0.id == id }), end = f.points[piece.points.upperBound - 1], at = BridgeFile.place(end), metre = 111_320.0
             #expect(!piece.goesOn.last && hypot((at.longitude - lon) * metre * cos(lat * .pi / 180), (at.latitude - lat) * metre) < 0.3, "\(id)")
             #expect(Double(end.z) / 100 > height - 0.3 && Double(end.z) / 100 < height + 0.7, "\(end.z)")

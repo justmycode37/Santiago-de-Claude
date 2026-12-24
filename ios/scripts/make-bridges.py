@@ -35,8 +35,12 @@ MARGIN = {RAIL: 0.8, NARROW: 0.6, MOTORWAY: 0.5, ROAD: 0.45, LANE: 0.35, PATH: 0
 LOW, HIGHEST = -0.3, 1.1
 # Metres an end may hang over the land (`BridgeMesh.most`: up to there the app brings it down), and how far it is led on to where the land comes up to it.
 HANGS, REACH = 2.5, 15
+# Roads and rails do not dive to their bank: from here on (their last 9 m would fall by a tenth more) they are led on, too, where the land reaches their height within so many metres.
+DIVES, SOON = 0.65, 8
+# Metres of room a road or a railway below has at least, or it is taken for one that meets this one.
+ROOM = 4.5
 # Ends that stay as they are though nothing in the data says so, by the piece's first eight digits and its end (0, 1): looked at one by one, with one word why.
-BY_EYE = {("67F56A09", 0): "motorway", ("B7E8B95D", 0): "ramp", ("BDC97270", 0): "bend", ("CC3E829B", 1): "house"}
+BY_EYE = {("67F56A09", 0): "motorway", ("B7E8B95D", 0): "ramp", ("BDC97270", 0): "bend", ("CC3E829B", 1): "house", ("BEF355FC", 0): "roundabout", ("DFCAEC1E", 1): "bend"}
 # What became of each hanging end the land comes up to: piece, end, its place in the survey (LV95), metres it is led on (0: left), and its kind or the word why not. `prove-bridges.py` reads it.
 ENDS, KIND_NAMES = ROOT / "ios/scripts/bridge-ends.json", ["rail", "narrow", "motorway", "road", "lane", "path", "stairs", "tram"]
 GAP, STEP, HIGH, TURN = 3.0, 4.0, 2.0, math.cos(math.radians(30))
@@ -374,7 +378,7 @@ def joins(kinds, widths, lines):
 
 def led_on(ids, kinds, widths, lines, joined):
     """The survey ends a bridge at its abutment, the land's model has a slope there: between them there is a hole of some metres. Ends that hang over the land are led on, as steep as they are, to where the land
-    crosses their height. When in doubt an end stays as it is: a short gap is better than a deck through a house. So do those the land does not come up to, and those with a word in `bridge-ends.json`.
+    crosses their height; those of roads and rails already when they hang so little that the app would bring them down. When in doubt an end stays as it is: a short gap is better than a deck through a house. So do those the land does not come up to, and those with a word in `bridge-ends.json`.
     - Returns: by piece and end (0, 1), the metres"""
     from scipy.spatial import cKDTree
     ends = []
@@ -386,14 +390,23 @@ def led_on(ids, kinds, widths, lines, joined):
     over = ends[:, 4] - land(ends[:, 2:4])
     print(f"{len(ends)} ends meet the land, for {np.isnan(over).sum()} of them it has no height")
     # (the service answers in steps of 2 m: near the limit it is asked for what lies between them)
-    near = np.flatnonzero(over > HANGS - 1.5)
+    near = np.flatnonzero(over > -1)
     over[near] = ends[near, 4] - surface(ends[near, 2:4])
-    hang = ends[over > HANGS]
+    ways = np.array(kinds)[ends[:, 0].astype(int)]
+    rides = (ways != PATH) & (ways != STAIRS)
+    these = over > np.where(rides, DIVES, HANGS)
+    hang, over, rides = ends[these], over[these], rides[these]
     t = np.arange(REACH + 1)
     under = surface((hang[:, None, 2:4] + hang[:, None, 5:7] * t[None, :, None]).reshape(-1, 2)).reshape(len(hang), -1)
     high = under - hang[:, 4:5] - hang[:, 7:8] * t
-    comes = high >= -0.6
-    comes[:, 0] = False
+    # The metre at which each is led to the land, 0: none. Where it is all but level with them; or where it is 0.6 m lower, if that is not much further on.
+    def first(low):
+        c = high >= low
+        c[:, 0] = False
+        return np.where(c.any(1), c.argmax(1), 99)
+    last, level = first(-0.6), first(-0.1)
+    last = np.where(rides & (level <= np.maximum(SOON, last + 3)) & (level <= REACH), level, last)
+    last[(last == 99) | (over <= HANGS) & ((last > SOON) | (high[np.arange(len(hang)), np.minimum(last, REACH)] < 0.5 - over))] = 0
     P, of = [], []
     for i, l in enumerate(lines):
         p, _, _ = stations(l, 1.0)
@@ -416,28 +429,29 @@ def led_on(ids, kinds, widths, lines, joined):
         ring = strip(a, h[5:7], by, widths[i])
         # (what runs across at the deck's own height is the road along the bank)
         for what, at in crossed(ring, a, a + h[5:7] * by, things(ring)):
-            if what == "house" or np.interp(at - 0.3, t, u) < -2.5: return what
+            if what == "house" or what != "water" and -ROOM < np.interp(at - 0.3, t, u) < -2.5: return what
 
-    up = np.flatnonzero(comes.any(1))
-    last = comes[up].argmax(1)
+    up = np.flatnonzero(last)
+    last = last[up]
     # (between two metres the land is not straight either: it is looked at every 5 cm, and the end is just before it, for at a cliff the 3 cm the file rounds by are half a metre of height)
     a = last[:, None] - 1 + np.arange(21) / 20
     fine = surface((hang[up, None, 2:4] + hang[up, None, 5:7] * a[:, :, None]).reshape(-1, 2)).reshape(a.shape) - hang[up, 4:5] - hang[up, 7:8] * a
     found = [(hang[n], high[n], a[j, max(0, (fine[j] > 0).argmax() - 2)] if (fine[j] > 0).any() else a[j, -1]) for j, n in enumerate(up)]
     with ThreadPoolExecutor(4) as p:
         words = list(p.map(lambda f: why_not(*f), found))
-    grows = collections.Counter()
+    grows = collections.defaultdict(list)
     for (h, _, by), w in zip(found, words):
-        if not w: grows[int(h[0])] += by
+        if not w: grows[int(h[0])].append((by, int(h[1])))
     out, rows = {}, []
     for (h, _, by), w in zip(found, words):
         i, e = int(h[0]), int(h[1])
-        if not w and grows[i] > h[8]: w = "short"
+        # (one that would more than double: only its shorter end, if that alone is not too long either)
+        if not w and sum(g[0] for g in grows[i]) > h[8] and (by > h[8] or (by, e) != min(grows[i])): w = "short"
         by = max(0.1, round(by, 2))
         if not w: out[i, e] = by
         rows.append([ids[i][:8], e, round(h[2], 1), round(h[3], 1), 0 if w else by, w or KIND_NAMES[kinds[i]]])
     ENDS.write_text("[\n" + ",\n".join(json.dumps(r) for r in sorted(rows)) + "\n]\n")
-    print(f"{len(hang)} hang more than {HANGS} m over it, to {len(found)} it comes up within {REACH} m; {len(out)} are led on, by {np.median(list(out.values())):.1f} m and at most {max(out.values()):.1f}; left: "
+    print(f"{(over > HANGS).sum()} hang more than {HANGS} m over it, {(over <= HANGS).sum()} of roads and rails more than {DIVES}; to {len(found)} it comes up within {REACH} or {SOON} m; {len(out)} are led on, by {np.median(list(out.values())):.1f} m and at most {max(out.values()):.1f}; left: "
           + ", ".join(f"{n} {w}" for w, n in collections.Counter(r[5] for r in rows if not r[4]).most_common()))
     for (i, e), by in out.items():
         q = lines[i] if e else lines[i][::-1]
