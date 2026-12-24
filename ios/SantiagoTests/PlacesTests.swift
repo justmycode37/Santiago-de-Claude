@@ -171,17 +171,64 @@ final class PlacesTests: XCTestCase {
     func testTheCardSaysAllThatIsKnownOfAPlaceOnTheMap() {
         var x = MapPlaceDetails()
         (x.a, x.h, x.p, x.u) = ("Neuengasse 15, 3011 Bern", "Mo-Fr 08:00-17:00", "+41 31 000 00 00;+41 79 1", "https://www.example.ch/page")
-        (x.f, x.pr, x.ft, x.w, x.tw, x.e, x.c, x.k) = ("yes", "CHF 1.00", "Shower CHF 5.00", "yes", "yes", 1, 1, "customers")
+        (x.f, x.pr, x.ft, x.w, x.tw, x.e, x.c, x.k) = ("yes", "CHF 1.00", "Free for customers.", "yes", "yes", 1, 1, "customers")
         (x.l, x.d, x.o, x.s) = ("-1", "Beside the lift", "Stadt Bern", 1)
         let info = card(x).info ?? [:], d = PlaceDetails.from(info: info)
         XCTAssertEqual(d.facts, ["Fee CHF 1.00", "Wheelchair accessible", "Wheelchair toilet", "Eurokey", "Baby changing", "Customers only"])
-        XCTAssertEqual([d.fee, d.floor, d.about, d.runBy, d.source], ["Shower CHF 5.00", "-1", "Beside the lift", "Stadt Bern", "Stadt Bern"])
+        XCTAssertEqual([d.fee, d.floor, d.about, d.runBy, d.source], ["Free for customers.", "−1", "Beside the lift", "Stadt Bern", "Stadt Bern"])
         XCTAssertEqual([d.phone, d.website, d.weekLines.first], ["+41 31 000 00 00", "https://www.example.ch/page", "Monday: 08:00–17:00"])
         // every key it is given says something on the card; the address is the card's own (`PlaceCardInfo.address`)
         for key in info.keys where key != PlaceInfo.address {
             XCTAssertNotEqual(PlaceDetails.from(info: info.filter { $0.key != key }), d, "\(key) is not shown")
         }
         XCTAssertEqual(info[PlaceInfo.address], x.a)
+    }
+
+    /// The words are those of the data (`map-places/`).
+    func testAFeeIsSaidOnce() {
+        func said(_ f: String, _ price: String?, _ words: String?, eurokey: Bool = true) -> [String] {
+            var x = MapPlaceDetails()
+            (x.f, x.pr, x.ft, x.e) = (f, price, words, eurokey ? 1 : nil)
+            let d = PlaceDetails.from(info: card(x).info ?? [:])
+            return d.facts.filter { $0 != "Eurokey" } + [d.fee]
+        }
+        // no more than the price and the key, which stand at the top
+        for words in ["Fr. 1.-- oder Eurokey", "Gebühr Fr. 1.-- oder Eurokey", "Gebühr Fr. 1.--.", "Fr. 1.-, mit Eurokey gratis", "Fr. 1.-, Eurokey Gratis", "Eurokey oder Fr. 1.--"] {
+            XCTAssertEqual(said("yes", "CHF 1.00", words), ["Fee CHF 1.00", ""], words)
+        }
+        // more than that, or another price: the words of who runs it, and no price at the top
+        for words in ["Gebühr Fr. 1.--. Behinderten-WC nur mit Eurokey", "Gebühr Fr. 1.--. Pissoir gratis.", "Fr. 2.-- oder Eurokey", "Fr. 1.50 oder Eurokey"] {
+            XCTAssertEqual(said("yes", "CHF 1.00", words), [words], words)
+        }
+        XCTAssertEqual(said("yes", "CHF 1.00", "Fr. 1.-- oder Eurokey", eurokey: false), ["Fr. 1.-- oder Eurokey"], "the key is said nowhere else")
+        // no price in them: they add to the one at the top
+        for words in ["Free for customers.", "Geöffnet 24h. Behinderten-WC ohne Eurokey von 06.00-22.00 Uhr."] {
+            XCTAssertEqual(said("yes", "CHF 1.00", words), ["Fee CHF 1.00", words])
+        }
+        let some = "Behinderten-WC Fr. 1.-- oder Eurokey, Multifunktions-WC gratis"
+        XCTAssertEqual(said("mixed", "CHF 1.00", some), ["Partly free", some])
+        XCTAssertEqual(said("yes", "CHF 1.50", nil), ["Fee CHF 1.50", ""])
+    }
+
+    func testHoursAreSaidOnce() {
+        func about(_ hours: String?, _ about: String) -> String {
+            var x = MapPlaceDetails()
+            (x.h, x.d) = (hours, about)
+            return PlaceDetails.from(info: card(x).info ?? [:]).about
+        }
+        let week = "Mo-Fr 08:00-17:00"
+        for words in ["Mo. - Fr. 08:00 - 17:00 Uhr", "Montag - Freitag, 08.00 Uhr - 12.00 Uhr, 13.00 Uhr - 17.00 Uhr", "Öffnungszeiten 05:00 – 21:30 Uhr"] {
+            XCTAssertEqual(about(week, words), "", words)
+            XCTAssertEqual(about(nil, words), words, "said nowhere else")
+            XCTAssertEqual(about("Zeitweise öffentlich", words), words, "hours that cannot be read say something else")
+            XCTAssertEqual(about(week, "Beim Empfang · \(words)"), "Beim Empfang")
+        }
+        for words in ["Selbstbedienung. Ab 18.00 Uhr Zutritt nach Anruf.", "17.09.2005", "Mo-Fr"] { XCTAssertEqual(about(week, words), words) }
+    }
+
+    func testTheSignOfAFloor() {
+        XCTAssertEqual(["-1", "0", "-1;0;1", "-0.5", "0; -1", "", "0;-1;-2;-3;…"].map { PlaceNotes.floors($0, isRightToLeft: false) }, ["−1", "0", "−1, 0, 1", "−0.5", "0, −1", "", "0, −1, −2, −3, …"])
+        XCTAssertEqual(PlaceNotes.floors("-1", isRightToLeft: true), SignedNumber.kept("−1", isRightToLeft: true))
     }
 
     func testAFeeForSomeOfTheToilets() {

@@ -37,7 +37,8 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
         if let c = info[PlaceInfo.cuisine], !c.isEmpty { d.summary = c.prefix(1).uppercased() + c.dropFirst() }
         d.wheelchair = wheelchairWords[info[PlaceInfo.wheelchair] ?? ""] ?? ""
         d.facts = (info[PlaceInfo.facts] ?? "").split(separator: "\n").map(String.init)
-        (d.fee, d.floor, d.about) = (info[PlaceInfo.fee] ?? "", info[PlaceInfo.floor] ?? "", info[PlaceInfo.about] ?? "")
+        (d.fee, d.floor, d.about) = (info[PlaceInfo.fee] ?? "", PlaceNotes.floors(info[PlaceInfo.floor] ?? ""), info[PlaceInfo.about] ?? "")
+        if !lines.isEmpty { d.about = PlaceNotes.withoutHours(d.about) }
         (d.runBy, d.source) = (info[PlaceInfo.runBy] ?? "", info[PlaceInfo.source] ?? "")
         if let photo = info[PlaceInfo.image], !photo.isEmpty { d.photo = photo; d.photoIsLogo = info[PlaceInfo.photoIsLogo] == "1" }
         else if let logo = info[PlaceInfo.logo], !logo.isEmpty { d.photo = logo; d.photoIsLogo = true }
