@@ -28,5 +28,11 @@ final class CardSwipeTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
         XCTAssertTrue(app.buttons["Directions"].firstMatch.waitForNonExistence(timeout: 10))
         XCTAssertTrue(list.waitForExistence(timeout: 10) && list.isHittable)
+        sleep(1)
+        row.tap() // (the list takes taps again, and so does the button at the foot of the card)
+        XCTAssertTrue(app.buttons["Directions"].firstMatch.waitForExistence(timeout: 10))
+        sleep(2)
+        app.buttons["Directions"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Directions"].firstMatch.waitForNonExistence(timeout: 10))
     }
 }

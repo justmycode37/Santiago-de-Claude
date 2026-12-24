@@ -33,7 +33,7 @@ Each hook shows nothing while its add-on is off.
 
 As [design.md](design.md) has it: large headings, space in place of lines and boxes, rows of words with no icon where the words say it.
 A card's head and its one filled button ("Ski here", "Directions") stay; what scrolls between them blurs out at the edges (`OutdoorCard`,
-`outdoorEdges`). Colour is information only: the difficulty of runs and trails, the green field of a signed route's number, closed lifts.
+`cardHead`). Colour is information only: the difficulty of runs and trails, the green field of a signed route's number, closed lifts.
 The accent is for what is chosen or can be tapped, for an open lift, and for a hike's trail and heights. Signs on the map are plain
 symbols on a card's ground, as places are; the open one is in the accent.
 

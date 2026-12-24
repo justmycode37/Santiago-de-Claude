@@ -18,7 +18,10 @@ struct OutdoorCard<Head: View, Content: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .opacity(app.isPeeking ? 0 : 1)
-        .outdoorEdges(head: head) { if let main, !app.isPeeking { OutdoorMainButton(main: main) } }
+        .softEdges()
+        .safeAreaBar(edge: .bottom, spacing: 0) { if let main, !app.isPeeking { OutdoorMainButton(main: main) } }
+        .cardHead(head)
+        .ownHeader()
         .accessibilityAction(.escape, onClose)
     }
 }
@@ -26,16 +29,6 @@ struct OutdoorCard<Head: View, Content: View>: View {
 extension OutdoorCard where Head == SheetHeader<EmptyView> {
     init(title: Text, subtitle: Text? = nil, main: OutdoorMain? = nil, onClose: @escaping () -> Void, @ViewBuilder content: @escaping () -> Content) {
         self.init(main: main, onClose: onClose, head: { SheetHeader(title, subtitle: subtitle, onClose: onClose) }, content: content)
-    }
-}
-
-extension View {
-    /// What scrolls blurs out softly under what stays: a head, and perhaps a button at the foot.
-    func outdoorEdges(@ViewBuilder head: () -> some View, @ViewBuilder foot: () -> some View = { EmptyView() }) -> some View {
-        softEdges()
-            .safeAreaBar(edge: .top, spacing: 0, content: head)
-            .safeAreaBar(edge: .bottom, spacing: 0, content: foot)
-            .ownHeader()
     }
 }
 
