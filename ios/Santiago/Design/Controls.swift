@@ -52,7 +52,8 @@ struct ChipStyle: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.felt(haptic).buttonStyle(ChipLook(on: on)) }
 }
 
-private struct ChipLook: ButtonStyle {
+/// How it looks alone, for a `Menu`: what is chosen in it is felt.
+struct ChipLook: ButtonStyle {
     let on: Bool
     @Environment(\.isEnabled) private var isEnabled
 
@@ -175,7 +176,7 @@ struct PressFade: PrimitiveButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.felt().buttonStyle(PressFadeLook()) }
 }
 
-/// How it looks alone, for a `Menu`: the system answers for that.
+/// How it looks alone, for a `Menu` or a link.
 struct PressFadeLook: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
