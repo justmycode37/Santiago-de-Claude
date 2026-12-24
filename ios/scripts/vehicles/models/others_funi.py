@@ -1,4 +1,4 @@
-"""Funiculars with a look of their own, and the Dolder rack railway. A car lies along its slope, and its front is where it is going: so all of them look the same uphill and down."""
+"""Funiculars with a look of their own, and the Dolder rack railway. A car lies along its slope, and its front is the end uphill, whichever way it goes (`VehicleMake.facesUp`)."""
 import numpy as np
 from kit import vehicle, shade, mix, shape as S
 from .others_parts import skin, house, compartments, prism, railing, tube
@@ -51,11 +51,12 @@ def platforms(v, name, L, paint, roof, deck, W=2.2, H=3.15, z0=0.62, inside=1.35
     c.doors = [round(a + 0.14 + wide * (k + 0.5), 2) for k in range(n)]
     for q in (c.front, c.rear): q.fill(paint); q.band(0, z0 + 0.16, DARK); q.rect(-w + 0.12, z0 + 0.3, w - 0.12, rail - 0.12, '#ffffff', width=0.02, alpha=0.55); q.windows(-w + 0.16, w - 0.16, sill, 2.62, count=3, gap=0.08, r=0.04, frame=0.02)
     if sign: s.rect(a - 0.1, 2.72, b + 0.1, H - 0.04, sign)
-    c.roof.fill(deck)
+    c.roof.fill(roof)
     floor = z0 + 0.3; skin(c, [(0, w * 0.93, z0 + 0.05, floor), (0.06, w * 0.98, z0, floor), (L - 0.06, w * 0.98, z0, floor), (L, w * 0.93, z0 + 0.05, floor)], [(w * 0.92, z0), (w * 0.98, z0 + 0.1), (w * 0.98, floor)], radius=0, n=1, main=True)
     for q, e in ((0, inside), (L, L - inside)):
         for box in ((min(q, q + (0.07 if q == 0 else -0.07)), max(q, q + (0.07 if q == 0 else -0.07)), -w * 0.93, w * 0.93), *((min(q, e), max(q, e), min(k * w * 0.98, k * w * 0.92), max(k * w * 0.98, k * w * 0.92)) for k in (-1, 1))): P, F = S.box(*box, floor - 0.02, rail, 0); c.painted(P, F, roof_from=2)
     house(c, a, b, w * 0.97, floor - 0.05, H - tall + 0.05, 0.04, 0.04)
+    for q, e in ((0.07, a), (b, L - 0.07)): P, F = S.box(q, e, -w * 0.92, w * 0.92, floor, floor + 0.02); c.add(P, F, deck)
     # the roof: arched across, and rising a little over the platforms
     up = 0.10; st = [(-over, w * 0.9, H - tall + up, H - 0.06 + up), (a * 0.6, w * 1.02, H - tall, H), (L - a * 0.6, w * 1.02, H - tall, H), (L + over, w * 0.9, H - tall + up, H - 0.06 + up)]
     skin(c, st, [(w, H - tall), (w, H - tall + 0.06), (w * 0.72, H - 0.07, 0.2), (0, H)], radius=0.05, n=2, colour=roof)
@@ -66,7 +67,37 @@ def platforms(v, name, L, paint, roof, deck, W=2.2, H=3.15, z0=0.62, inside=1.35
 
 # -- Zürich
 @vehicle('others-polybahn', px=90)
-def polybahn(v): platforms(v, 'car', 8.8, '#d3231d', '#c4231e', '#59504a', panes=5, sign='#efe6cf', over=0.15, inside=1.45)
+def polybahn(v):
+    """Its front is the end uphill, an open platform under the roof; the end towards Central is closed. Its walls stand upright on a slope of 24 %, and its compartments and their windows go up in steps."""
+    RED, LINE, K, W, H, Z = '#cf2027', '#ffffff', 0.24, 2.2, 3.45, 0.85; w = W / 2; c = v.car('car', 8.8, W, H, 0.42); s = c.side; A, B, D = 0.05, 6.45, 7.95
+
+    def up(P): P = np.array(P, float); P[:, 0] += K * P[:, 2]; return P
+    def pane(q, u0, u1, z0, z1, by=0.0, **k):
+        """Upright at its sides, level above and below: `u` metres along the track, z0 and z1 at `by`."""
+        at = [(u0, z0), (u1, z0), (u1, z1), (u0, z1)]; q.poly([(u + K * z, z - K * (u - by)) for u, z in at], **k)
+    s.fill(RED); step = (B - 1.62) / 4; groups = [(0.12, 1.56)] + [(1.62 + i * step, 1.62 + (i + 1) * step) for i in range(4)]
+    for a, b in groups:
+        m = (a + b) / 2; pane(s, a, b, 0.4, 3.02, by=a, colour=shade(RED, 0.9))
+        for x0, x1 in ((a + 0.05, m - 0.03), (m + 0.03, b - 0.05)):
+            pane(s, x0, x1, 1.86, 2.98, by=a, colour=GLASS, glass=1); pane(s, x0 + 0.05, x1 - 0.05, 1.12 + K * (x0 - a), 1.74, by=a, colour=LINE, width=0.02, alpha=0.6)
+        c.doors.append(round(m + K * 1.8, 2))
+    pane(s, B + 0.1, D - 0.1, 1.05 + K * 0.7, 1.72 + K * 0.7, by=B, colour=LINE, width=0.02, alpha=0.6); c.doors = c.doors[1:]; s.band(0, Z + 0.02, '#5d6266')
+    for q in (c.front, c.rear): q.fill(RED); q.rect(-w + 0.12, 0.98, w - 0.12, 1.70, LINE, width=0.02, alpha=0.6); q.band(0, Z + 0.02, '#5d6266')
+    c.rear.windows(-w + 0.1, w - 0.1, 1.86, 3.0, count=3, gap=0.07, r=0.03, frame=0); c.front.windows(-w + 0.2, w - 0.2, 2.02, 2.72, count=3, gap=0.09, r=0.03, frame=0); c.front.circle(0, 2.98, 0.13, '#e8dfc4'); [c.front.circle(k * 0.2, 3.13, 0.06, BLACK) for k in (-1, 1)]
+    c.roof.fill('#cb1f27')
+    # the frame under it all, the closed part, the platform's three walls
+    P, F = S.box(A, D, -w * 0.97, w * 0.97, 0.45, Z, 0, foot=True); P = up(P); c.shell = (P, F); c.nose = c.tail = True; c.painted(P, F, roof_from=0.9)
+    P, F = S.box(A, B, -w, w, Z, 3.2); c.painted(up(P), F, roof_from=0.9)
+    for q in ((D - 0.07, D, -w, w), (B, D, -w, -w + 0.06), (B, D, w - 0.06, w)): P, F = S.box(*q, Z, 1.86); c.painted(up(P), F, roof_from=2)
+    P, F = S.box(B, D - 0.05, -w + 0.05, w - 0.05, Z, Z + 0.02); c.add(up(P), F, '#6b5a4c')
+    for a, b in (((D - 0.03, -w, 1.88), (D - 0.03, w, 1.88)), *(((B, k * (w - 0.03), 1.88), (D, k * (w - 0.03), 1.88)) for k in (-1, 1))): P, F = S.bar(a, b, 0.08, 0.05); c.add(up(P), F, '#4a1d20')
+    # the roof reaches over the platform; boards along both of its edges
+    prof = S.rounded([(0, 3.14), (w * 1.04, 3.14), (w * 1.04, 3.2), (w * 0.66, 3.37, 0.2), (0, H)], 0, 2)
+    for l, pr in ((0, prof), (1, S.rounded([(0, 3.14), (w * 1.04, 3.14), (w * 1.04, 3.2), (0, H)], 0, 1))): P, F = S.loft([(x, S.ring(pr, 1, 3.14, H, 3.14, H)) for x in (A - 0.12, D + 0.02)]); c.add(up(P), F, '#cb1f27', lods=(l,))
+    for k in (-1, 1): P, F = S.box(1.5, 6.1, k * w * 1.07 - 0.03, k * w * 1.07 + 0.03, 3.08, 3.42, foot=True); c.add(up(P), F, '#efe7d2', lods=(0, 1))
+    P, F = S.box(B + 0.02, D - 0.05, -w + 0.08, w - 0.08, 3.10, 3.135, foot=True); c.add(up(P), F, '#d9d6cd')
+    c.lamps([(0.74, 0.66)], r=0.09); c.lamps([(0.74, 0.66)], r=0.09, front=False); c.under(0.6, D - 0.3, wide=1.6, z=0.3)
+    for x in (2.0, D - 1.7): c.bogie(x, base=1.3, wheel=0.62, gauge=0.955, outside=False)
 
 
 @vehicle('others-rigiblick', px=90)
