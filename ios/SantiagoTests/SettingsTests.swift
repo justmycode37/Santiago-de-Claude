@@ -87,6 +87,13 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(SettingsStore(defaults: d).settings.liveVehicles)
         store.settings.liveVehicles = true
         XCTAssertTrue(SettingsStore(defaults: d).settings.liveVehicles)
+        // (only a yes says that it was chosen)
+        for no in ["false", "null", "7"] {
+            d.set(Data("{\"liveVehicles\":false,\"liveIsChosen\":\(no)}".utf8), forKey: SettingsStore.key)
+            XCTAssertTrue(SettingsStore(defaults: d).settings.liveVehicles, no)
+        }
+        d.set(Data(#"{"liveVehicles":false,"liveIsChosen":true}"#.utf8), forKey: SettingsStore.key)
+        XCTAssertFalse(SettingsStore(defaults: d).settings.liveVehicles)
     }
 
     func testFirstLayersAreEventsToiletsAndWater() {

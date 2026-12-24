@@ -100,7 +100,7 @@ struct Settings: Codable, Equatable, Sendable {
         if let hidden = try? c.decodeIfPresent([String].self, forKey: .mapHidden) {
             mapHidden = MapGroup.allCases.map(\.rawValue).filter(hidden.contains)
         }
-        liveVehicles = c.contains(.liveIsChosen) ? v(.liveVehicles, d.liveVehicles) : d.liveVehicles
+        liveVehicles = v(.liveIsChosen, false) ? v(.liveVehicles, d.liveVehicles) : d.liveVehicles
         map3d = v(.map3d, d.map3d); twoFingerTurn = v(.twoFingerTurn, d.twoFingerTurn)
         alightBuzz = v(.alightBuzz, d.alightBuzz); tripNotice = v(.tripNotice, d.tripNotice)
         haptics = v(.haptics, d.haptics)
