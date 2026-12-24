@@ -21,7 +21,8 @@ final class TrafficPart: WorldPart {
     static var isOff = false
 
     /// How much of the vehicles this draws, 0…1.
-    var share: Double { program == nil || Self.isOff ? 0 : blend() }
+    var share: Double { canDraw ? blend() : 0 }
+    var canDraw: Bool { program != nil && !Self.isOff }
 
     func drive(_ t: Traffic) {
         if t.hasChanged || traffic !== t && !t.coaches.isEmpty { isNew = true }

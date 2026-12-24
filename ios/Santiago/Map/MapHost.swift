@@ -1185,6 +1185,8 @@ final class MapHost: NSObject {
 
     /// The world's ground has another height now: what stands on it goes along.
     func heightsChanged() { placeMarkers(); if !isMoving { hideSoon(); for s in surfaces { s.layer?.heightsChanged() } } }
+    /// The world draws more or less of the vehicles than a frame ago (`MapWorld.drives`): said in the middle of that frame, also while the map moves.
+    func drivesChanged() { for s in surfaces { s.layer?.drivesChanged() } }
     /// Finer land has come where the map's middle is.
     func middleMoved() { if !isMoving, !isHeld { settleSoon() } }
 

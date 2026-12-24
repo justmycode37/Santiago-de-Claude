@@ -10,7 +10,7 @@ nonisolated final class Traffic {
         private var rearWidth: SIMD4<Float>, frontHeight: SIMD4<Float>
         /// The line's colour, 0xRRGGBB, and in the top byte how much of it is there (255: all).
         var colour: UInt32
-        /// Bits: `cabFront` …
+        /// Bits: `cabFront` … `aside`: it steps back from the one that is followed, a quarter of it is there; `faded`: it has not been heard of, half of it is.
         var flags: UInt32
         /// How much nearer to the eye than it is it counts as being, metres (`WorldContext.before`).
         var before: Float
@@ -30,7 +30,7 @@ nonisolated final class Traffic {
             (self.colour, self.flags, self.before, self.link, self.doors) = (colour, flags, before, link, doors)
         }
 
-        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4
+        static let cabFront: UInt32 = 1, cabRear: UInt32 = 2, disc: UInt32 = 4, aside: UInt32 = 8, faded: UInt32 = 16
     }
     /// What the places are measured from: somewhere near the camera.
     private(set) var zero = LocalFrame(CLLocationCoordinate2D(latitude: 46.8, longitude: 8.2))

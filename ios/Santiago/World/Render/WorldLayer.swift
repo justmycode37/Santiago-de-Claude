@@ -127,7 +127,7 @@ final class WorldMap: MapWorld {
         r.add(lines)
         r.add(traffic)
         traffic.blend = { [weak r] in r?.blend ?? 0 }
-        traffic.gives = { [weak host] in DispatchQueue.main.async { host?.heightsChanged() } }
+        traffic.gives = { [weak host] in host?.drivesChanged() }
         r.add(names)
         cover()
         Task { [weak self] in let t = await RailTunnels.loadHeights(); self?.tunnels = t }
@@ -194,9 +194,10 @@ final class WorldMap: MapWorld {
     }
 
     var drives: Double { traffic.share }
+    var takes: Bool { traffic.canDraw && renderer.context.ground?.isThere == true }
     func drive(_ t: Traffic, now: Bool) {
         traffic.drive(t)
-        if now, traffic.isNew, renderer.blend > 0 { layerNow?.setNeedsDisplay() }
+        if now, !isCovered, traffic.isNew, renderer.blend > 0 { layerNow?.setNeedsDisplay() }
     }
 
     /// (made only while somebody sees the world)

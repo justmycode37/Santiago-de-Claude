@@ -7,7 +7,7 @@ enum TrafficShader {
 
     static let source = """
     struct Coach { packed_float3 rear; float width; packed_float3 front; float height; uint colour, flags; float before, link; float4 doors; };
-    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4;
+    constant uint kCabFront = 1, kCabRear = 2, kDisc = 4, kAside = 8, kFaded = 16;
 
     struct Out {
         float4 at [[position]];
@@ -61,7 +61,7 @@ enum TrafficShader {
         float high = ring == 0 ? 0 : isRoof ? c.height : c.height - bevel;
 
         Out o;
-        o.p = a + u * at.y + r * at.x + up * high;
+        o.p = a + u * at.y + r * at.x + up * (high * t.rise);
         o.n = isRoof ? up : r * out.x + u * out.y;
         o.along = at.y; o.right = at.x; o.high = high / c.height;
         o.len = len;
@@ -69,8 +69,8 @@ enum TrafficShader {
         o.there = float(c.colour >> 24) / 255;
         o.flags = c.flags; o.doors = c.doors;
         o.at = clipOf(w, o.p);
-        // It stands on the land, whose mesh is a little off: tested that much nearer to the eye than it is.
-        o.at.z *= o.at.w / (o.at.w - min(o.at.w * 0.5, c.before));
+        // It stands on the land, whose mesh is a little off, or on tracks that do the same.
+        o.at = forward(o.at, o.p, c.before);
         return o;
     }
 
@@ -100,11 +100,11 @@ enum TrafficShader {
             // Much paler: near one of the map's greys, that of no roof and no street, with a fifth of the line's colour. A dark line and a bright one are as easy to find.
             float grey = mix(dot(c, float3(0.3, 0.59, 0.11)), w.dark > 0 ? 0.54 : 0.55, 0.75);
             c = mix(float3(grey), c, 0.2);
-            // (one strength for all, also for those that are only half there in the open)
-            there = min(there, hidden);
+            // (one strength for all, also for those that are only half there in the open; those that step back stay as faint as they are)
+            if (!(in.flags & kAside)) there = min(1.0, in.flags & kFaded ? 2 * there : there) * hidden;
         }
-        // What is only partly there covers some of a pixel's four samples: the same for all, so that nothing adds up where a train lies over itself.
-        const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}, masks[5] = {0, 0b0100, 0b0110, 0b0111, 0b1111};
+        // What is only partly there covers some of a pixel's four samples: the same for all, so that nothing adds up where a train lies over itself; the first, which roofs have, is the last to go.
+        const uint m[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5}, masks[5] = {0, 0b0100, 0b0110, 0b1110, 0b1111};
         uint2 px = uint2(in.at.xy) & 3;
         return { softly(hazed(w, c, in.p), 0.35), masks[min(4u, uint(there * 4 + (float(m[px.x + px.y * 4]) + 0.5) / 16 - 0.001))] };
     }

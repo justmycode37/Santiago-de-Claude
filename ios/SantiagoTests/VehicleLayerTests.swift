@@ -179,6 +179,35 @@ struct VehicleLayerTests {
         #expect(worst < 0.5, "\(worst) m")
     }
 
+    /// The world comes and goes in its own time: it knows them before it draws any, has them until it is gone, also on a map that lies flat already, and what the map draws gives way at once, also while the map moves.
+    @Test func theyComeAndGoWithTheWorld() async throws {
+        await start(["a": Self.at(0, 60)], zoom: 17, pitch: 45)
+        let (content, _) = try #require(layer.debugContent), world = MapHostTests.World("world")
+        #expect(await until { !parts(content).isEmpty })
+        (world.sea, world.landVersion) = (40, 1)
+        host.world = world
+        host.heightsChanged()
+        #expect(world.driven == nil)
+        world.takes = true
+        host.heightsChanged()
+        #expect(world.driven?.vehicles == 1 && layer.debugBodies == 1)
+        for d in [0.4, 1] {
+            model.setCamera(center: Self.at(0, d), duration: 0)
+            world.drives = d
+            host.drivesChanged()
+            #expect(layer.debugBodies == Float(1 - d))
+        }
+        model.setCamera(pitch: 0, duration: 0)
+        #expect(await until { host.frame.pitch == 0 })
+        model.setCamera(center: Self.at(0, 30), duration: 0)
+        #expect(await until { abs(LiveGeo.distM(host.frame.center, Self.at(0, 30))) < 1 && (world.driven?.zero).map { abs($0.metres(Self.at(0, 30)).y) < 1 } == true })
+        #expect(world.driven?.vehicles == 1 && layer.debugBodies == 0)
+        world.drives = 0
+        host.drivesChanged()
+        #expect(layer.debugBodies == 1)
+        #expect(await until { world.driven?.vehicles == 0 && !parts(content).isEmpty })
+    }
+
     /// They stand at the heights of their way, once these are known: on one that has just changed they glide there also while nothing moves. And one under the ground is not hidden by the mountain over it.
     @Test func theyTakeTheHeightsOfTheirWay() async throws {
         await start(["a": Self.at(0, 60)], mode: .rail, zoom: 17, pitch: 45)
