@@ -23,10 +23,11 @@ final class GroundPicture {
     private var coming: [(key: TileKey, layer: Int)] = []
     /// Adaptive per-frame copy cap: starts conservatively at 2 for slower iPhone blits and grows up to 6 while GPU & prepare budgets have room.
     static let minBatch = 1, startBatch = 2, maxBatch = 6
-    /// Main-thread `prepare` ceiling (seconds) for scheduling extra copies beyond the first in a single frame.
-    static let copyPrepBudget = 0.00020
+    /// Main-thread ceiling (seconds) for scheduling extra copies beyond the first in a single frame.
+    static let copyPrepBudget = 0.00015
     private(set) var batchLimit = GroundPicture.startBatch
     private(set) var lastCopied = 0
+    private var lastPrepMs = 0.0
     /// How many lost frames it knows of (`WorldRing.lost`).
     private var told = 0
     /// How high the land in a page is, and how old what was known of it then. A few are looked up again in each frame, and until its turn a page has what it had.
@@ -63,11 +64,11 @@ final class GroundPicture {
     ///   - store: whose heights say where a page is
     ///   - isBusy: the land asks for tiles in this frame: what can wait does, so that not all of it falls into one
     /// - Returns: whether another frame has to follow
-    /// Updates the adaptive per-frame copy cap from the previous frame's measured GPU duration and quality strain.
-    static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double, isLight: Bool) -> Int {
+    /// Updates the adaptive per-frame copy cap from the previous frame's measured GPU and `prepare` durations and quality strain.
+    static func nextBatchLimit(current: Int, lastCopied: Int, gpuMs: Double, prepMs: Double = 0, isLight: Bool) -> Int {
         guard lastCopied > 0 else { return current }
-        if isLight || gpuMs > 4.5 { return max(minBatch, current - 1) }
-        if gpuMs > 0, gpuMs < 3.0, lastCopied >= current { return min(maxBatch, current + 1) }
+        if isLight || gpuMs > 4.5 || prepMs > 0.35 { return max(minBatch, current - 1) }
+        if gpuMs > 0, gpuMs < 3.0, prepMs < 0.25, lastCopied >= current { return min(maxBatch, current + 1) }
         return current
     }
 
@@ -89,7 +90,7 @@ final class GroundPicture {
             coming.removeAll(keepingCapacity: true)
         }
         if lastCopied > 0 {
-            batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: lastCopied, gpuMs: ring.gpuTime * 1000, isLight: world.quality.isLight)
+            batchLimit = Self.nextBatchLimit(current: batchLimit, lastCopied: lastCopied, gpuMs: ring.gpuTime * 1000, prepMs: lastPrepMs, isLight: world.quality.isLight)
             lastCopied = 0
         }
         if heights.count > 4000 { heights.removeAll(keepingCapacity: true) }
@@ -118,8 +119,9 @@ final class GroundPicture {
         // (each layer is taken before the table is written, so this frame never reads a layer while it is being copied)
         let cap = world.quality.isLight ? min(batchLimit, Self.startBatch) : batchLimit
         var taken: Set<TileKey> = []
+        let copyStart = CACurrentMediaTime()
         while coming.count < cap {
-            if !coming.isEmpty, CACurrentMediaTime() - prepStart >= Self.copyPrepBudget { break }
+            if !coming.isEmpty, CACurrentMediaTime() - copyStart >= Self.copyPrepBudget { break }
             guard let next = maker.next(pages.wishes, excluding: taken),
                   let layer = pages.take(next.key, count: ring.frame) else { break }
             taken.insert(next.key)
@@ -128,6 +130,7 @@ final class GroundPicture {
         }
         pages.fill(frame)
         write(frame, world)
+        lastPrepMs = (CACurrentMediaTime() - prepStart) * 1000
         return again
     }
 

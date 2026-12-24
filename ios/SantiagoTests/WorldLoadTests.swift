@@ -1516,13 +1516,14 @@ import Testing
 
     /// `GroundPicture` copies multiple ready pages in a single blit pass, releases all queued layers when a frame is skipped, and adapts its per-frame copy cap from GPU timing and strain.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "there is no graphics chip")) @MainActor func groundPictureBatchesMultiPageUploadsAndAdaptsToBudget() async throws {
-        // 1. Adaptive cap controller: starts at 2, grows when saturated with GPU < 3 ms, shrinks on > 4.5 ms or light mode.
+        // 1. Adaptive cap controller: starts at 2, grows when saturated with GPU < 3 ms & prep < 0.25 ms, shrinks on > 4.5 ms GPU, > 0.35 ms prep, or light mode.
         #expect(GroundPicture.startBatch == 2)
-        #expect(GroundPicture.nextBatchLimit(current: 2, lastCopied: 2, gpuMs: 1.5, isLight: false) == 3)
-        #expect(GroundPicture.nextBatchLimit(current: 3, lastCopied: 1, gpuMs: 1.5, isLight: false) == 3, "only grow when batch was saturated")
-        #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 5.2, isLight: false) == 3, "shrink above 4.5 ms GPU")
-        #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 1.0, isLight: true) == 3, "shrink under light quality strain")
-        #expect(GroundPicture.nextBatchLimit(current: 1, lastCopied: 1, gpuMs: 8.0, isLight: true) == 1, "never drop below 1 page/frame")
+        #expect(GroundPicture.nextBatchLimit(current: 2, lastCopied: 2, gpuMs: 1.5, prepMs: 0.12, isLight: false) == 3)
+        #expect(GroundPicture.nextBatchLimit(current: 3, lastCopied: 1, gpuMs: 1.5, prepMs: 0.12, isLight: false) == 3, "only grow when batch was saturated")
+        #expect(GroundPicture.nextBatchLimit(current: 3, lastCopied: 3, gpuMs: 1.5, prepMs: 0.40, isLight: false) == 2, "shrink above 0.35 ms prepare")
+        #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 5.2, prepMs: 0.12, isLight: false) == 3, "shrink above 4.5 ms GPU")
+        #expect(GroundPicture.nextBatchLimit(current: 4, lastCopied: 2, gpuMs: 1.0, prepMs: 0.12, isLight: true) == 3, "shrink under light quality strain")
+        #expect(GroundPicture.nextBatchLimit(current: 1, lastCopied: 1, gpuMs: 8.0, prepMs: 0.50, isLight: true) == 1, "never drop below 1 page/frame")
 
         // 2. End-to-end Metal blit: multiple ready pages upload in ONE frame, and skipping `before()` releases all taken layers cleanly.
         let device = try #require(MTLCreateSystemDefaultDevice()), gpu = try #require(WorldGPU(device))
@@ -1541,19 +1542,21 @@ import Testing
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
         let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
         let frame = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 1.0)
-        // Drive prepare until vector tiles decode and >= 2 pages finish rendering in background workers.
+        // First trigger vector tile requests and wait for all 4 background workers to render multiple pages into `ready` before copying.
         var maxCopiedInOneFrame = 0
         for step in 0..<200 {
             feed.deliver()
             let cmd = try #require(queue.makeCommandBuffer())
             gpu.ring.begin(cmd)
             _ = picture.prepare(frame, ctx, store, isBusy: false)
-            picture.before(cmd, frame, ctx)
-            maxCopiedInOneFrame = max(maxCopiedInOneFrame, picture.lastCopied)
+            if picture.took.count >= 4 || step >= 40 {
+                picture.before(cmd, frame, ctx)
+                maxCopiedInOneFrame = max(maxCopiedInOneFrame, picture.lastCopied)
+            }
             cmd.commit()
             cmd.waitUntilCompleted()
-            if maxCopiedInOneFrame >= 2 && step > 10 { break }
-            try await Task.sleep(for: .milliseconds(5))
+            if maxCopiedInOneFrame >= 2 { break }
+            try await Task.sleep(for: .milliseconds(10))
         }
         #expect(maxCopiedInOneFrame >= 2, "GroundPicture must copy >= 2 ready pages in one blit pass (got \(maxCopiedInOneFrame))")
 

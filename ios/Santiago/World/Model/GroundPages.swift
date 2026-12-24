@@ -151,13 +151,15 @@ nonisolated struct GroundPages: Sendable {
         // (what cannot be had for now comes last: it is asked for again, but takes nobody's turn)
         (lacking, bare) = (wishes.count, empty.count)
         sort()
-        // No layer is free, and all that could go is still seen: only those are made that take the place of what is seen there itself, and that makes room for the others.
+        // No layer is free, and all that could go is still seen: only those are made that take the place of what is seen there itself (or reclaim their own last-child cover), making room for the others.
         var isBlocked = false
-        if lacking > 0, !layers.indices.contains(where: { layers[$0].map { $0.used < count && ($0.held < count || $0.isCover || falls($0.key)) } ?? true }) {
+        if lacking > 0, !layers.indices.contains(where: { layers[$0].map { $0.used < count && ($0.held < count || falls($0.key)) } ?? true }) {
             wishes.removeAll { w in
-                let goes = !layers.contains { $0.map { $0.held == count && Self.isUnder($0.key, w.key) } ?? false }
-                if goes, lost[w.key] == nil { isBlocked = true }
-                return goes
+                let canTake = layers.contains { $0.map { p in
+                    p.used < count && p.held == count && (Self.isUnder(p.key, w.key) || (p.isCover && Self.isUnder(w.key, p.key) && !missing.contains(where: { $0 != w.key && Self.isUnder($0, p.key) })))
+                } ?? false }
+                if !canTake, lost[w.key] == nil { isBlocked = true }
+                return !canTake
             }
         }
         // (of two as near the one that is wanted for itself comes first)
@@ -165,9 +167,10 @@ nonisolated struct GroundPages: Sendable {
         for (k, _) in empty { if let a = steads[k], let rank = lost[k], !coming.contains(a) {
             if layers.contains(where: { mayTake($0, for: a, count) }) { coming.insert(a); wishes.append(Wish(key: a, rank: rank * 1.01 + 1)) } else { isBlocked = true }
         } }
-        // Uncounted coarse covers (3 levels above bare pages): take only free/idle layers (keeping >= 1 layer free for a fine page), never counted in wanted/strain/isWaiting.
+        // Uncounted coarse covers (3 levels above bare pages): wish when the pool has room (`wanted < layers.count`) or is at least half empty (cold start / leap), keeping >= 1 layer free for fine pages and capping cover slots so overloaded views never thrash.
         if allowCovers, !empty.isEmpty {
-            let coverBudget = layers.count { $0.map { $0.used < count && $0.held < count } ?? true } - 1
+            let freeIdle = layers.count { $0.map { $0.used < count && $0.held < count } ?? true }
+            let coverBudget = (wanted < layers.count || freeIdle * 2 >= layers.count) ? min(freeIdle - 1, max(1, layers.count / 4)) : 0
             if coverBudget > 0 {
                 for (k, r) in empty where lost[k] == nil && Int(k.level) - 3 > Self.first {
                     let a = Self.parent(k, up: 3)
@@ -256,8 +259,9 @@ nonisolated struct GroundPages: Sendable {
             guard p.used < count else { continue }
             if isCover { guard p.held < count else { continue } }
             else if isStead { guard mayTake(p, for: k, count) else { continue } }
-            // (of what is still seen first what this page itself takes the place of, then an uncounted cover, then what has something not much coarser above it)
-            let rank = (p.held < count ? 0 : Self.isUnder(p.key, k) ? 1 : p.isCover ? 2 : 3, p.used)
+            // Only reclaim a held coarse cover when `k` is its sole remaining missing descendant so no sibling ever drops to z6.
+            let soloCover = !isCover && !isStead && p.isCover && Self.isUnder(k, p.key) && !missing.contains(where: { $0 != k && Self.isUnder($0, p.key) })
+            let rank = (p.held < count ? 0 : Self.isUnder(p.key, k) ? 1 : soloCover ? 2 : 3, p.used)
             if best == nil || rank < least, rank.0 <= 2 || falls(p.key) { (best, least) = (i, rank) }
         }
         guard let i = best else { return nil }

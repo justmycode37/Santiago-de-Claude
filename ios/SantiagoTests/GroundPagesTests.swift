@@ -448,25 +448,29 @@ import Testing
         #expect(bareFramesWith <= 8 && bareFramesWith * 2 < bareFramesWithout, "coarse covers must clear bare ground much faster after a leap (with=\(bareFramesWith) vs without=\(bareFramesWithout))")
     }
 
-    /// Uncounted coarse covers leave resting `strain`, `wanted`, and every visible page on screen identical to `covers: false` (including Bern's tight 32-of-33 pool).
+    /// Uncounted coarse covers leave resting `strain`, `wanted`, and every visible page on screen identical to `covers: false` (including Bern's tight 33-layer pool).
     @Test(arguments: [(33, 46.9489, 7.4391, 90.0), (45, 47.3779, 8.5402, 15.0)]) func coarseCoversLeaveStrainWantedAndRestingPagesIdentical(_ layers: Int, _ lat: Double, _ lon: Double, _ bearing: Double) {
         let f = Self.frame(15.5, pitch: 55, bearing: bearing, latitude: lat, longitude: lon, time: 100)
-        func run(covers: Bool) -> GroundPages {
-            var p = GroundPages(count: layers)
+        func run(covers: Bool) -> (pages: GroundPages, lastCount: Int) {
+            var p = GroundPages(count: layers), last = 0
             for n in 1...300 {
-                p.choose(f, sharp: 2, count: n, bounds: Self.swiss, covers: covers) { _ in (520, 560) }
+                last = n
+                p.choose(f, sharp: 2, count: n, bounds: Self.swiss, covers: covers) { _ in (0, 0) }
                 if let w = p.wishes.first, p.take(w.key, count: n) != nil { p.made(w.key, at: 0, count: n) }
                 p.fill(f)
                 if p.wishes.isEmpty && !p.moving { break }
             }
-            return p
+            return (p, last)
         }
         let withC = run(covers: true), withoutC = run(covers: false)
-        #expect(withC.lacking == 0 && withoutC.lacking == 0)
-        #expect(withC.strain == withoutC.strain, "strain must match (\(withC.strain) vs \(withoutC.strain))")
-        #expect(withC.wanted == withoutC.wanted, "wanted must match (\(withC.wanted) vs \(withoutC.wanted))")
+        #expect(withC.pages.lacking == 0 && withoutC.pages.lacking == 0)
+        #expect(withC.pages.strain == withoutC.pages.strain, "strain must match (\(withC.pages.strain) vs \(withoutC.pages.strain))")
+        #expect(withC.pages.wanted == withoutC.pages.wanted, "wanted must match (\(withC.pages.wanted) vs \(withoutC.pages.wanted))")
+        let keysWith = Set(withC.pages.layers.compactMap { $0 }.filter { $0.used == withC.lastCount }.map(\.key))
+        let keysWithout = Set(withoutC.pages.layers.compactMap { $0 }.filter { $0.used == withoutC.lastCount }.map(\.key))
+        #expect(keysWith == keysWithout, "resting wanted pages must be identical")
         for q in Self.places(f) {
-            #expect(withC.look(q.x, q.y, level: GroundPages.last)?.key == withoutC.look(q.x, q.y, level: GroundPages.last)?.key)
+            #expect(withC.pages.look(q.x, q.y, level: GroundPages.last)?.key == withoutC.pages.look(q.x, q.y, level: GroundPages.last)?.key)
         }
     }
 
