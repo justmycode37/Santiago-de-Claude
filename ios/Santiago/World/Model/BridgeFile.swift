@@ -160,23 +160,59 @@ nonisolated struct BridgeIndex: Sendable {
     let file: BridgeFile
     /// Squares whose bridges are drawn together: some 1.7 km.
     static let level = 14
-    /// Squares to look a place up in: some 400 m.
-    private static let fine = 16
     /// What is drawn of a square: bodies, and all pieces.
     struct Cell: Sendable {
         var bodies: [Int32] = [], pieces: [Int32] = []
         /// What they cover of Mercator's square, which may well be more than the square they belong to, and metres above the sea.
         private(set) var rect = MercatorRect(west: 1, north: 1, east: 0, south: 0), low = Double.infinity, high = -Double.infinity
         /// (from the corners of what lies there: point by point it would take most of the time in which the world is made)
-        fileprivate mutating func cover(_ from: BridgeFile.Point, _ to: BridgeFile.Point, _ wide: Double) {
+        private mutating func cover(_ from: BridgeFile.Point, _ to: BridgeFile.Point, _ wide: Double) {
             let a = BridgeFile.place(from), b = BridgeFile.place(to), r = wide / (LocalFrame.equatorM * cos(b.latitude * .pi / 180))
             rect = MercatorRect(west: min(rect.west, LocalFrame.x(a.longitude) - r), north: min(rect.north, LocalFrame.y(b.latitude) - r),
                                 east: max(rect.east, LocalFrame.x(b.longitude) + r), south: max(rect.south, LocalFrame.y(a.latitude) + r))
             (low, high) = (min(low, Double(from.z) / 100), max(high, Double(to.z) / 100))
         }
+        fileprivate mutating func add(body: Int, _ from: BridgeFile.Point, _ to: BridgeFile.Point, _ wide: Double) { bodies.append(Int32(body)); cover(from, to, wide) }
+        fileprivate mutating func add(piece: Int, _ from: BridgeFile.Point, _ to: BridgeFile.Point, _ wide: Double) { pieces.append(Int32(piece)); cover(from, to, wide) }
+    }
+
+    /// The pieces by where they are, to look a place up in: squares of some 300 by 450 m, one list for all of them. (An array for each square, in a dictionary, has to be
+    /// allocated and grown tens of thousands of times, and the world waits for this.)
+    private struct Near {
+        private static let shift: Int32 = 14
+        private var first = SIMD2<Int32>.zero, wide = 0, tall = 0
+        /// Where each square's pieces begin in `all`, and after the last where they end.
+        private var starts: [Int32] = [], all: [Int32] = []
+
+        init() {}
+        /// - Parameters: what each piece covers
+        init(_ low: [SIMD2<Int32>], _ high: [SIMD2<Int32>]) {
+            guard !low.isEmpty else { return }
+            let first = low.reduce(SIMD2(repeating: .max)) { simd_min($0, $1) } &>> Self.shift, last = high.reduce(SIMD2(repeating: .min)) { simd_max($0, $1) } &>> Self.shift
+            let wide = Int(last.x - first.x) + 1, tall = Int(last.y - first.y) + 1
+            func each(_ i: Int, _ body: (Int) -> Void) {
+                let a = low[i] &>> Self.shift &- first, b = high[i] &>> Self.shift &- first
+                // (none is that long: a damaged file)
+                guard b.x - a.x < 64, b.y - a.y < 64 else { return }
+                for y in Int(a.y)...Int(b.y) { for x in Int(a.x)...Int(b.x) { body(y * wide + x) } }
+            }
+            var next = [Int32](repeating: 0, count: wide * tall + 1)
+            for i in low.indices { each(i) { next[$0 + 1] += 1 } }
+            for s in 1..<next.count { next[s] += next[s - 1] }
+            starts = next
+            all = [Int32](repeating: 0, count: Int(next[next.count - 1]))
+            for i in low.indices { each(i) { all[Int(next[$0])] = Int32(i); next[$0] += 1 } }
+            (self.first, self.wide, self.tall) = (first, wide, tall)
+        }
+
+        func at(_ p: SIMD2<Int32>) -> ArraySlice<Int32> {
+            let s = p &>> Self.shift &- first, x = Int(s.x), y = Int(s.y)
+            guard x >= 0, y >= 0, x < wide, y < tall else { return [] }
+            return all[Int(starts[y * wide + x])..<Int(starts[y * wide + x + 1])]
+        }
     }
     private(set) var cells: [TileKey: Cell] = [:]
-    private var near: [TileKey: [Int32]] = [:]
+    private var near = Near()
     /// Of each piece, as `Point` counts: what it covers.
     private var low: [SIMD2<Int32>] = [], high: [SIMD2<Int32>] = []
     /// The pieces' ids, sorted, and the square each is drawn in.
@@ -188,18 +224,17 @@ nonisolated struct BridgeIndex: Sendable {
         for (i, b) in file.bodies.enumerated() {
             var from = BridgeFile.Point(repeating: .max), to = BridgeFile.Point(repeating: .min), wide: Int32 = 0
             for j in b.points { from = simd_min(from, file.spines[j]); to = simd_max(to, file.spines[j]); wide = max(wide, file.sides[j].x, file.sides[j].y) }
-            cells[squares[i], default: Cell()].bodies.append(Int32(i))
-            cells[squares[i]]!.cover(from, to, Double(wide) / 100)
+            cells[squares[i], default: Cell()].add(body: i, from, to, Double(wide) / 100)
         }
         low.reserveCapacity(file.pieces.count)
         high.reserveCapacity(file.pieces.count)
+        ids.reserveCapacity(file.pieces.count)
         for (i, p) in file.pieces.enumerated() {
             // (with what it lies on: they come and go together)
             let square = p.body.map { squares[$0] } ?? Self.key(file.points[(p.points.lowerBound + p.points.upperBound) / 2], Self.level)
             var corner = BridgeFile.Point(repeating: .max), other = BridgeFile.Point(repeating: .min)
             for j in p.points { corner = simd_min(corner, file.points[j]); other = simd_max(other, file.points[j]) }
-            cells[square, default: Cell()].pieces.append(Int32(i))
-            cells[square]!.cover(corner, other, Double(p.width) / 2 + 1)
+            cells[square, default: Cell()].add(piece: i, corner, other, Double(p.width) / 2 + 1)
             ids.append((p.id, square))
             var a = SIMD2(corner.x, corner.y), b = SIMD2(other.x, other.y)
             // (and as far as its edge and a little more, metres in these units: 1 to the north is 2.8 cm, to the east 1.9)
@@ -208,10 +243,8 @@ nonisolated struct BridgeIndex: Sendable {
             b &+= SIMD2(Int32(room / 0.019), Int32(room / 0.0278))
             low.append(a)
             high.append(b)
-            let from = Self.key(SIMD3(a.x, b.y, 0), Self.fine), to = Self.key(SIMD3(b.x, a.y, 0), Self.fine)
-            guard to.x - from.x < 64, to.y - from.y < 64 else { continue }
-            for y in from.y...max(from.y, to.y) { for x in from.x...max(from.x, to.x) { near[TileKey(Self.fine, Int(x), Int(y)), default: []].append(Int32(i)) } }
         }
+        near = Near(low, high)
         ids.sort { $0.id < $1.id }
     }
 
@@ -238,8 +271,8 @@ nonisolated struct BridgeIndex: Sendable {
 
     /// Calls `body` with every piece over or under a place, no further than `room` metres beside its edge.
     func each(at p: CLLocationCoordinate2D, toward: SIMD2<Double> = .zero, room: Double = 0, _ body: (Spot) -> Void) {
-        guard let list = near[Self.key(p, Self.fine)] else { return }
-        let q = SIMD2(p.longitude * 4e6, p.latitude * 4e6), at = SIMD2(Int32(q.x), Int32(q.y))
+        let q = SIMD2(p.longitude * 4e6, p.latitude * 4e6), at = SIMD2(Int32(q.x), Int32(q.y)), list = near.at(at)
+        guard !list.isEmpty else { return }
         // (metres of one of the points' units here)
         let m = SIMD2(cos(p.latitude * .pi / 180), 1) * (111_320 / 4e6), far = simd_length(toward)
         for i in list {
