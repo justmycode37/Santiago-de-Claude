@@ -39,12 +39,17 @@ symbols on a card's ground, as places are; the open one is in the accent.
 
 ## The map
 
-- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another: `SportAreas.signs`), from zoom 10 (the open area from 8) its
-  runs by difficulty, one shape a colour (`SportMapParts`), the lifts in grey (black is a run), from
-  zoom 13.2 a sign for each place, then the names. While a journey is on the map (`MapModel.showsJourney`) all that is
+- `SportMapLayer`: a sign for each area from far out (the larger first, none on top of another:
+  `SportAreas.signs`), from zoom 10 (the open area from 8) its runs by difficulty, one shape a colour
+  (`SportMapParts`), the lifts in grey (black is a run), from zoom 13.2 a sign for each place, then the names. While a journey is on the map (`MapModel.showsJourney`) all that is
   at about a third of its strength and without names, until the journey is closed or a card of the area is open (`SportMapLook`).
   Tapped: an area, a lift, a place. Held: "Ski here" and "Ski from here" on the card of
   the pin.
+- Not as on the web: the roads and tracks of a bike area (`SportWay.isRoad`: no grade, not a path, and no name that says
+  trail) are drawn only while the card of the area, or of a lift or place in it, is open, thin and faint, and never named.
+  The web draws them always. They are two thirds of all the kilometres in the files and there for getting about only: a
+  village such as Lauterbrunnen was full of grey lines on top of streets that the map shows anyway. Ways by bike still
+  lead over them, and are drawn whole. What two areas share is drawn once (`SportMapParts.apart`), on the web twice.
 - `SportWayLayer`: the way chosen, with the others faint: a lift is a whole line, a run or trail without
   a grade dashes, a walk dots, all three grey.
 - `HikeMapLayer`: the network of signed routes while the list is open (its switch is in the list), a hike's trail, its start and end, and

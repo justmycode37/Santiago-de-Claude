@@ -32,6 +32,31 @@ final class OutdoorsScreensTests: XCTestCase {
         XCTAssertEqual(names.count, 3, "nothing without a name")
     }
 
+    /// The streets and farm tracks of a bike area are apart from its trails, and have no names on the map.
+    func testRoadsAreNotTrails() {
+        let line = [(8.0, 46.0, 800.0), (8.0, 46.01, 900.0)]
+        func isRoad(_ name: String?, _ kind: String, grade: Int? = nil) -> Bool { Out.trail(name, kind, line, grade: grade).isRoad }
+        XCTAssertTrue(isRoad("Dorfstrasse", "residential") && isRoad(nil, "track") && isRoad("Wengiboden", "footway"))
+        XCTAssertFalse(isRoad(nil, "path") || isRoad("Grütsch-Trail", "path") || isRoad(nil, "track", grade: 0))
+        XCTAssertFalse(isRoad("Flowtrail Weissenstein", "cycleway") || isRoad("DOWNHILL Haldi", "track"), "the name says so")
+        XCTAssertFalse(Out.run(nil, nil, [a, b]).isRoad, "a run without a grade is a run")
+
+        let parts = SportMapParts(Out.area(ways: [Out.trail("Dorfstrasse", "residential", line), Out.trail("Grütsch-Trail", "path", line), Out.trail(nil, "track", line, grade: 1)]))
+        XCTAssertEqual(parts.roads.count, 1)
+        XCTAssertEqual(parts.ways.map(\.grade), [nil, 1])
+        XCTAssertEqual(parts.names.map(\.text), ["Grütsch-Trail"])
+    }
+
+    /// Grindelwald and Wengen have the trails between them both: each is drawn once, by the first of the two.
+    func testWhatTwoAreasShareIsDrawnOnce() {
+        let shared = Out.run("Shared", .easy, [a, b]), own = Out.run("Own", .easy, [b, c]), black = Out.run("Black", .advanced, [a, c])
+        let one = SportMapParts(Out.area("one", ways: [shared, black])), two = SportMapParts(Out.area("two", ways: [shared, own])), three = SportMapParts(Out.area("three", ways: [black]))
+        let parts = SportMapParts.apart([one, two, three])
+        XCTAssertEqual(parts.map { $0.ways.map(\.lines.count) }, [[1, 1], [1], []])
+        XCTAssertEqual(parts.map { Set($0.names.map(\.text)) }, [["Shared", "Black"], ["Own"], []])
+        XCTAssertEqual(SportMapParts.apart([two, one])[0].ways.map(\.lines.count), [2], "the first one has all of its own")
+    }
+
     /// A journey is louder than the runs under it, unless one of the areas is open.
     func testRunsAreQuietUnderAJourney() {
         func look(way: Bool = false, journey: Bool = false, open: Bool = false) -> SportMapLook { SportMapLook(hasWay: way, hasJourney: journey, isOpen: open) }

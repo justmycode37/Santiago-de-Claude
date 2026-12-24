@@ -74,12 +74,23 @@ nonisolated enum SportMapLook: Sendable {
     var hasNames: Bool { self == .full }
 }
 
+nonisolated extension SportWay {
+    /// Part of a bike area for getting about only: a street, a farm track, a footway through the village. A trail is a path, or has
+    /// a grade or a name that says so ("Flowtrail Weissenstein", a cycleway); runs have no kind.
+    var isRoad: Bool {
+        guard grade == nil, !["", "path", "bridleway"].contains(kind) else { return false }
+        return !["trail", "flow", "downhill", "pumptrack", "bikepark"].contains { label.localizedCaseInsensitiveContains($0) }
+    }
+}
+
 /// What the map draws of an area: its runs or trails gathered by difficulty, a few shapes instead of hundreds, and where the names
 /// of them and of the lifts stand.
 nonisolated struct SportMapParts: Sendable {
     struct Lines: Sendable {
         var grade: Int?
         var lines: [[CLLocationCoordinate2D]]
+        /// Tells the lines of one area from those of the next.
+        var keys: [Int]
     }
     struct Name: Hashable, Sendable {
         var text: String
@@ -90,24 +101,56 @@ nonisolated struct SportMapParts: Sendable {
 
     /// Unrated first, then the easiest: the harder one lies on top.
     var ways: [Lines]
+    /// Its roads (`SportWay.isRoad`), without names: only while the area is open.
+    var roads: [[CLLocationCoordinate2D]]
     var names: [Name]
 
     /// A line's name is not written again nearer than this to the same one (m): long runs come in pieces.
-    static let apart = 700.0
+    static let nameGap = 700.0
 
     init(_ area: SportArea) {
-        ways = Dictionary(grouping: area.ways) { $0.grade ?? -1 }.sorted { $0.key < $1.key }
-            .map { g, w in Lines(grade: g < 0 ? nil : g, lines: w.map { $0.path.map(\.coordinate) }) }
-        let all = (area.ways.map { ($0.label, $0.path) } + area.lifts.map { ($0.name ?? "", $0.path) })
-            .filter { !$0.0.isEmpty && $0.1.count > 1 }
+        let trails = area.ways.filter { !$0.isRoad }
+        roads = area.ways.filter(\.isRoad).map { $0.path.map(\.coordinate) }
+        let graded: [Int: [SportWay]] = Dictionary(grouping: trails) { $0.grade ?? -1 }
+        ways = graded.keys.sorted().map { (g: Int) -> Lines in
+            let w = graded[g] ?? []
+            return Lines(grade: g < 0 ? nil : g, lines: w.map { $0.path.map(\.coordinate) }, keys: w.map { $0.path.hashValue })
+        }
+        let named: [(String, [SportPoint])] = trails.map { ($0.label, $0.path) } + area.lifts.map { ($0.name ?? "", $0.path) }
+        let all = named.filter { !$0.0.isEmpty && $0.1.count > 1 }
             .map { Name(text: $0.0, at: SportGeo.middle($0.1), metres: SportGeo.lengthM($0.1)) }
             .sorted { ($1.metres, $0.text) < ($0.metres, $1.text) }
-        var kept: [String: [SportPoint]] = [:]
-        names = all.filter { n in
-            guard kept[n.text]?.contains(where: { SportGeo.distM($0, n.at) < Self.apart }) != true else { return false }
-            kept[n.text, default: []].append(n.at)
-            return true
+        var written: [String: [SportPoint]] = [:]
+        names = Self.once(all, &written)
+    }
+
+    /// Of areas side by side: what several of them have (the trails between Grindelwald and Wengen) is left to the first one, else its
+    /// line would be twice as strong there, and its name written twice.
+    static func apart(_ areas: [SportMapParts]) -> [SportMapParts] {
+        var drawn: Set<Int> = [], written: [String: [SportPoint]] = [:]
+        return areas.map { area in
+            var out = area
+            for (n, w) in area.ways.enumerated() {
+                let own = w.keys.indices.filter { !drawn.contains(w.keys[$0]) }
+                // (most areas share nothing: their lines stay the same ones, and the map need not compare them)
+                if own.count < w.keys.count { out.ways[n] = Lines(grade: w.grade, lines: own.map { w.lines[$0] }, keys: own.map { w.keys[$0] }) }
+            }
+            // (after all of the area's: within one nothing is left out)
+            for w in out.ways { drawn.formUnion(w.keys) }
+            out.ways.removeAll { $0.lines.isEmpty }
+            out.names = once(area.names, &written)
+            return out
         }
+    }
+
+    /// The names without those too near to the same one.
+    private static func once(_ names: [Name], _ written: inout [String: [SportPoint]]) -> [Name] {
+        var out: [Name] = []
+        for n in names where written[n.text]?.contains(where: { SportGeo.distM($0, n.at) < nameGap }) != true {
+            written[n.text, default: []].append(n.at)
+            out.append(n)
+        }
+        return out
     }
 }
 
