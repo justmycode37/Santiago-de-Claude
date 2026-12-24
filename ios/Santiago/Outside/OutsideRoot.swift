@@ -18,6 +18,7 @@ private struct OutsideRoot: ViewModifier {
             // (views of their own, so that the map and the sheet are not drawn again for what they read)
             .background { OutsideGate(router: router).accessibilityHidden(true) }
             .background { OutsideTeller().accessibilityHidden(true) }
+            .background { HistoryOff().accessibilityHidden(true) }
     }
 }
 

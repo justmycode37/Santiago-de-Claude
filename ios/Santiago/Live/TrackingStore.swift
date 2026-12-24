@@ -186,7 +186,7 @@ final class TrackingStore {
     }
     private var pauseS: Double {
         guard let f = follower, anotherWayBy == nil else { return 1 }
-        return f.pauseS(isHidden: isHidden, alarms: [reminders.rules.leave?.at, reminders.rules.snoozed?.at].compactMap(\.self), now: now)
+        return f.pauseS(isHidden: isHidden, alarms: reminders.rules.alarms, now: now)
     }
 
     /// Follows `f`, a journey just started or planned on from where they are.

@@ -24,7 +24,7 @@ struct WhiteClock: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Spot { Spot() }
     func updateUIView(_ view: Spot, context: Context) { view.isOn = isOn }
-    static func dismantleUIView(_ view: Spot, coordinator: ()) { view.isOn = false }
+    static func dismantleUIView(_ view: Spot, coordinator: ()) { view.end() }
 
     final class Spot: UIView {
         var isOn = false { didSet { if isOn != oldValue { show() } } }
@@ -33,6 +33,13 @@ struct WhiteClock: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             show()
+        }
+
+        /// At once: an animation's end may find nobody any more, and the window would stay.
+        func end() {
+            over?.isHidden = true
+            over = nil
+            isOn = false
         }
 
         private func show() {
