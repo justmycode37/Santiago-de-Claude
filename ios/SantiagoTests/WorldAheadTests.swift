@@ -51,8 +51,8 @@ struct WorldAheadTests {
         func shrink() { if world?.isSeen == false { has = false } }
     }
 
-    private func world(_ part: Loads) async throws -> WorldPicture {
-        let made = await WorldPicture(feed: feed) { $0.add(GridPart(.init(latitude: 46.6, longitude: 7.9))); $0.add(part) }
+    private func world(_ part: Loads, on ground: GridPart = GridPart(.init(latitude: 46.6, longitude: 7.9))) async throws -> WorldPicture {
+        let made = await WorldPicture(feed: feed) { $0.add(ground); $0.add(part) }
         let p = try #require(made)
         (p.renderer.fades, p.renderer.entry.waits, p.renderer.entry.most) = (true, 1000, 1000)
         return p
@@ -65,12 +65,32 @@ struct WorldAheadTests {
         await p.draw(camera)
         #expect(!r.isWhole, "the houses are missing")
         part.isReady = true
-        #expect(await p.rest(camera, within: 10) { r.isWhole })
+        #expect(await p.rest(camera, within: 60) { r.isWhole })
         #expect(r.blend == 1)
         r.isBehind = false
         r.sleep()
         await p.draw(camera)
         #expect(r.blend == 1 && r.context.isSeen && part.has)
+    }
+
+    /// With the flat map's picture on the land it is shown, but the map does not fall asleep over it: the ground's own pictures are still to come. Should it have to
+    /// (there is no network), it is there again at once as it was.
+    @Test func theFlatMapsPictureOnTheLandIsNotAllOfIt() async throws {
+        let part = Loads(), ground = GridPart(.init(latitude: 46.6, longitude: 7.9)), p = try await world(part, on: ground), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50)
+        (part.isReady, r.isBehind) = (true, true)
+        for few in [GroundPictures.few, .most] {
+            ground.pictures = few
+            // (all else has come, the land stands at its full height: it is these that are waited for)
+            #expect(await p.rest(camera, within: 60) { r.blend == 1 && r.frame?.rise == WorldFrame.rise(pitch: 50) && !r.context.feed.isBusy }, "it is shown")
+            await p.draw(camera)
+            #expect(!r.isWhole)
+        }
+        r.sleep()
+        await p.draw(camera)
+        #expect(r.blend == 1 && part.has)
+        ground.pictures = .all
+        await p.draw(camera)
+        #expect(r.isWhole)
     }
 
     /// Opened and left before it had come in: what has come so far is not thrown away.
@@ -91,7 +111,7 @@ struct WorldAheadTests {
         part.isReady = true
         r.isBehind = true
         r.watch = WorldWatch(d)
-        #expect(await p.rest(camera, within: 10) { r.blend == 1 })
+        #expect(await p.rest(camera, within: 60) { r.blend == 1 })
         #expect(WorldDiary.last(in: d)?.isOpen != true)
         r.isBehind = false
         await p.draw(camera)

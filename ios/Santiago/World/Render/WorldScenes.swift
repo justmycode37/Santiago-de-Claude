@@ -48,11 +48,12 @@ enum WorldScenes {
                 guard now, isThere.insert(what).inserted else { return }
                 came.append("\(what) \(Int((CACurrentMediaTime() - began) * 1000)) ms")
             }
-            while CACurrentMediaTime() - began < 20, isThere.count < 4 {
+            while CACurrentMediaTime() - began < 20, isThere.count < 5 {
                 if let r = renderer(app), !app.map.isAway {
                     look("built", r.isBuilt)
                     look("3D begins", r.blend > 0)
                     look("3D alone", r.blend == 1)
+                    look("own pictures", r.blend == 1 && r.context.ground?.pictures == .all)
                     look("all is there", r.blend == 1 && !r.context.feed.isBusy && r.parts.allSatisfy(\.isReady))
                 }
                 try? await Task.sleep(for: .milliseconds(4))

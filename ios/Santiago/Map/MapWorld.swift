@@ -8,6 +8,12 @@ protocol MapWorld: AnyObject {
     var identifier: String { get }
     /// What draws it, made anew for each style: the map puts it over everything of its own.
     func layer() -> MLNStyleLayer
+    /// What looks at the flat map's ground, made anew for each style: the map puts it right above the ground, under its shapes and names. nil: nothing does.
+    func ground() -> MLNStyleLayer?
+    /// It is in the picture, all of it or half faded. (The flat map may go on under it: `MapHost.showsFlat` does not say so.)
+    var isSeen: Bool { get }
+    /// The map has drawn a frame. - Parameter whole: all that belongs to it was there
+    func drawn(whole: Bool)
     /// How high the ground is drawn at a place this moment; 0 on the flat map.
     func height(at c: CLLocationCoordinate2D) -> Double
     /// The same in two steps, for what looks at hundreds of places in each frame: how high above the sea the ground is at a place (nil: not
@@ -53,6 +59,8 @@ protocol MapWorld: AnyObject {
 extension MapWorld {
     func behind(_ now: Bool) {}
     var isWhole: Bool { true }
+    func ground() -> MLNStyleLayer? { nil }
+    func drawn(whole: Bool) {}
     func laidOut(_ signs: [WorldSign], reserved: [CGRect]) {}
     func height(at c: CLLocationCoordinate2D) -> Double { land(at: c).map(up) ?? 0 }
     func height(at c: CLLocationCoordinate2D, toward: SIMD2<Double>, _ mode: Kante_V1_Mode, under: Bool) -> Double { height(at: c) }

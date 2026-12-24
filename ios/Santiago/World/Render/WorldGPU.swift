@@ -27,7 +27,7 @@ final class WorldGPU {
 
     /// What is being made or was, by its text: the stations and the stops are drawn with the same programs. Until all parts are built (`allIsBuilt`).
     private var libraries: [String: Task<any MTLLibrary, any Error>] = [:], pipelines: [Program: Task<any MTLRenderPipelineState, any Error>] = [:]
-    private struct Program: Hashable { var library: ObjectIdentifier, vertex: String, fragment: String, blend: Blend, into: Picture }
+    private struct Program: Hashable { var library: ObjectIdentifier, vertex: String, fragment: String, blend: Blend, into: Picture, isSilent: Bool }
     /// How many libraries and programs were made, for the tests.
     private(set) var made = (libraries: 0, pipelines: 0)
     /// Nobody asks for a program again: the text and what was read from it go.
@@ -52,16 +52,16 @@ final class WorldGPU {
     enum Picture { case world, map }
 
     /// A program for one of those passes.
-    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, into: Picture = .world, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
-        guard values == nil else { return try await make(library, vertex, fragment, blend, into, values) }
-        let program = Program(library: ObjectIdentifier(library), vertex: vertex, fragment: fragment, blend: blend, into: into)
+    func pipeline(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, blend: Blend = .none, into: Picture = .world, isSilent: Bool = false, values: MTLFunctionConstantValues? = nil) async throws -> any MTLRenderPipelineState {
+        guard values == nil else { return try await make(library, vertex, fragment, blend, into, isSilent, values) }
+        let program = Program(library: ObjectIdentifier(library), vertex: vertex, fragment: fragment, blend: blend, into: into, isSilent: isSilent)
         if let p = pipelines[program] { return try await p.value }
-        let task = Task { try await make(library, vertex, fragment, blend, into, nil) }
+        let task = Task { try await make(library, vertex, fragment, blend, into, isSilent, nil) }
         pipelines[program] = task
         return try await task.value
     }
 
-    private func make(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ values: MTLFunctionConstantValues?) async throws -> any MTLRenderPipelineState {
+    private func make(_ library: any MTLLibrary, _ vertex: String, _ fragment: String, _ blend: Blend, _ into: Picture, _ isSilent: Bool, _ values: MTLFunctionConstantValues?) async throws -> any MTLRenderPipelineState {
         made.pipelines += 1
         let d = MTLRenderPipelineDescriptor()
         d.label = fragment
@@ -72,6 +72,8 @@ final class WorldGPU {
         d.depthAttachmentPixelFormat = Self.depth
         d.rasterSampleCount = Self.samples
         if into == .map { (d.depthAttachmentPixelFormat, d.stencilAttachmentPixelFormat, d.rasterSampleCount) = (.depth32Float_stencil8, .depth32Float_stencil8, 1) }
+        // (it only reads what is there)
+        if isSilent { d.colorAttachments[0].writeMask = [] }
         if blend != .none {
             let c = d.colorAttachments[0]!
             c.isBlendingEnabled = true

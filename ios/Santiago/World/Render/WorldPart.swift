@@ -76,17 +76,24 @@ protocol WorldGround: AnyObject {
     func off(at p: CLLocationCoordinate2D) -> Double?
     /// Whether it covers the picture: then the sky is drawn behind it, and the flat map gives way.
     var isThere: Bool { get }
+    /// How many of its own pictures of the ground are there: until then the flat map's lies on it (`FlatSight`).
+    var pictures: GroundPictures { get }
     /// Binds the pictures of the ground and what it takes to read them: fragment textures 0–3, fragment buffer 1.
     func bind(_ encoder: any MTLRenderCommandEncoder)
 }
 
+enum GroundPictures { case few, most, all }
+
 extension WorldGround {
+    var pictures: GroundPictures { .all }
     func off(at p: CLLocationCoordinate2D) -> Double? { height(at: p) == nil ? nil : 0 }
 }
 
 /// What a frame's parts share.
 final class WorldContext {
     let gpu: WorldGPU, feed: TileFeed
+    /// What the flat map shows of the ground.
+    let sight: FlatSight
     weak var ground: (any WorldGround)?
     var look = WorldLook.light
     var quality = Budget.Quality()
@@ -133,7 +140,7 @@ final class WorldContext {
         replacings += 1
     }
 
-    init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed) = (gpu, feed) }
+    init(gpu: WorldGPU, feed: TileFeed) { (self.gpu, self.feed, sight) = (gpu, feed, FlatSight(gpu)) }
 
     func height(at p: CLLocationCoordinate2D) -> Double? { ground?.height(at: p) }
 

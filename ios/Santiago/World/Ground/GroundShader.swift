@@ -19,14 +19,18 @@ nonisolated enum GroundShader {
         /// The finest level of a page there is, counted from the coarsest.
         var finest: Int32 = 0
         /// How high above the sea the eye is, as much of it as is seen of all heights.
-        var high: Float = 0, pad: Float = 0
+        var high: Float = 0
+        /// The finest level there are pictures of, counted likewise.
+        var most: Int32 = 0
         /// Where the land ends: west, south, east and north, metres from the eye.
         var ends = SIMD4<Float>.zero
+        /// `FlatView.seen`, column by column; the first one's w: 1 where there is a picture of the flat map, else 0.
+        var sight = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
     }
 
     static let source = """
     struct GroundLevel { int2 corner; float2 eye; float scale, pad; };
-    struct Ground { float4 plain; float near; int finest; float high, pad; float4 ends; GroundLevel levels[\(GroundPages.levels)]; uint table[\(GroundPages.levels * GroundPages.window * GroundPages.window)]; };
+    struct Ground { float4 plain; float near; int finest; float high; int most; float4 ends, sight[3]; GroundLevel levels[\(GroundPages.levels)]; uint table[\(GroundPages.levels * GroundPages.window * GroundPages.window)]; };
 
     static_assert(sizeof(GroundLevel) == \(MemoryLayout<Level>.stride), "as in Swift");
     static_assert(sizeof(Ground) == \(MemoryLayout<Head>.stride + GroundPages.levels * (MemoryLayout<Level>.stride + GroundPages.window * GroundPages.window * 4)), "as in Swift");
@@ -53,12 +57,14 @@ nonisolated enum GroundShader {
         return smoothstep(500.0, 22000.0, min(in.x, in.y));
     }
 
-    // Which page has the picture at a point, or the best there is: its entry, level and place in the table. False: none.
-    inline bool groundLook(const device Ground& g, float3 p, thread uint& entry, thread int& level, thread int2& cell) {
+    // Which page has the picture at a point, or the best there is: its entry, level and place in the table, and whether it is as fine as it should be. False: none.
+    inline bool groundLook(const device Ground& g, float3 p, thread uint& entry, thread int& level, thread int2& cell, thread bool& isFine) {
+        isFine = false;
         if (g.near <= 0) return false;
         const int side = \(GroundPages.window), first = \(GroundPages.first);
         // (one finer than wanted: what is not there has the one above it, so this is the finest there is)
-        int l = clamp(int(ceil(log2(g.near / max(1.0, length(p))))) + 1, 0, g.finest);
+        int wanted = int(ceil(log2(g.near / max(1.0, length(p)))));
+        int l = clamp(wanted + 1, 0, g.finest);
         int2 c = 0;
         for (; l >= 0; l--) {
             c = int2(floor(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale));
@@ -68,43 +74,65 @@ nonisolated enum GroundShader {
         entry = g.table[(l * side + c.y) * side + c.x];
         if (entry == 0) return false;
         level = int(entry >> 8 & 0xff) - first;
+        isFine = level >= min(wanted, g.most);
         cell = ((g.levels[l].corner + c) >> (l - level)) - g.levels[level].corner;
         return true;
     }
 
+    // Where the flat map's picture has a point, 0…1; z: how much of it counts there, less and less to its edge.
+    inline float3 groundSight(const device Ground& g, float3 p) {
+        float3 q = g.sight[0].xyz * p.x + g.sight[1].xyz * p.y + g.sight[2].xyz;
+        float2 at = q.xy / max(q.z, 1e-3), in = min(at, 1 - at);
+        return float3(at, g.sight[0].w > 0 && q.z > 0 ? smoothstep(0.0, 0.02, min(in.x, in.y)) : 0);
+    }
+    // Whether the place lies before that camera: beside the picture its edge goes on, for land that is higher or lower than the flat map comes from there into view.
+    inline bool groundBeside(const device Ground& g, float3 p) { return g.sight[0].w > 0 && dot(float3(g.sight[0].z, g.sight[1].z, g.sight[2].z), float3(p.xy, 1)) > 0; }
+
     // The ground's picture at a point, metres round the eye; w: how much of it is water. Only in a fragment shader.
+    // sight: what the flat map shows, wherever there is no picture yet that is fine enough.
     // soft: 1, or how many times as much of the picture goes into a pixel: on a wall every line of it would be a stripe from the top to the bottom.
-    inline float4 groundPicture(const device Ground& g, texture2d_array<float> pages, float3 p, float soft = 1) {
+    inline float4 groundPicture(const device Ground& g, texture2d_array<float> pages, texture2d<float> sight, float3 p, float soft = 1) {
         float2 dx = dfdx(p.xy), dy = dfdy(p.xy);
         if (soft > 1) { float d = max(length(dx), length(dy)) * soft; dx = float2(d, 0); dy = float2(0, d); }
-        uint e; int l; int2 cell;
-        float4 plain = float4(g.plain.rgb, 0);
-        if (!groundLook(g, p, e, l, cell)) return plain;
-        float4 c = groundPage(g, pages, e, l, cell, p.xy, dx, dy);
-        uint shown = e >> 16;
-        if (shown >= 255) return c;
-        // (still coming in: over what is above it)
-        const int side = \(GroundPages.window);
-        float4 below = plain;
-        if (l > 0) {
-            int2 up = ((g.levels[l].corner + cell) >> 1) - g.levels[l - 1].corner;
-            uint b = all(up >= 0) && all(up < side) ? g.table[((l - 1) * side + up.y) * side + up.x] : 0;
-            if (b != 0) {
-                int r = int(b >> 8 & 0xff) - \(GroundPages.first);
-                below = groundPage(g, pages, b, r, ((g.levels[l - 1].corner + up) >> (l - 1 - r)) - g.levels[r].corner, p.xy, dx, dy);
+        float3 flat = groundSight(g, p);
+        float2 fx = dfdx(flat.xy) * soft, fy = dfdy(flat.xy) * soft;
+        uint e; int l; int2 cell; bool isFine;
+        constexpr sampler s(filter::linear, mip_filter::linear, max_anisotropy(4), address::clamp_to_edge);
+        float4 map = groundBeside(g, p) ? float4(sight.sample(s, flat.xy, gradient2d(fx, fy)).rgb, 0) : float4(g.plain.rgb, 0), c = map, out = map;
+        float shown = 0;
+        if (groundLook(g, p, e, l, cell, isFine)) {
+            c = out = groundPage(g, pages, e, l, cell, p.xy, dx, dy);
+            shown = float(e >> 16) / 255;
+            if (shown >= 1 && (isFine || flat.z <= 0)) return c;
+            if (shown < 1) {
+                // (still coming in: over what is above it)
+                const int side = \(GroundPages.window);
+                float4 below = map;
+                if (l > 0) {
+                    int2 up = ((g.levels[l].corner + cell) >> 1) - g.levels[l - 1].corner;
+                    uint b = all(up >= 0) && all(up < side) ? g.table[((l - 1) * side + up.y) * side + up.x] : 0;
+                    if (b != 0) {
+                        int r = int(b >> 8 & 0xff) - \(GroundPages.first);
+                        below = groundPage(g, pages, b, r, ((g.levels[l - 1].corner + up) >> (l - 1 - r)) - g.levels[r].corner, p.xy, dx, dy);
+                    }
+                }
+                out = mix(below, c, shown);
             }
         }
-        return mix(below, c, float(shown) / 255);
+        if (flat.z <= 0) return out;
+        return mix(out, isFine ? mix(map, c, shown) : map, flat.z);
     }
 
     // The ground's colour at a point: for roofs. Only in a fragment shader.
-    inline float3 groundColour(const device Ground& g, texture2d_array<float> pages, float3 p) { return groundPicture(g, pages, p).rgb; }
+    inline float3 groundColour(const device Ground& g, texture2d_array<float> pages, texture2d<float> sight, float3 p) { return groundPicture(g, pages, sight, p).rgb; }
 
     // The same for a vertex shader, for one colour of something small: `soft` is the page's smaller picture that is taken, 0…3.
-    inline float3 groundAt(const device Ground& g, texture2d_array<float> pages, float3 p, float soft) {
+    inline float3 groundAt(const device Ground& g, texture2d_array<float> pages, texture2d<float> sight, float3 p, float soft) {
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
-        uint e; int l; int2 cell;
-        if (!groundLook(g, p, e, l, cell)) return g.plain.rgb;
+        uint e; int l; int2 cell; bool isFine;
+        bool isThere = groundLook(g, p, e, l, cell, isFine);
+        if (!isFine) { float3 flat = groundSight(g, p); if (flat.z > 0) return sight.sample(s, flat.xy, level(soft)).rgb; }
+        if (!isThere) return groundBeside(g, p) ? sight.sample(s, groundSight(g, p).xy, level(soft)).rgb : g.plain.rgb;
         float2 f = clamp(g.levels[l].eye + float2(p.x, -p.y) * g.levels[l].scale - float2(cell), 0.0, 1.0);
         return pages.sample(s, (f * \(GroundPages.side).0 + \(GroundPages.margin).0) / \(GroundPages.full).0, (e & 0xff) - 1, level(soft)).rgb;
     }

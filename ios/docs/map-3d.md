@@ -35,6 +35,11 @@ The whole world has one look: every shape, height and place is true, and every e
   The world comes in with one fade of 150–200 ms at 2° of tilt. At that moment it is as flat as the map: **all heights, land and
   buildings, are multiplied by a factor that grows from 0 at 2° to 1 at 15°**, so the land rises as the map tilts and nothing is seen
   double. (Drawn at its full height at once, land 1,500 m above the middle would sit 65 pt off the flat map before any tilt.)
+- **3D comes with the flat map's picture on the land** (`FlatSight`). As soon as there is land, however coarse, and the flat map has drawn a frame with all its tiles, the world is there: it looks as the map just
+  did, and rises. The ground's own pictures fade in over it one by one, and the houses grow out of it as they arrive. The picture has no lines, signs or names in it: a layer of ours right above the ground of the
+  flat map (`SightLayer`) reads in the map's own pass what is drawn by then, and writes it into a texture. `FlatView` says which place is where in it. Until four fifths of the ground's pictures are there the flat map
+  goes on under the world, and its picture is taken anew in each frame: so it follows the camera. Land that is higher or lower than the flat map comes into view beside it: there its edge goes on, some points wide, until a picture is there. At no moment is a spot bare. It never comes under a finger. The simulator's chip cannot read in a pass
+  what was drawn there; in debug builds a second map takes the picture (`SightStandIn`), so films there show the look and not the cost. What follows is what holds where there is no such picture.
 - **Nobody looks at an empty town.** The app opens tilted, and until the world is ready one sees the flat map in that tilt, with its streets, plans of houses, stops and names. The world
   comes in once the land in the middle is right to 12 points, four fifths of the ground's pictures are there and no houses are missing up to a little beyond the middle (`WorldPart.isReady`), or 5 s
   after the land with what there is, as long as that is a picture of the ground everywhere, at most three levels too coarse (`WorldPart.isBare`): over the photos the bare ground
@@ -392,7 +397,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 | 429, or 503 with `Retry-After` | the service is asked nothing for as long as it says, five minutes at most |
 | Low Data Mode | buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
 | The map is flat again | loading stops at once; after 20 s, or with a memory warning, all of it goes, but for the coarse land that is in the app |
-| Another page is in front of the map (`MapModel.isAway`) | the picture is finished first, at 30 frames a second and for 16 s at most (`WorldRenderer.isWhole`). Then the map sleeps (`isAsleep`): no frames, no loading, and all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again. The first position, or another theme, wakes it for one picture |
+| Another page is in front of the map (`MapModel.isAway`) | the picture is finished first, at 30 frames a second and for 16 s at most (`WorldRenderer.isWhole`; as long as the flat map's picture is needed on the land it is not). Then the map sleeps (`isAsleep`): no frames, no loading, and all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again. The first position, or another theme, wakes it for one picture |
 | 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
 | A damaged tile or model | it is left out, a tile for a day; the decoders check every length and every index before they read |
 | A frame lost on the graphics chip (`MTLCommandBufferError.memoryless`) | stored targets for half a minute, and one step less detail; then memoryless ones again; pages it was to copy are made again |

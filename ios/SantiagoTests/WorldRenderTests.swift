@@ -101,6 +101,8 @@ import Testing
         #expect(first === second && gpu.made == (1, 1))
         _ = try await gpu.pipeline(one, "lineVertex", "lineFragment")
         #expect(gpu.made == (1, 2), "without its blending it is another")
+        _ = try await gpu.pipeline(one, "lineVertex", "lineFragment", isSilent: true)
+        #expect(gpu.made == (1, 3), "and one that draws nothing, too")
     }
 
     /// Rails before decks, decks before the land; and a train does not climb onto a road's bridge.

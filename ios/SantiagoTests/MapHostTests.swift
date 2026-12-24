@@ -210,6 +210,7 @@ struct MapHostTests {
         var landVersion = 0, sea: Double?, looks = 0, blend = 1.0
         func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return sea }
         func up(_ sea: Double) -> Double { sea * blend }
+        var isSeen: Bool { blend > 0 }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
         var labels: [CGRect] = [], signs: [WorldSign] = [], reserved: [CGRect] = []
@@ -391,11 +392,12 @@ struct MapHostTests {
     }
 
     /// In the world names are laid out on the way, too: a stop that comes into view has its name before the map stands still.
-    @Test func namesComeWhileTheWorldTurns() async throws {
+    /// Also as long as the flat map goes on under it.
+    @Test(arguments: [false, true]) func namesComeWhileTheWorldTurns(isFlatThere: Bool) async throws {
         #expect(await until { layer.settled > 0 })
         let world = World("one")
         host.world = world
-        host.showsFlat = false
+        host.showsFlat = isFlatThere
         model.setCamera(center: Self.hb, zoom: 15, heading: 0, pitch: 50, duration: 0)
         layer.surface.setMarkers([marker("here") { $0.name = "Here" }, marker("east", Self.c(8.5468, 47.3779)) { $0.name = "East" }])
         let here = try #require(layer.surface.markers["here"]), east = try #require(layer.surface.markers["east"])
