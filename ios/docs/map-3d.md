@@ -201,8 +201,10 @@ planned was a clipmap, rings of 1,024 px round the camera. On flat ground at 60Â
 - One page is copied in a frame. Its layer is taken before the frame's table is written, so no frame looks for a page where another is just being written. Until a page is there the one above it is shown, then the two are blended: never white, never empty.
 - Light, dark or satellite: the old pages stay, each until its new picture is copied into its place, the nearest first. The vector tiles are the same for light and dark and are kept.
 - When more is wanted than there are pages, all of it becomes a little coarser. What is seen in the place of a page that is still missing, coarser or finer, keeps its own until that page is there: with
-  nothing free, only those pages are made first that take the place of what is seen there themselves. If there is none of those either, all becomes a little coarser until there is: nothing stays missing on a map that stands still.
-- A page whose picture cannot be had just now gets one two levels coarser in its place, asked for after all the others (`GroundPages.stead`). Where all of them come, none of those is made.
+  nothing free, only those pages are made first that take the place of what is seen there themselves. If there is none of those either, all becomes a little coarser until there is: nothing that can be had stays missing on a map that stands still. As soon as
+  less is wanted it becomes sharp again, also on a map that stands still.
+- A page whose picture cannot be had just now is asked for after all the others, and one that is two levels coarser (`GroundPages.stead`), or more if that cannot be had either, comes in its place as soon as it would
+  have: from level 14 on the drawn ones are all made of the same tile. It takes a free layer or one nobody sees, never another one's that came like this. Where all pages come, none of those is made.
 - One lookup from a place to its page, used by the land and by the roofs: with satellite pictures every roof has its real photo, at no extra cost.
 
 The normal map in it is **drawn from the flat map's own style**: `ground-light.json` and `ground-dark.json` and swisstopo's vector tiles, their rules worked out for the zoom a page
