@@ -86,7 +86,7 @@ private struct Covers: ViewModifier {
             .sheet(isPresented: $app.showMapLayers.only(isOn), onDismiss: {
                 outdoors.openNextMap()
                 gone()
-            }) { MapLayersSheet(height: MapLayersSheet.height(app: app, addons: addons, outdoors: outdoors, size: typeSize)) }
+            }) { MapLayersSheet { MapLayersSheet.height(app: app, addons: addons, outdoors: outdoors, size: typeSize) } }
             .sheet(item: Bindable(search).page.only(isOn), onDismiss: gone) { SearchPageScreen(page: $0) }
             .fullScreenCover(isPresented: $app.showAR.only(isOn), onDismiss: gone) { ARScreen() }
             .fullScreenCover(item: $app.station3D.only(isOn), onDismiss: gone) { r in
