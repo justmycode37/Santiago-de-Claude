@@ -20,20 +20,31 @@ const UNSEEN_MS = 90_000, WOBBLE_M = 30;
 const AFRESH = 8, FROM_START = 4, OTHER_WAY = 2, NOT_START = 5, TURN = 6, SURE = 3, PRUNE = 16;
 const BACK_KM = .02, FAST_KM = .05, WALK_KMS = .0025, END_KM = .05, SAME_KM = .15;
 const total = (line: Line) => line.cum.at(-1)!, leftOf = (line: Line, p: Pick<Place, 'km' | 'dir'>) => (p.dir > 0 ? total(line) - p.km : p.km);
-/** The nearest point of each stretch of the trail within `tol` metres. */
+/** The places within `tol` metres where the trail comes nearest: one for each time it passes, also between the legs of a zigzag. */
 function nearby({ pts, cum }: Line, ll: LngLat, tol: number): { km: number; d: number }[] {
   const out: { km: number; d: number }[] = [];
-  let open: { km: number; d: number } | null = null;
+  let open: { km: number; d: number } | null = null, peak = 0;
   for (let j = 0; j < pts.length - 1; j++) {
-    if (open && distM(ll, pts[j]) > tol) open = null;
+    peak = Math.max(peak, distM(ll, pts[j]));
     const { d, t } = projectOnSeg(ll, pts[j], pts[j + 1]);
-    if (d > tol) continue;
+    if (d > tol) {
+      open = null;
+      continue;
+    }
     const at = { km: cum[j] + t * (cum[j + 1] - cum[j]), d };
-    if (!open) out.push(open = at);
-    else if (d < open.d) Object.assign(open, at);
+    if (!open || peak > tol || peak - Math.max(open.d, d) > 1) {
+      out.push(open = at);
+      peak = d;
+    } else if (d < open.d) {
+      Object.assign(open, at);
+      peak = d;
+    }
   }
   return out;
 }
+/** As far from where each is going; halfway along, not for the two ways from one place, which differ in all else. */
+const sameLeft = (line: Line, a: Place, b: Place) =>
+  Math.abs(leftOf(line, a) - leftOf(line, b)) < SAME_KM && (a.dir === b.dir || Math.abs(a.km - b.km) >= SAME_KM);
 const cheapest = (places: readonly Place[], dir?: number) =>
   places.reduce<Place | null>((a, p) => ((dir && p.dir !== dir) || (a && a.cost <= p.cost) ? a : p), null);
 /** The walk after one more fix; null while you have not been on the trail. */
@@ -52,7 +63,7 @@ export function follow(line: Line, walk: Walk | null, fix: Fix): Walk | null {
     let cost = (walk ? AFRESH : 0) + (dir > 0 || total(line) - km < 2 * END_KM ? 0 : km < END_KM ? FROM_START : OTHER_WAY) + (atStart && km >= END_KM ? NOT_START : 0);
     for (const p of walk?.places ?? []) {
       const moved = km - p.km, tooFast = Math.max(0, Math.abs(moved) - slack - WALK_KMS * dt) / FAST_KM;
-      cost = Math.min(cost, p.cost + (p.dir === dir || leftOf(line, p) < END_KM ? 0 : TURN) + Math.max(0, -moved * dir) / BACK_KM + tooFast);
+      cost = Math.min(cost, p.cost + (p.dir === dir || leftOf(line, p) < END_KM ? 0 : TURN) + Math.max(0, -moved * dir) / Math.max(BACK_KM, fix.acc / 1000) + tooFast);
     }
     // (fixes a second apart are off by the same: they count together as one; no single one is enough to be sure)
     return { km, dir, cost: cost + (walk ? Math.min(1, dt / 10) : 1) * Math.min(2, (d / Math.max(10, fix.acc)) ** 2 / 2) };
@@ -63,7 +74,7 @@ export function follow(line: Line, walk: Walk | null, fix: Fix): Walk | null {
   const was = walk?.dir ? cheapest(walk.places, walk.dir) : null, now = was && cheapest(kept, was.dir);
   const turned = now && leftOf(line, was) < 2 * END_KM && leftOf(line, now) >= 2 * END_KM; // back from the end
   const dir = Math.abs(lead) >= (!turned && walk && walk.dir * lead < 0 ? 2 * SURE : SURE) ? (lead > 0 ? 1 : -1) : now && Math.abs(now.km - was.km) < SAME_KM && !turned ? was.dir
-    : kept.every((p) => p.cost >= SURE || Math.abs(leftOf(line, p) - leftOf(line, top)) < SAME_KM) ? top.dir : 0;
+    : kept.every((p) => p.cost >= SURE || sameLeft(line, p, top)) ? top.dir : 0;
   return { places: kept, t: fix.t, at: { ll: fix.ll, t: fix.t }, dir };
 }
 /** How far you are; null while the fixes fit places with different ways left. */
@@ -71,7 +82,7 @@ export function progressOf(line: Line, walk: Walk): Progress | null {
   const best = walk.dir ? cheapest(walk.places, walk.dir) : null;
   if (!best) return null;
   const left = leftOf(line, best);
-  const sure = walk.places.every((p) => p.cost >= SURE || Math.abs(p.km - best.km) < SAME_KM || Math.abs(leftOf(line, p) - left) < SAME_KM);
+  const sure = walk.places.every((p) => p.cost >= SURE || Math.abs(p.km - best.km) < SAME_KM || sameLeft(line, p, best));
   return sure ? { km: best.km, left, dir: best.dir, arrived: left < END_KM } : null;
 }
 /** The heights still ahead, in the order you walk them (`kms`: where along the trail each one is). */

@@ -153,7 +153,7 @@ export function activate(ctx: ExtensionContext): void {
   const { signal, storage } = ctx;
   let mine = readMine(storage), unsaved: Hike[] = [], shown: Hike | null = null, shownCard: Hike | null = null, loading = false;
   let typing = 0, pick = 0, heights: Heights = { hs: [], kms: [] }, heightsAre: 'loading' | 'ok' | 'none' = 'loading';
-  let trek: { key: string; line: Line; walk: Walk | null; seenT: number } | null = null, drawn = '';
+  let trek: { id: string; line: Line; walk: Walk | null; seenT: number } | null = null, drawn = '';
   const isUnsaved = (id: string) => unsaved.some((u) => u.id === id), findMine = (id: string) => mine.find((hk) => hk.id === id);
   const channel = () => {
     let n = 0, ac: AbortController | null = null;
@@ -304,8 +304,8 @@ export function activate(ctx: ExtensionContext): void {
   const stat = (v: string, l: string) => h('div', 'hk-stat', mk('b', null, v), mk('small', null, l));
   /** Where you are on this trail; none for a file whose gaps nobody walks make up much of it: where they are is not kept. */
   function trekOn(hk: Hike) {
-    const key = JSON.stringify([hk.id, hk.points[0], hk.points[1]]);
-    const t = trek?.key === key ? trek : (trek = { key, line: { pts: hk.points, cum: cumKm(hk.points) }, walk: null, seenT: 0 });
+    if (trek && trek.line.pts !== hk.points && trek.id === hk.id && JSON.stringify(trek.line.pts) === JSON.stringify(hk.points)) trek.line.pts = hk.points; // loaded again
+    const t = trek?.line.pts === hk.points ? trek : (trek = { id: hk.id, line: { pts: hk.points, cum: cumKm(hk.points) }, walk: null, seenT: 0 });
     return (hk.gapKm ?? 0) > MAX_GAP * t.line.cum.at(-1)! ? null : t;
   }
   function noteFix(fix: Fix | null) {
@@ -410,6 +410,7 @@ export function activate(ctx: ExtensionContext): void {
     if (!hk) return;
     const flipped: Hike = { ...hk, points: [...hk.points].reverse(), stretch: hk.stretch.split(' – ').reverse().join(' – ') };
     if (isGpx(hk.id) && !updateMine(hk.id, (l) => l.map((m) => (m.id === hk.id ? flipped : m)), 'Could not save that on this device.')) return;
+    trek = null;
     [shownCard, shown, cardStretch.textContent] = [flipped, flipped, flipped.stretch];
     const whole = lengthKm(hk.points);
     if (heightsAre === 'loading') loadHeights(flipped);
@@ -552,7 +553,7 @@ export function activate(ctx: ExtensionContext): void {
   ctx.contribute('position', (fix) => queueMicrotask(() => { if (!signal.aborted && takenFix()?.t === fix.t) noteFix(takenFix()); }));
   /** Without a new fix the time of arrival still moves; and back out of the pocket, a new one is asked for. */
   const tick = () => {
-    if (document.hidden || !shownCard || !trek?.walk) return;
+    if (document.hidden || !shownCard || !trek?.walk || (trek.walk.off ?? 0) > FAR_M) return;
     if (lost()) void whenLocated();
     drawStats(shownCard);
   };

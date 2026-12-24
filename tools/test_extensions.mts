@@ -935,6 +935,7 @@ const hikeWalk = (line: HP.Line, kms: [from: number, to: number, gapS?: number][
 const hikeSays = (p: HP.Progress | null | undefined) => (p ? `${p.left.toFixed(1)} left, ${p.dir > 0 ? 'to the end' : 'to the start'}${p.arrived ? ', there' : ''}` : 'unsure');
 const LOOP = hikeLine([0, 0], [2, 0], [2, 2], [0, 2], [0, 0]); // 8 km
 const BACK = hikeLine([0, 0], [4, 0], [0, 0]); // 4 km there, 4 km back
+const ZIGZAG = hikeLine([-0.5, 0], [0.15, 0], [0.15, 0.015], [0, 0.015], [0, 0.03], [0.15, 0.03], [0.15, 0.045], [0, 0.045], [0, 0.06], [0.5, 0.06]); // legs 150 m long, 15 m apart
 const HAIRPIN = hikeLine([0, 0], [1, 0], [1, 0.03], [0, 0.03], [0, 0.06], [1, 0.06]); // 3 legs 30 m apart
 test('a hike: what is left on a loop, there and back, and between hairpins', () => {
   const run = (line: HP.Line, ...kms: [number, number, number?][]) => hikeSays(hikeWalk(line, kms).last);
@@ -945,10 +946,12 @@ test('a hike: what is left on a loop, there and back, and between hairpins', () 
   // At the far end of the trail, then back the way you came.
   const { seen: back } = hikeWalk(LOOP, [[4, 8], [8, 8], [8, 7.8]]), there = back.findIndex((p) => p?.arrived);
   assert(there > 0 && back.slice(there).every((p) => !p || p.arrived || p.dir < 0 || p.left < 0.15) && hikeSays(back.at(-1)) === '7.8 left, to the start');
+  // Halfway, both ways have the same way left, but not the same climb: not said before you move.
+  eq([run(LOOP, [4, 4]), run(LOOP, [4, 4.2]), run(LOOP, [4, 3.8])], ['unsure', '3.8 left, to the end', '3.8 left, to the start']);
   // Turned round before the far end: what is left is the way back, not the way on.
   eq([run(BACK, [0, 3], [3, 2]), run(HAIRPIN, [0, 1.56]), run(HAIRPIN, [0, 2.56])], ['2.0 left, to the start', '1.5 left, to the end', '0.5 left, to the end']);
   // Never a wrong number on the way.
-  for (const [line, to] of [[LOOP, 8], [BACK, 8], [HAIRPIN, 3.06]] as const) {
+  for (const [line, to] of [[LOOP, 8], [BACK, 8], [HAIRPIN, 3.06], [ZIGZAG, 1.66]] as const) {
     const { seen } = hikeWalk(line, [[0, to]]);
     const off = seen.filter((p, k) => p && Math.abs(line.cum.at(-1)! - (to * k) / (seen.length - 1) - p.left) > 0.12).length;
     assert(!off && seen.filter(Boolean).length > seen.length * 0.9, `${off} wrong, ${seen.filter(Boolean).length} of ${seen.length} shown`);
