@@ -32,7 +32,8 @@ nonisolated struct LocationPlan: Equatable, Sendable {
     ///   - isSettled: a good fix has come since the app is in sight. Until then the best one is asked for, whatever is on show.
     static func of(tracking: GpsMode, needs: Set<LocationNeed>, isInFront: Bool, isSettled: Bool) -> LocationPlan {
         let compass = isInFront && !needs.isDisjoint(with: [.compass, .camera])
-        if needs.contains(.record) { return LocationPlan(compass: compass) }
+        // (on a train that is followed nobody skis or rides, and what it asks for shows that you left the area)
+        if needs.contains(.record), tracking != .ride { return LocationPlan(compass: compass) }
         let rests = needs.contains(.recordAtRest)
         switch tracking {
         case .precise: return LocationPlan(compass: compass)
@@ -40,7 +41,8 @@ nonisolated struct LocationPlan: Equatable, Sendable {
         case .coarse where !rests: return LocationPlan(accuracy: .kilometre, filterM: 500, compass: compass)
         case .off, .coarse: break
         }
-        // (no filter by distance: with one, no fix comes while you stay, and iOS may put the app to sleep before the day's time is up)
+        // (no filter by distance: with one, no fix comes while you stay, and iOS may put the app to sleep before the day's time is up. What
+        // comes instead costs next to nothing: `SportStore` looks at one in half a minute.)
         guard isInFront else { return rests ? LocationPlan(accuracy: .hundredMetres) : LocationPlan(runs: false) }
         if !isSettled || !needs.isDisjoint(with: [.map, .way, .camera, .measure]) { return LocationPlan(compass: compass) }
         return LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: compass)

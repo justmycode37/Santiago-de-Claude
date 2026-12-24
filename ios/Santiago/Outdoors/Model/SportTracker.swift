@@ -55,7 +55,8 @@ nonisolated struct SportTracker: Sendable {
     init(_ sport: Sport) { self.sport = sport }
 
     /// The next fix, on this area's runs or trails: the stretch that ends at it, if one does.
-    mutating func step(_ area: SportArea, _ fix: LiveFix, simulated: Bool = false) -> SportStretch? {
+    /// `sight`: what of the area is there, where that is known already.
+    mutating func step(_ area: SportArea, _ fix: LiveFix, sight: SportSight? = nil, simulated: Bool = false) -> SportStretch? {
         guard !simulated, fix.accuracy <= Self.maxAccuracy else { return nil }
         let p = SportPoint(fix.coordinate)
         let before = self.area === area ? last : nil
@@ -68,7 +69,7 @@ nonisolated struct SportTracker: Sendable {
         case .anew: anew = true
         case .ok: anew = false
         }
-        let at = place(area, p), from = base ?? before
+        let at = place(area, sight ?? area.sight(p, sport)), from = base ?? before
         let spot = Spot(time: fix.time, point: p, accuracy: fix.accuracy, way: anew ? nil : at.way, along: at.along, height: at.height, gone: (last?.gone ?? 0) + moved)
         self.area = area
         last = spot
@@ -111,19 +112,12 @@ nonisolated struct SportTracker: Sendable {
 
     // MARK: Which run or trail
 
-    private func place(_ area: SportArea, _ p: SportPoint) -> (way: Int?, along: Double, height: Double) {
-        switch sport {
-        case .ski:
-            // Runs of a known difficulty, skied one way; not one under a cabin nearer to you.
-            guard let best = SportGeo.nearestWay(area.ways, p, within: sport.snapM, skip: { $0.grade == nil || $0.twoWay }) else { return (nil, 0, 0) }
-            let inCabin = area.lifts.contains { $0.ridesDown && SportGeo.beside($0.path, p).d < best.at.d }
-            return (inCabin ? nil : best.way, best.at.along, 0)
-        case .mtb:
-            guard let best = SportGeo.nearestWay(area.ways, p, within: sport.snapM),
-                  !area.lifts.contains(where: { SportGeo.beside($0.path, p).d < best.at.d }) else { return (nil, 0, 0) }
-            let z = BikeRouter.profile(area.ways[best.way]), i = best.at.i
-            return (best.way, best.at.along, z[i - 1] + (z[i] - z[i - 1]) * best.at.t)
-        }
+    /// Not a run or trail under a lift that is nearer to you.
+    private func place(_ area: SportArea, _ sight: SportSight) -> (way: Int?, along: Double, height: Double) {
+        guard let best = sight.way, best.at.d <= sight.lift else { return (nil, 0, 0) }
+        if sport == .ski { return (best.index, best.at.along, 0) }
+        let z = BikeRouter.profile(area.ways[best.index]), i = best.at.i
+        return (best.index, best.at.along, z[i - 1] + (z[i] - z[i - 1]) * best.at.t)
     }
 
     private func countSki(_ run: SportWay, _ from: Spot, _ to: Spot) -> Counted {

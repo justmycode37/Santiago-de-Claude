@@ -407,9 +407,30 @@ final class OutdoorsWatchTests: XCTestCase {
         XCTAssertEqual(w.level, .measure, "the hours away do not count")
     }
 
+    /// One pass over an area's lines answers all that a fix is asked about.
+    func testWhatIsNearAPlace() throws {
+        let lift = Out.lift("L", "chair_lift", [hut, north(1000)]), cabin = Out.lift("C", "gondola", [Out.p(8.002, 46), Out.p(8.002, 46.01)])
+        func run(_ lon: Double, _ grade: SkiGrade?, twoWay: Bool = false) -> SportWay { Out.run(nil, grade, [Out.p(lon, 46.01), Out.p(lon, 46)], twoWay: twoWay) }
+        let area = Out.area(lifts: [lift, cabin], ways: [run(8.0001, nil), run(8.0001, .easy, twoWay: true), run(8.0003, .easy), run(8.0004, .advanced)])
+        let p = Out.p(8.00015, 46.005), ski = area.sight(p, .ski), bike = area.sight(p, .mtb)
+        XCTAssertEqual(ski.nearest, 0.00005 / Out.east, accuracy: 0.1)
+        XCTAssertEqual(ski.way?.index, 2, "a run of a known difficulty, skied one way")
+        XCTAssertEqual(ski.lift, 0.00185 / Out.east, accuracy: 1, "nobody skis down a chair lift")
+        XCTAssertEqual(bike.way?.index, 0)
+        XCTAssertEqual(bike.lift, 0.00015 / Out.east, accuracy: 0.1)
+        XCTAssertNil(area.sight(Out.p(8.0012, 46.005), .ski).way, "too far from all of them")
+
+        let around = SportAround([area.info], loaded: ["test": area], Out.p(8.02, 46.005), margin: 2000 / 111_195, .ski)
+        XCTAssertEqual(around.at(margin: 0).count, 0)
+        XCTAssertEqual(around.at(margin: 1000 / 111_195).count, 1)
+        XCTAssertTrue(around.isNear(within: 1400) && !around.isNear(within: 1300), "1390 m to the cabin")
+        XCTAssertFalse(SportAround([area.info], loaded: [:], p, margin: 0, .ski).isNear(within: 1000), "its file is not there yet")
+    }
+
     func testNearARunOrLift() {
         let a = Out.area(lifts: [Out.lift("L", "gondola", [hut, north(1000)])], ways: [Out.run("R", .easy, [Out.p(8.1, 46.01), Out.p(8.1, 46)])])
-        XCTAssertTrue(a.isNear(north(-900), within: 1000) && !a.isNear(north(-1100), within: 1000))
-        XCTAssertTrue(a.isNear(Out.p(8.105, 46.005), within: 1000) && !a.isNear(Out.p(8.05, 46.005), within: 1000))
+        func isNear(_ p: SportPoint) -> Bool { a.sight(p, .ski).nearest <= SportWatch.nearM }
+        XCTAssertTrue(isNear(north(-900)) && !isNear(north(-1100)))
+        XCTAssertTrue(isNear(Out.p(8.105, 46.005)) && !isNear(Out.p(8.05, 46.005)))
     }
 }
