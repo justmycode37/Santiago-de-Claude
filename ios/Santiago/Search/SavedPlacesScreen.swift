@@ -15,7 +15,7 @@ struct SavedPlacesScreen: View {
             }
             Section {
                 ForEach(favs) { fav($0).groupedRow() }
-                    .onDelete { at in at.map { favs[$0] }.forEach(search.removeSaved) }
+                    .onDelete { at in at.map { favs[$0] }.forEach { search.removeSaved($0) } }
                     .onMove { from, to in
                         var ids = favs.map(\.id)
                         ids.move(fromOffsets: from, toOffset: to)
@@ -38,7 +38,7 @@ struct SavedPlacesScreen: View {
                         .buttonStyle(.row)
                         .groupedRow()
                     }
-                    .onDelete { at in at.map { trips[$0] }.forEach(search.removeTrip) }
+                    .onDelete { at in at.map { trips[$0] }.forEach { search.removeTrip($0) } }
                 } header: {
                     Text("Saved journeys")
                 }
