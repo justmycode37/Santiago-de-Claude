@@ -198,7 +198,7 @@ nonisolated struct BridgeIndex: Sendable {
             var a = SIMD2<Int32>(repeating: .max), b = SIMD2<Int32>(repeating: .min)
             for j in p.points { let q = SIMD2(file.points[j].x, file.points[j].y); a = simd_min(a, q); b = simd_max(b, q) }
             // (and as far as its edge and a little more, metres in these units: 1 to the north is 2.8 cm, to the east 1.9)
-            let room = Double(p.width) / 2 + 4
+            let room = Double(p.width) / 2 + Self.beside.rails
             a &-= SIMD2(Int32(room / 0.019), Int32(room / 0.0278))
             b &+= SIMD2(Int32(room / 0.019), Int32(room / 0.0278))
             low.append(a)
@@ -288,6 +288,13 @@ nonisolated struct BridgeIndex: Sendable {
         }
         return toward == .zero && high - low > 1 ? nil : best
     }
+
+    /// The same for a way of the timetable's or the traveller's, which is drawn by other people and simplified: beside the deck it is still on it, as far as `beside`
+    /// metres, for a way over a valley does not hang next to its bridge. Rails, that go nowhere but there, further than streets.
+    func carries(_ ways: BridgeFile.Ways, at p: CLLocationCoordinate2D, toward: SIMD2<Double>) -> Spot? {
+        on(ways, at: p, toward: toward) ?? (toward == .zero ? nil : on(ways, at: p, toward: toward, room: ways == .rails ? Self.beside.rails : Self.beside.others))
+    }
+    static let beside = (rails: 8.0, others: 4.0)
 
     /// The parts of a line of the flat map's that no deck of this kind carries, as ranges of its points: some bridges are not in the file (no readable shape, or beyond the border).
     /// - Parameter count: how many points it has, two or more; at: where they are
