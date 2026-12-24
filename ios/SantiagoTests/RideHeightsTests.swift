@@ -72,7 +72,7 @@ nonisolated struct RideHeightsTests {
 
     /// One ride, sampled every 5 m.
     struct Walk { var places: [CLLocationCoordinate2D] = [], toward: [SIMD2<Double>] = [], new: [Double] = [], old: [Double] = [], under: [Bool] = [], tracks: [RideTrack] = []
-        /// What is drawn there and carries it: a station's rails, a deck, the land of the open line. Not a number in a tunnel, or where nothing is.
+        /// What is drawn there and carries it: a station's rails, a deck, the land of the open line (a funicular lies on its survey). Not a number in a tunnel, or where nothing is.
         var drawn: [Double] = []
         /// Where a way begins that does not go on from the one before (what the engine tells of a ride leaves out some), and how much two neighbours may differ.
         var breaks: Set<Int> = [], most: [Double] = []
@@ -107,7 +107,7 @@ nonisolated struct RideHeightsTests {
                 var deck: (Double, Double)?
                 ground(w, rails).decks(p, track.toward[k], RideTrack.runsOnRails(mode)) { h, beside in if !isKnown || abs(h - track.sea[k]) < 2.5, beside < deck?.1 ?? .infinity { deck = (h, beside) } }
                 let station = isKnown ? rails.lazy.compactMap { $0.height(at: p) }.first.flatMap { abs($0 - track.sea[k]) < 2.5 ? $0 : nil } : nil
-                out.drawn.append(track.kinds[k].contains(.under) ? .nan : station ?? deck?.0 ?? (track.kinds[k].isDisjoint(with: [.bridge, .inside]) ? w.land.at(p) ?? .nan : .nan))
+                out.drawn.append(track.kinds[k].contains(.under) ? .nan : station ?? deck?.0 ?? (mode != .funicular && track.kinds[k].isDisjoint(with: [.bridge, .inside]) ? w.land.at(p) ?? .nan : .nan))
                 // (as steep as the survey says of a rack railway, and a road as the land)
                 let own = isKnown ? abs(track.sea[b] - track.sea[a]) / Double(b - a) * 1.3 : 0
                 out.most.append(max(0.3, RideProfile.steepest(mode) * 5 * 1.2, own.isNaN ? 0 : own))
