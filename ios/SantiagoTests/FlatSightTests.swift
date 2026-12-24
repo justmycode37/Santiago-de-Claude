@@ -236,7 +236,7 @@ import UniformTypeIdentifiers
         #expect(await p.rest(camera, within: Self.long) {
             let q = land.picture.pages
             return q.lacking <= 1 && q.bare == 0 && !q.moving && (q.strain == 1 || q.wanted * 4 >= q.layers.count * 3)
-        }, "\(land.picture.numbers)")
+        }, "\(land.picture.numbers), \(land.picture.pages.bare) bare, moving \(land.picture.pages.moving), at work \(land.isAtWork), feed \(p.renderer.context.feed.isBusy) \(p.renderer.context.feed.counts), \(land.picture.pages.wishes)")
         p.renderer.context.feed.rest()
     }
 

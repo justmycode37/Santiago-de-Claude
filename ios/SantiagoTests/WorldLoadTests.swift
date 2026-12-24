@@ -415,13 +415,10 @@ import Testing
 
         // Wait until all 6 files actually exist on disk, copy the folder to a new URL (empty ShelfJournal), and verify offline reads from real disk files.
         let sub = folder.appending(path: "journal-test-1")
-        for _ in 0..<200 {
-            let files = (try? FileManager.default.contentsOfDirectory(atPath: sub.path)) ?? []
-            if files.count >= 6 { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let diskFiles = (try? FileManager.default.contentsOfDirectory(atPath: sub.path)) ?? []
-        #expect(diskFiles.count == 6)
+        // (each by its name: a file that is still being written lies beside them under another)
+        func areThere() -> Bool { (0..<6).allSatisfy { FileManager.default.fileExists(atPath: sub.appending(path: "10-\($0)-0").path) } }
+        for _ in 0..<2000 where !areThere() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(areThere())
         try FileManager.default.copyItem(at: folder, to: copied)
         let feed3 = TileFeed(folder: copied, fetch: { _ in throw URLError(.notConnectedToInternet) })
         var got3 = 0
