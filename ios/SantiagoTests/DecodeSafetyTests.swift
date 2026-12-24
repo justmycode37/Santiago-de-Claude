@@ -816,8 +816,10 @@ import Testing
         // 1b. Adversarial quadratic S/C/C mesh (N=80, M=60 => 320 faces, 960 corners; max single walk = 257 <= 960,
         //     but cumulative walk = 10,110 > 8 * 960 = 7,680): must throw `DracoMesh.Failure.damaged` (red without cumulative cap).
         let quadratic = makeQuadraticSplitWalk(n: 80, m: 60)
-        #expect(throws: DracoMesh.Failure.damaged) {
+        do {
             try quadratic.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+            Issue.record("expected DracoMesh.Failure.damaged")
+        } catch DracoMesh.Failure.damaged {
         }
 
         // 2a. 500 glTF nodes sharing one Draco primitive: must decode the primitive exactly ONCE (time-free count check).
