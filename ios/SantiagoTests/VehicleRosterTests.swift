@@ -66,6 +66,15 @@ struct VehicleRosterTests {
         #expect(!VehicleMake.climbs(rear: 410, front: 410.1, length: 8.8, before: false) && VehicleMake.climbs(rear: 410.1, front: 410, length: 8.8, before: true))
     }
 
+    /// Two trains coupled nose to nose, and an engine before its coaches, have nothing between them that one could walk through; the coaches of one train do.
+    @Test func nothingJoinsTwoCabs() throws {
+        let vehicles = Data(#"{"cars":[{"id":"a/end","length":20,"width":2.8,"height":4,"cabs":[false,true],"doors":[],"tone":"f1f2f2"},{"id":"a/mid","length":20,"width":2.8,"height":4,"cabs":[false,false],"doors":[],"tone":"f1f2f2"},{"id":"b/loco","length":18,"width":2.9,"height":4,"cabs":[true,true],"doors":[],"tone":"e1001a"}]}"#.utf8)
+        let table = Data(#"{"formations":{"double":{"cars":[[0,1],[1,0],[0,0],[0,1],[0,0]],"gap":0.5,"cabs":2},"pulled":{"cars":[[1,0],[1,1],[2,0]],"gap":0.5,"cabs":1}},"operators":{},"regions":{},"rules":[]}"#.utf8)
+        let fleet = try VehicleRoster(vehicles: vehicles, fleet: table)
+        #expect(try #require(fleet.make("double")).looks.dropLast().map(\.isJoined) == [true, true, false, true])
+        #expect(try #require(fleet.make("pulled")).looks.dropLast().map(\.isJoined) == [true, false])
+    }
+
     @Test func aLineIsItsNumberAlone() {
         #expect(VehicleRoster.number("IC3", category: "IC") == "3" && VehicleRoster.number("IC 3", category: "IC") == "3" && VehicleRoster.number("3", category: "IC") == "3")
         #expect(VehicleRoster.number("S", category: "S") == "S" && VehicleRoster.number("10", category: "B") == "10" && VehicleRoster.number("m2", category: "M") == "2")
@@ -144,7 +153,7 @@ struct VehicleRosterTests {
         for (i, l) in make.looks.enumerated() {
             var c = Traffic.Coach(rear: SIMD3(Float(x), Float(north), Float(sea)), width: Float(l.width), front: SIMD3(Float(x + make.parts[i]), Float(north), Float(sea)), height: Float(l.height),
                                   colour: Traffic.colour(0x2D327D, there), flags: Traffic.Coach.model(l), before: 0.7)
-            if i == make.looks.count - 1 { c.flags |= Traffic.Coach.cabFront } else { c.link = Float(make.gap) }
+            if i == make.looks.count - 1 { c.flags |= Traffic.Coach.cabFront } else if l.isJoined { c.link = Float(make.gap) }
             if i == 0 { c.flags |= make.cabs == 2 ? Traffic.Coach.cabRear | Traffic.Coach.tail : Traffic.Coach.tail }
             out.append(c)
             x += make.parts[i] + make.gap

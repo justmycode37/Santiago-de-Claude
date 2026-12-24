@@ -8,7 +8,7 @@ import simd
 import UniformTypeIdentifiers
 
 struct Job: Decodable {
-    struct Coach: Decodable { let file: String, name: String, turned: Bool, x: Float, y: Float }
+    struct Coach: Decodable { let file: String, name: String, turned: Bool, joined: Bool, x: Float, y: Float }
     /// `box`: x, y, width, height in the picture. `span`: metres its height shows round `at` when `flat`; else degrees. `level`: 0 near, 1 middle, 2 box, below 0: as the app has it
     struct View: Decodable { let box: [Int], eye: [Float], at: [Float], degrees: Float, dark: Bool, level: Int, half: Bool? }
     let folder: String, coaches: [Coach], views: [View], width: Int, height: Int, out: String, cabRear: Bool
@@ -64,7 +64,7 @@ func fail(_ s: String) -> Never { FileHandle.standardError.write(Data((s + "\n")
             let k = cars[n]
             var o = Coach(rear: SIMD4(c.x, c.y, 0, k.size.y), front: SIMD4(c.x + k.size.x, c.y, 0, k.size.z), colour: 0xffe3000f, flags: UInt32(n + 1) << 16 | (c.turned ? 32 : 0))
             let next = i + 1 < job.coaches.count && job.coaches[i + 1].y == c.y ? job.coaches[i + 1] : nil, before = i > 0 && job.coaches[i - 1].y == c.y
-            if let next { o.link = next.x - c.x - k.size.x } else { o.flags |= 1 }
+            if let next { o.link = c.joined ? next.x - c.x - k.size.x : 0 } else { o.flags |= 1 }
             if !before { o.flags |= job.cabRear ? 130 : 128 }
             coaches.append(o); ofCar.append(n)
         }

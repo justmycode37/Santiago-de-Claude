@@ -37,7 +37,10 @@ def main():
     coaches, rows, cabs = [], [], 2
     for i, w in enumerate(q.what):
         list_, gap, cabs = cars(w, table, sizes); x = 0; tall = max(sizes[c]['height'] for c, _ in list_); rows.append([-i * 5.0, 0, tall, 0])
-        for c, t in list_: coaches.append({'file': c.split('/')[0], 'name': c.split('/')[1], 'turned': t, 'x': x, 'y': -i * 5.0}); x += sizes[c]['length'] + gap
+        for k, (c, t) in enumerate(list_):
+            # (nobody walks through a cab into the next train: nothing joins them)
+            after = list_[k + 1] if k + 1 < len(list_) else None; joined = bool(after) and not sizes[c]['cabs'][not t] and not sizes[after[0]]['cabs'][after[1]]
+            coaches.append({'file': c.split('/')[0], 'name': c.split('/')[1], 'turned': t, 'joined': joined, 'x': x, 'y': -i * 5.0}); x += sizes[c]['length'] + gap
         rows[-1][1] = x - gap; rows[-1][3] = sizes[list_[-1][0]]['length']
     # (all fronts side by side: a tram beside a train of 400 m is to be seen, too)
     longest = max(r[1] for r in rows)

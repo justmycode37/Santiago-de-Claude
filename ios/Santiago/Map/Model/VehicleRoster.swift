@@ -17,6 +17,8 @@ nonisolated struct VehicleRoster: Sendable {
         let tone: String
         var colour: UInt32 { UInt32(tone, radix: 16) ?? 0xC8CACC }
         var file: String { String(id.prefix { $0 != "/" }) }
+        /// Whether there is a cab at the end that runs ahead, or at the other one.
+        func hasCab(ahead: Bool, _ isTurned: Bool) -> Bool { cabs.count == 2 && cabs[ahead != isTurned ? 1 : 0] }
     }
 
     let cars: [Car]
@@ -66,7 +68,10 @@ nonisolated struct VehicleRoster: Sendable {
                 at += c.car.length + f.gap
             }
             m.doors.sort()
-            m.looks = all.map { VehicleMake.Look(car: $0.number, isTurned: $0.turned, width: $0.car.width, height: $0.car.height, colour: $0.car.colour) }
+            m.looks = all.indices.map { i in
+                let c = all[i], meetsCab = i + 1 < all.count && all[i + 1].car.hasCab(ahead: false, all[i + 1].turned)
+                return VehicleMake.Look(car: c.number, isTurned: c.turned, width: c.car.width, height: c.car.height, colour: c.car.colour, isJoined: !meetsCab && !c.car.hasCab(ahead: true, c.turned))
+            }
             return m
         }
         operators = table.operators.reduce(into: [:]) { out, o in for name in o.value { out[Self.fold(name)] = o.key } }

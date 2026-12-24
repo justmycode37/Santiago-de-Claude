@@ -61,7 +61,11 @@ nonisolated struct VehicleMake: Hashable, Sendable {
     var doors: [Double] = []
 
     /// Which model each part is (`VehicleRoster.cars`), and whether it runs with its own rear ahead.
-    struct Look: Hashable, Sendable { var car: Int, isTurned: Bool, width: Double, height: Double, colour: UInt32 = 0xC8CACC }
+    struct Look: Hashable, Sendable {
+        var car: Int, isTurned: Bool, width: Double, height: Double, colour: UInt32 = 0xC8CACC
+        /// Whether one can walk on into the next: not where two trains are coupled nose to nose, nor from an engine.
+        var isJoined = true
+    }
     /// One for each of `parts`; empty: there is no model, it is drawn as a plain shape in the line's colour.
     var looks: [Look] = []
     /// A funicular's car: its model's front is the end uphill, also when it goes down.
