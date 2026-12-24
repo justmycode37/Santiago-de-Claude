@@ -79,31 +79,7 @@ private struct HikeFigures: View {
         return [(SportText.hikeKm(hike.km), "Distance"), (metres(store.climb?.up), "Up"), (metres(store.climb?.down), "Down"), (store.minutes.map(Hike.duration) ?? none, "Walking time")]
     }
 
-    var body: some View {
-        let all = all
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 0) {
-                ForEach(all.indices, id: \.self) { i in
-                    if i > 0 { Spacer(minLength: 8) }
-                    figure(all[i])
-                }
-            }
-            VStack(alignment: .leading, spacing: 8) { ForEach(all.indices, id: \.self) { figure(all[$0]) } }.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
-    }
-
-    private func figure(_ f: (value: String, label: LocalizedStringKey)) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: f.value).type(17, 700, line: 22).foregroundStyle(Palette.ink)
-            Text(f.label).type(12, line: 16).foregroundStyle(Palette.ink3)
-        }
-        .lineLimit(1)
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-    }
+    var body: some View { CardFigures(all: all) }
 }
 
 /// The hike's heights along its way (`.hk-profile`), and where you are on it. A finger on it reads the height there, and the map shows the

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A ski or bike area: its season, its runs or trails by difficulty, its lifts and whether they are open, places to eat, and the lift
-/// company's piste maps.
+/// company's piste maps. (The web has no such card; it is made of what its other cards are.)
 struct SportAreaScreen: View {
     let sport: Sport
     let id: String
@@ -11,14 +11,17 @@ struct SportAreaScreen: View {
 
     var body: some View {
         let store = outdoors.store(sport), info = store.areas.first { $0.id == id }
-        OutdoorCard(title: Text(verbatim: info?.shortName ?? sport.areaTitle), subtitle: info.map { _ in Text(verbatim: sport.areaTitle) }, onClose: { app.close(.area(sport, id)) }) {
-            SportAreaLoader(store: store, id: id) { SportAreaContent(store: store, area: $0) }
-        }
-        .onChange(of: info, initial: true) { _, info in
-            guard let info, !isFitted else { return }
-            isFitted = true
-            app.map.fit(info.box.geoBox, maxZoom: 14, padding: Outdoors.mapPadding)
-        }
+        ScrollView { SportAreaLoader(store: store, id: id) { SportAreaContent(store: store, area: $0) } }
+            .scrollIndicators(.hidden)
+            .sheetHead {
+                SheetHeader(Text(verbatim: info?.shortName ?? sport.areaTitle), subtitle: info.map { _ in Text(verbatim: sport.areaTitle) }, onClose: { app.close(.area(sport, id)) })
+            }
+            .accessibilityAction(.escape) { app.close(.area(sport, id)) }
+            .onChange(of: info, initial: true) { _, info in
+                guard let info, !isFitted else { return }
+                isFitted = true
+                app.map.fit(info.box.geoBox, maxZoom: 14, padding: Outdoors.mapPadding)
+            }
     }
 }
 
@@ -36,41 +39,35 @@ private struct SportAreaContent: View {
 
     var body: some View {
         let figures = SportAreaFigures(area, sport), lifts = SportLiftRow.rows(area, sport)
-        if sport == .ski {
-            Text(verbatim: SportText.season(AppClock.now)).font(.subheadline)
+        VStack(alignment: .leading, spacing: 0) {
+            CardFigures(all: (figures.rows.isEmpty ? [] : [(SportText.kilometres(figures.km), sport == .ski ? "Runs" : "Trails")])
+                + [("\(lifts.count)", "Lifts"), ("\(area.places.count)", "Places")])
+            if sport == .ski { Text(verbatim: SportText.season(AppClock.now)).type(14, line: 19).foregroundStyle(Palette.ink2).padding(.horizontal, 16).padding(.top, 4) }
+            if store.saysItMeasures(app.location) { SportMeasuringRow(store: store).padding(16) } else if store.saysItEnded(app.location) { SportMeasuringEnded(store: store).padding(16) }
+            maps
+            if !figures.rows.isEmpty { ways(figures) }
+            if !lifts.isEmpty { liftList(lifts) }
+            if !area.places.isEmpty { places }
+            CardCredit(text: Text(verbatim: "© OpenStreetMap contributors"))
         }
-        if store.saysItMeasures(app.location) { SportMeasuringRow(store: store) } else if store.saysItEnded(app.location) { SportMeasuringEnded(store: store) }
-        OutdoorFacts(facts: [
-            .init(id: "lifts", label: "Lifts", value: "\(lifts.count)"),
-            .init(id: "places", label: "Places", value: "\(area.places.count)"),
-        ])
-        if !figures.rows.isEmpty { ways(figures) }
-        if !lifts.isEmpty { liftList(lifts) }
-        maps
-        if !area.places.isEmpty { places }
-        OutdoorAttribution(text: "© OpenStreetMap contributors")
     }
 
     // MARK: Runs and trails
 
     private func ways(_ f: SportAreaFigures) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SheetHeading(sport == .ski ? "Runs" : "Trails") {
-                Text(verbatim: SportText.kilometres(f.km)).font(.body.weight(.semibold)).monospacedDigit()
-            }
-            .padding(.top, -12)
-            .accessibilityElement(children: .combine)
-            SlopesBar(figures: f, sport: sport).padding(.vertical, 6)
+            CardHeading(sport == .ski ? "Runs" : "Trails")
+            SlopesBar(figures: f, sport: sport).padding(.vertical, 8)
             ForEach(f.rows) { r in
-                HStack(spacing: 12) {
+                HStack(spacing: 8) {
                     SportDot(sport: sport, grade: r.grade)
-                    Text(verbatim: r.name)
-                    Spacer(minLength: 8)
-                    Text(verbatim: SportText.kilometres(r.km)).monospacedDigit().foregroundStyle(.secondary)
+                    Text(verbatim: r.name).type(14.5, line: 20).foregroundStyle(Palette.ink).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(verbatim: SportText.kilometres(r.km)).type(13.5, line: 18).foregroundStyle(Palette.ink2)
                 }
-                .frame(minHeight: 38)
+                .padding(.vertical, 6)
                 .accessibilityElement(children: .combine)
             }
+            .padding(.horizontal, 16)
         }
     }
 
@@ -80,37 +77,56 @@ private struct SportAreaContent: View {
 
     private func liftList(_ rows: [SportLiftRow]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SheetHeading("Lifts").padding(.top, -12)
+            CardHeading("Lifts")
             if let lifts = store.lifts {
                 Toggle(isOn: Binding(get: { lifts.isOn }, set: { store.setLiftStates($0) })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Lift busyness")
-                        Text("Which lifts are open, and about how long the wait is (an estimate).").font(.footnote).foregroundStyle(.secondary)
-                    }
+                    said(Text("Lift busyness"), Text("Which lifts are open, and about how long the wait is (an estimate)."))
                 }
-                .tint(Palette.accent)
-                .padding(.vertical, 6)
+                .toggleStyle(WebSwitch())
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
                 if let s = lifts.summary(area) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: s.text).font(.subheadline.weight(.semibold)).contentTransition(.numericText())
-                        Text(verbatim: s.source).font(.footnote).foregroundStyle(.secondary)
-                    }
-                    .padding(.bottom, 6)
-                    .accessibilityElement(children: .combine)
+                    said(Text(verbatim: s.text), Text(verbatim: s.source)).padding(.horizontal, 16).padding(.bottom, 10).accessibilityElement(children: .combine)
                 }
             }
-            ForEach(showsAllLifts ? rows : Array(rows.prefix(Self.few))) { r in
-                Button { app.open(.outdoor(.lift(sport, area.id, r.index))) } label: {
-                    OutdoorRow(title: r.name, detail: r.kind) {
-                        if let isOpen = store.lifts?.isOpen(area.id, r.index) { LiftStateText(isOpen: isOpen) }
-                    }
+            let shown = showsAllLifts ? rows : Array(rows.prefix(Self.few))
+            ForEach(shown) { r in
+                CardRow(Text(verbatim: r.name), line: line(r), isFirst: r.id == shown.first?.id) {
+                    let path = area.lifts[r.index].path
+                    look(.lift(sport, area.id, r.index), at: path[path.count / 2])
                 }
-                .buttonStyle(.row)
             }
-            if !showsAllLifts, rows.count > Self.few { ShowAllButton(count: rows.count, isOn: $showsAllLifts) }
+            if !showsAllLifts, rows.count > Self.few { all(rows.count) { showsAllLifts = true } }
         }
         .animation(still ? nil : .default, value: store.lifts?.known[area.id])
         .task(id: store.lifts?.isOn) { await store.lifts?.status(of: area) }
+    }
+
+    /// "Gondola", with "Open" or "Closed" where that is known.
+    private func line(_ r: SportLiftRow) -> Text? {
+        let state = store.lifts?.isOpen(area.id, r.index).map { Text($0 ? "Open" : "Closed").fontWeight(.semibold).foregroundStyle($0 ? Palette.live : Palette.alert) }
+        let kind = r.kind.map { Text(verbatim: $0) }
+        guard let kind, let state else { return kind ?? state }
+        return Text("\(kind)\(Text(verbatim: "\u{A0}· "))\(state)")
+    }
+
+    private func said(_ title: Text, _ line: Text) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            title.type(14.5, 700, line: 20).foregroundStyle(Palette.ink)
+            line.type(12, line: 16).foregroundStyle(Palette.ink2)
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    private func all(_ count: Int, _ show: @escaping () -> Void) -> some View {
+        CardActions { Button { withAnimation(still ? nil : .snappy, show) } label: { Text("Show all \(count)") }.buttonStyle(.cardAction) }
+    }
+
+    /// Its card on the map, over the area's.
+    private func look(_ route: OutdoorRoute, at p: SportPoint) {
+        app.detent = .mid
+        app.map.setCamera(center: p.coordinate)
+        app.open(.outdoor(route), at: p.coordinate)
     }
 
     // MARK: Piste maps and places
@@ -118,16 +134,11 @@ private struct SportAreaContent: View {
     @ViewBuilder private var maps: some View {
         let maps = store.pisteMaps(area.id)
         if !maps.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
+            CardActions {
                 ForEach(Array(maps.enumerated()), id: \.offset) { i, m in
-                    Button { outdoors.open(m, of: area.info, openURL) } label: {
-                        OutdoorRow(title: maps.count > 1 ? String(localized: "Piste map \(i + 1)") : String(localized: "Piste map"),
-                                    detail: m.url.host()) {
-                            Image(systemName: m.isPicture ? "chevron.forward" : "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                                .accessibilityLabel(m.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
-                        }
-                    }
-                    .buttonStyle(.row)
+                    Button { outdoors.open(m, of: area.info, openURL) } label: { CardActionTitle(maps.count > 1 ? "Piste map \(i + 1)" : "Piste map", icon: WebIcon.Sport.map) }
+                        .buttonStyle(.cardAction)
+                        .accessibilityHint(m.isPicture ? Text(verbatim: "") : Text("Opens in the browser"))
                 }
             }
         }
@@ -135,14 +146,11 @@ private struct SportAreaContent: View {
 
     private var places: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SheetHeading(sport == .ski ? "Eat and drink" : "Places").padding(.top, -12)
+            CardHeading(sport == .ski ? "Eat and drink" : "Places")
             ForEach(Array(area.places.enumerated()).prefix(showsAllPlaces ? .max : Self.few), id: \.offset) { i, p in
-                Button { app.open(.outdoor(.place(sport, area.id, i))) } label: {
-                    OutdoorRow(title: p.name, detail: sport.placeName(p.kind)) { EmptyView() }
-                }
-                .buttonStyle(.row)
+                CardRow(Text(verbatim: p.name), line: Text(verbatim: sport.placeName(p.kind)), isFirst: i == 0) { look(.place(sport, area.id, i), at: p.point) }
             }
-            if !showsAllPlaces, area.places.count > Self.few { ShowAllButton(count: area.places.count, isOn: $showsAllPlaces) }
+            if !showsAllPlaces, area.places.count > Self.few { all(area.places.count) { showsAllPlaces = true } }
         }
     }
 }
@@ -164,10 +172,10 @@ struct SportMeasuringRow: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(isStopped ? "Your speed is not measured today" : isSki ? "Measuring your skiing speed" : "Measuring your riding speed")
-                    .font(.subheadline.weight(.semibold))
+                    .type(14.5, 700, line: 20).foregroundStyle(Palette.barText)
                 Text(isStopped ? (isSki ? "You stopped it. It starts again tomorrow in a ski area." : "You stopped it. It starts again tomorrow in a bike area.")
                     : "Also with your iPhone locked, until you leave the area or nothing is measured for a while. Kept only on this device.")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .type(13, line: 17.5).foregroundStyle(Palette.barSecondary).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             Button(isStopped ? "Measure again" : "Stop measuring") { if isStopped { store.measureAgain() } else { store.stopMeasuring() } }.buttonStyle(.chip())
@@ -182,18 +190,9 @@ struct SportMeasuringEnded: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Measuring your speed has ended: nothing was measured for a while.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .type(13, line: 17.5).foregroundStyle(Palette.barSecondary).fixedSize(horizontal: false, vertical: true)
             Button("Measure again") { store.measureAgain() }.buttonStyle(.chip())
         }
-    }
-}
-
-/// "Open" or "Closed", in words and in colour.
-struct LiftStateText: View {
-    let isOpen: Bool
-
-    var body: some View {
-        Text(isOpen ? "Open" : "Closed").font(.subheadline.weight(.medium)).foregroundStyle(isOpen ? Palette.live : Palette.alert)
     }
 }
 
@@ -215,6 +214,7 @@ private struct SlopesBar: View {
         }
         .frame(height: 10)
         .clipShape(Capsule())
+        .padding(.horizontal, 16)
         .accessibilityHidden(true)
     }
 }

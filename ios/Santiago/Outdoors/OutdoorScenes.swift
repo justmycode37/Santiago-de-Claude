@@ -13,19 +13,13 @@ enum OutdoorScenes {
         "ski-map": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: zermatt, zoom: 12.5) },
         "ski-map-near": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: SportPoint(7.7700, 45.9900), zoom: 14.6) },
         "ski-signs": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: SportPoint(8.1, 46.5), zoom: 9) },
-        // the menu with the piste map in it, while you are on the slopes (--loc 46.0045,7.7900)
-        "ski-menu": { app, at in
-            on(.ski)
-            app.homeDetent = .low
-            go(app, at, or: zermatt, zoom: 12.5)
-            await until { outdoors?.mapHere != nil }
-            app.menu = .open
-        },
+        // the piste map's button, while you are on the slopes (--loc 46.0045,7.7900)
+        "ski-here": { app, at in on(.ski); app.homeDetent = .low; go(app, at, or: zermatt, zoom: 14) },
         // ski-area:aletsch-arena
         "ski-area": { app, id in on(.ski); await area(app, .ski, id) },
         "ski-area-full": { app, id in on(.ski); await area(app, .ski, id); app.detent = .full },
         "ski-lift": { app, name in on(.ski); await lift(app, .ski, zermattID, name.isEmpty ? "Sunnegga" : name) },
-        "ski-place": { app, _ in on(.ski); if let a = await load(.ski, zermattID), !a.places.isEmpty { app.open(.outdoor(.place(.ski, a.id, 0))) } },
+        "ski-place": { app, _ in on(.ski); if let a = await load(.ski, zermattID), !a.places.isEmpty { app.open(.outdoor(.place(.ski, a.id, 0)), at: a.places[0].point.coordinate) } },
         // a spot held on the slopes: the pin's card
         "ski-pin": { app, _ in
             on(.ski)
@@ -76,6 +70,7 @@ enum OutdoorScenes {
         },
         "mtb-map": { app, at in on(.mtb); app.homeDetent = .low; go(app, at, or: SportPoint(9.86, 46.5), zoom: 12.5) },
         "mtb-area": { app, id in on(.mtb); await area(app, .mtb, id) },
+        "mtb-lift": { app, name in on(.mtb); await lift(app, .mtb, corvigliaID, name.isEmpty ? "Signal" : name) },
         "mtb-way": { app, id in on(.mtb); await way(app, .mtb, id) },
         "hikes": { app, _ in on(.hiking); go(app, "", or: SportPoint(7.35, 46.72), zoom: 11); app.open(.outdoor(.hikes)) },
         "hikes-search": { app, text in
@@ -164,7 +159,8 @@ enum OutdoorScenes {
     private static func lift(_ app: AppModel, _ sport: Sport, _ id: String, _ name: String) async {
         guard let a = await load(sport, id), let i = a.lifts.firstIndex(where: { $0.name?.contains(name) == true }) ?? a.lifts.indices.first else { return }
         app.map.fit(a.lifts[i].path.map(\.coordinate), maxZoom: 14)
-        app.open(.outdoor(.lift(sport, id, i)))
+        let path = a.lifts[i].path
+        app.open(.outdoor(.lift(sport, id, i)), at: path[path.count / 2].coordinate)
     }
 
     private static func trip(_ app: AppModel, _ ends: String) async {

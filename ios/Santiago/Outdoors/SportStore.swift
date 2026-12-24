@@ -394,6 +394,13 @@ final class SportStore {
         (way, picked, isShown) = (nil, nil, false)
     }
 
+    /// The map shows the whole way again.
+    func showWhole() {
+        guard way?.route != nil else { return }
+        way?.fit += 1
+        shownFit += 1
+    }
+
     func choose(_ option: Int) {
         if way?.options.indices.contains(option) == true { way?.chosen = option }
     }

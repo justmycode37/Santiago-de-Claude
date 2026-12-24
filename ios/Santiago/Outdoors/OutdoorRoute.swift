@@ -13,20 +13,13 @@ enum OutdoorRoute: Hashable {
     /// A day on skis: the areas to choose from, or the one chosen, by its id.
     case skiDay(String?)
 
-    /// The heights its sheet has on the web.
-    var sheet: SheetKind {
+    var spot: SheetRoute.Spot {
         switch self {
-        case .hikes, .hike: .hikes
-        case .skiDay: .skiDay
-        case .area, .lift, .place, .way: .place
-        }
-    }
-
-    /// What a tap on the map opens: the next one takes its place, as pins do on Apple Maps.
-    var isCard: Bool {
-        switch self {
-        case .area, .lift, .place: return true
-        case .way, .hikes, .hike, .skiDay: return false
+        case .hikes, .hike: .sheet(.hikes)
+        case .skiDay: .sheet(.skiDay)
+        case .area: .sheet(.place)
+        case .lift, .place: .bubble
+        case .way: .panel
         }
     }
 
@@ -58,8 +51,8 @@ struct OutdoorDestination: View {
     var body: some View {
         switch route {
         case .area(let sport, let id): SportAreaScreen(sport: sport, id: id)
-        case .lift(let sport, let area, let i): SportLiftScreen(sport: sport, areaID: area, index: i)
-        case .place(let sport, let area, let i): SportPlaceScreen(sport: sport, areaID: area, index: i)
+        case .lift(let sport, let area, let i): SportLiftCard(sport: sport, areaID: area, index: i)
+        case .place(let sport, let area, let i): SportPlaceCard(sport: sport, areaID: area, index: i)
         case .way(let sport): SportWayScreen(sport: sport)
         case .hikes: HikesScreen()
         case .hike(let id): HikeScreen(id: id)
@@ -72,14 +65,11 @@ extension AppModel {
     /// Closes a card, and what was opened from it.
     func close(_ route: OutdoorRoute) { if let i = path.lastIndex(of: .outdoor(route)) { path.removeSubrange(i...) } }
 
-    /// Something of an outdoor map was tapped: its card, in place of the last one's.
-    func openCard(_ route: OutdoorRoute) {
-        if case .outdoor(let last) = path.last, last.isCard {
-            path[path.count - 1] = .outdoor(route)
-            if detent == .low { detent = .mid }
-        } else {
-            open(.outdoor(route))
-        }
+    /// An area's sign on the map was tapped: its card, in place of the last area's.
+    func openArea(_ sport: Sport, _ id: String) {
+        closeBubble()
+        if case .outdoor(.area) = path.last { path.removeLast() }
+        open(.outdoor(.area(sport, id)))
     }
 
     /// A way on skis or by bike to a place, on its screen.
@@ -92,7 +82,7 @@ extension AppModel {
     func startWay(_ store: SportStore, at title: String, _ p: SportPoint) {
         let hadWay = store.way != nil && store.way?.trip == nil
         store.start(at: title, p)
-        if hadWay, let i = path.lastIndex(of: .outdoor(.way(store.sport))) { path.removeSubrange((i + 1)...) } else { popToRoot() }
+        if hadWay, let i = path.lastIndex(of: .outdoor(.way(store.sport))) { path.removeSubrange((i + 1)...) } else if bubble != nil { closeBubble() } else { popToRoot() }
     }
 
     /// Whether the map's sheet shows a journey: an add-on's part of it is on the map then.

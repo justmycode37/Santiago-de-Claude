@@ -192,9 +192,10 @@ final class SportMapLayer: MapLayer {
     func tapped(_ id: String, at coordinate: CLLocationCoordinate2D) {
         let p = id.split(separator: "|").map(String.init)
         switch p.first {
-        case "area" where p.count == 2: app.openCard(.area(sport, p[1]))
-        case "place" where p.count == 3: if let i = Int(p[2]) { app.openCard(.place(sport, p[1], i)) }
-        case "lift" where p.count == 3: if let i = Int(p[2]) { app.openCard(.lift(sport, p[1], i)) }
+        case "area" where p.count == 2: app.openArea(sport, p[1])
+        case "place" where p.count == 3:
+            if let i = Int(p[2]), let at = store.place(i, in: p[1])?.point.coordinate { app.open(.outdoor(.place(sport, p[1], i)), at: at) }
+        case "lift" where p.count == 3: if let i = Int(p[2]) { app.open(.outdoor(.lift(sport, p[1], i)), at: coordinate) }
         default: break
         }
     }
@@ -231,7 +232,11 @@ final class SportWayLayer: MapLayer {
         if !store.isShown { fitted = nil }
         if let way, own, way.route != nil, fitted != way.fit {
             fitted = way.fit
-            app.map.fit(way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }, maxZoom: 16, padding: Outdoors.mapPadding)
+            let all = way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }
+            Task { [app] in
+                try? await Task.sleep(for: .milliseconds(50)) // (its card is as high as it will be then)
+                app.map.fit(all, maxZoom: 16, padding: Outdoors.mapPadding)
+            }
         }
     }
 
