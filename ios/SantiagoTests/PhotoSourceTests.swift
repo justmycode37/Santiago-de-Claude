@@ -17,10 +17,9 @@ struct PhotoSourceTests {
     }
 
     /// What the app itself asks for, from a name as Wikidata and OpenStreetMap have it.
-    @Test(arguments: ["File:Bern Münster/Turm.jpg", "Was ist das? 100%.jpg"])
-    func theAppsOwnAddressesAreRead(_ file: String) {
-        let page = PhotoSource(photo: PlaceEnrichment.commonsFile(file))?.page
-        #expect(page?.path(percentEncoded: false) == "/wiki/File:" + file.replacing("File:", with: ""))
+    @Test(arguments: [("File:Turm/Bern.jpg", "Turm%2FBern.jpg"), ("Was ist das? 100%.jpg", "Was%20ist%20das%3F%20100%25.jpg")])
+    func theAppsOwnAddressesAreRead(_ file: String, _ encoded: String) {
+        #expect(PhotoSource(photo: PlaceEnrichment.commonsFile(file))?.page.absoluteString == "https://commons.wikimedia.org/wiki/File:" + encoded)
     }
 
     @Test(arguments: [
