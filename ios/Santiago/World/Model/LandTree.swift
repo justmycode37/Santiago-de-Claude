@@ -175,7 +175,7 @@ nonisolated struct LandTree: Sendable {
         }
         let r = Double(TileQueue.rank(away: min(d, 8000), side: side, ahead: ahead))
         if level <= 14 { return Float(50 + Double(level - 10) * 110 + r * 0.05) }
-        return Float(600 + Double(level - 15) * 160 + r * 0.20)
+        return Float(1600 + Double(level - 15) * 400 + r * 0.20)
     }
 
     /// - Parameters:
