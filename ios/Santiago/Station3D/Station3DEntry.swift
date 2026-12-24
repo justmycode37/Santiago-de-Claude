@@ -72,7 +72,8 @@ struct StationCardAction: View {
     }
 }
 
-/// Reads the stations of the chosen journey ahead, so that their views open at once, and keeps the list of stations new.
+/// Reads the stations of the chosen journey ahead, so that their views open at once, keeps the list of stations new, and lets
+/// go of stations when memory is short (`StationMemory`).
 private struct StationsAhead: ViewModifier {
     let app: AppModel
     @Environment(Addons.self) private var addons
@@ -83,6 +84,7 @@ private struct StationsAhead: ViewModifier {
                 await Station3DCatalog.warm()
                 await Station3DCatalog.refresh()
             }
+            .onChange(of: app.station3D?.stationID, initial: true) { StationMemory.shared.shown = $1 }
             .task(id: app.journeys.selected?.id) {
                 guard addons.isEnabled(.station3D), app.journeys.selected != nil else { return }
                 try? await Task.sleep(for: .seconds(2.5))
