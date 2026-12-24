@@ -124,6 +124,7 @@ struct DelayText: View {
             Text(verbatim: SwissTime.delay(minutes))
                 .fontWeight(.semibold)
                 .monospacedDigit()
+                .lineLimit(1).fixedSize()
                 .foregroundStyle(minutes > 0 ? Palette.alert : .secondary)
                 .accessibilityLabel(Text(verbatim: SheetTime.spoken(late: minutes) ?? ""))
         }

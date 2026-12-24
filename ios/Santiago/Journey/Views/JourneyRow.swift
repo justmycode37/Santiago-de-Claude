@@ -1,57 +1,47 @@
 import SwiftUI
 
-/// One journey of the list (`optionRow` of src/app/sheet-content.ts), the same on the timetable's page and in the sheet over the map: from when to
-/// when and how long, its lines and the platform, and in grey what else is worth knowing.
+/// One journey of the list (`optionRow` of src/app/sheet-content.ts), a tile of its own and the same on the timetable's page and in the sheet over the map: when to
+/// leave and how long, from when to when, its lines and the platform, and in grey what else is worth knowing.
 struct JourneyRow: View {
     let row: JourneyRowModel
     /// It is the one on the map above the list: the map's symbol says so, and nothing else.
     var isOnMap = false
     /// The time scale of the ways to meet, shared by the rows.
     var scale: JoinScale?
+    @Environment(\.dynamicTypeSize) private var size
     private var pale: Double { row.gone ? JourneyRowModel.pale : 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Group {
-                JourneyRowPair {
-                    Text(line: "\(row.leave) – \(row.arrive)")
-                        .font(.title3.bold()).monospacedDigit()
-                        .strikethrough(row.cancelled)
-                        .foregroundStyle(row.cancelled ? .secondary : .primary)
-                        .contentTransition(.numericText())
-                } trailing: {
-                    HStack(spacing: 6) {
-                        if isOnMap { Image(systemName: "map").imageScale(.small) }
-                        Text(verbatim: row.duration).foregroundStyle(.secondary)
-                    }
+            // (where nothing is to be said of when to leave, the duration stands beside the times)
+            if row.cancelled || row.state != nil {
+                VStack(alignment: .leading, spacing: 3) {
+                    top { when } trailing: { duration }
+                    times
                 }
-                JourneyRowPair {
-                    JourneyChainView(chain: row.chain)
-                } trailing: {
-                    if let b = row.board, !b.platform.label.isEmpty { PlatformSign(platform: b.platform, full: true).font(.subheadline) }
-                }
+            } else {
+                top { times } trailing: { duration }
+            }
+            JourneyRowPair {
+                JourneyChainView(chain: row.chain)
+            } trailing: {
+                if let b = row.board, !b.platform.label.isEmpty { PlatformSign(platform: b.platform, full: true).font(.subheadline) }
             }
             .opacity(pale)
             WrapLayout(spacing: 10, lineSpacing: 4) {
-                // (the one word that must be read: never pale)
-                if row.cancelled { Text(verbatim: row.title).fontWeight(.semibold).foregroundStyle(Palette.alert) }
-                Group {
-                    words
-                    if let b = row.board { DelayText(minutes: b.late) }
-                    JourneyRowFlags(row: row)
-                }
-                .opacity(pale)
+                words
+                if let b = row.board { DelayText(minutes: b.late) }
+                JourneyRowFlags(row: row)
             }
             .font(.subheadline)
+            .opacity(pale)
             Group {
                 if let m = row.meeting { MeetingLine(meeting: m, scale: scale) }
                 JourneyRowNotes(row: row)
             }
             .opacity(pale)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
+        .journeyTile()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: row.spoken))
         .accessibilityValue(isOnMap ? Text("Shown on the map") : Text(verbatim: ""))
@@ -59,14 +49,65 @@ struct JourneyRow: View {
         .accessibilityAddTraits(isOnMap ? .isSelected : [])
     }
 
-    /// "Leave in 5 min · Direct · Board 19:07": what is to be done first, strong once it is time.
-    private var words: some View {
-        var rest = [row.changes]
-        if let clock = row.boards { rest.append(String(localized: "Board \(clock)")) }
-        let grey = Text(line: (row.state == nil ? "" : " · ") + rest.joined(separator: " · ")).foregroundStyle(.secondary)
-        let state = Text(verbatim: row.state ?? "").fontWeight(row.soon ? .semibold : .regular).foregroundStyle(row.soon ? .primary : .secondary)
-        return Text("\(state)\(grey)").monospacedDigit().fixedSize(horizontal: false, vertical: true)
+    /// Side by side, and below each other where large text needs the width.
+    private func top(@ViewBuilder _ leading: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
+        let (a, b) = (leading(), trailing())
+        return ViewThatFits(in: .horizontal) {
+            JourneyRowPair { a } trailing: { b }
+            VStack(alignment: .leading, spacing: 3) { a; b }
+        }
     }
+
+    /// "Leave in 5 min", "Left 3 min ago"; "Cancelled", the one word that must be read: never pale.
+    private var when: some View {
+        Text(verbatim: row.cancelled ? row.title : row.state ?? "")
+            .font(.subheadline.weight(.semibold)).monospacedDigit()
+            .foregroundStyle(row.cancelled ? AnyShapeStyle(Palette.alert) : row.gone ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.accentInk))
+            .contentTransition(.numericText())
+            .opacity(row.cancelled ? 1 : pale)
+    }
+    private var times: some View {
+        Text(line: "\(row.leave) – \(row.arrive)")
+            .font(.title3.weight(.semibold)).monospacedDigit()
+            .strikethrough(row.cancelled)
+            .foregroundStyle(row.cancelled ? .secondary : .primary)
+            .contentTransition(.numericText())
+            .opacity(pale)
+    }
+    private var duration: some View {
+        HStack(spacing: 6) {
+            if isOnMap { Image(systemName: "map").imageScale(.small) }
+            Text(verbatim: row.duration).foregroundStyle(.secondary)
+        }
+        .font(.subheadline)
+        .opacity(pale)
+    }
+
+    /// "Direct · Board 19:07". A line breaks between the parts, not in one.
+    private var words: some View {
+        let parts = [row.changes, row.boards.map { String(localized: "Board \($0)") }].compactMap(\.self)
+        return PartsText(parts.map { size.isAccessibilitySize ? $0 : $0.replacingOccurrences(of: " ", with: "\u{A0}") }.joined(separator: "\u{A0}· "))
+            .foregroundStyle(.secondary).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The ground of a journey in the list: a tile as those of Now (`LeaveCard`), neutral whatever is said in it.
+struct JourneyTile: ViewModifier {
+    /// Between two of them.
+    static let gap: CGFloat = 10
+    static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Palette.tile, in: Self.shape)
+            .contentShape(Self.shape)
+    }
+}
+
+extension View {
+    func journeyTile() -> some View { modifier(JourneyTile()) }
 }
 
 /// Side by side; the second under the first with very large text, or where the first needs the width.
@@ -176,13 +217,13 @@ struct JourneySkeleton: View {
     @State private var dim = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(0..<4, id: \.self) { n in
+        VStack(alignment: .leading, spacing: JourneyTile.gap) {
+            ForEach(0..<4, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack { bar(130, 20); Spacer(); bar(90, 18) }
                     HStack(spacing: 6) { bar(44, 22); bar(44, 22); Spacer(); bar(96, 12) }
                 }
-                .padding(.vertical, 16)
+                .journeyTile()
             }
         }
         .opacity(dim ? 0.45 : 1)
