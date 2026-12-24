@@ -732,6 +732,20 @@
     .trip-row.via .clear { display: grid; }
     .via-stay select { position: absolute; inset: -3px 0 -11px; z-index: 1; width: 100%; height: calc(100% + 14px); opacity: 0; font-size: 16px; cursor: pointer; } /* (16 px: iOS does not zoom; over the chip's whole ::after tap area, which would take the tap: a select's height is its own, whatever its inset) */
     .via-stay:has(select:focus-visible) { outline: 3px solid var(--you); }
+    /* Several vias: a row each (trip-ends.ts viaRowOf()), its name over its stay, which a native picker laid over both sets. They step aside while you search */
+    .trip-row.via-stop { display: none; }
+    body.plan-open:not(.searching) .trip-row.via-stop { display: flex; margin-left: 46px; padding-left: 0; border-top: 1px solid var(--hair); }
+    .via-stop .pin-tok { margin-left: -43px; cursor: pointer; touch-action: auto; }
+    .via-stop .pin-tok:disabled { cursor: default; color: inherit; opacity: 1; }
+    .via-stop .pin-tok:not(:disabled) svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .via-stop .down svg { transform: rotate(180deg); }
+    .via-stop .clear { display: grid; }
+    .via-name { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: center; line-height: 1.25; border-radius: 10px; }
+    .via-name > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .via-name small { font-size: 13px; color: var(--bar-secondary); }
+    .via-name select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+    .via-name:has(select:focus-visible) { outline: 3px solid var(--you); outline-offset: -3px; }
+    body.following.via-edit #viaChip { display: none; } /* under way: one via at a time */
     /* The pin left of each field: drag it onto the map, or tap it and then tap the map */
     .pin-tok {
       position: relative;
