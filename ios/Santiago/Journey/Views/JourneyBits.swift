@@ -8,19 +8,13 @@ struct WrapLayout: Layout {
     var lineSpacing: CGFloat = 6
 
     private func lines(_ width: CGFloat, _ subviews: Subviews) -> [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] {
-        var out: [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] = []
-        for i in subviews.indices {
-            var size = subviews[i].sizeThatFits(.unspecified)
-            if size.width > width { size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil)) }
-            if let last = out.last, last.width + spacing + size.width <= width {
-                out[out.count - 1].items.append((i, size))
-                out[out.count - 1].width += spacing + size.width
-                out[out.count - 1].height = max(last.height, size.height)
-            } else {
-                out.append(([(i, size)], size.width, size.height))
-            }
+        let sizes = subviews.map { view in
+            let size = view.sizeThatFits(.unspecified)
+            return size.width > width + LineBreaks.slack ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : size
         }
-        return out
+        return LineBreaks.lines(sizes.map { Double($0.width) }, spacing: spacing, in: width).map { line in
+            (line.map { ($0, sizes[$0]) }, line.reduce(spacing * CGFloat(line.count - 1)) { $0 + sizes[$1].width }, line.map { sizes[$0].height }.max() ?? 0)
+        }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
