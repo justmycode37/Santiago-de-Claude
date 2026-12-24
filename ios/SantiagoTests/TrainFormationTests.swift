@@ -258,6 +258,15 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertNil(nowhere); XCTAssertNil(noLine); XCTAssertNil(later)
         let numbered = try await crowd("IC8", "7", number: "4711")
         XCTAssertNil(numbered, "a number that is not on the board is another train")
+
+        // two of one line in the same minute: each its own answer
+        func shown(_ platform: String) async -> Int? {
+            var t = train("", operator: "Unknown Railway")
+            (t.board.ref, t.departure) = (platform, at.timeIntervalSince1970)
+            return await s.load(t).crowd?.second
+        }
+        let seven = await shown("7"), four = await shown("4")
+        XCTAssertEqual(seven, 3); XCTAssertEqual(four, 2)
     }
 
     // MARK: - How long and how many answers are kept

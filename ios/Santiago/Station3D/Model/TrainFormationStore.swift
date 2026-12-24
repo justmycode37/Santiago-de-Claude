@@ -297,7 +297,8 @@ nonisolated final class TrainFormationStore: Sendable {
     /// Everything there is to show of a train.
     func load(_ t: StationTrain, fresh: Bool = false) async -> TrainShown {
         async let gotten = t.isTrain ? formation(of: t, fresh: fresh) : Got(missing: .operatorUnknown)
-        let crowdID = "\(t.board.uic)|\(t.departure ?? 0)|\(t.role == .board || t.through ? t.number : "")|\(t.line)|\(t.occupancy?.first ?? 0)\(t.occupancy?.second ?? 0)"
+        // (a train without a number is told by its platform)
+        let crowdID = "\(t.board.uic)|\(Self.digits(t.board.ref))|\(t.departure ?? 0)|\(t.role == .board || t.through ? t.number : "")|\(t.line)|\(t.occupancy?.first ?? 0)\(t.occupancy?.second ?? 0)"
         let crowd = await crowds.value(crowdID, keep: { if case .success = $0 { 180 } else { 0 } }) { [self] in
             do { return .success(try await self.crowd(of: t)) } catch { return .failure(CancellationError()) }
         }
