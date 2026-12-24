@@ -244,6 +244,13 @@ final class FaresTests: XCTestCase {
         XCTAssertEqual(s.trips.count, 1)
     }
 
+    /// The app of the App Store over a build for developing.
+    func testDummyTripsAreLeftOutWithoutTheTools() {
+        let own = trip("2026-12-07"), all = FareStore.dummyTrips(now: now) + [own]
+        XCTAssertEqual(all.filter { FareStore.counts($0, tools: false) }, [own])
+        XCTAssertEqual(all.filter { FareStore.counts($0, tools: true) }, all)
+    }
+
     func testProfileCleaning() {
         var p = FareProfile()
         p.age = 12; p.months = 13; p.groupSize = 2; p.saver = .init(full: 0, half: -3)

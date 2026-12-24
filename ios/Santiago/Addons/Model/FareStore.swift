@@ -19,7 +19,7 @@ final class FareStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        trips = defaults.data(forKey: Self.tripsKey).flatMap { try? JSONDecoder().decode([FareTrip].self, from: $0) } ?? []
+        trips = (defaults.data(forKey: Self.tripsKey).flatMap { try? JSONDecoder().decode([FareTrip].self, from: $0) } ?? []).filter { Self.counts($0) }
         profile = (defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(FareProfile.self, from: $0) } ?? FareProfile()).cleaned()
     }
 
@@ -120,6 +120,9 @@ final class FareStore {
     }
 
     // MARK: Developer options
+
+    /// Without the tools that make them, and take them out again, the dummy trips are none of yours.
+    nonisolated static func counts(_ trip: FareTrip, tools: Bool = TestingTools.areIn) -> Bool { tools || trip.dummy != true }
 
     var hasDummy: Bool { trips.contains { $0.dummy == true } }
 
