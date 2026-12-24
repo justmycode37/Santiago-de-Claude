@@ -182,7 +182,7 @@ import Testing
             var l = l
             #expect(GroundPicture.plain(l) != WorldLook.rgb(0x5A6A54))
             l.satellite = true
-            #expect(GroundPicture.plain(l) == SIMD3(90, 106, 84) / 255)
+            #expect(GroundPicture.plain(l) == SIMD3<Float>(90, 106, 84) / 255)
         }
         // Lyon's side of Geneva and Como have photos, Milan's south has none.
         let b = GroundMaker.Kind.photo.bounds
