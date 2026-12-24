@@ -39,7 +39,11 @@ private struct SideMenuList: View {
     @Environment(Addons.self) private var addons
     @Environment(Outdoors.self) private var outdoors
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var scheme
     @AccessibilityFocusState private var isFocused: Bool
+
+    /// White on an aerial photo: over snow the words need a little shade close to them, in place of a darker page.
+    private var isOnPhoto: Bool { app.isOnPhoto && scheme == .dark }
 
     var body: some View {
         ScrollView {
@@ -52,8 +56,8 @@ private struct SideMenuList: View {
                     MenuRow(p.title, symbol: p.symbol, isLarge: true, menu: menu) { menu.close(); app.show(p) }
                         .accessibilityAddTraits(app.page == p ? .isSelected : [])
                 }
-                Text("More").font(.subheadline.weight(.medium)).foregroundStyle(app.isOnPhoto ? .primary : .secondary) // (grey is too weak over snow)
-                   .modifier(MenuWords(name: "More", menu: menu)).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+                Text("More").font(.subheadline.weight(.medium)).foregroundStyle(isOnPhoto ? .primary : .secondary) // (grey is too weak over snow)
+                    .modifier(MenuWords(name: "More", menu: menu)).padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
                 MenuRow("Stations in 3D", symbol: "cube.transparent", menu: menu) { menu.close(); with(.station3D) { app.open(.stations3D) } }
                 if Self.hasCamera { MenuRow("AR camera", symbol: "camera.viewfinder", menu: menu) { menu.close(); with(.ar) { app.arContext = nil; app.showAR = true } } }
                 MenuRow("Follow a train", symbol: "tram", menu: menu) { menu.close(); followATrain() }
@@ -69,6 +73,7 @@ private struct SideMenuList: View {
             .padding(.top, 38)
             .padding(.bottom, Self.clear + 30)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .shadow(color: isOnPhoto ? .black.opacity(0.6) : .clear, radius: 7)
             .coordinateSpace(.named(MenuWords.space))
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { menu.wordsTop = $0 }
         }
@@ -125,7 +130,7 @@ struct MenuRow: View {
                     .frame(width: min(28 * scale, 42)).accessibilityHidden(true)
                 Text(title).font(isLarge ? .title3.weight(.semibold) : .body)
             }
-            .modifier(MenuWords(name: symbol, menu: menu))
+            .modifier(MenuWords(name: isLarge ? "page " + symbol : symbol, menu: menu)) // (the piste map has the symbol of the page Map)
             .frame(maxWidth: .infinity, minHeight: (isLarge ? 50 : 44) * max(1, scale * 0.8), alignment: .leading)
             .contentShape(Rectangle())
         }
