@@ -24,6 +24,9 @@ nonisolated enum EdgeReach {
 
     /// The blur's radius at the very edge, and how much of the page's colour is over it there.
     static let radius: CGFloat = 5, colour: CGFloat = 0.86
+    /// Over an aerial photo instead: nothing there is brighter than this grey (snow, a roof in the sun), and all of it a little darker.
+    /// White on it has more than 4.5:1, and a wood or a street stays nearly as it is.
+    static let brightest: CGFloat = 0.42, shade: CGFloat = 0.1
 
     /// It ends beside the round buttons, which stand on their own glass, and is full behind the upper part of the clock.
     /// - Parameter safe: what the system keeps for the clock, less on an iPhone with a home button
