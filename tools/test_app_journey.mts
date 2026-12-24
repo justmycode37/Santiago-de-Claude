@@ -1586,15 +1586,16 @@ await testAsync('warned once, again when it is sooner or gone; asked every minut
       await until('23:29');
       eq([line.hidden, line.text, said, asks], [false, 'Leave by 00:01', [], 3], 'every 10 min');
       await until('23:35');
-      eq(said, ['Last way home: leave by 00:01']);
+      eq([said, asks], [['Last way home: leave by 00:01'], 8], 'every minute from the warning on');
       last = way('23:56');
       await until('23:37');
       eq(said.slice(1), ['Last way home: leave by 23:46'], 'cancelled: the one before, within a minute or so');
+      await until('23:47');
       last = way('23:26');
-      await until('23:39');
-      eq([line.text, said.slice(2)], ['Left at 23:26', ['The last way home has already left, at 23:26']], 'that one too');
-      await until('23:50');
-      eq(said.length, 3, 'said once');
+      await until('23:49');
+      eq([line.text, said.slice(2)], ['Left at 23:26', ['The last way home has already left, at 23:26']], 'that one too, on the walk to its stop');
+      await until('23:55');
+      eq([said.length, asks], [3, 28], 'said once');
     } finally { Date.now = realNow; }
   }));
 });

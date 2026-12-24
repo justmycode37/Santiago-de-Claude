@@ -19,7 +19,7 @@ import { journey } from './state.ts';
 import { showDestinationJourney, startHere } from './trip-ends.ts';
 interface Asked { from: LngLat; key: string; at: number; down: boolean; last: Journey | null }
 const TICK_MS = 10_000, AGAIN_MS = 10 * 60_000, SOON_MS = 60_000, WARN_MS = 30 * 60_000, NEAR_M = 500, RIDING_MPS = 5, SOONER_MS = 5 * 60_000, FRESH_MS = 90_000;
-const S = { here: null as Asked | null, there: null as Asked | null, told: 0, soughtAt: 0, shown: '' };
+const S = { here: null as Asked | null, there: null as Asked | null, told: 0, toldRide: 0, soughtAt: 0, shown: '' };
 const nearHome = (at: LngLat, home: SavedPlace) => distM(at, home.p.ll) < NEAR_M;
 /** The home sheet's line; hidden while there is nothing to say. */
 export const lastWay = Object.assign(mk('button', 'home-last'), { type: 'button', hidden: true });
@@ -66,12 +66,12 @@ function tick() {
     lastWay.hidden = !text;
     lastWay.replaceChildren(kIcon('shelter', 18), mk('span', null, 'Last way home'), mk('b', near ? 'near' : null, text));
   }
-  if (last && gone && S.told > now && last.t0 < S.told - SOONER_MS) { // (the one told is cancelled, and the one before has left)
-    S.told = last.t0;
+  if (last && gone && S.toldRide > now && last.t0 < S.told - SOONER_MS) { // (the one told is cancelled, and the one before has left)
+    Object.assign(S, { told: last.t0, toldRide: ride });
     return showToast(`The last way home has already left, at ${fmtTime(ride)}`, 10_000, { label: 'Show', run: open });
   }
   if (!last || !near || left <= 0 || (last.t0 <= S.told + WARN_MS && last.t0 >= S.told - SOONER_MS)) return; // (told already, unless it is sooner now: cancelled, another place)
-  S.told = last.t0;
+  Object.assign(S, { told: last.t0, toldRide: ride });
   showToast(`Last way home: leave by ${fmtTime(last.t0)}`, 10_000, { label: 'Show', run: open });
 }
 function open() {
