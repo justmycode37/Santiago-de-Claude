@@ -330,15 +330,14 @@ final class SearchSessionTests: XCTestCase {
         XCTAssertNil(KanteSearch.finder(pack)("st:Parentch:1:sloid:7000", "99"))
     }
 
-    /// Bays and piers only where it is known that nothing but buses, or boats, stop.
+    /// Bays and piers only where it is known that nothing but buses and trams, or nothing but boats, stop.
     func testWhatAPlatformIsCalled() {
         func name(_ mode: String, _ modes: [Kante_V1_Mode]) -> String {
             KanteSearch.result(.init(stop: "X", ref: "2", mode: mode, position: here), modes: modes, from: here).title
         }
-        XCTAssertEqual([name("bus", [.bus]), name("boat", [.boat])], ["X, bay 2", "X, pier 2"])
-        XCTAssertEqual(QuayText.Kind(stopOf: [.bus]), QuayText.Kind(LineMode.bus), "as in the timetable")
-        XCTAssertEqual(QuayText.Kind(stopOf: [.boat]), QuayText.Kind(LineMode.boat))
-        let others: [(String, [Kante_V1_Mode])] = [("train", [.rail]), ("tram", [.tram]), ("cable", [.funicular]), ("bus", [.bus, .tram]), ("tram", [.bus]), ("boat", [.boat, .bus]),
+        XCTAssertEqual([name("bus", [.bus]), name("tram", [.tram]), name("tram", [.bus, .tram]), name("boat", [.boat])], ["X, bay 2", "X, bay 2", "X, bay 2", "X, pier 2"])
+        for mode in [LineMode.train, .tram, .bus, .boat, .cable] { XCTAssertEqual(QuayText.Kind(stopOf: [mode]), QuayText.Kind(mode), "as in the timetable") }
+        let others: [(String, [Kante_V1_Mode])] = [("train", [.rail]), ("train", [.rail, .tram, .bus]), ("cable", [.funicular]), ("tram", [.tram, .funicular]), ("train", [.bus]), ("boat", [.boat, .bus]),
                                                    ("bus", []), ("bus", [.bus, .other]), ("bus", [.unspecified]), ("", [.bus])]
         for (mode, modes) in others { XCTAssertEqual(name(mode, modes), "X, platform 2", "\(mode) \(modes)") }
     }
