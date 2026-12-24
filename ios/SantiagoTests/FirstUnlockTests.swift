@@ -100,6 +100,34 @@ struct FirstUnlockTests {
         }
     }
 
+    /// Started before the unlock and asleep before the second look: how it was at the beginning is not known, so empty defaults are not believed.
+    @Test func whoSleptAtTheBeginningBelievesOnlyRealDefaults() {
+        for isReal in [true, false] {
+            let lock = Lock(.locked), s = WhenUnlocked(lock, every: .seconds(60), atOnce: .zero, isUnlocked: { true }, make: { 1 })
+            lock.isReal = isReal
+            for _ in 0..<15 { s.look() }
+            #expect(s.value == (isReal ? 1 : nil) && s.isStuck == !isReal && lock.left == (isReal ? 1 : 0))
+        }
+    }
+
+    /// The app's own storage is itself again and the group's is not yet: nothing is made, and the group's gets no sign that would open it empty.
+    @Test func theGroupIsWaitedForToo() {
+        let d = defaults(), group = Lock(.locked), own = Lock(.locked), outside = OutsideStore(defaults: d, lock: group), bern = OutsideStop(uic: "8507000", name: "Bern")
+        OutsideStore(defaults: d).remember(bern)
+        let start = WhenUnlocked(AllUnlocked([own, group]), every: .seconds(60)) { outside.remember(OutsideStop(uic: "8507100", name: "Thun")); return 1 }
+        own.state = .open
+        start.look()
+        group.state = .empty
+        for _ in 0..<40 { start.look() }
+        #expect(start.value == nil && start.isStuck && own.left == 0 && group.left == 0 && OutsideStore(defaults: d).lastStop == bern)
+        group.state = .open
+        start.look()
+        #expect(start.value == 1 && own.left == 1 && group.left == 1 && outside.lastStop?.name == "Thun")
+        #expect(AllUnlocked([Lock(.open), Lock(.open)]).state == .open && AllUnlocked([Lock(.empty), Lock(.locked)]).state == .locked)
+        group.isReal = false
+        #expect(!AllUnlocked([own, group]).isReal)
+    }
+
     // MARK: The lock
 
     private func lock(mark: Int32, preferences: Int32, _ d: UserDefaults) -> FirstUnlock {

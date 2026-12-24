@@ -8,7 +8,8 @@ struct SantiagoApp: App {
     private let before: BeforeUnlock?
 
     init() {
-        start = WhenUnlocked(FirstUnlock.own, isUnlocked: {
+        // (the group's too: what the widgets have must not be written over either)
+        start = WhenUnlocked(AllUnlocked([FirstUnlock.own] + [OutsideStore.shared.lock].compactMap(\.self)), isUnlocked: {
             let app = UIApplication.shared
             return !app.isProtectedDataAvailable ? false : app.applicationState == .active ? true : nil
         }, make: { AppParts() })
