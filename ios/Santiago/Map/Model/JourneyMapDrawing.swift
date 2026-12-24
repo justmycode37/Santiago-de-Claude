@@ -20,13 +20,15 @@ nonisolated struct JourneyMapDrawing: Sendable {
     private(set) var builds = 0
     /// What the ways of its trains were last looked for with: how many had been read, and where its stops were (another platform is another track).
     private var asked: (reads: Int, stops: [Int: [CLLocationCoordinate2D]]) = (0, [:])
+    /// How often the ways of its trains were laid anew, and what its tunnels were last looked for with.
+    private var lays = 0, bored: (reads: Int, lays: Int) = (0, 0)
 
     /// - Parameter rerouted: walks asked again from where the traveller was, by step
     mutating func show(_ new: Journey?, rerouted: [Int: [CLLocationCoordinate2D]] = [:], progress: Progress? = nil, language: AppLanguage = AppText.language) {
-        guard let new else { (parts, journey, at, ways, asked) = (nil, nil, nil, .init(), (0, [:])); return }
+        guard let new else { (parts, journey, at, ways, asked, bored) = (nil, nil, nil, .init(), (0, [:]), (0, 0)); return }
         let nouns = new.rides.map { QuayText.noun(for: $0.line) }
         if let journey, parts != nil, language == self.language, nouns == self.nouns, Self.isSame(journey, new), Self.isSame(self.rerouted, rerouted) { return }
-        if journey?.id != new.id { (ways, asked) = (.init(), (0, [:])) }
+        if journey?.id != new.id { (ways, asked, bored) = (.init(), (0, [:]), (0, 0)) }
         (journey, self.rerouted, self.language, self.nouns, at) = (new, rerouted, language, nouns, progress)
         builds += 1
         parts = JourneyMapParts(new, progress: progress, rerouted: rerouted, ways: &ways)
@@ -52,12 +54,18 @@ nonisolated struct JourneyMapDrawing: Sendable {
             if ways.lay(lines[i], r, step: i) { isNew = true }
         }
         if isNew {
-            builds += 1
+            (builds, lays) = (builds + 1, lays + 1)
             parts = JourneyMapParts(journey, progress: at, rerouted: rerouted, ways: &ways)
         }
         return isNew
     }
-    private static func places(_ r: JourneyRide) -> [CLLocationCoordinate2D] { r.legs.flatMap { l in ([l.from] + l.intermediate + [l.to]).map(\.quay.pos.coordinate) } }
+    /// The lines of its rides, when one is another than when this was last asked: their tunnels are shares of a line's length.
+    mutating func takeRides() -> [JourneyMapParts.Line] {
+        guard let parts, bored != (reads, lays) else { return [] }
+        bored = (reads, lays)
+        return parts.lines.filter { $0.kind == .ride }
+    }
+    private static func places(_ r: JourneyRide) -> [CLLocationCoordinate2D] { r.stops.map(\.quay.pos.coordinate) }
 
     /// The traveller has gone on. Within a step nothing is drawn anew for less than two points on the screen.
     /// - Returns: what looks different now: the lines, and what stands along them
