@@ -73,8 +73,8 @@ struct PlaceSheet: View {
             RoundSymbol(symbol: current.searchIcon.symbol.replacingOccurrences(of: ".fill", with: ""))
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: current.name).font(.title2.bold()).tracking(-0.3).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                if let kindLine { kindLine.font(.subheadline).foregroundStyle(.secondary) }
-                if let open = details.open { OpenText.text(open.text, isOpen: open.open, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary) }
+                if let kindLine { kindLine.font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let open = details.open { OpenText.text(open.text, isOpen: open.open, stacked: typeSize.isAccessibilitySize).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             PlaceShareButton(place: current)

@@ -10,6 +10,8 @@ nonisolated struct HistoryPlace: Codable, Hashable, Sendable {
     }
     private var given: String
     private(set) var ownName: OwnName?
+    /// The name as it is kept: the app's words in English.
+    var keptName: String { given }
     /// The grey line, without what changes (distance, rating, open now).
     var sub: String
     /// Which icon (a `SearchKind`'s raw value); an unknown one gets the plain pin.
@@ -139,9 +141,18 @@ nonisolated struct HistoryEntry: Codable, Hashable, Identifiable, Sendable {
 /// The rules shared by the search history and the saved places.
 nonisolated enum HistoryRules {
     /// The same place: the same engine id, or (when one of them has none) the same name within 150 m (an address: 30 m).
+    /// Two that are called by the app's words are compared by these: "Memorial" and "Monument" are both "Denkmal" in German.
     static func samePlace(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool {
+        if a.ownName != nil, b.ownName != nil { return sameKept(a, b) }
+        return same(a, b, a.title, b.title)
+    }
+
+    /// The same in every language: for what is taken out of the kept places, so that a change of language never does.
+    static func sameKept(_ a: HistoryPlace, _ b: HistoryPlace) -> Bool { same(a, b, a.keptName, b.keptName) }
+
+    private static func same(_ a: HistoryPlace, _ b: HistoryPlace, _ name: String, _ other: String) -> Bool {
         if let x = a.kanteID, let y = b.kanteID { return x == y }
-        return Folding.fold(a.title) == Folding.fold(b.title)
+        return Folding.fold(name) == Folding.fold(other)
             && a.position.metres(to: b.position) < (a.origin == "address" || b.origin == "address" ? 30 : 150)
     }
 

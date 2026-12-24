@@ -157,7 +157,7 @@ final class OutdoorsTextTests: XCTestCase {
             SportLeg(kind: .walk, name: "", metres: 60, seconds: 60, path: path), SportLeg(kind: .lift, name: "", liftKind: "platter", metres: 900, seconds: 420, path: path),
             SportLeg(kind: .way, name: "12", grade: 2, metres: 900, seconds: 240, up: 14, path: path), SportLeg(kind: .walk, name: "", metres: 120, seconds: 120, path: path)], hardest: 2)
         XCTAssertEqual(SportText.steps(r, .ski).map { [$0.title, $0.what, $0.detail] }, [["Button lift", "Button lift", "7 min"], ["12", "Red run", "4 min"], ["On foot", "On foot", "2 min"]])
-        XCTAssertEqual(SportText.steps(r, .mtb).map { [$0.title, $0.what, $0.detail] }, [["Lift", "Lift", "7 min"], ["12", "S2 trail", "↑14 m · 4 min"], ["On foot", "On foot", "2 min"]])
+        XCTAssertEqual(SportText.steps(r, .mtb).map { [$0.title, $0.what, $0.detail] }, [["Mountain lift", "Mountain lift", "7 min"], ["12", "S2 trail", "↑14 m · 4 min"], ["On foot", "On foot", "2 min"]])
         XCTAssertEqual(SportText.label(r, .ski), "With red · 1 mountain lift")
         XCTAssertEqual(SportText.label(r, .mtb), "Up to S2 · 1 mountain lift")
         XCTAssertEqual(SportText.summary(r), "4.2 km · 352 m up · 118 m down · hardest S2 · 1 mountain lift")
