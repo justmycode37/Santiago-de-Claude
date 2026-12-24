@@ -37,6 +37,25 @@ final class LiveSessionTests: XCTestCase {
         func open() { isOpen = true; answer() }
     }
 
+    /// The engine over the wire: one journey to every plan, and no internet for all the rest.
+    private nonisolated final class Wire: URLProtocol {
+        nonisolated(unsafe) static var journey = Kante_V1_Journey() // (set before anything is asked)
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            guard request.url?.lastPathComponent == "Plan", let answer = try? Kante_V1_PlanResponse.with({ $0.journeys = [Self.journey] }).serializedData() else {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
+            func frame(_ flag: UInt8, _ d: Data) -> Data { Data([flag]) + withUnsafeBytes(of: UInt32(d.count).bigEndian) { Data($0) } + d }
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: frame(0, answer) + frame(0x80, Data("grpc-status: 0\r\n".utf8)))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
     private var app: AppModel!, notices: Notices!, rides: Rides!, defaults: UserDefaults!, reminders: ReminderCenter!, tracking: TrackingStore!
     private let suite = "live-session-tests"
     private let now = AppClock.now.timeIntervalSince1970
@@ -80,9 +99,12 @@ final class LiveSessionTests: XCTestCase {
     private func turns() async { for _ in 0..<50 { await Task.yield() }; try? await Task.sleep(for: .milliseconds(50)) }
     /// A train in `minutes`, half an hour long, on the list as journey `id`; with `walk` metres to its stop before it.
     private func list(_ id: String, in minutes: Double, walk: Double? = nil) {
+        app.journeys.showOnboard(.init(journey: Journey(journey(id, in: minutes, walk: walk)), via: nil))
+    }
+    private func journey(_ id: String, in minutes: Double, walk: Double? = nil) -> Kante_V1_Journey {
         let t = now + minutes * 60, a = Town.stop(1, "a", "Bern", Town.at(0, 0), at: t), b = Town.stop(2, "b", "Zug", Town.at(20_000, 0), at: t + 1800)
         let there = walk.map { Town.walk(.access, [Town.at(-$0, 0), Town.at(0, 0)], dep: t - $0, seconds: $0, to: a) }
-        app.journeys.showOnboard(.init(journey: Journey(Fx.journey(id, [there, Town.ride(id, a, b, category: "IC", mode: .rail)].compactMap { $0 })), via: nil))
+        return Fx.journey(id, [there, Town.ride(id, a, b, category: "IC", mode: .rail)].compactMap { $0 })
     }
     /// Until `is` holds, a few seconds at most.
     private func until(_ what: String, _ holds: () async -> Bool) async {
@@ -438,13 +460,19 @@ final class LiveSessionTests: XCTestCase {
     }
 
     func testAClosedPageLeavesTheTimeToLeave() async throws {
+        Wire.journey = journey("a", in: 60)
+        let wired = URLSessionConfiguration.ephemeral
+        wired.protocolClasses = [Wire.self]
+        app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: URL(string: "https://engine.test")!, session: URLSession(configuration: wired)))
+        app.from = AppPlace(id: "b", name: "Bern", coordinate: Town.at(0, 0), kind: .address)
+        app.to = AppPlace(id: "z", name: "Zug", coordinate: Town.at(20_000, 0), kind: .address)
         let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live)
         defer { window.isHidden = true }
-        list("a", in: 60)
-        let t = try XCTUnwrap(app.journeys.timelines["a"]), journey = app.journeys.keepable(t)
-        _ = await live.reminders.toggleLeave(t, journey: journey)
-        _ = await app.journeys.reopen(journey)
-        await until("it is planned") { app.journeys.plannedTo != nil }
+        app.journeys.plan()
+        await until("it is planned") { app.journeys.phase == .loaded }
+        XCTAssertNotNil(app.journeys.plannedTo)
+        let t = try XCTUnwrap(app.journeys.timelines["a"])
+        _ = await live.reminders.toggleLeave(t, journey: app.journeys.keepable(t))
         try await Task.sleep(for: .milliseconds(100))
         app.journeys.close()
         XCTAssertNil(app.journeys.plannedTo)
@@ -473,6 +501,17 @@ final class LiveSessionTests: XCTestCase {
         app.paths[.now] = [.journeys]
         live.hasEnded()
         XCTAssertNotNil(app.to)
+    }
+
+    /// (A vehicle still standing at its first stop, chosen as the one they are on: it has the bell too, and is on no list.)
+    func testTheTimeToLeaveOfAJourneyFromOnBoardMovesWithIt() async throws {
+        let live = LiveServices(app: app, notices: notices, defaults: defaults), window = try onScreen(live)
+        defer { window.isHidden = true }
+        list("a", in: 60)
+        _ = await live.reminders.toggleLeave(try XCTUnwrap(app.journeys.timelines["a"]), journey: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        list("a", in: 70)
+        await until("it has moved") { live.reminders.rules.leave.map { abs($0.at - (now + 4200)) < 2 } == true }
     }
 
     func testATappedTimeToLeaveIsNotLeftBehindTheSearch() async throws {

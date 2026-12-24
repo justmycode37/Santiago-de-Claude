@@ -125,6 +125,9 @@ final class JourneyStore {
     /// Every journey offered, the walk included, in the order the screen lists them.
     var all: [Journey] { journeys + (walkOnly.map { [$0] } ?? []) }
 
+    /// With the one from on board a vehicle: whatever they can have open.
+    var allOpen: [Journey] { all + (onboardJourney.map { [$0] } ?? []) }
+
     func journey(id: String) -> Journey? {
         let id = aliases[id] ?? id
         return journeys.first { $0.id == id } ?? (walkOnly?.id == id ? walkOnly : nil) ?? (onboardJourney?.id == id ? onboardJourney : nil)
