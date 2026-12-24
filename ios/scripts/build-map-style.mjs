@@ -62,8 +62,15 @@ const DAY_ONLY = /^(hillshade|scree|hachure|pattern_landcover|contour_line)/;
 const DRAWN = /"((?:(?:dot|circle)_)*circle_dark_grey_\d+|dot_dark_grey_\d+|box_white_grey_casing_\{ref_length\})"/g;
 const drawn = (l) => (l.type === "symbol" ? { ...l, layout: JSON.parse(JSON.stringify(l.layout).replace(DRAWN, '"dark|$1"')) } : l);
 
+// Where there are photos, at every zoom (tried tile by tile: the WMTS's capabilities name a smaller part): west, south, east, north. Beyond,
+// its pictures are white, and those at the edge partly so: there lies the ground, as green as the photos are on the whole.
+const PHOTOS = [4.75, 45.22, 11.6, 48.74], BEYOND = "rgb(90, 106, 84)";
+const beyond = (([w, s, e, n]) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [
+  [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], [[w, s], [w, n], [e, n], [e, s], [w, s]]] } }))(PHOTOS);
+
 // On swisstopo's photos their own colours stay, but red: that is trouble here.
 const ON_PHOTOS = {
+  background: BEYOND,
   public_transport: "rgba(255,255,255,0.9)", tunnel_public_transport: "rgba(255,255,255,0.6)", aerialway: "rgba(255,255,255,0.9)",
   boundary: "rgba(255,255,255,0.6)", boundary_disputed: "rgba(255,255,255,0.6)",
   transportation_label: "rgba(255,255,250,1)", boundary_l_label: "rgba(255,255,250,1)", boundary_r_label: "rgba(255,255,250,1)", place_country: "rgba(255,255,250,1)",
@@ -72,8 +79,7 @@ const ON_PHOTOS = {
 async function sourcesOf(style) {
   const sources = {};
   for (const [id, s] of Object.entries(style.sources)) {
-    // (the photos: where there are any, from their WMTS's capabilities)
-    if (!s.url) { sources[id] = { ...s, ...(s.type === "raster" && { bounds: [5.14, 45.4, 11.47, 48.23] }), attribution: "© swisstopo" }; continue; }
+    if (!s.url) { sources[id] = { ...s, ...(s.type === "raster" && { bounds: PHOTOS }), attribution: "© swisstopo" }; continue; }
     const t = await json(s.url); // (in the style itself: one answer less to wait for at every start)
     const template = t.tiles[0].replace(/^https:\/\/vectortiles\d+\./, "https://vectortiles.");
     sources[id] = { type: s.type, tiles: [template], minzoom: t.minzoom, maxzoom: t.maxzoom, bounds: t.bounds, attribution: "© swisstopo" };
@@ -135,7 +141,8 @@ writeFileSync(join(out, "ground-kept.json"), JSON.stringify({ version: 8, name: 
 
 const photos = await json(`${HOST}/styles/ch.swisstopo.imagerybasemap.vt/style.json`);
 for (const id of Object.keys(ON_PHOTOS)) if (!photos.layers.some((l) => l.id === id)) throw new Error(`swisstopo's satellite style has no ${id} any more.`);
-write("satellite", photos, await sourcesOf(photos), photos.layers.flatMap(({ metadata, ...l }) => {
-  const own = ON_PHOTOS[l.id];
-  return places(own ? { ...l, paint: { ...l.paint, [l.type === "symbol" ? "text-color" : "line-color"]: own } } : l);
+const COLOUR = { symbol: "text-color", line: "line-color", background: "background-color" };
+write("satellite", photos, { ...await sourcesOf(photos), beyond: { type: "geojson", data: beyond } }, photos.layers.flatMap(({ metadata, ...l }) => {
+  const own = ON_PHOTOS[l.id], mine = places(own ? { ...l, paint: { ...l.paint, [COLOUR[l.type]]: own } } : l);
+  return l.type === "raster" ? [...mine, { id: "beyond", type: "fill", source: "beyond", paint: { "fill-color": BEYOND, "fill-antialias": false } }] : mine;
 }));

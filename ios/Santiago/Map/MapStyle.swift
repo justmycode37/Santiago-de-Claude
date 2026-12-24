@@ -21,7 +21,7 @@ enum MapStyle: String {
         switch self {
         case .light: UIColor(hex: 0xF8F8F8)
         case .dark: UIColor(hex: 0x151515)
-        case .satellite: UIColor(hex: 0x515151)
+        case .satellite: UIColor(hex: 0x5A6A54) // (BEYOND in scripts/build-map-style.mjs)
         }
     }
 
