@@ -72,6 +72,16 @@ nonisolated extension SwissTime {
     /// "23 min".
     static func minutes(_ m: Int) -> String { AppText.language.isOwn ? String(localized: "\(m) min") : unit(m * 60, .minutes) }
 
+    /// "+3 min", "−1 min": how late or early something is, to be shown. Every delay with its unit is written here.
+    static func delay(_ m: Int, isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
+        SignedNumber.text(m, amount: minutes(abs(m)), isRightToLeft: isRightToLeft)
+    }
+
+    /// "+3", or "+3′": the same where there is little room.
+    static func shortDelay(_ m: Int, mark: String = "", isRightToLeft: Bool = AppText.language.isRightToLeft) -> String {
+        SignedNumber.text(m, amount: "\(abs(m))\(mark)", isRightToLeft: isRightToLeft)
+    }
+
     /// "< 1 min", "23 min", "1 h 05 min", "2 h": never "0 min" for a time that is not zero.
     static func shortDuration(_ s: Int) -> String {
         if s > 0 && s < 60 { return AppText.language.isOwn ? String(localized: "< 1 min") : "< \(minutes(1))" }

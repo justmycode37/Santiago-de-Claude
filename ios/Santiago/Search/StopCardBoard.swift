@@ -120,7 +120,7 @@ private struct StopBoardRow: View {
                 if !isLarge { towards }
                 Spacer(minLength: 0)
                 if d.cancelled { Text("Cancelled").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.alert) }
-                else if d.lateMinutes > 0 { Text(verbatim: "+\(d.lateMinutes)′").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.alert).fixedSize() }
+                else if d.lateMinutes > 0 { Text(verbatim: SwissTime.shortDelay(d.lateMinutes, mark: "′")).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.alert).fixedSize() }
                 if let p = row.platform { platform(p) }
             }
             if isLarge { towards }

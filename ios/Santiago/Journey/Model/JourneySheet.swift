@@ -71,7 +71,7 @@ nonisolated struct SheetTime: Hashable, Sendable {
         clock = SwissTime.clock(UInt32(t))
         late = c.lateMinutes(arrival: arrival)
     }
-    var delay: String? { late == 0 ? nil : "\(late > 0 ? "+" : "−")\(SwissTime.minutes(abs(late)))" }
+    var delay: String? { late == 0 ? nil : SwissTime.delay(late) }
     var spokenDelay: String? { Self.spoken(late: late) }
     /// "3 minutes late", "1 minute early"; nil on time.
     static func spoken(late: Int) -> String? {

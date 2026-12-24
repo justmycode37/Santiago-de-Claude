@@ -82,7 +82,7 @@ struct ScanCard: View {
                     Text(SwissTime.clock(d.time)).fontWeight(.semibold).monospacedDigit()
                     LineBadge(d.line, compact: true)
                     Text(d.to).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).frame(maxWidth: .infinity, alignment: .leading)
-                    if d.late > 0 { Text(verbatim: "+\(d.late)′").fontWeight(.semibold).foregroundStyle(Palette.alert).accessibilityLabel("\(d.late) minutes late") }
+                    if d.late > 0 { Text(verbatim: SwissTime.shortDelay(d.late, mark: "′")).fontWeight(.semibold).foregroundStyle(Palette.alert).accessibilityLabel("\(d.late) minutes late") }
                 }
                 .font(.subheadline)
                 .padding(.vertical, 8)

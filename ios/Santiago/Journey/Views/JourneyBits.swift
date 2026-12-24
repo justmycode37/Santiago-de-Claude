@@ -53,7 +53,7 @@ struct JourneyChainView: View {
                     part(item)
                 }
             }
-            if chain.more > 0 { Text(verbatim: "+\(chain.more)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
+            if chain.more > 0 { Text(verbatim: SwissTime.shortDelay(chain.more)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: chain.spoken))
@@ -115,7 +115,7 @@ struct DelayText: View {
 
     var body: some View {
         if minutes != 0 {
-            Text(verbatim: "\(minutes > 0 ? "+" : "−")\(SwissTime.minutes(abs(minutes)))")
+            Text(verbatim: SwissTime.delay(minutes))
                 .fontWeight(.semibold)
                 .monospacedDigit()
                 .foregroundStyle(minutes > 0 ? Palette.alert : .secondary)
