@@ -18,6 +18,10 @@ nonisolated struct DracoMesh {
     var corners: [Int32]
     /// The number of the building at each of `corners`; empty when the mesh has none.
     var batches: [Int32]
+    #if DEBUG
+    /// Total `Step.s` vertex-fan walk steps taken while decoding connectivity (for time-free budget tests).
+    var splitWalkSteps = 0
+    #endif
 
     /// - Parameters:
     ///   - position: the number the glTF gives the positions
@@ -27,6 +31,9 @@ nonisolated struct DracoMesh {
         try decoder.run()
         guard decoder.memory.isSound, !decoder.positions.isEmpty else { throw Failure.damaged }
         (positions, corners, batches) = (decoder.positions, decoder.corners, decoder.batches)
+        #if DEBUG
+        splitWalkSteps = decoder.splitWalkSteps
+        #endif
     }
 
     #if DEBUG
@@ -36,6 +43,7 @@ nonisolated struct DracoMesh {
         try decoder.run()
         guard decoder.memory.isSound, !decoder.positions.isEmpty else { throw Failure.damaged }
         (positions, corners, batches) = (decoder.positions, decoder.corners, decoder.batches)
+        splitWalkSteps = decoder.splitWalkSteps
     }
     #endif
 }
@@ -439,6 +447,7 @@ private nonisolated final class DracoDecoder {
 
     let memory: DracoMemory
     private(set) var positions: [Float] = [], corners: [Int32] = [], batches: [Int32] = []
+    private(set) var splitWalkSteps = 0
     private var bytes: DracoBytes
     private let position: Int, batch: Int?
     private var faces = 0
@@ -546,6 +555,8 @@ private nonisolated final class DracoDecoder {
         let waitingP: UnsafeMutablePointer<Int32>? = count > 0 ? try memory.filled(max(1, steps), Int32(-1)) : nil
         var jumpIdx = count - 1
         var made = 0
+        var totalSplitWalk = 0
+        let maxSplitWalk = max(256, cornerCount * 8)
         var m = mesh!
         let stepOrder: (Int, Int, Int, Int, Int) = (Step.c, Step.s, Step.l, Step.r, Step.e)
 
@@ -557,6 +568,7 @@ private nonisolated final class DracoDecoder {
         }
 
         for id in 0..<steps {
+            if (id & 4095) == 4095 && Task.isCancelled { throw CancellationError() }
             var step = Step.e
             if isPlain {
                 step = Int(plain.read(1))
@@ -641,12 +653,12 @@ private nonisolated final class DracoDecoder {
                 guard p >= 0, Int(p) < most, old >= 0, Int(old) < most else { throw Failure.damaged }
                 if walk == 2 { meetingP[Int(p)] = meetingP[Int(p)] &+ meetingP[Int(old)] }
                 firstP[Int(p)] = firstP[Int(old)]
-                var walkRounds = 0
                 while n >= 0 {
                     m.setPoint(n, p)
                     n = m.left(n)
-                    walkRounds += 1
-                    guard n != start, walkRounds <= cornerCount else { throw Failure.damaged }
+                    totalSplitWalk += 1
+                    guard n != start, totalSplitWalk <= maxSplitWalk else { throw Failure.damaged }
+                    if (totalSplitWalk & 4095) == 0 && Task.isCancelled { throw CancellationError() }
                 }
                 firstP[Int(old)] = -1
                 openP[openCount - 1] = c
@@ -720,6 +732,7 @@ private nonisolated final class DracoDecoder {
             pointP[Int(c + 2)] = n
         }
         mesh = m
+        splitWalkSteps = totalSplitWalk
         guard made == faces, memory.isSound else { throw Failure.damaged }
 
         seams = Array(repeating: [], count: attributes)
@@ -794,23 +807,26 @@ private nonisolated final class DracoDecoder {
         let meshFirstP = mesh.first
         let m = mesh!
         guard m.points >= 0, m.points <= m.pointCap, cornerCount > 0 else { throw Failure.damaged }
+        var totalPartedWalk = 0
+        let maxPartedWalk = max(256, cornerCount * 8)
         for v in 0..<m.points {
+            if (v & 4095) == 4095 && Task.isCancelled { throw CancellationError() }
             let c = meshFirstP[v]
             if c < 0 { continue }
             var start = c
             if onSeam[v] != 0 {
-                var l = out.left(start), lRounds = 0
+                var l = out.left(start)
                 while l >= 0 {
                     start = l
                     l = out.left(l)
-                    lRounds += 1
-                    guard l != c, lRounds <= cornerCount else { throw Failure.damaged }
+                    totalPartedWalk += 1
+                    guard l != c, totalPartedWalk <= maxPartedWalk else { throw Failure.damaged }
                 }
             }
             guard start >= 0, Int(start) < cornerCount, out.points < cornerCount else { throw Failure.damaged }
             outPointP[Int(start)] = Int32(out.points)
             outFirstP[out.points] = start
-            var a = m.right(start), rounds = 0
+            var a = m.right(start)
             while a >= 0 && a != start {
                 guard Int(a) < cornerCount else { throw Failure.damaged }
                 let na = Int(C.nextPos(a))
@@ -821,8 +837,8 @@ private nonisolated final class DracoDecoder {
                 }
                 outPointP[Int(a)] = Int32(out.points)
                 a = m.right(a)
-                rounds += 1
-                guard rounds <= cornerCount else { throw Failure.damaged }
+                totalPartedWalk += 1
+                guard totalPartedWalk <= maxPartedWalk else { throw Failure.damaged }
             }
             out.points += 1
         }
@@ -891,6 +907,7 @@ private nonisolated final class DracoDecoder {
             }
 
             for f in 0..<faces {
+                if (f & 4095) == 4095 && Task.isCancelled { throw CancellationError() }
                 if seenP[f] != 0 { continue }
                 let start = Int32(f * 3)
                 guard n0 < stackCap else { throw Failure.damaged }
@@ -1326,6 +1343,7 @@ private nonisolated final class DracoDecoder {
         var u0 = 0, u1 = 0, u2 = 0, u3 = 0
         let (cr0, cn0, cr1, cn1, cr2, cn2, cr3, cn3) = creases
         for i in 1..<count {
+            if (i & 4095) == 4095 && Task.isCancelled { throw CancellationError() }
             let to = i &* parts, iParts = Int32(to), start = cornerP[i]
             var foundN = 0
             var f0 = (0, 0, 0), f1 = (0, 0, 0), f2 = (0, 0, 0), f3 = (0, 0, 0)

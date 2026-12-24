@@ -16,6 +16,10 @@ nonisolated struct BuildingFile {
     let meshes: [Mesh]
     /// What the table knows of the buildings, by their number.
     let table: Table
+    #if DEBUG
+    /// Unique Draco primitives decoded across the glTF scene graph (for time-free decode-once tests).
+    let decodedPrimitiveCount: Int
+    #endif
 
     struct Table {
         /// The highest point of the roof and the ground at the building, metres above the sea; nil where not known.
@@ -68,28 +72,41 @@ nonisolated struct BuildingFile {
 
         let gltf = try Self.parseGLTF(gltfBuf)
         let nodes = gltf.nodes, shapes = gltf.meshes, views = gltf.bufferViews
+        struct PrimitiveKey: Hashable { var bufferView: Int, position: Int, batch: Int? }
+        var decoded: [PrimitiveKey: DracoMesh] = [:]
         var out: [Mesh] = []
         out.reserveCapacity(max(1, shapes.count))
         var visits = 0
+        var totalCorners = 0
 
         func visit(_ i: Int, _ parent: simd_double4x4?, _ depth: Int) throws {
             // (nodes that name each other in a ring would be gone through for ever)
             visits += 1
             guard visits <= 4096 else { throw Failure.damaged }
+            if (visits & 255) == 0 && Task.isCancelled { throw CancellationError() }
             guard i >= 0 && i < nodes.count, depth < 16 else { return }
             let node = nodes[i]
             let m = parent.map { $0 * node.transform } ?? node.transform
             if let k = node.mesh, k >= 0 && k < shapes.count {
                 for p in shapes[k] where p.mode == 4 {
                     guard p.bufferView >= 0 && p.bufferView < views.count else { continue }
-                    let v = views[p.bufferView]
-                    guard v.byteOffset >= 0, v.byteLength >= 0, v.byteOffset <= bin.count, v.byteLength <= bin.count - v.byteOffset else { throw Failure.notAFile }
-                    let dracoBuf = UnsafeRawBufferPointer(rebasing: bin[v.byteOffset..<(v.byteOffset + v.byteLength)])
-                    #if DEBUG
-                    let draco = try DracoMesh(dracoBuf, position: p.position, batch: p.batch, isolateAllocations: isolateAllocations)
-                    #else
-                    let draco = try DracoMesh(dracoBuf, position: p.position, batch: p.batch)
-                    #endif
+                    let key = PrimitiveKey(bufferView: p.bufferView, position: p.position, batch: p.batch)
+                    let draco: DracoMesh
+                    if let cached = decoded[key] {
+                        draco = cached
+                    } else {
+                        let v = views[p.bufferView]
+                        guard v.byteOffset >= 0, v.byteLength >= 0, v.byteOffset <= bin.count, v.byteLength <= bin.count - v.byteOffset else { throw Failure.notAFile }
+                        let dracoBuf = UnsafeRawBufferPointer(rebasing: bin[v.byteOffset..<(v.byteOffset + v.byteLength)])
+                        #if DEBUG
+                        draco = try DracoMesh(dracoBuf, position: p.position, batch: p.batch, isolateAllocations: isolateAllocations)
+                        #else
+                        draco = try DracoMesh(dracoBuf, position: p.position, batch: p.batch)
+                        #endif
+                        decoded[key] = draco
+                    }
+                    totalCorners += draco.corners.count
+                    guard totalCorners <= 10_000_000 else { throw Failure.damaged }
                     out.append(Mesh(mesh: draco, transform: m))
                 }
             }
@@ -110,6 +127,9 @@ nonisolated struct BuildingFile {
         }
         guard !out.isEmpty else { throw Failure.noMesh }
         meshes = out
+        #if DEBUG
+        decodedPrimitiveCount = decoded.count
+        #endif
     }
 
     // MARK: Fast bounds-checked UTF-8 JSON parsing (zero ObjC bridging)

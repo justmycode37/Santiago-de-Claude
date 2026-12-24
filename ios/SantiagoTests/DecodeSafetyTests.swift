@@ -784,4 +784,62 @@ import Testing
             _ = try BuildingFile(wrapB3DM(bt: deepObj, gltf: gltf, bin: draco))
         }
     }
+
+    /// Time-free complexity & amplification checks:
+    /// 1. Cumulative `Step.s` split-walk cap blocks O(M*N) crafted `E*M + E + R*(N-1) + (S,C,C)*M` bitstreams.
+    /// 2. `BuildingFile` decodes each shared glTF primitive once across many referencing nodes and caps cumulative output corners.
+    @Test func dracoCumulativeSplitWalkCapAndBuildingFileSharedMeshCap() throws {
+        // 1a. Moderate valid S/C/C mesh (N=20, M=10 => 60 faces, 180 corners, ~450 walk steps <= 1440 cap): decodes cleanly.
+        func makeQuadraticSplitWalk(n: Int, m: Int) -> [UInt8] {
+            var steps = [Int](repeating: 7, count: m)
+            steps.append(7)
+            steps.append(contentsOf: repeatElement(5, count: n - 1))
+            for _ in 0..<m { steps += [1, 0, 0] }
+            let faces = steps.count
+            let payload: [UInt8] = [UInt8(bitPattern: Int8(-2)), 1] + ransZeroSymbols(length: 8)
+            let post: [UInt8] = leF32(0) + leF32(0) + leF32(0) + leF32(10) + [10]
+            return makeWalk0Draco(
+                written: faces * 3, faces: faces, steps: steps,
+                byDegree: true, posCoding: 2, posType: 9,
+                posPayload: payload, posPostBytes: post
+            )
+        }
+        let moderate = makeQuadraticSplitWalk(n: 20, m: 10)
+        let ok = try moderate.withUnsafeBytes { try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+        #expect(ok.corners.count == 180 && ok.splitWalkSteps > 0 && ok.splitWalkSteps <= 180 * 8)
+
+        // 1b. Adversarial quadratic S/C/C mesh (N=80, M=60 => 320 faces, 960 corners; max single walk = 257 <= 960,
+        //     but cumulative walk = 10,110 > 8 * 960 = 7,680): must throw `DracoMesh.Failure.damaged` (red without cumulative cap).
+        let quadratic = makeQuadraticSplitWalk(n: 80, m: 60)
+        #expect(throws: DracoMesh.Failure.damaged) {
+            try quadratic.withUnsafeBytes { _ = try DracoMesh($0, position: 0, batch: nil, isolateAllocations: true) }
+        }
+
+        // 2a. 500 glTF nodes sharing one Draco primitive: must decode the primitive exactly ONCE (time-free count check).
+        let tri1Raw: [UInt8] = [0, 0, 0, 10, 0, 0, 0, 10, 0].flatMap { le32(UInt32($0)) }
+        let draco1 = makeWalk0Draco(written: 3, faces: 1, steps: [7], posCoding: 0, posType: 5, posPayload: tri1Raw)
+        let childRefs500 = Array(repeating: "1", count: 500).joined(separator: ",")
+        let gltf500 = """
+        {"scenes":[{"nodes":[0]}],"nodes":[{"children":[\(childRefs500)]},{"mesh":0}],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(draco1.count)}]}
+        """
+        let shared = try BuildingFile(wrapB3DM(gltf: gltf500, bin: draco1), isolateAllocations: true)
+        #expect(shared.meshes.count == 500 && shared.decodedPrimitiveCount == 1)
+
+        // 2b. 2,000 references to a 2,000-face (6,000-corner) Draco mesh => 12,000,000 corners > 10,000,000 cap: must throw `.damaged`.
+        let bigSteps = [7] + [Int](repeating: 5, count: 1999)
+        let bigPayload: [UInt8] = [UInt8(bitPattern: Int8(-2)), 1] + ransZeroSymbols(length: 8)
+        let bigPost: [UInt8] = leF32(0) + leF32(0) + leF32(0) + leF32(10) + [10]
+        let dracoBig = makeWalk0Draco(
+            written: 2002, faces: 2000, steps: bigSteps,
+            byDegree: true, posCoding: 2, posType: 9,
+            posPayload: bigPayload, posPostBytes: bigPost
+        )
+        let childRefs2000 = Array(repeating: "1", count: 2000).joined(separator: ",")
+        let gltfBomb = """
+        {"scenes":[{"nodes":[0]}],"nodes":[{"children":[\(childRefs2000)]},{"mesh":0}],"meshes":[{"primitives":[{"mode":4,"extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}],"bufferViews":[{"byteOffset":0,"byteLength":\(dracoBig.count)}]}
+        """
+        #expect(throws: BuildingFile.Failure.damaged) {
+            _ = try BuildingFile(wrapB3DM(gltf: gltfBomb, bin: dracoBig), isolateAllocations: true)
+        }
+    }
 }
