@@ -136,7 +136,7 @@ struct ExplorePage: View {
     }
 
     private var isShown: Bool { scene == .active && app.isOnShow(.explore, search) }
-    private var isPosition: Bool { app.location.goodFix != nil && !isNowhere }
+    private var isPosition: Bool { app.location.hasGoodFix && !isNowhere }
     /// A picture without a position (`ExploreScenes`).
     private var isNowhere: Bool {
         #if DEBUG

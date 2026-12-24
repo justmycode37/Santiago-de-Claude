@@ -28,6 +28,29 @@ final class LocationTests: XCTestCase {
         }
     }
 
+    /// A page that only asks whether there is a good fix is not drawn again with every one of them.
+    func testWhetherThereIsAGoodFixChangesOnlyWhenItDoes() {
+        let l = known()
+        func fix(_ metres: Double, accuracy: Double = 6, age: Double = 0) -> CLLocation {
+            CLLocation(coordinate: .init(latitude: bern.latitude + metres / 111_195, longitude: bern.longitude), altitude: 540, horizontalAccuracy: accuracy, verticalAccuracy: 8,
+                       timestamp: Date(timeIntervalSinceNow: -age))
+        }
+        l.changed(.authorizedWhenInUse, isPrecise: true)
+        XCTAssertTrue(l.hasGoodFix)
+        nonisolated(unsafe) var told = 0
+        withObservationTracking { _ = l.hasGoodFix } onChange: { told += 1 }
+        l.pretend(fix(20))
+        l.pretend(fix(40))
+        XCTAssertEqual(told, 0)
+        l.pretend(fix(60, accuracy: 3000))
+        XCTAssertFalse(l.hasGoodFix)
+        XCTAssertEqual(told, 1)
+        l.simulate(bern)
+        XCTAssertTrue(l.hasGoodFix)
+        l.pretend(fix(5000, age: 300))
+        XCTAssertFalse(l.hasGoodFix, "the phone's own is an old one")
+    }
+
     /// "Precise Location" is off: the start says so, until an exact fix has come or a start is chosen.
     func testARoughStartIsKnownAsOne() {
         let l = known(), app = AppModel(location: l, kante: KanteClient(baseURL: nil))

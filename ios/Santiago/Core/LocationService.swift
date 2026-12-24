@@ -5,9 +5,17 @@ import UIKit
 /// The device's position and heading, for the map, planning from here and following a route.
 @Observable
 final class LocationService: NSObject, CLLocationManagerDelegate {
-    private(set) var location: CLLocation? { didSet { if isKnown != (location != nil) { isKnown = location != nil } } }
+    private(set) var location: CLLocation? {
+        didSet {
+            if isKnown != (location != nil) { isKnown = location != nil }
+            lookAtFix()
+        }
+    }
     /// There is a position, whichever. (For a view that needs no more than that: `location` draws it again with every fix, once a second.)
     private(set) var isKnown = false
+    /// There is a `goodFix`, for a view that needs no more than that. It runs out by the clock: noticed while `keepFixGood` runs.
+    private(set) var hasGoodFix = false
+    func lookAtFix() { if hasGoodFix != (goodFix != nil) { hasGoodFix.toggle() } }
     /// How old the fix is, in seconds (by the phone's own clock, which stamps the fixes: `AppClock` may be at another time).
     var fixAge: TimeInterval? { location.map { -$0.timestamp.timeIntervalSinceNow } }
     /// It is where the traveller is now: not the one from before the iPhone was locked, nor a first guess kilometres wide.
@@ -181,7 +189,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         if isSimulated { sieve = FixSieve() }
         let locations = all.filter { sieve.passes(LatLon($0.coordinate), time: $0.timestamp.timeIntervalSince1970, plan?.spacing) }
         guard let last = locations.last else { return }
-        (location, isSimulated) = (last, false)
+        (isSimulated, location) = (false, last) // (in this order: a simulated place always counts as good)
         // (once allowed, the next fix may still be an old one)
         let rough = !isPrecise || (isRough && last.horizontalAccuracy > StartPosition.roughM)
         if rough != isRough { isRough = rough }
@@ -221,7 +229,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     func changed(_ status: CLAuthorizationStatus, isPrecise: Bool) {
         let was = authorization
         authorization = status
-        if self.isPrecise != isPrecise { self.isPrecise = isPrecise }
+        if self.isPrecise != isPrecise { self.isPrecise = isPrecise; lookAtFix() }
         if isAuthorized { start() } else if was != status { forget() }
     }
 

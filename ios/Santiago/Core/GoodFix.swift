@@ -11,6 +11,7 @@ extension LocationService {
         var still = StillHere()
         defer { want([], for: who) }
         while !Task.isCancelled {
+            lookAtFix()
             var isAsking = false
             // (without "Precise Location" no fix is ever good: the page asks for that instead)
             if isAuthorized, isPrecise, case .ask(let anew) = still.step(location.map { .init($0) }, now: Date().timeIntervalSince1970) {
