@@ -6,14 +6,16 @@ import UIKit
 /// The simulator's chip cannot read in the map's pass what is drawn there (`FlatSight`). For pictures and films a second map does it: the same ground without lines and
 /// names, under the first one and with its camera, copied after each of its frames. It is one frame late, and its cost says nothing about a phone.
 final class SightStandIn: NSObject, MLNMapViewDelegate {
-    private let map: MLNMapView, sight: FlatSight, look = Look(identifier: "stand-in")
+    private let map: MLNMapView, sight: FlatSight
+    private var look = Look(identifier: "stand-in")
     private weak var first: MLNMapView?
     /// The flat map's picture has come.
     private let came: () -> Void
 
     init?(beside first: MLNMapView, style: String, sight: FlatSight, came: @escaping () -> Void) {
         guard let under = first.superview else { return nil }
-        map = MLNMapView(frame: first.frame, styleJSON: style)
+        // (as the map itself: it starts with nothing on it, or its style would be there before anybody could hear of it)
+        map = MLNMapView(frame: first.frame, styleJSON: MapStyle.empty)
         (self.first, self.sight, self.came) = (first, sight, came)
         super.init()
         map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -24,7 +26,7 @@ final class SightStandIn: NSObject, MLNMapViewDelegate {
         (map.minimumZoomLevel, map.maximumZoomLevel, map.maximumPitch) = (first.minimumZoomLevel, first.maximumZoomLevel, first.maximumPitch)
         map.delegate = self
         under.insertSubview(map, at: 0)
-        look.done = { [weak self] in self?.copied($0, $1) }
+        map.styleJSON = style
         sight.isStoodIn = true
     }
     isolated deinit { map.removeFromSuperview() }
@@ -40,11 +42,15 @@ final class SightStandIn: NSObject, MLNMapViewDelegate {
         let all = style.layers
         let from = all.firstIndex { $0.identifier == MapStyle.shapes || $0 is MLNSymbolStyleLayer } ?? all.count
         for l in all[from...] { style.removeLayer(l) }
+        look = Look(identifier: "stand-in")
+        look.done = { [weak self] in self?.copied($0, $1) }
         style.addLayer(look)
+        WorldStages.reach("stand-in's style", from > 0)
     }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) { look.isWhole = fullyRendered }
 
     private func copied(_ picture: any MTLTexture, _ camera: MapCamera) {
+        WorldStages.reach("stand-in's picture")
         sight.stand(in: picture, camera, isWhole: look.isWhole)
         came()
     }
