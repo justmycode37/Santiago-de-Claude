@@ -77,6 +77,8 @@ nonisolated struct VehicleTrack {
     struct Contact {
         /// Metres along it where that begins and ends.
         var from: Double, to: Double
+        /// Where along the other it begins.
+        var there: Double
         /// They would lie in each other, not only touch.
         var deep: Bool
         /// The cosine of the angle between them where it begins: 1 the same way, −1 against each other.
@@ -102,7 +104,7 @@ nonisolated struct VehicleTrack {
                 guard s < b else { break }
                 s = min(b, s + 3)
             }
-            let it = Contact(from: hit.s, to: s, deep: least < on, turn: turn, right: low...high)
+            let it = Contact(from: hit.s, to: s, there: hit.there, deep: least < on, turn: turn, right: low...high)
             if let was = found {
                 found?.to = it.to
                 found?.right = min(was.right.lowerBound, low)...max(was.right.upperBound, high)

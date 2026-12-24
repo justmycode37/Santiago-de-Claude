@@ -199,6 +199,15 @@ nonisolated final class VehicleLayout {
         }
         for i in tracks.indices { for j in tracks.indices.dropFirst(i + 1) where tracks[i].kind == tracks[j].kind {
             guard let m = tracks[i].track.meeting(tracks[j].track), let c = m.a ?? m.b else { continue }
+            // (one under the ground and one above it do not meet)
+            if tracks[i].kind > 1, let tunnels {
+                func isUnder(_ t: VehicleTrack, _ s: Double, _ mode: Kante_V1_Mode) -> Bool {
+                    func place(_ s: Double) -> CLLocationCoordinate2D { let p = t.at(s); return .init(latitude: zero.latitude + p.y / ky, longitude: zero.longitude + p.x / kx) }
+                    return tunnels.isUnder(place(s), place(min(s + 10, t.reach)), mode)
+                }
+                let mine = tracks[i].track, other = tracks[j].track, s = m.a?.from ?? m.b?.there ?? 0, t = m.a?.there ?? m.b?.from ?? 0
+                if isUnder(mine, s, items[tracks[i].n].v.hop.mode) != isUnder(other, t, items[tracks[j].n].v.hop.mode) { continue }
+            }
             let A = items[tracks[i].n], B = items[tracks[j].n], a = A.v.id, b = B.v.id, apart = (A.v.make.width + B.v.make.width) / 2 + 0.2
             // to the side: how far the first has to be to the right or left of the other for all of it to be clear
             // (seen from the other one, that lies on its right when they come towards each other, and else on its left)
