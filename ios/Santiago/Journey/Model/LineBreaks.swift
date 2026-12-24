@@ -1,6 +1,6 @@
 import Foundation
 
-// How a journey's legs find room in a row (`JourneyChainView`), and where a line of views goes on in the next one (`WrapLayout`).
+// Where a line of views goes on in the next one (`WrapLayout`).
 
 nonisolated enum LineBreaks {
     /// The same widths summed up in another order differ in their last digit, and a layout is given back exactly the sum it asked for: without some

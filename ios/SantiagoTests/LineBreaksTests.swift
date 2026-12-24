@@ -2,7 +2,7 @@
 import XCTest
 @testable import Santiago
 
-final class ChainFitTests: XCTestCase {
+final class LineBreaksTests: XCTestCase {
     /// "walk 10 › S42 › walk 4 › 3 › walk 6"
     private let widths = [33.33, 52.67, 40.33, 34.0, 40.33]
 
