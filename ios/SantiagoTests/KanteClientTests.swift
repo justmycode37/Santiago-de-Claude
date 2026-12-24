@@ -5,7 +5,7 @@ import XCTest
 /// How long the engine's client waits, and what it keeps of what the engine said of itself.
 final class KanteClientTests: XCTestCase {
     /// The engine over the wire, which can be slow or away.
-    private nonisolated final class Wire: URLProtocol, @unchecked Sendable {
+    private nonisolated final class Wire: URLProtocol {
         struct State {
             var isOff = false
             /// Its answers come in this many pieces, one every 40 ms; nil: a byte at a time, without end.
@@ -55,7 +55,8 @@ final class KanteClientTests: XCTestCase {
                 return
             }
             client?.urlProtocol(self, didLoad: d)
-            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(40)) { [self] in send(n + 1, piece) }
+            nonisolated(unsafe) let wire = self // (one piece after the other, and `isOver` has its lock)
+            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(40)) { wire.send(n + 1, piece) }
         }
     }
 
