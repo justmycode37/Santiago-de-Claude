@@ -52,6 +52,27 @@ nonisolated struct AppLanguage: Hashable, Identifiable, Sendable {
         return ([.english] + device.compactMap(of) + [current] + ["de", "fr", "it"].compactMap(of)).filter { seen.insert($0.code).inserted }
     }
 
+    // MARK: The iPhone's Settings
+
+    /// What the app and its page in the iPhone's Settings, where a language can be chosen for it too, have to tell each other.
+    enum Sync: Equatable {
+        case nothing
+        /// It was changed in the iPhone's Settings: this is the choice now, nil for none.
+        case take(String?)
+        /// It was chosen in the app: iOS is told this tag, or that there is none.
+        case tell(String?)
+    }
+
+    /// - Parameters:
+    ///   - chosen: the language of the app's settings
+    ///   - system: what iOS has for this app now, the first of its list; nil where nothing was chosen
+    ///   - known: the same as the app last saw or wrote it. Another one now comes from the iPhone's Settings
+    static func sync(chosen: String?, system: String?, known: String?) -> Sync {
+        if system != known { return .take(of(system)?.code) }
+        let chosen = of(chosen)
+        return chosen?.code == of(system)?.code ? .nothing : .tell(chosen?.tag)
+    }
+
     // MARK: Names
 
     /// The language's name in another: "Hebräisch" for Hebrew in German; its English name where the system knows none.

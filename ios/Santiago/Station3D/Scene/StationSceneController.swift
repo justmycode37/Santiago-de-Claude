@@ -47,6 +47,7 @@ final class StationSceneController {
     var wake: (() -> Void)?
 
     // what is shown
+    /// Nothing but the floors until the first build is in its place.
     var plan: StationPlan
     var route: Route? { plan.route }
     var look: StationLook
@@ -104,7 +105,8 @@ final class StationSceneController {
 
     init(model: Station3D.Model, solid: Station3D.Solid, look: StationLook) {
         self.model = model; self.solid = solid; self.look = look
-        plan = StationPlan(model: model, solid: solid, route: nil)
+        // (only its floors: the station itself is laid out once, by the first `rebuild`, off the main actor)
+        plan = StationPlan(model: model, solid: .init(key: solid.key, name: solid.name, levels: solid.levels), route: nil)
         device = MTLCreateSystemDefaultDevice()!
         let c = SCNCamera()
         c.wantsHDR = false

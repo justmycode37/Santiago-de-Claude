@@ -85,16 +85,11 @@ nonisolated struct SavedJourneyLog: Sendable {
     // MARK: Storage
 
     private struct Box: Codable { var v = 1; var items: [SavedJourney] }
-    private struct LossyBox: Decodable {
-        struct Item: Decodable { var value: SavedJourney?; init(from d: Decoder) throws { value = try? SavedJourney(from: d) } }
-        var items: [Item]
-    }
 
-    /// What was kept, without the entries that cannot be read.
-    init(data: Data?) {
-        items = data.flatMap { try? JSONDecoder().decode(LossyBox.self, from: $0) }?.items.compactMap(\.value).filter(\.isValid) ?? []
+    /// What was kept, without the entries that cannot be read; where that is all of it, it is put aside (`Stored`).
+    static func read(_ defaults: UserDefaults) -> SavedJourneyLog {
+        SavedJourneyLog(items: Stored.read(SavedJourney.self, defaults: defaults, key: key).filter(\.isValid))
     }
-    init() {}
     var data: Data? { try? JSONEncoder().encode(Box(items: items)) }
 
     /// What saving or removing a journey says.

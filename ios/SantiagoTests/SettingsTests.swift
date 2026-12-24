@@ -27,7 +27,23 @@ final class SettingsTests: XCTestCase {
     func testWhatCannotBeReadGivesTheDefaults() {
         let d = defaults()
         d.set(Data("{not json".utf8), forKey: SettingsStore.key)
-        XCTAssertEqual(SettingsStore(defaults: d).settings, Settings())
+        let store = SettingsStore(defaults: d), aside = Stored.damaged(SettingsStore.key)
+        XCTAssertEqual(store.settings, Settings())
+        // and is put aside before a change takes its place
+        store.settings.wheelchair = true
+        XCTAssertEqual(d.data(forKey: aside), Data("{not json".utf8))
+        XCTAssertTrue(SettingsStore(defaults: d).settings.wheelchair)
+    }
+
+    func testOneValueThatCannotBeReadLeavesTheOthers() {
+        let d = defaults()
+        d.set(Data(#"{"wheelchair":true,"walkKmh":"fast","modes":["train","rocket"],"language":"de"}"#.utf8), forKey: SettingsStore.key)
+        let s = SettingsStore(defaults: d).settings
+        XCTAssertTrue(s.wheelchair)
+        XCTAssertEqual(s.walkKmh, 4.7)
+        XCTAssertEqual(s.modes, [.train])
+        XCTAssertEqual(s.language, "de")
+        XCTAssertNil(d.data(forKey: Stored.damaged(SettingsStore.key)))
     }
 
     func testUnknownAndMissingFieldsKeepTheirDefaults() throws {
@@ -124,6 +140,8 @@ final class AddonsTests: XCTestCase {
     func testANewDeviceKeepsNoAddOnsAfterTheIntroduction() {
         let d = defaults()
         _ = Addons(defaults: d, existingDevice: false)
+        XCTAssertNil(d.object(forKey: Addons.key), "that nothing was found is not written")
+        Addons.keepNone(d) // (the introduction is done)
         // the next start, once the introduction is done, must not take it for a device used before the add-ons
         XCTAssertEqual(Addons(defaults: d, existingDevice: true).installed, [])
     }
@@ -133,7 +151,22 @@ final class AddonsTests: XCTestCase {
         let a = Addons(defaults: d, existingDevice: true)
         XCTAssertTrue(Addon.allCases.allSatisfy(a.isEnabled))
         XCTAssertEqual(a.enabledCount, Addon.allCases.count { $0.problem == nil })
-        XCTAssertTrue(Addons(defaults: d, existingDevice: false).isEnabled(.fares)) // saved: the flag is not asked again
+        XCTAssertNil(d.object(forKey: Addons.key))
+        a.remove(.events)
+        Addons.keepNone(d) // (a choice stays)
+        let again = Addons(defaults: d, existingDevice: false) // saved: the flag is not asked again
+        XCTAssertTrue(again.isEnabled(.fares))
+        XCTAssertFalse(again.isInstalled(.events))
+    }
+
+    func testAChoiceThatCannotBeReadIsPutAside() {
+        let d = defaults(), bad = Data("nonsense".utf8)
+        d.set(bad, forKey: Addons.key)
+        let a = Addons(defaults: d, existingDevice: true)
+        XCTAssertEqual(d.data(forKey: Addons.key), bad)
+        a.remove(.events)
+        XCTAssertEqual(d.data(forKey: Stored.damaged(Addons.key)), bad)
+        XCTAssertFalse(Addons(defaults: d).isInstalled(.events))
     }
 
     func testGetSwitchRemove() {
@@ -156,5 +189,19 @@ final class AddonsTests: XCTestCase {
         let on = Addons.parse(data)
         XCTAssertEqual(on, ["places": true, "ar": false])
         XCTAssertNil(Addons.parse(Data("nonsense".utf8)))
+    }
+
+    /// Ticked in the map's layers sheet or in Settings: the same list, in the groups' order.
+    func testAGroupOfPlacesIsShownAndHidden() {
+        var s = Settings()
+        XCTAssertTrue(s.shows(.toilets) && !s.shows(.food))
+        s.show(.food, true)
+        s.show(.toilets, false)
+        s.show(.toilets, false)
+        XCTAssertTrue(s.shows(.food) && !s.shows(.toilets) && s.shows(.events))
+        XCTAssertEqual(s.mapHidden, MapGroup.allCases.map(\.rawValue).filter { !["events", "water", "food"].contains($0) })
+        s.show(.food, false)
+        s.show(.toilets, true)
+        XCTAssertEqual(s, Settings())
     }
 }

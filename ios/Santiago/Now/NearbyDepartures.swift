@@ -68,6 +68,15 @@ final class NearbyDepartures {
     /// Something is shown, or was looked for.
     var isStarted: Bool { anchor != nil }
 
+    /// How old the answers may be as the page comes back or the connection changes, in seconds. A stop without one is asked at once.
+    var backAfter: Double { stops.contains(where: \.failed) ? 0 : Self.justS }
+
+    /// "Try again" at a stop without departures: it is shown as looked for until the answer is there.
+    func again(_ s: Stop, near c: CLLocationCoordinate2D?, directory: StopDirectory?) async {
+        if let i = stops.firstIndex(where: { $0.id == s.id }) { stops[i].failed = false }
+        await refresh(near: c, directory: directory, force: true)
+    }
+
     /// The last board read of a stop; nil while none has come.
     func board(_ s: Stop) -> NearbyBoard? {
         _ = changes
@@ -157,17 +166,22 @@ struct NearbyDeparturesView: View {
             case .shown:
                 MinuteView(isOn: isOnShow, goes: model.stops.flatMap { model.board($0)?.goes(after: AppClock.now) ?? [] }) { now in
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(model.stops) { NearbyStopSection(entry: $0, board: model.board($0), now: now) }
+                        ForEach(model.stops) { s in
+                            NearbyStopSection(entry: s, board: model.board(s), now: now, isOnline: app.journeys.isOnline) {
+                                Task { await model.again(s, near: app.location.goodFix?.coordinate, directory: app.stops) }
+                            }
+                        }
                     }
                 }
             }
         }
-        // (it looks where you are by itself: a task for each new place would ask many times a minute in a moving train)
-        .task(id: isOnShow) {
+        // (it looks where you are by itself: a task for each new place would ask many times a minute in a moving train. The connection
+        // lost or back: at once, so that the note is right and the departures are live again)
+        .task(id: [isOnShow, app.journeys.isOnline]) {
             guard isOnShow else { return }
             // (a moment for the new fix: the last one may be from another town)
             if app.location.isAuthorized { _ = await StartPosition.wait { app.location.goodFix != nil } }
-            var after = NearbyDepartures.justS
+            var after = model.backAfter
             while !Task.isCancelled {
                 await model.refresh(near: app.location.goodFix?.coordinate, directory: app.stops, after: after)
                 after = NearbyDepartures.every
@@ -183,6 +197,8 @@ private struct NearbyStopSection: View {
     let entry: NearbyDepartures.Stop
     let board: NearbyBoard?
     let now: Date
+    let isOnline: Bool
+    let again: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -200,8 +216,17 @@ private struct NearbyStopSection: View {
             .buttonStyle(.row)
             switch NearbyBoard.shown(board, failed: entry.failed, every: NearbyDepartures.every, now: now) {
             case .loading: NearbySkeleton(rows: 2)
-            case .unavailable: note("Departures unavailable")
-            case .none: note("No departures in the next hours.")
+            case .unavailable:
+                if isOnline {
+                    FlowRows(spacing: 14) {
+                        note(Text("Departures unavailable"))
+                        Button("Try again", action: again).font(.subheadline.weight(.medium)).foregroundStyle(Palette.accentInk).buttonStyle(PressFade())
+                            .padding(.vertical, 8).contentShape(Rectangle().inset(by: -6))
+                    }
+                } else {
+                    note(Text("No connection")) // (asked again by itself once it is back)
+                }
+            case .none: note(Text("No departures in the next hours."))
             case .departures(let services, let asOf):
                 ForEach(services) { d in
                     ThinLine()
@@ -209,7 +234,7 @@ private struct NearbyStopSection: View {
                         if d.cancelled || d.api.tripID.isEmpty { openBoard() } else { search.openVehicle("\(d.api.tripID)|\(d.api.serviceDate)") }
                     }
                 }
-                if let asOf { note("Departures as of \(SwissTime.clock(asOf))") }
+                if let asOf { note(Text(line: DeparturesModel.staleNote(since: asOf, isOnline: isOnline))) }
             }
         }
         .padding(.bottom, 14)
@@ -217,8 +242,8 @@ private struct NearbyStopSection: View {
 
     private func openBoard() { app.open(.departures(entry.stop.place)) }
 
-    private func note(_ text: LocalizedStringKey) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
+    private func note(_ text: Text) -> some View {
+        text.font(.subheadline).foregroundStyle(.secondary).padding(.vertical, 8)
     }
 }
 
@@ -279,6 +304,7 @@ struct NearbyDepartureRow: View {
         }
         .buttonStyle(.row)
         .accessibilityElement(children: .combine)
+        .accessibilityInputLabels([departure.towards])
     }
 
     private var direction: some View {

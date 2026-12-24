@@ -206,12 +206,31 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertFalse(match(connection(dep: "2026-12-08T12:03:00+0100")))
         XCTAssertFalse(match(connection(), connection()), "which of the two is not certain")
         let c = connection()
-        let fare = await FareQuote.ask(j) { r in
+        let fare = try await FareQuote.ask(j) { r in
             Data((r.httpMethod == "POST" ? #"{"currency":"CHF","fares":{"2nd":{"full":51,"halfFare":25.5}}}"# : "{\"connections\":[\(c)]}").utf8)
         }
         XCTAssertEqual(fare, FareQuote(full: 51, halfFare: 25.5))
-        let none = await FareQuote.ask(j) { _ in throw URLError(.timedOut) }
+        let none = try await FareQuote.ask(j) { _ in nil }
         XCTAssertNil(none)
+        do {
+            _ = try await FareQuote.ask(j) { _ in throw URLError(.timedOut) }
+            XCTFail("no network is no answer")
+        } catch { XCTAssertEqual((error as? URLError)?.code, .timedOut) }
+    }
+
+    /// What was typed is what they paid, whatever comes later.
+    func testATypedPriceStays() {
+        var e = FareEntry()
+        e.propose(nil)
+        e.type(nil)
+        XCTAssertFalse(e.isTyped, "the empty field was only left again")
+        e.propose(51)
+        XCTAssertEqual(e.amount, 51, "the fare came later")
+        e.propose(25.5)
+        XCTAssertEqual(e.amount, 25.5, "with the Half Fare Travelcard")
+        e.type(19)
+        e.propose(51)
+        XCTAssertEqual(e.amount, 19)
     }
 
     func testAFareAsItIsSaid() {
@@ -221,6 +240,12 @@ final class JourneyShareTests: XCTestCase {
         XCTAssertEqual(f.text(halfFare: true)?.rate, "Half Fare · 2nd class")
         XCTAssertEqual(f.text(halfFare: false)?.rate, "Full fare · 2nd class")
         XCTAssertNil(FareQuote(full: 9, halfFare: nil).text(halfFare: true))
+        // over the ticket button: live before saved
+        func shown(_ q: FareQuote?, _ saved: Double?, _ half: Bool) -> [String] { FareQuote.shown(q, saved: saved, halfFare: half).map { [$0.price, $0.rate, "\($0.isSaved)"] } ?? [] }
+        XCTAssertEqual(shown(f, 20, true), ["CHF 25.50", "Half Fare · 2nd class", "false"])
+        XCTAssertEqual(shown(nil, 28, true), ["CHF 28", "Half Fare · Saved price", "true"])
+        XCTAssertEqual(shown(nil, 56, false), ["CHF 56", "Full fare · Saved price", "true"])
+        XCTAssertEqual(shown(nil, nil, true), [])
         for bad in [#"{"currency":"EUR","fares":{"2nd":{"full":5}}}"#, #"{"currency":"CHF","fares":{"2nd":{"full":-5}}}"#, "x"] { XCTAssertNil(FareQuote(answer: Data(bad.utf8))) }
     }
 }

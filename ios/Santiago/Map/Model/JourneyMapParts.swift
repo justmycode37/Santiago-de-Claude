@@ -21,6 +21,9 @@ nonisolated struct JourneyMapParts: Sendable {
         var kind: Kind
         var step: Int
         var coordinates: [CLLocationCoordinate2D]
+        /// How many kilometres into its step it starts, and its length measured.
+        var from = 0.0
+        var measure = Measure([])
         /// How much of it lies behind the traveller (0…1, as `MapShape.trim` counts).
         var passed = 0.0
         var color: LineColor?
@@ -32,6 +35,13 @@ nonisolated struct JourneyMapParts: Sendable {
             case .bus: .road
             case .boat, nil: .path
             }
+        }
+
+        /// The way ahead and the way behind you are one line in two strengths.
+        struct Piece: Equatable, Sendable { var id: String, trim: ClosedRange<Double>?, isDone: Bool }
+        var pieces: [Piece] {
+            (passed > 0 ? [Piece(id: "done", trim: passed < 1 ? 0...passed : nil, isDone: true)] : [])
+                + (passed < 1 ? [Piece(id: "", trim: passed > 0 ? passed...1 : nil, isDone: false)] : [])
         }
 
         static func == (a: Line, b: Line) -> Bool {
@@ -69,7 +79,9 @@ nonisolated struct JourneyMapParts: Sendable {
         var up: Bool
         var level: String
         var way: Way
-        var done: Bool
+        /// How far into its step it is, km.
+        var km = 0.0
+        var done = false
     }
 
     var lines: [Line] = []
@@ -87,98 +99,141 @@ nonisolated struct JourneyMapParts: Sendable {
     /// Where the traveller is on the journey.
     struct Progress: Sendable, Equatable { var step: Int; var km: Double }
 
+    /// A ride's stops, for what of them changes as the traveller goes along (`go`).
+    private struct Ride: Sendable {
+        var step: Int
+        /// Its places in `stops`, and what each is called.
+        var stops: Range<Int>
+        var names: [String]
+        /// Its first stop is where the ride before arrives, and has its name from there.
+        var isChange: Bool
+        /// The step of the ride before.
+        var previous: Int?
+        var sign: Sign
+        var way: Way
+        /// How far along the way each stop is; looked for once the traveller is on it.
+        var kms: [Double]?
+    }
+    private var rides: [Ride] = []
+
     /// - Parameter rerouted: walks asked again from where the traveller was, by step
-    init(_ journey: Journey, progress p: Progress? = nil, rerouted: [Int: [CLLocationCoordinate2D]] = [:]) {
-        var previousTo: Kante_V1_StopCall?, previousDone = false
+    init(_ journey: Journey, progress: Progress? = nil, rerouted: [Int: [CLLocationCoordinate2D]] = [:]) {
+        var ways = Ways()
+        self.init(journey, progress: progress, rerouted: rerouted, ways: &ways)
+    }
+
+    /// - Parameter ways: those read already
+    init(_ journey: Journey, progress: Progress?, rerouted: [Int: [CLLocationCoordinate2D]], ways: inout Ways) {
+        var previous: (step: Int, to: Kante_V1_StopCall)?
         for (i, part) in journey.parts.enumerated() {
             switch part {
             case .ride(let r):
-                let path = JourneyGeometry.ridePath(r), color = LineColors.color(for: r.line)
-                add(path, .ride, step: i, from: 0, p, color, r.line.mode)
-                ride(r, step: i, path: path, color: color, p, previousTo: previousTo, previousDone: previousDone)
-                previousTo = r.to
-                previousDone = p.map { i < $0.step } ?? false
+                let way = ways.ride(r, step: i), color = LineColors.color(for: r.line)
+                add(way, .ride, step: i, from: 0, color, r.line.mode)
+                ride(r, step: i, way: way, color: color, previous: previous)
+                previous = (i, r.to)
             case .walk(let w):
-                if let way = rerouted[i], way.count > 1 { add(way, .walk, step: i, from: 0, p) } else { walk(w, step: i, p) }
+                if let way = rerouted[i], way.count > 1 { add(Way(way), .walk, step: i, from: 0) } else { walk(w, step: i, way: ways.walk(w, step: i)) }
             }
         }
+        go(to: progress)
         if case .walk? = journey.parts.first { start = lines.first?.coordinates.first }
         end = lines.last?.coordinates.last
     }
 
-    /// Adds a line that starts `from` kilometres into its step.
-    private mutating func add(_ c: [CLLocationCoordinate2D], _ kind: Line.Kind, step: Int, from: Double, _ p: Progress?, _ color: LineColor? = nil, _ mode: LineMode? = nil) {
-        guard c.count > 1 else { return }
-        var line = Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: c, color: color, mode: mode)
-        if let p, step <= p.step { line.passed = step < p.step ? 1 : Self.share(of: c, atKm: p.km - from) }
-        lines.append(line)
+    // MARK: - The traveller goes along it
+
+    /// Everything as it is with the traveller at `p`: nothing is read or measured again for it, but for the stops of a ride just begun.
+    mutating func go(to p: Progress?) {
+        for n in lines.indices {
+            let step = lines[n].step
+            lines[n].passed = p.map { step < $0.step ? 1 : step > $0.step ? 0 : lines[n].measure.share(atKm: $0.km - lines[n].from) } ?? 0
+        }
+        for n in levels.indices { levels[n].done = p.map { levels[n].step < $0.step || (levels[n].step == $0.step && levels[n].km <= $0.km) } ?? false }
+        signs = []
+        for n in rides.indices {
+            let km = p.flatMap { $0.step == rides[n].step ? $0.km : nil }, isPast = p.map { rides[n].step < $0.step } ?? false
+            if km != nil, rides[n].kms == nil { rides[n].kms = places(of: rides[n]) }
+            let r = rides[n], at = km == nil ? [] : r.kms ?? [], here = km ?? 0
+            func passed(_ m: Int) -> Bool { isPast || (here > 0 && at.indices.contains(m) && at[m] <= here + 0.03) }
+            let next = here > 0 ? at.firstIndex { $0 > here + 0.03 } : nil, last = r.stops.count - 1
+            let isNamedBefore = p.map { p in r.previous.map { $0 < p.step } ?? false } ?? false
+            for (m, k) in r.stops.enumerated() {
+                stops[k].done = m == last ? isPast : passed(m)
+                stops[k].next = next == m
+                // (a change is named by the ride that arrives there)
+                let isNamed = m == 0 ? !r.isChange || isNamedBefore : m == last || next == nil || next == m
+                stops[k].name = isNamed ? r.names[m] : nil
+            }
+            if !passed(0) { signs.append(r.sign) }
+        }
     }
 
-    private mutating func ride(_ r: JourneyRide, step i: Int, path: [CLLocationCoordinate2D], color: LineColor, _ p: Progress?,
-                               previousTo: Kante_V1_StopCall?, previousDone: Bool) {
+    /// How far along its way each stop of a ride is.
+    private func places(of r: Ride) -> [Double] {
+        var last = -Double.infinity
+        return stops[r.stops].map { s in
+            last = LiveGeo.project(s.coordinate, onto: r.way.coordinates, r.way.measure.cum, from: last)?.km ?? last
+            return last
+        }
+    }
+
+    /// Nothing else than the lines has changed: the stops, signs and arrows are as they were.
+    func hasSameMarks(as o: JourneyMapParts) -> Bool {
+        stops.count == o.stops.count && zip(stops, o.stops).allSatisfy { $0.done == $1.done && $0.next == $1.next }
+            && signs.map(\.step) == o.signs.map(\.step) && levels.map(\.done) == o.levels.map(\.done)
+            && lines.count == o.lines.count && zip(lines, o.lines).allSatisfy { $0.kind == .ride || $0.passed == $1.passed }
+    }
+
+    // MARK: - What it is made of
+
+    /// Adds a line that starts `from` kilometres into its step.
+    private mutating func add(_ way: Way, _ kind: Line.Kind, step: Int, from: Double, _ color: LineColor? = nil, _ mode: LineMode? = nil) {
+        guard way.coordinates.count > 1 else { return }
+        lines.append(Line(id: "\(step).\(lines.count { $0.step == step })", kind: kind, step: step, coordinates: way.coordinates, from: from, measure: way.measure, color: color, mode: mode))
+    }
+
+    private mutating func ride(_ r: JourneyRide, step i: Int, way: Way, color: LineColor, previous: (step: Int, to: Kante_V1_StopCall)?) {
         let at = r.stops.map { $0.quay.pos.coordinate }
         let shown = at.indices.filter { !at[$0].isZeroCoordinate }
         guard shown.count > 1, shown.first == 0, shown.last == at.count - 1 else { return }
         let places = shown.map { at[$0] }
         let from = r.from.stopName, to = r.to.stopName
-        // how far along the line each stop is, only while the traveller is on it
-        var kms: [Double]?
-        if let p, p.step == i {
-            let cum = LiveGeo.cumKm(path)
-            var last = -Double.infinity
-            kms = places.map { c in last = LiveGeo.project(c, onto: path, cum, from: last)?.km ?? last; return last }
-        }
-        func passed(_ m: Int) -> Bool {
-            guard let p else { return false }
-            return i < p.step || (kms.map { p.km > 0 && $0[m] <= p.km + 0.03 } ?? false)
-        }
-        let next = kms.flatMap { k in p!.km > 0 ? k.firstIndex { $0 > p!.km + 0.03 } : nil }
-        let change = previousTo.map { !$0.quay.stationID.isEmpty && $0.quay.stationID == r.from.quay.stationID } ?? false
+        let first = stops.count, label = QuayText.label(r.from).map { QuayText.split($0).num } ?? ""
         for m in places.indices {
             let ends = m == 0 || m == places.count - 1
-            var s = Stop(step: i, coordinate: places[m], end: ends, showAt: Self.stopZoom(places, ends ? 0 : m), done: passed(m), next: next == m, color: color)
-            let name = Self.stopLabel(from: from, to: to, name: r.stops[shown[m]].stopName)
-            if m == 0 {
-                // (a change is named by the ride that arrives there)
-                if !change || previousDone { s.name = name }
-            } else if m == places.count - 1 {
-                s.done = p.map { i < $0.step } ?? false
-                s.name = name
-            } else if next == nil || s.next {
-                s.name = name
-            }
-            stops.append(s)
+            stops.append(Stop(step: i, coordinate: places[m], end: ends, showAt: Self.stopZoom(places, ends ? 0 : m), done: false, color: color))
         }
-        if !passed(0) {
-            let label = QuayText.label(r.from).map { QuayText.split($0).num } ?? ""
-            signs.append(Sign(step: i, coordinate: places[0], label: label, noun: label.isEmpty ? "" : QuayText.noun(for: r.line)))
-        }
+        rides.append(Ride(step: i, stops: first..<stops.count, names: shown.map { Self.stopLabel(from: from, to: to, name: r.stops[$0].stopName) },
+                          isChange: previous.map { !$0.to.quay.stationID.isEmpty && $0.to.quay.stationID == r.from.quay.stationID } ?? false, previous: previous?.step,
+                          sign: Sign(step: i, coordinate: places[0], label: label, noun: label.isEmpty ? "" : QuayText.noun(for: r.line)), way: way))
     }
 
     init() {}
 
-    mutating func walk(_ w: Kante_V1_Walk, step i: Int, _ p: Progress?) {
-        let path = Polyline.decode(w.geometry)
+    /// - Parameter way: that of the walk, as the engine has it
+    mutating func walk(_ w: Kante_V1_Walk, step i: Int, way: Way) {
+        let path = way.coordinates
         guard path.count > 1 else {
-            add([w.from.pos.coordinate, w.to.pos.coordinate].filter { !$0.isZeroCoordinate }, .guess, step: i, from: 0, p)
+            add(Way([w.from.pos.coordinate, w.to.pos.coordinate].filter { !$0.isZeroCoordinate }), .guess, step: i, from: 0)
             return
         }
-        guard !w.approximate else { add(path, .guess, step: i, from: 0, p); return }
+        guard !w.approximate else { add(way, .guess, step: i, from: 0); return }
         // the ends may be a guess: from the pin to the first street
         let last = path.count - 1
         let a = w.hasApproxStart && Int(w.approxStart) < last ? Int(w.approxStart) : 0
         let b = w.hasApproxEnd && Int(w.approxEnd) >= a ? min(Int(w.approxEnd), last) : last
-        let cum = LiveGeo.cumKm(path)
-        if a > 0 { add(Array(path[0...a]), .guess, step: i, from: 0, p) }
+        let cum = way.measure.cum
+        if a > 0 { add(Way(Array(path[0...a])), .guess, step: i, from: 0) }
         var roofs: [Int: Kante_V1_CoverKind] = [:]
         for c in w.covered where c.to > c.from { for j in Int(c.from)..<min(Int(c.to), last) { roofs[j] = c.kind } }
         func level(_ j: Int) -> Float { j < w.levels.count && w.levels[j].hasLevel ? w.levels[j].level : 0 }
         var k = a, wasUnder = false, wasCovered = false
         func close(_ end: Int, _ parts: inout JourneyMapParts) {
             guard end > k else { return }
-            let piece = Array(path[k...end])
-            parts.add(piece, wasUnder ? .under : .walk, step: i, from: cum[k], p)
-            if wasCovered { parts.add(piece, .covered, step: i, from: cum[k], p) }
+            let piece = Way(Array(path[k...end]))
+            parts.add(piece, wasUnder ? .under : .walk, step: i, from: cum[k])
+            if wasCovered { parts.add(piece, .covered, step: i, from: cum[k]) }
         }
         if b > a {
             for j in a..<b {
@@ -192,7 +247,7 @@ nonisolated struct JourneyMapParts: Sendable {
             }
             close(b, &self)
         }
-        if b < last { add(Array(path[b...]), .guess, step: i, from: cum[b], p) }
+        if b < last { add(Way(Array(path[b...])), .guess, step: i, from: cum[b]) }
         for s in w.steps where s.hasLevel && s.hasToLevel && s.level != s.toLevel && Int(s.from) <= last {
             let way: Level.Way? = switch s.kind {
             case .stairsUp, .stairsDown: .stairs
@@ -202,26 +257,75 @@ nonisolated struct JourneyMapParts: Sendable {
             default: nil
             }
             guard let way else { continue }
-            levels.append(Level(step: i, coordinate: path[Int(s.from)], up: s.toLevel > s.level, level: QuayText.level(s.toLevel), way: way,
-                                done: p.map { i < $0.step || (i == $0.step && cum[Int(s.from)] <= $0.km) } ?? false))
+            levels.append(Level(step: i, coordinate: path[Int(s.from)], up: s.toLevel > s.level, level: QuayText.level(s.toLevel), way: way, km: cum[Int(s.from)]))
         }
         if w.kind == .egress || w.kind == .direct, w.hasDoor { door = w.door.pos.coordinate }
     }
 
     // MARK: - Rules
 
-    /// Which share of a line (0…1) its first `km` are on the map, where a kilometre is longer the further north it is: over
-    /// a whole ride that makes a few hundred metres.
-    static func share(of c: [CLLocationCoordinate2D], atKm km: Double) -> Double {
-        let cum = LiveGeo.cumKm(c)
-        guard km > 0, let all = cum.last, all > 0 else { return 0 }
-        guard km < all, let j = cum.firstIndex(where: { $0 >= km }), j > 0 else { return 1 }
-        var lengths = [0.0]
-        for (a, b) in zip(c, c.dropFirst()) {
-            lengths.append(lengths[lengths.count - 1] + hypot((b.longitude - a.longitude) / 360, MapFit.mercatorY(b.latitude) - MapFit.mercatorY(a.latitude)))
+    /// Which share of a line (0…1) its first `km` are on the map.
+    static func share(of c: [CLLocationCoordinate2D], atKm km: Double) -> Double { Measure(c).share(atKm: km) }
+
+    /// A line's length up to each of its points: in kilometres, and on the map, where a kilometre is longer the further north it is: over a whole
+    /// ride that makes a few hundred metres.
+    struct Measure: Sendable {
+        private(set) var cum = [0.0]
+        private var lengths = [0.0]
+
+        init(_ c: [CLLocationCoordinate2D]) {
+            guard c.count > 1 else { return }
+            cum = LiveGeo.cumKm(c)
+            lengths.reserveCapacity(c.count)
+            var y = MapFit.mercatorY(c[0].latitude)
+            for (a, b) in zip(c, c.dropFirst()) {
+                let next = MapFit.mercatorY(b.latitude)
+                lengths.append(lengths[lengths.count - 1] + hypot((b.longitude - a.longitude) / 360, next - y))
+                y = next
+            }
         }
-        let part = (km - cum[j - 1]) / max(cum[j] - cum[j - 1], 1e-12)
-        return (lengths[j - 1] + (lengths[j] - lengths[j - 1]) * part) / max(lengths[lengths.count - 1], 1e-15)
+
+        /// Which share of the line (0…1) its first `km` are on the map.
+        func share(atKm km: Double) -> Double {
+            guard km > 0, let all = cum.last, all > 0 else { return 0 }
+            guard km < all else { return 1 }
+            let j = LiveGeo.segAt(cum, km), part = (km - cum[j - 1]) / max(cum[j] - cum[j - 1], 1e-12)
+            return (lengths[j - 1] + (lengths[j] - lengths[j - 1]) * part) / max(lengths[lengths.count - 1], 1e-15)
+        }
+    }
+
+    /// Points in a row, measured.
+    struct Way: Sendable {
+        var coordinates: [CLLocationCoordinate2D]
+        var measure: Measure
+        init(_ c: [CLLocationCoordinate2D]) { (coordinates, measure) = (c, Measure(c)) }
+    }
+
+    /// The ways of a journey's rides and walks as they were read from what the engine sent: read again only where that is another one. (The journey
+    /// itself is another one every half a minute, with its live times.)
+    struct Ways: Sendable {
+        private var rides: [Int: (legs: [Kante_V1_RideLeg], way: Way)] = [:], walks: [Int: (geometry: String, way: Way)] = [:]
+        /// How many have been read.
+        private(set) var reads = 0
+
+        mutating func ride(_ r: JourneyRide, step: Int) -> Way {
+            if let hit = rides[step], Self.isSame(hit.legs, r.legs) { return hit.way }
+            reads += 1
+            let way = Way(JourneyGeometry.ridePath(r))
+            rides[step] = (r.legs, way)
+            return way
+        }
+        /// (their times are others with every answer; one without a way goes straight through its stops)
+        static func isSame(_ a: [Kante_V1_RideLeg], _ b: [Kante_V1_RideLeg]) -> Bool {
+            a.count == b.count && zip(a, b).allSatisfy { $0.path == $1.path && $0.geometry == $1.geometry && !($0.path.isEmpty && $0.geometry.isEmpty) || $0 == $1 }
+        }
+        mutating func walk(_ w: Kante_V1_Walk, step: Int) -> Way {
+            if let hit = walks[step], hit.geometry == w.geometry { return hit.way }
+            reads += 1
+            let way = Way(Polyline.decode(w.geometry))
+            walks[step] = (w.geometry, way)
+            return way
+        }
     }
 
     /// From which zoom a stop of a ride is drawn: once it is 24 points from its neighbours (its ends: 16 from each other).

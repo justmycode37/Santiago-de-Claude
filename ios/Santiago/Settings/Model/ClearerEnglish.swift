@@ -112,6 +112,7 @@ nonisolated enum ClearerEnglish {
         "Remove": "Remove this",
         "Reverse": "In the opposite direction",
         "Save": "Save it",
+        "Contact": "Contact us",
         "Saved": "It is saved",
         "Search": "Search here",
         "Set": "Choose a place",

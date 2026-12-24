@@ -163,15 +163,23 @@ final class PlacedMarker {
     private(set) var isOut = false
     private(set) var scale = 1.0
     private var fade = 1.0
+    /// Nothing more important lies where it would (`MapSignRoom`). A place's sign waits until that is known.
+    var hasRoom: Bool
+    /// How strongly it is drawn where it has room.
+    var strength: Double { isOut || isBehind ? 0 : marker.alpha * fade }
     /// How strongly it is drawn now.
-    var alpha: Double { isOut || isBehind ? 0 : marker.alpha * fade }
+    var alpha: Double { hasRoom ? strength : 0 }
     /// The ground's height above the sea where it was last seen, and which land that was read from.
     var land: (sea: Double?, at: CLLocationCoordinate2D, version: Int)?
     /// Land is between the eye and it.
     private(set) var isBehind = false
     /// (its view is needed until it has faded)
     private(set) var fadesUntil: CFTimeInterval = 0
-    func goes(behind: Bool, at now: CFTimeInterval) { (isBehind, fadesUntil) = (behind, now + 0.2) }
+    func goes(behind: Bool, at now: CFTimeInterval) {
+        isBehind = behind
+        fades(at: now)
+    }
+    func fades(at now: CFTimeInterval) { fadesUntil = now + 0.2 }
     /// There for names, taps and VoiceOver.
     var isThere: Bool { alpha > 0.05 }
 
@@ -180,6 +188,7 @@ final class PlacedMarker {
         self.surface = surface
         coordinate = marker.coordinate
         seenAt = marker.coordinate
+        hasRoom = marker.band != .places
         zoomed(zoom)
     }
 

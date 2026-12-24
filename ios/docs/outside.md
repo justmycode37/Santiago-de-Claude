@@ -23,13 +23,17 @@ a sheet over the main one must be closed there too, otherwise what was asked for
 
 **From where you are.** iOS keeps the last position while the iPhone is locked, so it can be hours old. What starts at your position waits
 up to 5 seconds for one of now (`StartPosition`). Without one the trip is planned from the last one known, the app says so, and it is
-planned once more at the first good position if that is 100 m or more away (`JourneyStore.positionCame`). The nearest stop says when
+planned once more at the first good position if that is 100 m or more away (`JourneyStore.positionCame`; without an answer the list stays, if it is from less than 1 km away). The nearest stop says when
 the position is old or not exact.
 
 **App group.** The app and its extensions share `group.app.omniroute.santiago`. A build that is not signed for it still runs: the app
 keeps its values for itself, widgets show a stop you choose for them, but not the last one or your places, and the share sheet says that
 it cannot pass the place on. Saved places are written there with their name and symbol, never with their position. A new text or value in
 `OutsideState` needs a way to do without it (`init(from:)`): after an update the widgets run before the app has written it.
+
+**After a restart**, until the first unlock, nothing in the group can be read ([architecture.md](architecture.md), "What is kept on the device"). The widgets
+then show empty shapes, write nothing, and ask again after 5 minutes; the app has them drawn again as soon as it is unlocked. Each stop's board has a
+key of its own, as two widgets may write at the same moment.
 
 **What it remembers.** The stop opened last and the widgets' boards go with "Clear search history". With "Remember searches" off they are
 kept only while a departures widget is placed. On a locked iPhone the names of starred places and of the stop opened last are hidden where

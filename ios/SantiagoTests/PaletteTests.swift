@@ -10,7 +10,7 @@ import Testing
         let traits = UITraitCollection { $0.userInterfaceStyle = style; $0.accessibilityContrast = contrast }
         func tone(_ c: Color) -> Tone { Tone(UIColor(c).resolvedColor(with: traits)) }
         let sheet = tone(Palette.sheet)
-        for (name, words) in ["accent": Palette.accent, "alert": Palette.alert, "warn": Palette.warn] {
+        for (name, words) in ["accent": Palette.accent, "alert": Palette.alert, "warn": Palette.warn, "small": Palette.small] {
             for (on, ground) in ["tile": Palette.tile, "quiet": Palette.quiet, "page": Palette.page, "card": Palette.card, "sheet": Palette.sheet] {
                 let ratio = tone(words).contrast(to: tone(ground).over(sheet))
                 #expect(ratio >= 4.5, "\(name) on \(on): \(ratio)")

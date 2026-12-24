@@ -20,39 +20,55 @@ nonisolated final class KanteClient: @unchecked Sendable {
     /// False after a failed request, true again after any answer.
     var isUp: Bool { lock.withLock { _isUp } }
     private var _meta: Kante_V1_Meta?
+    private var metaAt = -Double.infinity
     private var metaTask: Task<Kante_V1_Meta?, Never>?
     private var metaFailedAt = -Double.infinity
     /// After a failed ask the engine is not asked what it can do again for this long (seconds).
     static let retryS = 30.0
+    /// What it said is asked for again after this long (seconds): the timetable goes on, and the app may stay in memory for days.
+    static let metaS = 12 * 3600.0
+    /// A clock that is never set and goes on while the phone sleeps.
+    private let clock: @Sendable () -> Double
+    /// How long a whole answer may take (`limit(pause:)`).
+    private let limit: @Sendable (TimeInterval) -> TimeInterval
 
     /// What the engine said of itself (its features, the days its timetable has); nil until it has answered once.
     var knownMeta: Kante_V1_Meta? { lock.withLock { _meta } }
     /// Whether the engine has this feature ("via", "via_place", "occupancy" …); false while it has not said.
     func has(_ feature: String) -> Bool { knownMeta?.features.contains(feature) == true }
 
-    /// What the engine says of itself: asked once and kept, asked again at the earliest 30 s after a failure.
+    /// What the engine says of itself: asked once and kept for half a day, asked again at the earliest 30 s after a failure. What it said before
+    /// stays while no new answer comes.
     @discardableResult
     func ready() async -> Kante_V1_Meta? {
-        let now = ProcessInfo.processInfo.systemUptime
-        let task: Task<Kante_V1_Meta?, Never>? = lock.withLock {
-            if let m = _meta { return Task { m } }
-            if let t = metaTask { return t }
-            guard now - metaFailedAt >= Self.retryS else { return nil }
+        let now = clock()
+        let (task, kept): (Task<Kante_V1_Meta?, Never>?, Kante_V1_Meta?) = lock.withLock {
+            if _meta != nil, now - metaAt < Self.metaS { return (nil, _meta) }
+            if let t = metaTask { return (t, nil) }
+            guard now - metaFailedAt >= Self.retryS else { return (nil, _meta) }
             let t = Task<Kante_V1_Meta?, Never> { [self] in
-                let m = try? await meta()
-                lock.withLock {
+                let m = try? await meta(), now = clock()
+                return lock.withLock {
                     metaTask = nil
-                    if let m { _meta = m } else { metaFailedAt = ProcessInfo.processInfo.systemUptime }
+                    if let m { (_meta, metaAt) = (m, now) } else { metaFailedAt = now }
+                    return _meta
                 }
-                return m
             }
             metaTask = t
-            return t
+            return (t, nil)
         }
-        return await task?.value
+        return if let task { await task.value } else { kept }
     }
 
-    init(baseURL: URL? = KanteClient.defaultURL, session: URLSession? = nil) {
+    /// How long a call may take in all, where `pause` is how long it waits for the next bytes: three times that, and at least 10 s. For a plan 45 s:
+    /// its answer is 40 kB (Bern – Zürich) to 200 kB (Genève – St. Moritz), which comes in that time also at 5 kB a second, in a train at the edge of a
+    /// cell. A connection that only trickles ends.
+    static func limit(pause: TimeInterval) -> TimeInterval { max(10, pause * 3) }
+
+    /// - Parameters: `limit` and `clock` are the tests' own
+    init(baseURL: URL? = KanteClient.defaultURL, session: URLSession? = nil, limit: @escaping @Sendable (TimeInterval) -> TimeInterval = { KanteClient.limit(pause: $0) },
+         clock: @escaping @Sendable () -> Double = { AppClock.shared.steadyNow }) {
+        (self.limit, self.clock) = (limit, clock)
         self.baseURL = baseURL
         if let session { self.session = session } else {
             // nothing of a request (where you are, where you go) is kept on disk, and no cookie follows you
@@ -69,11 +85,13 @@ nonisolated final class KanteClient: @unchecked Sendable {
     /// The device is online again: a failed `ready` is asked again at once.
     func wake() { lock.withLock { metaFailedAt = -.infinity } }
 
-    /// Any answer says that the engine is there: what it can do is asked for now, when that is not known yet.
+    /// Any answer says that the engine is there: what it can do is asked for now, when that is not known yet, or was asked long ago.
     private func mark(_ up: Bool) {
+        let now = clock()
         let asks = lock.withLock {
             _isUp = up
-            guard up, _meta == nil, metaTask == nil else { return false }
+            guard up, metaTask == nil else { return false }
+            guard _meta == nil else { return now - metaAt >= Self.metaS && now - metaFailedAt >= Self.retryS }
             metaFailedAt = -.infinity
             return true
         }
@@ -176,6 +194,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
     }
 
     /// Never on the caller's actor: an answer is read and decoded beside the main thread, whoever asks.
+    /// - Parameter timeout: the longest pause between two pieces of the answer; the whole of it has `limit`
     @concurrent private func unary<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
         _ method: String, _ message: Req, timeout: TimeInterval = 8
     ) async throws -> Res {
@@ -185,7 +204,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
             let limit = GrpcWebFrameReader.maxFrameBytes
             var buffer = [UInt8]()
             let sent = AppClock.shared.steadyNow
-            for try await part in session.parts(for: request) {
+            for try await part in session.parts(for: request, within: .seconds(self.limit(timeout))) {
                 switch part {
                 case .response(let response):
                     try check(response, sent: sent)
@@ -230,15 +249,23 @@ nonisolated final class KanteClient: @unchecked Sendable {
 }
 
 /// An answer as it comes in: what the server says of it, then its bytes in the pieces the network has them in.
-private nonisolated enum AnswerPart: Sendable { case response(URLResponse), data(Data) }
+nonisolated enum AnswerPart: Sendable { case response(URLResponse), data(Data) }
 
-private nonisolated extension URLSession {
+nonisolated extension URLSession {
     /// (`bytes(for:)` hands over one byte at a time)
-    func parts(for request: URLRequest) -> AsyncThrowingStream<AnswerPart, Error> {
+    /// - Parameter within: the request ends after this long, however much still comes; nil for a stream, which has no end. (`timeoutInterval` counts
+    ///   anew with every byte, and `timeoutIntervalForResource` is for the whole session.)
+    func parts(for request: URLRequest, within: Duration? = nil) -> AsyncThrowingStream<AnswerPart, Error> {
         AsyncThrowingStream { continuation in
             let task = dataTask(with: request)
             task.delegate = PartsReader(continuation)
-            continuation.onTermination = { _ in task.cancel() }
+            let timer = within.map { limit in
+                Task { if (try? await Task.sleep(for: limit, clock: .suspending)) != nil { continuation.finish(throwing: URLError(.timedOut)) } }
+            }
+            continuation.onTermination = { _ in
+                timer?.cancel()
+                task.cancel()
+            }
             task.resume()
         }
     }
@@ -256,21 +283,13 @@ private nonisolated final class PartsReader: NSObject, URLSessionDataDelegate, S
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) { continuation.finish(throwing: error) }
 }
 
-/// Why a call to the engine failed.
-nonisolated struct KanteError: Error, LocalizedError, Sendable {
+/// Why a call to the engine failed. What is said of it is up to who asked: `message` is for the log, not for a reader.
+nonisolated struct KanteError: Error, Sendable {
     enum Reason: Sendable { case off, down, refused }
     var reason: Reason
     /// The gRPC status code, when the engine answered with one.
     var code: Int?
     var message: String?
-
-    var errorDescription: String? {
-        switch reason {
-        case .off: return String(localized: "The journey engine is switched off.")
-        case .down: return String(localized: "The journey engine can't be reached right now.")
-        case .refused: return message ?? String(localized: "The journey engine couldn't answer that.")
-        }
-    }
 
     /// The day asked for is outside the timetable the engine has.
     var isOutsideTimetable: Bool { reason == .refused && code == Self.outOfRange }

@@ -8,7 +8,10 @@ import SwiftUI
 final class JourneyMapLayer: MapLayer {
     private let app: AppModel, tracking: TrackingStore
     private var surface: MapSurface?
-    private var parts: JourneyMapParts?
+    private var drawing = JourneyMapDrawing()
+    private var parts: JourneyMapParts? { drawing.parts }
+    /// What is drawn is the journey they are on.
+    private var isFollowed = false
     /// The rides' tunnels, by their line's id, and the journey they are of.
     private var tunnels: [String: [ClosedRange<Double>]] = [:], tunnelled = "", journeyID = ""
     /// The world in 3D draws the journey: the flat map knows no tunnels, and its signs are what they were.
@@ -31,6 +34,10 @@ final class JourneyMapLayer: MapLayer {
     func attach(to surface: MapSurface) {
         self.surface = surface
         surface.observe { [weak self] in self?.read() }
+        surface.observe { [weak self] in // (by itself as well: they go on every second, the journey stays)
+            guard let self, advance() else { return }
+            drawMarkers()
+        }
         surface.observe { [weak self] in // (read by itself: a new position draws nothing again)
             guard let self, let here = app.location.location?.coordinate else { return }
             position = here
@@ -40,6 +47,7 @@ final class JourneyMapLayer: MapLayer {
 
     func detach() { surface = nil }
     func cameraSettled(_ viewport: MapViewport) {
+        _ = advance() // (from nearer, less of the way can be seen)
         findTunnels()
         drawMarkers()
     }
@@ -67,30 +75,43 @@ final class JourneyMapLayer: MapLayer {
             app.map.showsJourney = isShowing
         }
         // (what the planner has beside the followed journey may be another trip's by now)
-        let isFollowed = journey != nil && journey?.id == tracking.trip?.journey.id, isPlanned = journey.flatMap { app.journeys.journey(id: $0.id) } != nil
+        isFollowed = journey != nil && journey?.id == tracking.trip?.journey.id
+        let isPlanned = journey.flatMap { app.journeys.journey(id: $0.id) } != nil
         focus = app.journeys.selected?.id == journey?.id ? app.journeys.focusedPart : nil
         endName = (isFollowed ? tracking.trip?.destination : app.journeys.plannedTo?.shownName) ?? String(localized: "Destination")
         via = !isPlanned ? nil : app.journeys.via.map { ($0.place.title, .init(latitude: $0.place.latitude, longitude: $0.place.longitude)) }
         friend = !isPlanned ? [] : app.journeys.join?.friend.rides.map(JourneyGeometry.ridePath).filter { $0.count > 1 } ?? []
         if let journey {
             var progress: JourneyMapParts.Progress?, rerouted: [Int: [CLLocationCoordinate2D]] = [:]
-            if isFollowed { (progress, rerouted) = (tracking.drawing.progress, tracking.drawing.ways) }
-            let parts = JourneyMapParts(journey, progress: progress, rerouted: rerouted)
-            self.parts = parts
-            if isFollowed {
+            // (not `mapProgress`, which would have all of this read again every second: `advance` follows that)
+            if isFollowed { (progress, rerouted) = (tracking.follower?.mapProgress(now: tracking.now), tracking.mapWays) }
+            drawing.show(journey, rerouted: rerouted, progress: progress)
+            _ = drawing.go(to: progress, metresPerPoint: surface?.camera.metresPerPoint ?? 0)
+            if isFollowed, let parts {
                 app.map.keeper.journey(journey.id) {
                     MapKept.journey(rides: parts.lines.filter { $0.kind == .ride }.map(\.coordinates), walks: parts.lines.filter { $0.kind != .ride }.map(\.coordinates),
                                     stops: parts.stops.filter(\.end).map(\.coordinate))
                 }
             }
-        } else {
-            parts = nil
-        }
+        } else { drawing.show(nil) }
         journeyID = journey?.id ?? ""
         findTunnels()
         surface?.setStops(parts != nil ? .edges : nil) // (the journey's own stops have the names)
         drawLines()
         drawMarkers()
+    }
+
+    /// Draws the way behind them up to where they are. True: what stands along it looks different too.
+    private func advance() -> Bool {
+        let p = tracking.mapProgress, isAsleep = app.map.isAsleep // (both read each time, or their news would not come)
+        guard isFollowed, !isAsleep, let surface else { return false }
+        let was = parts?.lines ?? [], new = drawing.go(to: p, metresPerPoint: surface.camera.metresPerPoint)
+        guard new.lines else { return new.marks }
+        drawLines()
+        // (a tunnel's portals fade once they are passed)
+        return new.marks || zip(was, parts?.lines ?? []).contains { a, b in
+            (tunnels[a.id] ?? []).contains { t in [t.lowerBound, t.upperBound].contains { ($0 <= a.passed) != ($0 <= b.passed) } }
+        }
     }
 
     /// Where the rides go underground: looked up once for each journey, away from the main thread.
@@ -122,15 +143,12 @@ final class JourneyMapLayer: MapLayer {
             MapShape(id: "friend\(n)", geometry: .line(line), stroke: Self.friendInk, width: .init([(10, 4), (17, 6)]), alpha: 1, dash: [1.6, 1.4], cap: .butt, band: .journey, order: 0)
         }
         for l in parts.lines {
-            /// The way ahead and the way behind you are one line in two strengths.
             func add(_ name: String, _ color: UIColor, _ width: ZoomCurve, dim: Double = 0.4, on: Double = 1, order: Double, dash: [Double]? = nil, cap: CGLineCap = .round) {
-                func part(_ id: String, _ trim: ClosedRange<Double>?, done: Bool) {
-                    shapes.append(MapShape(id: "\(l.id)\(name)\(id)", geometry: .line(l.coordinates), stroke: color, width: width,
-                                           alpha: JourneyMapParts.strength(done: done, step: l.step, focus: focus, dim: dim, on: on),
-                                           dash: dash, cap: cap, band: .journey, trim: trim, tunnels: tunnels[l.id] ?? [], on: l.way, order: order))
+                shapes += l.pieces.map { p in
+                    MapShape(id: "\(l.id)\(name)\(p.id)", geometry: .line(l.coordinates), stroke: color, width: width,
+                             alpha: JourneyMapParts.strength(done: p.isDone, step: l.step, focus: focus, dim: dim, on: on),
+                             dash: dash, cap: cap, band: .journey, trim: p.trim, tunnels: tunnels[l.id] ?? [], on: l.way, order: order)
                 }
-                if l.passed > 0 { part("done", l.passed < 1 ? 0...l.passed : nil, done: true) }
-                if l.passed < 1 { part("", l.passed > 0 ? l.passed...1 : nil, done: false) }
             }
             switch l.kind {
             case .ride:
@@ -286,8 +304,20 @@ final class JourneyMapLayer: MapLayer {
     static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
         let segments = JourneyGeometry.segments(of: journey)
         let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
-        // (between the trip's card and the sheet the free part is low, and nothing stands in it: the way fills it, with room for the
-        // pin and the names; without the card the whole journey stays clear of the buttons at the side)
-        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: app.showsTrip ? 38 : 72) } else { app.map.fit(step, maxZoom: 17) }
+        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: padding(app)) } else { app.map.fit(step, maxZoom: 17) }
     }
+
+    /// A trip that is not planned yet: its ends, with room for a way that goes round.
+    static func fit(ends: [CLLocationCoordinate2D], app: AppModel) {
+        app.map.fit(ends, maxZoom: 17, padding: padding(app) + 24)
+    }
+
+    /// The whole journey is seen well already.
+    static func shows(_ journey: Journey, app: AppModel) -> Bool {
+        app.map.shows(JourneyGeometry.segments(of: journey).flatMap(\.coordinates), maxZoom: 17, padding: padding(app))
+    }
+
+    /// Between the trip's card and the sheet the free part is low, and nothing stands in it: the way fills it, with room for the pin and the names.
+    /// Without the card the whole journey stays clear of the buttons at the side.
+    private static func padding(_ app: AppModel) -> CGFloat { app.showsTrip ? 38 : 72 }
 }

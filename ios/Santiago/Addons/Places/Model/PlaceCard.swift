@@ -7,7 +7,7 @@ nonisolated enum PlaceCard {
     static func tags(_ x: MapPlaceDetails) -> [String] {
         var tags: [String] = []
         if x.f == "no" { tags.append("Free") }
-        if x.f == "yes" { tags.append(x.pr.map { "Fee \($0)" } ?? "Fee") }
+        if x.f == "yes", !(ownWords(x).map(namesAPrice) ?? false) { tags.append(x.pr.map { "Fee \($0)" } ?? "Fee") }
         if x.f == "mixed" { tags.append("Partly free") } // a free and a paying toilet, by cabin or by time of day
         // w: getting to the place, tw: the toilet itself. Station toilets only say the second.
         let wheelchair = ["yes": "Wheelchair accessible", "limited": "Partly wheelchair accessible", "no": "Not wheelchair accessible"]
@@ -22,9 +22,25 @@ nonisolated enum PlaceCard {
         return tags
     }
 
-    /// What the fee is for, or where only some of it costs, how much.
+    /// What the fee is for, or where only some of it costs, how much. The card names a price once: at the top (`tags`), or here in the
+    /// words of who runs the place, when these say more than the price at the top or another one.
     static func fee(_ x: MapPlaceDetails) -> String? {
-        x.ft ?? (x.f == "mixed" ? x.pr.map { String(localized: "\($0) for some of the toilets") } : nil)
+        ownWords(x) ?? (x.f == "mixed" && x.ft == nil ? x.pr.map { String(localized: "\($0) for some of the toilets") } : nil)
+    }
+
+    /// The words of the city or the railway about the fee, from which the price was read (tools/build-toilets.mts); nil where they say
+    /// no more than the short facts do: "Gebühr Fr. 1.-- oder Eurokey" beside "Fee CHF 1.00" and "Eurokey".
+    private static func ownWords(_ x: MapPlaceDetails) -> String? {
+        guard let words = x.ft, x.f == "yes", let price = x.pr, price.hasPrefix("CHF "), let amount = Double(price.dropFirst(4)) else { return x.ft }
+        let amounts = words.matches(of: #/\d+(?:[.,]\d+)?/#).map { Double($0.output.replacing(",", with: ".")) }
+        guard amounts == [amount] else { return words }
+        let rest = Set(words.lowercased().split { !$0.isLetter }.map(String.init))
+        let known = ["gebühr", "fr", "sfr", "chf", "franken", "oder"] + (x.e != nil ? ["mit", "eurokey", "gratis", "kostenlos"] : [])
+        return rest.isSubset(of: known) ? nil : words
+    }
+
+    private static func namesAPrice(_ words: String) -> Bool {
+        words.firstMatch(of: #/(?:CHF|Fr\.?)\s*\d|\d\s*(?:CHF|Fr\.|Franken|Euro\b|\.[-–])/#.ignoresCase()) != nil
     }
 
     /// The source line: "Source: OpenStreetMap".

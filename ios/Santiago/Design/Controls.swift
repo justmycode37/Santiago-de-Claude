@@ -85,22 +85,27 @@ struct FootBar<Others: View>: View {
     var title: LocalizedStringKey?
     /// For VoiceOver, where the title alone does not say what the button does.
     var spoken: LocalizedStringKey?
+    /// With very large text the filled button has a line of its own, over the round ones.
+    var stacks = false
     var isBusy = false
     var action: () -> Void = {}
     @ViewBuilder var others: Others
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
+        let isTall = stacks && title != nil && size >= .xxxLarge
+        let layout = isTall ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 10) {
+            layout {
                 if let title {
                     Button(action: action) {
-                        Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+                        Text(title).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth: .infinity)
                     }
                     .mainButton()
                     .disabled(isBusy)
                     .accessibilityLabel(Text(spoken ?? title))
                 }
-                others
+                if isTall { HStack(spacing: 10) { others } } else { others }
             }
         }
         .frame(maxWidth: .infinity)
@@ -162,6 +167,20 @@ struct PressFade: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
     }
+}
+
+/// Words alone that are a button, in the accent: as `PressFade`, and underlined where the traveller has asked iOS for Button Shapes. Not for a
+/// row, a card or a chip, which have a shape.
+struct WordsButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityShowButtonShapes) private var showsShape
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.underline(showsShape).opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension ButtonStyle where Self == WordsButtonStyle {
+    static var words: WordsButtonStyle { WordsButtonStyle() }
 }
 
 /// A row that is a button: lit while pressed, tappable over its whole width.

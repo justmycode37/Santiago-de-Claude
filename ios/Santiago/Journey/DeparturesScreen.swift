@@ -121,7 +121,7 @@ struct DeparturesScreen: View {
                 head
                 platforms
                 Ticking(every: 5) { list(now: $0) }
-                if let note = model.staleNote { QuietLine(text: Text(verbatim: note), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash").padding(.vertical, 10) }
+                if let note = model.staleNote { QuietLine(text: Text(line: note), symbol: model.isOnline ? "exclamationmark.triangle" : "wifi.slash").padding(.vertical, 10) }
                 if model.edge == nil { alsoNear }
             }
             .padding(.horizontal, 20)
@@ -165,7 +165,7 @@ struct DeparturesScreen: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
-                CardAction("Directions", symbol: "arrow.triangle.turn.up.right.diamond.fill", prominent: true) {
+                CardAction("Directions", symbol: AppSymbol.directions, prominent: true) {
                     if app.isElsewhere { app.beginAnew() }
                     app.to = model.stop?.place() ?? stop
                     app.open(.journeys)
@@ -260,7 +260,7 @@ struct DeparturesScreen: View {
                         Label("Later departures", systemImage: "chevron.down").labelStyle(TightLabel(spacing: 6)).font(.subheadline.weight(.semibold))
                             .foregroundStyle(Palette.accentInk).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }
-                    .buttonStyle(PressFade())
+                    .buttonStyle(.words)
                 }
             }
         }

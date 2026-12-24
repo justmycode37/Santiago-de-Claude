@@ -87,16 +87,19 @@ enum OutdoorScenes {
         // hike:38.01, swisstopo's id
         "hike": { app, id in on(.hiking); hike(app, id) },
         "hike-full": { app, id in on(.hiking); hike(app, id); app.detent = .large },
-        // a GPX file opened from another app; "hike-opened:parts" has a stretch in the middle that was not walked
+        // a GPX file opened from another app; "hike-opened:parts" has a stretch in the middle that was not walked, "hike-opened:tall" the sheet at its tallest
         "hike-opened": { app, parts in
             on(.hiking)
             guard let hikes = outdoors?.hikes, let documents = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true) else { return }
             hikes.mine.forEach { hikes.delete($0) }
             let file = documents.appending(path: "Sunday walk.gpx")
             let points = (0...40).map { i in "<trkpt lat=\"\(46.90 + Double(i) * 0.001)\" lon=\"\(7.40 + sin(Double(i) / 6) * 0.01)\"><ele>\(700 + 18 * Double(i) - 0.3 * Double(i * i))</ele></trkpt>" }
-            let track = parts.isEmpty ? points.joined() : points[...14].joined() + "</trkseg><trkseg>" + points[24...].joined()
+            let track = parts != "parts" ? points.joined() : points[...14].joined() + "</trkseg><trkseg>" + points[24...].joined()
             try? Data("<gpx><trk><name>Gurten round (Wabern - Kehrsatz)</name><trkseg>\(track)</trkseg></trk></gpx>".utf8).write(to: file)
             await hikes.receive(file, isOn: true)
+            guard parts == "tall" else { return }
+            await until { app.mapPath.contains(where: \.isHike) }
+            app.detent = .large
         },
         "hike-touched": { app, id in
             on(.hiking)

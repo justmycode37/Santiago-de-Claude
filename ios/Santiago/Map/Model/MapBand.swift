@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreLocation
 import Foundation
 
 /// What lies over what on the map, lowest first.
@@ -86,6 +87,65 @@ nonisolated enum MapTapPicker {
             best = min(best, hypot(a.x + dx * t - p.x, a.y + dy * t - p.y))
         }
         return best
+    }
+}
+
+/// Which signs of places have room of their own, whichever layer they are of: of two that would lie on each other only one is there, and the other comes when
+/// the map is zoomed in.
+nonisolated enum MapSignRoom {
+    struct Sign {
+        /// Tells two apart that count the same.
+        var id: String
+        /// Its middle: points of the whole world at this zoom, as they lie on the screen (`at`). So a pan changes nothing.
+        var at: SIMD2<Double>
+        var radius: Double
+        /// Smaller goes first.
+        var priority: Double
+        /// One that is seen now goes before one that is not: none comes and goes while others come into view.
+        var isShown = false
+        /// It is there whatever it covers (the open one).
+        var always = false
+        /// Its middle on the screen, for what stays in its place there.
+        var onScreen: CGPoint?
+    }
+
+    /// Two signs may touch, and this share of their size more.
+    static let touch = 0.08
+
+    /// Where a place is, for signs that are to be compared at the same zoom, heading and pitch.
+    static func at(_ c: CLLocationCoordinate2D, zoom: Double, heading: Double, pitch: Double) -> SIMD2<Double> {
+        let world = MapZoom.tile * pow(2, zoom), x = (c.longitude + 180) / 360 * world, y = MapFit.mercatorY(c.latitude) * world, h = heading * .pi / 180
+        // (what lies behind each other is nearer together on a tilted map)
+        return SIMD2(x * cos(h) + y * sin(h), (y * cos(h) - x * sin(h)) * cos(pitch * .pi / 180))
+    }
+
+    /// Whether each of them is there.
+    /// - Parameter taken: room on the screen that no sign gets. One that would lie there takes none from the others either.
+    static func shown(_ signs: [Sign], taken: [CGRect] = []) -> [Bool] {
+        var out = [Bool](repeating: false, count: signs.count)
+        // (whatever may touch a sign is in its own cell or one next to it)
+        let cell = max(signs.reduce(0) { max($0, $1.radius) } * 2, 1)
+        var there: [SIMD2<Int>: [Int]] = [:]
+        func goesFirst(_ a: Int, _ b: Int) -> Bool {
+            let (a, b) = (signs[a], signs[b])
+            if a.always != b.always { return a.always }
+            if a.isShown != b.isShown { return a.isShown }
+            return (a.priority, a.id) < (b.priority, b.id)
+        }
+        for i in signs.indices.sorted(by: goesFirst) {
+            let s = signs[i], c = SIMD2(Int((s.at.x / cell).rounded(.down)), Int((s.at.y / cell).rounded(.down)))
+            if !s.always, let p = s.onScreen, taken.contains(where: { MapTapPicker.distance(p, to: $0) < s.radius }) { continue }
+            let isTaken = !s.always && (-1...1).contains { x in (-1...1).contains { y in
+                there[c &+ SIMD2(x, y)]?.contains { k in
+                    let d = signs[k].at - s.at, least = (signs[k].radius + s.radius) * (1 - touch)
+                    return d.x * d.x + d.y * d.y < least * least
+                } ?? false
+            } }
+            if isTaken { continue }
+            out[i] = true
+            there[c, default: []].append(i)
+        }
+        return out
     }
 }
 

@@ -28,6 +28,29 @@ final class LocationTests: XCTestCase {
         }
     }
 
+    /// A page that only asks whether there is a good fix is not drawn again with every one of them.
+    func testWhetherThereIsAGoodFixChangesOnlyWhenItDoes() {
+        let l = known()
+        func fix(_ metres: Double, accuracy: Double = 6, age: Double = 0) -> CLLocation {
+            CLLocation(coordinate: .init(latitude: bern.latitude + metres / 111_195, longitude: bern.longitude), altitude: 540, horizontalAccuracy: accuracy, verticalAccuracy: 8,
+                       timestamp: Date(timeIntervalSinceNow: -age))
+        }
+        l.changed(.authorizedWhenInUse, isPrecise: true)
+        XCTAssertTrue(l.hasGoodFix)
+        nonisolated(unsafe) var told = 0
+        withObservationTracking { _ = l.hasGoodFix } onChange: { told += 1 }
+        l.pretend(fix(20))
+        l.pretend(fix(40))
+        XCTAssertEqual(told, 0)
+        l.pretend(fix(60, accuracy: 3000))
+        XCTAssertFalse(l.hasGoodFix)
+        XCTAssertEqual(told, 1)
+        l.simulate(bern)
+        XCTAssertTrue(l.hasGoodFix)
+        l.pretend(fix(5000, age: 300))
+        XCTAssertFalse(l.hasGoodFix, "the phone's own is an old one")
+    }
+
     /// "Precise Location" is off: the start says so, until an exact fix has come or a start is chosen.
     func testARoughStartIsKnownAsOne() {
         let l = known(), app = AppModel(location: l, kante: KanteClient(baseURL: nil))
@@ -44,6 +67,28 @@ final class LocationTests: XCTestCase {
         XCTAssertTrue(app.isStartRough)
         l.pretend(CLLocation(coordinate: bern, altitude: 0, horizontalAccuracy: 9, verticalAccuracy: 5, timestamp: Date()))
         XCTAssertFalse(app.isStartRough)
+    }
+
+    /// What the timetable reads of the start does not change with a fix: its rows are not drawn again once a second.
+    func testAFixDoesNotChangeWhatThePageReadsOfTheStart() {
+        let l = known(), app = AppModel(location: l, kante: KanteClient(baseURL: nil))
+        nonisolated final class Count: @unchecked Sendable { var n = 0 }
+        let changes = Count()
+        XCTAssertEqual(app.originID, app.origin?.id)
+        withObservationTracking { _ = (app.originID, app.isStartRough) } onChange: { changes.n += 1 }
+        for metres in 1...3 {
+            let at = CLLocationCoordinate2D(latitude: bern.latitude + Double(metres) / 111_195, longitude: bern.longitude)
+            l.pretend(CLLocation(coordinate: at, altitude: 540, horizontalAccuracy: 6, verticalAccuracy: 8, timestamp: Date()))
+        }
+        XCTAssertEqual(changes.n, 0)
+        app.from = AppPlace(name: "Home", coordinate: bern, kind: .address)
+        XCTAssertEqual(changes.n, 1)
+        XCTAssertEqual(app.originID, app.origin?.id)
+        app.from = nil
+        l.changed(.authorizedWhenInUse, isPrecise: true)
+        l.changed(.denied, isPrecise: true)
+        XCTAssertFalse(l.isKnown)
+        XCTAssertNil(app.originID)
     }
 
     /// The journey and the day on skis each keep it going in the background, and neither ends it for the other.

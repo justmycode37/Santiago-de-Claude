@@ -79,7 +79,7 @@ struct RowLabel: View {
     private var grey: some View { PartsText(SearchWords.line(subtitle, stacked: typeSize.isAccessibilitySize)).foregroundStyle(.secondary) }
 
     private func button(_ link: (title: LocalizedStringKey, action: () -> Void)) -> some View {
-        Button(action: link.action) { Text(link.title).fontWeight(.medium).foregroundStyle(Palette.accentInk).contentShape(Rectangle().inset(by: -12)) }.buttonStyle(PressFade())
+        Button(action: link.action) { Text(link.title).fontWeight(.medium).foregroundStyle(Palette.accentInk).contentShape(Rectangle().inset(by: -12)) }.buttonStyle(.words)
     }
 }
 
@@ -133,9 +133,9 @@ struct FoundRow: View {
                     // (the row's own button lies behind it, so that "Departures" is one beside it and not one inside another)
                     RowLabel(result, link: ("Departures", { search.openDepartures(place) }))
                         .accessibilityHidden(true)
-                        .background { Button { search.pick(result) } label: { Color.clear }.buttonStyle(.row).accessibilityLabel(Text(verbatim: spoken)).modifier(said(role)) }
+                        .background { Button { search.pick(result) } label: { Color.clear }.buttonStyle(.row).accessibilityLabel(Text(verbatim: spoken)).accessibilityInputLabels([result.title]).modifier(said(role)) }
                 } else {
-                    Button { search.pick(result) } label: { RowLabel(result) }.buttonStyle(.row).modifier(said(role))
+                    Button { search.pick(result) } label: { RowLabel(result) }.buttonStyle(.row).accessibilityInputLabels([result.title]).modifier(said(role))
                 }
             }
             if !isPlain, !typeSize.isAccessibilitySize {
@@ -195,7 +195,7 @@ struct PlaceActions: View {
 
     var body: some View {
         let role = search.role(of: place)
-        Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: place) }
+        Button("Directions", systemImage: AppSymbol.directions) { search.plan(to: place) }
         Button("Start here", systemImage: "location") { search.startHere(place) }
         if place.kind == .stop { Button("Departures", systemImage: "clock") { search.openDepartures(place) } }
         if role == nil {
@@ -219,7 +219,7 @@ struct PlaceSwipes: ViewModifier {
         let role = search.role(of: place)
         content
             .swipeActions(edge: .leading) {
-                if isOn { Button("Directions", systemImage: "arrow.turn.up.right") { search.plan(to: place) }.tint(Palette.accentGround) }
+                if isOn { Button("Directions", systemImage: AppSymbol.directions) { search.plan(to: place) }.tint(Palette.accentGround) }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if isOn, role == nil || role == .fav {

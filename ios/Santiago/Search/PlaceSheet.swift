@@ -48,7 +48,7 @@ struct PlaceSheet: View {
         .softEdges()
         .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.isPeeking ? 0 : 1) }
         .cardHead { head }
-        .toolbar(.hidden, for: .navigationBar)
+        .ownHeader()
         .accessibilityAction(.escape, close)
         .onAppear { search.cardOpened(SearchResult(place: current)) }
         .onDisappear { search.cardClosed(id: place.id) }
@@ -97,9 +97,9 @@ struct PlaceSheet: View {
     }
 
     @ViewBuilder private var attribution: some View {
-        let commons = details.photo?.contains("wikimedia") == true
+        let photo = details.photo.flatMap(PhotoCredit.init(photo:)) // (OpenStreetMap or Wikidata name it)
         if !details.source.isEmpty { Text("Source: \(details.source)").font(.caption).foregroundStyle(.secondary) }
-        if commons || current.info?[PlaceInfo.osmID] != nil || current.kanteID?.hasPrefix("poi:") == true { PlaceAttribution(commons: commons) }
+        if photo != nil || current.info?[PlaceInfo.osmID] != nil || current.kanteID?.hasPrefix("poi:") == true { PlaceAttribution(photo: photo) }
     }
 
     private func close() { app.path.removeAll { $0 == .place(place) || $0 == .place(current) } }
@@ -130,7 +130,7 @@ private struct PlaceCardActions: View {
                     if let hp = place.historyPlace, place.kind != .pin { search.history.record(place: hp) }
                     search.plan(to: place)
                 } label: {
-                    Label("Directions", systemImage: "arrow.turn.up.right").fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+                    Label("Directions", systemImage: AppSymbol.directions).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
                 }
                 .mainButton()
                 RoundGlassButton("location", label: "Start here") { search.startHere(place) }

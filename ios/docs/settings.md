@@ -18,7 +18,8 @@ speed to the preset that fits, and `PaceNotice` says so on the home sheet until 
 duration are kept, on the device.
 
 **Testing tools** (developer mode): logs a walk (also one drawn on the map, which the simulated location then walks), runs the check,
-sets the clock, adds dummy trips. What they report stays in English.
+sets the clock, adds dummy trips. What they report stays in English. Developer mode is in debug builds only (`dev.sh build`, `test`, `shot`): a release build has no
+switch for it and reads a stored one as off.
 
 Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
 address and its on/off switch; the experimental alternative settings (a bar to drag in place of the settings button). "Your route in
@@ -49,12 +50,15 @@ are fetched when chosen. A change shows at once, without a restart.
   `check-strings.mjs` finds a `Text(verbatim:)` that puts such a line together on the spot; one that comes ready from a model it cannot see.
 - A delay ("+3 min"): `SwissTime.delay` or `shortDelay`, in the widgets `SignedNumber`; a floor ("−1"): `QuayText.level`, `StationLabels.signed`. In Arabic and Hebrew they keep the sign with its number;
   for VoiceOver `SignedNumber.spoken` takes the marks out again.
+- The app's page in the iPhone's Settings has a language as well. The later choice counts, wherever it was made (`AppLanguage.sync`, at every start): one made there becomes
+  the app's, one made in the app is told to iOS for what it draws itself. "None" there means the first of the iPhone's languages that is the app's own.
 - `AppLanguageRoot` sets the locale, the writing direction and UIKit's traits for the whole window.
 - **What Google gets**: `Resources/Data/Strings/app-strings.json`, the app's own texts with their gaps as `{1}`, all at once. Never a place, a
   name, an address or anything filled in. `LanguageStore` keeps the answers on the device and asks again only for new texts.
   What does not come is asked for after ever longer pauses (20 s, doubling to an hour), and never offline or out of sight. A text whose answer is
   empty (Google sends some when it is asked much) likewise, but five times at most: then it stays English until the next start.
-  Without a connection it says so and stays with the last language.
+  Without a connection it says so and stays with the last language. A set of strings files is written elsewhere and moved into place whole; where that fails (a full
+  disk) the one before stays in use, and it is tried again like an answer that did not come. The list of texts is read only when such a language is loaded.
 - Google sees each text on its own and may take it for something else: "Bay" was the sea's, "Coaches" a team's trainers, "Board 18:02" a
   panel. `ClearerEnglish` (Settings/Model) says what is asked instead; the app's English stays as it is. A new text of one or two words with a
   second meaning: have it translated there and back, and give it a line if it comes back as the other one.
@@ -81,6 +85,9 @@ leaves from %@, not from this stop.", "Continue", in German "Restaurant", in Ita
 
 `PrivacyScreen` says what stays on the iPhone, what the engine gets and every other host. **A new host in the code belongs there**
 (`PrivacyNotice`): `SourcesTests` fails until it is.
+
+Who is responsible, a "Contact" row in Settings › About and how to have a shared journey deleted come from `Model/AppContact.swift`. It is empty until the
+people who publish the app fill it in: until then none of the three shows, and `dev.sh archive` warns.
 
 Every host the app asks by itself (read in the code, December 2026). The App Store's answers ([app-store.md](app-store.md)) rest on this list.
 

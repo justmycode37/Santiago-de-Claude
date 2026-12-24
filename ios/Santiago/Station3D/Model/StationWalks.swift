@@ -45,6 +45,9 @@ nonisolated final class StationWalks: Sendable {
 
     init(load: @escaping @Sendable (String) async throws -> Station3D.Model = { try await Station3DLoader.shared.model($0) }) { self.load = load }
 
+    /// Lets go of the walks worked out so far.
+    func letGo() async { await answers.letGo() }
+
     /// `station`: its engine id, UIC number or model key.
     func walk(at station: String, from: Station3DPoint, to: Station3DPoint, prefs: StationRouter.Prefs) async -> StationWalk? {
         guard let key = Station3DCatalog.modelKey(for: station) else { return nil }

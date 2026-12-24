@@ -53,6 +53,22 @@ final class WalkPaceTests: XCTestCase {
         .init(d: 1, s: seconds, m: kmh / 3.6 * seconds)
     }
 
+    /// The app of the App Store over a build for developing: logged walks and the sample are nobody's.
+    func testWhatTheToolsMadeIsLeftOutWithoutThem() throws {
+        let d = UserDefaults(suiteName: "santiago.tests.\(UUID().uuidString)")!
+        func again(tools: Bool) -> WalkPace { WalkPace(defaults: d, tools: tools) }
+        let pace = again(tools: true)
+        pace.log(metres: 1000, kmh: 6) // 600 s in four stretches: enough for the usual rules too
+        pace.showSample(current: 4.7)
+        XCTAssertEqual(again(tools: true).data, pace.data)
+        XCTAssertEqual(again(tools: false).data, PaceData())
+        XCTAssertNil(again(tools: false).check(current: 4.7))
+        // what was measured, and the notice of the check, stay
+        let real = PaceData(walks: [walk(6), walk(6), walk(6)], notice: .init(from: 4.7, to: 5.5))
+        d.set(try JSONEncoder().encode(real), forKey: WalkPace.key)
+        XCTAssertEqual(again(tools: false).data, real)
+    }
+
     func testTooLittleWalkingDecidesNothing() {
         XCTAssertNil(PaceDecision.usualKmh([walk(6), walk(6)]))                       // two stretches
         XCTAssertNil(PaceDecision.usualKmh([walk(6, seconds: 100), walk(6, seconds: 100), walk(6, seconds: 100)])) // 300 s

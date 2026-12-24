@@ -67,6 +67,7 @@ struct Settings: Codable, Equatable, Sendable {
     var adaptiveSport = false
     var fareTracking = false
     var searchHistory = true
+    /// Developer mode: always off in the App Store's build, whatever is stored.
     var devOptions = false
     /// The interface language (a Google Translate code); nil = the device's.
     var language: String? = nil
@@ -103,7 +104,10 @@ struct Settings: Codable, Equatable, Sendable {
         firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)
         freeFood = v(.freeFood, d.freeFood); women = v(.women, d.women); adaptiveSport = v(.adaptiveSport, d.adaptiveSport)
         fareTracking = v(.fareTracking, d.fareTracking); searchHistory = v(.searchHistory, d.searchHistory)
-        devOptions = v(.devOptions, d.devOptions); language = v(.language, d.language); appearance = v(.appearance, d.appearance)
+        #if DEBUG
+        devOptions = v(.devOptions, d.devOptions)
+        #endif
+        language = v(.language, d.language); appearance = v(.appearance, d.appearance)
     }
 
     static let extraChangeRange = 0...15, maxWalkRange = 5...60, maxWalkStep = 5
@@ -172,11 +176,10 @@ final class SettingsStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        if let data = defaults.data(forKey: Self.key), let s = try? JSONDecoder().decode(Settings.self, from: data) {
-            settings = s
-        } else {
-            settings = Settings()
-        }
+        let data = defaults.data(forKey: Self.key), read = data.flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
+        settings = read ?? Settings()
+        // (one value that cannot be read is left out by itself; here none could be: the next change must not write over them)
+        if let data, read == nil { defaults.set(data, forKey: Stored.damaged(Self.key)) }
     }
 
     private func save() {

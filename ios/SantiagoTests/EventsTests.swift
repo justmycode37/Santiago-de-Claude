@@ -35,6 +35,8 @@ final class EventsTests: XCTestCase {
         let nearest = EventsScreen.arrange(all, query: "", range: nil, order: .nearest, here: here, now: now)
         XCTAssertEqual(nearest.map(\.id), ["near", "dec", "café"])
         XCTAssertEqual(nearest.map(\.more), [0, 2, 0])
+        XCTAssertTrue(nearest.allSatisfy { $0.when == $0.event.whenLine && $0.place.hasSuffix(" · Venue 1 · Zürich") }, "the rows' lines are ready")
+        XCTAssertEqual(nearest[0].worded(withDistance: false).place, "Venue 1 · Zürich")
         XCTAssertEqual(EventsScreen.arrange(all, query: "", range: nil, order: .soonest, here: here, now: now).map(\.id), ["dec", "near", "café"])
         let february = (from: EventDates.iso("2027-02-01T00:00:00+01:00")!, to: EventDates.iso("2027-02-28T23:59:59+01:00")!)
         XCTAssertEqual(EventsScreen.arrange([all[0], all[1]], query: "film", range: february, order: .nearest, here: here, now: now).map(\.id), ["feb"])

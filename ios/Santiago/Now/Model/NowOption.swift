@@ -75,9 +75,9 @@ nonisolated struct NowOption: Hashable, Codable, Sendable {
 }
 
 nonisolated extension NowOption {
-    /// A journey of the engine; nil for one that cannot be made (cancelled, a change that is missed).
+    /// A journey of the engine; nil for one that cannot be made (cancelled, a stop that is left out, a change that is missed).
     init?(_ t: JourneyTimeline) {
-        guard !t.journey.missedConnection, !t.rides.contains(where: { $0.trouble() == .cancelled }) else { return nil }
+        guard !t.journey.missedConnection, !t.rides.contains(where: { $0.trouble() != nil }), !t.isBroken(now: t.start) else { return nil }
         let first = t.rides.first
         leave = t.steps.first?.kind == .walk ? t.start : first?.from.live(arrival: false) ?? t.start
         arrive = t.end

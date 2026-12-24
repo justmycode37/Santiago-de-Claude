@@ -8,6 +8,8 @@ import Observation
 nonisolated struct CoachQuery: Hashable, Sendable {
     var operatorName: String, number: String, trip: String, date: String
     var uic: String, toUic: String
+    /// "IC8" and the platform it leaves from: how a train without a number is told on the station's board.
+    var line: String, platform: String
     /// The timetable's departure.
     var departure: Date?
     /// The part of a train that divides on the way.
@@ -19,6 +21,7 @@ nonisolated struct CoachQuery: Hashable, Sendable {
         guard let leg = ride.legs.first, ride.mode == .rail else { return nil }
         (operatorName, number, trip, date) = (leg.line.operator, leg.hasNumber ? leg.number : "", leg.tripID, leg.serviceDate)
         (uic, toUic) = (ride.from.uic, ride.to.uic)
+        (line, platform) = (leg.line.name, ride.from.quay.label)
         departure = (ride.from.timetabledDep ?? ride.from.expectedDep).map { Date(kante: $0) }
         section = TrainSplit(legs: ride.legs)?.destination
         if ride.from.hasOccupancy {
@@ -197,7 +200,7 @@ final class CoachOrderModel {
     private nonisolated static func crowding(_ q: CoachQuery, engineHasCrowd: Bool) async -> (TrainCrowd?, Bool) {
         if engineHasCrowd, let crowd = q.crowd { return (crowd, false) }
         guard let dep = q.departure, !q.uic.isEmpty else { return (nil, false) }
-        do { return (try await TrainFormationStore.shared.crowd(uic: q.uic, number: q.number, departure: dep), false) } catch { return (nil, true) }
+        do { return (try await TrainFormationStore.shared.crowd(uic: q.uic, number: q.number, line: q.line, platform: q.platform, departure: dep), false) } catch { return (nil, true) }
     }
 
     private nonisolated static func formation(_ q: CoachQuery) async -> CoachOrder.Found {

@@ -26,6 +26,11 @@ station's from then on; where it has none the engine's walk stands. With a moved
 the model, which may still have to be downloaded, then it has the engine's until the station's way comes; the live times wait for neither.
 A walk rerouted from where they are stays that one, and so does any that has changed since it was asked for.
 
+Whoever gets off a long train further along the platform than its line ends is on the way (`TripFollower.onArrivalPlatform`), on purpose not as on the web, which says "Off the
+route" there: up to 200 m straight on from the line's end, beside it as far as a position may be off a walk (45 m with good GPS), for five minutes or until they have gone down their walk. The engine is
+asked for the way from where they stand; until it answers, or without an answer, the metres along the platform are added to the walk. Trains only. The
+platform's own length is not known: the known edges are single points.
+
 ## On the screen
 
 The map in full, turned the way they go; at its top the trip's bar (back, departure, the lines with their place on them, arrival). The sheet at its
@@ -38,10 +43,30 @@ glass under the bar, whatever the sheet shows. Everywhere else the strip says ho
 ## GPS and the battery
 
 `GpsMode` asks for as little as the step needs: precise on foot, at a stop, soon to get off or with the app on screen; ten metres on board out
-of sight; a rough place in the hour before the trip; nothing earlier, nor after it. For a journey, background location runs only while it is followed, with
+of sight; about 100 m in the hour before the trip; nothing earlier, nor after it. For a journey, background location runs only while it is followed, with
 the blue indicator (what else may ask for it out of sight: [architecture.md](architecture.md)), and ends by itself ten minutes after arriving or half an hour after the trip's end. iOS's automatic pauses are off: it would
 not resume in the background, so a wait on a platform would end the guidance. With "Precise Location" off a fix says nothing of the way: only a rough
 place is asked for, the timetable does the rest, and the page says so with a button that asks for the exact position until the app is left.
+
+**Staying awake out of sight.** iOS runs the app there only for the sake of its location updates, and since iOS 16.4 it may put one to sleep that asks for little. Apple's rule
+(an engineer's answer in the [developer forum, thread 726945](https://developer.apple.com/forums/thread/726945), March 2023): `allowsBackgroundLocationUpdates` on, **no `distanceFilter`**, and
+`desiredAccuracy` of 100 m or better; or else the background indicator on. The app has all of them, as the indicator alone is not to be relied on: its property counts only for apps
+with "Always" ([documentation](https://developer.apple.com/documentation/corelocation/cllocationmanager/showsbackgroundlocationindicator)), and this one asks for "While Using". So no plan the app needs out of sight filters by distance
+(`LocationPlan`, tested): a phone left at home before the trip would get no fix, and nothing would begin half an hour before the start. What nobody needs the app leaves out itself
+(`FixSieve`): on board a fix is looked at every 15 m or 10 s, before the trip every 500 m or minute. With "Precise Location" off iOS takes no notice of the accuracy asked for
+([documentation](https://developer.apple.com/documentation/corelocation/cllocationmanager/desiredaccuracy)); whether the app stays awake then is written nowhere, and has to be seen on an iPhone.
+`CLBackgroundActivitySession` is Apple's newer way for apps with "While Using"; it is not used, as `allowsBackgroundLocationUpdates` set in the foreground is documented to do the same.
+
+Awake is not busy: out of sight and before its last half an hour, the trip is looked at every 15 s instead of every second (`pauseS`), and at once when it goes live or an alarm comes.
+
+**The screen** stays on from five minutes before the start, while they walk, wait, change and are soon to get off (`keepsScreenOn`). On a ride with more than three minutes to go the phone locks as
+it always does; in Low Power Mode also while they wait.
+
+**The network** comes and goes in tunnels (`NetworkWatch`). "Offline" is said after 10 s without one. Once it is back the live times are asked for at once, at least 5 s after the last time;
+what is under way then is waited for.
+
+With **location off** the app gets no time at all once the phone is locked. The page says what that means, and the alarm for their stop what its time goes by: "planned 12:04", or "last known: 12:09"
+where a delay had been heard of.
 
 ## Reminders: what is promised
 
@@ -62,7 +87,8 @@ In the background the app gets time only through location updates, so whatever h
   when its trip starts. Until then **Now** has a line for it below the cards (`LeaveReminders`): where to and when to leave; a tap opens the trip, the ✕ takes it back.
   With the app out of sight it stays at the time last known.
 - **Get off at the next stop**: two minutes before each arrival (on a shorter ride as it leaves), booked when following starts and moved by live times and GPS. It comes even
-  if the app is ended. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
+  if the app is ended. Once it has come and the arrival is then at least five minutes later than it said (a train that stands on open track), it is booked again, and says the new time.
+  The others need no such thing: a change is said again whenever it changes, and after "Time to leave" they are on their way. GPS brings it forward only once the stop is less than five minutes away: on a nonstop train it is the next stop all along.
   With the app on screen the app says it itself, by where they are, and the alarm is silent. If it has not by the alarm's time (no position in a tunnel, Low Power Mode, "Vibrate before your stop" off, or
   the app was ended and its question not answered yet) **the alarm is heard over the app**, and no buzz follows for the same stop. Where notifications are off the app buzzes at that time.
 - **Platform changed, ride cancelled, stop skipped, ride missed**: found out from the live times (every 30 s), a missed ride by the clock and their place alone, while following, so only as long as iOS
@@ -72,6 +98,8 @@ What is booked is kept on the device. If the app was ended on the way, it offers
 it again by its rides (or one with others before or after them), from the stop of its first ride, and the card says from where; "End" takes the alarms back, as does starting another one,
 and the end of the trip: looked at whenever the app comes to the front. Where the journey is not found again the alarms stay, and the card says that they will still come.
 A tap on the Live Activity goes on without asking. "Find another way" on a notification goes on and then plans anew from where they are, or after 10 s without a position. Alarms no trip knows of are removed.
+Without a network (a tunnel), or when no live times have come for 75 s, the page says so under what to do now, and the Live Activity too: "Offline · check times at the stop",
+"Live times unavailable" (`JourneyTimeline.stale`, as on a journey's page). Once the network is back they are asked for at once.
 A journey planned on from another one has answers of its own: what was asked for the one before is dropped (`round` in `TrackingStore`).
 "Replan" and "Update route" take each other's place (`OneByOne`): the later choice wins. Both plan from the trip as it was at "Start"
 (`FollowedTrip`: its ends, the via with what is left of the stay), never from the fields of the timetable page, which may be closed or on another
@@ -97,6 +125,8 @@ Home Screen widgets, controls and Siri go into the same target: a folder of thei
 
 ## Unlike the web
 
+- "Get off" comes again where the train is much later than it said; on the web it comes once.
+- The screen may go off on a long ride and until five minutes before the start; on the web it stays on, from half an hour before, as nothing goes on there without it.
 - The buzz for "get off" waits until the stop is less than five minutes away; the web buzzes as soon as it is the next one, on a nonstop train at its departure.
 - After the app was ended on the way the journey is offered again; on the web the tab has to stay open.
 - The blue dot stays where GPS has it (`Map/WhereYouAre`); the web puts it on the way.

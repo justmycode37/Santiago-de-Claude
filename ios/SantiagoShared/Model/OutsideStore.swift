@@ -85,25 +85,33 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     static let group = "group.app.omniroute.santiago"
     /// A shared place waits this long.
     static let waitsS = 900.0
+    /// Before the first unlock a widget asks again after this long.
+    static let lockedS = 300.0
 
     let defaults: UserDefaults
     /// The app and its extensions see the same values.
     let isShared: Bool
+    /// Before the first unlock after a restart nothing is read, and above all nothing written.
+    let lock: (any KeptLock)?
 
-    init(defaults: UserDefaults, isShared: Bool = true) { (self.defaults, self.isShared) = (defaults, isShared) }
+    init(defaults: UserDefaults, isShared: Bool = true, lock: (any KeptLock)? = nil) { (self.defaults, self.isShared, self.lock) = (defaults, isShared, lock) }
+
+    /// What is kept here can be read now. Where not, a widget says so and asks again soon.
+    var isOpen: Bool { lock.map { $0.state == .open } ?? true }
 
     static let shared: OutsideStore = {
         // (without the group `UserDefaults(suiteName:)` would give one that nobody else reads)
-        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil, let d = UserDefaults(suiteName: group) else {
-            return OutsideStore(defaults: .standard, isShared: false)
+        guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group), let d = UserDefaults(suiteName: group) else {
+            return OutsideStore(defaults: .standard, isShared: false, lock: FirstUnlock.own)
         }
-        return OutsideStore(defaults: d)
+        return OutsideStore(defaults: d, lock: FirstUnlock.group(group, in: folder, defaults: d))
     }()
 
-    private enum Key { static let state = "outside.state.v1", stop = "outside.stop.v1", boards = "outside.boards.v1", waiting = "outside.waiting.v1", indexed = "outside.indexed.v1" }
+    private enum Key { static let state = "outside.state.v1", stop = "outside.stop.v1", board = "outside.board.v2.", waiting = "outside.waiting.v1", indexed = "outside.indexed.v1" }
 
-    private func read<T: Decodable>(_ key: String) -> T? { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
+    private func read<T: Decodable>(_ key: String) -> T? { !isOpen ? nil : defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } }
     private func write<T: Encodable>(_ value: T?, _ key: String) {
+        guard isOpen else { return }
         if let value, let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) } else { defaults.removeObject(forKey: key) }
     }
 
@@ -122,7 +130,10 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     var lastStop: OutsideStop? { read(Key.stop) }
     func remember(_ stop: OutsideStop) { write(stop, Key.stop) }
     /// Whatever tells which stops were looked at: it goes with the search history.
-    func forgetStops() { defaults.removeObject(forKey: Key.stop); defaults.removeObject(forKey: Key.boards) }
+    func forgetStops() {
+        guard isOpen else { return }
+        for key in [Key.stop, Self.oldBoards] + boardKeys { defaults.removeObject(forKey: key) }
+    }
 
     /// The places Spotlight has; nil: never given any.
     var indexed: [OutsidePlace]? { read(Key.indexed) }
@@ -131,17 +142,20 @@ nonisolated struct OutsideStore: @unchecked Sendable {
     // MARK: The boards the widgets have
 
     static let maxBoards = 6
-    private var boards: [String: KeptBoard] { read(Key.boards) ?? [:] }
-    func board(of uic: String) -> KeptBoard? { boards[uic] }
-    /// Keeps a stop's board, and of the others the newest.
+    /// (all boards in one value, as the first builds had them: two widgets that wrote at once lost one)
+    private static let oldBoards = "outside.boards.v1"
+    private var boardKeys: [String] { defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(Key.board) } }
+    func board(of uic: String) -> KeptBoard? { read(Key.board + uic) }
+    /// Keeps a stop's board, each under a key of its own, and of the others the newest.
     func keep(_ board: KeptBoard, of uic: String) {
-        var all = boards
-        all[uic] = board
-        if all.count > Self.maxBoards {
-            let old = all.filter { $0.key != uic }.sorted { $0.value.tried < $1.value.tried }.prefix(all.count - Self.maxBoards)
-            for k in old.map(\.key) { all[k] = nil }
-        }
-        write(all, Key.boards)
+        guard isOpen else { return }
+        let key = Key.board + uic
+        write(board, key)
+        if defaults.object(forKey: Self.oldBoards) != nil { defaults.removeObject(forKey: Self.oldBoards) }
+        let others = boardKeys.filter { $0 != key }
+        guard others.count >= Self.maxBoards else { return }
+        func tried(_ key: String) -> Date { (read(key) as KeptBoard?)?.tried ?? .distantPast }
+        for (old, _) in others.map({ ($0, tried($0)) }).sorted(by: { $0.1 < $1.1 }).prefix(others.count + 1 - Self.maxBoards) { defaults.removeObject(forKey: old) }
     }
 
     // MARK: A shared place

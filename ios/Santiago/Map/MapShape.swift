@@ -55,7 +55,8 @@ struct MapShape: Identifiable, Equatable {
     /// The same place on the ground.
     func sameWay(as b: MapShape) -> Bool {
         func same(_ p: [CLLocationCoordinate2D], _ q: [CLLocationCoordinate2D]) -> Bool {
-            p.count == q.count && zip(p, q).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude }
+            // (as a rule it is the very same array)
+            p.count == q.count && (p.withUnsafeBufferPointer { a in q.withUnsafeBufferPointer { $0.baseAddress == a.baseAddress } } || zip(p, q).allSatisfy { $0.latitude == $1.latitude && $0.longitude == $1.longitude })
         }
         func sameAll(_ p: [[CLLocationCoordinate2D]], _ q: [[CLLocationCoordinate2D]]) -> Bool { p.count == q.count && zip(p, q).allSatisfy(same) }
         switch (geometry, b.geometry) {
@@ -84,7 +85,14 @@ struct MapShape: Identifiable, Equatable {
 final class PlacedShape {
     let surface: MapSurface
     private(set) var shape: MapShape
-    private(set) var outline: MapOutline
+    /// (worked out when it is asked for: the world in 3D draws lines without it)
+    var outline: MapOutline {
+        if let workedOut { return workedOut }
+        let o = shape.outline
+        workedOut = o
+        return o
+    }
+    private var workedOut: MapOutline?
     /// The map's zoom is not one of its own.
     private(set) var isOut = false
     /// What draws it, the lowest first; none while there is no style.
@@ -95,7 +103,6 @@ final class PlacedShape {
     init(_ shape: MapShape, surface: MapSurface, zoom: Double) {
         self.shape = shape
         self.surface = surface
-        outline = shape.outline
         zoomed(zoom)
     }
 
@@ -108,8 +115,8 @@ final class PlacedShape {
         let old = shape
         shape = new
         if old.trim != new.trim || !old.sameWay(as: new) {
-            outline = new.outline
-            (source as? MLNShapeSource)?.shape = drawing
+            workedOut = nil
+            upload()
         }
         if !old.sameLook(as: new) { style(theme) }
         zoomed(zoom)
@@ -162,12 +169,26 @@ final class PlacedShape {
         forget()
     }
 
-    /// The world covers it: it stays in the style, with its tiles, but is not drawn.
-    var isHidden = false { didSet { if isHidden != oldValue { layers.forEach { $0.minimumZoomLevel = begins } } } }
+    /// The world covers it: it stays in the style, with its tiles, but is not drawn. A way that moves meanwhile (what lies behind a traveller,
+    /// every second) is brought there when it is drawn again.
+    var isHidden = false {
+        didSet {
+            guard isHidden != oldValue else { return }
+            if isBehind { upload() }
+            layers.forEach { $0.minimumZoomLevel = begins }
+        }
+    }
+    /// The source still has the way from before.
+    private(set) var isBehind = false
+    private func upload() {
+        guard let source = source as? MLNShapeSource else { return }
+        isBehind = isHidden
+        if !isHidden { source.shape = drawing }
+    }
     private var begins: Float { isHidden ? MapStyle.never : Float(shape.zooms.from - 0.01) }
 
     /// The style they were in is gone.
-    func forget() { (layers, source) = ([], nil) }
+    func forget() { (layers, source, isBehind) = ([], nil, false) }
 
     func style(_ theme: MapTheme) {
         func constant(_ v: Any) -> NSExpression { NSExpression(forConstantValue: v) }

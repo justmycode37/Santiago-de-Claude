@@ -53,8 +53,9 @@ nonisolated struct AppPlace: Identifiable, Hashable, Codable, Sendable {
         self.info = info
     }
 
+    static let hereID = "here"
     static func currentLocation(_ c: CLLocationCoordinate2D) -> AppPlace {
-        AppPlace(id: "here", name: "My location", coordinate: c, kind: .currentLocation, symbol: "location.fill")
+        AppPlace(id: hereID, name: "My location", coordinate: c, kind: .currentLocation, symbol: "location.fill")
     }
 
     /// The place as the engine's PlaceRef for planning.

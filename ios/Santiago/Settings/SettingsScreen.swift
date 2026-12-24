@@ -55,7 +55,10 @@ enum HillChoice: String, CaseIterable, Identifiable {
 /// Where Settings can be opened at (`AppModel.openSettings`): one of its sections, or a page of its own.
 enum SettingsPlace: Hashable {
     case access, speed, display, about
-    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), developer, fares, tripHistory, travelProfile, events, mapLayers
+    case language, addons, addon(Addon), savedPlaces, transport, privacy, credits, acknowledgement(String), fares, tripHistory, travelProfile, events, mapLayers
+    #if DEBUG
+    case developer
+    #endif
 
     var isSection: Bool {
         switch self {
@@ -80,12 +83,14 @@ struct SettingsDestination: View {
         case .privacy: PrivacyScreen()
         case .credits: AcknowledgementsScreen()
         case .acknowledgement(let name): if let item = Acknowledgement.named(name) { AcknowledgementScreen(item: item) }
-        case .developer: DeveloperScreen()
         case .fares: FareSuggestionsScreen()
         case .tripHistory: TripHistoryScreen()
         case .travelProfile: FareProfileScreen()
         case .events: EventsScreen()
         case .mapLayers: MapLayersScreen()
+        #if DEBUG
+        case .developer: DeveloperScreen()
+        #endif
         }
     }
 }
@@ -120,7 +125,9 @@ struct SettingsScreen: View {
                     displaySection($store.settings)
                     aboutSection
                     resetSection
+                    #if DEBUG
                     developerSection($store.settings)
+                    #endif
                 }
                 .task {
                     guard let place = app.settingsPlace else { return }
@@ -165,7 +172,6 @@ struct SettingsScreen: View {
                 SettingLabel(title: "Saved places", symbol: "star")
             }
             SettingToggle(title: "Remember searches", symbol: "clock.arrow.circlepath", isOn: s.searchHistory)
-                .onChange(of: s.wrappedValue.searchHistory) { _, on in if !on { NowKept.forget() } } // (its connections tell where you went)
             if search.history.count > 0 {
                 Button("Clear search history", role: .destructive) { confirmClearHistory = true }
                     .confirmationDialog(Text("Clear your recent and frequent searches on this device? Your saved places and journeys stay."),
@@ -262,6 +268,9 @@ struct SettingsScreen: View {
             Button { app.wantsOnboarding = true } label: { SettingLabel(title: "Take a tour", symbol: "play") }.tint(.primary).id(SettingsPlace.about)
             NavigationLink(value: SettingsPlace.privacy) { SettingLabel(title: "Privacy", symbol: "hand.raised") }
             NavigationLink(value: SettingsPlace.credits) { SettingLabel(title: "Acknowledgements", symbol: "heart") }
+            if AppContact.ours.isReachable, let mail = AppContact.ours.mail {
+                Link(destination: mail) { SettingValue(title: "Contact", value: Text(verbatim: AppContact.ours.email), symbol: "envelope") }.tint(.primary)
+            }
         }
     }
 
@@ -283,9 +292,11 @@ struct SettingsScreen: View {
         fares.setHalfFare(false)
         if fares.hasDummy { fares.setDummy(false) } // developer mode goes off, and its dummy trips with it (settings.ts)
         pace.forget()
+        UserDefaults.standard.removeObject(forKey: JourneyTimeSheet.arriveByKey) // (the web's trip-ends.ts, `resets`)
         AppClock.shared.stop()
     }
 
+    #if DEBUG
     private func developerSection(_ s: Binding<Settings>) -> some View {
         Section {
             SettingToggle(title: "Developer mode", symbol: "hammer", isOn: Binding(get: { s.wrappedValue.devOptions }, set: { on in
@@ -299,6 +310,7 @@ struct SettingsScreen: View {
             }
         }
     }
+    #endif
 }
 
 /// Settings › Transport types: what to travel with, at least one.

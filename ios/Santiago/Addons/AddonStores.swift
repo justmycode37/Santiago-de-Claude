@@ -58,9 +58,7 @@ struct AddonStores: ViewModifier {
             .environment(pace)
             .onChange(of: mapState) { _, _ in refreshMap() }
             // "Adjust to how I walk": the location fixes measure the pace while the app is open
-            .onChange(of: app.location.location) { _, fix in
-                if let fix, app.settings.settings.autoSpeed { pace.feed(fix) }
-            }
+            .onChange(of: app.settings.settings.autoSpeed && scenePhase == .active, initial: true) { _, on in measurePace(on) }
             .onChange(of: app.settings.settings) { old, new in pace.settingsChanged(from: old, to: new) }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { pace.pause() }
@@ -78,6 +76,13 @@ struct AddonStores: ViewModifier {
                     app.settings.settings.walkKmh = kmh
                 }
             }
+    }
+
+    /// (not by watching `location` in `body`, which would run with every fix, measuring or not)
+    private func measurePace(_ on: Bool) {
+        guard on else { return app.location.stopListening("pace") }
+        let since = Date() // (`listen` tells the last minutes first, which were measured already, or not meant to be)
+        app.location.listen("pace") { [pace] fix in if fix.timestamp >= since { pace.feed(fix) } }
     }
 
     private func refreshMap() {

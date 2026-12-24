@@ -22,7 +22,7 @@ The ground is swisstopo's vector map in the app's own colours (or its satellite 
 | `MapPictures.swift`, `NameRoom.swift` | Pictures the style asks for that are ours; the room our names take from swisstopo's |
 | `MapKeep.swift` | What is kept for where there is no network |
 | `WhereYouAre.swift` | The traveller's dot |
-| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
+| `Model/` | Pure and tested: `MapZoom`, `MapProjection`, `ZoomCurve`, `GeoBox`, `MapFit`, `MapBand`, `MapTapPicker`, `MapLabelLayout`, `MapOutline`, `MapTilt`, `MapKept`, `JourneyMapParts`, `JourneyMapDrawing`, `VehicleLayout`, `VehicleMake`, `RailTunnels`, `SpokenOrder` |
 | `StopStore.swift` | The stops of the timetable, `app.stops` |
 | `Layers/` | Stops and platforms, the journey, places and events, live vehicles, search pins |
 
@@ -65,6 +65,11 @@ app.map.follow = .location                     // .none, .location, .heading
 - `pitch: 0` is how the map lies at rest: flat, and in 3D (`in3D`, the setting `map3d`) tilted from near and flat over the country
   (`MapTilt`). `fit` keeps every corner in view on the tilted map too. Two fingers choose another tilt, which is kept; laid flat it is
   2D again. `MapModel.has3D` is false until the world in 3D is in: the map opens flat, and "3D" only tilts it.
+- `fit` flies a short way. Far away (`MapFit.isFar`) the map is there at once, and what was seen fades into it: a flight would ask for tiles of zooms nobody
+  stops at. For a second after it the same is fitted again when the sheet comes up.
+- A trip's ends are fitted as soon as it is asked for (`JourneysScreen.aim`), so that the tiles come while the engine plans; the journey itself only
+  where it is not seen well from there (`MapModel.shows`), and not once the traveller has moved the map (`MapModel.moves`).
+- The map draws its first picture behind Now and sleeps then. The first position moves it, and wakes it for one more picture (`MapHost.open`).
 - With Reduce Motion, moves are made at once (a camera that follows still glides: it moves no more than you do; but how the map lies changes at once there, too).
 
 A camera that follows something has the map for itself, until anything else moves it: the traveller's finger, the locate and
@@ -113,6 +118,9 @@ Added once in `MapPage.addLayers()`: `app.map.add(CinemaLayer(store: cinema))`. 
 with all it drew.
 
 - **`setMarkers` and `setShapes` take the whole list**; the map finds what changed by `id`. Give things stable ids.
+- **Signs of places never lie on each other**, whichever layers they are of: in the band `.places` only the one with the smaller `importance` is there, and the
+  other comes nearer in (`MapSignRoom`). One that is not there has no name, cannot be tapped and is not said. A pan changes nothing, and one that is seen
+  stays when more important ones come into view. None lies on "© swisstopo, OpenStreetMap" once the map is at rest, but the open one.
 - `setMarkers(…, moving: 1)` lets markers glide to their new places for a second.
 - `cameraSettled(_:)` is the place to choose what to draw for `viewport.bounds` and `viewport.zoom`. Hold back what is out
   of view: a few hundred markers are fine, thousands are not.
@@ -156,6 +164,11 @@ A line with an outline is two shapes, the outline with the lower `order`. `dash`
 `line-dasharray`. `trim: 0.3...1` draws only that part of a `.line` (in shares of its length on the map: `JourneyMapParts.share(of:atKm:)`
 works it out from kilometres): the way behind you and the way ahead are two shapes of one line, and as you go only their `trim`
 changes. A dynamic `UIColor` follows light and dark.
+
+A followed journey is told every second where the traveller is. `JourneyMapDrawing` reads its ways and looks for its stops along them once,
+until they are others, and moves the `trim` by no less than two points on the screen. While the world in 3D covers the flat map, a shape's new
+way goes to MapLibre only when the flat map is seen again (`PlacedShape.isBehind`). The stops, boards and names are gone through when one of
+them is passed, not with the line.
 
 ### What lies on top
 
@@ -228,6 +241,7 @@ The map is to look like Santiago's, not like Apple Maps: a pale ground with few 
 
 - The ground is swisstopo's light base map as on the web, in the app's colours (`ground-colours.json`: name, light, dark), without its
   stops, or its satellite pictures with names, where rails are white: red is trouble. Our names are white there too, with the dark edge of swisstopo's. The choice is kept, as the web app's `mapView`.
+  Where no picture has come from the network for six seconds a notice says so, once (`PictureWatch`), but not while a trip is followed.
 - A station is a small square, a stop a dot, both in the accent with the name beside them in the same colour.
 - The way ends at a filled drop with a hole and starts at an outlined one (`MapIcon.end`, `.start`); a drop with a glyph is
   something found.
@@ -262,7 +276,7 @@ colours are ours. A new layer of theirs stops the script until it has been given
   loaded behind a picture of the last one, and all shapes go into it again.
 - Of swisstopo's places only those stay that a traveller looks for or finds the way by (`PLACES` in the script): museums, churches, parks,
   hospitals; schools from near; no offices and firms. Where a name of ours stands theirs give way: an unseen layer on top (`name-room`)
-  takes the room in MapLibre's own search for collisions. "© swisstopo" (`MapCredit`) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
+  takes the room in MapLibre's own search for collisions. "© swisstopo, OpenStreetMap" (`MapCredit`) takes its room there too, but only at rest: in a move its place on the map is another in every frame.
   Then, and for lines and houses, a still picture under it fades into the ground's colour. In 3D the names of the ground are ours: they keep clear of it in a move, too
   (`reserved` in `MapLabelLayout.place`).
 - After every move the map comes to rest once and lays out the names, whether MapLibre tells of it or not (`settleSoon`).
@@ -288,7 +302,8 @@ that place is forgotten and the dot goes.
 
 `scripts/dev.sh shot <scene> out.png`: `map-bern`, `map-satellite`, `map-3d`, `map-zurich-stops`, `map-vehicles` (from the engine),
 `map-fleet` (made up, always the same), `map-tiles` (hiking routes), each with a place of your choice:
-`map-bern:47.378,8.540,16,60,30` (latitude, longitude, zoom, pitch, heading).
+`map-bern:47.378,8.540,16,60,30` (latitude, longitude, zoom, pitch, heading). With `-- -santiago.map.offline YES` the map gets no answer from the network;
+what the simulator has kept of a place is still there.
 
 `map-journey:Zürich, ETH>Bern@47.3765,8.5480,16` is a journey with the map alone, where you want to look at it.
 

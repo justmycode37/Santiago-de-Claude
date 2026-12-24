@@ -1,8 +1,9 @@
+#if DEBUG
 import CoreLocation
 import SwiftUI
 
 /// Settings › Testing tools, with developer mode on: the measured walking pace without a walk, the app at another time, and
-/// fare suggestions without trips. What the tools report stays in English.
+/// fare suggestions without trips. What the tools report stays in English. Not in the App Store's build.
 struct DeveloperScreen: View {
     @Environment(SettingsStore.self) private var store
     @Environment(WalkPace.self) private var pace
@@ -198,3 +199,4 @@ private final class DrawnWalk: MapLayer {
         }
     }
 }
+#endif

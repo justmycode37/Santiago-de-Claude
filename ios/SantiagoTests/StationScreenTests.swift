@@ -284,6 +284,19 @@ final class StationScreenTests: XCTestCase {
         let with = await heading(at: 2); XCTAssertEqual(with, 200)
     }
 
+    /// What a colour alone would not tell stands under the coach, and is spoken.
+    func testTheWordsUnderACoach() {
+        func car(_ change: (inout TrainCoach) -> Void) -> StationRide.Car { var c = coach(3, "A", .first); change(&c); return .init(id: 0, coach: c, sector: "A", mine: false) }
+        XCTAssertEqual(car { _ in }.words, [])
+        XCTAssertEqual(car { $0.closed = true }.words, ["Closed"])
+        XCTAssertEqual(car { $0.declassed = true }.words, ["Open to all"])
+        XCTAssertEqual(car { $0.closed = true; $0.declassed = true }.words, ["Closed"], "nobody gets on")
+        let business = car { $0.business = true; $0.declassed = true }
+        XCTAssertEqual(business.words, ["Business", "Open to all"])
+        XCTAssertEqual(StationRide.spoken(business, isBoarding: true), "1st class, coach 3, Business, open to all classes today, sector A")
+        XCTAssertEqual(StationRide.Car(id: 0, coach: nil, sector: "A", mine: false).words, [])
+    }
+
     /// The coaches of a train without its layout: sector A comes first, and each sector's letter once.
     func testARowOfCoachesStartsAtSectorA() {
         func coach(_ n: Int, _ sector: String) -> TrainCoach { TrainCoach(id: "\(n)", pos: n, number: n, sectors: sector.isEmpty ? [] : [sector], classes: .second, kind: .coach, length: 26.5) }

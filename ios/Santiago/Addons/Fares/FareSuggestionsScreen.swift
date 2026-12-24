@@ -313,6 +313,7 @@ struct FareProfileScreen: View {
 /// The trips kept: a tap corrects the prices of one, a swipe removes it.
 struct TripHistoryScreen: View {
     @Environment(FareStore.self) private var fares
+    @Environment(SearchStore.self) private var search
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var editing: FareTrip?
     @State private var clearAll = false
@@ -330,6 +331,7 @@ struct TripHistoryScreen: View {
                         .confirmationDialog(Text("Remove all confirmed trips from this device?"), isPresented: $clearAll, titleVisibility: .visible) {
                             Button("Clear all trips", role: .destructive) {
                                 withAnimation { fares.clear() }
+                                search.closeNotice() // (its "Undo" is of what is erased now)
                                 Haptics.play(.success)
                                 AccessibilityNotification.Announcement(String(localized: "Trip history cleared.")).post()
                             }
@@ -345,6 +347,7 @@ struct TripHistoryScreen: View {
         }
         .navigationTitle(Text("Trip history"))
         .navigationBarTitleDisplayMode(.inline)
+        .searchNotices()
         .sheet(item: $editing) { TripFareEditor(trip: $0) }
     }
 
@@ -386,8 +389,9 @@ struct TripHistoryScreen: View {
         .accessibilityHint("Edits the prices")
         .swipeActions {
             Button("Remove", role: .destructive) {
-                withAnimation { fares.remove(id: trip.id) }
-                AccessibilityNotification.Announcement(String(localized: "Trip removed.")).post()
+                let removed = withAnimation { fares.remove(id: trip.id) }
+                guard let gone = removed else { return }
+                search.flash(String(localized: "Trip removed."), .done) { [fares] in fares.restore(gone) }
             }
             .tint(Palette.alertGround)
         }

@@ -57,12 +57,13 @@ up() { # boots simulator $1
   echo "SIMULATOR DOES NOT BOOT ($1). Is a macOS password prompt open (Developer Tools Access)? It holds every simulator up." >&2; exit 3
 }
 
-defaults_again() { # the settings the last scene left in simulator $1 (another language, large text) go: the tests expect the default ones
+defaults_again() { # the settings the last scene left in simulator $1 (another language, large text, the aerial photos) go: the tests
+  # expect the default ones, and over the photos the app never counts as at rest (HeldBlur), which real taps wait for
   local data key
   xcrun simctl ui "$1" content_size large; xcrun simctl ui "$1" increase_contrast disabled; xcrun simctl ui "$1" appearance light
   data=$(xcrun simctl get_app_container "$1" $bundle data 2>/dev/null) && [ -d "$data" ] || return 0
   xcrun simctl terminate "$1" $bundle 2>/dev/null
-  for key in santiago.settings.v1 santiago.language.system AppleLanguages; do
+  for key in santiago.settings.v1 santiago.language.system santiago.map.style AppleLanguages; do
     xcrun simctl spawn "$1" defaults delete "$data/Library/Preferences/$bundle" $key 2>/dev/null
   done
   true
@@ -87,6 +88,9 @@ archive)
     printf '%s: ' "$k"; plutil -extract "$k" raw "$a/Info.plist"; done
   for x in SantiagoWidgets SantiagoShare; do for k in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion MinimumOSVersion; do # (the App Store takes only the app's own version)
     printf '%s %s: ' "$x" "$k"; plutil -extract "$k" raw "$a/PlugIns/$x.appex/Info.plist"; done; done
+  grep -qE 'static let ours = AppContact\(name: "[^"]+", email: "[^"]+", page: "[^"]+"\)' "$here/Santiago/Settings/Model/AppContact.swift" \
+    || echo "WARNING: nobody to contact. Name, mail and support page are missing in Santiago/Settings/Model/AppContact.swift: Settings shows no contact, and the privacy page not who is responsible nor how a shared journey is deleted"
+  ! grep -qa "Run the app at this time" "$a/Santiago" || echo "WARNING: the testing tools (Settings › Developer mode) are in this build"
   du -sh "$a" ;;
 test) # built under the build lock, run outside it
   xcb -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build-for-testing | summary; built ${PIPESTATUS[0]}

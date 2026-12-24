@@ -33,14 +33,15 @@ nonisolated extension TripNow {
     }
 
     /// What to do now. Distances in steps that are worth an update.
-    init(_ f: TripFollower, _ g: Guidance, now: Double) {
+    /// - Parameter stale: that the live times are old, first in the line, which may be cut off at its end
+    init(_ f: TripFollower, _ g: Guidance, stale: String? = nil, now: Double) {
         self.init(tone: Self.tone(g, now: now), symbol: "", title: g.title, start: Date(timeIntervalSince1970: f.trip.start), end: Date(timeIntervalSince1970: f.trip.end), arrival: "")
         symbol = g.symbol(isSoonOff: tone == .getOff)
         trip(f)
         distance = g.metres.map { JourneyTimeline.distance(Self.rounded($0)) }
         badge = g.line.map(Badge.init)
         let early = f.trip.start - now >= 3600
-        detail = [early ? String(localized: "Starts \(Guidance.clock(f.trip.start))") : nil, g.departureText, g.stopsText, g.towardText, g.second, g.nextStop.map { String(localized: "Next stop \($0)") }, g.cue]
+        detail = [stale, early ? String(localized: "Starts \(Guidance.clock(f.trip.start))") : nil, g.departureText, g.stopsText, g.towardText, g.second, g.nextStop.map { String(localized: "Next stop \($0)") }, g.cue]
             .compactMap { $0 }.joined(separator: " · ")
         if detail == "" { detail = nil }
         warning = g.movedText ?? g.hurry?.text

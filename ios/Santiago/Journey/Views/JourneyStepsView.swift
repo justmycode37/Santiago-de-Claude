@@ -189,7 +189,7 @@ private struct Expander: View {
             .frame(minHeight: 36)
             .contentShape(Rectangle().inset(by: -4))
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(.words)
         .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
     }
 }
@@ -405,7 +405,7 @@ private struct LadderStep: View {
         } mark: {
             // the way across, from the one line to the other
             Capsule()
-                .strokeBorder(s.works ? AnyShapeStyle(s.planned ? Palette.accentInk : Color.secondary) : AnyShapeStyle(.tertiary), style: StrokeStyle(lineWidth: s.planned ? 3 : 2, dash: s.walk == nil ? [] : [3, 2]))
+                .strokeBorder(s.works && s.planned ? Palette.accentInk : .secondary, style: StrokeStyle(lineWidth: s.planned ? 3 : 2, dash: s.walk == nil ? [] : [3, 2]))
                 .background(Color(light: 0xFFFFFF, dark: 0x212121), in: Capsule())
                 .frame(width: s.works ? 32 : 14, height: 16)
                 .offset(x: s.works ? 7 : 0)
@@ -666,7 +666,7 @@ private struct OtherWays: View {
         Button { if isOpen { open.remove(key) } else { open.insert(key) } } label: {
             HStack(spacing: 5) {
                 Text("Or")
-                ForEach(Array(ways.badges.enumerated()), id: \.offset) { LineBadge($1, compact: true) }
+                ForEach(Array(ways.badges.enumerated()), id: \.offset) { LineBadge($1, compact: true).underline(false) }
                 if ways.onFoot { Text(ways.badges.isEmpty ? "walk" : "· walk") }
                 Image(systemName: "chevron.down").imageScale(.small).fontWeight(.semibold).rotationEffect(.degrees(isOpen ? 180 : 0))
             }
@@ -675,7 +675,7 @@ private struct OtherWays: View {
             .frame(minHeight: 36)
             .contentShape(Rectangle().inset(by: -4))
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(.words)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Other ways to do this ride")
         .accessibilityValue(isOpen ? "Expanded" : "Collapsed")

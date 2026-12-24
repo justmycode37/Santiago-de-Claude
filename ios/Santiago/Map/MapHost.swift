@@ -3,6 +3,7 @@ import MapKit
 import MapLibre
 import Metal
 import UIKit
+import os
 
 /// The map view itself: the one place that talks to MapLibre. `MapModel` tells it where to go, layers what to draw; it
 /// tells them what the map shows and what the traveller did to it.
@@ -115,6 +116,12 @@ final class MapHost: NSObject {
             perform(move.make, duration: move.end - CACurrentMediaTime(), curve: move.curve)
             return
         }
+        // The sheet has come up after it: the same again in what is free now.
+        if let last = lastFit, last.until > CACurrentMediaTime() {
+            map.contentInset = now
+            perform(last.make, duration: 0.3, curve: .smooth)
+            return
+        }
         // What was in the middle stays there: with the finger on the sheet at once, else as smoothly as the sheet.
         let jump = abs(now.bottom - was.bottom) + abs(now.top - was.top)
         let softly = jump > 40 && view.window != nil && !UIAccessibility.isReduceMotionEnabled
@@ -129,7 +136,7 @@ final class MapHost: NSObject {
 
     /// A finger comes down: MapLibre stops the camera where it is, whatever comes of the touch. So it is not sent on later.
     private func touched() {
-        move = nil
+        (move, lastFit) = (nil, nil)
         world?.stop()
         guard insetsEnd > CACurrentMediaTime() else { return }
         insetsEnd = 0
@@ -178,6 +185,8 @@ final class MapHost: NSObject {
 
     private struct Move { var make: () -> Camera; var end: CFTimeInterval; var curve: MapModel.Curve }
     private var move: Move?
+    /// What `fit` was last asked for, for as long as the sheet may still be on its way up.
+    private var lastFit: (make: () -> Camera, until: CFTimeInterval)?
 
     /// Every move of the camera that is not a finger's ends here.
     private func send(_ c: Camera, duration: TimeInterval = 0, curve: MapModel.Curve = .smooth, flying: Bool = false) {
@@ -198,10 +207,13 @@ final class MapHost: NSObject {
         settleSoon() // (MapLibre tells of it only while the app is in front)
     }
 
-    /// - Parameter make: the camera to end at, worked out anew when the insets change on the way
-    private func go(duration: TimeInterval, curve: MapModel.Curve, _ make: @escaping () -> Camera) {
+    /// - Parameters:
+    ///   - make: the camera to end at, worked out anew when the insets change on the way
+    ///   - fades: far away it is there at once, and does not fly
+    private func go(duration: TimeInterval, curve: MapModel.Curve, fades: Bool = false, _ make: @escaping () -> Camera) {
+        lastFit = nil
         endFollow(.none)
-        perform(make, duration: duration, curve: curve)
+        perform(make, duration: duration, curve: curve, fades: fades)
     }
 
     /// Fingers move the map now.
@@ -211,13 +223,14 @@ final class MapHost: NSObject {
     /// would grow out of it and sink again. (Fingers that tilt the map move it themselves.)
     static func isCalm(_ curve: MapModel.Curve, from pitch: Double, to: Double) -> Bool { curve == .linear && abs(to - pitch) < 1 }
 
-    private func perform(_ make: @escaping () -> Camera, duration: TimeInterval, curve: MapModel.Curve) {
+    private func perform(_ make: @escaping () -> Camera, duration: TimeInterval, curve: MapModel.Curve, fades: Bool = false) {
         // What follows something waits while the traveller zooms: the next second it goes on from there.
         if curve == .linear, isHeld { return }
-        let to = make()
+        let to = make(), metres = LiveGeo.distM(frame.center, to.center), screens = metres / max(frame.metresPerPoint * view.bounds.height, 1)
+        let fading = fades && duration > 0 && view.window != nil && MapFit.isFar(screens: screens, zooms: to.zoom - frame.zoom)
+        if fading { view.fade() }
         // (nobody sees it, or nobody wants to: MapLibre moves only what is on a screen)
-        guard duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || Self.isCalm(curve, from: frame.pitch, to: to.pitch) else { move = nil; place(to); return }
-        let metres = LiveGeo.distM(frame.center, to.center), screens = metres / max(frame.metresPerPoint * view.bounds.height, 1)
+        guard !fading, duration > 0, view.window != nil, !UIAccessibility.isReduceMotionEnabled || Self.isCalm(curve, from: frame.pitch, to: to.pitch) else { move = nil; place(to); return }
         // Far away: a flight, out and in again.
         let flying = curve == .smooth && (screens > 3 || abs(to.zoom - frame.zoom) > 4), time = flying ? max(duration, 1.2) : duration
         move = Move(make: make, end: CACurrentMediaTime() + time, curve: curve)
@@ -237,7 +250,7 @@ final class MapHost: NSObject {
     }
 
     func fit(_ box: GeoBox, maxZoom: Double, padding: CGFloat, duration: TimeInterval) {
-        go(duration: duration, curve: .smooth) { [unowned self] in
+        let make: () -> Camera = { [unowned self] in
             let free = freeRect.insetBy(dx: padding, dy: padding)
             let to = MapFit.camera(for: box, width: max(free.width, 80), height: max(free.height, 80), maxZoom: maxZoom)
             let pitch = lie(at: to.zoom)
@@ -248,6 +261,28 @@ final class MapHost: NSObject {
             let zoom = to.zoom + min(0, MapTilt.room(half: half, pitch: pitch, focal: view.bounds.height * Self.focal) + tight)
             return Camera(center: to.center, zoom: zoom, heading: 0, pitch: lie(at: zoom))
         }
+        go(duration: duration, curve: .smooth, fades: true, make)
+        lastFit = (make, CACurrentMediaTime() + 1.2)
+    }
+
+    /// `fit` would change nothing worth a move: where the camera is, or is on its way to, the box is seen well. (Never on the tilted map.)
+    func shows(_ box: GeoBox, maxZoom: Double, padding: CGFloat) -> Bool {
+        guard isReady else { return false }
+        let to = move.flatMap { $0.end > CACurrentMediaTime() ? $0.make() : nil } ?? Camera(center: frame.center, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch), free = freeRect
+        return to.pitch < 1 && lie(at: to.zoom) == 0 && abs(to.heading) < 1
+            && MapFit.holds(box, at: to.center, zoom: to.zoom, width: free.width, height: free.height, padding: padding, maxZoom: maxZoom)
+    }
+
+    /// The first position there is: the map goes there at once. One that sleeps by then is woken for one picture of it, which is there when its page is opened.
+    func open(at c: CLLocationCoordinate2D) {
+        let was = frame
+        move(center: c, zoom: 15, distance: nil, heading: 0, pitch: 0, duration: 0, curve: .smooth)
+        guard LiveGeo.distM(was.center, c) > 100 || abs(was.zoom - 15) > 0.5 else { return }
+        isDrawn = false
+        // (not where the world covers the flat map: it asks for no frames while nobody sees it, and its land there would not be loaded yet)
+        guard model.isAsleep, showsFlat else { return }
+        map.isHidden = false
+        fallAsleep()
     }
 
     // MARK: The tilt
@@ -294,7 +329,7 @@ final class MapHost: NSObject {
         followed = model.follow
         map.anchorRotateOrZoomGesturesToCenterCoordinate = followed != .none
         guard isReady, followed != .none else { return }
-        move = nil
+        (move, lastFit) = (nil, nil)
         follow(duration: 0.6, starting: was == .none, northUp: was == .heading)
     }
 
@@ -332,6 +367,9 @@ final class MapHost: NSObject {
 
     // MARK: What it looks like
 
+    /// (asked from MapLibre's threads)
+    private nonisolated let pictures = OSAllocatedUnfairLock(initialState: PictureWatch())
+
     private var ground: MapStyle
     /// The style's own layers are there: ours can go between them.
     private var style: MLNStyle?
@@ -352,6 +390,7 @@ final class MapHost: NSObject {
         world?.themeChanged(now)
         if MapStyle(now) != ground {
             ground = MapStyle(now)
+            pictures.withLock { $0 = PictureWatch() }
             view.cover(nil)
             style = nil
             shapes.forEach { $0.forget() }
@@ -366,6 +405,8 @@ final class MapHost: NSObject {
 
     let warmUp = MapWarmUp()
     private var warmed = false
+    /// All that belongs to the picture where the map is has been drawn once.
+    private var isDrawn = false
 
     // MARK: Out of sight
 
@@ -382,13 +423,19 @@ final class MapHost: NSObject {
             guard model.isAsleep else { return }
             (map.isHidden, model.isAsleep) = (false, false)
             world?.asleep(false)
+            picturesSeen()
             travellerChanged()
             return
         }
+        fallAsleep()
+    }
+
+    private func fallAsleep() {
+        fallingAsleep?.cancel()
         fallingAsleep = Task { [weak self] in
             for _ in 0..<8 {
                 guard let wait = self?.dozes, (try? await Task.sleep(for: wait)) != nil else { return }
-                if self?.warmed ?? true { break }
+                if self?.isDrawn ?? true { break }
             }
             guard let self, !Task.isCancelled else { return }
             (map.isHidden, model.isAsleep) = (true, true)
@@ -397,7 +444,10 @@ final class MapHost: NSObject {
     }
 
     @objc private func shortOfMemory() { spare = [] }
-    @objc private func cameBack() { refreshTheme(comingBack: true) }
+    @objc private func cameBack() {
+        refreshTheme(comingBack: true)
+        if !model.isAsleep { picturesSeen() }
+    }
 
     func styleChanged() { refreshTheme() }
 
@@ -595,7 +645,13 @@ final class MapHost: NSObject {
         }
         // (at least one each time)
         guard !makeLater || CACurrentMediaTime() < until else { return }
-        if let world, a.marker.goesBehindLand, world.isHidden(a.seenAt, above: Self.stands) { a.goes(behind: true, at: 0); hides = true; return }
+        if let world, a.marker.goesBehindLand, world.isHidden(a.seenAt, above: Self.stands) {
+            a.goes(behind: true, at: 0)
+            hides = true
+            // (the room it was given is another's)
+            if a.marker.band == .places { namesSoon() }
+            return
+        }
         let v = spare.popLast() ?? MarkerView()
         v.take(a)
         v.update(theme: theme, heading: frame.heading, animated: false)
@@ -686,8 +742,9 @@ final class MapHost: NSObject {
     private var namesQueued = false
     private let room = NameRoom()
     private var namesZoom = 0.0, namesAt: CFTimeInterval = 0
-    /// Seconds from one layout to the next while the map moves: in the world as often as the ground's names are (`NamePart`).
-    private var namesOften: Double { showsFlat ? 0 : 0.25 }
+    /// Seconds from one layout to the next while the map moves, about as on MapLibre's own (0.3); in the world as often as the ground's
+    /// names are (`NamePart`). (Once it rests they are laid out at once.)
+    private static let namesOften = 0.25
 
     /// For the vehicles once they are the world's: where the names and signs are that go before their labels: of what is chosen, the traveller's own, and who the map is from. Points of the map's view, as of the last layout.
     var firstLabels: [CGRect] { zip(placed.items, placed.sides).flatMap { item, side in item.isFirst ? [item.icon] + (side.map { [item.places[$0]] } ?? []) : [] } + placed.reserved }
@@ -700,7 +757,7 @@ final class MapHost: NSObject {
         guard !namesQueued else { return }
         namesQueued = true
         Task { @MainActor [weak self] in
-            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + namesOften - CACurrentMediaTime()))) }
+            if let self, isMoving { try? await Task.sleep(for: .seconds(max(0.016, namesAt + Self.namesOften - CACurrentMediaTime()))) }
             self?.namesQueued = false
             self?.placeNames()
         }
@@ -709,7 +766,30 @@ final class MapHost: NSObject {
     /// Shows the names that have room, the most important first.
     private func placeNames() {
         guard isReady else { return }
+        MapCost.time("signs") { makeRoom() }
         MapCost.time("names") { layOutNames() }
+    }
+
+    /// Of the places' signs that would lie on each other only the most important one is there, and none on who the map is from.
+    private func makeRoom() {
+        let credit = view.credit.isHidden ? [] : [view.credit.frame], project = projection()
+        var signs: [MapSignRoom.Sign] = [], owners: [PlacedMarker] = [], came = false
+        for s in surfaces {
+            for a in s.markers.values where a.marker.band == .places {
+                guard a.strength > 0.05 else { a.hasRoom = false; continue }
+                let icon = a.iconRect(at: .zero), at = MapSignRoom.at(a.coordinate, zoom: frame.zoom, heading: frame.heading, pitch: frame.pitch)
+                let p = project?.point(a.seenAt, height: height(a)).map { CGPoint(x: $0.x + icon.midX, y: $0.y + icon.midY) }
+                signs.append(.init(id: a.marker.id, at: at + SIMD2(icon.midX, icon.midY), radius: icon.width / 2, priority: a.marker.importance, isShown: a.hasRoom, always: a.marker.selected, onScreen: p))
+                owners.append(a)
+            }
+        }
+        for (a, isShown) in zip(owners, MapSignRoom.shown(signs, taken: credit)) where a.hasRoom != isShown {
+            a.hasRoom = isShown
+            if !isShown { a.fades(at: CACurrentMediaTime()) }
+            a.view?.zoomed(theme: theme, went: true)
+            came = came || isShown
+        }
+        if came { placeMarkers() }
     }
 
     private func layOutNames() {
@@ -956,6 +1036,7 @@ final class MapHost: NSObject {
     /// (as a pinch does: what is followed is followed on)
     private func zoom(by steps: Double) {
         model.gesture(.zoom)
+        lastFit = nil
         let now = frame, zoom = min(max((now.zoom + steps).rounded(), MapZoom.min), MapZoom.max)
         perform({ [unowned self] in Camera(center: now.center, zoom: zoom, heading: now.heading, pitch: model.in3D ? lie(at: zoom) : now.pitch) }, duration: 0.3, curve: .smooth)
     }
@@ -965,6 +1046,7 @@ final class MapHost: NSObject {
         guard isReady else { return false }
         endFollow(.none)
         model.gesture(.pan)
+        lastFit = nil
         let r = freeRect, now = frame, to = view.coordinate(at: CGPoint(x: r.midX + way.dx * r.width * 2 / 3, y: r.midY + way.dy * r.height * 2 / 3))
         guard CLLocationCoordinate2DIsValid(to) else { return false }
         perform({ Camera(center: to, zoom: now.zoom, heading: now.heading, pitch: now.pitch) }, duration: 0.3, curve: .smooth)
@@ -1097,6 +1179,7 @@ extension MapHost: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { settleSoon() }
     func mapViewDidFinishRenderingFrame(_ mapView: MLNMapView, fullyRendered: Bool) {
         guard fullyRendered else { return }
+        isDrawn = true
         view.lift()
         if !warmed { warmed = true; Task { await warmUp.run(ground, round: frame.center) } }
     }
@@ -1104,12 +1187,36 @@ extension MapHost: MLNMapViewDelegate {
     /// (some of it did not come: better what there is than nothing)
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) { view.lift() }
 
-    #if DEBUG
-    /// (from whichever thread works on the tile; for the scene `world-hide`)
+    /// (from whichever thread works on the tile)
     nonisolated func mapView(_ mapView: MLNMapView, tileDidTriggerAction operation: MLNTileOperation, x: Int, y: Int, z: Int, wrap: Int, overscaledZ: Int, sourceID: String) {
+        #if DEBUG
         TileCount.now.withLock { $0[operation.rawValue, default: 0] += 1 }
+        #endif
+        guard sourceID == MapStyle.pictures else { return }
+        switch operation {
+        case .loadFromCache, .loadFromNetwork: pictures.withLock { $0.came(fromNetwork: operation == .loadFromNetwork) }
+        case .requestedFromNetwork, .error:
+            guard pictures.withLock({ $0.asked(at: CACurrentMediaTime()) }) else { return }
+            Task { @MainActor [weak self] in self?.lookForPictures() }
+        default: break
+        }
     }
-    #endif
+
+    /// In a while: whether one has come.
+    private func lookForPictures() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(PictureWatch.patience + 0.1))
+            guard let self, ground == .satellite else { return }
+            let isSeen = !model.isAsleep && UIApplication.shared.applicationState != .background
+            switch pictures.withLock({ $0.look(at: CACurrentMediaTime(), isSeen: isSeen) }) {
+            case .nothing: break
+            case .say: model.picturesMissed += 1
+            case .lookAgain: lookForPictures()
+            }
+        }
+    }
+
+    private func picturesSeen() { if pictures.withLock({ $0.seen(at: CACurrentMediaTime()) }) { lookForPictures() } }
 
     func mapView(_ mapView: MLNMapView, viewFor annotation: any MLNAnnotation) -> MLNAnnotationView? {
         let v = MLNAnnotationView(annotation: annotation, reuseIdentifier: nil)

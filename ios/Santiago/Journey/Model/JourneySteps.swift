@@ -84,13 +84,15 @@ nonisolated struct Spare: Sendable, Equatable {
     var text: String
     var easy: Bool { level == .ok && !short && !estimated }
 
-    init(_ s: Double, estimated: Bool, extraMin: Int) {
+    /// - Parameter isPlanned: nothing is heard of the trains of the change (`JourneyRide.isPlannedChange`)
+    init(_ s: Double, estimated: Bool, extraMin: Int, isPlanned: Bool = false) {
         seconds = s
-        level = s < 0 ? .missed : s < 120 ? .tight : .ok
+        level = .init(s, isPlanned: isPlanned)
         self.extraMin = extraMin
         short = extraMin > 0 && s < Double(extraMin * 60)
         self.estimated = estimated
-        text = !estimated ? String(localized: "\(SwissTime.exactDuration(Int(s.rounded()))) to spare")
+        text = s < 0 && isPlanned ? String(localized: "Tight connection")
+            : !estimated ? String(localized: "\(SwissTime.exactDuration(Int(s.rounded()))) to spare")
             : s < 60 ? String(localized: "Less than a minute to spare") : String(localized: "About \(SwissTime.shortDuration(Int(s / 60) * 60)) to spare")
     }
 }
@@ -342,7 +344,7 @@ nonisolated struct JourneyTimeline: Sendable {
         if st.reroute == nil, !after || (end == st.t1 && there == end) { s = dep - arr - stay - st.footS }
         else if after, let there, let end { s = dep - max(there + stay, end) }
         else if let r = st.reroute { s = dep - r.eta - max(0, arr + stay - now) } else { return nil }
-        return Spare(s, estimated: st.estimated, extraMin: extraMin)
+        return Spare(s, estimated: st.estimated, extraMin: extraMin, isPlanned: rides[st.from!].isPlannedChange(to: rides[st.next!]))
     }
 
     // MARK: The via

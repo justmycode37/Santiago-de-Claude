@@ -52,6 +52,12 @@ nonisolated extension Sport {
         default: return "takeoutbag.and.cup.and.straw.fill"
         }
     }
+
+    /// Whose sign is there where two would lie on each other, smaller first: what there is one of before what there are many of.
+    func placeRank(_ kind: String) -> Double {
+        let all = ["bicycle", "bicycle_rental", "bicycle_repair_station", "alpine_hut", "restaurant", "cafe"]
+        return Double(all.firstIndex(of: kind) ?? all.count)
+    }
 }
 
 /// How strongly the map draws an add-on's areas: what lies over them is what counts, and the colours stay the signs' own.

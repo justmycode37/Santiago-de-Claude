@@ -53,6 +53,23 @@ import Testing
         #expect(LanguageStore.globalLanguages == own && LanguageStore.deviceLanguages == own)
     }
 
+    /// The phone in English, the app set to German on its page in the iPhone's Settings: the app is in German, also with nothing chosen in it before.
+    @Test func theIPhonesChoiceForTheAppCounts() throws {
+        let name = "santiago.tests.\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name)), settings = SettingsStore(defaults: defaults)
+        defer { defaults.removePersistentDomain(forName: name) }
+        func iPhone(_ list: [String]?) -> String? {
+            defaults.set(list, forKey: "AppleLanguages")
+            LanguageStore.syncSystem(settings, defaults: defaults, domain: name)
+            return settings.settings.language
+        }
+        #expect(iPhone(["de-CH", "en-CH"]) == "de" && iPhone(["en-CH"]) == "en" && iPhone(["de-CH"]) == "de" && iPhone(nil) == nil)
+        // chosen in the app, then changed there
+        settings.settings.language = "fr"
+        LanguageStore.syncSystem(settings, defaults: defaults, domain: name)
+        #expect((defaults.persistentDomain(forName: name)?["AppleLanguages"] as? [String]) == ["fr"])
+        #expect(iPhone(["it-CH"]) == "it")
+    }
+
     /// Answers every text with "‹…›" and remembers what was asked.
     private actor Google {
         var asked: [String] = []
@@ -108,6 +125,41 @@ import Testing
         store.use("he")
         try await wait { AppText.string("Settings") == "הגדרות" }
         #expect(await google.asked.isEmpty)
+        store.use("de")
+    }
+
+    /// All answers are there, but a version before this one ended before their folder was whole: it is written without asking again.
+    @Test func whatIsKeptIsWrittenAgain() async throws {
+        let google = Google(), files = LanguageFiles(folder: folder), strings = [AppString(key: "Settings")]
+        try files.save(["Settings": "設定"], strings, #require(AppLanguage.of("ja")))
+        try FileManager.default.removeItem(at: folder.appending(path: "ja/1.lproj/Localizable.stringsdict"))
+        let store = LanguageStore(files: files, strings: strings) { try await google.answer($0) }
+        store.use("ja")
+        #expect(AppText.string("Settings") == "Settings")
+        try await wait { AppText.string("Settings") == "設定" && store.state == .ready }
+        #expect(await google.asked.isEmpty)
+        store.use("de")
+    }
+
+    /// From one language to another and back, at once or a moment later: the clean-up after the one never takes the other's words.
+    @Test func thereAndBack() async throws {
+        let google = Google(), files = LanguageFiles(folder: folder), strings = [AppString(key: "Settings"), AppString(key: "Tram")]
+        let store = LanguageStore(files: files, strings: strings) { try await google.answer($0) }
+        let codes = ["ar", "ja"]
+        for round in 0..<12 {
+            let code = codes[round % 2], language = try #require(AppLanguage.of(code))
+            store.use(code)
+            // (every fourth time the next one is chosen before this one is through)
+            if round % 4 == 3 { try await Task.sleep(for: .milliseconds(round)); continue }
+            try await wait { store.state == .ready && files.isWritten(language) && AppText.string("Settings") == "‹Settings›" }
+            store.use(codes[(round + 1) % 2])
+            for _ in 0..<round { await Task.yield() }
+            store.use(code)
+            try await wait { store.state == .ready && files.isWritten(language) && AppText.string("Settings") == "‹Settings›" }
+            try await Task.sleep(for: .milliseconds(30))
+            #expect(AppText.language == language && files.isWritten(language), "round \(round)")
+            #expect(FileManager.default.fileExists(atPath: AppText.bundle.bundlePath) && AppText.string("Tram") == "‹Tram›", "round \(round)")
+        }
         store.use("de")
     }
 

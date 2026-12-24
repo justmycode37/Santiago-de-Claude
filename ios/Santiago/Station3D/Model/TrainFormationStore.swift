@@ -17,23 +17,50 @@ nonisolated extension KanteClient: TrainEngine {
 }
 
 /// Answers kept for a while: the same question asked twice is one request; an answer not worth keeping is asked again.
+/// With every new answer those whose time is over go, and of more than `limit` the ones not asked for the longest.
 actor AnswerCache<Value: Sendable> {
-    private var items: [String: (id: UUID, task: Task<Value, Never>, until: Date?)] = [:]
+    /// `until`: nil while it is waited for.
+    private struct Item { let id: UUID; let task: Task<Value, Never>; var until: Date?; var used: Int }
+    private var items: [String: Item] = [:]
+    private var uses = 0
+    private let limit: Int
     private let now: @Sendable () -> Date
-    init(now: @escaping @Sendable () -> Date = { Date() }) { self.now = now }
+    init(limit: Int = 64, now: @escaping @Sendable () -> Date = { Date() }) { self.limit = max(1, limit); self.now = now }
+
+    /// How many answers there are, with those waited for.
+    var count: Int { items.count }
 
     /// `keep`: how many seconds the answer holds (0: not at all, infinity: as long as the app runs).
     func value(_ id: String, fresh: Bool = false, keep: @escaping @Sendable (Value) -> TimeInterval, make: @escaping @Sendable () async -> Value) async -> Value {
-        if !fresh, let hit = items[id], hit.until.map({ $0 > now() }) ?? true { return await hit.task.value }
+        uses += 1
+        if !fresh, let hit = items[id], hit.until.map({ $0 > now() }) ?? true {
+            items[id]?.used = uses
+            return await hit.task.value
+        }
         let mine = UUID(), task = Task { await make() }
-        items[id] = (mine, task, nil)
+        items[id] = Item(id: mine, task: task, until: nil, used: uses)
         let v = await task.value
         if items[id]?.id == mine {
             let s = keep(v)
+            // (it counts as used now, not when it was asked for: it may have taken long)
+            uses += 1
+            items[id]?.used = uses
             if s <= 0 { items[id] = nil } else { items[id]?.until = s.isFinite ? now().addingTimeInterval(s) : .distantFuture }
+            tidy()
         }
         return v
     }
+
+    private func tidy() {
+        let t = now()
+        items = items.filter { $0.value.until.map { $0 > t } ?? true }
+        let answered = items.filter { $0.value.until != nil }
+        guard answered.count > limit else { return }
+        for old in answered.sorted(by: { $0.value.used < $1.value.used }).prefix(answered.count - limit) { items[old.key] = nil }
+    }
+
+    /// Lets go of every answer; what is waited for stays.
+    func letGo() { items = items.filter { $0.value.until == nil } }
 }
 
 /// What is known of a train at a platform.
@@ -78,6 +105,13 @@ nonisolated final class TrainFormationStore: Sendable {
          get: @escaping @Sendable (URL) async throws -> (Data, Int) = TrainFormationStore.fetch) {
         self.engine = engine; self.get = get; self.now = now
         engineFormations = .init(now: now); tripFormations = .init(now: now); crowds = .init(now: now)
+    }
+
+    /// Lets go of what is known of the trains: it is asked for again.
+    func letGo() async {
+        await engineFormations.letGo()
+        await tripFormations.letGo()
+        await crowds.letGo()
     }
 
     static let session: URLSession = {
@@ -231,9 +265,10 @@ nonisolated final class TrainFormationStore: Sendable {
         let number = sameLine ? Int(t.number) ?? 0 : 0, platform = Self.digits(t.board.ref)
         func near(_ e: Board.Entry, _ s: Double) -> Bool { Self.parse(e.stop?.departure).map { abs($0.timeIntervalSince1970 - dep) < s } ?? false }
         var hit = number > 0 ? board.stationboard.first { Int($0.name ?? "") == number && near($0, 180) } : nil
-        if number <= 0 && sameLine {
+        let line = t.line.filter { !$0.isWhitespace } // ("IC 8" is "IC8" on the board)
+        if number <= 0 && sameLine && !line.isEmpty {
             hit = board.stationboard.first {
-                near($0, 60) && "\($0.category ?? "")\($0.number ?? "")" == t.line && !Self.digits($0.stop?.platform).isEmpty && Self.digits($0.stop?.platform) == platform
+                near($0, 60) && "\($0.category ?? "")\($0.number ?? "")" == line && !Self.digits($0.stop?.platform).isEmpty && Self.digits($0.stop?.platform) == platform
             }
         }
         guard let hit else { return nil }
@@ -254,18 +289,19 @@ nonisolated final class TrainFormationStore: Sendable {
         (t.operatorName, t.day) = (operatorName, day)
         return await formation(of: t)
     }
-    /// How full train `number` will be from `uic` on; throws where the station board could not be read.
-    func crowd(uic: String, number: String, departure: Date) async throws -> TrainCrowd? {
-        guard (Int(number) ?? 0) > 0 else { return nil }
+    /// How full a train will be from `uic` on: the one with this number, else (it is not always known) the one of this line that
+    /// leaves the platform in that minute. Throws where the station board could not be read.
+    func crowd(uic: String, number: String, line: String, platform: String, departure: Date) async throws -> TrainCrowd? {
         var t = Self.train(number, at: uic)
-        t.departure = departure.timeIntervalSince1970
+        (t.line, t.board.ref, t.departure) = (line, platform, departure.timeIntervalSince1970)
         return try await crowd(of: t)
     }
 
     /// Everything there is to show of a train.
     func load(_ t: StationTrain, fresh: Bool = false) async -> TrainShown {
         async let gotten = t.isTrain ? formation(of: t, fresh: fresh) : Got(missing: .operatorUnknown)
-        let crowdID = "\(t.board.uic)|\(t.departure ?? 0)|\(t.role == .board || t.through ? t.number : "")|\(t.line)|\(t.occupancy?.first ?? 0)\(t.occupancy?.second ?? 0)"
+        // (a train without a number is told by its platform)
+        let crowdID = "\(t.board.uic)|\(Self.digits(t.board.ref))|\(t.departure ?? 0)|\(t.role == .board || t.through ? t.number : "")|\(t.line)|\(t.occupancy?.first ?? 0)\(t.occupancy?.second ?? 0)"
         let crowd = await crowds.value(crowdID, keep: { if case .success = $0 { 180 } else { 0 } }) { [self] in
             do { return .success(try await self.crowd(of: t)) } catch { return .failure(CancellationError()) }
         }

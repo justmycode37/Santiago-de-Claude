@@ -14,11 +14,13 @@ final class FareStore {
     /// Says whether trips are kept now; the app sets it (add-on on and Trip history on).
     @ObservationIgnored var keeping: () -> Bool = { false }
     private let defaults: UserDefaults
+    /// The trips taken out one by one since the last clearing, by their ids.
+    @ObservationIgnored private var canComeBack: Set<String> = []
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        trips = defaults.data(forKey: Self.tripsKey).flatMap { try? JSONDecoder().decode([FareTrip].self, from: $0) } ?? []
-        profile = (defaults.data(forKey: Self.profileKey).flatMap { try? JSONDecoder().decode(FareProfile.self, from: $0) } ?? FareProfile()).cleaned()
+        trips = Stored.readBare(FareTrip.self, defaults: defaults, key: Self.tripsKey).filter { Self.counts($0) }
+        profile = Self.readProfile(defaults).cleaned()
     }
 
     enum Outcome: Equatable { case saved, duplicate, updated, unavailable }
@@ -94,8 +96,29 @@ final class FareStore {
         return true
     }
 
-    func remove(id: String) { trips.removeAll { $0.id == id }; saveTrips() }
-    func clear() { trips = []; saveTrips() }
+    /// The trip taken out and where it stood, for `restore`.
+    @discardableResult
+    func remove(id: String) -> (trip: FareTrip, at: Int)? {
+        guard let i = trips.firstIndex(where: { $0.id == id }) else { return nil }
+        canComeBack.insert(id)
+        defer { saveTrips() }
+        return (trips.remove(at: i), i)
+    }
+
+    /// "Undo". A trip that was kept again meanwhile stays as it is; nothing comes back once all were cleared, nor while none are kept.
+    func restore(_ gone: (trip: FareTrip, at: Int)) {
+        guard keeping(), canComeBack.remove(gone.trip.id) != nil, !trips.contains(where: { $0.id == gone.trip.id }) else { return }
+        trips.insert(gone.trip, at: min(gone.at, trips.count))
+        saveTrips()
+    }
+
+    func clear() {
+        (trips, canComeBack) = ([], [])
+        saveTrips()
+        // (and what was put aside; of a profile only what could be read stays, or the next start would put it aside again)
+        if defaults.object(forKey: Stored.damaged(Self.profileKey)) != nil { saveProfile() }
+        for key in [Self.tripsKey, Self.profileKey] { defaults.removeObject(forKey: Stored.damaged(key)) }
+    }
 
     /// What the suggestions say for the trips kept.
     func recommendation(now: Date = AppClock.now) -> FareRecommendation {
@@ -103,6 +126,9 @@ final class FareStore {
     }
 
     // MARK: Developer options
+
+    /// Without the tools that make them, and take them out again, the dummy trips are none of yours.
+    nonisolated static func counts(_ trip: FareTrip, tools: Bool = TestingTools.areIn) -> Bool { tools || trip.dummy != true }
 
     var hasDummy: Bool { trips.contains { $0.dummy == true } }
 
@@ -131,6 +157,14 @@ final class FareStore {
     // MARK: Saving
 
     nonisolated static func valid(_ v: Double?) -> Double? { v.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } }
+
+    /// What of it can be read; where that is not all, it is put aside as it was.
+    private static func readProfile(_ defaults: UserDefaults) -> FareProfile {
+        guard let data = defaults.data(forKey: profileKey) else { return FareProfile() }
+        if let whole = try? JSONDecoder().decode(FareProfile.self, from: data) { return whole }
+        defaults.set(data, forKey: Stored.damaged(profileKey))
+        return (try? JSONDecoder().decode(FareProfile.Lossy.self, from: data))?.profile ?? FareProfile()
+    }
 
     private func saveTrips() {
         if trips.isEmpty { defaults.removeObject(forKey: Self.tripsKey); return }

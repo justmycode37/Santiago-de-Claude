@@ -21,9 +21,9 @@ struct MapPage: View {
             .background { MapTraveller() }
             .overlay {
                 VStack(spacing: 0) {
-                    EdgeBlur(edge: .top, span: EdgeReach.top(safe: screen.top))
+                    EdgeBlur(edge: .top, span: EdgeReach.top(safe: screen.top), isPhoto: app.map.style == .satellite)
                     Spacer(minLength: 0)
-                    EdgeBlur(edge: .bottom, span: EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: app.stripHeight))
+                    EdgeBlur(edge: .bottom, span: EdgeReach.foot(tabs: ShellSize.tabs, gap: ShellSize.gap, strip: app.stripHeight), isPhoto: app.map.style == .satellite)
                         .opacity(app.sheetIsUp(search) ? 0 : 1) // (the sheet has the foot of the screen)
                 }
                 .ignoresSafeArea()
@@ -40,6 +40,8 @@ struct MapPage: View {
             .onChange(of: app.settings.settings.map3d, initial: true) { _, on in app.map.in3D = on && MapModel.has3D }
             .onChange(of: app.map.in3D) { _, on in if MapModel.has3D { app.settings.settings.map3d = on } }
             .onChange(of: app.settings.settings.twoFingerTurn, initial: true) { _, on in app.map.turns = on }
+            // (not on the way: a trip goes through one tunnel after the other)
+            .onChange(of: app.map.picturesMissed) { if !tracking.isTracking { app.journeys.say(String(localized: "The satellite view could not be loaded."), nil) } }
             .onAppear(perform: addLayers)
     }
 
@@ -81,15 +83,24 @@ struct MapPage: View {
     }
 }
 
-/// Hands on to the map where the traveller is and faces. A view of its own: the compass and the GPS speak many times a second, and nothing
-/// else of the page is made again for them.
+/// Hands on to the map where the traveller is and faces. It listens: the compass and the GPS speak many times a second, and no view is made
+/// again for them.
 private struct MapTraveller: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var phase
+
+    /// (in the background nobody sees it)
+    private var isSeen: Bool { UIApplication.shared.applicationState != .background }
+
+    private func hand(_ fix: CLLocation?) {
+        if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy, speed: fix.speed >= 0 ? fix.speed : nil) }
+    }
 
     var body: some View {
         Color.clear
-            .onChange(of: app.location.location, initial: true) { _, fix in if let fix { app.map.located(fix.coordinate, accuracy: fix.horizontalAccuracy, speed: fix.speed >= 0 ? fix.speed : nil) } }
-            .onChange(of: app.location.heading) { _, heading in app.map.facing = heading }
+            .task { for await fix in Observations({ [location = app.location] in location.location }) where isSeen { hand(fix) } }
+            .task { for await heading in Observations({ [location = app.location] in location.heading }) where isSeen { app.map.facing = heading } }
+            .onChange(of: phase) { _, now in if now == .active { hand(app.location.location) } }
             .onChange(of: app.location.isAuthorized, initial: true) { _, may in
                 app.map.showsUser = may
                 if !may, app.location.location == nil { app.map.forgetPlace() }

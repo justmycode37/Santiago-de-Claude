@@ -22,8 +22,13 @@ nonisolated enum EdgeReach {
         return t * t * (3 - 2 * t)
     }
 
-    /// The blur's radius at the very edge, and how much of the page's colour is over it there.
-    static let radius: CGFloat = 5, colour: CGFloat = 0.86
+    /// How much of the page's colour is over the edge of the screen.
+    static let colour: CGFloat = 0.86
+    /// Over an aerial photo instead: the blur's radius (on the pages' colour it is as strong as the system's), and how much black is over it,
+    /// just so much that white is read over the whitest snow.
+    static let radius: CGFloat = 5, shade: CGFloat = 0.45
+    /// How white the tabs are that are not chosen: the system's grey is too faint where the edge only begins, over snow.
+    static let quiet: CGFloat = 0.72
 
     /// It ends beside the round buttons, which stand on their own glass, and is full behind the upper part of the clock.
     /// - Parameter safe: what the system keeps for the clock, less on an iPhone with a home button

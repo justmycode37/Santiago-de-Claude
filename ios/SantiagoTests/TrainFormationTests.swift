@@ -241,6 +241,117 @@ final class TrainFormationTests: XCTestCase {
         XCTAssertTrue(down.retry)
     }
 
+    /// A train without a number is found on the board by its line, platform and minute; without all three nothing is guessed.
+    func testCrowdingOfATrainWithoutANumber() async throws {
+        let at = Date(timeIntervalSince1970: 1_797_000_000), time = ISO8601DateFormatter().string(from: at)
+        func entry(_ category: String, _ line: String, _ platform: String, _ level: Int) -> String {
+            #"{"name":"20900","category":"\#(category)","number":"\#(line)","stop":{"departure":"\#(time)","platform":"\#(platform)","prognosis":{"capacity2nd":\#(level)}}}"#
+        }
+        web.answers["stationboard"] = ("{\"stationboard\":[\(entry("IC", "6", "7", 1)),\(entry("IC", "8", "4", 2)),\(entry("IC", "8", "7!", 3))]}", 200)
+        let s = store(), bern = bern
+        func crowd(_ line: String, _ platform: String, number: String = "", later: Double = 0) async throws -> Int? {
+            try await s.crowd(uic: bern, number: number, line: line, platform: platform, departure: at.addingTimeInterval(later))?.second
+        }
+        let here = try await crowd("IC8", "7AB"), other = try await crowd("IC 8", "4")
+        XCTAssertEqual(here, 3); XCTAssertEqual(other, 2)
+        let nowhere = try await crowd("IC8", ""), noLine = try await crowd("", "7"), later = try await crowd("IC8", "7", later: 120)
+        XCTAssertNil(nowhere); XCTAssertNil(noLine); XCTAssertNil(later)
+        let numbered = try await crowd("IC8", "7", number: "4711")
+        XCTAssertNil(numbered, "a number that is not on the board is another train")
+
+        // two of one line in the same minute: each its own answer
+        func shown(_ platform: String) async -> Int? {
+            var t = train("", operator: "Unknown Railway")
+            (t.board.ref, t.departure) = (platform, at.timeIntervalSince1970)
+            return await s.load(t).crowd?.second
+        }
+        let seven = await shown("7"), four = await shown("4")
+        XCTAssertEqual(seven, 3); XCTAssertEqual(four, 2)
+    }
+
+    // MARK: - How long and how many answers are kept
+
+    /// Counts how often each question is worked out.
+    private actor Asked {
+        private(set) var times: [String: Int] = [:]
+        func ask(_ id: String) -> String { times[id, default: 0] += 1; return id }
+    }
+    private func ask(_ cache: AnswerCache<String>, _ id: String, of asked: Asked, keep: TimeInterval = 100) async {
+        let v = await cache.value(id, keep: { _ in keep }) { await asked.ask(id) }
+        XCTAssertEqual(v, id)
+    }
+
+    func testAnswersWhoseTimeIsOverGo() async {
+        let cache = AnswerCache<String>(now: { [clock] in clock.now }), asked = Asked()
+        await ask(cache, "short", of: asked, keep: 10)
+        await ask(cache, "long", of: asked, keep: .infinity)
+        await ask(cache, "none", of: asked, keep: 0)
+        var n = await cache.count
+        XCTAssertEqual(n, 2)
+        clock.now += 11
+        await ask(cache, "new", of: asked)
+        n = await cache.count
+        XCTAssertEqual(n, 2, "the short one is gone without having been asked for")
+        await ask(cache, "long", of: asked)
+        let times = await asked.times
+        XCTAssertEqual(times["long"], 1)
+    }
+
+    func testOfTooManyAnswersTheOneNotUsedForTheLongestGoes() async {
+        let cache = AnswerCache<String>(limit: 2, now: { [clock] in clock.now }), asked = Asked()
+        for id in ["a", "b", "a", "c", "a", "b"] { await ask(cache, id, of: asked) }
+        let times = await asked.times, n = await cache.count
+        XCTAssertEqual(times, ["a": 1, "b": 2, "c": 1])
+        XCTAssertEqual(n, 2)
+    }
+
+    /// One that took long is not thrown away as it comes, however many others were asked for meanwhile.
+    func testAnAnswerThatTookLongIsKept() async {
+        let cache = AnswerCache<String>(limit: 2, now: { [clock] in clock.now }), asked = Asked()
+        let (told, tell) = AsyncStream<Void>.makeStream()
+        let slow = Task { await cache.value("slow", keep: { _ in 100 }) { for await _ in told { break }; return await asked.ask("slow") } }
+        while await cache.count < 1 { await Task.yield() }
+        for id in ["a", "b", "a", "b"] { await ask(cache, id, of: asked) }
+        tell.yield(); tell.finish()
+        _ = await slow.value
+        await ask(cache, "slow", of: asked)
+        let times = await asked.times, n = await cache.count
+        XCTAssertEqual(times, ["slow": 1, "a": 1, "b": 1])
+        XCTAssertEqual(n, 2)
+    }
+
+    /// Letting go: the answers go; a question still open is not asked twice, and its answer is kept.
+    func testLettingGoKeepsWhatIsWaitedFor() async {
+        let cache = AnswerCache<String>(limit: 1, now: { [clock] in clock.now }), asked = Asked()
+        await ask(cache, "done", of: asked)
+        let (told, tell) = AsyncStream<Void>.makeStream()
+        let first = Task { await cache.value("open", keep: { _ in 100 }) { for await _ in told { break }; return await asked.ask("open") } }
+        while await cache.count < 2 { await Task.yield() }
+        await cache.letGo()
+        var n = await cache.count
+        XCTAssertEqual(n, 1)
+        let second = Task { await cache.value("open", keep: { _ in 100 }) { await asked.ask("open") } }
+        tell.yield(); tell.finish()
+        _ = await (first.value, second.value)
+        await ask(cache, "open", of: asked)
+        await ask(cache, "done", of: asked)
+        let times = await asked.times
+        XCTAssertEqual(times, ["open": 1, "done": 2])
+        await cache.letGo()
+        n = await cache.count
+        XCTAssertEqual(n, 0)
+    }
+
+    func testTheStoreLetsGoOfItsAnswers() async {
+        engine.answer = .success(answer())
+        let s = store()
+        for _ in 0..<2 { _ = await s.formation(of: train("1")) }
+        XCTAssertEqual(engine.asked, 1)
+        await s.letGo()
+        _ = await s.formation(of: train("1"))
+        XCTAssertEqual(engine.asked, 2)
+    }
+
     func testFormationFromTheEngineElseByTrip() async {
         engine.answer = .success(answer())
         let s = store()

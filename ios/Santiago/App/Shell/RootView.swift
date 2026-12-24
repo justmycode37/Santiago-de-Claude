@@ -8,6 +8,14 @@ struct RootView: View {
     @Environment(Addons.self) private var addons
 
     private var sheetIsUp: Bool { app.sheetIsUp(search) }
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+
+    /// (what lies over the page has the clock on its own ground; a sheet pulled all the way up dims the page and leaves the clock on it)
+    private var hasWhiteClock: Bool {
+        scheme == .light && contrast != .increased && !isOpaque && app.isOnPhoto && !app.menu.isOpen && !app.hasCover(search)
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -15,14 +23,16 @@ struct RootView: View {
             pages.ignoresSafeArea(app.searching || app.page == .map || app.path.isEmpty ? .keyboard : [])
             if app.searching { SearchPageView().transition(.opacity).zIndex(1) }
             ShellFoot(isAway: sheetIsUp)
+                .modifier(OnPhoto())
                 .frame(maxHeight: .infinity, alignment: .bottom)
                 .ignoresSafeArea(app.searching ? [] : .all, edges: .bottom) // (from the edge of the screen: right from the first frame on every iPhone)
                 .zIndex(2)
         }
-        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).ignoresSafeArea(.keyboard) } }
+        .overlay(alignment: .top) { if !app.searching { ShellTop(sheetIsUp: sheetIsUp).modifier(OnPhoto()).ignoresSafeArea(.keyboard) } }
         .animation(.smooth(duration: 0.32), value: app.searching)
         .animation(.smooth(duration: 0.28), value: sheetIsUp)
         .modifier(ShellNotices(isOn: !sheetIsUp))
+        .background { WhiteClock(isOn: hasWhiteClock) }
         .modifier(UnderMenu(menu: app.menu))
         .overlay { SideMenu(menu: app.menu) }
         .gesture(MenuSwipe(menu: app.menu, isAllowed: letsMenuIn))
@@ -176,10 +186,17 @@ private struct ShellNotices: ViewModifier {
     let isOn: Bool
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(SearchStore.self) private var search
+    @Environment(Addons.self) private var addons
+
+    /// Trips are kept (as `FareStore.keeping`): switched off in the settings, or with its add-on.
+    private var keepsTrips: Bool { addons.isEnabled(.fares) && app.settings.settings.fareTracking }
 
     func body(content: Content) -> some View {
         let strip = app.showsStrip(isUnderWay: tracking.isTracking) ? app.stripHeight : 0
         let foot = app.searching ? strip + 16 : ShellSize.tabs + ShellSize.gap + strip + 10 - app.footInset
-        content.searchNotices(isOn: isOn, foot: foot).journeyNotices(isOn: isOn, foot: foot)
+        content
+            .notices(isOn: isOn, foot: foot)
+            .onChange(of: keepsTrips) { _, on in if !on { search.closeNotice() } } // (the "Undo" of a removed trip would bring nothing back)
     }
 }

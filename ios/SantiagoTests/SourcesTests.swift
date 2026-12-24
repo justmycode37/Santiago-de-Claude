@@ -116,6 +116,39 @@ struct SourcesTests {
         }
     }
 
+    /// The App Store takes no app that reaches into what is not public in UIKit, such as the filters and the views inside its blur.
+    @Test func onlyPublicPartsOfTheSystemAreUsed() throws {
+        try #require(Self.app.count > 100 && Self.outside.count > 5)
+        for s in Self.app + Self.outside {
+            for (line, code) in Self.shipped(s.lines) {
+                for part in Self.notPublic where code.contains(part) { Issue.record("\(s.name):\(line) \(part) is not public, or reaches what is not") }
+            }
+        }
+    }
+
+    private static let notPublic = ["compositingFilter", "forKeyPath: \"filters.", "NSSelectorFromString", "NSClassFromString", "class_getInstanceMethod", "subviews.first?.layer"]
+
+    @Test func whatIsForDebuggingIsNotShipped() {
+        func left(_ code: String) -> [Int] { Self.shipped(code.components(separatedBy: "\n")).map(\.line) }
+        #expect(left("a\n// b\nc") == [1, 3])
+        #expect(left("#if DEBUG\na\n#if canImport(UIKit)\nb\n#endif\nc\n#else\nd\n#endif\ne") == [8, 10])
+        #expect(left("#if DEBUG && canImport(UIKit) // why\na\n#endif\nb") == [4])
+        #expect(left("#if !DEBUG\na\n#endif\n#if targetEnvironment(simulator)\nb\n#else\nc\n#endif") == [2, 5, 7])
+    }
+
+    /// The lines of code that are in the app people get: not what stands in `#if DEBUG`, and no comments.
+    private static func shipped(_ lines: [String]) -> [(line: Int, code: String)] {
+        // (for each `#if` around a line: whether this part of it is only for debugging)
+        var inside: [Bool] = [], out: [(Int, String)] = []
+        for (i, line) in lines.enumerated() {
+            let code = line.trimmingCharacters(in: .whitespaces)
+            if code.hasPrefix("#if ") { inside.append(code.contains(#/^#if DEBUG( &&| *$| *\/\/)/#)) } else if code.hasPrefix("#else") {
+                if !inside.isEmpty { inside[inside.count - 1] = false }
+            } else if code.hasPrefix("#endif") { _ = inside.popLast() } else if !inside.contains(true), !code.hasPrefix("//") { out.append((i + 1, line)) }
+        }
+        return out
+    }
+
     @Test func englishStringsAreFound() {
         func found(_ code: String) -> [String] { Self.englishStrings(Source(name: "x", lines: code.components(separatedBy: "\n"))).map(\.words) }
         #expect(found(#"var a: String { "Not now" }"#) == ["Not now"])

@@ -118,6 +118,7 @@ struct LeaveCard: View {
         .buttonStyle(PressFade())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spoken))
+        .accessibilityInputLabels([title]) // (Voice Control: "Tap Work", not the whole sentence)
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Shows the connections")
         .accessibilityActions { actions }
@@ -204,12 +205,14 @@ struct LeaveCard: View {
     }
 
     private func remove() {
+        let place = card.target.to, isBack = { [store] in withAnimation(.smooth) { store.cameBack() } }
         switch card.target.source {
-        case .savedPlace(let id): if let s = search.saved.list.first(where: { $0.id == id }) { search.removeSaved(s) }
+        case .savedPlace(let id): if let s = search.saved.list.first(where: { $0.id == id }) { search.removeSaved(s, isBack: isBack) }
         case .savedJourney(let id):
-            if let t = search.savedTrips?.list().first(where: { $0.id == id }) { search.removeTrip(t) }
-            search.history.remove(place: card.target.to) // (else the card would be back at once, from there)
-        case .history: search.history.remove(place: card.target.to)
+            // (out of the history too, else the card would be back at once, from there)
+            if let t = search.savedTrips?.list().first(where: { $0.id == id }) { search.removeTrip(t, andRecent: place, isBack: isBack) }
+            else { search.removeRecent(place: place, isBack: isBack) }
+        case .history: search.removeRecent(place: place, isBack: isBack)
         }
         store.forget(card.id)
     }

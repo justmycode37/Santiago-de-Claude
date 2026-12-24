@@ -24,6 +24,8 @@ nonisolated struct TrackState: Sendable, Equatable {
     /// The step of the ride that left without them.
     var missed: Int?
     var arrived = false
+    /// Metres along the platform they got off at to their walk (`onArrivalPlatform`).
+    var aside = 0.0
 
     var i: Int { snap.i }
     var kmIn: Double { snap.kmIn }
@@ -92,6 +94,9 @@ nonisolated struct TripFollower: Sendable {
     private(set) var fixAt = 0.0
     private(set) var course = CourseTracker()
 
+    /// By the step of a ride: when they were last on it, and whether they have left its platform by their walk (ArrivalPlatform.swift).
+    var rodeAt: [Int: Double] = [:], leftPlatform: Set<Int> = []
+
     /// The fix last followed: the same one again gets nobody further.
     private var followedAt = 0.0
     private var jump: (km: Double, at: Double, n: Int)?
@@ -129,10 +134,8 @@ nonisolated struct TripFollower: Sendable {
     func activeTrack(now: Double) -> TrackState? { track.flatMap { !$0.off && hasPosition(now: now) ? $0 : nil } }
 
     /// The live times matter, and so does the position: from half an hour before the earlier of its planned and present start.
-    func isLive(now: Double) -> Bool {
-        guard let t0 = trip.steps.compactMap(\.t0).first else { return false }
-        return now >= min(t0, Double(trip.journey.dep)) - T.liveS && now <= trip.end + T.liveS
-    }
+    func isLive(now: Double) -> Bool { liveFrom.map { now >= $0 && now <= trip.end + T.liveS } ?? false }
+    var liveFrom: Double? { trip.steps.compactMap(\.t0).first.map { min($0, Double(trip.journey.dep)) - T.liveS } }
 
     // MARK: Rides
 
@@ -215,22 +218,27 @@ nonisolated struct TripFollower: Sendable {
             TrackState(snap: TripSnap(cost: s.cost, d: s.d, i: steps.count - 1, kmIn: 0, km: layout.total), version: version, onRoute: true, arrived: true)
         }
         if arrivedForGood { track = arrive(s); return }
-        let st = steps[s.i], tolAcc = min(max(accuracy, rawAcc), 150)
+        let tolAcc = min(max(accuracy, rawAcc), 150), arrival = onArrivalPlatform(s, here, within: max(25, tolAcc) + 20, now: now)
+        if let on = arrival?.snap { s = on }
+        let st = steps[s.i]
         let tol = st.isFoot && st.routed && !s.guess ? max(25, tolAcc) + 20 : max(35, tolAcc) + 30
-        let platform = s.d > 30 ? toPlatform(s, here) : .infinity, onPlatform = platform <= tol
-        let near = min(s.d, both.free?.d ?? .infinity, platform), onRoute = track?.onRoute == true || near <= tol
+        let platform = s.d > 30 ? toPlatform(s, here) : .infinity, isBoarding = platform <= tol, onPlatform = isBoarding || arrival != nil
+        let near = min(s.d, both.free?.d ?? .infinity, platform, arrival?.d ?? .infinity), onRoute = track?.onRoute == true || near <= tol
         if startsElsewhere, !onRoute { track = nil; return }
         let was = track, wasOff = was?.off == true, inc = fresh ? 1 : 0, back = wasOff && near <= tol ? was!.backCount + inc : 0
         let offCount = near > tol ? (was?.offCount ?? 0) + inc : wasOff && back < (poor ? 2 : 1) ? was!.offCount : 0
         let offAt = near > tol ? (was.flatMap { $0.offCount > 0 ? $0.offAt : nil } ?? fixAt) : nil
         var hold = false
-        if onRoute, !onPlatform { hold = noteWalk(s, fresh: fresh, tol: tol, now: now, ask: &ask) }
+        // (from the platform they got off at the engine is asked for the way from where they stand)
+        if onRoute, !isBoarding { hold = noteWalk(s, fresh: fresh, tol: tol, now: now, ask: &ask) }
         let off = ((poor ? offCount >= 3 && fixAt - (offAt ?? fixAt) >= T.offPoorMs : offCount >= 2) || (wasOff && offCount > 0)) && !hold
         let lastOn = s.d <= tol || onPlatform ? s.place : was?.lastOn
-        track = TrackState(snap: s, version: version, offCount: offCount, offAt: offAt ?? (wasOff ? was!.offAt : nil), off: off, backCount: back, onRoute: onRoute, lastOn: lastOn)
+        track = TrackState(snap: s, version: version, offCount: offCount, offAt: offAt ?? (wasOff ? was!.offAt : nil), off: off, backCount: back, onRoute: onRoute, lastOn: lastOn,
+                           aside: arrival?.snap == nil || s.d <= 30 ? 0 : s.d)
         if off { if fresh { self.seen(from: lastOn?.i ?? 0, now: now) }; return }
         if fresh {
             if st.kind == .ride { noteRolling(s.i, kmIn: s.kmIn) }
+            if s.d <= tol, arrival == nil { noteArrival(s, now: now) }
             gotAndSeen(s, here, now: now, onIt: s.d <= tol || onPlatform)
         }
         let pastRides = steps[s.i...].allSatisfy { $0.kind != .ride }, radius = min(0.04, max(0.02, rawAcc / 1000)), end = layout.end

@@ -24,6 +24,8 @@ final class SportRecorder {
 
     @ObservationIgnored private var tracker: SportTracker
     @ObservationIgnored private var saving: Task<Void, Never>?
+    /// There is a file, but it could not be read: it is put aside before a new one takes its place.
+    @ObservationIgnored private var isUnread = false
     private let defaults: UserDefaults
     private let file: URL
     /// What was measured is written at most this often (s).
@@ -34,7 +36,9 @@ final class SportRecorder {
         self.defaults = defaults
         file = folder.appendingPathComponent("\(sport.rawValue)-history.json")
         tracker = SportTracker(sport)
-        history = (try? Data(contentsOf: file)).map { SportHistory(sport, data: $0) } ?? SportHistory(sport)
+        let data = try? Data(contentsOf: file)
+        history = data.map { SportHistory(sport, data: $0) } ?? SportHistory(sport)
+        isUnread = data.map { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] == nil } ?? FileManager.default.fileExists(atPath: file.path)
         isOn = defaults.bool(forKey: "santiago.\(sport.rawValue).track")
         stoppedOn = defaults.string(forKey: "santiago.\(sport.rawValue).stopped")
         paceName = defaults.string(forKey: "santiago.\(sport.rawValue).pace") ?? ""
@@ -67,8 +71,13 @@ final class SportRecorder {
         guard saving != nil else { return }
         saving?.cancel()
         saving = nil
+        if isUnread {
+            guard (try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent("\(asideName)\(UUID().uuidString.prefix(8)).json"))) != nil else { return }
+            isUnread = false
+        }
         if let data = history.data { OutdoorFiles.write(data, to: file, backedUp: false) }
     }
+    private var asideName: String { "\(sport.rawValue)-history-damaged-" }
 
     /// "Delete my ski history": what was measured, and with it the pace "Mine".
     func delete() {
@@ -77,7 +86,9 @@ final class SportRecorder {
         history = SportHistory(sport)
         reset()
         if paceName == "Mine" { paceName = "" }
-        try? FileManager.default.removeItem(at: file)
+        isUnread = false
+        let folder = file.deletingLastPathComponent(), aside = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for old in [file] + aside.filter({ $0.lastPathComponent.hasPrefix(asideName) }) { try? FileManager.default.removeItem(at: old) }
     }
 
     // MARK: The pace

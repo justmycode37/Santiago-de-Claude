@@ -255,12 +255,19 @@ final class SharedJourneyTests: XCTestCase {
     func testWhatCannotBeReadIsLeftOut() throws {
         var log = SavedJourneyLog()
         add(&log, "ic|1")
-        let again = SavedJourneyLog(data: log.data)
-        XCTAssertEqual(again.items, log.items)
+        let name = "santiago.tests.\(UUID().uuidString)", d = try XCTUnwrap(UserDefaults(suiteName: name)), aside = Stored.damaged(SavedJourneyLog.key)
+        func read(_ data: Data?) -> SavedJourneyLog {
+            d.set(data, forKey: SavedJourneyLog.key)
+            return .read(d)
+        }
+        XCTAssertEqual(read(log.data).items, log.items)
+        XCTAssertTrue(read(nil).items.isEmpty)
         let good = try XCTUnwrap(String(data: JSONEncoder().encode(log.items[0]), encoding: .utf8))
         let bad = good.replacingOccurrences(of: "\"arr\":", with: "\"arr\":-")
-        XCTAssertEqual(SavedJourneyLog(data: Data("{\"v\":1,\"items\":[\(good),\(bad),null,7,{}]}".utf8)).items.count, 1)
-        XCTAssertTrue(SavedJourneyLog(data: Data("nonsense".utf8)).items.isEmpty)
+        XCTAssertEqual(read(Data("{\"v\":1,\"items\":[\(good),\(bad),null,7,{}]}".utf8)).items.count, 1)
+        XCTAssertNil(d.data(forKey: aside))
+        XCTAssertTrue(read(Data("nonsense".utf8)).items.isEmpty)
+        XCTAssertEqual(d.data(forKey: aside), Data("nonsense".utf8), "put aside, not written over")
         XCTAssertFalse(log.add(trip(""), dep: s0, arr: s0 + 10, now: t0), "on foot only: nothing to keep")
     }
 

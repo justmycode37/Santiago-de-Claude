@@ -141,7 +141,7 @@ final class SportMapLayer: MapLayer {
                                   icon: .sport(sport.placeSymbol(p.kind), isOpen: isOpen, size: 22))
                 m.name = (named && shown.look != .underJourney) || isOpen ? p.name : nil
                 m.spoken = p.name
-                m.importance = 200
+                m.importance = 200 + sport.placeRank(p.kind)
                 m.band = .places
                 m.order = 0.3
                 m.zooms = .init(from: isOpen ? 0 : Self.places)

@@ -8,11 +8,21 @@ import Foundation
 
 /// A change between two rides: the seconds to spare after the walk, and how it looks.
 nonisolated struct ChangeSpare: Sendable, Equatable {
-    enum Level: Sendable { case ok, tight, missed }
+    enum Level: Sendable {
+        case ok, tight, missed
+        /// - Parameter isPlanned: nothing is heard of its trains (`JourneyRide.isPlannedChange`)
+        init(_ seconds: Double, isPlanned: Bool) { self = seconds < 0 && !isPlanned ? .missed : seconds < 120 ? .tight : .ok }
+    }
     var seconds: Int
     var level: Level
     /// Less than the extra change time of Settings.
     var short: Bool
+}
+
+nonisolated extension JourneyRide {
+    /// Nothing is heard of either train of the change to `next`: its times are those the engine offered it by. Too short by the timetable alone it is
+    /// tight, not missed: only what is heard of a train can take it away.
+    func isPlannedChange(to next: JourneyRide) -> Bool { !to.hasForecast(arrival: true) && !next.from.hasForecast(arrival: false) }
 }
 
 nonisolated enum JourneyNotes {
@@ -33,7 +43,7 @@ nonisolated enum JourneyNotes {
             case .ride(let ride):
                 if let prev, let a = prev.to.expectedArr, let d = ride.from.expectedDep {
                     let s = Int(d) - Int(a) - walkS
-                    out.append(ChangeSpare(seconds: s, level: s < 0 ? .missed : s < 120 ? .tight : .ok, short: extraMin > 0 && s < extraMin * 60))
+                    out.append(ChangeSpare(seconds: s, level: .init(Double(s), isPlanned: prev.isPlannedChange(to: ride)), short: extraMin > 0 && s < extraMin * 60))
                 }
                 prev = ride
                 walkS = 0
@@ -60,8 +70,7 @@ nonisolated enum JourneyNotes {
     /// `shown`: the spares the open journey's steps say, where they are known.
     static func rowNotes(_ j: Journey, extraMin: Int = 0, shown: [ChangeSpare]? = nil) -> RowNotes {
         let spares = shown ?? changeSpares(j, extraMin: extraMin)
-        let worst = spares.min { $0.seconds < $1.seconds }
-        let flag: ChangeSpare.Level? = worst.map { $0.seconds < 0 ? .missed : ($0.seconds < 120 || $0.short ? .tight : nil) } ?? nil
+        let flag: ChangeSpare.Level? = spares.contains { $0.level == .missed } ? .missed : spares.contains { $0.level == .tight || $0.short } ? .tight : nil
         let said: Set<Kante_V1_AlertKind> = [.cancelled, .tightChange, .missedConnection, .longWalk]
         let first = j.api.legs.firstIndex { $0.rideLeg != nil }
         let alert = j.alerts.filter { a in

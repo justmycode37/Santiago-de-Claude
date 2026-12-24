@@ -28,6 +28,13 @@ Rules:
   (`https://justmycode37.github.io/Santiago-de-Claude/`) on demand, through the shared disk cache; what is needed at the
   first start or offline is in `Resources/Data/`, made by a script in `ios/scripts/`. Everything from outside is
   untrusted: sizes, numbers and URLs are checked before use, and a failure is said in the screen, with a way to try again.
+- **What is kept on the device** cannot be read between a restart of the iPhone and its first unlock, and iOS may start the app in that time
+  (Live Activity, a widget's button, location). `UserDefaults` then says "nothing there", and who believes it writes over the real data.
+  So whatever reads or writes it is made in `AppParts` or below the content (`App/BeforeUnlock.swift`), which exist only once it can be read (`WhenUnlocked`,
+  `FirstUnlock`); never in a `static`, a property of `SantiagoApp`, an intent or a button of the Live Activity. Those wait with `ready()`, or do without.
+  Extensions, and values shared with them, go through `OutsideStore`, which reads and writes nothing until then.
+  A store writes only after a change, never because it found nothing. What is there but cannot be read is not empty: read the entries one by one
+  and put the old data aside before writing (`Stored`, `SportRecorder`).
 - **Dependencies**: Apple's frameworks and SwiftProtobuf. Ask before adding another.
 - **Time** is Swiss wall time (`SwissTime`), whatever the phone's zone.
 

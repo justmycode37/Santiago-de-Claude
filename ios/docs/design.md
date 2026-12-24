@@ -9,7 +9,7 @@ outline symbols, one filled button at most.
 
 - **Edges get soft, they do not end.** What scrolls under a header, a field or a button at the bottom gets a little blurred and sinks into the page's colour, so gently that
   nobody notices an effect: `softEdges()` on every scroll view or list, and after it what stays, in a `safeAreaBar(edge:)` (the head of a card in a `cardHead`); never a bar with a background, a divider or
-  a hard edge. More: [layout.md](layout.md).
+  a hard edge. Over the aerial photos, where the page's colour would be a fog, the photo itself goes on, softer and darker, under white signs. More: [layout.md](layout.md).
 - **Space in place of lines.** Rows are held apart by room (at least 52 pt high, 20 pt at the sides); separators only in long lists of the same kind
   (departures, stops), thin and in `line`.
 - **Type does the work**: large bold headings, 17 pt text, grey for the second line; no small print under everything, no boxes in boxes.
@@ -24,22 +24,23 @@ Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
 
 - **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are softened.
 - **Round glass buttons** at the top, two at most on a side: the side menu at the start, where I am at the end; on the map the layers under it
-  (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, Events and places, the piste map), and the compass while the map is turned.
+  (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, live vehicles, events and places with the groups of places to tick, the piste map), and the compass while the map is turned.
 - **The map** is swisstopo's in Santiago's own whites and greys ([map.md](map.md)), without shops and offices. Santiago draws stations as small squares and stops as
   small dots with their names, in the accent. Events and places are off until the layers sheet switches them on, as on the web.
 - **Over the map** (`Map/MapTopBar.swift`): while journeys or a journey are open the trip's card on glass (start, destination, swap, when, via,
   options); under way the bar with departure, line segments and arrival.
 - **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height (on a small iPhone no half where another height is as good as that); with the trip's card up to just below it
   (`PresentationDetent.below(card:screen:)`, from the card's measured edge), so that the trip and its route stay in sight. It is the system's glass until it is full.
-  Pulled down it closes what is in it.
+  Pulled down it closes what is in it. What floats at its foot ends above the iPhone's home indicator: the system leaves that room out at some heights, `MapSheet` adds it.
 - Headings are large, bold and at the leading edge; a card closes with a round ✕ and goes back with a round arrow.
 
 ## Colours
 
 All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.secondary`, `.tertiary` and the system's fills.
+`.tertiary` is for what says nothing of its own (the chevron of a row, a mark between two signs): it has 1.7 : 1.
 
 With Increase Contrast on some are stronger (light · dark): the grounds stand out from each other, and what is written on them is darker (at night
-lighter) in turn. `PaletteTests` computes that accent, red and orange have 4.5 : 1 on every ground, in all four looks.
+lighter) in turn. `PaletteTests` computes that accent, red, orange and small print have 4.5 : 1 on every ground, in all four looks.
 
 | | Light | Dark | Increase Contrast | For |
 |---|---|---|---|---|
@@ -54,6 +55,7 @@ lighter) in turn. `PaletteTests` computes that accent, red and orange have 4.5 :
 | `line` | Cloud `#E5E5E5` | Iron `#444444` | `#767676` · `#8E8E8E` | between rows |
 | `ink` | Midnight `#151515` | Milk `#F6F6F6` | | a shape drawn on glass |
 | `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | | walks; a place's glyph on the map |
+| `small` | `#666666` | `#A0A0A0` | `#444444` · `#C8C8C8` | small print: sources |
 | `alert` | red `#D70015` | red `#FF6961` | `#9E0010` · `#FFABA6` | late, cancelled, not possible; nothing else |
 | `accentGround`, `alertGround` | `#176B87`, `#D70015` | the same | `#0F4C61`, `#9E0010` · as without | under words the system writes in white: a swipe's button |
 | `warn` | orange `#C93400` | orange `#FFB340` | `#8A2400` · `#FFC670` | a tight change, a notice; nothing else |
@@ -61,6 +63,7 @@ lighter) in turn. `PaletteTests` computes that accent, red and orange have 4.5 :
 - **Lines** keep the colour they are known by (`LineColors`, [docs/line-colours.md](../../docs/line-colours.md)): it is what stands on the vehicle. A
   line without one is petrol.
 - A colour is never the only sign: a word, a symbol or a shape says the same.
+- Words alone that are a button get `.buttonStyle(.words)`: they are underlined with iOS's Button Shapes on.
 - Grouped lists and forms are a `GroupedList`, which has the page, the cards and switches in the accent.
 - The web app keeps its own four colours; they are not used here.
 

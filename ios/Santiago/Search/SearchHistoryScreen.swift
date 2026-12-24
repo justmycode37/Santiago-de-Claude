@@ -1,5 +1,19 @@
 import SwiftUI
 
+/// Whichever screen switches it off: the connections kept for Now go too, they tell where you went, and what is said now with its "Undo".
+struct HistoryOff: View {
+    @Environment(SettingsStore.self) private var settings
+    @Environment(SearchStore.self) private var search
+
+    var body: some View {
+        Color.clear.onChange(of: settings.settings.searchHistory) { _, isOn in
+            guard !isOn else { return }
+            NowKept.forget()
+            search.closeNotice()
+        }
+    }
+}
+
 /// Everything the search remembers on this device, its switch and the way to clear it (src/app/search-history-ui.ts).
 struct SearchHistoryScreen: View {
     @Environment(SettingsStore.self) private var settings

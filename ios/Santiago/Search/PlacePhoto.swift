@@ -26,23 +26,10 @@ nonisolated enum PlaceImages {
 
     static func forget() { cache.removeAllObjects() }
 
-    /// The file, given up as soon as it is known to be too large.
-    private static func data(of url: URL) async throws -> Data? {
-        let (bytes, answer) = try await session.bytes(from: url)
-        guard (answer as? HTTPURLResponse)?.statusCode == 200, answer.expectedContentLength <= maxBytes else { bytes.task.cancel(); return nil }
-        var data = Data()
-        data.reserveCapacity(max(Int(answer.expectedContentLength), 64_000))
-        for try await byte in bytes {
-            data.append(byte)
-            if data.count > maxBytes { bytes.task.cancel(); return nil }
-        }
-        return data
-    }
-
     /// The picture, at most `pixels` on its longer side; nil when it cannot be had or is not one.
     @concurrent static func load(_ url: URL, pixels: Int) async -> UIImage? {
         if let kept = cached(url, pixels: pixels) { return kept }
-        guard url.scheme == "https", let data = try? await data(of: url), !Task.isCancelled,
+        guard url.scheme == "https", let data = try? await session.data(of: url, upTo: maxBytes), !Task.isCancelled,
               let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,

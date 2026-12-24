@@ -43,4 +43,9 @@ struct LineOrderTests {
 
     @Test(arguments: ["IC 1 · Platform 7", "Platform 7 → 5", "A\nB · C"])
     func aLineFromLeftToRightStaysAsItIs(_ line: String) { #expect(LineOrder.line(line, isRightToLeft: false) == line) }
+
+    @Test func theArrowOfDirectionsTurnsTheWayTheLineIsRead() {
+        #expect(AppSymbol.directions(isRightToLeft: false) == "arrow.turn.up.right")
+        #expect(AppSymbol.directions(isRightToLeft: true) == "arrow.turn.up.left")
+    }
 }

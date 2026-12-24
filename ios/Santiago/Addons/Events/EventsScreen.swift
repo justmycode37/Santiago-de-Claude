@@ -36,7 +36,7 @@ struct EventsScreen: View {
                         Button { Haptics.play(.success); withAnimation(.snappy) { addons.install(.events) } } label: {
                             Text("Turn on").foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
                         }
-                            .buttonStyle(PressFade())
+                            .buttonStyle(.words)
                     }
                 }
                 .listRowBackground(Color.clear)
@@ -45,7 +45,7 @@ struct EventsScreen: View {
             if !list.isEmpty {
                 Section {
                     ForEach(list) { item in
-                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(event: item.event, km: item.km, more: item.more).padding(.vertical, 4) }
+                        NavigationLink(value: SheetRoute.event(item.event.id)) { EventRow(item: item).padding(.vertical, 4) }
                             .listRowSeparatorTint(Palette.line)
                     }
                 } header: { Text("\(list.count) events") }
@@ -82,7 +82,7 @@ struct EventsScreen: View {
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search events"))
-        .task(id: Question(query: query, date: date, order: order, tags: store.settings.eventTags, newcomer: store.settings.newcomer)) { await fill() }
+        .task(id: Question(query: query, date: date, order: order, tags: store.settings.eventTags, newcomer: store.settings.newcomer, words: [AppText.language.code, AppText.bundle.bundlePath])) { await fill() }
     }
 
     struct Item: Identifiable, Sendable {
@@ -92,11 +92,23 @@ struct EventsScreen: View {
         var more = 0
         /// When it is next, for the order: those that go on come after the dated ones.
         var day: Date
+        /// The row's lines in the app's language (`worded`): once for the list, not each time a row is drawn.
+        private(set) var when = "", place = ""
         var id: String { event.id }
 
         nonisolated init(_ event: CommunityEvent, km: Double = 0, now: Date) {
             (self.event, self.km) = (event, km)
             day = event.firstDay.map { max($0, now) } ?? .distantFuture
+        }
+
+        nonisolated func worded(withDistance: Bool = true) -> Item {
+            var item = self
+            item.when = event.whenLine
+            let venue = event.areaOnly == true ? String(localized: "Town area") : event.venue.components(separatedBy: ", ").first ?? event.venue
+            let distance: String? = !withDistance ? nil : km < 0.995 ? JourneyTimeline.distance(km * 1000) : Measurement(value: km, unit: UnitLength.kilometers).formatted(
+                .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(km < 10 ? 1 : 0)).locale(AppText.locale)))
+            item.place = [distance, venue, venue.localizedStandardContains(event.city) ? nil : event.city].compactMap(\.self).joined(separator: " · ")
+            return item
         }
     }
 
@@ -107,6 +119,9 @@ struct EventsScreen: View {
         var order: Order
         var tags: [String]
         var newcomer: Bool
+        /// The app's language and where its words are from: the rows hold theirs. (A new language writes its dates at once, and
+        /// its words come one after the other.)
+        var words: [String]
     }
 
     private func fill() async {
@@ -137,7 +152,7 @@ struct EventsScreen: View {
         case .nearest: list.sort { ($0.km, $0.day) < ($1.km, $1.day) }
         case .soonest: list.sort { ($0.day, $0.km) < ($1.day, $1.km) }
         }
-        return folded(list)
+        return folded(list).map { $0.worded() }
     }
 
     /// A series (the same name at the same pin) is one row, at the first of its dates in the list.
@@ -185,7 +200,7 @@ struct EventsScreen: View {
     }
 }
 
-extension CommunityEvent {
+nonisolated extension CommunityEvent {
     /// When it is, in the app's language; word joiners keep a line from breaking inside "11:30–12:30".
     var whenLine: String {
         let words = EventDates.text(when, locale: AppText.locale)
@@ -193,23 +208,26 @@ extension CommunityEvent {
     }
 }
 
-/// An event in a list: its picture, name, when (and how many dates follow), and where.
+/// An event in a list: its category's symbol, name, when (and how many dates follow), where, and a picture at its end if it has one.
 struct EventRow: View {
-    let event: CommunityEvent
-    var km: Double?
-    var more = 0
+    /// With its lines (`worded`).
+    let item: EventsScreen.Item
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var event: CommunityEvent { item.event }
 
     var body: some View {
         HStack(spacing: 12) {
-            if !typeSize.isAccessibilitySize {
-                EventPicture(event: event).frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5) } // (a logo on white)
-            }
+            if !typeSize.isAccessibilitySize { SearchIconView(icon: SearchIcon(symbol: event.cat.symbol)) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: event.title).font(.body.weight(.semibold)).lineLimit(2)
                 when.font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                Text(line: place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                Text(line: item.place).font(.footnote).foregroundStyle(.secondary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+            }
+            if event.imageURL != nil, !typeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+                EventPicture(event: event, points: 100).frame(width: 60, height: 60).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line, lineWidth: 0.5) } // (a logo on white)
             }
         }
         .padding(.vertical, 2)
@@ -217,16 +235,7 @@ struct EventRow: View {
     }
 
     private var when: Text {
-        let next = Text(line: event.whenLine)
-        return more > 0 ? Text("\(next) · \(Text("+\(more) dates").foregroundStyle(.secondary))") : next
-    }
-
-    private var place: String {
-        let venue = event.areaOnly == true ? String(localized: "Town area") : event.venue.components(separatedBy: ", ").first ?? event.venue
-        let distance = km.map { km in
-            km < 0.995 ? JourneyTimeline.distance(km * 1000) : Measurement(value: km, unit: UnitLength.kilometers).formatted(
-                .measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(km < 10 ? 1 : 0)).locale(AppText.locale)))
-        }
-        return [distance, venue, venue.localizedStandardContains(event.city) ? nil : event.city].compactMap(\.self).joined(separator: " · ")
+        let next = Text(line: item.when)
+        return item.more > 0 ? Text("\(next) · \(Text("+\(item.more) dates").foregroundStyle(.secondary))") : next
     }
 }

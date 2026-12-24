@@ -20,10 +20,14 @@ nonisolated enum LocationNeed: Sendable, Hashable {
 
 /// How the phone's position and compass are asked for: as little as is wanted right now, for the battery.
 nonisolated struct LocationPlan: Equatable, Sendable {
-    enum Accuracy: Sendable { case best, tenMetres, hundredMetres, kilometre }
+    /// (nothing coarser: iOS may put the app to sleep then)
+    enum Accuracy: Sendable { case best, tenMetres, hundredMetres }
     var accuracy = Accuracy.best
-    /// Metres between two fixes; nil: each as it comes.
+    /// iOS sends a fix only this many metres from the last one; nil: each as it comes. Only for the app in sight: out of sight a phone that lies
+    /// still would get none, and iOS may put the app to sleep, also in the middle of a trip (docs/live.md, "GPS and the battery").
     var filterM: Double?
+    /// iOS sends each fix, and the app itself leaves out those too close to the last one.
+    var spacing: FixSpacing?
     var runs = true
     var compass = false
 
@@ -37,12 +41,11 @@ nonisolated struct LocationPlan: Equatable, Sendable {
         let rests = needs.contains(.recordAtRest)
         switch tracking {
         case .precise: return LocationPlan(compass: compass)
-        case .ride: return LocationPlan(accuracy: .tenMetres, filterM: 15, compass: compass)
-        case .coarse where !rests: return LocationPlan(accuracy: .kilometre, filterM: 500, compass: compass)
+        case .ride: return LocationPlan(accuracy: .tenMetres, spacing: .ride, compass: compass)
+        case .coarse where !rests: return LocationPlan(accuracy: .hundredMetres, spacing: .coarse, compass: compass)
         case .off, .coarse: break
         }
-        // (no filter by distance: with one, no fix comes while you stay, and iOS may put the app to sleep before the day's time is up. What
-        // comes instead costs next to nothing: `SportStore` looks at one in half a minute.)
+        // (`SportStore` has a spacing of its own: it looks at one in half a minute)
         guard isInFront else { return rests ? LocationPlan(accuracy: .hundredMetres) : LocationPlan(runs: false) }
         if !isSettled || !needs.isDisjoint(with: [.map, .way, .camera, .measure]) { return LocationPlan(compass: compass) }
         return LocationPlan(accuracy: .hundredMetres, filterM: 25, compass: compass)
@@ -54,4 +57,27 @@ nonisolated struct LocationPlan: Equatable, Sendable {
     /// A fix good enough to go on with less, or no better one to be had.
     static func isSettled(accuracy: Double, waited: TimeInterval) -> Bool { (accuracy >= 0 && accuracy <= settledM) || waited > settleS }
     static let settledM = 30.0, settleS = 30.0
+}
+
+/// Which fixes are worth looking at: one so far from the last one, or so long after it.
+nonisolated struct FixSpacing: Equatable, Sendable {
+    var metres: Double
+    var seconds: Double
+
+    /// On a train. While it stands one still comes before the trip goes on by the timetable (`TrackTuning.rideStaleMs`).
+    static let ride = FixSpacing(metres: 15, seconds: 10)
+    /// Before the trip, and without "Precise Location".
+    static let coarse = FixSpacing(metres: 500, seconds: 60)
+}
+
+/// Leaves out the fixes nobody needs, so that they cost no more than with a filter of iOS's.
+nonisolated struct FixSieve: Sendable {
+    private var last: (at: LatLon, time: Double)?
+
+    /// - Parameter time: when it was taken, in seconds
+    mutating func passes(_ at: LatLon, time: Double, _ spacing: FixSpacing?) -> Bool {
+        if let spacing, let last, (0..<spacing.seconds).contains(time - last.time), last.at.metres(to: at) < spacing.metres { return false }
+        last = (at, time)
+        return true
+    }
 }

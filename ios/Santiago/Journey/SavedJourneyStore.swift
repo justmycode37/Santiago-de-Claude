@@ -9,7 +9,7 @@ final class SavedJourneyStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        log = SavedJourneyLog(data: defaults.data(forKey: SavedJourneyLog.key))
+        log = SavedJourneyLog.read(defaults)
     }
 
     /// What is written goes by the earlier of the app's clock and the phone's: a simulated later day hides journeys, but drops none.

@@ -253,8 +253,9 @@ final class ExploreTests: XCTestCase {
 
     /// A poor network: what waits can be read after a while, and no late answer takes it away while the page is in front.
     func testALateAnswerLeavesTheRow() async {
-        let store = ExploreStore(patience: .milliseconds(50)) { [data] in data }
+        let store = ExploreStore(patience: .seconds(3600)) { [data] in data }
         var before: [String] = [], isGrey = false
+        store.wait = { _ in while !isGrey { try? await Task.sleep(for: .milliseconds(5)) } } // (over once the grey rows have been seen)
         let ask: ExploreStore.Ask = { s, _, _ in
             isGrey = isGrey || store.today.contains(where: \.isAsked)
             while store.today.contains(where: \.isAsked) { try await Task.sleep(for: .milliseconds(5)) }

@@ -14,7 +14,7 @@ final class OperatorTexts {
 
     private struct Key: Hashable { var text: String, to: String }
     private enum State { case translated(String), needsLanguages, asWritten }
-    private var known: [Key: State] = [:]
+    private var known = Limited<Key, State>(300)
     /// Being translated: the same notice stands on many rows, and whoever asks meanwhile waits for the one answer.
     @ObservationIgnored private var coming: [Key: Task<Void, Never>] = [:]
     @ObservationIgnored private let translator: Translator
@@ -102,7 +102,7 @@ struct OperatorText: View {
         Button(action: action) {
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.accentInk).frame(minHeight: 44).contentShape(Rectangle())
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(.words)
         .padding(.vertical, -6) // (a finger's height, without the room for it)
     }
 }

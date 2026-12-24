@@ -219,6 +219,32 @@ struct MapHostTests {
         #expect(host.showsFlat && seen() == before.filter { $0.key != way })
     }
 
+    /// Under the world in 3D the way behind a traveller goes on every second: the flat map gets it when it is seen again.
+    @Test func aWayThatMovesOutOfSightIsBroughtLater() async throws {
+        #expect(await until { !drawn([]).isEmpty })
+        func show(_ share: Double) { layer.surface.setShapes([line("way", .journey) { $0.trim = 0...share }]) }
+        show(0.2)
+        let way = try #require(layer.surface.shapes["way"])
+        /// Where the line ends that MapLibre has.
+        func end() -> Double? {
+            guard let id = (way.layers.first as? MLNLineStyleLayer)?.sourceIdentifier, let source = host.view.map.style?.source(withIdentifier: id) as? MLNShapeSource,
+                  let drawn = source.shape as? MLNPolyline, drawn.pointCount > 0 else { return nil }
+            return drawn.coordinates[Int(drawn.pointCount) - 1].longitude
+        }
+        func ends(at share: Double) -> Bool {
+            guard case .line(let all) = way.shape.geometry, let want = MapOutline.part(of: all, 0...share).last, let end = end() else { return false }
+            return abs(end - want.longitude) < 1e-9
+        }
+        show(0.3)
+        #expect(!way.isBehind && ends(at: 0.3))
+        host.showsFlat = false
+        #expect(!way.isBehind)
+        show(0.4)
+        #expect(way.isBehind && way.shape.trim == 0...0.4 && ends(at: 0.3))
+        host.showsFlat = true
+        #expect(!way.isBehind && ends(at: 0.4))
+    }
+
     /// On satellite pictures every name is white, whatever colour it has on the map.
     @Test func namesAreWhiteOnPictures() {
         let stop = MapNameStyle(ink: 0x176B87, darkInk: 0x65B5CE)
@@ -361,6 +387,52 @@ struct MapHostTests {
         #expect(layer.surface.shapes["way"]?.layers.count == 2, "an area with its edge")
     }
 
+    /// Signs of two layers on one spot: the more important one is there, and only it can be tapped. Nearer both are.
+    @Test func ofTwoSignsOnEachOtherOneIsThere() async throws {
+        #expect(await until { layer.settled > 0 })
+        let other = Layer()
+        model.add(other)
+        func sign(_ id: String, _ at: CLLocationCoordinate2D, _ importance: Double) -> MapMarker { marker(id, at) { ($0.band, $0.importance, $0.rank) = (.places, importance, .place) } }
+        layer.surface.setMarkers([sign("bar", Self.hb, 5)])
+        other.surface.setMarkers([sign("bike", Self.c(8.5403, 47.3779), 0)])
+        let bar = try #require(layer.surface.markers["bar"]), bike = try #require(other.surface.markers["bike"])
+        #expect(await until { bike.isThere && bike.view != nil })
+        #expect(!bar.isThere && bar.spoken == nil)
+        model.setCamera(zoom: 19, duration: 0)
+        #expect(await until { bar.isThere && bike.isThere && bar.view != nil })
+        model.remove(other)
+    }
+
+    /// Land hides the more important one of two signs on one spot: the other is there.
+    @Test func aSignBehindLandLeavesItsRoom() async throws {
+        #expect(await until { layer.settled > 0 })
+        let world = World("one"), hill = Self.c(8.5403, 47.3779)
+        world.land = { abs($0.longitude - hill.longitude) < 1e-5 }
+        host.world = world
+        model.setCamera(pitch: 50, duration: 0)
+        #expect(await until { host.frame.pitch > 40 })
+        func sign(_ id: String, _ at: CLLocationCoordinate2D, _ importance: Double) -> MapMarker { marker(id, at) { ($0.band, $0.importance, $0.rank) = (.places, importance, .place) } }
+        layer.surface.setMarkers([sign("bar", Self.hb, 5), sign("bike", hill, 0)])
+        let bar = try #require(layer.surface.markers["bar"]), bike = try #require(layer.surface.markers["bike"])
+        #expect(await until { bar.isThere && bar.view != nil })
+        #expect(!bike.isThere)
+        host.world = nil
+    }
+
+    /// No sign on who the map is from; it comes when the map is moved on.
+    @Test func noSignLiesOnTheCredit() async throws {
+        #expect(await until { layer.settled > 0 })
+        let credit = host.view.credit
+        #expect(!credit.isHidden && credit.bounds.width > 20)
+        let under = host.view.coordinate(at: CGPoint(x: credit.frame.midX, y: credit.frame.midY))
+        layer.surface.setMarkers([marker("bar", under) { ($0.band, $0.rank) = (.places, .place) }, marker("cafe", Self.hb) { ($0.band, $0.rank) = (.places, .place) }])
+        let bar = try #require(layer.surface.markers["bar"]), cafe = try #require(layer.surface.markers["cafe"])
+        #expect(await until { cafe.isThere })
+        #expect(!bar.isThere)
+        model.setCamera(center: under, duration: 0)
+        #expect(await until { bar.isThere })
+    }
+
     @Test func markersFollowTheZoom() async throws {
         layer.surface.setMarkers([marker("near") { $0.zooms = ZoomSpan(from: 16) }, marker("icon") { $0.scale = ZoomCurve([(15, 0.5), (17, 1)]); $0.fade = ZoomCurve([(15, 0.4), (17, 1)]) }])
         let near = try #require(layer.surface.markers["near"]), icon = try #require(layer.surface.markers["icon"])
@@ -380,6 +452,45 @@ struct MapHostTests {
         let trip = [Self.c(8.50, 47.36), Self.c(8.58, 47.40)]
         model.fit(trip, maxZoom: 17)
         #expect(await until { trip.map(at).allSatisfy { CGRect(x: 0, y: 60, width: 402, height: 414).contains($0) } })
+    }
+
+    /// What was fitted before the sheet came up is fitted again to what is left; not once a finger has moved the map.
+    @Test func aFitGoesOnWithTheSheet() async {
+        #expect(await until { layer.settled > 0 })
+        model.insets = UIEdgeInsets(top: 60, left: 0, bottom: 20, right: 0)
+        let trip = [Self.c(8.50, 47.30), Self.c(8.52, 47.44)]
+        model.fit(trip, maxZoom: 17)
+        #expect(model.shows(trip, maxZoom: 17) && !model.shows([Self.c(8.50, 47.30), Self.c(8.9, 47.44)], maxZoom: 17))
+        model.insets.bottom = 480
+        #expect(await until { model.shows(trip, maxZoom: 17) })
+        let moves = model.moves
+        model.gesture(.pan)
+        #expect(model.moves == moves + 1)
+    }
+
+    /// The first position comes when the map sleeps: it is woken for a picture of the place, and sleeps on. Not where the world covers it, which would
+    /// have no land there yet.
+    @Test(arguments: [false, true]) func theFirstPositionWakesAMapThatSleeps(inWorld: Bool) async {
+        let name = "map-host-tests-first-\(inWorld)", defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = MapModel(defaults: defaults), host = model.hostView()
+        host.dozes = .milliseconds(20)
+        host.view.frame = screen.bounds
+        screen.addSubview(host.view)
+        screen.layoutIfNeeded()
+        model.isAway = true
+        #expect(await until { host.view.map.isHidden && model.isAsleep })
+        if inWorld {
+            host.world = World("world")
+            host.showsFlat = false
+        }
+        model.located(Self.hb)
+        #expect(host.view.map.isHidden == inWorld && model.isAsleep, "for the layers it sleeps on")
+        #expect(abs(host.frame.center.latitude - Self.hb.latitude) < 1e-4 && abs(host.frame.zoom - 15) < 0.05)
+        #expect(await until { host.view.map.isHidden })
+        model.located(Self.c(8.55, 47.38))
+        #expect(host.view.map.isHidden, "only the first one moves it")
     }
 
     @Test func whoTheMapIsFromStandsAboveWhateverCoversIt() async {

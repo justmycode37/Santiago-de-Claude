@@ -99,6 +99,39 @@ import XCTest
         XCTAssertEqual(shown(m), "live", "without one later: the stops of before")
     }
 
+    func testAfterAFailureItIsAskedAtOnce() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await boards.fail(true)
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(shown(m), "unavailable")
+        await boards.fail(false)
+        await m.refresh(near: bern, directory: stops)
+        XCTAssertEqual(shown(m), "unavailable", "it was asked only just now")
+        await m.refresh(near: bern, directory: stops, after: m.backAfter)
+        XCTAssertEqual(shown(m), "live")
+        XCTAssertEqual(m.backAfter, NearbyDepartures.justS, "an answer that has only just come is not asked for again")
+    }
+
+    func testTryAgainLooksForItUntilTheAnswerIsThere() async {
+        let m = NearbyDepartures(now: { [unowned self] in time }, ask: { [boards] _ in try await boards.ask() })
+        await boards.fail(true)
+        await m.refresh(near: bern, directory: stops)
+        await boards.fail(false)
+        await boards.hold(true)
+        let again = Task { await m.again(m.stops[0], near: nil, directory: stops) }
+        while await boards.count == 0 { await Task.yield() }
+        XCTAssertEqual(shown(m), "loading")
+        await boards.answer()
+        await again.value
+        XCTAssertEqual(shown(m), "live")
+        await boards.hold(false)
+        await boards.fail(true)
+        time += 3600 * 5
+        await m.refresh(near: nil, directory: stops, force: true)
+        await m.again(m.stops[0], near: nil, directory: stops)
+        XCTAssertEqual(shown(m), "unavailable", "no answer again")
+    }
+
     /// Whether the page is drawn again while `body` runs.
     private func isDrawnAgain(_ m: NearbyDepartures, _ body: () async -> Void) async -> Bool {
         nonisolated final class Flag: @unchecked Sendable { var on = false }

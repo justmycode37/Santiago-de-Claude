@@ -74,7 +74,9 @@ final class ExploreStore {
     @ObservationIgnored private var front: [String: Set<String>] = [:]
     private let read: () async -> ExploreData
     /// So long a row waits in grey for its answer; then it can be read and tapped without.
-    private let patience: Duration
+    @ObservationIgnored var patience: Duration
+    /// Lets that time pass; a test says itself when it is over.
+    @ObservationIgnored var wait: (ContinuousClock.Instant) async -> Void = { try? await Task.sleep(until: $0) }
 
     init(patience: Duration = .seconds(4), read: @escaping () async -> ExploreData = { await ExploreData.bundled.value }) { (self.patience, self.read) = (patience, read) }
 
@@ -203,7 +205,7 @@ final class ExploreStore {
             guard !unknown.isEmpty || !areas.isEmpty else { return list }
             left -= some.count
             let waiting = open.isEmpty ? nil : Task {
-                try? await Task.sleep(until: patient)
+                await wait(patient)
                 guard !Task.isCancelled else { return }
                 show(list)
                 front[day, default: []].formUnion(open)

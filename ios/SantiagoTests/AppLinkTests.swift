@@ -135,6 +135,16 @@ struct AppLinkTests {
         #expect(s.lastStop == nil && s.board(of: "8507000") == nil && s.told != nil)
     }
 
+    /// Two widgets write in two processes: none may write back what it read of the others.
+    @Test nonisolated func twoWidgetsAtOnceLoseNoBoard() {
+        for _ in 0..<20 {
+            let s = OutsideStore(defaults: UserDefaults(suiteName: "outside-tests-\(UUID().uuidString)")!), uics = ["8507000", "8507100", "8503000"]
+            s.defaults.set(Data("{}".utf8), forKey: "outside.boards.v1") // (all in one, as the first builds had them)
+            DispatchQueue.concurrentPerform(iterations: uics.count) { s.keep(KeptBoard(tried: .now), of: uics[$0]) }
+            #expect(uics.allSatisfy { s.board(of: $0) != nil } && s.defaults.object(forKey: "outside.boards.v1") == nil)
+        }
+    }
+
     @Test func onlyTheNewestBoardsAreKept() {
         let s = store(), t = Date(timeIntervalSince1970: 1_800_000_000)
         for i in 0..<9 { s.keep(KeptBoard(tried: t.addingTimeInterval(Double(i))), of: "\(8_507_000 + i)") }

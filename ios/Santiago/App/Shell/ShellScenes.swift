@@ -49,6 +49,18 @@ enum ShellScenes {
         },
         "map-layers": { app, _ in app.page = .map; app.showMapLayers = true },
         "stations": { app, _ in app.page = .now; app.open(.stations3D) },
+        // what the journeys and the search say at once: over Now, or notices:map over the map's sheet
+        "notices": { app, at in
+            SearchScenes.fill()
+            app.page = at == "map" ? .map : .now
+            if at == "map" { SearchScenes.store?.dropPin(at: .init(latitude: 46.9512, longitude: 7.4386)) }
+            guard let store = SearchScenes.store, let place = store.saved.favs.first else { return }
+            for _ in 0..<8 { // (each goes by itself: both are said again, for a picture at any moment)
+                app.journeys.say(SavedJourneyLog.Message.over, nil)
+                store.removeSaved(place)
+                try? await Task.sleep(for: .seconds(5))
+            }
+        },
         // the keyboard over an opened page
         "stations-typing": { app, _ in
             app.page = .now

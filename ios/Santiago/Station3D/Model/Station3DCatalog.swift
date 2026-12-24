@@ -42,17 +42,36 @@ nonisolated enum Station3DCatalog {
         func key(named name: String) -> String? { names[Station3DCatalog.fold(name)] }
     }
 
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var current: Index?
+    /// The lists, read from disk by whoever needs them first.
+    final class Shelf: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current: Index?
+        private let read: @Sendable () -> Lists
+        init(read: @escaping @Sendable () -> Lists) { self.read = read }
 
-    static var index: Index {
-        lock.withLock {
-            if let current { return current }
-            let i = Index(read(refreshedFile) ?? bundled())
-            current = i
-            return i
+        var index: Index {
+            lock.withLock {
+                if let current { return current }
+                let i = Index(read())
+                current = i
+                return i
+            }
         }
+        /// The lists if they are read by now: for the main actor, which does not wait for them.
+        var ready: Index? {
+            guard lock.try() else { return nil }
+            defer { lock.unlock() }
+            return current
+        }
+        /// Reads them, off the main actor, before something on it needs them.
+        @concurrent func warm() async { _ = index }
+        func put(_ i: Index) { lock.withLock { current = i } }
     }
+    private static let shelf = Shelf { read(refreshedFile) ?? bundled() }
+
+    static var index: Index { shelf.index }
+    static var ready: Index? { shelf.ready }
+    static func warm() async { await shelf.warm() }
 
     static var entries: [Entry] { index.lists.models }
 
@@ -79,8 +98,7 @@ nonisolated enum Station3DCatalog {
     }
 
     /// The model's key for a station id, UIC number, model key or name; nil when the station has no model.
-    static func modelKey(for station: String) -> String? {
-        let i = index
+    static func modelKey(for station: String, in i: Index = Station3DCatalog.index) -> String? {
         if i.keys.contains(station) { return station }
         if let u = uic(of: station) { return i.lists.uics[u] }
         return i.key(named: station)
@@ -97,9 +115,9 @@ nonisolated enum Station3DCatalog {
     /// What the 3D view can show of a station: its model, else its layout.
     static func viewKey(for station: String) -> String? { modelKey(for: station) ?? layoutKey(for: station) }
 
-    static func entry(for station: String) -> Entry? {
-        guard let key = modelKey(for: station) else { return nil }
-        return entries.first { $0.key == key }
+    static func entry(for station: String, in i: Index = Station3DCatalog.index) -> Entry? {
+        guard let key = modelKey(for: station, in: i) else { return nil }
+        return i.lists.models.first { $0.key == key }
     }
 
     static func fold(_ s: String) -> String {
@@ -124,7 +142,9 @@ nonisolated enum Station3DCatalog {
         return read(url) ?? Lists()
     }
 
-    private static var refreshedFile: URL { Station3DLoader.defaultDirectory.appendingPathComponent("index.json") }
+    /// (beside the stations' files)
+    static let fileName = "index.json"
+    private static var refreshedFile: URL { Station3DLoader.defaultDirectory.appendingPathComponent(fileName) }
 
     /// Reads the site's lists when ours are a week old. A model we have no name for yet is found by its number.
     @concurrent
@@ -139,7 +159,7 @@ nonisolated enum Station3DCatalog {
               let lists = merged(uics: uics, layouts: layouts, into: index.lists), let data = try? JSONEncoder().encode(lists) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
-        lock.withLock { current = Index(lists) }
+        shelf.put(Index(lists))
     }
 
     /// The site's lists, checked: keys and numbers of the right form only (they become file names).
