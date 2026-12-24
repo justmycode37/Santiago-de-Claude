@@ -285,7 +285,6 @@ struct RoundButton: View {
     private let label: LocalizedStringKey
     private let look: Look
     private let haptic: Haptic?
-    private let floats: Bool
     private let action: () -> Void
 
     /// - Parameter floats: over what scrolls under it (`.ps-head.bare`)

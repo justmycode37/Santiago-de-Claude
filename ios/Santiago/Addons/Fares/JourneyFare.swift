@@ -127,7 +127,8 @@ struct JourneyFare: View {
                 isAsking = false
             }
             let kept = fares.findConfirmed(id: trip.id)
-            func price(_ known: Double?, isShown: Bool) -> Double? { isShown ? typed.map(FareInput.amount) ?? known : known }
+            let amount = typed.map { FareInput.amount($0) }
+            func price(_ known: Double?, isShown: Bool) -> Double? { isShown ? amount ?? known : known }
             let outcome = fares.confirm(from: trip.from, to: trip.to, departure: trip.departure, signature: trip.signature,
                                         fare: price(kept.map(\.fare) ?? quote?.full, isShown: !half), halfFare: price(kept.map(\.halfFare) ?? quote?.halfFare, isShown: half))
             if outcome != .unavailable { typed = nil }
