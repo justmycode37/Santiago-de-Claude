@@ -39,7 +39,7 @@ private struct SportAreaContent: View {
         if sport == .ski {
             Text(verbatim: SportText.season(AppClock.now)).font(.subheadline)
         }
-        if store.saysItMeasures(app.location) { SportMeasuringRow(store: store) }
+        if store.saysItMeasures(app.location) { SportMeasuringRow(store: store) } else if store.saysItEnded(app.location) { SportMeasuringEnded(store: store) }
         OutdoorFacts(facts: [
             .init(id: "lifts", label: "Lifts", value: "\(lifts.count)"),
             .init(id: "places", label: "Places", value: "\(area.places.count)"),
@@ -150,6 +150,8 @@ private struct SportAreaContent: View {
 extension SportStore {
     /// Your speed is measured right now, or would be had you not stopped it.
     func saysItMeasures(_ location: LocationService) -> Bool { location.isPrecise && (watching != .off || isStoppedToday) }
+    /// It ended by itself.
+    func saysItEnded(_ location: LocationService) -> Bool { location.isPrecise && hasEnded }
 }
 
 /// That your speed is measured, also with the phone locked, and how to stop it: what the blue sign in the status bar is there for.
@@ -164,11 +166,24 @@ struct SportMeasuringRow: View {
                 Text(isStopped ? "Your speed is not measured today" : isSki ? "Measuring your skiing speed" : "Measuring your riding speed")
                     .font(.subheadline.weight(.semibold))
                 Text(isStopped ? (isSki ? "You stopped it. It starts again tomorrow in a ski area." : "You stopped it. It starts again tomorrow in a bike area.")
-                    : "Also with your iPhone locked, until you leave the area. Kept only on this device.")
+                    : "Also with your iPhone locked, until you leave the area or nothing is measured for a while. Kept only on this device.")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             Button(isStopped ? "Measure again" : "Stop measuring") { if isStopped { store.measureAgain() } else { store.stopMeasuring() } }.buttonStyle(.chip())
+        }
+    }
+}
+
+/// That measuring ended by itself, on an area's card.
+struct SportMeasuringEnded: View {
+    let store: SportStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Measuring your speed has ended: nothing was measured for a while.")
+                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Measure again") { store.measureAgain() }.buttonStyle(.chip())
         }
     }
 }

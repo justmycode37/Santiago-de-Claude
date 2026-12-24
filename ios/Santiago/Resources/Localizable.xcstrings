@@ -5307,24 +5307,24 @@
         }
       }
     },
-    "Also with your iPhone locked, until you leave the area. Kept only on this device.": {
+    "Also with your iPhone locked, until you leave the area or nothing is measured for a while. Kept only on this device.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auch bei gesperrtem iPhone, bis Sie das Gebiet verlassen. Nur auf diesem Gerät gespeichert."
+            "value": "Auch bei gesperrtem iPhone, bis Sie das Gebiet verlassen oder eine Weile nichts gemessen wird. Nur auf diesem Gerät gespeichert."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Même iPhone verrouillé, jusqu’à ce que vous quittiez le domaine. Conservé uniquement sur cet appareil."
+            "value": "Même iPhone verrouillé, jusqu’à ce que vous quittiez le domaine ou que rien ne soit mesuré pendant un moment. Conservé uniquement sur cet appareil."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Anche con l’iPhone bloccato, finché non lasci il comprensorio. Conservato solo su questo dispositivo."
+            "value": "Anche con l’iPhone bloccato, finché non lasci il comprensorio o per un po’ non viene misurato nulla. Conservato solo su questo dispositivo."
           }
         }
       }
@@ -20167,24 +20167,24 @@
         }
       }
     },
-    "If you switch on speed tracking in the Ski areas or Mountain biking add-on, your position is also read with the screen locked while you are in such an area. That ends when you leave it, when nothing was measured for a while, or when you stop it on the area’s card or here.": {
+    "If you switch on speed tracking in the Ski areas or Mountain biking add-on, your position is also read with the screen locked while you are in or near such an area (up to about 2 km). That begins with the app open, or while you follow a journey, but not between 23:00 and 6:00 unless you tap “Measure again”. It ends when you leave the area, when you stop it on the area’s card or here, and otherwise at the latest 3 hours after the last run or trail that was measured, or 60 minutes after you last opened the app if that is later. Before the first one, the 60 minutes start again when you move more than 1 km in the area or climb.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn Sie im Add-on «Skigebiete» oder «Mountainbike» die Tempomessung einschalten, wird Ihre Position auch bei gesperrtem Bildschirm gelesen, solange Sie in einem solchen Gebiet sind. Das endet, wenn Sie es verlassen, wenn eine Weile nichts gemessen wurde oder wenn Sie es auf der Infokarte des Gebiets oder hier beenden."
+            "value": "Wenn Sie im Add-on «Skigebiete» oder «Mountainbike» die Tempomessung einschalten, wird Ihre Position auch bei gesperrtem Bildschirm gelesen, solange Sie in einem solchen Gebiet oder in dessen Nähe sind (bis etwa 2 km). Das beginnt bei geöffneter App oder während Sie eine Reise mitverfolgen, aber nicht zwischen 23:00 und 6:00 Uhr, ausser Sie tippen auf «Wieder messen». Es endet, wenn Sie das Gebiet verlassen, wenn Sie es auf der Infokarte des Gebiets oder hier beenden, und sonst spätestens 3 Stunden nach der letzten gemessenen Piste oder dem letzten gemessenen Trail oder, falls das später ist, 60 Minuten nachdem Sie die App zuletzt geöffnet haben. Vor der ersten Messung beginnen die 60 Minuten neu, wenn Sie sich im Gebiet mehr als 1 km bewegen oder aufsteigen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si vous activez la mesure de la vitesse dans l’extension « Domaines skiables » ou « VTT », votre position est aussi lue lorsque l’écran est verrouillé tant que vous êtes dans un tel domaine. Cela prend fin quand vous le quittez, quand rien n’a été mesuré pendant un moment, ou quand vous l’arrêtez sur la fiche du domaine ou ici."
+            "value": "Si vous activez la mesure de la vitesse dans l’extension « Domaines skiables » ou « VTT », votre position est aussi lue lorsque l’écran est verrouillé tant que vous êtes dans un tel domaine ou à proximité (jusqu’à environ 2 km). Cela commence lorsque l’app est ouverte ou pendant que vous suivez un trajet, mais pas entre 23 h et 6 h, sauf si vous touchez « Mesurer à nouveau ». Cela prend fin quand vous quittez le domaine, quand vous l’arrêtez sur la fiche du domaine ou ici, et sinon au plus tard 3 heures après la dernière piste ou le dernier sentier mesuré, ou 60 minutes après la dernière ouverture de l’app si c’est plus tard. Avant la première mesure, les 60 minutes recommencent quand vous parcourez plus de 1 km dans le domaine ou que vous montez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se attivi la misurazione della velocità nell’estensione «Comprensori sciistici» o «Mountain bike», la tua posizione viene letta anche a schermo bloccato finché sei in un comprensorio di questo tipo. Finisce quando lo lasci, quando per un po’ non è stato misurato nulla, o quando la interrompi sulla scheda del comprensorio o qui."
+            "value": "Se attivi la misurazione della velocità nell’estensione «Comprensori sciistici» o «Mountain bike», la tua posizione viene letta anche a schermo bloccato finché sei in un comprensorio di questo tipo o nelle vicinanze (fino a circa 2 km). Inizia con l’app aperta o mentre segui un viaggio, ma non tra le 23:00 e le 6:00, a meno che tu non tocchi «Misura di nuovo». Finisce quando lasci il comprensorio, quando la interrompi sulla scheda del comprensorio o qui, e altrimenti al più tardi 3 ore dopo l’ultima pista o l’ultimo sentiero misurato, oppure 60 minuti dopo l’ultima apertura dell’app, se è più tardi. Prima della prima misurazione, i 60 minuti ripartono quando ti sposti di più di 1 km nel comprensorio o sali."
           }
         }
       }
@@ -24588,6 +24588,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "La tua velocità con gli sci viene misurata"
+          }
+        }
+      }
+    },
+    "Measuring your speed has ended: nothing was measured for a while.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Tempomessung ist beendet: Eine Weile wurde nichts gemessen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La mesure de votre vitesse est terminée : rien n’a été mesuré pendant un moment."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La misurazione della velocità è terminata: per un po’ non è stato misurato nulla."
           }
         }
       }
