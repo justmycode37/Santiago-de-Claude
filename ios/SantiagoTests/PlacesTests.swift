@@ -220,4 +220,19 @@ final class PlacesTests: XCTestCase {
         XCTAssertThrowsError(try PlaceParsing.index(index(version: "abc", tile: "../../../Library/Preferences/x")))
         XCTAssertThrowsError(try PlaceParsing.index(index(version: "index.json", tile: "3-1-2")))
     }
+
+    /// "Events and places" is on and none is there: why, one reason at a time.
+    func testWhyTheMapShowsNone() {
+        func hint(trip: Bool = false, hidden: [String] = MapGroup.defaultHidden, events: Bool = true, places: Bool = true, zoom: Double = 14) -> OverlayHint? {
+            OverlayHint(showsTrip: trip, hidden: hidden, events: events, places: places, zoom: zoom)
+        }
+        let all = MapGroup.allCases.map(\.rawValue)
+        XCTAssertNil(hint())
+        XCTAssertNil(hint(zoom: PlaceLayout.minZoom))
+        XCTAssertEqual(hint(zoom: 12.4), .zoom)
+        XCTAssertEqual(hint(hidden: all, zoom: 9), .noKind)
+        XCTAssertEqual(hint(trip: true, hidden: all, zoom: 9), .trip)
+        XCTAssertEqual(hint(hidden: ["events"], places: false), .noKind, "only the add-on whose kind is off is there")
+        XCTAssertNil(hint(hidden: all.filter { $0 != "water" }, events: false))
+    }
 }

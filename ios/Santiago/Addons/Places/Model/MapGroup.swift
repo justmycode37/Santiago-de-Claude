@@ -105,3 +105,29 @@ nonisolated enum PlaceGlyph {
         "bin": "trash.fill", "briefcase": "briefcase.fill",
     ]
 }
+
+/// Why "Events and places" is on and the map shows none, in this order (src/app/overlays.ts `toggleOverlays`).
+nonisolated enum OverlayHint: Equatable {
+    /// A trip is on show, which has the map to itself.
+    case trip
+    /// No kind of them is switched on.
+    case noKind
+    /// The map is too far out.
+    case zoom
+
+    /// - Parameters:
+    ///   - hidden: the groups switched off (`Settings.mapHidden`)
+    ///   - events, places: which of the two add-ons is on
+    init?(showsTrip: Bool, hidden: [String], events: Bool, places: Bool, zoom: Double) {
+        let isThere = MapGroup.allCases.contains { ($0 == .events ? events : places) && !hidden.contains($0.rawValue) }
+        if showsTrip { self = .trip } else if !isThere { self = .noKind } else if zoom < PlaceLayout.minZoom { self = .zoom } else { return nil }
+    }
+
+    var text: String {
+        switch self {
+        case .trip: String(localized: "Events and places come back when you close the journey.")
+        case .noKind: String(localized: "Nothing is switched on for events and places in Settings › Add-ons.")
+        case .zoom: String(localized: "Zoom into a town or neighbourhood to see events and places.")
+        }
+    }
+}

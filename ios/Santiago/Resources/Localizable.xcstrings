@@ -15249,6 +15249,28 @@
         }
       }
     },
+    "Events and places come back when you close the journey.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anlässe und Orte erscheinen wieder, wenn Sie die Verbindung schliessen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les événements et les lieux réapparaissent quand vous fermez le trajet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eventi e luoghi tornano quando chiudi il viaggio."
+          }
+        }
+      }
+    },
     "Events at this map pin": {
       "localizations": {
         "de": {
@@ -29719,6 +29741,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Qui non c’è nulla"
+          }
+        }
+      }
+    },
+    "Nothing is switched on for events and places in Settings › Add-ons.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Einstellungen › Add-ons ist für Anlässe und Orte nichts eingeschaltet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n’est activé pour les événements et les lieux dans Réglages › Extensions."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per eventi e luoghi non è attivato niente in Impostazioni › Estensioni."
           }
         }
       }
@@ -54985,6 +55029,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ingrandisci per vedere i percorsi qui, o cercane uno."
+          }
+        }
+      }
+    },
+    "Zoom into a town or neighbourhood to see events and places.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoomen Sie auf eine Ortschaft oder ein Quartier, um Anlässe und Orte zu sehen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoomez sur une localité ou un quartier pour voir les événements et les lieux."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingrandisci una città o un quartiere per vedere eventi e luoghi."
           }
         }
       }
