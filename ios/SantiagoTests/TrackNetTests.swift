@@ -150,13 +150,14 @@ nonisolated struct TrackNetTests {
             // (the camera that goes with it glides over)
             if let eye { #expect(LiveGeo.distM(eye, x.eye) < 45) }
             (was, eye) = (now, x.eye)
-            if x.hop.standing { stood = x.coordinate }
+            if x.hop.standing || x.f >= 1 { stood = x.coordinate }
         }
         return (changes, stood)
     }
 
-    /// Another platform on the way there, or once it stands: until then the train is on the way it was first seen on, and it never goes sideways.
-    @Test(arguments: [1500, 1000, 600, 400, 100, nil] as [Double?]) func anotherPlatformIsNoLeap(metres: Double?) throws {
+    /// Another platform on the way there, or once it stands: until then the train is on the way it was first seen on, and it never goes sideways. `goesOn`: false for one that ends there, of which no answer says
+    /// that it stands.
+    @Test(arguments: [1500, 1000, 600, 400, 100, nil] as [Double?], [true, false]) func anotherPlatformIsNoLeap(metres: Double?, goesOn: Bool) throws {
         let w = try #require(Self.world)
         var n = 0, changed = 0
         for (name, hop) in w.hops where !hop.standing && Self.isBern(hop.to) && hop.onward != nil {
@@ -164,6 +165,7 @@ nonisolated struct TrackNetTests {
             var v = hop
             (v.dep, v.arr) = (0, len / 20)
             (v.onward!.dep, v.onward!.arr) = (v.arr + 60, v.arr + 360)
+            if !goesOn { v.onward = nil }
             let a = w.net.lay(v)
             guard let end = a.way?.path?.line.points.last else { continue }
             for stop in Self.platforms(w) {
@@ -188,6 +190,20 @@ nonisolated struct TrackNetTests {
     /// One boarding point for each track of Bern that is led to.
     private static func platforms(_ w: World) -> [CLLocationCoordinate2D] {
         led(w).reduce(into: [CLLocationCoordinate2D]()) { all, l in if !all.contains(where: { LiveGeo.distM($0, l.stop) < 6 }) { all.append(l.stop) } }.prefix(6).map { $0 }
+    }
+
+    /// However far away: gone here, then there, and the camera with it.
+    @Test func farAwayItIsNoLeapEither() throws {
+        let a = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44), b = LiveGeo.offset(a, east: 400, north: 0), paths = HopPaths()
+        func stands(_ c: CLLocationCoordinate2D) -> VehicleHop { VehicleHop(from: c, to: c, dep: 0, arr: 0, nextSeq: 2, point: c, mode: .rail) }
+        var s = VehicleMotion.show(nil, answer: stands(a), at: 0, dt: 0, paths: paths), seen: [Double] = []
+        for t in stride(from: 0.05, to: 2, by: 0.05) {
+            let was = s
+            s = VehicleMotion.show(s, answer: stands(b), at: t, dt: 0.05, paths: paths)
+            if LiveGeo.distM(was.coordinate, s.coordinate) > 1 { #expect(s.strength < 0.01 && LiveGeo.distM(s.eye, b) < 0.1) }
+            seen.append(s.strength)
+        }
+        #expect(LiveGeo.distM(s.coordinate, b) < 0.1 && seen.last == 1 && seen.filter { $0 < 0.01 }.count == 1)
     }
 
     /// The part of a way sent for another view may be a stub round the train, or reach less far than what is led.

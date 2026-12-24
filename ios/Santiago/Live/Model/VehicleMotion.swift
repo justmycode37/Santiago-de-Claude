@@ -279,8 +279,8 @@ nonisolated enum VehicleMotion {
     }
 
     static let glideS = 3.0, jumpS = 60.0
-    /// How long a train takes to go and to come on another track, and how far off its place another track is (m): one that is further off is where its answer has it at once.
-    static let changeS = 0.6, beside = 2.0...300
+    /// How long a train takes to go and to come on another track, and how far off its place another track is (m); further than `far` the camera does not glide there, but looks there at once while nothing of the train is seen.
+    static let changeS = 0.6, beside = 2.0, far = 300.0
     static let accelMax = 2.0, brakeInto = 1.2 // m/s²: the most its shown speed changes; how it brakes into a place it is to reach
 
     /// Metres of a hop's whole way (its motion's `lenM`, else as sent and drawn, else as the crow flies).
@@ -324,9 +324,9 @@ nonisolated enum VehicleMotion {
     static func show(_ s: Shown?, answer: VehicleHop, at tNow: Double, dt rawDt: Double, paths: HopPaths) -> Shown {
         let dt = s == nil ? 0 : min(1, max(0, rawDt))
         var (new, off) = next(s, answer: answer, at: tNow, dt: dt, paths: paths)
-        guard let s, beside.contains(off) || s.change != nil else { return new }
+        guard let s, off > beside || s.change != nil else { return new }
         var c = s.change ?? 0
-        guard beside.contains(off) else {
+        guard off > beside else {
             c = max(c, changeS - c) + dt
             if c < changeS { (new.change, new.left) = (c, s.left) }
             return new
@@ -336,7 +336,7 @@ nonisolated enum VehicleMotion {
         if s.change != nil { c += dt }
         if c >= changeS / 2 {
             // (what it came on is another track: its rear end is on the way the newest answer has)
-            (new.change, new.left, new.before) = (changeS / 2, s.coordinate, nil)
+            (new.change, new.left, new.before) = (changeS / 2, off > far ? nil : s.coordinate, nil)
             return new
         }
         // Until it is gone it goes on as it did, but not out of a stop.
@@ -369,7 +369,8 @@ nonisolated enum VehicleMotion {
                 // the way as it was first sent while it still reaches well past the vehicle: kept (another part sent for
                 // another box is the same way, give or take a metre: none of that shows)
                 // (but for a train whose platform at the next stop is known only now, or is another one: it is led there while that is still far ahead)
-                if let was = s.hop.way?.path, v.way?.path != was, wayLeft(s.hop, s.f, paths: paths) > 0.4, !isLedOn(s, to: v, paths: paths) {
+                // (at the end of its last hop it takes the one of the newest answer, if that is known up to there: it stands there for good, and changes its track now)
+                if let was = s.hop.way?.path, v.way?.path != was, s.f < 1 || (v.way?.end ?? 0) < 1, wayLeft(s.hop, s.f, paths: paths) > 0.4, !isLedOn(s, to: v, paths: paths) {
                     rec.way = s.hop.way
                     rec.way?.motion = v.way?.motion ?? s.hop.way?.motion
                     // (what it came on and what it goes on to belong to the track it is on)
