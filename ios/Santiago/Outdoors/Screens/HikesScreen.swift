@@ -19,7 +19,7 @@ struct HikesScreen: View {
                     SheetHeading("Your hikes").padding(.top, -12).plainRow()
                     ForEach(store.yours) { h in
                         row(h.row, line: h.line)
-                            .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { deleting = h }.tint(.red) }
+                            .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { deleting = h }.tint(Palette.alertGround) }
                             .contextMenu {
                                 ShareLink(item: GpxDocument(hike: h), preview: SharePreview(h.name)) { Label("Export as GPX", systemImage: "square.and.arrow.up") }
                                 Button("Delete", systemImage: "trash", role: .destructive) { deleting = h }

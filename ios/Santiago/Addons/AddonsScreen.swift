@@ -13,7 +13,7 @@ struct AddonsScreen: View {
                 Section {
                     ForEach(addons.installed) { addon in
                         row(addon)
-                            .swipeActions { Button("Remove", role: .destructive) { removing = addon }.tint(Palette.alert) }
+                            .swipeActions { Button("Remove", role: .destructive) { removing = addon }.tint(Palette.alertGround) }
                             .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { removing = addon } }
                     }
                 } header: { Text("On this iPhone") }
