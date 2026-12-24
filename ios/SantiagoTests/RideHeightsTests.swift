@@ -159,7 +159,8 @@ nonisolated struct RideHeightsTests {
             func check() {
                 #expect(new.count == 0, "\(line)")
                 // (where the land dips under a track for a few metres it goes on straight)
-                #expect(share.0 < 1.5, "\(line)")
+                // (a funicular keeps to its survey: a deck may be drawn beside that, as the one near the Bürgenstock's lower station, 1.9 m)
+                #expect(share.0 < (r.mode == Kante_V1_Mode.funicular.rawValue ? 2.2 : 1.5), "\(line)")
             }
             if r.name.hasPrefix("12 Bern"), !hasNydegg { withKnownIssue("Bern's Nydeggbrücke is not among the bridges yet: the bus has only the land deep under it") { check() } } else { check() }
         }
@@ -191,7 +192,8 @@ nonisolated struct RideHeightsTests {
         let t = try Self.way(1000, .bus)
         func land(_ x: Double) -> Double { 500 + 0.22 * min(200, max(0, x - 400)) }
         let h = try #require(RideProfile.heights(t, Self.ground { land($0) }, in: 0..<t.places.count)).heights
-        for (k, p) in t.places.enumerated() { #expect(abs(Double(h[k]) - land(Self.east(p))) < 0.7, "at \(k * 5) m") }
+        // (where it begins and ends all at once, as no real road does, the line goes round the corner)
+        for (k, p) in t.places.enumerated() { let x = Self.east(p); #expect(abs(Double(h[k]) - land(x)) < (min(abs(x - 400), abs(x - 600)) < 8 ? 1.4 : 0.7), "at \(k * 5) m") }
         let wall = try #require(RideProfile.heights(t, Self.ground { $0 < 500 ? 500 : 510 }, in: 0..<t.places.count)).heights
         #expect(zip(wall, wall.dropFirst()).allSatisfy { abs($0 - $1) <= 0.15 * 5 * 1.01 })
     }
@@ -297,10 +299,10 @@ struct WorldRidesTests {
         let a = CLLocationCoordinate2D(latitude: 47 + Double(n) * 0.001, longitude: 8), points = stride(from: 0, through: metres, by: 100).map { LiveGeo.offset(a, east: $0, north: 0) }
         return RideWay(behind: nil, now: EncodedPath(Polyline.encode(points, precision: Polyline.hopPrecision)), next: nil, mode: mode, length: LiveLine(points).lengthKm * 1000, back: 0)
     }
-    private func rides(idle: Double = 20) -> WorldRides { WorldRides(idle: idle) { WorldRides.Files() } }
-    private func until(_ seconds: Double = 20, _ what: () -> Bool) async -> Bool {
-        let end = CACurrentMediaTime() + seconds
-        while CACurrentMediaTime() < end { if what() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
+    private func rides(idle: Double = 20) -> WorldRides { WorldRides(idle: idle, fresh: 600) { WorldRides.Files() } }
+    /// Counted by looks, not by the clock: other tests keep the main thread for many seconds at a time.
+    private func until(_ looks: Int = 1500, _ what: () -> Bool) async -> Bool {
+        for _ in 0..<looks { if what() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
         return what()
     }
 
@@ -342,10 +344,10 @@ struct WorldRidesTests {
             last = h
             try await Task.sleep(for: .milliseconds(m.truncatingRemainder(dividingBy: 100) == 0 ? 30 : 2))
         }
-        #expect(rides.made == 6)
+        #expect(await until { rides.made == 6 })
         // (what is left at the end is no part of its own)
         #expect(await until { rides.heights(of: Self.ride(1, metres: 1900), near: 1850, world) != nil })
-        #expect(rides.heights(of: Self.ride(1, metres: 1900), near: 100, world) != nil && rides.made == 7)
+        #expect(rides.heights(of: Self.ride(1, metres: 1900), near: 100, world) != nil && rides.made == 7, "\(rides.made)")
     }
 
     /// Other land under it makes it anew, softly; land elsewhere does not.

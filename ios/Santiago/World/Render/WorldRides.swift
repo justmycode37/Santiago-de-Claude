@@ -53,16 +53,17 @@ final class WorldRides {
     nonisolated static let size = 1000.0, reach = 1500.0, good = 1050.0
     /// Seconds between two looks at what is under a part.
     private static let again = 0.4
-    /// Seconds for which a part counts as wanted since it was asked for.
-    private static let fresh = 5.0
     /// How many are made at once, and how many are looked at in one go that turn out to lie on the same as before.
     private static let atOnce = 2, looks = 8
     /// Seconds until a part that nobody asks for goes; with the last of them go the files.
-    private let idle: Double, read: @Sendable () async -> Files
+    private let idle: Double
+    /// Seconds for which a part counts as wanted since it was asked for.
+    private let fresh: Double
+    private let read: @Sendable () async -> Files
 
     /// - Parameter read: gets the files, when the first ride is asked for
-    init(idle: Double = 20, _ read: @escaping @Sendable () async -> Files = { Files(tracks: await RailTracks.load(), tunnels: await RailTunnels.load(), deep: await RailTunnels.loadHeights()) }) {
-        (self.idle, self.read) = (idle, read)
+    init(idle: Double = 20, fresh: Double = 5, _ read: @escaping @Sendable () async -> Files = { Files(tracks: await RailTracks.load(), tunnels: await RailTunnels.load(), deep: await RailTunnels.loadHeights()) }) {
+        (self.idle, self.fresh, self.read) = (idle, fresh, read)
     }
 
     /// How many parts it keeps.
@@ -116,7 +117,7 @@ final class WorldRides {
         guard let files, let world, busy < Self.atOnce else { return }
         let now = CACurrentMediaTime(), version = world.ridesVersion
         var due: [(name: Name, way: Way, i: Int, part: Part)] = []
-        for (name, w) in ways where !w.isBroken { for (i, p) in w.parts where now - p.asked < Self.fresh && p.isDue(now, version) { due.append((name, w, i, p)) } }
+        for (name, w) in ways where !w.isBroken { for (i, p) in w.parts where now - p.asked < fresh && p.isDue(now, version) { due.append((name, w, i, p)) } }
         due.sort { a, b in (a.part.heights == nil) != (b.part.heights == nil) ? a.part.heights == nil : a.part.looked < b.part.looked }
         var same = 0
         for d in due {

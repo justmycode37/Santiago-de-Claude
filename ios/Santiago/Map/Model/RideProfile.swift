@@ -49,7 +49,7 @@ nonisolated struct RideTrack: Sendable {
         }
         var states: [State] = [], ranges: [Range<Int>] = [], near: [RailTracks.Spot] = []
         states.reserveCapacity(places.count * 4)
-        let isTram = mode == .tram, isMountain = mode == .funicular || mode == .rack
+        let isTram = mode == .tram
         for i in places.indices {
             let isUnder = tunnels?.isUnder(places[max(0, i - 1)], places[min(places.count - 1, i + 1)], mode)
             tracks.near(places[i], toward: toward[i], room: isUnder == true ? besideUnder : beside, into: &near)
@@ -83,6 +83,12 @@ nonisolated struct RideTrack: Sendable {
             if let s = states[at].spot { (sea[i], kinds[i]) = (s.sea, s.kind) }
             at = Int(states[at].from)
         }
+        // Where a funicular's way goes on beyond the end of the survey, the nearest place of the track is that end: no height of its own.
+        if mode == .funicular {
+            func isLevel(_ a: Double, _ b: Double) -> Bool { a.isNaN || b.isNaN || abs(a - b) < 0.05 }
+            if let j = places.indices.dropLast().first(where: { !isLevel(sea[$0], sea[$0 + 1]) }), j < 8 { for k in 0...j { sea[k] = .nan } }
+            if let j = places.indices.dropFirst().last(where: { !isLevel(sea[$0], sea[$0 - 1]) }), places.count - j < 8 { for k in j..<places.count { sea[k] = .nan } }
+        }
         // Gaps: in a tunnel, or short, straight from one track to the next; at an end of a tunnel's way as high as the last one known.
         var i = 0
         while i < places.count {
@@ -91,8 +97,8 @@ nonisolated struct RideTrack: Sendable {
             while j < places.count, sea[j].isNaN { j += 1 }
             let isDeep = tunnels.map { t in t.isUnder(places[(i + j) / 2], places[min(places.count - 1, (i + j) / 2 + 1)], mode) } ?? false
             let a = i > 0 ? sea[i - 1] : nil, b = j < places.count ? sea[j] : nil
-            // (what climbs like that goes on climbing to its very end, in the station)
-            if isMountain, j - i <= 8, a == nil || b == nil {
+            // (it goes on climbing to its very end, in the station)
+            if mode == .funicular, j - i <= 8, a == nil || b == nil {
                 if let a, i > 4, !sea[i - 5].isNaN { for k in i..<j { (sea[k], kinds[k]) = (a + (a - sea[i - 5]) / 4 * Double(k - i + 1), .inside) }; i = j; continue }
                 if let b, j + 4 < places.count, !sea[j + 4].isNaN { for k in i..<j { (sea[k], kinds[k]) = (b - (sea[j + 4] - b) / 4 * Double(j - k), .inside) }; i = j; continue }
             }
@@ -152,13 +158,13 @@ nonisolated enum RideProfile {
         // What lies far off from what is round it (the land over a portal, a wall, a hole the survey of the land has) counts less.
         for _ in 0..<3 { over = solve(want, sure.indices.map { sure[$0] < 5 ? sure[$0] * min(1, 0.4 / max(0.01, abs(want[$0] - over[$0]))) : sure[$0] }, stiff) }
         var h = zip(base, over).map(+)
-        // As steep as the survey is over 200 m (a funicular's: over 40 m, its slope changes at once), and a little more; without one, as most of the land and decks it goes over near here are: a single step in them is none of the road's.
+        // As steep as the survey is over 200 m (a funicular's: over 40 m, its slope changes at once), and a little more; without one, as a good part of the land and decks it goes over near here is: a single step in them is none of the road's.
         let most = steepest(t.mode), slopes = h.indices.dropLast().map { k in abs((t.sea[k].isNaN || t.sea[k + 1].isNaN ? want[k + 1] + base[k + 1] - want[k] - base[k] : base[k + 1] - base[k]) / step) }
         let steep = h.indices.map { k -> Double in
             guard onRails || window.contains(k), n > 1 else { return most }
             if !t.sea[k].isNaN, t.mode != .funicular { let a = max(0, k - 20), b = min(n - 1, k + 20); return min(1.3, max(most, abs(base[b] - base[a]) / (Double(b - a) * step) * 1.15)) }
             let isSurveyed = !t.sea[k].isNaN, reach = isSurveyed ? 4 : 10, near = slopes[max(0, k - reach)...min(n - 2, k + reach)]
-            return min(1.3, max(most, (isSurveyed ? near.max()! : near.sorted()[near.count / 2]) * 1.15))
+            return min(1.3, max(most, (isSurveyed ? near.max()! : near.sorted()[near.count * 2 / 3]) * 1.15))
         }
         var up = h, down = h
         for k in 1..<max(1, n) { up[k] = min(up[k], up[k - 1] + min(steep[k], steep[k - 1]) * step); down[k] = max(down[k], down[k - 1] - min(steep[k], steep[k - 1]) * step) }
