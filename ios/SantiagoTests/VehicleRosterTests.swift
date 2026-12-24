@@ -57,6 +57,15 @@ struct VehicleRosterTests {
         }
     }
 
+    /// The Polybahn's open platform is uphill, also on the way down to Central, and does not change ends where it is nearly level.
+    @Test func aFunicularsFrontIsUphill() throws {
+        let fleet = try #require(Self.fleet), makes = VehicleMakes(roster: { fleet })
+        let car = makes.of(mode: .funicular, category: "FUN", operator: "Poly-Bahn Zürich", name: "24"), train = makes.of(mode: .rail, category: "S", operator: "Schweizerische Bundesbahnen SBB", name: "S3")
+        #expect(car.facesUp && !train.facesUp && fleet.cars[try #require(car.looks.first).car].id == "others-polybahn/car")
+        #expect(VehicleMake.climbs(rear: 410, front: 412, length: 8.8, before: false) && !VehicleMake.climbs(rear: 412, front: 410, length: 8.8, before: true))
+        #expect(!VehicleMake.climbs(rear: 410, front: 410.1, length: 8.8, before: false) && VehicleMake.climbs(rear: 410.1, front: 410, length: 8.8, before: true))
+    }
+
     @Test func aLineIsItsNumberAlone() {
         #expect(VehicleRoster.number("IC3", category: "IC") == "3" && VehicleRoster.number("IC 3", category: "IC") == "3" && VehicleRoster.number("3", category: "IC") == "3")
         #expect(VehicleRoster.number("S", category: "S") == "S" && VehicleRoster.number("10", category: "B") == "10" && VehicleRoster.number("m2", category: "M") == "2")

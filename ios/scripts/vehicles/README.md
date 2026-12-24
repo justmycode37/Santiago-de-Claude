@@ -32,7 +32,7 @@ def kiss(v):
     c.body(PROFILE, nose=Nose(top=…, low=…, wide=…)); c.lamps([(0.98, 1.34)]); c.bogie(3.6); c.gear(9, 13, 1.8, 0.2)
 ```
 
-- **Metres everywhere.** x from the car's rear (0) to its front (`length`), y to the left, z up from the rail or the road. A cab is at the front; a formation turns the car at the other end (`<`).
+- **Metres everywhere.** x from the car's rear (0) to its front (`length`), y to the left, z up from the rail or the road. A cab is at the front; a formation turns the car at the other end (`<`). A funicular's front is the end uphill.
 - **Pictures** (`kit/paint.py`): `side`, `front`, `rear`, `roof`; the left side is the right one mirrored unless something is drawn on `left` (buses and one-way trams, which have doors on the right only). Later strokes lie over earlier ones. `side` goes from the lower edge over the round of the roof, so paint it all the way up. `front` and `rear` as one sees them; `window`, `glazing`, `door` mark glass, which the app lights by itself: never paint reflections, shadows or light.
 - **`body`**: the right half of the cross-section and a `Nose` (from the side: `top` = the line of front and windscreen, `low` = the lower edge; from above: `wide`), each by metres behind the tip. This is what makes a type recognisable: take it off a side view.
 - **Which face takes which picture** goes by where it looks: a windscreen that leans back a lot counts as roof from `roof_from` (0.72 = 46° from upright… raise it to 0.8–0.9 for flat noses, so that the windscreen is painted from `front`), a rounded corner as front from `front_from`.

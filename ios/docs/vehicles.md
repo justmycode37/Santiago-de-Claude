@@ -30,6 +30,7 @@ An operator that is not in the table gets a neutral, light grey vehicle of its k
 - **Loading** is all in the background, two files at a time, only what is in the picture. Until a file is there its cars are plain grey, then their colours come up within a quarter of a second. What nobody has seen for some seconds goes when its room is wanted.
 - **Joints** between two cars, or the bellows of a tram or bus, are a box of rubber from one into the other, as wide as the smaller of the two says (`join`).
 - **Lamps** are white at the end that leads and red at the one that trails; where another car follows they are dark.
+- **A funicular's car** has its front uphill, whichever way it goes (`VehicleMake.facesUp`): the Polybahn's open platform is always at the upper end.
 - **The flat map** shows the cars from straight above (`top` in the file, a PNG of about 1 kB).
 
 ## The file

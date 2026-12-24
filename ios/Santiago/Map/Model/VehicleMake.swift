@@ -26,6 +26,7 @@ nonisolated final class VehicleMakes {
             return own.isEmpty ? [VehicleMake.of(mode: mode, category: category, operator: owner, name: name)] : own.map { m in
                 var m = m
                 (m.rail, m.road) = (![.bus, .onDemand, .cableway, .boat].contains(mode), [.bus, .onDemand].contains(mode))
+                m.facesUp = mode == .funicular && m.parts.count == 1
                 return m
             }
         }()
@@ -59,6 +60,11 @@ nonisolated struct VehicleMake: Hashable, Sendable {
     struct Look: Hashable, Sendable { var car: Int, isTurned: Bool, width: Double, height: Double, colour: UInt32 = 0xC8CACC }
     /// One for each of `parts`; empty: there is no model, it is drawn as a plain shape in the line's colour.
     var looks: [Look] = []
+    /// A funicular's car: its model's front is the end uphill, also when it goes down.
+    var facesUp = false
+
+    /// Whether it goes up, by how high its rear and its front are; where the way is nearly level, as `before`.
+    static func climbs(rear: Double, front: Double, length: Double, before: Bool) -> Bool { abs(front - rear) < 0.03 * length ? before : front > rear }
 
     var length: Double { parts.reduce(0, +) + gap * Double(parts.count - 1) }
 

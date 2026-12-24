@@ -586,6 +586,8 @@ final class VehicleGlyph {
     var hasBody: Bool { !cars.isEmpty || dot != nil }
     /// The zoom its parts' pictures are drawn for.
     private var artZoom: Double?
+    /// Which way a funicular went where it was last steep enough to tell.
+    private var climbs = true
     /// Its parts for the world to draw, and since when it is there.
     private(set) var coaches: [Traffic.Coach] = []
     private let born = CACurrentMediaTime()
@@ -915,7 +917,8 @@ final class VehicleGlyph {
             let length = make.parts[i]
             defer { start += length + make.gap }
             // (what is behind the camera would come out mirrored, right across the screen)
-            let look = i < make.looks.count ? make.looks[i] : nil, own = look?.colour ?? fill
+            var look = i < make.looks.count ? make.looks[i] : nil
+            let own = look?.colour ?? fill
             let h = LiveGeo.bearing(a, b) * .pi / 180, e = s.camera.heading * .pi / 180
             let ha: Double, hb: Double, isUnder: Bool, from: Double?, to: Double?, before: Float
             if let heights, let world = s.world {
@@ -936,6 +939,10 @@ final class VehicleGlyph {
                 (from, to, before) = (rear?.sea, front?.sea, min(rear?.before ?? 5, front?.before ?? 5))
             }
             (ha, hb) = (from.flatMap { s.world?.up($0) } ?? 0, to.flatMap { s.world?.up($0) } ?? 0)
+            if make.facesUp {
+                if let from, let to { climbs = VehicleMake.climbs(rear: from, front: to, length: length, before: climbs) }
+                look?.isTurned = !climbs
+            }
             let isSeen = seen.contains(i)
             // (where the land is not known it is as high as the part before)
             if s.fills, isSeen, let zero = s.zero, let aft = from ?? sea ?? to {
