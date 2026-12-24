@@ -41,6 +41,8 @@ final class WorldRides {
 
     private var ways: [Name: Way] = [:], busy = 0, files: Files?, isReading = false
     private weak var world: (any RideWorld)?
+    /// Another number once all was cleared: what was begun before that is thrown away when it comes.
+    private var era = 0
     private var isStarting = false, isTelling = false, sweeper: Task<Void, Never>?
     /// How many times heights have been made.
     private(set) var made = 0
@@ -81,9 +83,10 @@ final class WorldRides {
 
     private func open() {
         isReading = true
-        Task {
-            files = await read()
-            isReading = false
+        Task { [era] in
+            let f = await read()
+            guard era == self.era else { return }
+            (files, isReading) = (f, false)
             start()
         }
     }
@@ -136,11 +139,12 @@ final class WorldRides {
         busy += 1
         made += 1
         let version = made, known = w.track
-        Task { [weak world] in
+        Task { [weak world, era] in
             defer { p.isBusy = false; p.looked = CACurrentMediaTime(); busy -= 1; start() }
             // (at first which track it is on: with that is known which land it needs)
             let found = if let known { known } else { await Self.track(name.path, name.mode, files) }
             if known == nil { w.isBusy = false }
+            guard era == self.era else { return }
             guard let track = found else { (w.isBroken, w.parts) = (true, [:]); return }
             w.track = track
             let n = Int(Self.reach / WayHeights.step), at = Int(Self.middle(i) / WayHeights.step), part = (at - n..<at + n + 1).clamped(to: 0..<track.places.count)
@@ -149,16 +153,16 @@ final class WorldRides {
             p.square = square
             guard let under = world.under(square) else { return }
             let isFirst = p.heights == nil, on = world.ridesVersion
-            guard let h = await Self.heights(track, under.make, part, files, isFirst: isFirst) else { return }
+            guard let h = await Self.heights(track, under.make, part, files, isFirst: isFirst), era == self.era else { return }
             let now = CACurrentMediaTime()
-            if let old = p.heights { p.heights = WayHeights(h.heights, under: h.under, version: version, after: old, now: now) } else {
+            if let old = p.heights { p.heights = WayHeights(h.heights, under: h.under, first: part.lowerBound, version: version, after: old, now: now) } else {
                 // (whoever comes from the part beside it stood on that one's until now)
                 var before = h.before
                 for j in [i - 1, i + 1] {
                     guard let beside = w.parts[j]?.heights else { continue }
-                    for k in part where abs(Double(k) * WayHeights.step - Self.middle(j)) < Self.reach { before[k] = Float(beside.sea(Double(k) * WayHeights.step, now)) }
+                    for k in part where abs(Double(k) * WayHeights.step - Self.middle(j)) < Self.reach { before[k - part.lowerBound] = Float(beside.sea(Double(k) * WayHeights.step, now)) }
                 }
-                p.heights = WayHeights(h.heights, under: h.under, version: version, from: before, now: now)
+                p.heights = WayHeights(h.heights, under: h.under, first: part.lowerBound, version: version, from: before, now: now)
             }
             (p.under, p.version) = (under.what, on)
             tell()
@@ -168,10 +172,10 @@ final class WorldRides {
     private func tell() {
         guard !isTelling else { return }
         isTelling = true
-        Task {
+        Task { [era] in
             try? await Task.sleep(for: .milliseconds(50))
             isTelling = false
-            changed()
+            if era == self.era { changed() }
         }
     }
 
@@ -180,16 +184,17 @@ final class WorldRides {
         files.tracks == nil && RideTrack.runsOnRails(mode) ? nil : RideTrack(path, mode, files.tracks, files.tunnels)
     }
 
+    /// Those of the part alone.
     /// - Parameter isFirst: it was drawn by the places of its parts until now: those heights as well, to go on from
     @concurrent private nonisolated static func heights(_ t: RideTrack, _ make: @Sendable () -> RideGround, _ part: Range<Int>, _ files: Files, isFirst: Bool) async -> (heights: [Float], under: [Bool], before: [Float])? {
         let g = make()
         guard let h = RideProfile.heights(t, g, in: part) else { return nil }
         var before: [Float] = []
         if isFirst {
-            before = h.heights
-            for (k, sea) in zip(part, RideProfile.apart(t, g, in: part, files.tunnels, files.deep)) { if let sea { before[k] = Float(sea) } }
+            before = Array(h.heights[part])
+            for (k, sea) in RideProfile.apart(t, g, in: part, files.tunnels, files.deep).enumerated() { if let sea { before[k] = Float(sea) } }
         }
-        return (h.heights, h.under, before)
+        return (Array(h.heights[part]), Array(h.under[part]), before)
     }
 
     /// What is drawn, for `RideProfile`.
@@ -216,18 +221,22 @@ final class WorldRides {
         sweeper = Task { [weak self, idle] in
             while true {
                 try? await Task.sleep(for: .seconds(idle / 4))
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 let now = CACurrentMediaTime()
                 for w in ways.values where !w.isBroken { w.parts = w.parts.filter { now - $0.value.asked < idle } }
                 // (one without heights is remembered as long as there are others)
                 ways = ways.filter { $0.value.isBroken || !$0.value.parts.isEmpty }
-                if ways.values.allSatisfy(\.isBroken) { clear(); sweeper = nil; return }
+                if ways.values.allSatisfy(\.isBroken) { clear(); return }
             }
         }
     }
 
-    /// Nobody sees the world, or there is little memory: all of it is made again when it is asked for. (What is being made now goes when it is done.)
-    func clear() { (ways, files) = ([:], nil) }
+    /// Nobody sees the world, or there is little memory: all of it is made again when it is asked for. (What is on its way is thrown away when it comes.)
+    func clear() {
+        era += 1
+        sweeper?.cancel()
+        (ways, files, isReading, sweeper) = ([:], nil, false, nil)
+    }
 }
 
 extension WorldContext: RideWorld {

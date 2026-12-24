@@ -20,20 +20,23 @@ nonisolated final class WayHeights: Sendable {
     private let heights: [Float], old: [Float], born: Double
     /// Which are under the ground.
     private let under: [Bool]
+    /// Metres of the way at which they begin: a long way's are made part by part.
+    private let start: Double
     let version: Int
-    var length: Double { Double(heights.count - 1) * Self.step }
+    /// Metres of the way to the last of them.
+    var length: Double { start + Double(heights.count - 1) * Self.step }
 
     /// - Parameters:
-    ///   - heights: at 0, 5, 10 … metres of the way, two or more
+    ///   - heights: at 0, 5, 10 … metres of the way, or from the one with the number `first` on; two or more
     ///   - old: what was there until `now`
-    init(_ heights: [Float], under: [Bool], version: Int, after old: WayHeights? = nil, now: Double = 0) {
-        (self.heights, self.under, self.version, born) = (heights, under, version, now)
-        self.old = old.map { o in heights.indices.map { Float(o.sea(Double($0) * Self.step, now)) } } ?? []
+    init(_ heights: [Float], under: [Bool], first: Int = 0, version: Int, after old: WayHeights? = nil, now: Double = 0) {
+        (self.heights, self.under, self.version, born, start) = (heights, under, version, now, Double(first) * Self.step)
+        self.old = old.map { o in heights.indices.map { Float(o.sea(Double(first + $0) * Self.step, now)) } } ?? []
     }
 
     /// The first of a way, whose parts stood at heights of their own until `now`: `before`, as many.
-    init(_ heights: [Float], under: [Bool], version: Int, from before: [Float], now: Double) {
-        (self.heights, self.under, self.version, born, old) = (heights, under, version, now, before.count == heights.count ? before : [])
+    init(_ heights: [Float], under: [Bool], first: Int = 0, version: Int, from before: [Float], now: Double) {
+        (self.heights, self.under, self.version, born, old, start) = (heights, under, version, now, before.count == heights.count ? before : [], Double(first) * Self.step)
     }
 
     /// Until when they still move.
@@ -49,13 +52,13 @@ nonisolated final class WayHeights: Sendable {
     }
 
     func sea(_ metres: Double, _ now: Double) -> Double {
-        let h = Self.read(heights, metres)
+        let metres = metres - start, h = Self.read(heights, metres)
         guard !old.isEmpty, now < born + Self.glide else { return h }
         let t = max(0, now - born) / Self.glide, was = Self.read(old, metres)
         return was + (h - was) * t * t * (3 - 2 * t)
     }
 
-    func isUnder(_ metres: Double) -> Bool { !under.isEmpty && under[Int(Self.spot(metres, under.count).rounded())] }
+    func isUnder(_ metres: Double) -> Bool { !under.isEmpty && under[Int(Self.spot(metres - start, under.count).rounded())] }
 }
 
 /// The heights of a ride, to be asked at any of its metres a thousand times in a frame: nothing is looked up for it and nothing allocated.
