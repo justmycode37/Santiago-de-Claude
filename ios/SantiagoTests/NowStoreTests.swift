@@ -371,12 +371,14 @@ final class NowStoreTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - last, .seconds(5))
         // it ends by itself where none comes
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        fix(46.95, 7.44, accuracy: 3000) // (the simulator's own place is left aside)
         let start = ContinuousClock.now
         await app.location.rest(0.5)
         XCTAssertGreaterThan(ContinuousClock.now - start, .milliseconds(490))
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
         // and the page that is left does not wait for one
         app = AppModel(settings: SettingsStore(defaults: defaults), kante: KanteClient(baseURL: nil))
+        fix(46.95, 7.44, accuracy: 3000)
         let left = Task { [app] in await app!.location.rest(20) }, at = ContinuousClock.now
         try? await Task.sleep(for: .milliseconds(100))
         left.cancel()

@@ -910,6 +910,7 @@ final class LiveSessionTests: XCTestCase {
             try await Task.sleep(for: .seconds(1))
             app.detent = .half
             await until("it is at its top") { abs(scrolled(in: window)) < 5 }
+            try await Task.sleep(for: .milliseconds(100)) // (a finger from before it moved does not count: that one pulled the sheet)
             let list = try XCTUnwrap(lists(in: window).max { $0.contentSize.height < $1.contentSize.height })
             if isTaken { list.delegate?.scrollViewWillBeginDragging?(list) }
             list.contentOffset.y += 60
