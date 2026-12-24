@@ -211,6 +211,8 @@ final class JourneyStore {
     @ObservationIgnored private var liveRound = 0
     /// The rides no certain fare was found for, in this plan.
     @ObservationIgnored private var fareless: Set<String> = []
+    /// The fares being asked for: they go on where the journey's page is closed meanwhile.
+    @ObservationIgnored private var fareTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var news: LiveNews?
     @ObservationIgnored private var walks: WalkWatch?
     /// The journey a reminder to leave is set for, as it is now. Not one of `timelines`: those go with the page, and a list planned again may not
@@ -1298,8 +1300,15 @@ final class JourneyStore {
     /// Asks for the standard fare of a journey, once a plan: `fares` has it where it is certain.
     func loadFare(_ journey: Journey) async {
         let key = journey.ridesKey
-        guard !key.isEmpty, fares[key] == nil, fareless.insert(key).inserted, let fare = await FareQuote.ask(journey, fetch: fetch) else { return }
-        fares[key] = fare
+        guard !key.isEmpty, fares[key] == nil else { return }
+        if fareTasks[key] == nil, fareless.insert(key).inserted {
+            fareTasks[key] = Task { [weak self, fetch] in
+                let fare = await FareQuote.ask(journey, fetch: fetch)
+                self?.fareTasks[key] = nil
+                if let fare { self?.fares[key] = fare }
+            }
+        }
+        await fareTasks[key]?.value
     }
 
     nonisolated static let fetch: @Sendable (URLRequest) async throws -> Data? = { request in
