@@ -142,6 +142,39 @@ final class JourneyStoreTests: XCTestCase {
         XCTAssertGreaterThan(OutsideModel.distanceM(one, three), 10, "the way to platform 3")
     }
 
+    /// "Start" before the station's model has answered: the page keeps the followed trip's walk until that has the way, and takes it from there.
+    func testAFollowedTripsWalkDoesNotGoBackAndForth() async throws {
+        let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), gate = Gate()
+        store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
+        answer(Fx.journey("a", [
+            Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), from: .init(latitude: 46.9461, longitude: 7.4391), to: bern),
+            Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
+                    to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60))),
+        ]))
+        await plan()
+        store.followedID = "a"
+        var f = TripFollower(try XCTUnwrap(store.timelines["a"]), options: .init(plan: app.settings.settings.planOptions), destination: zurich.coordinate)
+        store.followed(f.trip)
+        let prefs: (String?) -> StationRouter.Prefs = { [settings = app.settings.settings] in settings.stationPrefs(day: $0) }
+        let ask = try XCTUnwrap(f.stationAsk(0, prefs: prefs)), planned = store.timeline?.steps[0].walkS
+        await gate.open()
+        let ways = await store.ways([ask]), way = try XCTUnwrap(ways[ask])
+        try await Task.sleep(for: .milliseconds(300)) // (the page's own round is through as well)
+        XCTAssertEqual(store.timeline?.steps[0].isStations, false)
+        XCTAssertEqual(store.timeline?.steps[0].walkS, planned)
+        var watch = WalkWatch(f.trip)
+        XCTAssertEqual(f.took([(0, ask, way)], prefs: prefs, watch: &watch, now: Double(Fx.noon)), [0])
+        store.followed(f.trip)
+        let seconds = try XCTUnwrap(store.timeline?.steps[0].walkS)
+        XCTAssertEqual(store.timeline?.steps[0].isStations, true)
+        XCTAssertEqual(store.journey(id: "a")?.parts[0].walk?.durationS, Int32(seconds), "the map draws it")
+        // known by now: at once
+        let walks = engine.walks, again = await store.ways([ask])
+        XCTAssertNotNil(again[ask])
+        XCTAssertEqual(engine.walks, walks)
+        store.followedID = nil
+    }
+
     /// Planned from the place the iPhone was locked at: once more from the first position of now, and only once.
     func testATripFromAnOldPositionIsPlannedAgain() async {
         func fix(_ lat: Double, age: Double) { app.location.pretend(CLLocation(coordinate: .init(latitude: lat, longitude: 7.44), altitude: 0, horizontalAccuracy: 8, verticalAccuracy: 5, timestamp: Date(timeIntervalSinceNow: -age))) }
