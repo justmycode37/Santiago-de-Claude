@@ -12,23 +12,23 @@ nonisolated extension TrackNet {
             return Read(way: w, text: path.text, line: line.points, before: w.start * whole, after: (1 - w.end) * whole)
         }
         let behind = read(v.behind), now = v.standing ? nil : read(v.way), next = read(v.onward?.way)
-        func track(_ stop: CLLocationCoordinate2D, _ a: Read?, _ b: Read?) -> RailTracks.Place? {
+        func track(_ stop: CLLocationCoordinate2D, _ a: Read?, _ b: Read?) -> Track? {
             self.track(at: stop, [a.map { Part(to: $0.line, after: $0.after, beyond: $0.before) }, b.map { Part(from: $0.line, before: $0.before, beyond: $0.after) }].compactMap { $0 })
         }
         // (the stop after the next one is looked at when the train is on its way there: what comes after it is not known before)
         let from = track(v.from, behind, v.standing ? next : now), to = v.standing ? from : track(v.to, now, next)
         guard from != nil || to != nil else { return v }
-        func laid(_ r: Read?, _ a: RailTracks.Place?, _ b: RailTracks.Place?) -> HopWayData? {
-            guard let r, let line = lay(r.line, from: a, to: b, before: r.before, after: r.after) else { return nil }
+        func laid(_ r: Read?, _ a: Track?, _ b: Track?) -> HopWayData? {
+            guard let r, let line = lay(r.line, from: a, to: b) else { return nil }
             var w = r.way
-            w.path = EncodedPath(r.text, side: TrackSide(from: a.map { TrackSide.Spot(place($0)) }, to: b.map { TrackSide.Spot(place($0)) }), laid: line)
+            w.path = EncodedPath(r.text, side: TrackSide(from: a.map { TrackSide.Spot(place($0.place)) }, to: b.map { TrackSide.Spot(place($0.place)) }), laid: line)
             return w
         }
         var out = v
         if let w = laid(behind, nil, from) { out.behind = w }
         if let w = laid(now, from, to) { out.way = w }
         if let w = laid(next, to, nil) { out.onward?.way = w }
-        if v.standing, let from { out.point = place(from) }
+        if v.standing, let from { out.point = place(from.place) }
         return out
     }
 
@@ -85,7 +85,7 @@ actor TrackWays {
         let turn = turn, names = hops.map(Name.init)
         if names.contains(where: { $0.map { laid[$0] == nil } ?? false }) {
             defer { letGo() }
-            guard let net = await open() else { return hops }
+            guard !Task.isCancelled, let net = await open() else { return hops }
             for (v, name) in zip(hops, names) {
                 guard let name, laid[name] == nil else { continue }
                 if Task.isCancelled { return hops }
@@ -112,7 +112,7 @@ actor TrackWays {
         let trains = rides.filter { $0.value.mode == .rail }
         guard !trains.isEmpty else { return [:] }
         defer { letGo() }
-        guard let net = await open() else { return [:] }
+        guard !Task.isCancelled, let net = await open() else { return [:] }
         return trains.compactMapValues { r in Task.isCancelled ? nil : JourneyGeometry.rideStops(r).flatMap { net.lay(JourneyGeometry.ridePath(r), stops: $0) } }
     }
 
@@ -127,7 +127,8 @@ actor TrackWays {
         idle?.cancel()
         idle = Task { [rest] in
             try? await Task.sleep(for: .seconds(rest))
-            if !Task.isCancelled { net = nil }
+            // (and the ways of the trains that have gone since)
+            if !Task.isCancelled { net = nil; laid = laid.filter { $0.value.used >= turn } }
         }
     }
 }
