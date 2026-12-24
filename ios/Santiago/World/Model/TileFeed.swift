@@ -641,7 +641,8 @@ nonisolated final class TileShelf: Sendable {
         var index: Set<TileKey> = []
         var indexReady = false
         var dirReady = false
-        var written = 0
+        /// Starts high so the very first write in any session runs `tidy()`, trimming existing oversized folders and enforcing limits across small sessions.
+        var written = Int.max / 2
     }
 
     /// Of its folder: the source's, with the version.
@@ -723,6 +724,13 @@ nonisolated final class TileShelf: Sendable {
         // (the date says when it was last of use: the oldest go first)
         if Date().timeIntervalSince(at) > 86400 { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path) }
         return .tile(blob)
+    }
+
+    /// Removes a damaged or stale entry from disk, the journal, and the presence index.
+    func remove(_ k: TileKey) {
+        try? FileManager.default.removeItem(at: file(k))
+        journal.forget(k)
+        _ = state.withLock { $0.index.remove(k) }
     }
 
     /// Synchronous atomic write (used for mapped tiles that immediately reopen via mmap).

@@ -189,10 +189,14 @@ import Testing
         #expect(gotBig == 1 && gotVec == 1)
     }
 
-    /// Async disk writes are immediately visible to a subsequent offline `TileFeed` on the same cache folder.
+    /// Async disk writes are immediately visible to a subsequent offline `TileFeed` and physically persisted to disk (verified from a copied folder with no in-memory journal).
     @Test @MainActor func asyncDiskWritesAreImmediatelyVisibleAcrossFeeds() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "load-journal-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let copied = FileManager.default.temporaryDirectory.appending(path: "load-disk-copy-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.removeItem(at: copied)
+        }
 
         let feed1 = TileFeed(folder: folder, fetch: { url in (Data(url.path.utf8), 200) })
         var got1 = 0
@@ -208,6 +212,56 @@ import Testing
         feed2.want(s2, (0..<6).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float($0)) })
         for _ in 0..<200 where got2 < 6 { try await Task.sleep(for: .milliseconds(5)); feed2.deliver() }
         #expect(got2 == 6 && feed2.counts.disk == 6 && feed2.counts.failed == 0)
+
+        // Wait until all 6 files actually exist on disk, copy the folder to a new URL (empty ShelfJournal), and verify offline reads from real disk files.
+        let sub = folder.appending(path: "journal-test-1")
+        for _ in 0..<200 {
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: sub.path)) ?? []
+            if files.count >= 6 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let diskFiles = (try? FileManager.default.contentsOfDirectory(atPath: sub.path)) ?? []
+        #expect(diskFiles.count == 6)
+        try FileManager.default.copyItem(at: folder, to: copied)
+        let feed3 = TileFeed(folder: copied, fetch: { _ in throw URLError(.notConnectedToInternet) })
+        var got3 = 0
+        let s3 = feed3.add(NetSource(name: "journal-test")) { _, b in if b != nil { got3 += 1 } }
+        feed3.want(s3, (0..<6).map { TileQueue.Wish(key: TileKey(10, $0, 0), rank: Float($0)) })
+        for _ in 0..<200 where got3 < 6 { try await Task.sleep(for: .milliseconds(5)); feed3.deliver() }
+        #expect(got3 == 6 && feed3.counts.disk == 6 && feed3.counts.failed == 0)
+    }
+
+    /// `TileShelf` enforces its disk byte limit on the very first write of a session, trimming oversized folders from earlier runs even after a single tiny write.
+    @Test func tileShelfEnforcesLimitOnFirstWrite() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "load-limit-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sub = folder.appending(path: "trim-1", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+
+        // Pre-populate 20 KB across 10 existing tiles (twice the 10 KB limit), oldest first.
+        let payload = [UInt8](repeating: 42, count: 1900)
+        var writer = TileBlob.Writer()
+        writer.add(payload)
+        let existing = try writer.blob()
+        let baseDate = Date().addingTimeInterval(-3600)
+        for i in 0..<10 {
+            let file = sub.appending(path: "10-\(i)-0")
+            try existing.data.write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: baseDate.addingTimeInterval(Double(i) * 10)], ofItemAtPath: file.path)
+        }
+
+        // Open a fresh shelf with limit = 10 KB and write one tiny tile (< 10% of limit).
+        let shelf = TileShelf(folder: folder, name: "trim", version: 1, limit: 10_000)
+        var tinyW = TileBlob.Writer()
+        tinyW.add([UInt8](repeating: 1, count: 64))
+        shelf.write(TileKey(10, 99, 0), try tinyW.blob())
+
+        let urls = try FileManager.default.contentsOfDirectory(at: sub, includingPropertiesForKeys: [.fileSizeKey])
+        let totalBytes = urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        #expect(totalBytes <= 10_000, "oversized folder (\(totalBytes) B) must be trimmed to <= 10 KB on first write")
+        // Oldest tiles evicted; newest tile kept.
+        #expect(shelf.read(TileKey(10, 0, 0)) == nil)
+        #expect(shelf.read(TileKey(10, 99, 0)) != nil)
     }
 
     // MARK: Piece 2 — Availability bitmaps + middle-first ranking
