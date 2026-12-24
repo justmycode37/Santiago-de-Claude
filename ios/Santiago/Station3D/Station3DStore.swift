@@ -75,6 +75,7 @@ final class Station3DStore {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
             return
         }
+        let trains = loadTrains()
         do {
             async let m = Station3DLoader.shared.model(key)
             async let s = Station3DLoader.shared.solid(key)
@@ -109,7 +110,7 @@ final class Station3DStore {
             await c.setLook(self.look)
             if model.layout == nil { choices = await Self.choices(model, day: request.day) }
             phase = .ready
-            startTrains()
+            startTrains(trains)
         } catch is CancellationError {} catch Station3DLoader.LoadError.unknownStation {
             phase = .failed(String(localized: "There is no 3D view of this station."), canRetry: false)
         } catch {
@@ -224,7 +225,14 @@ final class Station3DStore {
 
     private var plan: CoachPlanner.Settings { .init(travelClass: travelClass, prefs: prefs) }
 
-    private func startTrains() {
+    /// Asks for the trains' coaches while the station is still being read and built. (Closed meanwhile, the answers are kept
+    /// for a while: `TrainFormationStore`.)
+    private func loadTrains() -> [StationTrain.Role: Task<TrainShown, Never>] {
+        var all: [StationTrain.Role: Task<TrainShown, Never>] = [:]
+        for t in StationRide.rides(of: request).map(\.train) where t.isTrain { all[t.role] = Task { await TrainFormationStore.shared.load(t) } }
+        return all
+    }
+    private func startTrains(_ loading: [StationTrain.Role: Task<TrainShown, Never>]) {
         guard let model, let controller else { return }
         rides = StationRide.rides(of: request)
         guard !rides.isEmpty else { return }
@@ -233,7 +241,9 @@ final class Station3DStore {
         overviewAgain()
         for r in rides where r.train.isTrain {
             work.append(Task {
-                let shown = await TrainFormationStore.shared.load(r.train)
+                guard var shown = await loading[r.id]?.value, !Task.isCancelled else { return }
+                // (it could not be had while the station was being read: once more, with the question about the coach)
+                if shown.retry { shown = await TrainFormationStore.shared.load(r.train) }
                 guard !Task.isCancelled else { return }
                 update(r.id) { $0.shown = shown }
                 await door(of: r.id)
