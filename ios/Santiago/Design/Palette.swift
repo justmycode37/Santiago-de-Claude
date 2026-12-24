@@ -53,6 +53,10 @@ enum Palette {
     static let spFill = Color(light: 0x787880, dark: 0x787880, opacity: (0.16, 0.24))
     static let spOff = Color(light: 0x787880, dark: 0x787880, opacity: (0.16, 0.32))
     static let spRail = Color(light: 0xD1D1D6, dark: 0x3A3A3C)
+    static let obRail = Color(light: 0x8E8E93, dark: 0x8E8E93)
+    static let obDim = Color(light: 0x636366, dark: 0xAEAEB2)
+    static let obArt = Color(light: 0xE6EAF2, dark: 0x1C1C1E)
+    static let obArt2 = Color(light: 0xD5DBE8, dark: 0x2C2C2E)
     // web:end
 
     /// The blue behind a chosen button, and what is written on it.

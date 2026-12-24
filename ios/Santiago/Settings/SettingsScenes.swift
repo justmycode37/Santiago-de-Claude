@@ -9,7 +9,7 @@ extension DebugScene {
     static let settingsScenes: [String: Run] = [
         // settings, settings:speed …
         "settings": { app, at in
-            let sections: [String: SettingsPlace] = ["access": .access, "speed": .speed, "display": .display, "about": .about]
+            let sections: [String: SettingsPlace] = ["saved": .saved, "access": .access, "speed": .speed, "transport": .transport, "display": .display, "about": .about]
             app.openSettings(at: sections[at])
         },
         // settings-language, settings-language:ar (switches to it once the page is up, as a tap does)
@@ -22,12 +22,13 @@ extension DebugScene {
         "settings-privacy": { app, _ in app.openSettings(at: .privacy) },
         // settings-credits, settings-credits:YOLOX
         "settings-credits": { app, name in app.openSettings(at: name.isEmpty ? .credits : .acknowledgement(name)) },
-        "settings-transport": { app, _ in app.openSettings(at: .transport) },
         "settings-developer": { app, _ in app.settings.settings.devOptions = true; app.openSettings(at: .developer) },
+        "settings-draw-walk": { app, _ in app.openSettings(at: .drawWalk) },
+        "settings-haptics": { app, _ in app.openSettings(at: .haptics) },
         // each haptic after the other, to be read in the log (docs/design.md); haptics:off with the setting off
         "haptics": { app, how in
             app.settings.settings.haptics = how != "off"
-            app.openSettings(at: .developer)
+            app.openSettings(at: .haptics)
             try? await Task.sleep(for: .seconds(2))
             for h in Haptic.all { Haptics.play(h); try? await Task.sleep(for: .seconds(h.length + 0.4)) } // (never within the one before)
         },

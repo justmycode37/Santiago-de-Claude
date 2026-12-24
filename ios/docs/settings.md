@@ -6,7 +6,9 @@ the tour: [tour.md](tour.md).
 
 ## Settings
 
-`SettingsScreen` is a sheet of its own; `app.openSettings(at:)` opens it at a section or a page (`SettingsPlace`). `Settings` (one
+`SettingsScreen` has the web's groups in the web's order (index.html `#settingsPage`), made of the rows in `Design/SettingsControls.swift` (`SetGroup`, `SetRow`,
+`SetSwitch`, `SetChoice`, `SetStepper` …); a page behind a row is a `SetPage`. What only this app has stands where it fits: "Haptic feedback" in Map and display;
+privacy, acknowledgements, contact and version in a group of their own before developer mode. `app.openSettings(at:)` opens it at a section or a page (`SettingsPlace`). `Settings` (one
 JSON value in `UserDefaults`) follows the web's `clean()`: ranges, the five speeds, at least one transport type, stricter access
 needs implying the milder ones (`effective`).
 
@@ -14,11 +16,11 @@ What other features read: `twoFingerTurn` (map), `alightBuzz`, `tripNotice` (liv
 (3D stations), `mapHidden` (map layers), `lessOutside`, `planOptions` (journeys).
 
 **Adjust to how I walk** (`Model/WalkPace.swift`): location fixes give stretches of walking; the check at the next start moves the
-speed to the preset that fits, and `PaceNotice` says so on the home sheet until it is closed. Only a stretch's day, length and
+speed to the preset that fits, and `PaceNotice` says so at the top of the map until it is closed. Only a stretch's day, length and
 duration are kept, on the device.
 
-**Testing tools** (developer mode): logs a walk (also one drawn on the map, which the simulated location then walks), runs the check,
-sets the clock, adds dummy trips. What they report stays in English. Developer mode is in debug builds only (`dev.sh build`, `test`, `shot`): a release build has no
+**Testing tools** (`DeveloperTools`, under the switch for developer mode): logs a walk (also one drawn on the map, which the simulated location then walks), runs the check,
+sets the clock (`SimulatedTime` at the foot of the map then says which time it is), adds dummy trips. What they report stays in English. Developer mode is in debug builds only (`dev.sh build`, `test`, `shot`): a release build has no
 switch for it and reads a stored one as off.
 
 Not ported, because it only makes sense in a browser: `?intro`, `?clock=` and other address switches; "Data saver"; the engine's
@@ -95,7 +97,7 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 |---|---|---|
 | kante.omniroute.app (ours, behind Cloudflare) | always | searches with the position or the map's middle; exact start and end of journeys and walks, with the settings they are planned with; the exact position off the route and for "Already on board?"; the view for live vehicles; stops, trips and trains looked at; a tapped point; a journey that is shared, kept for 400 days |
 | justmycode37.github.io | always | which files: places around the map's middle, station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
-| vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
+| vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map, the tour's too; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
 | 3d.geo.admin.ch | the map in 3D (not on every branch yet) | tiles of land, buildings and trees in view |
 | api3.geo.admin.ch | Hiking on; or a search our server does not answer | the search, the view, a hike's path for its height profile |
 | transport.opendata.ch | a journey is opened | `connections` and `fare`: first and last station, day, time, then that connection |
@@ -106,7 +108,6 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 | liftradar.eu | Lift busyness on, or "Check which lifts are open" in Ski day | which ski areas |
 | a lift company's website | its piste map is opened | which picture |
 | translate.googleapis.com | another language than the app's four is chosen | the language, the app's own texts |
-| Apple (MapKit) | the tour | a square in Bern, always the same |
 
 An event's text is translated by iOS (`translationPresentation`), not by a request of the app; Apple promises "on the device" for `TranslationSession`, not for this sheet, so no
 text says so. Links (sbb.ch, maps.apple.com …) open only on a tap.

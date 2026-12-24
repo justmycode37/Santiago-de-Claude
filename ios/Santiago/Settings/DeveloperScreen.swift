@@ -2,90 +2,95 @@
 import CoreLocation
 import SwiftUI
 
-/// Settings › Testing tools, with developer mode on: the measured walking pace without a walk, the app at another time, and
-/// fare suggestions without trips. What the tools report stays in English. Not in the App Store's build.
-struct DeveloperScreen: View {
+/// The testing tools under the switch of developer mode (index.html `#devTools`): the measured walking pace without a walk, the app at another
+/// time, fare suggestions without trips. What the tools report stays in English. Not in the App Store's build.
+struct DeveloperTools: View {
+    let open: (SettingsPlace) -> Void
     @Environment(SettingsStore.self) private var store
     @Environment(WalkPace.self) private var pace
     @Environment(FareStore.self) private var fares
 
-    @AppStorage("santiago.walkpace.dev-kmh") private var kmh = 5.0
+    @AppStorage(WalkSpeedSlider.key) private var kmh = 5.0
     @State private var result = ""
     @State private var confirmDelete = false
     @State private var date = AppClock.now
     @State private var running = AppClock.shared.isSimulated
 
     var body: some View {
-        GroupedList {
-            paceSection
-            clockSection
-            Section {
-                SettingToggle(title: "Dummy trips", note: "Fill trip history with four weeks of Bern ↔ Zürich commutes. Turning it off removes them; your own trips stay.",
-                              isOn: Binding(get: { fares.hasDummy }, set: { on in
-                                  if on { store.settings.fareTracking = true }
-                                  fares.setDummy(on)
-                              }))
-            } header: { Text("Test: fare suggestions") }
-            Section { NavigationLink { HapticsScreen() } label: { Text(verbatim: "Haptics") } }
-        }
-        .navigationTitle(Text("Testing tools"))
-        .navigationBarTitleDisplayMode(.inline)
-        .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in running = AppClock.shared.isSimulated }
-    }
-
-    private var paceSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Recorded so far")
-                Text(verbatim: PaceDecision.state(on: store.settings.autoSpeed, data: pace.data, current: store.settings.walkKmh))
-                    .font(.footnote).foregroundStyle(.secondary)
+        SetHead("Test: adjust to how I walk")
+        SetGroup {
+            SetRow(nil, Text("Recorded so far"), note: Text(verbatim: PaceDecision.state(on: store.settings.autoSpeed, data: pace.data, current: store.settings.walkKmh)))
+                .accessibilityElement(children: .combine)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    Text("Simulated walking speed").foregroundStyle(Palette.barText)
+                    Spacer(minLength: 0)
+                    Text(verbatim: WalkSpeedSlider.text(kmh)).monospacedDigit().foregroundStyle(Palette.barSecondary)
+                }
+                .type(17, line: 21.25)
+                .accessibilityHidden(true)
+                WalkSpeedSlider(kmh: $kmh)
             }
-            WalkSpeedSlider(kmh: $kmh)
-            NavigationLink { DrawWalkScreen(kmh: $kmh, log: log) } label: { Text("Draw a path on the map and walk it") }
-            Button("Log a 10-minute walk") { result = log(metres: kmh / 3.6 * 600) }
-            Button("Run the start-up check now") { check() }
-            Button("Show the notice") {
+            .padding(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+            .setLine()
+            SetAction("Draw a path on the map and walk it", hasLine: true) { open(.drawWalk) }
+            SetAction("Log a 10-minute walk", hasLine: true) { result = pace.logWalk(metres: kmh / 3.6 * 600, kmh: kmh, store) }
+            SetAction("Run the start-up check now", hasLine: true) { check() }
+            SetAction("Show the notice", hasLine: true) {
                 pace.showSample(current: store.settings.walkKmh)
                 result = "The notice is showing with sample text; the speed itself was not changed. It stays until it is closed, also after a restart."
             }
-            Button("Delete recorded walks", role: .destructive) { confirmDelete = true }
-                .confirmationDialog(Text("Delete the recorded walks? This can’t be undone."), isPresented: $confirmDelete, titleVisibility: .visible) {
+            SetAction("Delete recorded walks", hasLine: true) { confirmDelete = true }
+                .alert(Text("Delete the recorded walks? This can’t be undone."), isPresented: $confirmDelete) {
                     Button("Delete recorded walks", role: .destructive) { pace.deleteWalks(); result = "Recorded walks deleted." }
+                    Button("Cancel", role: .cancel) {}
                 }
-        } header: {
-            Text("Test: adjust to how I walk")
-        } footer: {
-            VStack(alignment: .leading, spacing: 8) {
-                if !result.isEmpty { Text(verbatim: result).foregroundStyle(.primary) }
-                Text("Walks logged here are instant, at the speed set here. They replace what was recorded, count however short they are, and turn “Adjust to how I walk” on. The app changes the walking speed when it starts, so restart it after logging, or run the start-up check here.")
+        }
+        said(result)
+        SetFoot("Walks logged here are instant, at the speed set here. They replace what was recorded, count however short they are, and turn “Adjust to how I walk” on. The app changes the walking speed when it starts, so restart it after logging, or run the start-up check here.")
+
+        SetHead("Test: another time")
+        SetGroup {
+            HStack(spacing: 12) {
+                field("Date", .date)
+                field("Time", .hourAndMinute)
             }
+            .environment(\.timeZone, SwissTime.zone)
+            .padding(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+            SetAction("Run the app at this time", hasLine: true) { AppClock.shared.start(at: date) }
+            SetAction("Back to the real time", hasLine: true) { AppClock.shared.stop() }.disabled(!running)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in running = AppClock.shared.isSimulated }
+        if running { said("Running at \(SimulatedTime.text(AppClock.now)) (Swiss time).") }
+        SetFoot("Swiss time. The app starts again at that moment and the clock runs on from there, until the app is closed: journeys, departures and live vehicles are asked for at that time. The chip on the map ends it.")
+
+        SetHead("Test: fare suggestions")
+        SetGroup {
+            SetSwitch(nil, Text("Dummy trips"), note: Text("Fill trip history with four weeks of Bern ↔ Zürich commutes. Turning it off removes them; your own trips stay."),
+                      isOn: Binding(get: { fares.hasDummy }, set: { on in
+                          if on { store.settings.fareTracking = true }
+                          fares.setDummy(on)
+                      }))
+            Button { open(.haptics) } label: { SetRow(nil, Text(verbatim: "Haptics")) { SetChevron() } }.buttonStyle(.setRow)
         }
     }
 
-    private var clockSection: some View {
-        Section {
-            DatePicker("Date and time", selection: $date)
-                .environment(\.timeZone, SwissTime.zone)
-            Button("Run the app at this time") { AppClock.shared.start(at: date) }
-            Button("Back to the real time") { AppClock.shared.stop() }.disabled(!running)
-        } header: {
-            Text("Test: another time")
-        } footer: {
-            VStack(alignment: .leading, spacing: 8) {
-                if running { Text("Running at \(SimulatedTime.text(AppClock.now)) (Swiss time).").foregroundStyle(.primary) }
-                Text("Swiss time. The app starts again at that moment and the clock runs on from there, until the app is closed: journeys, departures and live vehicles are asked for at that time. The chip on the map ends it.")
-            }
+    /// What a tool has done (`.dev-result`).
+    @ViewBuilder private func said(_ text: String) -> some View {
+        if !text.isEmpty {
+            Text(verbatim: text).type(13, line: 18.2).foregroundStyle(Palette.barText).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
         }
     }
 
-    /// Logs a walk and says what comes of it.
-    private func log(metres: Double) -> String {
-        guard pace.log(metres: metres, kmh: kmh) else { return "Nothing logged: the walk has no length." }
-        let turnedOn = !store.settings.autoSpeed, average = PaceDecision.usualKmh(pace.data.walks, dev: true) ?? kmh
-        store.settings.autoSpeed = true
-        return "Logged \(Int(metres.rounded())) m in \(PaceDecision.span(metres / (kmh / 3.6))): average \(String(format: "%.1f", average)) km/h. "
-            + (turnedOn ? "Turned on “Adjust to how I walk”. " : "")
-            + PaceDecision.fit(average, current: store.settings.walkKmh, same: ", so nothing changes.", change: "Restart the app and")
+    private func field(_ title: LocalizedStringKey, _ part: DatePickerComponents) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).type(15).foregroundStyle(Palette.barSecondary).accessibilityHidden(true)
+            DatePicker(title, selection: $date, displayedComponents: part).labelsHidden()
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Palette.spFill, in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 
     private func check() {
@@ -104,25 +109,40 @@ struct DeveloperScreen: View {
     }
 }
 
-private struct WalkSpeedSlider: View {
-    @Binding var kmh: Double
-
-    var body: some View {
-        VStack(alignment: .leading) {
-            LabeledContent("Simulated walking speed") { Text(verbatim: String(format: "%.1f km/h", kmh)).monospacedDigit() }
-            // (no `step`: its sixty ticks would be a dotted line)
-            Slider(value: Binding(get: { kmh }, set: { kmh = ($0 * 10).rounded() / 10 }), in: 2...8) { Text("Simulated walking speed") }
-                .tint(Palette.accent)
-                .accessibilityValue(Text(verbatim: String(format: "%.1f km/h", kmh)))
-        }
+private extension WalkPace {
+    /// Logs a walk and says what comes of it.
+    func logWalk(metres: Double, kmh: Double, _ store: SettingsStore) -> String {
+        guard log(metres: metres, kmh: kmh) else { return "Nothing logged: the walk has no length." }
+        let turnedOn = !store.settings.autoSpeed, average = PaceDecision.usualKmh(data.walks, dev: true) ?? kmh
+        store.settings.autoSpeed = true
+        return "Logged \(Int(metres.rounded())) m in \(PaceDecision.span(metres / (kmh / 3.6))): average \(String(format: "%.1f", average)) km/h. "
+            + (turnedOn ? "Turned on “Adjust to how I walk”. " : "")
+            + PaceDecision.fit(average, current: store.settings.walkKmh, same: ", so nothing changes.", change: "Restart the app and")
     }
 }
 
-/// A path tapped on the map, walked at once: the position goes to its end and the walk is logged.
-struct DrawWalkScreen: View {
+/// The speed the tools walk at, 2 to 8 km/h.
+private struct WalkSpeedSlider: View {
+    static let key = "santiago.walkpace.dev-kmh"
+    static func text(_ kmh: Double) -> String { String(format: "%.1f km/h", kmh) }
     @Binding var kmh: Double
-    let log: (Double) -> String
+
+    var body: some View {
+        // (no `step`: its sixty ticks would be a dotted line)
+        Slider(value: Binding(get: { kmh }, set: { kmh = ($0 * 10).rounded() / 10 }), in: 2...8) { Text("Simulated walking speed") }
+            .tint(Palette.userBlue)
+            .frame(minHeight: 44)
+            .accessibilityValue(Text(verbatim: Self.text(kmh)))
+    }
+}
+
+/// A path tapped on the map, walked at once: the position goes to its end and the walk is logged (index.html `#simPanel`). On a map of its own.
+struct DrawWalkScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(SettingsStore.self) private var store
+    @Environment(WalkPace.self) private var pace
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(WalkSpeedSlider.key) private var kmh = 5.0
     @State private var map = MapModel()
     @State private var drawn = DrawnWalk()
     @State private var points: [CLLocationCoordinate2D] = []
@@ -135,7 +155,7 @@ struct DrawWalkScreen: View {
         switch points.count {
         case 0: return "Tap the map where the walk starts."
         case 1: return "Tap again for the next point. Add as many as you like."
-        default: return "\(points.count) points, \(Int(metres.rounded())) m: \(PaceDecision.span(metres / (kmh / 3.6))) at \(String(format: "%.1f", kmh)) km/h."
+        default: return "\(points.count) points, \(Int(metres.rounded())) m: \(PaceDecision.span(metres / (kmh / 3.6))) at \(WalkSpeedSlider.text(kmh))."
         }
     }
 
@@ -149,32 +169,54 @@ struct DrawWalkScreen: View {
                 map.pickPoint = { points.append($0); result = "" }
             }
             .onChange(of: points.count) { drawn.points = points }
-        .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(verbatim: status).font(.subheadline)
-                WalkSpeedSlider(kmh: $kmh)
-                HStack {
-                    Button("Undo") { points.removeLast(); result = "" }.disabled(points.isEmpty)
-                    Button("Clear") { points = []; result = "" }.disabled(points.isEmpty)
-                    Spacer()
-                    Button("Walk it") {
-                        guard let end = points.last else { return }
-                        app.location.simulate(end)
-                        result = "Arrived. " + log(metres)
-                    }
-                    .buttonStyle(.borderedProminent).foregroundStyle(Palette.onAccent)
-                    .disabled(points.count < 2)
-                }
-                .buttonStyle(.bordered)
+            .overlay(alignment: .bottom) { panel }
+            .onChange(of: kmh) { result = "" }
+            .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Simulated walk").type(17, 600).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                NoticeClose(label: "Close the simulated walk") { dismiss() }
             }
-            .padding(16)
-            .glassEffect(in: .rect(cornerRadius: 26))
-            .padding(12)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { map.insets = UIEdgeInsets(top: 100, left: 0, bottom: $0 + 24, right: 0) }
+            Text(verbatim: status).type(14, line: 19.6).frame(maxWidth: .infinity, minHeight: 39.2, alignment: .topLeading)
+                .padding(EdgeInsets(top: 6, leading: 0, bottom: 10, trailing: 0))
+            HStack(spacing: 10) {
+                Text("Speed").type(14)
+                WalkSpeedSlider(kmh: $kmh)
+                Text(verbatim: WalkSpeedSlider.text(kmh)).type(14, 600).monospacedDigit().frame(minWidth: 66, alignment: .trailing)
+            }
+            HStack(spacing: 8) {
+                act("Undo") { points.removeLast(); result = "" }.disabled(points.isEmpty)
+                act("Clear") { points = []; result = "" }.disabled(points.isEmpty)
+                act("Walk it", isMain: true) {
+                    guard let end = points.last else { return }
+                    app.location.simulate(end)
+                    result = "Arrived. " + pace.logWalk(metres: metres, kmh: kmh, store)
+                }
+                .disabled(points.count < 2)
+            }
+            .padding(.top, 12)
         }
-        .onChange(of: kmh) { result = "" }
-        .navigationTitle(Text("Draw a path"))
-        .navigationBarTitleDisplayMode(.inline)
+        .foregroundStyle(Palette.barText)
+        .padding(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
+        .glass(in: RoundedRectangle(cornerRadius: 24), shadow: .shadow)
+        .frame(maxWidth: 440)
+        .padding(12)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { map.insets = UIEdgeInsets(top: 100, left: 0, bottom: $0 + 24, right: 0) }
+    }
+
+    private func act(_ title: LocalizedStringKey, isMain: Bool = false, _ run: @escaping () -> Void) -> some View { Button(title, action: run).buttonStyle(Act(isMain: isMain)) }
+
+    private struct Act: ButtonStyle {
+        let isMain: Bool
+        @Environment(\.isEnabled) private var isEnabled
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.type(15, 600).foregroundStyle(isMain ? .white : Palette.barText).padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 44)
+                .background(isMain ? Palette.userBlue : Palette.rowBg, in: RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle()).opacity(isEnabled ? 1 : 0.4)
+        }
     }
 }
 
@@ -186,16 +228,18 @@ private final class DrawnWalk: MapLayer {
     func attach(to surface: MapSurface) {
         surface.observe { [weak self, weak surface] in
             guard let self, let surface else { return }
-            surface.setShapes(points.count > 1 ? [MapShape(id: "path", geometry: .line(points), stroke: UIColor(Palette.accent), width: 5)] : [])
-            surface.setMarkers(points.enumerated().map { i, at in MapMarker(id: "\(i)", coordinate: at, icon: Self.dot(i == 0 || i == self.points.count - 1 ? 16 : 11)) })
+            surface.setShapes(points.count > 1 ? [MapShape(id: "path", geometry: .line(points), stroke: UIColor(Palette.tang), width: 5, dash: [0.2, 2])] : [])
+            surface.setMarkers(points.enumerated().map { i, at in MapMarker(id: "\(i)", coordinate: at, icon: Self.dot(i == 0 || i == self.points.count - 1 ? 7 : 4.5)) })
         }
     }
 
-    private static func dot(_ size: CGFloat) -> MapIcon {
-        MapIcon(key: "path-dot", size: CGSize(width: size, height: size)) { g, r, theme in
+    /// (a line 3 wide round a white dot)
+    private static func dot(_ radius: CGFloat) -> MapIcon {
+        let size = radius * 2 + 3
+        return MapIcon(key: "path-dot-\(radius)", size: CGSize(width: size, height: size)) { g, r, _ in
             let c = CGPoint(x: r.midX, y: r.midY)
-            MapDraw.disc(g, c, r.width / 2, theme.onAccent)
-            MapDraw.disc(g, c, r.width / 2 - 2, theme.accent)
+            MapDraw.disc(g, c, radius + 1.5, UIColor(Palette.tang))
+            MapDraw.disc(g, c, radius - 1.5, .white)
         }
     }
 }

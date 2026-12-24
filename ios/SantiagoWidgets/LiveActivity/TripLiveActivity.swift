@@ -18,7 +18,7 @@ struct TripLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.center) { StepWords(now: now, isStale: context.isStale, words: words).frame(maxWidth: .infinity, alignment: .leading) }
                 DynamicIslandExpandedRegion(.bottom) { TripFoot(now: now, words: words).padding(.horizontal, 6).padding(.top, 6) }
             } compactLeading: {
-                if let badge = now.badge, now.tone != .walk, now.tone != .trouble { LineMark(badge: badge, isCompact: true) } else { StepSign(now: now, size: 15) }
+                if let badge = now.badge, now.tone != .walk, now.tone != .trouble { LineMark(badge: badge) } else { StepSign(now: now, size: 15) }
             } compactTrailing: {
                 Countdown(now: now, isShort: true).font(.subheadline.weight(.semibold)).frame(maxWidth: 52)
             } minimal: {
@@ -72,11 +72,8 @@ private struct StepSign: View {
     let size: CGFloat
 
     var body: some View {
-        Image(systemName: now.symbol)
-            .font(.system(size: size, weight: .medium))
+        Icon(now.icon, size: size * 1.2, line: 2.2)
             .foregroundStyle(now.tone == .trouble ? Palette.alert : Palette.accentInk)
-            .frame(minWidth: size * 1.2)
-            .accessibilityHidden(true)
     }
 }
 
@@ -158,22 +155,12 @@ private struct TripFoot: View {
     }
 }
 
-/// A line's badge, as `LineBadge` in the app.
+/// The badge of the step's line.
 struct LineMark: View {
     let badge: TripNow.Badge
-    var isCompact = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        Text(verbatim: badge.label)
-            .font(.system(isCompact ? .caption : .subheadline, weight: .bold))
-            .foregroundStyle(Color(hex: badge.foreground))
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .background(Color(hex: badge.background), in: shape)
-            .overlay { if let edge = badge.edge { shape.strokeBorder(Color(hex: edge), lineWidth: 1) } }
+        SmallBadge(label: badge.label, foreground: Color(hex: badge.foreground), background: Color(hex: badge.background), edge: badge.edge.map { Color(hex: $0) })
             .accessibilityLabel(Text(verbatim: "\(badge.word) \(badge.label)"))
     }
 }

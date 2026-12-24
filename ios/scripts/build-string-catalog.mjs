@@ -105,7 +105,7 @@ function sync() {
   const sources = [app, SHARED, ...EXTENSIONS.map((x) => join(ios, x))].flatMap((d) => filesIn(d, ".swift")).map((f) => realpathSync(f)), there = new Set(sources), inCode = new Set();
   const own = Object.fromEntries(EXTENSIONS.map((x) => [x, new Set()]));
   for (const f of files) {
-    const d = read(f), extension = EXTENSIONS.find((x) => f.includes(`/${x}.build/`));
+    const d = read(f), extension = EXTENSIONS.find((x) => f.replaceAll("\\", "/").includes(`/${x}.build/`));
     // (the compiler may have come by another way to the same file: /tmp is /private/tmp)
     if (!existsSync(d.source) || !there.has(realpathSync(d.source))) continue;
     for (const s of d.tables?.Localizable ?? []) {

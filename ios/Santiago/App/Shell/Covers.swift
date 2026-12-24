@@ -32,7 +32,12 @@ struct Covers: ViewModifier {
 
     private var wanted: Cover? { Cover.allCases.first { app.wants($0, search) } }
 
-    private func next() { if up == nil { up = wanted } }
+    private func next() {
+        guard up == nil, let wanted else { return }
+        var how = Transaction()
+        how.disablesAnimations = wanted == .tour // (its page comes in by itself)
+        withTransaction(how) { up = wanted }
+    }
 
     /// (a moment later, once SwiftUI has seen that nothing is up)
     private func gone() {

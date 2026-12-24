@@ -323,6 +323,31 @@ extension WebIcon {
         static let bus = WebIcon(width: 2, [.line("M6.5 4L17.5 4C18.881 4 20 5.119 20 6.5L20 14.5C20 15.881 18.881 17 17.5 17L6.5 17C5.119 17 4 15.881 4 14.5L4 6.5C4 5.119 5.119 4 6.5 4Z"), .line("M4 11L20 11M7 20L7 17M17 20L17 17M8 14L8.01 14M16 14L16.01 14")])
     }
 
+    /// src/onboarding.ts, onboarding.css: the demo's signs, its button to go faster, the tick of a choice
+    enum Tour {
+        static let walk = WebIcon(width: 2, [.fill("M10.7 4.6C10.7 5.594 11.506 6.4 12.5 6.4C13.494 6.4 14.3 5.594 14.3 4.6C14.3 3.606 13.494 2.8 12.5 2.8C11.506 2.8 10.7 3.606 10.7 4.6Z"), .line("M12.5 8.2L9.9 13.2L13 15.8L13.6 20.8M9.9 13.2L8.7 16.8L6.3 19.8M12.5 8.2L15.7 10.8L18.5 11.4M12.3 8.4L8.7 9.8L7.8 12.8")])
+        static let tram = WebIcon(width: 2, [.line("M8.5 5L15.5 5C17.157 5 18.5 6.343 18.5 8L18.5 14.5C18.5 16.157 17.157 17.5 15.5 17.5L8.5 17.5C6.843 17.5 5.5 16.157 5.5 14.5L5.5 8C5.5 6.343 6.843 5 8.5 5Z"), .line("M5.5 11.5L18.5 11.5M9 20.5L10.5 17.5M15 20.5L13.5 17.5M9 5L12 2.5L15 5"), .fill("M8.1 14.5C8.1 14.997 8.503 15.4 9 15.4C9.497 15.4 9.9 14.997 9.9 14.5C9.9 14.003 9.497 13.6 9 13.6C8.503 13.6 8.1 14.003 8.1 14.5Z"), .fill("M14.1 14.5C14.1 14.997 14.503 15.4 15 15.4C15.497 15.4 15.9 14.997 15.9 14.5C15.9 14.003 15.497 13.6 15 13.6C14.503 13.6 14.1 14.003 14.1 14.5Z")])
+        static let wait = WebIcon(width: 2, [.line("M3.5 12C3.5 16.694 7.306 20.5 12 20.5C16.694 20.5 20.5 16.694 20.5 12C20.5 7.306 16.694 3.5 12 3.5C7.306 3.5 3.5 7.306 3.5 12Z"), .line("M12 7.5L12 12L15 14")])
+        static let off = WebIcon(width: 2, [.line("M12 21C12 21 5.5 15.4 5.5 10.5C5.5 6.91 8.41 4 12 4C15.59 4 18.5 6.91 18.5 10.5C18.5 15.4 12 21 12 21Z"), .line("M9.6 10.5C9.6 11.825 10.675 12.9 12 12.9C13.325 12.9 14.4 11.825 14.4 10.5C14.4 9.175 13.325 8.1 12 8.1C10.675 8.1 9.6 9.175 9.6 10.5Z")])
+        static let fast = WebIcon(width: 2, [.fill("M4 6.5L11 12L4 17.5ZM13 6.5L20 12L13 17.5Z")])
+        static let tick = WebIcon(box: CGRect(x: 0, y: 0, width: 14, height: 14), width: 2.4, [.line("M2.5 7.5L5.5 10.5L11.5 3.5")])
+    }
+
+    /// src/onboarding.ts ART: the drawing of the first page, by its classes
+    enum TourArt {
+        static let block = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M0 0L118 0L104 52L0 52ZM150 0L340 0L340 38L140 38ZM0 118L62 118L42 190L0 190ZM214 142L340 142L340 190L200 190Z")])
+        static let mon = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M101 76L109 76C111.761 76 114 78.239 114 81L114 89C114 91.761 111.761 94 109 94L101 94C98.239 94 96 91.761 96 89L96 81C96 78.239 98.239 76 101 76Z")])
+        static let `case` = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M62 150C84 112 118 108 150 118C182 128 212 122 234 96C256 70 260 56 280 48")])
+        static let way = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M62 150C84 112 118 108 150 118M234 96C256 70 260 56 280 48")])
+        static let tram = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M150 118C182 128 212 122 234 96")])
+        static let chev = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M100 124L108 119L106 128")])
+        static let stop = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M143.5 118C143.5 121.59 146.41 124.5 150 124.5C153.59 124.5 156.5 121.59 156.5 118C156.5 114.41 153.59 111.5 150 111.5C146.41 111.5 143.5 114.41 143.5 118Z"), .line("M227.5 96C227.5 99.59 230.41 102.5 234 102.5C237.59 102.5 240.5 99.59 240.5 96C240.5 92.41 237.59 89.5 234 89.5C230.41 89.5 227.5 92.41 227.5 96Z")])
+        static let you = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M62 136L73 162L62 156L51 162Z")])
+        static let pin = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M271 48C271 52.971 275.029 57 280 57C284.971 57 289 52.971 289 48C289 43.029 284.971 39 280 39C275.029 39 271 43.029 271 48Z")])
+        static let bay = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M143 134L155 134C158.866 134 162 137.134 162 141L162 153C162 156.866 158.866 160 155 160L143 160C139.134 160 136 156.866 136 153L136 141C136 137.134 139.134 134 143 134Z")])
+        static let line = WebIcon(box: CGRect(x: 0, y: 0, width: 340, height: 190), width: 1, [.line("M191 92L203 92C206.866 92 210 95.134 210 99L210 107C210 110.866 206.866 114 203 114L191 114C187.134 114 184 110.866 184 107L184 99C184 95.134 187.134 92 191 92Z")])
+    }
+
     /// src/onboarding.ts: what makes a way hard, with the colour of its tile
     enum Need {
         static let wheelchair = WebIcon(width: 2.1, [.fill("M8.3 4.5C8.3 5.439 9.061 6.2 10 6.2C10.939 6.2 11.7 5.439 11.7 4.5C11.7 3.561 10.939 2.8 10 2.8C9.061 2.8 8.3 3.561 8.3 4.5Z"), .line("M10 8L10 14L15.5 14L18 19M10 10.8L14.5 10.8M7.3 12.2C5.104 12.846 3.627 14.902 3.715 17.19C3.804 19.478 5.435 21.413 7.675 21.888C9.915 22.363 12.191 21.255 13.2 19.2")], tile: Palette.navy)
