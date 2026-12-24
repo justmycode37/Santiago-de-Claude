@@ -38,8 +38,13 @@ final class PagesTests: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: 10))
         sleep(3) // (what is good for today comes in above it)
         tile.tap()
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Bernisches Historisches Museum'")).firstMatch // (still there after the swipe)
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        // (whatever is in the list today: a row in its lower half, which the swipe leaves on the screen)
+        let rows = app.collectionViews.buttons.matching(NSPredicate(format: "label MATCHES '.*[0-9].k?m away'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        sleep(2) // (until all of it is there)
+        let height = app.frame.height, low = rows.allElementsBoundByIndex.first { (height * 0.55...height * 0.75).contains($0.frame.midY) }
+        guard let label = low?.label else { return XCTFail("fewer places than fill half the screen") }
+        let row = rows.matching(NSPredicate(format: "label == %@", label)).firstMatch
         let top = row.frame.minY
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
         from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)), withVelocity: .slow, thenHoldForDuration: 0.3)
