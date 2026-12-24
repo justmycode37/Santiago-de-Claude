@@ -8,13 +8,20 @@ on:
   pull_request:
     branches: [native-ios-dev, main]
     paths: ["ios/**", ".github/workflows/ios.yml"]
-  workflow_dispatch:
+  workflow_dispatch: # by hand: gh workflow run iOS --ref <branch> -f only=logic
+    inputs:
+      only:
+        description: "all, logic, app or pictures"
+        default: all
+      scenes:
+        description: "pictures, one per ';': what follows `dev.sh shot`, with a bare name for the file (now now.png --dark; explore explore.png)"
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 env:
@@ -23,6 +30,7 @@ env:
 jobs:
   logic:
     name: Logic tests
+    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'logic' }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -40,6 +48,7 @@ jobs:
 
   app:
     name: App tests in the simulator
+    if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'app' }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -76,3 +85,29 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: app-logs, path: "*.txt", retention-days: 5 }
+
+  pictures:
+    name: Pictures
+    if: ${{ inputs.only == 'pictures' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      SCENES: ${{ inputs.scenes }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: dd/SourcePackages
+          key: ios-packages-${{ hashFiles('ios/Santiago.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+      - name: Build
+        run: SANTIAGO_DERIVED="$PWD/dd" ios/scripts/dev.sh build
+      - name: Pictures
+        run: |
+          export SANTIAGO_DERIVED="$PWD/dd"; mkdir -p shots; IFS=';' read -ra list <<< "$SCENES"
+          for one in "${list[@]}"; do
+            read -ra a <<< "$one"; [ "${#a[@]}" -ge 2 ] || continue
+            ios/scripts/dev.sh shot "${a[0]}" "shots/$(basename "${a[1]}")" "${a[@]:2}" || echo "no picture: $one"
+          done
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        with: { name: pictures, path: shots, retention-days: 3 }
