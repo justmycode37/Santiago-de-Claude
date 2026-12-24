@@ -19,7 +19,7 @@ export async function lastConnection(from: LngLat, to: { lngLat: LngLat; kanteId
   if (!o) return { last: null, walk: null };
   let last = lastSensible(o.list, start, end);
   // (only cancelled ones or the first ones of the next morning: the pages before them)
-  for (let page = 0; !last && page < 3 && o.earlier && o.list.some((j) => rides(j) >= start) && await KanteJourney.more(o, 'earlier'); page++) last = lastSensible(o.list, start, end);
+  for (let page = 0; !last && page < 3 && o.earlier && o.list[0] && rides(o.list[0]) >= start && await KanteJourney.more(o, 'earlier'); page++) last = lastSensible(o.list, start, end);
   return { last, walk: o.walk };
 }
 /** The day whose evening it is: from 17:00 on to 04:00 the next morning; else null. */
