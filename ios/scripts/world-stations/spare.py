@@ -31,6 +31,8 @@ def polygons(s, core, rail):
     lines = shapely.union_all(tracks); out = []
     for _, _, p, t in ways.around(core, 60)[1]:
         if 'platform' not in (t.get('railway'), t.get('public_transport')) or t.get('bus') == 'yes' and t.get('train') != 'yes' or t.get('tram') == 'yes' and t.get('train') != 'yes' or ways.layer_of(t) < 0: continue
+        # (a bus's on the street below, as Central's under the Polybahn: `stops.py` has it)
+        if t.get('highway') == 'platform' and t.get('railway') != 'platform' and t.get('train') != 'yes': continue
         line = shapely.LineString(p); shape = shapely.Polygon(p) if len(p) > 3 and p[0] == p[-1] and t.get('area') != 'no' else beside(line, lines)
         shape = shape if shape.is_valid else shape.buffer(0)
         if shape.area < 8 or shape.distance(lines) > 4 or any(shape.intersection(q).area > .3 * shape.area for q in out): continue
@@ -56,5 +58,5 @@ def polygons(s, core, rail):
         fall = abs(z[-1] - z[0]) / mid.length
         if fall < .12: out.append(mid.buffer(wide / 2, cap_style='flat')); continue
         xyz = np.column_stack([q, z + .25]); xyz = xyz if xyz[0, 2] > xyz[-1, 2] else xyz[::-1]
-        flights.append(dict(kind='stairs', xyz=xyz, width=1.8, steps=max(2, int(round(abs(z[-1] - z[0]) / .17))), well=False, line=shapely.LineString(xyz[:, :2])))
+        flights.append(dict(kind='stairs', guess=True, xyz=xyz, width=1.8, steps=max(2, int(round(abs(z[-1] - z[0]) / .17))), well=False, line=shapely.LineString(xyz[:, :2])))
     return out, flights
