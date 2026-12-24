@@ -50,7 +50,7 @@ In the background the app gets time only through location updates, so whatever h
 - **Time to leave** (the bell on a journey): one minute before. It moves with the live times while the app is in front, wherever in it they are: as long as one is set
   that has not come yet, `LiveStores` has that one journey asked for every 5 minutes, and from half an hour before its start on every 30 s; half as often in Low Power Mode
   (`JourneyStore.keepAwaited`; a followed one has its times from the tracking). The reminder has **its own journey** for this (`JourneyStore.awaited`), apart from the list and
-  from what is open: those are gone once they are back on Now, on another trip, or planned again without the cancelled train. It is kept on the device with the reminder
+  from what is open: those are gone once they are back on Now, on another trip, or planned again without the cancelled train. A new plan of the same rides on the page moves it (its walks and planned times, with the live times already heard). It is kept on the device with the reminder
   (`KeptJourney`) and made again from that after a start; until the engine has answered, what the reminder knew stays. Where a ride is cancelled or their stop left out **that is said at once**, while there is time for another train, and once (`santiago.off`, a banner too while
   the app is in front, and then the only one to say it, VoiceOver too; a tap opens the journey with "Next at 04:08", also after the app was ended and though the planner has it no
   more, `reopen(_:orShow:)`). The time to leave is then taken back, and booked again should the ride run after all; when that is too late for it, "Your journey works after all" says so
