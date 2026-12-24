@@ -135,68 +135,76 @@ final class LandStore {
     }
 
     /// Copies a tile over, away from the main thread; nothing draws from it before that is done.
-    /// On warm visits the GPU-layout mesh is mapped from disk and copied straight to the GPU without waiting for its parent.
+    /// Every tile published into `slots` requires its parent in `slots` so `height(at:)`/`off(at:)` never expose undrawn land.
+    /// On warm visits the GPU-layout mesh is mapped from disk and copied straight to the GPU once its parent is present.
     func put(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
         guard slots[key] == nil, !busy.contains(key) else { return }
+        guard key.level == LandTree.first || slots[LandGrid.parent(key)] != nil else {
+            bufferEarly(key, blob)
+            return
+        }
 
         if let shelf = gpuShelf, shelf.isOnDisk(key) != false {
+            let preopened = earlySheets.removeValue(forKey: key)
             let gen = generation
             busy.insert(key)
             Task {
                 if case let .tile(baked) = await Self.readBaked(shelf, key) {
                     if let meta = await Self.validateBaked(baked) {
                         defer { busy.remove(key) }
-                        guard self.generation == gen, slots[key] == nil else { return }
+                        guard self.generation == gen, slots[key] == nil, key.level == LandTree.first || slots[LandGrid.parent(key)] != nil else { return }
                         let verticesBytes = meta.points * MemoryLayout<LandVertex>.stride
                         let indexBytes = meta.corners * (meta.short ? 2 : 4)
                         let size = verticesBytes + indexBytes
-                        drop(to: limit - size, gpu)
+                        let extraOwn = preopened?.own ?? 0
+                        drop(to: limit - size - extraOwn, gpu)
                         guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
-                        // Start opening the height-query LandSheet in parallel with copying baked GPU bytes so warm heights are ready right away without blocking GPU publish.
-                        let sheetTask = Task.detached(priority: .userInitiated) { await Self.open(key, blob) }
+                        // Start opening the height-query LandSheet in parallel with copying baked GPU bytes unless already pre-opened in `earlySheets`.
+                        let sheetTask: Task<(sheet: LandSheet, own: Int)?, Never>? = preopened == nil
+                            ? Task.detached(priority: .userInitiated) { await Self.open(key, blob) }
+                            : nil
                         let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points), triangles: slice.contents + verticesBytes)
                         await Self.copyBaked(baked, to, verticesBytes: verticesBytes, indexBytes: indexBytes)
-                        guard self.generation == gen, slots[key] == nil else {
-                            sheetTask.cancel()
+                        guard self.generation == gen, slots[key] == nil, key.level == LandTree.first || slots[LandGrid.parent(key)] != nil else {
+                            sheetTask?.cancel()
                             gpu.arena.give(slice, after: gpu.ring.frame)
                             return
                         }
-                        bytes += slice.bytes
+                        bytes += slice.bytes + extraOwn
                         let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
                         let place = places.firstIndex { $0 == nil } ?? places.count
                         if place == places.count { places.append(nil); uses.append(0) }
-                        places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes)
+                        places[place] = Place(slice: slice, triangles: verticesBytes, short: meta.short, bytes: slice.bytes + extraOwn)
                         uses[place] = gpu.ring.frame
                         let serial = takeSerial()
-                        slots[key] = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial)
+                        var slot = LandSlot(key: key, low: meta.low, range: meta.range, parts: meta.parts, steps: meta.steps, place: place, born: key.level == LandTree.first ? 0 : born, serial: serial)
+                        if let preopened { slot.sheet = preopened.sheet }
+                        slots[key] = slot
                         version += 1
                         cascadeChildren(of: key, gpu: gpu, now: now, done: done)
                         done()
-                        Task { [weak self] in
-                            let opened = await sheetTask.value
-                            if let hook = self?.beforeWarmSheetAttach { await hook() }
-                            guard let self, var slot = self.slots[key], slot.serial == serial else { return }
-                            if let (sheet, own) = opened {
-                                slot.sheet = sheet
-                                self.slots[key] = slot
-                                self.bytes += own
-                                if var p = self.places[slot.place] { p.bytes += own; self.places[slot.place] = p }
-                                self.drop(to: self.limit, gpu)
-                                self.version += 1
-                                self.cascadeChildren(of: key, gpu: gpu, now: now, done: done)
-                                done()
-                            } else {
-                                await Self.removeBaked(shelf, key)
-                                guard let current = self.slots[key], current.serial == serial else { return }
-                                self.slots[key] = nil
-                                if let p = self.places[current.place] {
-                                    gpu.arena.give(p.slice, after: gpu.ring.frame)
-                                    self.bytes -= p.bytes
-                                    self.places[current.place] = nil
+                        if let sheetTask {
+                            Task { [weak self] in
+                                let opened = await sheetTask.value
+                                if let hook = self?.beforeWarmSheetAttach { await hook() }
+                                guard let self, var slot = self.slots[key], slot.serial == serial else { return }
+                                if let (sheet, own) = opened {
+                                    slot.sheet = sheet
+                                    self.slots[key] = slot
+                                    self.bytes += own
+                                    if var p = self.places[slot.place] { p.bytes += own; self.places[slot.place] = p }
+                                    self.drop(to: self.limit, gpu)
+                                    self.version += 1
+                                    self.cascadeChildren(of: key, gpu: gpu, now: now, done: done)
+                                    done()
+                                } else {
+                                    await Self.removeBaked(shelf, key)
+                                    guard let current = self.slots[key], current.serial == serial else { return }
+                                    self.evictSubtree(key, gpu)
+                                    self.nothing(at: key)
+                                    self.version += 1
+                                    done()
                                 }
-                                self.nothing(at: key)
-                                self.version += 1
-                                done()
                             }
                         }
                         return
@@ -205,6 +213,7 @@ final class LandStore {
                 }
                 busy.remove(key)
                 guard self.generation == gen else { return }
+                if let preopened, earlySheets[key] == nil { earlySheets[key] = preopened }
                 putStandard(key, blob, gpu, now: now, done: done)
             }
             return
@@ -213,24 +222,41 @@ final class LandStore {
         putStandard(key, blob, gpu, now: now, done: done)
     }
 
+    private func bufferEarly(_ key: TileKey, _ blob: TileBlob) {
+        if early[key] == nil, early.count >= Self.maxEarly {
+            guard let deepest = early.keys.max(by: { $0.level < $1.level }), key.level < deepest.level else { return }
+            early[deepest] = nil
+            earlySheets[deepest] = nil
+        }
+        early[key] = blob
+        if earlySheets[key] == nil {
+            let gen = generation
+            Task { [weak self] in
+                guard let opened = await Self.open(key, blob) else { return }
+                guard let self, self.generation == gen, self.slots[key] == nil, self.early[key] != nil else { return }
+                self.earlySheets[key] = opened
+            }
+        }
+    }
+
+    private func evictSubtree(_ key: TileKey, _ gpu: WorldGPU) {
+        for q in 0..<4 {
+            let child = LandGrid.child(key, q)
+            if slots[child] != nil { evictSubtree(child, gpu) }
+        }
+        guard let current = slots.removeValue(forKey: key) else { return }
+        if let p = places[current.place] {
+            gpu.arena.give(p.slice, after: gpu.ring.frame)
+            bytes -= p.bytes
+            places[current.place] = nil
+        }
+    }
+
     private func putStandard(_ key: TileKey, _ blob: TileBlob, _ gpu: WorldGPU, now: @escaping () -> Double, done: @escaping () -> Void) {
         guard slots[key] == nil, !busy.contains(key) else { return }
         let aboveSlot = slots[LandGrid.parent(key)]
         guard key.level == LandTree.first || aboveSlot?.sheet != nil else {
-            if early[key] == nil, early.count >= Self.maxEarly {
-                guard let deepest = early.keys.max(by: { $0.level < $1.level }), key.level < deepest.level else { return }
-                early[deepest] = nil
-                earlySheets[deepest] = nil
-            }
-            early[key] = blob
-            if earlySheets[key] == nil {
-                let gen = generation
-                Task { [weak self] in
-                    guard let opened = await Self.open(key, blob) else { return }
-                    guard let self, self.generation == gen, self.slots[key] == nil, self.early[key] != nil else { return }
-                    self.earlySheets[key] = opened
-                }
-            }
+            bufferEarly(key, blob)
             return
         }
         let preopened = earlySheets.removeValue(forKey: key)

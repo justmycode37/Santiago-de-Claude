@@ -706,22 +706,28 @@ import Testing
         }
         #expect(bakedFile != nil)
 
-        // Warm store loads child directly from pre-baked GPU-layout cache even BEFORE parent is present; `LandSheet` opens off-main and counts in `bytes`.
+        // Warm store holds a baked child in `early` until its parent is in `slots`, so `height(at:)` and `off(at:)` never expose undrawn fine land.
+        let childRect = LandGrid.rect(child)
+        let mid = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (childRect.north + childRect.south)))) * 180 / .pi,
+                                         longitude: (childRect.west + childRect.east) * 180 - 180)
         let warm = LandStore()
         warm.configureCache(folder: folder)
         warm.put(child, childBlob, gpu, now: { 3 }) {}
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(warm.slots[child] == nil, "baked child without parent in slots must not publish as fine land")
+        #expect(warm.height(at: mid) == nil && warm.off(at: mid) == nil, "height/off must not report an undrawn orphan child")
+        #expect(warm.isComing(child), "baked child awaiting parent must wait in early")
+
+        // Loading parent cascades the pre-baked child straight from disk (reusing its pre-opened sheet) and renders through `LandTree.choose`.
+        warm.put(parent, parentBlob, gpu, now: { 3 }) {}
         for _ in 0..<200 where warm.slots[child]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
         let warmSlot = try #require(warm.slots[child])
         let sheet = try #require(warmSlot.sheet)
         let warmPlace = try #require(warm.places[warmSlot.place])
         #expect(warmSlot.key == child && warmSlot.steps.most > 0)
+        #expect(warmPlace.bytes >= warmPlace.slice.bytes + sheet.bytes, "off-main LandSheet memory must be counted in LandStore place bytes")
         #expect(warm.bytes >= warmPlace.slice.bytes + sheet.bytes, "off-main LandSheet memory must be counted in LandStore.bytes")
 
-        // Load parent too and verify `LandTree.choose` renders the warm child slot.
-        warm.put(parent, parentBlob, gpu, now: { 3 }) {}
-        for _ in 0..<200 where warm.slots[parent] == nil { try await Task.sleep(for: .milliseconds(5)) }
-        let mid = CLLocationCoordinate2D(latitude: atan(sinh(.pi * (1 - (warmSlot.rect.north + warmSlot.rect.south)))) * 180 / .pi,
-                                         longitude: (warmSlot.rect.west + warmSlot.rect.east) * 180 - 180)
         let cam = MapCamera(middle: mid, zoom: 10, pitch: 55, bearing: 0, size: CGSize(width: 402, height: 874))
         let frame = WorldFrame(cam, anchor: LocalFrame(mid), shift: 560, rise: 1, time: 10)
         var tree = LandTree()
@@ -763,7 +769,7 @@ import Testing
         let validBaked = try Data(contentsOf: file)
         let validBlob = try TileBlob(validBaked)
 
-        // Helper: overwrite baked file with mutated bytes and verify warm store rejects it and falls back to `putStandard`.
+        // Helper: overwrite baked file with mutated bytes and verify warm store rejects it before GPU upload and falls back to `putStandard`.
         func verifyCorruptBakedFallsBack(_ mutate: (inout Data) -> Void) async throws {
             let copyFolder = FileManager.default.temporaryDirectory.appending(path: "land-corrupt-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: copyFolder) }
@@ -775,20 +781,17 @@ import Testing
 
             let store = LandStore()
             store.configureCache(folder: copyFolder)
-            // Put child BEFORE parent: a rejected corrupt baked file is deleted and child falls back to `putStandard` (buffered in `early`),
-            // whereas accepting a corrupt baked file would immediately upload it into `slots[child]`.
-            store.put(child, childBlob, gpu, now: { 2 }) {}
-            for _ in 0..<200 where (FileManager.default.fileExists(atPath: target.path) || store.earlyCount == 0) && store.slots[child] == nil {
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            #expect(!FileManager.default.fileExists(atPath: target.path), "corrupt baked file must be rejected and deleted")
-            #expect(store.slots[child] == nil, "corrupt baked geometry must never be uploaded to GPU")
-            #expect(store.earlyCount > 0 && store.isComing(child), "rejected baked child must fall back to putStandard and wait for parent")
             store.put(parent, parentBlob, gpu, now: { 1 }) {}
+            for _ in 0..<200 where store.slots[parent]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+            store.put(child, childBlob, gpu, now: { 2 }) {}
             for _ in 0..<200 where store.slots[child]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
             let slot = try #require(store.slots[child])
             let sheet = try #require(slot.sheet)
-            #expect(slot.parts.allSatisfy { Int($0.first) + Int($0.count) <= sheet.corners })
+            let place = try #require(store.places[slot.place])
+            #expect(slot.parts.allSatisfy { Int($0.first) + Int($0.count) <= sheet.corners }, "corrupt baked parts must be rejected before publish")
+            let idxPtr = (place.slice.contents + place.triangles).bindMemory(to: UInt16.self, capacity: sheet.corners)
+            let allIndicesValid = (0..<sheet.corners).allSatisfy { Int(idxPtr[$0]) < sheet.points }
+            #expect(allIndicesValid, "corrupt baked vertex index 0xFFFF must never be uploaded to GPU")
         }
 
         // 1. NaN in head[2] (points) must not trap `Int(head[2])`.
@@ -820,12 +823,15 @@ import Testing
 
         let badSrcStore = LandStore()
         badSrcStore.configureCache(folder: badSourceFolder)
+        badSrcStore.put(parent, parentBlob, gpu, now: { 1 }) {}
+        for _ in 0..<200 where badSrcStore.slots[parent]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let parentBytes = badSrcStore.bytes
         badSrcStore.put(child, damagedSourceBlob, gpu, now: { 3 }) {}
         for _ in 0..<200 where !badSrcStore.empty.contains(child) { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(badSrcStore.empty.contains(child) && badSrcStore.slots[child] == nil && badSrcStore.bytes == 0)
-        // Height and sheets queries must stay safe without trapping.
-        #expect(badSrcStore.height(at: CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)) == nil)
-        #expect(badSrcStore.sheets(in: LandGrid.rect(child)).isEmpty)
+        #expect(badSrcStore.empty.contains(child) && badSrcStore.slots[child] == nil && badSrcStore.bytes == parentBytes)
+        // Height and sheets queries must stay safe without trapping (falling back to parent cleanly).
+        #expect(badSrcStore.height(at: CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)) != nil)
+        #expect(badSrcStore.sheets(in: LandGrid.rect(child)).count == 1)
     }
 
     /// A two-triangle lake tile has empty sixteenths with `low = +∞, high = -∞` (`LandMesh.init`); `parseBaked` must accept it instead of rejecting and deleting it on every warm visit.
@@ -859,9 +865,10 @@ import Testing
         }
         let file = try #require(bakedFile)
 
-        // Warm store WITHOUT parent loaded: succeeds ONLY if the baked lake file is accepted (falling back to putStandard would stall in `early` and delete the file).
+        // Warm store with parent in `slots` (sheet nil): child succeeds ONLY if the baked lake file is accepted (rejecting falls back to `putStandard`, which stalls in `early` and deletes the file).
         let warm = LandStore()
         warm.configureCache(folder: folder)
+        warm.slots[parent] = LandSlot(key: parent, low: 400, range: 1, parts: lakeSheet.parts, steps: .init(), place: 0, born: 0)
         warm.put(child, lakeBlob, gpu, now: { 3 }) {}
         for _ in 0..<200 where warm.slots[child]?.sheet == nil { try await Task.sleep(for: .milliseconds(5)) }
         #expect(warm.slots[child]?.sheet != nil)
