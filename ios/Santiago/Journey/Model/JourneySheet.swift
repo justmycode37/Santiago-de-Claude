@@ -144,6 +144,8 @@ nonisolated struct LadderItem: Sendable {
     var step: Int
     var from: ShownLine
     var to: ShownLine
+    /// The ride left, the ride boarded does not run.
+    var fromCancelled: Bool, toCancelled: Bool
     var headsign: String
     var rows: [Row]
     var features: [String]
@@ -208,6 +210,7 @@ nonisolated struct RideItem: Sendable {
     var headsign: String
     var board: Board
     var trouble: String?
+    var isCancelled: Bool
     var split: StepNote?
     var notes: [StepNote]
     /// No live times: "Timetable".
@@ -362,6 +365,7 @@ nonisolated extension JourneyTimeline {
         let works = stops.filter { $0.planned || $0.spareS >= 0 }, planned = stops.first(where: \.planned) ?? works[0]
         let folds = works.count > 2, ends = stops[stops.count - 1].alight.stopName == leg.headsign
         let spare = spare(at: i, now: c.now), warning = spare.flatMap { $0.easy ? nil : SpareLine($0) }, feats = features(i, c)
+        func isOff(_ r: JourneyRide) -> Bool { r.trouble(now: Date(timeIntervalSince1970: c.now)) == .cancelled }
         func row(_ s: Kante_V1_ChangeStop, last: Bool) -> LadderItem.Row {
             let arr = s.alight.live(arrival: true), dep = s.board.live(arrival: false), works = s.planned || s.spareS >= 0
             let gone = !works && dep != nil && arr != nil && dep! < arr!, here = s.alight.stopName, board = s.board.stopName
@@ -382,7 +386,7 @@ nonisolated extension JourneyTimeline {
             }
             if folds { rows.append(.fold(more: false, text: String(localized: "Fewer stops"))) }
         }
-        return LadderItem(step: i, from: la, to: lb, headsign: b.headsign, rows: rows, features: feats.text, stepFree: feats.stepFree, warning: warning,
+        return LadderItem(step: i, from: la, to: lb, fromCancelled: isOff(a), toCancelled: isOff(b), headsign: b.headsign, rows: rows, features: feats.text, stepFree: feats.stepFree, warning: warning,
                           warnsAtStop: stops.contains(where: \.planned), notes: walkNotes(i, spare: spare, c), directions: directions(i),
                           tail: ends ? String(localized: "\(la.label) ends at") : String(localized: "\(la.label) goes on to"), tailName: leg.headsign, endsHere: ends && !(folds && !open))
     }
@@ -470,7 +474,7 @@ nonisolated extension JourneyTimeline {
         return RideItem(
             step: i, ride: n, line: r.line, headsign: r.headsign,
             board: !before.isEmpty ? .ladder : aboard ? .aboard(since: r.from.stopName) : .stop(SheetTime(r.from, arrival: false), name: r.from.stopName, platform: q),
-            trouble: trouble.map(r.words),
+            trouble: trouble.map(r.words), isCancelled: trouble == .cancelled,
             split: trouble == nil ? split.map { StepNote(icon: .alert, warning: true, text: boarding ? String(localized: "Board the section for \($0.destination). Train splits at \($0.at).")
                 : String(localized: "Stay in the section for \($0.destination). Train splits at \($0.at).")) } : nil,
             notes: notes, timetableOnly: !r.from.hasForecast(arrival: false) && !r.to.hasForecast(arrival: true), parts: (0...shown.count).map(part),

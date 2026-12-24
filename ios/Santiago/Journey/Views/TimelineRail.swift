@@ -10,6 +10,10 @@ enum Rail: Equatable {
     /// The boarded one swings back to the middle, to go on as the next ride.
     case swing(from: Color?, to: Color)
 
+    /// A ride's line in its colour; grey where it does not run.
+    static func ink(_ line: ShownLine, isCancelled: Bool) -> Color { isCancelled ? cancelled : LineColors.color(for: line).stroke }
+    private static let cancelled = Color(light: 0x8C8C8C, dark: 0x8E8E8E, strong: (0x5C5C5C, 0xB4B4B4))
+
     static let width = 40.0
     static let middle = 14.0, second = 29.0
     /// How thick a line is, half of it.
