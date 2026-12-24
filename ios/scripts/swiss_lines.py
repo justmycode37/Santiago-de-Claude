@@ -11,8 +11,12 @@ AGENT = {"User-Agent": "MapClient/1.0"}
 MEMBERS = {"rail": ("TLM_EISENBAHN", ("OBJEKTART", "KUNSTBAUTE", "VERKEHRSMI", "AUF_STRASS", "AUSSER_BET", "STANDSEILB", "MUSEUMSBAH"), ("STUFE", "ANZAHL_SPU")),
            "road": ("TLM_STRASSE", ("OBJEKTART", "KUNSTBAUTE", "RICHTUNGSG"), ("STUFE",)),
            "water": ("TLM_FLIESSGEWAESSER", ("OBJEKTART", "VERLAUF"), ("STUFE",))}
-# Metres of the squares by which roads and waters are kept: those with a railway, a structure or something not at the ground's level in them or beside them.
-CELL = 64
+# Metres of the squares by which roads and waters are kept: those with a railway, a structure or something not at the ground's level in them or beside them, and those where a road or a path goes over a water more than `OVER` metres below it
+# (a lane's bridge over a brook, which the survey marks as nothing).
+CELL, OVER = 64, 2.0
+
+
+def file(cache, name): return pathlib.Path(cache) / f"{EDITION}-{name}{'' if name == 'rail' else '-2'}.npz"
 
 
 class Remote(io.RawIOBase):
@@ -129,42 +133,55 @@ def _some(t, counts, points, keep):
 
 
 def fetch(cache):
-    """Loads what is not in the cache folder yet."""
-    cache = pathlib.Path(cache)
-    file = lambda n: cache / f"{EDITION}-{n}.npz"
-    if all(file(n).exists() for n in MEMBERS): return
+    """Loads what is not in the cache folder yet. (Roads and waters together are some 5 GB of memory.)"""
+    if all(file(cache, n).exists() for n in MEMBERS): return
+    names = [n for n in MEMBERS if n != "rail" or not file(cache, n).exists()]
     with concurrent.futures.ProcessPoolExecutor(3) as pool:
-        jobs = {(n, e): pool.submit(_member, n, e) for n in ("rail", "road", "water") for e in ("dbf", "shp") if not file(n).exists()}
-        near = None
-        for n in ("rail", "road", "water"):
-            if file(n).exists(): continue
-            t, (counts, points) = jobs.pop((n, "dbf")).result(), jobs.pop((n, "shp")).result()
-            if len(t["id"]) != len(counts): raise ValueError(f"{n}: {len(t['id'])} rows and {len(counts)} lines")
-            of, keep = np.repeat(np.arange(len(counts)), counts), np.ones(len(counts), bool)
-            if n != "rail":
-                if near is None: near = _near(cache)
-                up = _lifted(t)
-                if n == "road": near = _around(np.concatenate([near, np.unique(_cells(points[up[of]]))]))
-                keep = np.zeros(len(counts), bool)
-                keep[of[np.isin(_cells(points), near)]] = True
-                keep |= up if n == "road" else False
-            np.savez_compressed(file(n), **_some(t, counts, points, keep), near=near if n == "road" else np.zeros(0))
-            print(f"{n}: {keep.sum()} of {len(counts)} lines kept, {file(n).stat().st_size / 1e6:.0f} MB")
-            if n == "rail": near = _near(cache)
+        jobs = {(n, e): pool.submit(_member, n, e) for n in names for e in ("dbf", "shp")}
+        whole = {n: (jobs.pop((n, "dbf")).result(), *jobs.pop((n, "shp")).result()) for n in names}
+    for n, (t, counts, _) in whole.items():
+        if len(t["id"]) != len(counts): raise ValueError(f"{n}: {len(t['id'])} rows and {len(counts)} lines")
+
+    def save(n, keep, **more):
+        np.savez_compressed(file(cache, n), **_some(*whole[n], keep), **more)
+        print(f"{n}: {keep.sum()} of {len(keep)} lines kept, {file(cache, n).stat().st_size / 1e6:.0f} MB")
+    if "rail" in whole: save("rail", np.ones(len(whole["rail"][1]), bool))
+    (t, counts, points), up = whole["road"], _lifted(whole["road"][0])
+    near = np.concatenate([_cells(np.load(file(cache, "rail"))["points"]), _cells(points[np.repeat(up, counts)])])
+    # (one square of 64 m and those beside it round a railway or a structure; round a bridge over a brook, too)
+    near = _around(np.unique(np.concatenate([near, _over_water(whole["road"], whole["water"])])))
+    for n in ("road", "water"):
+        _, counts, points = whole[n]
+        keep = np.zeros(len(counts), bool)
+        keep[np.repeat(np.arange(len(counts)), counts)[np.isin(_cells(points), near)]] = True
+        save(n, keep | up if n == "road" else keep)
 
 
-def _near(cache):
-    """The squares with railways in them; once the roads are there, those of their structures, too."""
-    road = pathlib.Path(cache) / f"{EDITION}-road.npz"
-    if road.exists(): return np.load(road)["near"]
-    return np.unique(_cells(np.load(pathlib.Path(cache) / f"{EDITION}-rail.npz")["points"]))
+def _over_water(road, water):
+    """The squares in which a road or a path crosses an open water that is more than `OVER` metres below it."""
+    def lines(t, counts, points):
+        out = Lines.__new__(Lines)
+        out.t, out.points, out.first = t | {"counts": counts}, points / 100, np.concatenate([[0], np.cumsum(counts)])
+        return out
+    w = lines(*water)
+    a, b, of = w.pieces(np.flatnonzero(~np.char.startswith(w.word("VERLAUF").astype(str), "Unterirdisch")))
+    wet, l, found = _around(np.unique(_cells((a + b) * 50))), lines(*road), []
+    for k in range(0, len(l), 200_000):
+        c, d, on = l.pieces(np.arange(k, min(len(l), k + 200_000)))
+        i = np.isin(_cells((c + d) * 50), wet)
+        x = crossings((c[i], d[i], on[i]), (a, b, of))
+        x = x[x[:, 4] - x[:, 5] > OVER]
+        found.append(_cells(x[:, 2:4] * 100))
+    found = np.unique(np.concatenate(found).astype(np.int64))
+    print(f"a road or a path goes over an open water in {len(found)} squares")
+    return found
 
 
 class Lines:
     """One kind of them: `x[i]` is a line's points (east, north, height in metres), `x.word(k)` a column's words, `x.t` the columns themselves. `fetch` first."""
 
     def __init__(self, cache, name):
-        with np.load(pathlib.Path(cache) / f"{EDITION}-{name}.npz") as f: self.t = {k: f[k] for k in f.files}
+        with np.load(file(cache, name)) as f: self.t = {k: f[k] for k in f.files}
         self.points = self.t.pop("points") / 100
         self.first = np.concatenate([[0], np.cumsum(self.t["counts"])])
 
