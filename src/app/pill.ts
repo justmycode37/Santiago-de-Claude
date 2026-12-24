@@ -14,16 +14,16 @@ import { speedOf } from '../gps-filter.ts';
 import { buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
 import { currentTheme } from '../theme.ts';
 import { painted, quickLine } from './quick-line.ts';
-import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone } from './tracking.ts';
+import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone, aboardNow, type Aboard } from './tracking.ts';
 import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, nameSpan, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
-import { journey, keptOrigin, placeView, planOrigin, searchState, sheet, tracking, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, keptOrigin, placeView, planOrigin, searchState, sheet, tracking, type JourneyDest, type JourneyOrigin, type JourneyVia } from './state.ts';
 import { map, openedOnFallback } from './map.ts';
 import { refreshOverlays, setMenu } from './overlays.ts';
 import { mapBarSpace } from './map-bar.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { dropVia, keepScreenOn, setField, setPlanOpen, topUiBottom, updateWhenChip } from './trip-ends.ts';
+import { dropVia, keepScreenOn, setField, setPlanOpen, setVia, topUiBottom, updateWhenChip } from './trip-ends.ts';
 import { inputs, startMarker } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
@@ -112,8 +112,12 @@ const near = { cands: [] as RideCandidate[], busy: false, next: 0, idle: 0, hit:
 const isFollowing = () => !!journey.conn && !!journey.dest && !journey.list && tripLive() && gpsOn()
   && !tracking.track?.arrived && !notOnItYet();
 const sameOffer = (o: RideOffer | null) => !!o && o.req === journey.req && o.dest === journey.dest;
-const planOnboard = (trip: Trip, at: number, m: RideMatch, dest: JourneyDest, via: typeof journey.via) =>
+const planOnboard = (trip: Trip, at: number, m: Pick<RideMatch, 'lastSeq' | 'nextSeq'>, dest: JourneyDest, via: typeof journey.via) =>
   KanteJourney.onboard(trip, at, m.lastSeq, m.nextSeq, dest, nowMs() / 1000, via);
+async function planAboard(on: Aboard, dest: JourneyDest, via: JourneyVia | null) {
+  const trip = await tripOf(on.leg);
+  return trip && planOnboard(trip, tripCache.get(tripKey(on.leg))?.at ?? Date.now(), on, dest, via);
+}
 const plannedCands = (): RideCandidate[] => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride').flatMap((st) => {
   const kms = stopKms(st), list = st.s.stops;
   const stops = (st.stopIdx || [])
@@ -510,7 +514,7 @@ function showPlanFail(msg: string, retry: boolean, restore?: boolean, allowCopy 
   if (restore && !retry) restored(false, true);
 }
 let askedStartFor: JourneyDest | null = null;
-export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean, back?: () => void) {
+export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean, back?: () => void, on?: Aboard) {
   const id = ++journey.req, stale = () => id !== journey.req;
   const setMsg = (msg: string, retry = false) => {
     Object.assign(sheet, { msg, retry });
@@ -591,7 +595,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   const join = journey.join;
   if (join) joinPlanned();
   const from = journey.origin.ll, asked = journey.origin.query || journey.query, via0 = journey.via;
-  const planVia = (v: typeof via0) => join ? joinPlans(from, r, join.friend) : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, v);
+  const planVia = (v: typeof via0) => join ? joinPlans(from, r, join.friend) : on ? planAboard(on, r, v) : KanteJourney.plans(from, r, asked, shared && { rides: shared.rides, core: shared.core }, v);
   const early = via0 && !KANTE.ok() ? planVia(via0) : null; // beside GetMeta, not after it; kept unless the engine turns out not to take a via place
   if (early) {
     early.catch(() => {});
@@ -635,6 +639,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         break;
       }
     }
+    if (!opts && on && back) return back();
     if (viaLeftOut(opts)) sayViaLeftOut();
     if (!opts) {
       const day = journey.query.date || swissDate(nowMs()), meta = await KANTE.ready(true).catch(() => null);
@@ -674,6 +679,18 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
       : ours ? 'Something went wrong while looking for connections.' : 'No public transport connection found for this trip.';
     showPlanFail(msg, why !== 'off' && !days, restore, true);
   }
+}
+let aboardPlan: { req: number; on: Aboard; back: () => void } | null = null;
+/** Plans again as the via changed from `was`, on from the vehicle you are on; false when you are on none. With no way on, the journey stays as it was. */
+export function replanAboard(was: JourneyVia | null): boolean {
+  // (changed again before the last such plan is there: no journey is on show to tell the vehicle by)
+  const last = !journey.conn && aboardPlan?.req === journey.req ? aboardPlan : null, on = last?.on ?? aboardNow();
+  if (!on) return false;
+  const back = last?.back ?? ((kept) => () => (setVia(was, false), kept()))(keepShown());
+  journey.query = { mode: 'dep', date: '', time: '' };
+  void startJourney(journey.dest!, true, journey.origin!, undefined, undefined, back, on);
+  aboardPlan = { req: journey.req, on, back };
+  return true;
 }
 export function retryJourney() {
   if (!journey.dest) return;

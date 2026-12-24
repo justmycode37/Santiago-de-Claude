@@ -85,7 +85,7 @@ if (isEntry(import.meta.url)) {
       CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing } },
     'search.ts': { destMarker: dest, startMarker: { remove: nothing, setLngLat: nothing, _map: null }, inputs: { from: {} }, wrap: null },
     'trip-ends.ts': { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, setVia: nothing, dropVia: nothing,
-      closeTimeSheet: nothing, updateWhenChip: nothing, rememberMode: nothing, topUiBottom: () => 0 },
+      closeTimeSheet: nothing, updateWhenChip: nothing, openVia: nothing, rememberMode: nothing, topUiBottom: () => 0 },
     'platforms.ts': { PLATFORMS: new Map(), platformKey: () => '' },
     'pill.ts': { candidateOf: () => null, fitJourney: nothing, fitStep: nothing, goToStep: nothing, keepShown: nothing, nearTrips: async () => near, renderBar: nothing,
       renderJourney: (conn: object, title: string) => Object.assign(S.journey, { conn, steps: JS.buildSteps(conn, title) }), retryJourney: nothing,
@@ -395,7 +395,7 @@ if (isEntry(import.meta.url)) {
     noStop('picked from');
     planned = create(PlanResponseSchema, { journeys: [{ id: 'j2', dep: t - 60, arr: t + 60, durationS: 120, transfers: 0, walkS: 20, walkM: 20, legs: [
       create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: 'b10', serviceDate: '2026-11-24', line, headsign: HEAD,
-        from: call1, intermediate: [], to: call2, geometry: '', live: LiveState.PREDICTED }) } }),
+        from: call1, intermediate: [], to: call2, geometry: '', live: LiveState.PREDICTED, onboard: true }) } }),
       walkLeg(WalkKind.EGRESS, [R0, PIN], { name: OFF, pos: coord(R0), quay: qO }, { name: DEST, pos: coord(PIN) }, t + 40, 20),
     ] }] } as MessageInitShape<typeof PlanResponseSchema>);
     const picks = SC.onboardState().picks || [], optsWas = S.journey.options;

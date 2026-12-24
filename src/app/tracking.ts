@@ -19,7 +19,7 @@ import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs, toNow } from '../now.ts';
-import { LiveState, PositionState, type Trip } from '../kante-api.ts';
+import { LiveState, PositionState, type RideLeg, type Trip } from '../kante-api.ts';
 
 interface TripPlace { i: number; kmIn: number; walkedKmIn?: number }
 export interface TimedPlace extends TripPlace { ended?: boolean }
@@ -290,6 +290,16 @@ export function journeyProgress(): TripPlace | null {
   if (journey.list) return null;
   const t = activeTrack(), p = t && ridingPlace(t, nowMs());
   return t ? (p === t ? p : { ...t, ...p }) : journey.steps.length ? timeProgress() : null;
+}
+export interface Aboard { leg: RideLeg; lastSeq: number; nextSeq: number | null }
+/** The vehicle you are on, and the stops around you: by GPS, or without any (a tunnel) by the live times of the trip you follow. */
+export function aboardNow(now = nowMs()): Aboard | null {
+  const t = activeTrack(), p = t || (!gpsOn() && document.body.classList.contains('following')) ? journeyProgress() : null, st = p && journey.steps[p.i];
+  if (st?.type !== 'ride' || gotAt(st) != null || t?.missed || t?.arrived) return null;
+  if (t ? !st.s.legs[0].onboard && !movedOff(st, t.kmIn) : now >= st.t1!) return null;
+  const { s } = st, k = st.stopIdx[Math.max(0, stopKms(st).findLastIndex((km) => km <= p!.kmIn + 0.03))];
+  const n = Math.max(0, s.seqIdx.findLastIndex((m) => Math.min(...m.values()) <= k)), calls = [...s.seqIdx[n]];
+  return { leg: s.legs[n], lastSeq: calls.findLast(([, x]) => x <= k)![0], nextSeq: calls.find(([, x]) => x > k && !s.stops[x].skipped)?.[0] ?? null };
 }
 export const sayViaLeftOut = () =>
   void (journey.via && showToast([{ asIs: journey.via.title }, 'is too close to the start or destination to route through it. Planned without it this time.'], 6000));

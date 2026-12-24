@@ -37,7 +37,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { refreshSave, saveButton } from './saved-places-ui.ts';
 import { followLayer, joinTrip, tripClosed, tripOpened } from './journey-nav.ts';
 import { meetingOf, type Meeting } from '../join-trip.ts';
-import { rememberMode, setFollowing } from './trip-ends.ts';
+import { openVia, rememberMode, setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
@@ -243,7 +243,7 @@ type OnboardState =
   | { kind: 'idle' } | { kind: 'busy'; what: 'find' | 'plan' } | { kind: 'pick'; picks: OnboardPick[]; walkFirst: boolean }
   | { kind: 'fail'; why: 'gps' | 'down' | 'noroute'; line?: Line } | { kind: 'chosen'; conn: Journey; pick: OnboardPick };
 let run: { key: JourneyOptions | JourneyDest; dest: JourneyDest; via: JourneyVia | null; state: OnboardState; seq: number } | null = null;
-const onboardConns = new WeakSet<Journey>(), planKey = () => journey.options || journey.dest;
+const planKey = () => journey.options || journey.dest;
 const onboardLayer = LAYERS.kind('onboard', { close: () => resetOnboard() });
 const sameRun = (r: typeof run) => !!r && r.key === planKey() && r.dest === journey.dest;
 function current() {
@@ -263,10 +263,10 @@ function setOnboard(r: NonNullable<typeof run>, state: OnboardState) {
 const wanted = (r: NonNullable<typeof run>, seq: number) => run === r && seq === r.seq && sameRun(r);
 export const canOnboard = () => !!journey.dest && !searchState.tripStart && !journey.origin?.query && !journey.query.date && !journey.query.time && !!userLngLat && !isFollowing();
 export const onboardState = (): OnboardState => current()?.state || { kind: 'idle' };
-export const isOnboard = (conn: Journey | null | undefined) => !!conn && onboardConns.has(conn);
+export const isOnboard = (conn: Journey | null | undefined) => !!conn?.parts.find(isRide)?.legs[0].onboard;
 export const chosenOnboard = (): Journey | null => (sameRun(run) && run!.state.kind === 'chosen' ? run!.state.conn : null);
 export const resetOnboard = () => ((r) => r && setOnboard(Object.assign(r, { seq: r.seq + 1 }), { kind: 'idle' }))(current());
-export const walkingOnboard = () => resetOnboard(), lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
+export const walkingOnboard = () => (isOnboard(journey.options?.best) ? void startJourney(journey.dest!, true) : resetOnboard()), lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
 const walkFirst = (pace: RidePace, picks: OnboardPick[]) =>
   !picks.some((p) => p.track) && (pace === 'walk' || (pace === 'still' && !picks.some((p) => p.distM != null && p.distM <= 150)));
 export async function findOnboard() {
@@ -308,7 +308,6 @@ export async function pickOnboard(p: OnboardPick) {
   if (!still()) return drop();
   if (viaLeftOut(opts)) sayViaLeftOut();
   if (!opts) return setOnboard(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line });
-  onboardConns.add(opts.best);
   r.state = { kind: 'chosen', conn: opts.best, pick: { ...p, trip, at, match } };
   openJourney(opts.best);
 }
@@ -887,7 +886,7 @@ function buildBody() {
     return frag;
   }
   if (optionCount() < 2) {
-    const ob = !isOnboard(journey.conn) || onboardState().kind !== 'chosen' ? onboardCard() : canOnboard() ? kBtn('ob-link', null, findOnboard, 'Not this vehicle?') : null;
+    const ob = !isOnboard(journey.conn) || !['idle', 'chosen'].includes(onboardState().kind) ? onboardCard() : canOnboard() ? kBtn('ob-link', null, findOnboard, 'Not this vehicle?') : null;
     if (ob) frag.append(ob);
   }
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));
@@ -977,6 +976,7 @@ export function renderFoot() {
     && ticketFoot.following === following && ticketFoot.slots === slots && ticketFoot.bar.isConnected) return refreshSave();
   const ticket = ticketLink(), pricing = fareRow(!!ticket), previous = jBody.querySelector<HTMLElement>('.trip-extras');
   const extras = Object.assign(dv('trip-extras', SLOTS.render('journey.actions', (action) => action()), following ? ticket : null,
+    following && KANTE.has('via') ? kBtn('pill-btn', null, () => (setDetent('low'), openVia()), journey.via ? 'Change the via stop' : 'Add a via stop') : null,
     canJoin() && !journey.shared ? joinBtn() : null, kBtn('pill-btn', 'Share journey', shareJourney, kIcon('share', 18), 'Share'), saveButton(), pricing?.row, pricing?.form),
     { id: 'tripExtras', hidden: !previous || previous.hidden || ticketFoot?.following !== following || ticketFoot?.conn !== journey.conn });
   const more = attrs(kBtn('round-btn trip-more', 'More journey options', () => {

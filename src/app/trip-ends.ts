@@ -13,7 +13,7 @@ import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
 import { nameSpan, overSearch, placeSheet, sheetDetent } from './sheet.ts';
 import { renderFoot, renderHead, renderSheet } from './sheet-content.ts';
-import { startJourney } from './pill.ts';
+import { replanAboard, startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
@@ -180,8 +180,9 @@ export function setVia(v: JourneyVia | null, plan = true): true {
   viaStay.closest('label')!.hidden = !v;
   setMarker(viaMarker, v);
   updateWhenChip();
-  return (plan && (planChanged(), journey.dest && startJourney(journey.dest, true, journey.origin?.query && (!v || sameEnds(v, was)) ? journey.origin : undefined)), true);
+  return (plan && (planChanged(), journey.dest && !replanAboard(was) && startJourney(journey.dest, true, journey.origin?.query && (!v || sameEnds(v, was)) ? journey.origin : undefined)), true);
 }
+export const openVia = () => (bodyCls.add('via-open', 'searching'), updateWhenChip(), inputs.via.focus());
 export const dropVia = (plan = true) => void (setVia(null, false), viaDropped(), renderSheet(), plan && setVia(null));
 export function choose(r: SearchResult, field = searchState.field) {
   haltSearch(true);
@@ -222,7 +223,7 @@ export function start() {
     ['tNow', () => applyQuery(emptyQuery())], ['tDone', () => applyQuery({ mode: tMode, date: tDate.value, time: tTime.value })],
     ['tripBtn', () => (has('plan-open') ? swapEnds() : placeView.directions ? placeView.directions.go() : setPlanOpen(true))],
     ['tripClose', () => endJourney()], ['jEdit', () => (followLayer.isOpen() ? followLayer.close() : setFollowing(false))], ['tDim', closeTimeSheet],
-    ['viaChip', () => (bodyCls.add('via-open'), updateWhenChip(), inputs.via.focus())],
+    ['viaChip', openVia],
   ] as [string, () => void][]) on(byId(id), 'click', fn);
   tSegBtns().forEach((b) => on(b, 'click', () => setTMode(b.dataset.mode as TimeMode)));
   on<KeyboardEvent>(tSheet, 'keydown', (e) => e.key === 'Escape' && (e.preventDefault(), closeTimeSheet()));

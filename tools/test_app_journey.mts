@@ -1012,7 +1012,7 @@ await testAsync('trip-ends: Enter opens single place card, Back cancels & ignore
       ['search-pins.ts', stub(['areaChip', 'clearPlacePins', 'filled', 'pins', 'render', 'showPlacesOnMap'], { loadPlaceSheet: () => new Promise((r) => { sheet = r; }) })],
       ['pins.ts', stub(['armPin', 'pinMenu'])], ['platforms.ts', stub(['closeBoard'])], ['categories.ts', stub(['enterCategory'], { categoryForText: () => null })],
       ['map-places.ts', stub(['loadPlaces'])], ['sheet.ts', stub(['nameSpan', 'overSearch', 'placeSheet', 'sheetDetent'])],
-      ['sheet-content.ts', stub(['renderFoot', 'renderHead', 'renderSheet'])], ['pill.ts', stub(['startJourney'])], ['routing.ts', stub(['endJourney'])],
+      ['sheet-content.ts', stub(['renderFoot', 'renderHead', 'renderSheet'])], ['pill.ts', stub(['replanAboard', 'startJourney'])], ['routing.ts', stub(['endJourney'])],
       ['follow-cam.ts', stub(['stopFollowCam'])], ['search-history-ui.ts', stub(['rememberChoice', 'rememberTrip'], { pickTypedHistory: () => false })],
       ['saved-places-ui.ts', stub(['endSetting', 'saveChoice'], { settingRole: () => null })], ['state.ts', stub(['keptOrigin', 'placeView', 'planOrigin'], { journey: {}, searchState })],
       ['shared-journey.ts', stub(['sharedQuery'], { sameEnds: (a?: { kanteId?: string }, b?: { kanteId?: string }) => !!a?.kanteId && a.kanteId === b?.kanteId }), SRC_URL],
