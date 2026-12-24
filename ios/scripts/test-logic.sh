@@ -50,19 +50,31 @@ cd "$work"
 # The whole output goes to a file; shown are what failed (or, when it did not build, the errors) and both summaries: the
 # XCTest one comes long before the end, so a plain `tail` would hide it.
 log="$work/test.log"; ok=0
+# Those that draw the world or wait for its tiles run after all the others, one by one. They live on the main thread: all at once each of them only waits for the
+# others, against its own clock (measured: `bridgesGiveTheirMemoryBack` 173 s among 234 others, 7 s alone), and what is too slow then is no fault of the app.
+one='(FlatSight|GroundShelf|Station|Traffic|TrafficModels|VehicleRoster|World(Ahead|Behind|Door|Line|Load|Names|Render|Rest|Tile))Tests/'
+both() {
+  local ok=0
+  swift test "$@" --skip "$one" || ok=$?
+  # (it did not build: there is nothing new to run)
+  [ $ok = 0 ] || grep -q "Test run with" "$log" || return $ok
+  swift test --skip-build --no-parallel "$@" --skip "^(?!.*$one)" || ok=$?
+  return $ok
+}
+export -f both; export one log
 # Several checkouts test at once on one Mac: two run at a time, after the app's builds (scripts/dev.sh) in priority.
 locks="${TMPDIR:-/tmp}/santiago-ios-locks"; mkdir -p "$locks"
 # (whichever place is free first; 75 is lockf's word for a taken one)
 while :; do
   for n in 1 2; do
-    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 swift test "$@" > "$log" 2>&1 || ok=$?
+    ok=0; SANTIAGO_RESOURCES="$S/Resources/Data" lockf -skt 0 "$locks/logic-$n" nice -n 12 bash -c 'both "$@"' both "$@" > "$log" 2>&1 || ok=$?
     [ $ok = 75 ] || break 2
   done
   sleep 3
 done
 grep -E "error:|: fatal|Fatal error|^✘|Test Case .*failed" "$log" | sort -u | head -${TAIL:-60} || true
-grep -E "Executed [0-9]+ tests?" "$log" | tail -1 || true
-grep -E "Test run with" "$log" | tail -1 || true
+grep -E "Executed [0-9]+ tests?" "$log" | grep -v "Executed 0 tests" | tail -1 || true
+grep -E "Test run with" "$log" || true
 # (a test that this Mac cannot do passes without having looked at anything: it says so)
 grep -aE "^NOT TESTED" "$log" | sort | uniq -c || true
 [ $ok = 0 ] || echo "FAILED ($ok), all of it: $log"
