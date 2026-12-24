@@ -174,6 +174,19 @@ struct VehicleLayerTests {
         #expect(first().map { $0.colour >> 24 == 128 && $0.flags & Traffic.Coach.faded != 0 } == true)
     }
 
+    /// The same on the flat map, true to size and from further away: pale is what is in a tunnel.
+    @Test(arguments: [17, 14.5]) func onTheFlatMapItIsSolidToo(zoom: Double) async throws {
+        await start(["live": Self.at(0, 60), "planned": Self.at(0, -60)], zoom: zoom)
+        func drawn(_ id: String) -> [Float] { layer.debugStrength(id).map { [$0.body, $0.badge] } ?? [] }
+        #expect(await until { drawn("live") == [1, 1] && drawn("planned") == [1, 1] })
+        source.vehicles[1].live = false
+        layer.themeChanged(host.theme)
+        #expect(source.vehicles[1].id == "planned" && drawn("planned") == [1, 1])
+        source.isStale = true
+        layer.themeChanged(host.theme)
+        #expect(await until { drawn("planned").last ?? 1 < 1 && drawn("planned") == drawn("live") })
+    }
+
     /// Filled with the line's colour, or with the ground of the map's signs and a line round it, on both maps and with Increase Contrast.
     @Test(arguments: [false, true], [false, true]) func theBadgeWithoutLiveDataIsAnOutline(dark: Bool, strong: Bool) throws {
         let theme = MapTheme(dark: dark, satellite: false, textScale: 1, strong: strong), line = ShownLine(category: "FUN", number: "24"), c = LineColors.color(for: line)

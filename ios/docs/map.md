@@ -205,8 +205,8 @@ turns them off (`Settings.liveVehicles`; the web has them off at first).
 
 - Neither arrow nor pictogram on the badges: the body shows what it is and the way it goes. One that is not in the timetable has a
   dashed line inside its badge, and its card says so.
-- Without live data (the timetable only, or data that is old) its badge is an outline in the line's colour with neutral words, not filled, its dot a ring, and VoiceOver says so. In 3D its body is as solid as any other
-  (`VehicleLook.inWorld`): pale means hidden there. The flat map draws the body fainter, as the web app does.
+- Without live data (the timetable only, or data that is old) its badge is an outline in the line's colour with neutral words, not filled, its dot a ring, and VoiceOver says so. Its body is as solid as any other, flat and in 3D
+  (`VehicleLook.inWorld`). The web app draws such vehicles fainter; here pale already means that something is hidden, behind a house or in a tunnel, and one look cannot say both.
 - No answer for 45 s: all are faded, and gone after 120 s. While one is followed the others step back.
 - In a tunnel a carriage is pale: you see it through the ground. Trains and trams have their own
   tunnels: a street's trams often run right above the railway's.

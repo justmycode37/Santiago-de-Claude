@@ -464,10 +464,8 @@ final class VehicleLayer: MapLayer {
         func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - origin.x, y: p.y - origin.y) }
         var tilted: Bool { camera.pitch > 3 }
         func isAside(_ id: String) -> Bool { focus != nil && focus != id }
-        /// How strongly the flat map draws its body: there one without live data is faded, too.
-        func alpha(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale || !v.live ? faded : 1 }
-        /// …and its badge or dot, which says that itself.
-        func strength(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale ? faded : 1 }
+        /// How strongly the flat map draws it. (Not fainter without live data: its badge or dot says that, and pale is what is under the ground.)
+        func alpha(_ v: MapVehicle, faded: Double) -> Double { isAside(v.id) ? 0.3 : stale ? faded : 1 }
     }
 
     #if DEBUG
@@ -479,6 +477,8 @@ final class VehicleLayer: MapLayer {
         let there = surface.point(for: c)
         return hypot(at.x + p.x - there.x, at.y + p.y - there.y)
     }
+    /// How strongly the flat map draws a vehicle's body, and its badge or dot.
+    func debugStrength(_ id: String) -> (body: Float, badge: Float)? { glyphs[id]?.debugStrength }
     /// Where on the screen a vehicle's last part is drawn, or its badge.
     func debugPlace(_ id: String) -> CGPoint? {
         guard let ground, let at = ground.seenAt, let g = glyphs[id] else { return nil }
@@ -670,6 +670,7 @@ final class VehicleGlyph {
     }
 
     #if DEBUG
+    var debugStrength: (body: Float, badge: Float) { (body.opacity, top.opacity) }
     var debugMiddle: CGPoint? { spans.first?.map { body.convert(CGPoint(x: ($0.0.x + $0.1.x) / 2, y: ($0.0.y + $0.1.y) / 2), to: body.superlayer) } }
     #endif
     var isSeen: Bool { !top.isHidden }
@@ -715,7 +716,7 @@ final class VehicleGlyph {
         setSigned(false)
         (along, wanted) = (0, 0)
         settle(0, 0)
-        top.opacity = Float(s.strength(v, faded: 0.45))
+        top.opacity = Float(s.alpha(v, faded: 0.45))
         top.zPosition = marked ? 1 : 0
         (spans, laid) = ([], nil)
         box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
