@@ -141,6 +141,7 @@ struct SettingsScreen: View {
             .background(Palette.spBg.ignoresSafeArea())
             .navigationTitle(Text("Settings"))
             .toolbar(.hidden, for: .navigationBar)
+            .swipesBack()
             .navigationDestination(for: SettingsPlace.self) { SettingsDestination(place: $0) }
             // screens of the sheet reached from here (an event of the Events add-on, …)
             .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }

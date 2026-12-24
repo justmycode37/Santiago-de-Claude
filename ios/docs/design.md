@@ -101,8 +101,9 @@ Which call:
 - Of all that is asked for in one turn of the main actor only what says most is felt (`HapticGate`): a tapped row that opens a journey is `open`, not `select` too.
   At most one in a tenth of a second: while one is still felt, one that says more waits for its end and any other is left out.
 - `TouchWatch` tells of the fingers. One that has gone further than 44 points is a swipe, not a tap (`isSwipe`): the buttons in our styles and the switches do nothing then.
-  SwiftUI lets a row act when its page goes along with the finger on the way back from the edge.
+  SwiftUI lets a row act wherever on it the finger ends, so that a swipe along it chose it.
   A sheet's height that the app sets, or that changes as a card grows, has no finger and is silent.
+- A page without the system's bar goes back by a swipe from the edge only if the first page of its `NavigationStack` has `.swipesBack()`: UIKit ends the gesture with the bar.
 - Our styles are for a `Button` only: they wrap its action. A `Menu`, picker or link takes the look alone (`ChipLook`, `PressFadeLook`) or the system's style;
   what opens or is chosen is felt all the same (`AppModel.paths`, `.haptic(_:trigger:)`).
 - A chip whose tap is answered a moment later, by what comes of it, has `haptic: nil`.

@@ -6,8 +6,8 @@ import UIKit
 final class TouchWatch: UIGestureRecognizer {
     private var fingers: Set<UITouch> = []
     private var start = CGPoint.zero
-    /// The finger has gone too far for a tap. SwiftUI lets a button act all the same when its page goes along with the finger, as on the way
-    /// back from the edge: the buttons ask here first (`felt`).
+    /// The finger has gone too far for a tap. SwiftUI lets a button act all the same as long as it ends on it, so that a swipe along a row
+    /// chose it: the buttons ask here first (`felt`).
     private(set) static var isSwipe = false
     private static let tapReach: CGFloat = 44
 

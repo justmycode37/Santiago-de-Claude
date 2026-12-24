@@ -44,7 +44,7 @@ struct SetPage<Top: View, Content: View>: View {
             .background(Palette.spBg.ignoresSafeArea())
         }
         .background(Palette.spBg.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar) // (not only its button: the swipe back from the edge stays)
+        .toolbar(.hidden, for: .navigationBar) // (the stack has `swipesBack`)
     }
 
     @ViewBuilder private var head: some View {
