@@ -216,16 +216,22 @@ struct JourneyMapPartsTests {
         var d = JourneyMapDrawing()
         d.show(train())
         let rides = d.takeNew(), step = try #require(rides.keys.first), way = JourneyGeometry.ridePath(try #require(rides[step]))
-        #expect(d.takeNew().isEmpty, "asked once")
+        var isNone = d.takeNew().isEmpty
+        #expect(isNone, "asked once")
         let led = LiveLine(way.map { LiveGeo.offset($0, east: 0, north: 20) }, cum: LiveGeo.cumKm(way))
-        func line() -> CLLocationCoordinate2D? { d.parts?.lines.first { $0.step == step && $0.kind == .ride }?.coordinates.first }
-        #expect(d.lay([step: led], of: rides) && line()?.latitude == led.points[0].latitude)
+        func latitude() -> Double? { d.parts?.lines.first { $0.step == step && $0.kind == .ride }?.coordinates.first?.latitude }
+        var isNew = d.lay([step: led], of: rides)
+        #expect(isNew && latitude() == led.points[0].latitude)
         d.show(train(late: 120))
-        #expect(d.takeNew().isEmpty && line()?.latitude == led.points[0].latitude, "other times are the same line")
-        #expect(d.lay([:], of: rides) && line()?.latitude == way[0].latitude)
-        #expect(!d.lay([:], of: rides))
+        isNone = d.takeNew().isEmpty
+        #expect(isNone && latitude() == led.points[0].latitude, "other times are the same line")
+        isNew = d.lay([:], of: rides)
+        #expect(isNew && latitude() == way[0].latitude)
+        isNew = d.lay([:], of: rides)
+        #expect(!isNew)
         d.show(nil)
-        #expect(d.takeNew().isEmpty && !d.lay([step: led], of: rides))
+        (isNone, isNew) = (d.takeNew().isEmpty, d.lay([step: led], of: rides))
+        #expect(isNone && !isNew)
     }
 
     @Test func anotherStepIsDrawnAtOnce() {
