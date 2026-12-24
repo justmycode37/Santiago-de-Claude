@@ -49562,6 +49562,28 @@
         }
       }
     },
+    "Undo available": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kann rückgängig gemacht werden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annulation possible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annullamento possibile"
+          }
+        }
+      }
+    },
     "Universities": {
       "extractionState": "manual",
       "localizations": {

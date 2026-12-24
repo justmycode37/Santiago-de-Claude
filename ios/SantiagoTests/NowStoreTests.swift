@@ -303,8 +303,8 @@ final class NowStoreTests: XCTestCase {
 
     func testAPlaceOfTheHistoryComesBackWithItsTrips() {
         let bern = place("Kramgasse 1", 46.948, 7.45), thun = place("Hauptgasse 1", 46.757, 7.63)
-        search.history.record(place: thun)
-        search.history.record(.trip(from: bern, to: thun))
+        search.history.record(place: thun, now: 1e12)
+        search.history.record(.trip(from: bern, to: thun), now: 1e12 + 1)
         let before = search.history.log.list
         search.removeRecent(place: thun)
         XCTAssertTrue(search.history.log.list.isEmpty)

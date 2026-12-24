@@ -65,7 +65,8 @@ no source still missing can change it: a stop, town or address of the engine at 
 - **A place on the map** (the add-on's toilets, fountains, benches …) says on its card all the add-on knows: short facts in one line ("Fee CHF 1.00 · Eurokey"),
   rows for fee, floor, about and who runs it, and the source. `MapPlace.appPlace` writes them under the keys of `PlaceInfo`, `PlaceDetails` reads them.
 - **Sharing a place** sends an Apple Maps link, which Santiago reads too, and the card opens the place in Apple Maps.
-- **Starred places** have an order and a symbol of their own, and what is removed can be brought back for six seconds.
+- **Starred places** have an order and a symbol of their own, and what is removed (also a recent search, a card of the Now page, a kept fare trip) can be
+  brought back for six seconds, with VoiceOver or Switch Control for 30 (`Model/NoticeRules`).
 - **Add-ons on a place's card** ("Ski route"): `PlaceAddons` in the environment, the web's slot `place.actions`. An add-on is a `PlaceAddon`
   that gives its `PlaceAction`s for a place; they stand on the card as chips ([outdoors.md](outdoors.md)).
 - **The arrow that fills a row's name in** is in the row's menu and among VoiceOver's actions, not on every row.

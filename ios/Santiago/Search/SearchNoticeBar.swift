@@ -44,6 +44,14 @@ struct SearchNoticeBar: View {
                     .contentShape(Rectangle())
                     .padding(.vertical, -12)
             }
+            if notice.canClose {
+                Button { withAnimation { search.closeNotice() } } label: {
+                    Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -12).padding(.trailing, -12)
+                .accessibilityLabel("Close")
+            }
         }
         .font(.subheadline.weight(.medium))
         .foregroundStyle(Palette.onAccent)
