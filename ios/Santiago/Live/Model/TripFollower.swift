@@ -134,10 +134,8 @@ nonisolated struct TripFollower: Sendable {
     func activeTrack(now: Double) -> TrackState? { track.flatMap { !$0.off && hasPosition(now: now) ? $0 : nil } }
 
     /// The live times matter, and so does the position: from half an hour before the earlier of its planned and present start.
-    func isLive(now: Double) -> Bool {
-        guard let t0 = trip.steps.compactMap(\.t0).first else { return false }
-        return now >= min(t0, Double(trip.journey.dep)) - T.liveS && now <= trip.end + T.liveS
-    }
+    func isLive(now: Double) -> Bool { liveFrom.map { now >= $0 && now <= trip.end + T.liveS } ?? false }
+    var liveFrom: Double? { trip.steps.compactMap(\.t0).first.map { min($0, Double(trip.journey.dep)) - T.liveS } }
 
     // MARK: Rides
 

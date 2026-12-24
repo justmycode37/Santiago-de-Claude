@@ -355,7 +355,7 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(reminders.shown(notices.stops[0], TripNotice.Kind.stop.rawValue), [.banner, .sound])
     }
 
-    /// Into a tunnel: the page says that the times are old, and out of it they are asked for at once, whatever was asked for inside.
+    /// Into a tunnel: the page says that the times are old, and out of it they are asked for at once.
     func testOutOfATunnelTheLiveTimesAreAskedForAtOnce() async throws {
         var isOnline = true
         restart(online: { isOnline })
@@ -369,6 +369,7 @@ final class LiveSessionTests: XCTestCase {
         await rides.answer()
         await until("its live times are there") { tracking.trip?.hasHeard(ride: 0) == true }
         XCTAssertNil(tracking.stale)
+        (tracking.network.offlineS, tracking.network.askS) = (0.5, 0)
         isOnline = false
         await until("it is said") { tracking.stale == .init(text: "Offline · check times at the stop", isOffline: true) }
         let asked = await rides.asked.count
@@ -391,6 +392,24 @@ final class LiveSessionTests: XCTestCase {
         tracking.stop()
         XCTAssertNil(tracking.currentStep)
         XCTAssertNil(tracking.mapProgress)
+    }
+
+    /// What was asked for before the network went is not given up when it is back.
+    func testWhatIsAskedForIsNotGivenUpInATunnel() async throws {
+        var isOnline = true
+        restart(online: { isOnline })
+        list("a", in: 5)
+        tracking.start(journeyID: "a")
+        await until("it is asked for") { await rides.asked.count == 1 }
+        tracking.network.askS = 0
+        isOnline = false
+        try await Task.sleep(for: .seconds(1.3))
+        isOnline = true
+        try await Task.sleep(for: .seconds(1.3))
+        let asked = await rides.asked.count
+        XCTAssertEqual(asked, 1)
+        await rides.answer()
+        await until("its answer counts") { tracking.trip?.rides[0].trouble() == .cancelled }
     }
 
     /// In a pocket and without an answer of the engine: the train has gone by its timetable, and they are still far from it on the way there.

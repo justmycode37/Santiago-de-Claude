@@ -91,8 +91,7 @@ final class TrackingStore {
     /// … and they are found, or at this time.
     @ObservationIgnored private var anotherWayBy: Double?
     @ObservationIgnored private let online: () -> Bool
-    /// There was a network at the last look.
-    @ObservationIgnored private var wasOnline = true
+    @ObservationIgnored var network = NetworkWatch()
     @ObservationIgnored private let reopen: (SharedJourney) async -> JourneyStore.Reopened
     @ObservationIgnored private let stationWays: (Set<StationAsk>) async -> [StationAsk: StationWay]
     /// So long a walk with a moved platform waits for the station's own way (s); then it has the engine's until that comes.
@@ -159,12 +158,6 @@ final class TrackingStore {
         for l in app.location.recentFixes { note(l) } // (where they are is known already)
         app.location.onFix = { [weak self] l in self?.fix(l) }
         app.location.start()
-        loop = Task { [weak self] in
-            while !Task.isCancelled {
-                self?.tick()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
         tick()
         camera.start()
         Task { [reminders, wantsNotices] in
@@ -174,6 +167,21 @@ final class TrackingStore {
     }
     /// What is said on the way is wanted, in one way or the other.
     var wantsNotices: Bool { settings.tripNotice || settings.alightBuzz }
+
+    /// Looks again every second, less often where nobody sees it and nothing happens yet.
+    private func goRound() {
+        loop?.cancel()
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tick()
+                try? await Task.sleep(for: .seconds(self?.pauseS ?? 1))
+            }
+        }
+    }
+    private var pauseS: Double {
+        guard let f = follower, anotherWayBy == nil else { return 1 }
+        return f.pauseS(isHidden: isHidden, alarms: [reminders.rules.leave?.at, reminders.rules.snoozed?.at].compactMap(\.self), now: now)
+    }
 
     /// Follows `f`, a journey just started or planned on from where they are.
     private func begin(_ f: TripFollower, id: String) {
@@ -192,6 +200,7 @@ final class TrackingStore {
         // (the planner may not have had the ways through the stations yet: its walks are this trip's own from here on)
         let walks = f.trip.steps.indices.filter { f.trip.steps[$0].isFoot && !f.trip.steps[$0].isStations }
         run("stations") { [weak self] isMine in await self?.goThroughStations(walks, isMine) }
+        goRound()
     }
 
     // MARK: After the app was ended
@@ -248,7 +257,7 @@ final class TrackingStore {
         (journeyID, trip, guidance, place, offer, question, stale) = (nil, nil, nil, nil, nil, nil, nil)
         (share, isByPosition, isArrived, isLive, isReplanning) = (0, false, false, false, false)
         (currentStep, mapProgress, mapWays) = (nil, nil, [:])
-        (riding, firstUnboarded, anotherWayBy) = ([], 0, nil)
+        (riding, firstUnboarded, anotherWayBy, network) = ([], 0, nil, NetworkWatch())
         app.journeys.followedID = nil
         app.location.onFix = nil
         app.location.setTracking(.off)
@@ -278,10 +287,10 @@ final class TrackingStore {
         guard follower != nil else { return }
         follower!.options = walking // (step-free, say, chosen on the way counts at once)
         if let ask = follower!.follow(now: now) { walk(ask) }
-        // (out of the tunnel: at once, and whatever was asked for in it is not waited for)
-        let isBack = online() && !wasOnline
-        wasOnline = online()
-        if isBack || nextPoll.map({ ContinuousClock.now >= $0 }) ?? true { poll(isAnew: isBack) }
+        // (out of the tunnel: at once, or as soon as what was asked for in it has come to an end)
+        let t = ContinuousClock.now
+        network.look(isOnline: online(), at: t)
+        if network.isDue(at: t) || nextPoll.map({ t >= $0 }) ?? true { poll() }
         update()
         if let by = anotherWayBy, let f = follower, gpsOff || now >= by || f.surePlace(now: now).here != nil {
             anotherWayBy = nil
@@ -336,7 +345,7 @@ final class TrackingStore {
     /// (while they are asked for the page waits with saying so, but what it says stays until they have come)
     private func staleTimes(_ f: TripFollower, now: Double) -> StaleTimes? {
         guard f.track?.arrived != true else { return nil }
-        let isOffline = !online()
+        let isOffline = network.isOffline(at: .now)
         return f.trip.stale(now: Date(timeIntervalSince1970: now), offline: isOffline, asking: stale == nil && tasks.isRunning("trips")).map { StaleTimes(text: $0, isOffline: isOffline) }
     }
     private func set<V: Equatable>(_ key: ReferenceWritableKeyPath<TrackingStore, V>, _ v: V) { if self[keyPath: key] != v { self[keyPath: key] = v } }
@@ -355,6 +364,7 @@ final class TrackingStore {
         if on { reminders.rules.hidden(f, now: now) } else {
             reminders.run(reminders.rules.shown())
             nextPoll = nil
+            goRound() // (it may be in a longer pause)
             tick()
         }
     }
@@ -404,15 +414,16 @@ final class TrackingStore {
         tasks.run("way", isLater: true) { [weak self] in await work { [weak self] in self?.session == mine && !Task.isCancelled } }
     }
 
-    /// - Parameter isAnew: what is under way is given up for it
-    private func poll(isAnew: Bool = false) {
-        guard let f = follower, isAnew || !tasks.isRunning("trips") else { return }
+    private func poll() {
+        guard let f = follower, !tasks.isRunning("trips") else { return }
         nextPoll = .now + .seconds(JourneyTimeline.pollS)
+        network.asked(at: .now)
         let asks = f.trip.toAsk(now: now), engine = engine
         guard !asks.isEmpty else { return }
-        run("trips", isLater: isAnew) { [weak self] isMine in
+        run("trips") { [weak self] isMine in
             let answers = await Self.all(asks) { a in try? await engine.trip(.with { $0.id = a.trip; $0.date = a.date }) }
             guard isMine(), let self, follower != nil else { return }
+            if answers.contains(where: { $0.1 != nil }) { network.answered() }
             _ = follower!.took(answers.map { (ask: $0.0, trip: $0.1) }, now: now)
             update(isNews: true)
             // (beside the live times: the next ones never wait for a walk)
