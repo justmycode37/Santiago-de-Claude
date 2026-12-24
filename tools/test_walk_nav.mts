@@ -448,7 +448,8 @@ await testAsync('1-16: noise, parallel street, approxStart, down/cooldown, stale
   const whole = wholeLines();
   const sh1 = await runN(16, (k) => fix(k * 6.5, 0, NOW + (k * 6.5) / 1.3));
   assert(sh1.at(-1)!.done > 50 && whole.length > 1, '1 walked');
-  deepEq(wholeLines(), whole, '1 the lines cut where you are, whole again');
+  const again = wholeLines();
+  assert(again.length === whole.length && again.every((l, i) => l.length === whole[i].length && l.every((p: LngLat, j: number) => p === whole[i][j])), '1 the lines cut where you are, whole again, of the same points');
   let t = NOW + 100 / 1.3;
   for (const [e, n] of [[105, 40], [106, 1], [110, 50], [111, 52]]) sh1.push(await fix(e, n, ++t));
   sh1.push(...await runN(22, (k) => fix(112 + k * 1.3, 0, ++t)));

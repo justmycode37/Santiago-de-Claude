@@ -135,6 +135,10 @@ test('vehicleTimeAt, stillness, off-plan rides, planned/ambiguous rides, confirm
   // Beside the end of a way, as far as it may be, is still on it
   const kms = ten.path.map((_, i) => i * 0.05);
   for (const p of [east(-0.0395), east(2, 0.0395), east(4.0395)]) eq([passes(ten.path, kms, p, 40).length, passes(ten.path, kms, p, 35).length], [1, 0]);
+  eq(['planned', 'none'], [0.0395, 0.045].map((n) => dk(track(T0 - 20, now, (t) => east(kmAt(p0, t), n), 0), [p0], now)));
+  // Out and back past the middle of pieces 31 and 96: two passes, though nothing between (blocks 1 and 2) is measured
+  const out = Array.from({ length: 129 }, (_, i) => east(6.4 - Math.abs(64 - i) * 0.1)), outKm = out.map((_, i) => i * 0.1);
+  eq(passes(out, outKm, east(3.15), 40).map((x) => Math.round(x.km * 100) / 100), [3.15, 9.65]);
 });
 
 group('Live vehicles: glide, layout, roads & vector tiles');

@@ -260,7 +260,7 @@ function syncBases(all: boolean) {
 const maskLines = () => ROUTE_FC.features.flatMap(({ geometry: g, properties: p }) =>
   (g.type !== 'LineString' || (p.kind !== 'ride' && p.kind !== 'walk') || p.under ? [] : [uncut.get(g.coordinates as LngLat[]) ?? (g.coordinates as LngLat[])])).filter((l) => l.length);
 /** Whether the route is still the one worked out: a redraw for how far you are makes new features of the same lines. */
-function routeKept(s: RouteSegs): boolean {
+export function routeKept(s: Omit<RouteSegs, 'origin' | 'data' | 'radius'>): boolean {
   if (s.features === ROUTE_FC.features) return true;
   if (s.terrain !== S.terrainVersion) return false; // (the land came since: its heights are due)
   const lines = maskLines(), same = (a: LngLat[], b: LngLat[]) => a === b || (a.length === b.length && a.every((p, i) => p === b[i]));
