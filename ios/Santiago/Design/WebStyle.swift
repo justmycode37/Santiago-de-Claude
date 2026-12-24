@@ -13,6 +13,15 @@ private struct WebType: ViewModifier {
 
     func body(content: Content) -> some View {
         content.font(.web(size * unit, weight)).tracking(tracking * unit).lineHeight(line.map { .exact(points: $0 * unit) })
+            .padding(.top, lower).padding(.bottom, -lower)
+    }
+
+    /// How much lower the web has its words in a set `line-height`: CSS puts them in the middle of the line, SwiftUI puts the baseline the
+    /// font's size below the line's top, whatever its height. (34/37.4: 3.2 points up; 17/23.8: 1 down)
+    private var lower: CGFloat {
+        guard let line else { return 0 }
+        let font = UIFont.web(size, weight)
+        return ((line - font.ascender + font.descender) / 2 + font.ascender - size) * unit
     }
 }
 
