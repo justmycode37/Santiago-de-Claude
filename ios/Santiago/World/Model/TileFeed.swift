@@ -57,7 +57,7 @@ final class TileFeed {
     private let folder: URL, clock: () -> Double
     private var sources: [(shelf: TileShelf, source: any TileSource, take: Take)] = []
     private var queue = TileQueue()
-    /// What is on its way, and who waits for it: two parts that want the same tile of the same service (the ground, the names and the trees all read
+    /// What is on its way, and who waits for it: two parts that want the same tile of the same service (the ground and the names both read
     /// the map's own) load and decode it once.
     private struct Load: Hashable { var shelf: String, key: TileKey }
     private var loads: [Load: (task: Task<Loaded, Never>, jobs: [TileQueue.Job])] = [:]

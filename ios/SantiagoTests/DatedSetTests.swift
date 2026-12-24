@@ -37,7 +37,7 @@ import Testing
 
     /// A new folder beside the old one: nothing changes now, and the next start has it.
     @Test func aNewDayIsForTheNextStart() async {
-        for make in [DatedSet.land, DatedSet.trees] as [(@escaping @Sendable () -> UserDefaults) -> DatedSet] {
+        for make in [DatedSet.land] as [(@escaping @Sendable () -> UserDefaults) -> DatedSet] {
             let d = Self.defaults(), set = make(d), old = set.now
             let service = Service(days: [old.day, 2027_01_01], names: 2027_01_01)
             await set.ask(service.fetch)
@@ -73,16 +73,12 @@ import Testing
     /// The whole way of a tile through the feed: 403 is only "nothing there" while the service has the file that is always there; else the tile fails, is not kept as nothing, and comes later.
     @Test func aPassingNoIsNotKept() async throws {
         let place = CLLocationCoordinate2D(latitude: 46.9, longitude: 7.4), old = 2025_01_01
-        for name in ["land", "map", "trees"] {
+        for name in ["land", "map"] {
             let service = Service(days: [old, 2025_07_28], names: old)
-            let source: any TileSource = switch name {
-            case "land": LandSource(dated: .land(Self.defaults()), web: service.fetch)
-            case "map": VectorSource(name: "base")
-            default: TreeSource(dated: .trees(Self.defaults()), web: service.fetch)
-            }
+            let source: any TileSource = name == "land" ? LandSource(dated: .land(Self.defaults()), web: service.fetch) : VectorSource(name: "base")
             let folder = FileManager.default.temporaryDirectory.appending(path: "dated-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
-            let feed = TileFeed(folder: folder, fetch: service.fetch), key = name == "trees" ? TileKey(14, 14, 14) : LandGrid.key(14, place)
+            let feed = TileFeed(folder: folder, fetch: service.fetch), key = LandGrid.key(14, place)
             service.state.withLock { $0.isBlocked = true }
             var got: [TileBlob?] = []
             let n = feed.add(source) { got.append($1) }

@@ -86,8 +86,8 @@ final class MapModel {
     /// Counts the times the satellite's pictures did not come (`PictureWatch`): the page says so. `MapHost` counts.
     var picturesMissed = 0
 
-    /// The parts of the map the top bar and the sheet cover, from the screen's edges. The middle of the map, what `fit`
-    /// fits into and the map's source keep clear of them. The shell sets it while the sheet moves.
+    /// What the top bar and the sheet cover, from the screen's edges, with some room: the middle of the map and what `fit` fits into keep clear of
+    /// it. `MapPage` sets it while the sheet moves.
     var insets = UIEdgeInsets(top: 60, left: 0, bottom: 280, right: 0) {
         didSet { if insets != oldValue { host?.insetsChanged() } }
     }
@@ -253,32 +253,37 @@ final class MapModel {
         setCamera(center: c, zoom: zoom, heading: 0, pitch: 0, duration: animated ? takes : 0, curve: .flight(most: most))
     }
 
-    /// Something was opened (a place): the map goes there, unless it is in sight already.
+    /// Something was opened (a place): the map goes there, unless it is in sight already with room for its picture over the pin.
     /// - Parameter zoom: at least as near as this
     func reveal(_ c: CLLocationCoordinate2D, zoom least: Double) {
-        if !isInSight(c) { setCamera(center: c, zoom: max(host?.frame.zoom ?? zoom, least)) }
+        guard !isInSight(c, above: Self.pictureRoom) else { return }
+        let z = max(host?.frame.zoom ?? zoom, least), up = Self.pictureRoom / 2 * MapZoom.metresPerPoint(zoom: z, latitude: c.latitude), a = heading * .pi / 180
+        setCamera(center: LiveGeo.offset(c, east: up * sin(a), north: up * cos(a)), zoom: z, duration: 0.6)
     }
+    /// How high the picture of a place stands over its pin (`reveal` in the web's place-sheet.ts).
+    private static let pictureRoom = 170.0
 
     /// In the free part of the map, and it stays there: not on a map that goes along with something, nor while nobody has chosen what it shows, as
     /// the first position would take it away again.
-    func isInSight(_ c: CLLocationCoordinate2D) -> Bool { viewChosen && !isFollowing && host?.sees(c) == true }
+    /// - Parameter above: points that are free over it, too
+    func isInSight(_ c: CLLocationCoordinate2D, above: Double = 0) -> Bool { viewChosen && !isFollowing && host?.sees(c, above: above) == true }
 
     /// Shows all the points, north up, in the free part of the map.
-    func fit(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17, padding: CGFloat = 36, animated: Bool = true) {
+    func fit(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17, animated: Bool = true) {
         guard let box = GeoBox(points) else { return }
-        fit(box, maxZoom: maxZoom, padding: padding, animated: animated)
+        fit(box, maxZoom: maxZoom, animated: animated)
     }
 
-    func fit(_ box: GeoBox, maxZoom: Double = 17, padding: CGFloat = 36, animated: Bool = true) {
+    func fit(_ box: GeoBox, maxZoom: Double = 17, animated: Bool = true) {
         viewChosen = true
         moves += 1
         endFollowing()
-        run { $0.fit(box, maxZoom: maxZoom, padding: padding, duration: animated ? 0.7 : 0) }
+        run { $0.fit(box, maxZoom: maxZoom, duration: animated ? 0.7 : 0) }
     }
 
     /// `fit` would change nothing worth a move: all the points are seen, about as large as they could be.
-    func shows(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17, padding: CGFloat = 36) -> Bool {
-        GeoBox(points).map { host?.shows($0, maxZoom: maxZoom, padding: padding) ?? false } ?? false
+    func shows(_ points: [CLLocationCoordinate2D], maxZoom: Double = 17) -> Bool {
+        GeoBox(points).map { host?.shows($0, maxZoom: maxZoom) ?? false } ?? false
     }
 
     /// Moves the camera; what is nil stays as it is. A camera that follows something calls it once a second with

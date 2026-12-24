@@ -20,6 +20,10 @@ nonisolated extension JourneyTimeline {
         return line.isEmpty ? [st.off, st.on, st.end].compactMap { $0 } : line
     }
 
+    /// The nearest the map goes for a ride or a journey with one, and for a walk.
+    static let rideZoom = 15.5, walkZoom = 17.0
+    func nearest(ofStep i: Int) -> Double { steps.indices.contains(i) && steps[i].kind == .ride ? Self.rideZoom : Self.walkZoom }
+
     /// The trip a ride's vehicle runs as now ("tripID|serviceDate"): the leg under way, else the first. nil where it is not to be had.
     func vehicle(ofRide n: Int, now: Double) -> String? {
         guard rides.indices.contains(n), !rides[n].cancelled else { return nil }

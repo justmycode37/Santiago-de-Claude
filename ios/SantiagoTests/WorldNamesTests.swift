@@ -319,6 +319,10 @@ struct WorldNamesTests {
         #expect(place([name(0, 0)], [], [CGRect(origin: .zero, size: f.size)]) == [nil])
         #expect(NameBoard.place([name(0, 0, stays: 0)], beside: [], labels: [], reserved: [CGRect(x: 215, y: 433, width: 30, height: 8)], f, land: land) == [1], "who the map is from")
         #expect(place([name(0, 2200)]) == [0] && place([name(0, 2200)], land: { let m = o.metres($0); return 800 + max(0, 900 - abs(m.y - 1500) * 3) }) == [nil])
+        // (along its street it takes the room it covers there, not all round it)
+        func street(_ east: Double, _ along: Double) -> NameBoard.Name { var n = name(east, 0); n.along = along; return n }
+        let side = WorldSign(at: o.place(.zero), area: CGRect(x: 15, y: -3, width: 10, height: 6))
+        #expect(place([street(0, 0)], [side]) == [nil] && place([street(0, .pi / 2)], [side]) == [0] && place([street(0, 0), street(5, .pi)]) == [0, nil])
         var many: [NameBoard.Name] = []
         for x in -10..<10 { for y in -4..<16 { many.append(name(Double(x) * 300, Double(y) * 600)) } }
         let shown = place(many).count { $0 != nil }
@@ -540,7 +544,7 @@ struct WorldNamesTests {
     /// A quarter: its name stands in its middle.
     private static func quarter(_ name: String, _ east: Double, _ north: Double) -> Thing { Thing(layer: "place", points: [at(east, north)], words: ["name:latin": name, "class": "suburb", "rank": "5"]) }
     /// The share of points round the middle of the screen, or so much lower, that have the letters' grey: the grid has other colours.
-    @MainActor private static func letters(_ p: WorldPicture, at y: Double, grey: Double = 0x76) -> Double {
+    @MainActor private static func letters(_ p: WorldPicture, at y: Double, grey: Double = 0x40) -> Double {
         let all = stride(from: -22.0, through: 22, by: 1).flatMap { x in stride(from: -4.0, through: 4, by: 1).map { CGPoint(x: 201 + x, y: 437 + y + $0) } }
         return Double(all.count { simd_length(p.colour($0) - grey / 255) < 0.05 }) / Double(all.count)
     }
@@ -560,23 +564,23 @@ struct WorldNamesTests {
             return "letters \(Self.letters(p, at: 0, grey: grey)), names at \(part.places), settled \(part.isSettled), plane \(f?.shift ?? -1), rise \(f?.rise ?? -1), eye \(f?.eye ?? .zero)"
         }
         let came = await p.rest(camera) { Self.letters(p, at: 0) > 0.4 && part.count == 1 }
-        #expect(came, "\(seen(0x76))")
+        #expect(came, "\(seen(0x40))")
         p.renderer.context.look = .dark
-        #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 }, "the change is not forgotten")
+        #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0xC9) > 0.4 }, "the change is not forgotten")
         p.renderer.shrink()
         p.renderer.sleep()
         var least = 1.0
         for _ in 0..<60 {
             await p.draw(camera)
-            least = min(least, Self.letters(p, at: 0, grey: 0x9A))
+            least = min(least, Self.letters(p, at: 0, grey: 0xC9))
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(least > 0.4 && part.count == 1, "in no frame without it: \(least); \(seen(0x9A))")
+        #expect(least > 0.4 && part.count == 1, "in no frame without it: \(least); \(seen(0xC9))")
         // Out of sight they go, and are there again after that.
         p.renderer.context.isSeen = false
         part.shrink()
         #expect(part.count == 0)
-        #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 })
+        #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0xC9) > 0.4 })
     }
 
     /// The world's big buffers are full: names do not need them, and one that is seen does not go. A frame that asks just as all of it goes gets nothing old, and names come again after that.
@@ -586,7 +590,7 @@ struct WorldNamesTests {
         p.renderer.gpu.arena.limit = 0
         #expect(await p.rest(camera) { Self.letters(p, at: 0) > 0.4 && part.isSettled })
         p.renderer.context.look = .dark
-        #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0x9A) > 0.4 && part.isSettled })
+        #expect(await p.rest(camera) { Self.letters(p, at: 0, grey: 0xC9) > 0.4 && part.isSettled })
         // An answer is on its way when all of it goes.
         p.renderer.context.look = .light
         p.prepare(camera)

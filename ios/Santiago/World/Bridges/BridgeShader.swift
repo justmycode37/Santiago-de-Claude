@@ -39,11 +39,11 @@ enum BridgeShader {
         bool isTop = n.z > 0.25;
         if (abs(n.z) < 0.25 && dot(n, in.p) > 0) n = -n;
         int dark = w.dark > 0.5;
-        float isRoof = smoothstep(0.25, 0.4, n.z), light = 0.5 + 0.5 * dot(n, w.sun.xyz), full = 0.5 + 0.5 * w.sun.z;
-        float3 c = (w.satellite > 0 ? float3(0.62, 0.61, 0.59) : mix(w.wall.rgb, w.roof.rgb, isRoof)) * (1 - w.sun.w * (1 - light));
+        float isRoof = smoothstep(0.25, 0.4, n.z), light = sunOn(w, n);
+        float3 c = lit(mix(w.wall.rgb, w.roof.rgb, isRoof), isRoof, light);
         // (what looks down has its light from the ground, and little of it)
         c *= 1 - 0.3 * saturate(-n.z);
-        c *= 1 - w.shade * (1 - isRoof) * exp(-max(0.0, in.high) / 3.5);
+        c *= mix(atFoot(in.high), 1.0, isRoof);
         // Concrete is as soft as a house; what is painted on a deck is as sharp as the ground's picture.
         float soft = 1;
         if (isTop && in.tone < 8) {
@@ -54,12 +54,11 @@ enum BridgeShader {
                 way = groundPicture(g, pages, in.p).rgb;
                 on = 1;
             } else if (in.tone < 2) {
-                // A pale bed with two rails.
+                // Two rails on the deck (`u_line` in the web's src/app/bridge-layer.ts).
                 float gauge = in.tone == 0 ? 0.7175 : 0.5;
-                way = dark ? float3(0.145) : float3(0.78);
                 float rail = lineOf(x - gauge, 0.09, pixel, 1.1) * (1 - 0.75 * smoothstep(0.12, 0.7, pixel));
-                way = mix(way, dark ? float3(0.55) : float3(0.64), rail);
-                on = saturate((in.edge + 0.25 - x) / pixel + 0.5);
+                way = mix(way, w.wall.rgb * 0.65, rail);
+                on = 1;
             } else if (in.tone == 7) {
                 // Rails in a road.
                 way = dark ? float3(0.22) : float3(1);
@@ -72,8 +71,6 @@ enum BridgeShader {
                 way = mix(way, dark ? float3(0.065) : float3(in.tone == 2 ? 0.737 : 0.808), line);
                 on = saturate((in.edge + 0.06 - x) / pixel + 0.5);
             }
-            // Flat it has the colour it is given, as the land has.
-            way *= (1 - w.sun.w * (1 - light)) / (1 - w.sun.w * (1 - full)) * (dark || w.satellite > 0 ? 1 : 1 - 0.022 * w.rise);
             c = mix(c, way, on);
             soft = 1 - on;
         }

@@ -411,7 +411,7 @@ final class WorldRenderer {
         let l = context.look
         var u = WorldUniforms()
         u.clip = f.clip
-        u.sun = SIMD4(l.sun, l.sunlight)
+        u.sun = SIMD4(l.sun, 0)
         u.sky = SIMD4(l.sky, 1)
         // (from high above, all of it is far away: what one looks at stays clear)
         u.haze = SIMD4(l.haze, max(l.hazeAway, Float(f.eye.z / max(0.2, cos(f.pitch * .pi / 180))) * 3.5))

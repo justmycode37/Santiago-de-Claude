@@ -96,7 +96,7 @@ Every host the app asks by itself (read in the code, December 2026). The App Sto
 | kante.omniroute.app (ours, behind Cloudflare) | always | searches with the position or the map's middle; exact start and end of journeys and walks, with the settings they are planned with; the exact position off the route and for "Already on board?"; the view for live vehicles; stops, trips and trains looked at; a tapped point; a journey that is shared, kept for 400 days |
 | justmycode37.github.io | always | which files: places around the map's middle, station models, ski and bike areas, event pictures, the camera's photos to compare with (squares of about 2 km) |
 | vectortiles.geo.admin.ch, wmts.geo.admin.ch | the map; satellite | tiles in view, about 2.5 km around you and along a followed journey, for when there is no network |
-| 3d.geo.admin.ch | the map in 3D (not on every branch yet) | tiles of land, buildings and trees in view |
+| 3d.geo.admin.ch | the map in 3D | tiles of land and buildings in view |
 | api3.geo.admin.ch | Hiking on; or a search our server does not answer | the search, the view, a hike's path for its height profile |
 | transport.opendata.ch | a journey is opened | `connections` and `fare`: first and last station, day, time, then that connection |
 | | a train's coaches or how full it is are looked at, and ours does not know | `formation`: trip and day. `stationboard`: boarding station and time |
