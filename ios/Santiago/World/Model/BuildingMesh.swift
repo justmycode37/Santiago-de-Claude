@@ -507,9 +507,9 @@ private nonisolated struct Builder {
                 let t = own.triangles[i], f = Int(own.faces[i])
                 let a = simd_length(simd_cross(own.at(t.y) - own.at(t.x), own.at(t.z) - own.at(t.x)))
                 let p0 = own.points[Int(t.x)], p1 = own.points[Int(t.y)], p2 = own.points[Int(t.z)]
-                let da = SIMD3<Double>(Double(p0.x) * 0.1, Double(p0.y) * 0.1, Double(p0.z) * 0.1 + lvl)
-                let db = SIMD3<Double>(Double(p1.x) * 0.1, Double(p1.y) * 0.1, Double(p1.z) * 0.1 + lvl)
-                let dc = SIMD3<Double>(Double(p2.x) * 0.1, Double(p2.y) * 0.1, Double(p2.z) * 0.1 + lvl)
+                let da = SIMD3<Double>(Double(p0.x) / 10, Double(p0.y) / 10, Double(p0.z) / 10 + lvl)
+                let db = SIMD3<Double>(Double(p1.x) / 10, Double(p1.y) / 10, Double(p1.z) / 10 + lvl)
+                let dc = SIMD3<Double>(Double(p2.x) / 10, Double(p2.y) / 10, Double(p2.z) / 10 + lvl)
                 let s = roofs.sightUnchecked(da, db, dc, roofsPtr)
                 areas[f] += SIMD2(s == .open ? 0 : a, a)
             }
