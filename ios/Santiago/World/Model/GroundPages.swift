@@ -30,6 +30,8 @@ nonisolated struct GroundPages: Sendable {
         var used: Int
         /// What it shows (light, dark, satellite), and the frame that copied it.
         var look = 0, made = 0
+        /// The last frame it was seen in the place of one that is missing, and whether it came where finer ones were seen.
+        var held = 0, isUnder = false
     }
     struct Wish: Sendable { var key: TileKey, rank: Float }
 
@@ -46,6 +48,8 @@ nonisolated struct GroundPages: Sendable {
     private(set) var wishes: [Wish] = []
     /// Pages the picture is made of, and those of them where nothing is seen yet, or only something far too coarse.
     private(set) var wanted = 0, bare = 0
+    /// How many of them are not there yet.
+    private(set) var lacking = 0
     /// Grows while there are more pages wanted than layers: everything a little less sharp, instead of something missing.
     private(set) var strain = 1.0
     /// Metres from the eye within which level 0 would be wanted sharper, in this frame.
@@ -60,7 +64,7 @@ nonisolated struct GroundPages: Sendable {
     /// The finest level of a page that is there, counted from `first`: the table is filled down to it, and nobody looks further.
     private(set) var finest = 0
     private var version = 0
-    private var stack: [TileKey] = []
+    private var stack: [TileKey] = [], missing: [TileKey] = []
     /// There are pages of another look.
     private var isMixed = false
 
@@ -86,6 +90,7 @@ nonisolated struct GroundPages: Sendable {
     mutating func choose(_ frame: WorldFrame, sharp: Double, count: Int, bounds: MercatorRect, most: Int = last, nothing: Set<TileKey> = [], heights: (TileKey) -> (Double, Double)) {
         wishes.removeAll(keepingCapacity: true)
         (wanted, bare, moving) = (0, 0, false)
+        missing.removeAll(keepingCapacity: true)
         near = Self.distance(frame, sharp: sharp * strain)
         let near = near, eye = frame.eye, anchor = frame.anchor
         let n = Double(1 << Self.first)
@@ -103,6 +108,7 @@ nonisolated struct GroundPages: Sendable {
             if splits { for q in 0..<4 { stack.append(Self.child(k, q)) } }
             guard isGround || !splits, !nothing.contains(k) else { continue }
             wanted += 1
+            if !splits, !(home[k].map { layers[$0]!.born.map { frame.time - $0 >= Self.fade } ?? false } ?? false) { missing.append(k) }
             if let i = home[k] {
                 layers[i]!.used = count
                 if let b = layers[i]!.born { if frame.time - b < Self.fade { moving = true; hold(k, count) } } else if !hold(k, count) { bare += 1 }
@@ -113,12 +119,19 @@ nonisolated struct GroundPages: Sendable {
                 wishes.append(Wish(key: k, rank: TileQueue.rank(away: away) * (isGround ? 0.05 : 1)))
             }
         }
+        // (all has become coarser, or the eye went away: until that has come the finer ones are seen)
+        if !missing.isEmpty { for i in layers.indices where layers[i].map({ p in p.born != nil && p.used < count && missing.contains { Self.isUnder(p.key, $0) } }) ?? false { layers[i]!.held = count } }
         // (all that is seen is there: what still has the old look must not come up later)
         if isMixed, wishes.isEmpty {
             isMixed = false
             for i in layers.indices where layers[i].map({ $0.look != look(of: $0.key) }) ?? false { free(i) }
         }
         wishes.sort { $0.rank < $1.rank }
+        // No layer is free, and all that could go is still seen: only those are made that take the place of what is seen there itself, and that makes room for the others.
+        lacking = wishes.count
+        if lacking > 0, !layers.indices.contains(where: { layers[$0].map { $0.used < count && ($0.held < count || falls($0.key)) } ?? true }) {
+            wishes.removeAll { w in !layers.contains { $0.map { $0.held == count && Self.isUnder($0.key, w.key) } ?? false } }
+        }
         let load = Double(wanted) / Double(layers.count)
         if load > 1 { strain = min(4, strain * 1.03); moving = moving || strain < 4 } else if load < 0.75, strain > 1 { strain = max(1, strain * 0.99) }
     }
@@ -129,10 +142,13 @@ nonisolated struct GroundPages: Sendable {
         var up = k
         while Int(up.level) > Self.first {
             up = Self.parent(up)
-            if let i = home[up], layers[i]!.born != nil { layers[i]!.used = max(layers[i]!.used, count - 1); return k.level - up.level <= 3 }
+            if let i = home[up], layers[i]!.born != nil { (layers[i]!.used, layers[i]!.held) = (max(layers[i]!.used, count - 1), count); return k.level - up.level <= 3 }
         }
         return false
     }
+    /// Without that page there would still be one that is not much coarser.
+    private func falls(_ k: TileKey) -> Bool { (1...3).contains { up in Int(k.level) - up >= Self.first && home[Self.parent(k, up: up)].map { layers[$0]!.born != nil } ?? false } }
+    private static func isUnder(_ k: TileKey, _ up: TileKey) -> Bool { k.level > up.level && parent(k, up: Int(k.level) - Int(up.level)) == up }
 
     private mutating func free(_ i: Int) {
         guard let p = layers[i] else { return }
@@ -145,14 +161,18 @@ nonisolated struct GroundPages: Sendable {
     /// longest. nil: all of them are on the screen. Always before `fill`: then the frame's table does not name the page that had it any more.
     mutating func take(_ k: TileKey, count: Int) -> Int? {
         if let i = home[k] { return layers[i]!.look == look(of: k) ? nil : i }
-        var best: Int?
+        var best: Int?, least = (0, 0)
         for i in layers.indices {
             guard let p = layers[i] else { best = i; break }
-            if p.used < count, p.used < (best.flatMap { layers[$0]?.used } ?? .max) { best = i }
+            guard p.used < count else { continue }
+            // (of what is still seen first what this page itself takes the place of, then what has something not much coarser above it, and nothing else)
+            let rank = (p.held < count ? 0 : Self.isUnder(p.key, k) ? 1 : 2, p.used)
+            if best == nil || rank < least, rank.0 < 2 || falls(p.key) { (best, least) = (i, rank) }
         }
         guard let i = best else { return nil }
+        let isUnder = layers.contains { $0.map { $0.born != nil && $0.held == count && Self.isUnder($0.key, k) } ?? false }
         if let old = layers[i] { home[old.key] = nil }
-        layers[i] = Page(key: k, born: nil, used: count, look: look(of: k))
+        layers[i] = Page(key: k, born: nil, used: count, look: look(of: k), isUnder: isUnder)
         home[k] = i
         version += 1
         return i
@@ -164,7 +184,8 @@ nonisolated struct GroundPages: Sendable {
     /// Its picture is in the layer from the frame of this time on; one that was there in another look does not fade in again.
     mutating func made(_ k: TileKey, at time: Double, count: Int = 0) {
         guard let i = home[k] else { return }
-        layers[i]!.born = layers[i]!.born ?? time
+        // (nor does one that comes where finer ones are seen: they go, and nothing is above it)
+        layers[i]!.born = layers[i]!.born ?? (layers[i]!.isUnder ? time - Self.fade : time)
         (layers[i]!.look, layers[i]!.made) = (look(of: k), count)
         version += 1
     }
