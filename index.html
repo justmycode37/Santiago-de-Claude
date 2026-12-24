@@ -506,7 +506,7 @@
       pointer-events: none; /* only the card and the list catch taps: the map stays draggable around them */
     }
     .search-wrap > * { pointer-events: auto; }
-    body.following:not(.searching, .pin-armed, .pin-dragging) .search-wrap { display: none; } /* under way: the progress pill takes its place, but while you add a via */
+    body.following:not(.searching, .via-edit, .pin-armed, .pin-dragging) .search-wrap { display: none; } /* under way: the progress pill takes its place, but while you add a via */
     body.vehicle-following:not(.searching, .pin-armed, .pin-dragging) .search-wrap { display: none; } /* following a vehicle: its card takes the place (vehicle-follow.ts) */
     /* A short screen: the raised journey sheet takes the card's place (sheet.ts, overSearch) */
     body.journey-mode.sheet-over-search .search-wrap { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }

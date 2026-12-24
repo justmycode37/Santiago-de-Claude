@@ -11,7 +11,7 @@ import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from 
 import { showToast } from '../toast.ts';
 import { fixComing, gpsOn, fixAge, fixTime, hereLately, hereNow, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { buildSteps, dayLabel, fmtTime, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
+import { buildSteps, dayLabel, fmtTime, isOnboard, isRide, journeyEnd, journeyStart, lineColor, lineLabel, liveMs, modeOf, stepCoords, stopName, type JourneyRideStep, stepFeatures } from './journey-steps.ts';
 import { currentTheme } from '../theme.ts';
 import { painted, quickLine } from './quick-line.ts';
 import { askViaDone, notOnItYet, nowMarker, placeUserDot, progressTime, sayViaLeftOut, stopKms, trackJourney, tripLive, updateNowMarker, vehMarker, viaDone, aboardNow, type Aboard } from './tracking.ts';
@@ -31,11 +31,11 @@ import { jBody, jHandle, jHead, journeyEl, refreshRouteHighlight, setRoute, frie
 import { focusOn } from '../announce.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
-import { isOnboard, onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
+import { onboardState, optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { barTargets } from '../geom2d.ts';
-import { joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer, tripLayer, tripOpened } from './journey-nav.ts';
+import { entriesNoted, joinPlanned, journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer, tripLayer, tripOpened } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
@@ -427,6 +427,7 @@ export function keepShown() {
     updateWhenChip();
     drawJourney();
     if (opened && !tripLayer.isOpen()) tripOpened();
+    entriesNoted();
     refineJourney(journey.req);
     livePoll();
     globalThis.dispatchEvent?.(new Event('app:live-changed')); // (the screen gone off meanwhile: its stop alarms)
@@ -514,7 +515,7 @@ function showPlanFail(msg: string, retry: boolean, restore?: boolean, allowCopy 
   if (restore && !retry) restored(false, true);
 }
 let askedStartFor: JourneyDest | null = null;
-export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean, back?: () => void, on?: Aboard) {
+export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean, back?: () => void, on?: Aboard | null) {
   const id = ++journey.req, stale = () => id !== journey.req;
   const setMsg = (msg: string, retry = false) => {
     Object.assign(sheet, { msg, retry });
@@ -639,7 +640,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         break;
       }
     }
-    if (!opts && on && back) return back();
+    if (!opts && back && viaPlan?.req === id) return back();
     if (viaLeftOut(opts)) sayViaLeftOut();
     if (!opts) {
       const day = journey.query.date || swissDate(nowMs()), meta = await KANTE.ready(true).catch(() => null);
@@ -680,16 +681,25 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     showPlanFail(msg, why !== 'off' && !days, restore, true);
   }
 }
-let aboardPlan: { req: number; on: Aboard; back: () => void } | null = null;
-/** Plans again as the via changed from `was`, on from the vehicle you are on; false when you are on none. With no way on, the journey stays as it was. */
-export function replanAboard(was: JourneyVia | null): boolean {
-  // (changed again before the last such plan is there: no journey is on show to tell the vehicle by)
-  const last = !journey.conn && aboardPlan?.req === journey.req ? aboardPlan : null, on = last?.on ?? aboardNow();
-  if (!on) return false;
-  const back = last?.back ?? ((kept) => () => (setVia(was, false), kept()))(keepShown());
+/** What is planned next leaves now, and from where you are once you are on the trip, whatever start and time were picked. */
+export function leaveFromHere(on?: Aboard | null) {
   journey.query = { mode: 'dep', date: '', time: '' };
-  void startJourney(journey.dest!, true, journey.origin!, undefined, undefined, back, on);
-  aboardPlan = { req: journey.req, on, back };
+  if (!searchState.tripStart || !(on || (tracking.track && gpsOn() && userLngLat))) return;
+  searchState.tripStart = null;
+  setField('from', '');
+  startMarker.remove();
+}
+let viaPlan: { req: number; on: Aboard | null; back: () => void } | null = null;
+/** Under way, plans again as the via changed from `was`: on from the vehicle you are on, else from where you are. With no way on, the journey
+ *  stays as it was. False when you are neither on a vehicle nor following the trip. */
+export function replanVia(was: JourneyVia | null, origin?: JourneyOrigin): boolean {
+  // (changed again before the last such plan is there: no journey is on show to tell the vehicle by)
+  const last = !journey.conn && viaPlan?.req === journey.req ? viaPlan : null, on = last ? last.on : aboardNow();
+  if (!last && !on && !(journey.conn && bodyCls.contains('following'))) return false;
+  const back = last?.back ?? ((kept) => () => (setVia(was, false), kept()))(keepShown());
+  if (!last && (on || nowMs() >= journeyStart())) leaveFromHere(on);
+  void startJourney(journey.dest!, true, on ? { ll: ll(on.last.quay?.pos), label: stopName(on.last) } : origin, undefined, undefined, back, on);
+  viaPlan = { req: journey.req, on, back };
   return true;
 }
 export function retryJourney() {

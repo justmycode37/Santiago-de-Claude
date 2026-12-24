@@ -3,7 +3,7 @@ import { showToast } from '../toast.ts';
 import { askForCompass, gpsOn, onPosition, onPositionError } from './location.ts';
 import { setFollowing } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, planMs, stopName, stopUic, isRide, viaStep, type JourneyRideStep } from './journey-steps.ts';
+import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, planMs, stopName, stopUic, isOnboard, isRide, viaStep, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
 import { followCam, pauseFollowCam } from './follow-cam.ts';
 import { stopFollowing } from './vehicle-follow.ts';
@@ -97,11 +97,13 @@ export const journeyHeadline = () => `${fmtTime(journeyStart())} – ${fmtTime(j
 export const journeyDescription = () => [journeyHeadline(),
   ...rideSteps().map((st) => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n');
 export const sharedWhen = (s: SharedJourney) => `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(s.at * 1000)} · ${dayLabel(s.at * 1000)}`;
+/** A journey from on board is found again (a reload) from the stop passed last: early enough to walk to its platform. */
+const ABOARD_LEAD_S = 300;
 let lastShare: { key: string; url: string; until: number } | null = null, sharing = false;
 export function shownJourney(): SharedJourney | null {
   const { conn, dest, origin, query } = journey, start = searchState.tripStart;
   return dest && origin && conn ? { from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
-    mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn), core: KanteJourney.coreOf(conn) || undefined,
+    mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep - (isOnboard(conn) ? ABOARD_LEAD_S : 0), rides: ridesOf(conn), core: KanteJourney.coreOf(conn) || undefined,
     options: journey.sharedBySender || journey.options?.request.body.options || KanteJourney.options(), ...(journey.via && { via: journey.via }) } : null;
 }
 /** The journey on show for a link: not from where you are but from the stop it boards at, a minute before (and to the stop, likewise), unless its via is on that walk. */

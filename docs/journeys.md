@@ -146,12 +146,16 @@ right now". A trip with a via waits for the engine's features before it is plann
 them); the meta not answering, it asks through the via as a place all the same.
 
 **While you are on a vehicle** a via added, changed (its stay too) or removed plans on from that vehicle, not from the
-middle of its line (`replanAboard()` in `src/app/pill.ts`, through `KanteJourney.onboard()` as in "Another vehicle
-than planned" below). `aboardNow()` in `src/app/tracking.ts` tells which one: by GPS past the platform you boarded at and
-not yet where you get off, or, following without GPS (a tunnel), by the live times. It then leaves now, whatever time was
-picked. With no answer or no way on, the journey stays as it was, with the via it had. Under way the fields are
-hidden: "Add a via stop" ("Change the via stop") behind the ⋯ button opens them on the via (`openVia()` in
-`src/app/trip-ends.ts`), and the trip is still followed after. There is one via at a time: another takes its place.
+middle of its line (`replanVia()` in `src/app/pill.ts`, through `KanteJourney.onboard()` as in "Another vehicle than
+planned" below). `aboardNow()` in `src/app/tracking.ts` tells which one: by GPS past the platform you boarded at and not
+yet where you get off, or, following without GPS good enough to tell (a tunnel), by the live times. Following but between
+vehicles, it plans from where you are. Either way it leaves now, whatever start and time were picked, unless the trip has
+not begun yet. With no answer or no way on, the journey stays as it was, with the via it had.
+
+Under way the fields are hidden: "Add a via stop" ("Change the via stop", for its stay too) behind the ⋯ button shows them
+(`openVia()` in `src/app/trip-ends.ts`) until it is planned or you tap elsewhere, and the trip is still followed after.
+There is one via at a time: another takes its place. A reload finds such a journey again from the stop passed last. While
+the vehicle stands at a stop, the way on starts at its next stop, not there.
 
 Known limits: Replan → Yes while following a vehicle picked under "Already on board?" can end following; and removing
 a via with ✕ (or Yes) can extend another saved journey's stored arrival by the old stay.

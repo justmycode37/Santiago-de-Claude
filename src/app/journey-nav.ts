@@ -70,7 +70,7 @@ function planPart() {
 }
 const journeyPart = () => ((s) => (s ? { d: dataOf(s), h: linkOf(s) } : null))(shownJourney());
 const syncJourneyLayers = (p: { d: JourneyData; h: string } | null) => p && [tripLayer, followLayer].forEach((l) => l.isOpen() && l.open(p));
-const entriesNoted = () => planLayer.isOpen() && journey.dest && (planLayer.open(planPart()), syncJourneyLayers(journeyPart()));
+export const entriesNoted = () => planLayer.isOpen() && journey.dest && (planLayer.open(planPart()), syncJourneyLayers(journeyPart()));
 const syncPlan = () => { if (planLayer.isOpen()) planLayer.open(planPart()); };
 export const planOpened = () => void (journey.dest && (!journey.shared && (link = ''), planLayer.open(planPart()),
   !wanted && !document.body.classList.contains('following') && closeAll(tripLayer, stepLayer)));

@@ -56,7 +56,7 @@ const page = {
   createElement: () => new FEl(), createElementNS: () => new FEl(), createTextNode: (t: string) => Object.assign(new FEl(), { textContent: t }),
 };
 const hist = {
-  entries: [{ state: null as unknown, url: '/' }], i: 0, go: nothing,
+  entries: [{ state: null as unknown, url: '/' }], i: 0, go: nothing as (n: number) => void,
   get state() { return structuredClone(this.entries[this.i].state); },
   pushState(s: unknown, _t: string, url: string) {
     this.entries.splice(++this.i, Infinity, { state: structuredClone(s), url });
@@ -134,7 +134,7 @@ const given: Record<string, Record<string, unknown>> = {
     openedOnFallback: false, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]], LAST_LOCATION_KEY: { set: nothing }, dropPadding: nothing,
   },
   'sheet.ts': { sheetDetent: 'mid', MODE_NAME: {}, openDirs: new Set(), openStops: new Set(), openWays: new Set(), overSearch: () => false },
-  'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => S.journey.options?.list?.length ?? 1, onboardState: () => ({ kind: onboard }), isOnboard: () => false, connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
+  'sheet-content.ts': { renderSheet: () => { renders++; }, optionCount: () => S.journey.options?.list?.length ?? 1, onboardState: () => ({ kind: onboard }), connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1 },
   'routing.ts': { endJourney: () => Object.assign(S.journey, { dest: undefined, via: null }) && (S.searchState.tripStart = null) },
   'live-engine.ts': { rideTrip: () => null },
   'journey-map.ts': { friendPaths: () => [] },
@@ -183,9 +183,9 @@ const S = await loadMod('app/state.ts', SRC_URL) as {
   tracking: { track: object | null; geoVersion: number; autoStep: number; userPickedAt: number; viaAsk: number };
   searchState: { tripStart: { title: string; lngLat: LngLat; kanteId?: string } | null };
 };
-const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA] = await Promise.all([
+const [{ LAYERS }, PILL, LL, NAV, TE, LOC, EJ, SJ, JA, STEPS] = await Promise.all([
   'layers.ts', 'app/pill.ts', 'app/live-line.ts', 'app/journey-nav.ts', 'app/trip-ends.ts', 'app/location.ts',
-  'engine-journey.ts', 'shared-journey.ts', 'app/journey-actions.ts',
+  'engine-journey.ts', 'shared-journey.ts', 'app/journey-actions.ts', 'app/journey-steps.ts',
 ].map((m) => loadMod(m, SRC_URL)));
 const J = EJ.KanteJourney, RIDES = EJ.ridesOf, LEFT_OUT = EJ.viaLeftOut;
 const LEFT = 'Pin is too close to the start or destination to route through it. Planned without it this time.';
@@ -253,10 +253,10 @@ const geolocation = {
   },
 };
 Object.defineProperty(navigator, 'geolocation', { configurable: true, value: geolocation });
-const fix = async (e: number, n: number, atMs?: number) => {
+const fix = async (e: number, n: number, atMs?: number, accuracy = 10) => {
   phone.at = at(e, n);
   if (atMs != null) clock = atMs;
-  LOC.onPosition({ coords: { longitude: at(e, n)[0], latitude: at(e, n)[1], accuracy: 10 }, timestamp: clock });
+  LOC.onPosition({ coords: { longitude: at(e, n)[0], latitude: at(e, n)[1], accuracy }, timestamp: clock });
   await settle();
 };
 async function planFrom(from: LngLat, deps: number[], opts: { keepQuery?: boolean; fromVia?: boolean; toG?: LngLat[]; earlier?: string; without?: boolean } = {}) {
@@ -1040,6 +1040,55 @@ group('28: A via added on board: on from the vehicle, not from the middle of its
     await add(W);
     check((start()?.case === 'onboard') === on, `28i. no GPS for 100 s, ${on ? 'following: by the live times' : 'not following: not taken as on board'}`);
   }
+
+  await board(250);
+  following(true);
+  clock += 100000;
+  for (let k = 0; k < 4; k++) await fix(900, -300, clock + 5000, 300);
+  await add(W);
+  check(start()?.case === 'onboard', '28j. following with GPS too coarse to tell: by the live times');
+
+  const down = () => { throw Object.assign(new Error('down'), { reason: 'down' }); }, picked = { title: 'Start', lngLat: O };
+  const pick = () => (Object.assign(S.journey, { query: { mode: 'dep', date: '2020-01-01', time: '08:00' } }), (S.searchState.tripStart = picked));
+  const state = () => [S.searchState.tripStart?.title ?? null, S.journey.query.time];
+  await board(50);
+  following(true);
+  pick();
+  await add(W);
+  deepEq([start()?.case, ...state()], ['from', null, ''], '28k. following, not on a vehicle: from here and now, not the start and time picked');
+  conn = await board(50);
+  following(true);
+  pick();
+  answer = down;
+  await add(W);
+  deepEq([S.journey.conn === conn, S.journey.via, ...state()], [true, null, 'Start', '08:00'], '28l. no answer there: the journey stays, with its start and time');
+  conn = await board(50);
+  following(true);
+  pick();
+  clock = STEPS.journeyStart() - 600000;
+  await add(W);
+  deepEq(state(), ['Start', '08:00'], '28m. followed before it starts: the start and time picked stay');
+
+  hist.go = (n: number) => void ((hist.i += n), setImmediate(pop));
+  pop(); // (a step back asked for before now never came)
+  await board(250);
+  following(true);
+  await add(W);
+  conn = S.journey.conn;
+  check(entryVia()?.title === W.title && STEPS.isOnboard(conn) && JA.shownJourney()!.at < (conn as unknown as { dep: number }).dep, '28n. a reload looks for it from before it left its last stop');
+  PILL.updateProgress();
+  answer = down;
+  TE.dropVia();
+  await settle(4);
+  check(S.journey.conn === conn && S.journey.via === W && entryVia()?.title === W.title, '28o. removed, but no answer: the journey stays with its via');
+
+  await board(250);
+  following(true);
+  clock = STEPS.journeyEnd() - 2000;
+  check(!LOC.gpsOn(), '28p. (no GPS there)');
+  await add(W);
+  check(start()?.case === 'from', '28p. some metres before you get off: from where you are');
+  following(false);
 }
 
 finish('via_plan');

@@ -12,10 +12,9 @@ import { rideTrouble } from './ride-trouble.ts';
 import { fmtDist } from '../util.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
-import { keepShown, startJourney, updateProgress } from './pill.ts';
-import { journey, searchState, tracking } from './state.ts';
-import { dropVia, setField } from './trip-ends.ts';
-import { startMarker } from './search.ts';
+import { keepShown, leaveFromHere, startJourney, updateProgress } from './pill.ts';
+import { journey, tracking } from './state.ts';
+import { dropVia } from './trip-ends.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
 import type { JourneyRide } from '../engine-journey.ts';
@@ -144,12 +143,7 @@ export function replan() {
     if (gone) dropVia(false);
     const back = keepShown();
     journey.join = null; // (another way for you, not onto your friend's trip again)
-    journey.query = { mode: 'dep', date: '', time: '' };
-    if (searchState.tripStart && tracking.track && gpsOn() && userLngLat) {
-      searchState.tripStart = null;
-      setField('from', '');
-      startMarker.remove();
-    }
+    leaveFromHere();
     void startJourney(journey.dest!, true, undefined, undefined, undefined, back);
   };
   if (!v || !viaDone()) return go(false);
