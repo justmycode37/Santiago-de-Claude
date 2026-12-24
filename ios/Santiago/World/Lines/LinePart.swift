@@ -135,7 +135,7 @@ final class LinePart: WorldPart {
     }
 
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
-        // (what is hidden is drawn with the solid things, after houses and trees and before the vehicles: on a train there is no line)
+        // (what is hidden is drawn with the solid things, after the houses and before the vehicles: on a train there is no line)
         guard pass == .solid || pass == .decal, let program, let d = drawn, let looks = draws, d.count > 1 else { return }
         var place = frame.place(d.middle), count = UInt32(d.count), shares = pass != .solid ? .zero : world.look.strong ? LineShader.strong : SIMD2(LineShader.hidden, LineShader.under)
         place.a = Float(simd_length(frame.eye - frame.metres(frame.middle, height: frame.shift)))

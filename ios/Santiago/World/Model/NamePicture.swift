@@ -150,8 +150,13 @@ nonisolated struct WorldSign: Sendable, Equatable {
 
 /// Which names of the ground have room, seen from where the camera is.
 nonisolated enum NameBoard {
-    struct Name { var at: CLLocationCoordinate2D, sign: CGRect, places: [CGRect]; /// Which place it is at now.
-        var stays: Int? }
+    struct Name {
+        var at: CLLocationCoordinate2D, sign: CGRect, places: [CGRect]
+        /// Which way it lies on the ground (`WorldName.along`): it has only its first place then.
+        var along: Double?
+        /// Which place it is at now.
+        var stays: Int?
+    }
     /// Metres above the ground at which a name has to be seen to be there.
     static let stands = 12.0
     /// Points beyond the screen's edge names are laid out in.
@@ -171,9 +176,28 @@ nonisolated enum NameBoard {
         for (i, n) in names.enumerated() {
             if layout.isFull { break }
             guard let p = point(n.at), !f.hides(n.at, above: stands, land: land) else { continue }
+            if let along = n.along {
+                let pieces = lying(n.places[0], along, at: f.metres(n.at, height: land(n.at) ?? f.shift), f)
+                if !pieces.isEmpty, layout.fit(pieces: pieces, isShown: n.stays != nil, i) { out[i] = 0 }
+                continue
+            }
             func here(_ r: CGRect) -> CGRect { r.offsetBy(dx: p.x, dy: p.y) }
             out[i] = layout.fit(.init(priority: 0, icon: here(n.sign), places: n.places.map(here), isShown: n.stays != nil, isOne: true, stays: n.stays), i)
         }
         return out
+    }
+
+    /// What a name that lies on the ground covers of the screen, in pieces about as long as they are high (as `nameVertex` draws it).
+    private static func lying(_ r: CGRect, _ along: Double, at p: SIMD3<Double>, _ f: WorldFrame) -> [CGRect] {
+        let metre = 1 / f.points(at: p), way = SIMD3(cos(along), sin(along), 0) * metre
+        guard let here = f.point(p), let next = f.point(p + way) else { return [] }
+        let d = next.x < here.x ? -way : way, down = SIMD3(d.y, -d.x, 0), n = max(1, Int((r.width / r.height).rounded())), long = r.width / Double(n)
+        return (0..<n).compactMap { k in
+            let x = r.minX + Double(k) * long
+            let corners = [(x, r.minY), (x + long, r.minY), (x, r.maxY), (x + long, r.maxY)].compactMap { f.point(p + d * $0.0 + down * $0.1) }
+            guard corners.count == 4 else { return nil }
+            let xs = corners.map(\.x), ys = corners.map(\.y)
+            return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+        }
     }
 }

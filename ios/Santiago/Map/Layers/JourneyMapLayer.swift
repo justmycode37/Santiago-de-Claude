@@ -308,20 +308,18 @@ final class JourneyMapLayer: MapLayer {
     static func fit(_ journey: Journey, app: AppModel, part: Int? = nil) {
         let segments = JourneyGeometry.segments(of: journey)
         let step = part.map { p in segments.filter { $0.index == p }.flatMap(\.coordinates) } ?? []
-        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: 17, padding: padding(app)) } else { app.map.fit(step, maxZoom: 17) }
+        if step.isEmpty { app.map.fit(segments.flatMap(\.coordinates), maxZoom: nearest(journey)) } else { app.map.fit(step, maxZoom: 17) }
     }
 
-    /// A trip that is not planned yet: its ends, with room for a way that goes round.
+    /// A trip that is not planned yet: its ends.
     static func fit(ends: [CLLocationCoordinate2D], app: AppModel) {
-        app.map.fit(ends, maxZoom: 17, padding: padding(app) + 24)
+        app.map.fit(ends, maxZoom: JourneyTimeline.rideZoom)
     }
 
     /// The whole journey is seen well already.
     static func shows(_ journey: Journey, app: AppModel) -> Bool {
-        app.map.shows(JourneyGeometry.segments(of: journey).flatMap(\.coordinates), maxZoom: 17, padding: padding(app))
+        app.map.shows(JourneyGeometry.segments(of: journey).flatMap(\.coordinates), maxZoom: nearest(journey))
     }
 
-    /// Between the trip's card and the sheet the free part is low, and nothing stands in it: the way fills it, with room for the pin and the names.
-    /// Without the card the whole journey stays clear of the buttons at the side.
-    private static func padding(_ app: AppModel) -> CGFloat { app.showsTrip ? 38 : 72 }
+    private static func nearest(_ j: Journey) -> Double { j.parts.contains { $0.ride != nil } ? JourneyTimeline.rideZoom : JourneyTimeline.walkZoom }
 }

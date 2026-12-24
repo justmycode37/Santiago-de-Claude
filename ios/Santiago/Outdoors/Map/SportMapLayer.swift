@@ -231,7 +231,7 @@ final class SportWayLayer: MapLayer {
         if !store.isShown { fitted = nil }
         if let way, own, way.route != nil, fitted != way.fit {
             fitted = way.fit
-            app.map.fit(way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }, maxZoom: 16, padding: Outdoors.mapPadding)
+            app.map.fit(way.options.flatMap { $0.legs.flatMap { $0.path.map(\.coordinate) } }, maxZoom: 16)
         }
     }
 

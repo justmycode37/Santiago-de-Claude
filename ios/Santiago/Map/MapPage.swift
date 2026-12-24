@@ -29,11 +29,15 @@ struct MapPage: View {
             .onAppear(perform: addLayers)
     }
 
-    /// What the sheet and the top of the screen cover. Pulled up over more than three fifths the sheet hides the map: it stays as it was.
+    /// What the camera keeps clear of, as the web's (`fit` in home.ts, `mapPadding` in pill.ts): with the home sheet what that covers, else also room
+    /// round what is shown. Pulled up over more than three fifths the sheet hides the map: it stays as it was.
     private var insets: UIEdgeInsets? {
         let screen = app.screen
         guard screen.size.height > 0 else { return nil }
-        return UIEdgeInsets(top: max(screen.top, app.topBar + 8), left: sides.leading, bottom: min(app.sheetHeight, screen.size.height * 0.6) + 16, right: sides.trailing)
+        let height = screen.size.height, foot = min(app.sheetHeight, height * 0.6)
+        guard !app.isHomeOpen(search) else { return UIEdgeInsets(top: 0, left: sides.leading, bottom: foot, right: sides.trailing) }
+        let top = max(56, app.topBar) + 40
+        return UIEdgeInsets(top: top, left: sides.leading, bottom: max(40, min(foot + 64, height - top - 76)), right: sides.trailing)
     }
 
     /// What the map writes at its foot goes along with the sheet.
