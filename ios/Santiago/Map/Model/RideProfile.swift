@@ -118,7 +118,7 @@ nonisolated struct RideGround: Sendable {
     /// Of a station's drawn rails.
     var rails: @Sendable (CLLocationCoordinate2D) -> Double?
     /// Of the decks this kind of way may be on here, and how many metres beside their middle it is.
-    var decks: @Sendable (CLLocationCoordinate2D, SIMD2<Double>, _ onRails: Bool, _ add: (Double, Double) -> Void) -> Void
+    var decks: @Sendable (CLLocationCoordinate2D, SIMD2<Double>, Kante_V1_Mode, _ add: (Double, Double) -> Void) -> Void
 }
 
 nonisolated enum RideProfile {
@@ -130,7 +130,8 @@ nonisolated enum RideProfile {
     /// The heights of a way on what is drawn in a part of it; beyond, the survey's own. nil: nothing is known.
     static func heights(_ t: RideTrack, _ g: RideGround, in window: Range<Int>) -> (heights: [Float], under: [Bool])? {
         let n = t.places.count, step = WayHeights.step, onRails = RideTrack.runsOnRails(t.mode), window = window.clamped(to: 0..<n)
-        var base = smooth(t.sea, 4)
+        // (a funicular goes from steep to flat within some metres, as at the Bürgenstock's upper station: evened over 40 m it would lie 2 m under its rails there)
+        var base = smooth(t.sea, t.mode == .funicular ? 1 : 4)
         /// What it is to be, and how surely.
         var want = [Double](repeating: 0, count: n), sure = [Double](repeating: 0, count: n)
         var i = 0
@@ -185,7 +186,7 @@ nonisolated enum RideProfile {
         func way(_ p: CLLocationCoordinate2D, _ toward: SIMD2<Double>) -> Double? {
             if onRails, let r = g.rails(p) { return r }
             var deck: (sea: Double, beside: Double)?
-            g.decks(p, toward, onRails) { h, beside in if beside < deck?.beside ?? .infinity { deck = (h, beside) } }
+            g.decks(p, toward, t.mode) { h, beside in if beside < deck?.beside ?? .infinity { deck = (h, beside) } }
             return deck?.sea ?? g.land(p)?.sea
         }
         return part.map { k in
@@ -202,7 +203,7 @@ nonisolated enum RideProfile {
         if kind.contains(.under) { return (0, 30) }
         if let r = g.rails(p), abs(r - sea) < 2.5 { return (r - sea, 30) }
         var deck: (up: Double, beside: Double)?
-        g.decks(p, t.toward[i], true) { h, beside in if abs(h - sea) < 2.5, beside < deck?.beside ?? .infinity { deck = (h - sea, beside) } }
+        g.decks(p, t.toward[i], t.mode) { h, beside in if abs(h - sea) < 2.5, beside < deck?.beside ?? .infinity { deck = (h - sea, beside) } }
         if let deck { return (deck.up, 20) }
         // (a bridge that is not drawn, or a hall: the land is another thing's)
         if !kind.isDisjoint(with: [.bridge, .inside]) { return (0, 5) }
@@ -238,7 +239,7 @@ nonisolated enum RideProfile {
             }
             var isCarried = false
             // (a wide road's lanes lie metres beside its middle)
-            g.decks(t.places[i], t.toward[i], onRails) { h, beside in isCarried = true; add(h, min(0.6, beside * 0.06)) }
+            g.decks(t.places[i], t.toward[i], t.mode) { h, beside in isCarried = true; add(h, min(0.6, beside * 0.06)) }
             if let l = g.land(t.places[i]) { add(l.sea, isCarried ? 1.2 : 0) }
             // (no land yet: what comes after does not hang on it)
             ranges.append(first..<states.count)
