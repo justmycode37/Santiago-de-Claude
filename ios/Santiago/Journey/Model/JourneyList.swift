@@ -52,8 +52,7 @@ nonisolated struct JourneyRowModel: Identifiable, Sendable {
 
 /// "Leave in 5 min": what to do first, on the sheet's head.
 nonisolated struct FirstAction: Sendable {
-    /// `lost`: the journey runs, and cannot be made any more.
-    enum State: Sendable { case plain, onTime, late, gone, cancelled, lost }
+    enum State: Sendable { case plain, onTime, late, gone }
     var text: String
     /// The stop after "On board · get off at".
     var stop: String?
@@ -145,18 +144,6 @@ nonisolated extension JourneyTimeline {
     /// Whether it can be followed: also on the way, where a later ride is cancelled.
     func canStart(_ c: SheetContext, isFollowed: Bool) -> Bool { isFollowed || isUnderWay(now: c.now) || !isCancelled(c) }
 
-    /// Why a journey whose rides all run cannot be made: "S1 no longer stops at Thun", "Not enough time to change at Olten · IC 5 leaves at 12:04".
-    private func lostText(_ c: SheetContext) -> String? {
-        guard !c.onboard else { return nil }
-        if let t = trouble(c) {
-            return t.what == .cancelled ? nil : String(localized: "\(LiveNews.name(t.ride.line)) no longer stops at \((t.what == .from ? t.ride.from : t.ride.to).stopName)")
-        }
-        guard let n = lostChange(now: c.now), case let r = rides[n] else { return nil }
-        let text = String(localized: "Not enough time to change at \(r.from.stopName)")
-        guard let dep = r.from.live(arrival: false), dep > c.now else { return text }
-        return "\(text) · \(String(localized: "\(LiveNews.name(r.line)) leaves at \(SwissTime.clock(UInt32(dep)))"))"
-    }
-
     func row(_ c: SheetContext) -> JourneyRowModel {
         let first = rides.first, t0 = c.span.start ?? start, t1 = max(c.span.end ?? end, t0 + 60), onFoot = c.span.start != nil || steps.first?.kind == .walk, dep = first?.from.live(arrival: false)
         let secs = (onFoot ? t0 : dep ?? t0) - c.now, notes = JourneyNotes.rowNotes(journey, extraMin: extraMin, shown: rowSpares(now: c.now))
@@ -176,14 +163,12 @@ nonisolated extension JourneyTimeline {
             outside: c.lessOutside ? outsideText(c) : nil, meeting: c.meeting)
     }
 
-    /// "Leave in 5 min" and the platform of the first ride; for a journey that cannot be made, why.
+    /// "Leave in 5 min" and the platform of the first ride.
     func firstAction(_ c: SheetContext) -> FirstAction {
         let i = steps.firstIndex { $0.kind == .ride }, ride = i.map { rides[steps[$0].ride!] }, platform = ride.map { QuayInfo($0, arrival: false) }
         if c.onboard, let i, let t1 = steps[i].t1, c.now <= t1 + 60 {
             return FirstAction(text: String(localized: "On board · get off at"), stop: ride!.to.stopName, state: .plain, late: 0)
         }
-        if isCancelled(c) { return FirstAction(text: String(localized: "Cancelled"), state: .cancelled, late: 0) }
-        if let lost = lostText(c) { return FirstAction(text: lost, state: .lost, late: 0) }
         let onFoot = c.span.start != nil || steps.first?.kind == .walk
         guard let when = c.span.start ?? (onFoot ? steps[0].t0 : i.flatMap({ steps[$0].t0 })) else { return FirstAction(text: "", state: .plain, late: 0, platform: platform) }
         let s = when - c.now, late = ride?.from.lateMinutes(arrival: false) ?? 0, forecast = ride?.from.hasForecast(arrival: false) ?? false

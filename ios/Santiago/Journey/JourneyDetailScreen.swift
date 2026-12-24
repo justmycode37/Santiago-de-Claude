@@ -94,7 +94,7 @@ struct JourneyDetailScreen: View {
                     if t.rides.count > 1 || !t.vias.isEmpty { JourneyChainView(chain: t.chain(limit: 6), isTitle: true).accessibilityAddTraits(.isHeader) }
                     else { Text(verbatim: t.destination).sheetTitle(19) }
                 } below: {
-                    Ticking(every: 10) { _ in JourneyHead(timeline: t, context: context(j)) }
+                    Ticking(every: 10) { _ in JourneyHead(timeline: t, context: context(j)).id(t.journey.id) }
                 }
             }
         } else {
@@ -198,8 +198,18 @@ private struct JourneyHead: View {
     let timeline: JourneyTimeline
     let context: SheetContext
 
+    @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(TrackingStore.self) private var tracking
+    /// Where they are on it by their position.
+    @State private var follower: TripFollower
+
+    init(timeline: JourneyTimeline, context: SheetContext) {
+        (self.timeline, self.context) = (timeline, context)
+        _follower = State(initialValue: TripFollower(timeline))
+    }
+
+    private var isFollowed: Bool { tracking.isTracking && store.isFollowed(timeline.journey) }
 
     var body: some View {
         let head = timeline.head(context)
@@ -211,23 +221,56 @@ private struct JourneyHead: View {
             .padding(.top, 6)
             Group {
                 if timeline.hasEnded(now: context.now, context.span) { Text("This journey has ended").sheetType(16).foregroundStyle(Palette.ink3) }
+                else if let g = isFollowed ? tracking.guidance : follower.headline(context) { now(g) }
                 else { first(timeline.firstAction(context)) }
             }
             .padding(.top, 6)
             if let stale { Text(line: stale).sheetType(13).monospacedDigit().foregroundStyle(Palette.ink2).padding(.top, 2) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear {
+            follower = TripFollower(lookedAt: timeline, own: store.followed(timeline.journey.id), options: tracking.walking, fixes: app.location.recentFixes, now: context.now)
+        }
+        .onChange(of: app.location.location) { _, l in if let l { follower.look(l, now: AppClock.now.timeIntervalSince1970) } }
+        .onChange(of: context.now) { _, now in
+            follower.took(timeline)
+            follower.follow(now: now)
+        }
     }
 
     /// The live times are old. For the journey that is followed as its trip's page has it: that one asks for them, and knows of the network first.
     private var stale: String? {
-        tracking.isTracking && store.isFollowed(timeline.journey) ? tracking.stale?.text : store.stale(offline: !store.isOnline)
+        isFollowed ? tracking.stale?.text : store.stale(offline: !store.isOnline)
     }
 
     private func times(_ s: String) -> some View {
         Text(line: s).type(22, 700, line: 29.3, tracking: -0.6).monospacedDigit().lineLimit(1).contentTransition(.numericText())
     }
     private func summary(_ s: String) -> some View { Text(line: s).sheetType(14).foregroundStyle(Palette.ink2) }
+
+    /// What they are at, or what is wrong; beside it "Replan", or whether to hurry.
+    private func now(_ g: Guidance) -> some View {
+        WrapLayout(spacing: 12, lineSpacing: 2, isSpread: true, endsLast: true) {
+            JourneyLiveLine(g, on: timeline)
+            HStack(spacing: 10) {
+                if g.kind == .trouble {
+                    Button { replan() } label: { HStack(spacing: 6) { Icon(WebIcon.K.refresh, size: 16); Text("Replan") } }.buttonStyle(.pill(.small)).fixedSize()
+                } else if let hurry = g.hurry {
+                    Text(line: hurry.text).sheetType(16, 700).monospacedDigit().foregroundStyle(hurry.level == .late ? Palette.alarm : Palette.warn)
+                }
+                LeaveBell(timeline: timeline, now: context.now)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+    /// Another way from where they are, leaving now.
+    private func replan() {
+        if isFollowed { return tracking.replan() }
+        guard let own = store.followed(timeline.journey.id) else { return }
+        let f = follower, at = f.surePlace(now: context.now), been = f.trip.vias.indices.prefix { f.isViaDone($0, now: context.now) }.count
+        store.replan(own.ahead(on: f.trip, place: at.place, here: at.here, been: been, now: context.now), isFromHere: at.here != nil)
+        app.showJourneyList()
+    }
 
     private func first(_ a: FirstAction) -> some View {
         WrapLayout(spacing: 12, lineSpacing: 2, isSpread: true, endsLast: true) {
@@ -248,7 +291,7 @@ private struct JourneyHead: View {
         switch state {
         case .plain: Palette.ink
         case .onTime: Palette.ok
-        case .late, .cancelled, .lost: Palette.alarm
+        case .late: Palette.alarm
         case .gone: Palette.ink3
         }
     }

@@ -167,6 +167,7 @@ private struct TripButtons: View {
 
     @Environment(AppModel.self) private var app
     @Environment(TrackingStore.self) private var tracking
+    @Environment(SearchStore.self) private var search
     @Environment(Addons.self) private var addons
     @Environment(\.openURL) private var openURL
     @State private var shareSheet: ShareItems?
@@ -208,6 +209,13 @@ private struct TripButtons: View {
     private var more: some View {
         Menu {
             if !tracking.isArrived { Button("Replan", systemImage: "arrow.triangle.2.circlepath") { tracking.replan() }.disabled(tracking.isReplanning) }
+            if !tracking.isArrived, app.journeys.features.contains("via"), tracking.vias.count < 2 {
+                let isNew = tracking.vias.isEmpty
+                Button(isNew ? "Add a via stop" : "Change the via stop", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                    app.detent = .low
+                    if isNew { search.begin(.via) } else { app.editsVia = true }
+                }
+            }
             Button("Share journey", systemImage: "square.and.arrow.up") { Task { await share() } }
             if let url = TicketLink.url(for: trip.journey) { Button("Ticket", systemImage: "ticket") { openURL(url) } }
             if addons.isEnabled(.ar), !tracking.isArrived {
