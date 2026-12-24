@@ -232,6 +232,9 @@ final class AppModel {
 
     /// The trip over the map has made way for a tap on it that sets one of its places: it comes back (`SearchStore.pickOnMap`).
     @ObservationIgnored var tripWaits = false
+    /// The stop on the way of the trip under way is being changed: the trip's card is at the top until then (`via-edit`).
+    var editsVia = false
+    @ObservationIgnored weak var tracking: TrackingStore?
 
     /// Takes away all that lies over the map and its sheet, for whatever opens the app from outside: a link, a notification, the Live
     /// Activity, a file. A new page over everything is closed here too. Says whether there was anything.
@@ -300,6 +303,28 @@ extension AppModel {
 }
 
 extension AppModel {
+    /// The trip on show is the one under way: it goes on by other stops as soon as they are changed.
+    private var underWay: TrackingStore? {
+        guard let tracking, tracking.isTracking, case .tracking? = path.last(where: \.isTrip) else { return nil }
+        return tracking
+    }
+    var isTripUnderWay: Bool { underWay != nil }
+    /// The stops on the way of the trip on show.
+    var vias: [JourneyVia] { underWay?.vias ?? journeys.vias }
+    func change(vias: [JourneyVia]) {
+        editsVia = false
+        if let underWay { return underWay.changeVias(vias) }
+        journeys.vias = vias
+        planTripAgain()
+    }
+    /// One more, or another in the place of the one there is.
+    func put(via place: JourneyEnd, isMore: Bool) {
+        if let underWay, isMore { return underWay.addVia(place) }
+        var all = vias
+        all.put(place, isMore: isMore)
+        change(vias: all)
+    }
+
     /// The trip's card changed what is asked for: the journeys again, from their list.
     func planTripAgain() {
         showJourneyList()

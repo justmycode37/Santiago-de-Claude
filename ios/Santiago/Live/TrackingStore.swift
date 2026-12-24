@@ -142,7 +142,7 @@ final class TrackingStore {
     private(set) var firstUnboarded = 0
     private var settings: Settings { app.settings.settings }
     /// How they walk and change, by the settings as they are now.
-    private var walking: TripFollower.Options { .init(walkKmh: settings.walkKmh, plan: settings.planOptions, extraMin: settings.extraChangeMin) }
+    var walking: TripFollower.Options { .init(walkKmh: settings.walkKmh, plan: settings.planOptions, extraMin: settings.extraChangeMin) }
 
     // MARK: Start and stop
 

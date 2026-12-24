@@ -7,12 +7,7 @@ struct TripOffers: View {
 
     var body: some View {
         if let addons, !addons.list.isEmpty {
-            Ticking(every: 10) { now in
-                let offers = addons.offers(now: now)
-                if !offers.isEmpty {
-                    VStack(spacing: 8) { ForEach(offers) { TripOfferCard(offer: $0) } }.padding(.vertical, 8)
-                }
-            }
+            Ticking(every: 10) { now in ForEach(addons.offers(now: now)) { TripOfferCard(offer: $0) } }
         }
     }
 }
@@ -22,29 +17,22 @@ private struct TripOfferCard: View {
 
     var body: some View {
         Button { offer.take() } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: offer.symbol)
-                    .font(.system(size: 20))
-                    .foregroundStyle(Palette.accentInk)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: offer.title).font(.headline).multilineTextAlignment(.leading)
-                    WrapLayout(spacing: 5, lineSpacing: 4) {
-                        words(offer.before)
-                        if offer.lines.isEmpty { Text("on foot") }
-                        ForEach(Array(offer.lines.enumerated()), id: \.offset) { LineBadge($1, compact: true) }
-                        words(offer.after)
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            JourneyCardRow {
+                Image(systemName: offer.symbol).font(.system(size: 18, weight: .medium))
+            } text: {
+                Text(verbatim: offer.title).sheetType(16, 700)
+                WrapLayout(spacing: 4, lineSpacing: 3) {
+                    words(offer.before)
+                    if offer.lines.isEmpty { Text("on foot") }
+                    ForEach(Array(offer.lines.enumerated()), id: \.offset) { LineBadge($1, size: .small, hasIcon: $1.needsIcon) }
+                    words(offer.after)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .sheetType(14)
+                .foregroundStyle(Palette.ink2)
             }
-            .padding(12)
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(PressFade())
+        .buttonStyle(JourneyCardStyle())
+        .journeyCard()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(offer.title). \(offer.text)"))
         .accessibilityAddTraits(.isButton)

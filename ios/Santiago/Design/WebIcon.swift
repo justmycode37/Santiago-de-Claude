@@ -31,6 +31,15 @@ struct WebIcon {
     }
 }
 
+extension WebIcon {
+    /// Filled as well (`fill: currentColor`): what is saved, or on.
+    var solid: WebIcon {
+        var icon = self
+        for i in icon.parts.indices where icon.parts[i].kind == .line { icon.parts[i].kind = .both }
+        return icon
+    }
+}
+
 /// An icon at the web's size, in the foreground colour. Say nothing about it to VoiceOver: what it stands beside, or its button, does.
 struct Icon: View {
     let icon: WebIcon

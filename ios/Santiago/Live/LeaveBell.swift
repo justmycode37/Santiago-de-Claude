@@ -14,12 +14,8 @@ struct LeaveBell: View {
     var body: some View {
         let isSet = reminders.rules.isLeaveSet(timeline)
         if !tracking.follows(timeline.journey.id), reminders.rules.offersLeave(timeline, now: now) {
-            Button(action: toggle) {
-                Text(isSet ? "Reminder set" : "Remind me")
-            }
-            .buttonStyle(.chip(on: isSet, haptic: nil))
-            .fixedSize()
-            .accessibilityLabel(isSet ? "Reminder set: cancel it" : "Remind me when to leave")
+            RoundButton(WebIcon.K.bell, size: 32, line: 2, ground: isSet ? Palette.accentInk : Palette.tonal, ink: isSet ? Palette.surface : Palette.ink, haptic: nil,
+                        label: isSet ? "Reminder set: cancel it" : "Remind me when to leave", action: toggle)
             .alert(Text("Notifications are off"), isPresented: $isRefused) {
                 Button("Settings") { if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) } }
                 Button("Not now", role: .cancel) {}
