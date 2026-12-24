@@ -47,7 +47,7 @@ final class SportMapLayer: MapLayer {
                 for a in now.areas { now.closed[a.id] = Set(a.lifts.indices.filter { lifts.isClosed(a.id, $0) }) }
             }
             now.dimmed = store.isWayOnMap(app) && store.way?.route != nil
-            if case .outdoor(let route) = app.path.last { now.open = route }
+            if case .outdoor(let route) = app.mapPath.last { now.open = route }
             // (the open area is there however far out the map must go to show it whole)
             if case .area(sport, let id) = now.open, let a = store.loaded[id], !now.areas.contains(where: { $0 === a }) { now.areas.append(a) }
         }

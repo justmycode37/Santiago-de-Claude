@@ -41,7 +41,10 @@ final class LinePart: WorldPart {
         program = try await gpu.pipeline(l, "lineVertex", "lineFragment", blend: .over)
     }
 
+    private weak var world: WorldContext?
+
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         draws = nil
         guard !lines.isEmpty else {
             if let d = drawn { world.gpu.arena.give(d.slice, after: world.gpu.ring.frame) }
@@ -128,7 +131,7 @@ final class LinePart: WorldPart {
     func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {
         // (what is hidden is drawn with the solid things, after houses and trees and before the vehicles: on a train there is no line)
         guard pass == .solid || pass == .decal, let program, let d = drawn, let looks = draws, d.count > 1 else { return }
-        var place = frame.place(d.middle), count = UInt32(d.count), shares = pass == .solid ? SIMD2(LineShader.hidden, LineShader.under) : .zero
+        var place = frame.place(d.middle), count = UInt32(d.count), shares = pass != .solid ? .zero : world.look.strong ? LineShader.strong : SIMD2(LineShader.hidden, LineShader.under)
         place.a = Float(simd_length(frame.eye - frame.metres(frame.middle, height: frame.shift)))
         e.setRenderPipelineState(program)
         if pass == .solid { e.setDepthStencilState(world.gpu.behind) }
@@ -142,5 +145,10 @@ final class LinePart: WorldPart {
         if pass == .solid { e.setDepthStencilState(world.gpu.nearest) }
     }
 
-    func shrink() {}
+    /// What is seen stays: it is small, but it would hold a whole block of the memory for a map that lies flat.
+    func shrink() {
+        guard let world, !world.isSeen else { return }
+        if let d = drawn { world.gpu.arena.give(d.slice, after: world.gpu.ring.frame) }
+        (drawn, coming, made, draws) = (nil, nil, nil, nil)
+    }
 }

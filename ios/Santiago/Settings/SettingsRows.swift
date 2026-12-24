@@ -62,8 +62,11 @@ struct SettingStepper: View {
     let range: ClosedRange<Int>
     var step = 1
 
+    /// (not a trigger: "Reset all settings" changes it too)
+    private var felt: Binding<Int> { Binding(get: { value }, set: { Haptics.play(.select); value = $0 }) }
+
     var body: some View {
-        Stepper(value: $value, in: range, step: step) {
+        Stepper(value: felt, in: range, step: step) {
             SettingLabel(title: title, value: Text("\(value) min").monospacedDigit(), symbol: symbol)
                 .contentTransition(.numericText(value: Double(value)))
                 .animation(.snappy, value: value)
@@ -73,8 +76,8 @@ struct SettingStepper: View {
         .accessibilityValue("\(value) min")
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: value = min(range.upperBound, value + step)
-            case .decrement: value = max(range.lowerBound, value - step)
+            case .increment: felt.wrappedValue = min(range.upperBound, value + step)
+            case .decrement: felt.wrappedValue = max(range.lowerBound, value - step)
             @unknown default: break
             }
         }
@@ -130,7 +133,6 @@ struct SpeedSlider: View {
             } tick: { SliderTick($0) }
                 .tint(Palette.accent)
                 .accessibilityValue(Text(LocalizedStringKey(stops[index].label)))
-                .sensoryFeedback(.selection, trigger: index)
         }
         .padding(.vertical, 6)
     }

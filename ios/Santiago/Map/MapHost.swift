@@ -37,7 +37,7 @@ final class MapHost: NSObject {
         view.cover(ground.ground)
         view.onLayout = { [weak self] in self?.laidOut() }
         map.onFrame = { [weak self] in self?.drawing() }
-        view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { [weak self] (_: MapCanvasView, _) in
+        view.registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) { [weak self] (_: MapCanvasView, _) in
             self?.refreshTheme()
         }
         for n in [UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] { NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: n, object: nil) }
@@ -181,6 +181,7 @@ final class MapHost: NSObject {
     }
 
     private func place(_ c: Camera) {
+        if c.pitch > 0 { world?.fly(to: c.center, takes: 0, evenly: false) }
         send(c)
         guard isReady else { return }
         moved()
@@ -210,7 +211,7 @@ final class MapHost: NSObject {
         // Far away: a flight, out and in again.
         let flying = curve == .smooth && (screens > 3 || abs(to.zoom - frame.zoom) > 4), time = flying ? max(duration, 1.2) : duration
         move = Move(make: make, end: CACurrentMediaTime() + time, curve: curve)
-        if flying, to.pitch > 0 { world?.fly(to: to.center, takes: time) }
+        if to.pitch > 0 { world?.fly(to: to.center, takes: time, evenly: curve == .linear) }
         send(to, duration: time, curve: curve, flying: flying)
         settleSoon()
     }
@@ -308,7 +309,7 @@ final class MapHost: NSObject {
 
     /// Another fix, or the phone was turned.
     func travellerChanged() {
-        guard followed != .none, let at = model.here?.at else { return }
+        guard followed != .none, !model.isAsleep, let at = model.here?.at else { return }
         // (the way into the middle is not cut short)
         if let move, move.curve == .smooth, move.end > CACurrentMediaTime() { return }
         let now = CACurrentMediaTime()
@@ -327,7 +328,7 @@ final class MapHost: NSObject {
 
     private func readTheme() -> MapTheme {
         let scale = UIFontMetrics(forTextStyle: .caption1).scaledValue(for: 100, compatibleWith: view.traitCollection) / 100
-        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5))
+        return MapTheme(dark: view.traitCollection.userInterfaceStyle == .dark, satellite: model.style == .satellite, textScale: min(max(scale, 0.9), 1.5), strong: view.traitCollection.accessibilityContrast == .high)
     }
 
     private func refreshTheme(comingBack: Bool = false) {
@@ -355,6 +356,35 @@ final class MapHost: NSObject {
 
     let warmUp = MapWarmUp()
     private var warmed = false
+
+    // MARK: Out of sight
+
+    private var fallingAsleep: Task<Void, Never>?
+    /// (the tests do not wait that long)
+    var dozes = Duration.seconds(2)
+
+    /// A map nobody sees would go on drawing, up to 120 times a second while anything on it moves. Hidden, MapLibre stops its clock.
+    /// (Not at once: what comes over the map slides in, and a short look at another page is no reason to begin anew. And the first
+    /// map is drawn to its end, so that it is there when its page is opened.)
+    func awayChanged() {
+        fallingAsleep?.cancel()
+        guard model.isAway else {
+            guard model.isAsleep else { return }
+            (map.isHidden, model.isAsleep) = (false, false)
+            world?.asleep(false)
+            travellerChanged()
+            return
+        }
+        fallingAsleep = Task { [weak self] in
+            for _ in 0..<8 {
+                guard let wait = self?.dozes, (try? await Task.sleep(for: wait)) != nil else { return }
+                if self?.warmed ?? true { break }
+            }
+            guard let self, !Task.isCancelled else { return }
+            (map.isHidden, model.isAsleep) = (true, true)
+            world?.asleep(true)
+        }
+    }
 
     @objc private func shortOfMemory() { spare = [] }
     @objc private func cameBack() { refreshTheme(comingBack: true) }
@@ -495,7 +525,7 @@ final class MapHost: NSObject {
     private func glide(_ a: PlacedMarker, to c: CLLocationCoordinate2D, _ duration: TimeInterval) {
         a.coordinate = c
         glides[ObjectIdentifier(a)] = nil
-        guard duration > 0 else { a.seenAt = c; return }
+        guard duration > 0, !model.isAsleep else { a.seenAt = c; return }
         let now = CACurrentMediaTime()
         glides[ObjectIdentifier(a)] = Glide(marker: a, from: a.seenAt, start: now, end: now + duration)
     }
@@ -997,7 +1027,7 @@ final class MapHost: NSObject {
     @objc private func pressed() {
         guard press.state == .began, model.pickPoint == nil else { return }
         let p = press.location(in: view)
-        UIImpactFeedbackGenerator(style: .medium, view: view).impactOccurred(at: p)
+        Haptics.play(.lift)
         model.pressListeners.send(place(under: p))
     }
 

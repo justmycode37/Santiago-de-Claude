@@ -31,12 +31,12 @@ struct LanguageScreen: View {
         .safeAreaBar(edge: .bottom) { status }
         .navigationTitle(Text("Language"))
         .navigationBarTitleDisplayMode(.inline)
-        .sensoryFeedback(.selection, trigger: current.code)
     }
 
     private func row(_ language: AppLanguage, _ current: AppLanguage) -> some View {
         let on = language == current, name = language.name(in: current), own = language.ownName
         return Button {
+            if !on { Haptics.play(.select) }
             settings.settings.language = language.code
         } label: {
             HStack {

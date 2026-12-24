@@ -1,0 +1,149 @@
+import SwiftUI
+
+/// Everything of a kind, the nearest first, with a search.
+struct ExploreListScreen: View {
+    let list: ExploreList
+    @Environment(AppModel.self) private var app
+    @Environment(SettingsStore.self) private var settings
+    @Environment(Addons.self) private var addons
+    @Environment(Outdoors.self) private var outdoors
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var query = ""
+    /// Hikes and day trips free of barriers only; at first as the settings say.
+    @State private var isBarrierFree: Bool?
+    @State private var rows: [ExploreRow] = []
+    @State private var isReady = false
+
+    var body: some View {
+        List {
+            if list == .hikes || list == .trips {
+                Button { isBarrierFree = !free } label: { Text("Barrier-free") }
+                    .buttonStyle(.chip(on: free))
+                    .accessibilityAddTraits(free ? .isSelected : [])
+                    .haptic(.select, trigger: free)
+                    .plain()
+            }
+            if list == .hikes, query.isEmpty, !outdoors.hikes.yours.isEmpty {
+                Section {
+                    ForEach(outdoors.hikes.yours) { h in
+                        row(ExploreRow(id: h.id, title: h.row.name, line: h.line, km: nil, place: nil))
+                    }
+                } header: { heading("Your hikes") }
+            }
+            if !rows.isEmpty {
+                Section { ForEach(rows, content: row) } header: { heading("Nearest first") } footer: { footer }
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
+        .softEdges()
+        .overlay {
+            if isReady, rows.isEmpty { if query.isEmpty { ContentUnavailableView("Nothing here", systemImage: "magnifyingglass") } else { ContentUnavailableView.search(text: query) } }
+        }
+        .navigationTitle(Text(list.title))
+        // (small: under a page without a bar a large one lies over the search field, now and then)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if list == .hikes {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { app.page = .map; app.open(.outdoor(.hikes)) } label: { Image(systemName: "map") }.tint(.primary).accessibilityLabel("On the map")
+                }
+            }
+        }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(list.prompt))
+        .task(id: Question(query: query, isBarrierFree: free)) { await fill() }
+        .onChange(of: isOn) { _, isOn in if !isOn { dismiss() } } // (its add-on was switched off meanwhile)
+    }
+
+    private struct Question: Equatable { var query: String, isBarrierFree: Bool }
+    private var free: Bool { isBarrierFree ?? settings.settings.effective.stepFree }
+    private var isOn: Bool {
+        switch list {
+        case .ski: addons.isEnabled(.ski)
+        case .mtb: addons.isEnabled(.mtb)
+        case .hikes: addons.isEnabled(.hiking)
+        case .trips: true
+        }
+    }
+
+    private func fill() async {
+        let data = await ExploreData.bundled.value
+        let found = await ExploreRow.find(list, in: data, query: query, isBarrierFree: free, here: SportPoint(app.here))
+        guard !Task.isCancelled else { return }
+        withAnimation(isReady ? .snappy : nil) { rows = found }
+        isReady = true
+    }
+
+    private func heading(_ title: LocalizedStringKey) -> some View {
+        Text(title).font(.subheadline).foregroundStyle(.secondary).textCase(nil).listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20))
+    }
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if list == .hikes, let note = ExploreText.snow(AppClock.now) { Text(verbatim: note).font(.footnote).foregroundStyle(.secondary).wholeText() }
+            OutdoorAttribution(text: list == .hikes ? Wanderland.attribution : ExploreText.attribution)
+        }
+        .padding(.vertical, 16)
+        .plain()
+    }
+
+    private func row(_ r: ExploreRow) -> some View {
+        Button { open(r) } label: {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: r.title).foregroundStyle(.primary)
+                    if !r.line.isEmpty { Text(verbatim: r.line).font(.subheadline).foregroundStyle(.secondary) }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let km = r.km {
+                    Text(verbatim: ExploreText.distance(km)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit().accessibilityLabel(Text(verbatim: ExploreText.away(km)))
+                }
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: 52)
+        }
+        .buttonStyle(.row)
+        .accessibilityElement(children: .combine)
+        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        .listRowBackground(Color.clear)
+        .listRowSeparatorTint(Palette.line)
+    }
+
+    private func open(_ r: ExploreRow) {
+        switch list {
+        case .ski: app.open(.outdoor(.area(.ski, r.id)))
+        case .mtb: app.open(.outdoor(.area(.mtb, r.id)))
+        case .hikes: app.open(.outdoor(.hike(r.id)))
+        case .trips: if let t = r.place { app.open(.place(t.place)) }
+        }
+    }
+}
+
+private extension View {
+    /// Not a row: no line, no ground.
+    func plain() -> some View { listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20)).listRowSeparator(.hidden).listRowBackground(Color.clear) }
+}
+
+extension ExploreList {
+    var title: LocalizedStringKey {
+        switch self {
+        case .ski: "Skiing"
+        case .mtb: "Mountain biking"
+        case .hikes: "Hiking"
+        case .trips: "Day trips"
+        }
+    }
+
+    var prompt: LocalizedStringKey {
+        switch self {
+        case .ski: "Search ski areas"
+        case .mtb: "Search bike areas"
+        case .hikes: "Search hiking routes"
+        case .trips: "Search places and towns"
+        }
+    }
+}

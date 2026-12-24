@@ -153,12 +153,13 @@ struct SavedPlaceEditor: View {
         .buttonStyle(PressFade())
         .accessibilityLabel(Text(verbatim: SavedIcon.name(symbol)))
         .accessibilityAddTraits(symbol == icon ? .isSelected : [])
-        .sensoryFeedback(.selection, trigger: icon) { _, new in new == symbol }
+        .haptic(.select, trigger: icon) { _, new in new == symbol }
     }
 
     private func save() {
         search.saved.rename(place.id, name)
         search.saved.setIcon(place.id, icon)
+        Haptics.play(.success)
         dismiss()
     }
 }

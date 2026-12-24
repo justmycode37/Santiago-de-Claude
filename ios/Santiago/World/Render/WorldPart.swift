@@ -158,6 +158,8 @@ protocol WorldDecks: AnyObject {
 /// The colours and the light: `docs/design.md`'s whites and greys, light and dark.
 struct WorldLook: Equatable {
     var isDark: Bool, satellite = false
+    /// Increase Contrast: what is faint is less so.
+    var strong = false
     /// Towards the sun, and how much of the light comes from it.
     var sun: SIMD3<Float>, sunlight: Float
     var sky: SIMD3<Float>, haze: SIMD3<Float>

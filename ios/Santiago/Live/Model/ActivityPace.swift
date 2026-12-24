@@ -20,3 +20,16 @@ nonisolated struct ActivityPace: Sendable {
     /// The next one is told at once.
     mutating func reset() { shown = nil }
 }
+
+/// How far the trip's clock is ahead of the phone's, by which the Live Activity runs: its times are given in the phone's. It moves only by
+/// steps worth it, so that the times stay the same from one update to the next.
+nonisolated struct ClockShift: Sendable {
+    static let leastS = 2.0
+    private var ahead = 0.0
+
+    mutating func ahead(trip: Double, phone: Double) -> Double {
+        let now = trip - phone
+        if abs(now - ahead) > Self.leastS { ahead = abs(now) > Self.leastS ? now : 0 }
+        return ahead
+    }
+}

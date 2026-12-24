@@ -175,9 +175,9 @@ struct ARLiveView: View {
             .padding(.top, 8)
             .animation(still ? nil : .snappy, value: store.notice)
         }
-        .sensoryFeedback(.success, trigger: store.found)
-        .sensoryFeedback(.success, trigger: store.recognisedStops)
-        .sensoryFeedback(.selection, trigger: store.tapped) { _, new in new != nil }
+        .haptic(.success, trigger: store.found)
+        .haptic(.success, trigger: store.recognisedStops)
+        .haptic(.select, trigger: store.tapped) { $1 != nil }
         .onChange(of: store.phase) { _, _ in
             guard !store.title.isEmpty else { return }
             AccessibilityNotification.Announcement([store.title, store.subtitle].filter { !$0.isEmpty }.joined(separator: ". ")).post()
@@ -273,7 +273,7 @@ struct ARLiveView: View {
                     }
                 }
                 if store.photo == nil, TorchLight.exists {
-                    GlassRound(torch ? "flashlight.on.fill" : "flashlight.off.fill", label: "Torch", on: torch) { torch.toggle() }
+                    GlassRound(torch ? "flashlight.on.fill" : "flashlight.off.fill", label: "Torch", on: torch) { Haptics.play(.toggle(!torch)); torch.toggle() }
                 }
             }
         }

@@ -1,27 +1,28 @@
 import SwiftUI
 
 extension View {
-    /// Shows what the search says for a moment ("Home saved", "“Gym” removed · Undo") at the bottom of a screen.
-    func searchNotices() -> some View { modifier(SearchNotices()) }
+    /// Shows what the search says for a moment ("Home saved", "“Gym” removed · Undo") `foot` points over the bottom of a screen.
+    func searchNotices(isOn: Bool = true, foot: CGFloat = 12) -> some View { modifier(SearchNotices(isOn: isOn, foot: foot)) }
 }
 
 private struct SearchNotices: ViewModifier {
+    let isOn: Bool
+    let foot: CGFloat
     @Environment(SearchStore.self) private var search
     @Environment(\.accessibilityReduceMotion) private var still
 
     func body(content: Content) -> some View {
-        let notice = search.notice
+        let notice = isOn ? search.notice : nil
         content
             .overlay(alignment: .bottom) {
                 if let notice {
                     SearchNoticeBar(notice: notice)
-                        .padding(.horizontal, 16).padding(.bottom, 12)
+                        .padding(.horizontal, 16).padding(.bottom, foot)
                         .id(notice.id)
                         .transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.snappy(duration: 0.3), value: notice?.id)
-            .sensoryFeedback(trigger: notice?.id) { _, id in id == nil ? nil : notice?.kind == .done ? .success : .warning }
     }
 }
 
@@ -36,7 +37,7 @@ struct SearchNoticeBar: View {
             Text(verbatim: SearchWords.string(notice.text)).multilineTextAlignment(.leading)
             if notice.undo != nil {
                 Spacer(minLength: 8)
-                Button("Undo") { withAnimation { search.undo() } }
+                Button("Undo") { Haptics.play(.select); withAnimation { search.undo() } }
                     .fontWeight(.bold)
                     .buttonStyle(.plain)
                     .frame(minWidth: 44, minHeight: 44)

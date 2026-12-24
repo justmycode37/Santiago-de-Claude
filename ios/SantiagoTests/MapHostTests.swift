@@ -74,6 +74,43 @@ struct MapHostTests {
         #expect(abs(model.zoom - 15) < 0.05)
     }
 
+    @Test func aMapNobodySeesSleepsAndIsThereAtOnceAgain() async {
+        let world = World("one")
+        host.world = world
+        host.dozes = .milliseconds(20)
+        #expect(!model.isAsleep)
+        model.isAway = true
+        #expect(!host.view.map.isHidden, "what comes over it still slides in")
+        #expect(await until { host.view.map.isHidden && model.isAsleep })
+        layer.surface.setMarkers([marker("a")])
+        layer.surface.setMarkers([marker("a", Self.c(8.541, 47.378))], moving: 1)
+        #expect(layer.surface.markers["a"]?.seenAt.longitude == 8.541, "nothing glides on it")
+        model.isAway = false
+        #expect(!host.view.map.isHidden && !model.isAsleep)
+        #expect(world.sleeps == [true, false], "and the world in 3D with it")
+    }
+
+    /// A tilted map that jumps tells the world: the land there may be a thousand metres higher, and the place would not be in the middle.
+    @Test func theWorldKnowsOfAJump() async throws {
+        #expect(await until { layer.settled > 0 })
+        let world = World("one"), there = Self.c(9.6757, 46.6808)
+        host.world = world
+        model.setCamera(center: there, zoom: 16, pitch: 0, duration: 0)
+        #expect(world.flights.isEmpty)
+        model.setCamera(center: there, zoom: 16, pitch: 45, duration: 0)
+        let f = try #require(world.flights.last)
+        #expect(world.flights.count == 1 && f.takes == 0 && f.to.latitude == there.latitude)
+    }
+
+    @Test func aShortLookElsewhereDoesNotPutTheMapToSleep() async {
+        host.dozes = .milliseconds(200)
+        model.isAway = true
+        try? await Task.sleep(for: .milliseconds(20))
+        model.isAway = false
+        try? await Task.sleep(for: .seconds(2))
+        #expect(!host.view.map.isHidden && !model.isAsleep)
+    }
+
     @Test func onlyWhatChangedIsChanged() async {
         layer.surface.setMarkers([marker("a"), marker("b"), marker("c")])
         let a = layer.surface.markers["a"], b = layer.surface.markers["b"]
@@ -146,7 +183,9 @@ struct MapHostTests {
         func laidOut(_ s: [WorldSign]) { signs = s }
         func place(under p: CGPoint) -> CLLocationCoordinate2D? { nil }
         func rest() -> (center: CLLocationCoordinate2D, zoom: Double)? { nil }
-        func fly(to c: CLLocationCoordinate2D, takes: Double) {}
+        var flights: [(to: CLLocationCoordinate2D, takes: Double)] = [], sleeps: [Bool] = []
+        func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { flights.append((c, takes)) }
+        func asleep(_ now: Bool) { sleeps.append(now) }
         func stop() {}
         func themeChanged(_ t: MapTheme) {}
         func shapesChanged() {}

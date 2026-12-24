@@ -18,6 +18,9 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
     var wheelchair = ""
     var photo: String?
     var photoIsLogo = false
+    /// What the places on the map say besides: "Free", "Eurokey", "Baby changing"; and what has a row of its own.
+    var facts: [String] = []
+    var fee = "", floor = "", about = "", runBy = "", source = ""
 
     static let wheelchairWords = ["yes": "Wheelchair accessible", "limited": "Partly wheelchair accessible", "no": "Not wheelchair accessible"]
 
@@ -33,6 +36,9 @@ nonisolated struct PlaceDetails: Sendable, Equatable {
         d.website = ContactText.withScheme(ContactText.first(info[PlaceInfo.website]))
         if let c = info[PlaceInfo.cuisine], !c.isEmpty { d.summary = c.prefix(1).uppercased() + c.dropFirst() }
         d.wheelchair = wheelchairWords[info[PlaceInfo.wheelchair] ?? ""] ?? ""
+        d.facts = (info[PlaceInfo.facts] ?? "").split(separator: "\n").map(String.init)
+        (d.fee, d.floor, d.about) = (info[PlaceInfo.fee] ?? "", info[PlaceInfo.floor] ?? "", info[PlaceInfo.about] ?? "")
+        (d.runBy, d.source) = (info[PlaceInfo.runBy] ?? "", info[PlaceInfo.source] ?? "")
         if let photo = info[PlaceInfo.image], !photo.isEmpty { d.photo = photo; d.photoIsLogo = info[PlaceInfo.photoIsLogo] == "1" }
         else if let logo = info[PlaceInfo.logo], !logo.isEmpty { d.photo = logo; d.photoIsLogo = true }
         return d

@@ -67,6 +67,30 @@ def on_their_bodies(f):
     return float(np.mean(good))
 
 
+def heights(f):
+    """How far each piece lies above the body it is on, every 4 m along it where that is under it: metres."""
+    first, spines, out = f["first"], np.concatenate([[0], np.cumsum(f["bodies"])]), []
+    for i in np.flatnonzero(f["body"] >= 0):
+        l, b = f["line"][first[i]:first[i + 1]], f["spine"][spines[f["body"][i]]:spines[f["body"][i] + 1]]
+        k = np.array([math.cos(math.radians(l[0, 1])) * 111320, 111320])
+        p, q = l[:, :2] * k, b[:, :2] * k
+        run = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+        at = np.unique(np.concatenate([run, np.arange(0, run[-1], 4.0)]))
+        x, y, z = np.interp(at, run, p[:, 0]), np.interp(at, run, p[:, 1]), np.interp(at, run, l[:, 2])
+        d = np.diff(q, axis=0)
+        u, v = x[:, None] - q[None, :-1, 0], y[:, None] - q[None, :-1, 1]
+        t = (u * d[:, 0] + v * d[:, 1]) / np.maximum((d * d).sum(1), 1e-9)
+        c = np.clip(t, 0, 1)
+        n = np.argmin(np.hypot(u - c * d[:, 0], v - c * d[:, 1]), axis=1)
+        r = np.arange(len(x))
+        long, c = np.maximum(np.hypot(*d[n].T), 1e-9), c[r, n]
+        side = (d[n, 0] * v[r, n] - d[n, 1] * u[r, n]) / long
+        here = b[n] + (b[n + 1] - b[n]) * c[:, None]
+        under = (np.abs(t[r, n] - c) * long < 0.5) & (side < here[:, 3]) & (-side < here[:, 4])
+        out.append((z - here[:, 2])[under])
+    return np.concatenate(out)
+
+
 def land(p):
     e = 2600072.37 + 211455.93 * (l := (p[0] * 3600 - 26782.5) / 1e4) - 10938.51 * l * (b := (p[1] * 3600 - 169028.66) / 1e4) - 0.36 * l * b * b - 44.54 * l ** 3
     n = 1200147.07 + 308807.95 * b + 3745.25 * l * l + 76.63 * b * b - 194.56 * l * l * b + 119.79 * b ** 3
@@ -97,6 +121,12 @@ if __name__ == "__main__":
     share = on_their_bodies(f)
     print(f"  {share * 100:.1f} % of those on a body lie between its sides")
     if share < 0.98: bad.append("bodies beside what they carry")
+    # (a road lower than its body is hidden in it, one that is more than its own 1.2 m and what the body is sunk above it hangs in the air: `BridgeMesh`)
+    above = heights(f)
+    hidden, hangs = (above < -0.3).sum(), (above > 1.34).sum()
+    print(f"  of {len(above)} places on a body {hidden} lie more than 0.3 m under its top (lowest {above.min():.2f} m), {hangs} more than 1.34 m over it (highest {above.max():.2f} m)")
+    # (one place is a kink of the survey's own, in a ramp by Bellinzona)
+    if hidden > 3 or above.min() < -0.6 or hangs: bad.append("bodies higher or lower than what they carry")
     of = np.repeat(np.arange(len(f["way"])), f["counts"])
     # (between two points a piece is straight: the nearest point of a line, not of its corners)
     for name, x, y, ways, structure, height, off in KNOWN:

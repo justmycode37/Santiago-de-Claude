@@ -261,9 +261,9 @@ final class WorldRenderer {
     func rest(_ camera: MapCamera) -> WorldAnchor.Rest? { anchor.rest(camera) { self.context.height(at: $0) } }
     /// The most the map may tilt for the eye to stay above the land.
     func highest(_ camera: MapCamera) -> Double { anchor.highest(camera) { self.context.height(at: $0) } }
-    /// The camera flies there: the land's height goes along in one curve.
-    func fly(to p: CLLocationCoordinate2D, takes: Double) {
-        if let h = context.height(at: p) { anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes); wantsFrame() }
+    /// The camera goes there: the land's height goes along in one curve.
+    func fly(to p: CLLocationCoordinate2D, takes: Double, evenly: Bool = false) {
+        if let h = context.height(at: p) { anchor.fly(to: h, at: CACurrentMediaTime(), takes: takes, evenly: evenly); wantsFrame() }
     }
 
     /// The system is short of memory.
@@ -288,6 +288,15 @@ final class WorldRenderer {
     private func free() {
         gpu.arena.sweep(finished: gpu.ring.finished)
         gpu.arena.shrink()
+    }
+
+    /// Another page lies over the map and it draws no more frames: nothing is loaded, and what can be had again goes. What is in the picture
+    /// stays, so that it is there again in the first frame, all of it.
+    func sleep() {
+        context.feed.rest()
+        pausing?.cancel()
+        last = 0
+        shrink()
     }
 
     /// The map is flat: nothing more is loaded, and after a while what can be had again goes.

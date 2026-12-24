@@ -1,0 +1,176 @@
+import CoreLocation
+import Observation
+import SwiftUI
+
+/// What the Now page shows above the departures: for Home, Work and the usual routes, when to leave for them from here. It asks the
+/// engine for one plan a card, only while the page is on show, and again when the answer is a minute or two old, when none of its
+/// connections can be reached any more, when you are somewhere else, or when it is asked to. In between the minutes go on by themselves.
+@Observable
+final class NowStore {
+    struct Card: Identifiable {
+        var target: NowTarget
+        /// The ways there, as the last answer had them.
+        var options: [NowOption] = []
+        /// When that was, Unix seconds; nil before the first answer.
+        var asked: Double?
+        /// Where from.
+        var from: LatLon?
+        /// The last try had no answer.
+        var failed = false
+        var id: String { target.id }
+    }
+
+    private(set) var cards: [Card] = []
+    /// Where you are as the cards take it; nil while nobody knows well enough (`LocationService.goodFix`). It follows in steps: the page is
+    /// not drawn again at every fix.
+    private(set) var here: LatLon?
+    /// "Precise Location" is off for the app: kilometres off, "here" says nothing about when to leave.
+    var isRough: Bool { app.location.isAuthorized && !app.location.isPrecise }
+
+    @ObservationIgnored private let app: AppModel
+    @ObservationIgnored private let search: SearchStore
+    @ObservationIgnored private let engine: JourneyEngine
+    @ObservationIgnored private let shelter: Shelter
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let savedJourneys: SavedJourneyStore?
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let online: () -> Bool
+    /// The last answers, also of the last time the app was open: what is shown without a connection.
+    @ObservationIgnored private var kept: NowKept
+    @ObservationIgnored private var deletions = NowKept.deletions
+    @ObservationIgnored private var tried: [String: Double] = [:]
+    /// The last time each card was asked for, counted: an answer of an earlier one comes too late.
+    @ObservationIgnored private var turns: [String: Int] = [:]
+    @ObservationIgnored private var turn = 0
+    /// The settings the answers were asked with.
+    @ObservationIgnored private var askedWith: Kante_V1_PlanOptions?
+    @ObservationIgnored private var askedLess = false
+
+    init(app: AppModel, search: SearchStore, engine: JourneyEngine? = nil, shelter: Shelter = .bundled, defaults: UserDefaults = .standard, savedJourneys: SavedJourneyStore? = nil,
+         now: @escaping () -> Date = { AppClock.now }, online: (() -> Bool)? = nil) {
+        (self.app, self.search, self.shelter, self.defaults, self.now) = (app, search, shelter, defaults, now)
+        self.savedJourneys = savedJourneys
+        self.engine = engine ?? JourneyEngine(app.kante)
+        self.online = online ?? { [weak app] in app?.journeys.isOnline ?? true }
+        kept = .read(defaults)
+    }
+
+    var isOnline: Bool { online() }
+    /// Neither, or which of the two is still to be set.
+    var missing: [SavedRole] { [.home, .work].filter { search.saved.get($0) == nil } }
+
+    /// The page is on show: until the task ends the cards follow what is saved, where you are and the time.
+    func run() async {
+        #if DEBUG
+        if isStandIn { return }
+        #endif
+        var isBack = true // (looked at anew: the cards are still there, only their order may be another one)
+        while !Task.isCancelled {
+            update(inOrder: isBack)
+            isBack = false
+            await refresh()
+            try? await Task.sleep(for: .seconds(here == nil && app.location.isAuthorized && !isRough ? 1 : NowOption.movingRestS))
+        }
+    }
+
+    private func look() {
+        let found = app.location.goodFix.map { LatLon($0.coordinate) }
+        if let a = found, let b = here, a.metres(to: b) < 10 { return }
+        if found != here { here = found }
+    }
+
+    /// What the card says now.
+    func shown(_ c: Card, now: Double) -> NowShown {
+        .of(c.options, asked: c.asked, from: c.from, failed: c.failed, here: here, isOnline: isOnline, now: now)
+    }
+
+    /// When a connection can be reached no more, after `now`: another one takes its place.
+    func goes(after now: Date) -> [Date] {
+        cards.flatMap(\.options).filter { !$0.isWalk }.map { Date(timeIntervalSince1970: $0.leave + NowOption.grace) }.filter { $0 > now }
+    }
+
+    /// Which cards there are; what is known of one stays. `inOrder`: the likeliest first, else each keeps its place.
+    func update(inOrder: Bool = false) {
+        #if DEBUG
+        if isStandIn { return }
+        #endif
+        // (the history was cleared, and the last answers with it)
+        if deletions != NowKept.deletions { (deletions, kept, cards) = (NowKept.deletions, NowKept(), []) }
+        look()
+        let t = now(), ms = t.timeIntervalSince1970 * 1000
+        let journeys = (savedJourneys ?? app.journeys.saved).list(now: t).compactMap { s -> NowTargets.Route? in
+            guard let from = s.j.from.place.historyPlace, let to = s.j.to.place.historyPlace else { return nil }
+            return .init(id: s.id, from: from, to: to)
+        }
+        let wanted = NowTargets.targets(saved: search.saved.list, journeys: journeys, history: search.history.isOn() ? search.history.log.list : [], here: here,
+                                        hour: Self.hour(t), now: ms) { Self.hour(Date(timeIntervalSince1970: $0 / 1000)) }
+        let targets = inOrder ? wanted : NowTargets.keepingOrder(cards.map(\.target), wanted)
+        if targets == cards.map(\.target) { return }
+        cards = targets.prefix(NowTargets.most).map { target in
+            if var old = cards.first(where: { $0.id == target.id }) { old.target = target; return old }
+            guard let k = kept.answers[target.id] else { return Card(target: target) }
+            return Card(target: target, options: k.options, asked: k.asked, from: k.from)
+        }
+    }
+
+    private static func hour(_ t: Date) -> Int { SwissTime.calendar.component(.hour, from: t) }
+
+    /// Asks for the cards that need it, side by side; `all`: for every one (pulled down).
+    func refresh(all: Bool = false) async {
+        #if DEBUG
+        if isStandIn { return }
+        #endif
+        look()
+        guard let from = here, isOnline else { return }
+        let options = app.settings.settings.planOptions, less = app.settings.settings.lessOutside, t = now().timeIntervalSince1970
+        let isOther = askedWith.map { $0 != options || askedLess != less } ?? false
+        let due = cards.filter { c in
+            if all || isOther { return true }
+            return NowOption.isDue(c.options, asked: c.asked, tried: tried[c.id], moved: c.from.map { from.metres(to: $0) }, now: t)
+        }
+        self.turn += 1
+        let turn = self.turn
+        var open = Set(due.map(\.id))
+        await withTaskGroup(of: (String, Result<[NowOption], Error>).self) { group in
+            for c in due {
+                (tried[c.id], turns[c.id]) = (t, turn)
+                let end = JourneyEnd(c.target.to.searchResult.appPlace)
+                let trip = JourneyTrip(from: JourneyEnd(.currentLocation(from.coordinate)), to: end, query: JourneyTimeQuery(), options: options, lessOutside: less)
+                let id = c.id
+                group.addTask { [engine, shelter] in
+                    do {
+                        let r = try await trip.plan(engine, shelter: shelter).result
+                        return (id, .success(((r?.list ?? []) + (r?.walk.map { [$0] } ?? [])).compactMap { NowOption(JourneyTimeline($0, destination: "")) }))
+                    } catch { return (id, .failure(error)) }
+                }
+            }
+            for await (id, answer) in group {
+                guard !Task.isCancelled, deletions == NowKept.deletions else { continue }
+                open.remove(id)
+                guard turns[id] == turn, let i = cards.firstIndex(where: { $0.id == id }) else { continue }
+                switch answer {
+                case .success(let found):
+                    (cards[i].options, cards[i].asked, cards[i].from, cards[i].failed) = (found, t, from, false)
+                    kept.answers[id] = .init(options: found, asked: t, from: from)
+                case .failure: cards[i].failed = true
+                }
+            }
+        }
+        for id in open where turns[id] == turn { tried[id] = nil } // (cancelled, the page was left: asked for at once when it is back)
+        if open.isEmpty, turn == self.turn { (askedWith, askedLess) = (options, less) }
+        if !due.isEmpty, !Task.isCancelled, deletions == NowKept.deletions { kept.write(defaults, now: t) }
+    }
+
+    /// Removed by hand: nothing of it stays here either.
+    func forget(_ id: String) {
+        kept.answers[id] = nil
+        cards.removeAll { $0.id == id }
+        kept.write(defaults, now: now().timeIntervalSince1970)
+    }
+
+    #if DEBUG
+    /// Cards that are not asked for (scenes, previews).
+    func show(_ cards: [Card], here: LatLon?) { (self.cards, self.here, isStandIn) = (cards, here, true) }
+    @ObservationIgnored private var isStandIn = false
+    #endif
+}

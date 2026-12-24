@@ -27,6 +27,7 @@ struct PlaceSheet: View {
                 if current.kind == .stop {
                     StopCardBoard(stop: current)
                 } else {
+                    if !details.facts.isEmpty { Text(verbatim: SearchWords.facts(details.facts)) }
                     if !details.summary.isEmpty { Text(verbatim: details.summary) }
                     PlaceCardPhoto(details: details)
                 }
@@ -43,8 +44,9 @@ struct PlaceSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(.smooth, value: details)
         }
+        .softEdges()
         .safeAreaBar(edge: .top, spacing: 0) { head }
-        .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.detent == .peek ? 0 : 1) }
+        .safeAreaBar(edge: .bottom, spacing: 0) { PlaceCardActions(place: current, details: details).opacity(app.isPeeking ? 0 : 1) }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityAction(.escape, close)
         .onAppear { search.cardOpened(SearchResult(place: current)) }
@@ -83,18 +85,19 @@ struct PlaceSheet: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
-    /// "Restaurant · 120 m", "Train, Bus", "3011 Bern": what it is.
+    /// "Restaurant · 120 m", "Train, Bus", "3011 Bern": what it is; of a place without a name, whose title says it, only how far.
     private var kindLine: Text? {
         let c = current.category.flatMap { $0.isEmpty ? nil : $0 } ?? (details.category.isEmpty ? nil : details.category)
         let isNamedPin = current.kind == .pin && current.name != SearchStore.pinName
         let kind = c ?? (isNamedPin ? SearchStore.pinName : current.subtitle.map(HistoryRules.stableSubtitle))
         let metres = app.location.location.map { LatLon($0.coordinate).metres(to: LatLon(current.coordinate)) }
-        let parts = [kind.map { SearchWords.line($0) }, metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
+        let parts = [kind.map { SearchWords.line($0) }.flatMap { $0 == current.name ? nil : $0 }, metres.map(Distance.place)].compactMap(\.self).filter { !$0.isEmpty }
         return parts.isEmpty ? nil : Text(verbatim: SearchWords.join(parts, stacked: typeSize.isAccessibilitySize))
     }
 
     @ViewBuilder private var attribution: some View {
         let commons = details.photo?.contains("wikimedia") == true
+        if !details.source.isEmpty { Text("Source: \(details.source)").font(.caption).foregroundStyle(.secondary) }
         if commons || current.info?[PlaceInfo.osmID] != nil || current.kanteID?.hasPrefix("poi:") == true { PlaceAttribution(commons: commons) }
     }
 
@@ -106,7 +109,7 @@ struct RoundSymbol: View {
     let symbol: String
 
     var body: some View {
-        Image(systemName: symbol).font(.system(size: 20)).frame(width: 44, height: 44)
+        Image(symbol: symbol).font(.system(size: 20)).frame(width: 44, height: 44)
             .overlay { Circle().strokeBorder(.separator, lineWidth: 1) }
             .accessibilityHidden(true)
     }
@@ -141,7 +144,6 @@ private struct PlaceCardActions: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
-        .background { EdgeBlur(edge: .bottom).padding(.top, -28).ignoresSafeArea(edges: .bottom) } // (no line of text shows beside or under the buttons)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // (it floats: the word has to fit beside the round ones)
     }
 }
@@ -162,7 +164,7 @@ private struct SavePlaceMenu: View {
             }
         }
         .buttonStyle(PressFade())
-        .sensoryFeedback(.selection, trigger: saved?.role)
+        .haptic(trigger: saved?.role) { StarButton.haptic($0, $1) }
         .accessibilityLabel(saved == nil ? Text("Save") : Text(saved!.role.word))
         .accessibilityHint(saved == nil ? Text("Hold for Home and Work") : Text(verbatim: ""))
     }
@@ -200,7 +202,7 @@ private struct PlaceCardPhoto: View {
     }
 }
 
-/// Address, hours, phone, website, access, and the place in Apple Maps.
+/// Address, hours, what a place on the map says of itself, phone, website, access, and the place in Apple Maps.
 private struct PlaceCardInfo: View {
     let place: AppPlace
     let details: PlaceDetails
@@ -210,17 +212,21 @@ private struct PlaceCardInfo: View {
         VStack(alignment: .leading, spacing: 0) {
             if let address {
                 row("Address", symbol: "mappin.and.ellipse") { Text(verbatim: address) }
-                    .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = address } }
+                    .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = address; Haptics.play(.success) } }
             }
             hours
+            fact("Fee", details.fee, symbol: "banknote")
+            fact("Floor", details.floor, symbol: "stairs")
+            fact("About", details.about, symbol: "info.circle")
+            fact("Run by", details.runBy, symbol: "building.2")
             if let tel = ContactText.telURL(details.phone) {
                 row("Phone", symbol: "phone") { Link(details.phone, destination: tel) }
-                    .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = details.phone } }
+                    .contextMenu { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = details.phone; Haptics.play(.success) } }
             }
             if let web = ContactText.webURL(details.website) {
                 row("Website", symbol: "globe") { Link(Self.host(web), destination: web) }
                     .contextMenu {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.url = web }
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.url = web; Haptics.play(.success) }
                         ShareLink(item: web)
                     }
             }
@@ -229,6 +235,10 @@ private struct PlaceCardInfo: View {
             Button { PlaceLinks.openInMaps(place) } label: { rowLabel(symbol: "map") { Text("Open in Apple Maps").foregroundStyle(Palette.accentInk) } }
                 .buttonStyle(.row)
         }
+    }
+
+    @ViewBuilder private func fact(_ label: LocalizedStringKey, _ value: String, symbol: String) -> some View {
+        if !value.isEmpty { row(label, symbol: symbol) { Text(verbatim: value) } }
     }
 
     private static func host(_ url: URL) -> String {
@@ -291,7 +301,7 @@ private struct PlaceCardInfo: View {
 
     private func rowLabel(symbol: String, @ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(.primary).frame(width: 30).accessibilityHidden(true)
+            Image(symbol: symbol).font(.system(size: 20)).foregroundStyle(.primary).frame(width: 30).accessibilityHidden(true)
             content().tint(Palette.accentInk).multilineTextAlignment(.leading)
             Spacer(minLength: 0)
         }

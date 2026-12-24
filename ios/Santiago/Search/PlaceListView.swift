@@ -26,7 +26,6 @@ struct PlaceListView: View {
         .safeAreaBar(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 SheetHeader(Text(verbatim: SearchWords.string(list.title)), subtitle: list.found.isEmpty ? nil : count, onClose: search.closeList)
-                    .padding(.top, -14) // (it stands under the search field, not at the top of the sheet)
                 if list.knowsHours || list.openNow { filters }
             }
         }
@@ -43,10 +42,9 @@ struct PlaceListView: View {
 
     private var filters: some View {
         HStack(spacing: 8) {
-            Button { search.showOpenOnly(!list.openNow) } label: { Label("Open now", systemImage: list.openNow ? "checkmark" : "clock") }
+            Button { Haptics.play(.select); search.showOpenOnly(!list.openNow) } label: { Label("Open now", systemImage: list.openNow ? "checkmark" : "clock") }
                 .buttonStyle(.chip(on: list.openNow))
                 .accessibilityAddTraits(list.openNow ? .isSelected : [])
-                .sensoryFeedback(.selection, trigger: list.openNow)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
@@ -128,7 +126,7 @@ struct SearchAreaButton: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     private var isLoading: Bool { search.list?.loading == true && !(search.list?.places.isEmpty ?? true) }
-    private var isShown: Bool { search.list != nil && (search.areaOffered || isLoading) && app.path.isEmpty && !app.searching && app.detent != .large }
+    private var isShown: Bool { search.list != nil && (search.areaOffered || isLoading) && app.mapPath.isEmpty && !app.searching && app.detent != .large }
 
     var body: some View {
         ZStack {

@@ -6,7 +6,7 @@ struct SimulatedTime: View {
 
     var body: some View {
         Group {
-            if on {
+            if on, !isPicture {
                 TimelineView(.periodic(from: .now, by: 5)) { _ in
                     let text = Self.text(AppClock.now)
                     Button { AppClock.shared.stop() } label: {
@@ -20,6 +20,15 @@ struct SimulatedTime: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: AppClock.changed)) { _ in withAnimation { on = AppClock.shared.isSimulated } }
+    }
+
+    /// A picture of a screen on another day (App/DebugScene.swift) shows the screen, not the chip.
+    private var isPicture: Bool {
+        #if DEBUG
+        DebugScene.requested.map { $0.name != "test-clock" } ?? false
+        #else
+        false
+        #endif
     }
 
     /// "Mon 23 Nov 08:05", Swiss time.

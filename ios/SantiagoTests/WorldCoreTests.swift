@@ -174,6 +174,19 @@ struct WorldFrameTests {
         #expect(abs(last - 500) < 0.1 && !a.isLoose)
     }
 
+    /// The camera is there at once, 500 m higher: so is the plane, in the same frame. And one that follows goes up evenly.
+    @Test func aJumpTakesThePlaneAlong() {
+        var a = WorldAnchor()
+        let c = camera(pitch: 45, bearing: 0)
+        for i in 0..<3 { _ = a.frame(for: c, scale: 3, time: Double(i), step: 0.1) { _ in 400 } }
+        #expect(!a.isLoose)
+        a.fly(to: 900, at: 3, takes: 0)
+        let (f, settled) = a.frame(for: c, scale: 3, time: 3, step: 0.02) { _ in 900 }
+        #expect(f.shift == 900 && settled)
+        a.fly(to: 1000, at: 4, takes: 1, evenly: true)
+        for i in 1...3 { #expect(abs(a.frame(for: c, scale: 3, time: 4 + Double(i) / 4, step: 0.25) { _ in 1000 }.0.shift - 900 - Double(i) * 25) < 1e-6) }
+    }
+
     /// A finger comes down in the middle of a flight: the land stays where it is, and once the finger is off the picture is put right without a jump.
     @Test func aFlightThatIsBrokenOffLeavesTheLand() throws {
         var a = WorldAnchor()

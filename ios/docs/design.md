@@ -7,9 +7,9 @@ way of doing it wins; where the web app draws something iOS has a control for, t
 The feel is that of the ChatGPT app: little on the screen at once, floating round buttons in place of bars, edges that blur out, thin
 outline symbols, one filled button at most.
 
-- **Edges blur, they do not end.** What scrolls under a header, a field or a button at the bottom fades out in a blur: `softEdges()` on
-  every scroll view, what stays in a `safeAreaBar(edge:)`, never a bar with a background, a divider or a hard edge. The map does the same under
-  the clock (`EdgeBlur`).
+- **Edges get soft, they do not end.** What scrolls under a header, a field or a button at the bottom gets a little blurred and sinks into the page's colour, so gently that
+  nobody notices an effect: `softEdges()` on every scroll view or list, and after it what stays, in a `safeAreaBar(edge:)`; never a bar with a background, a divider or
+  a hard edge. More: [layout.md](layout.md).
 - **Space in place of lines.** Rows are held apart by room (at least 52 pt high, 20 pt at the sides); separators only in long lists of the same kind
   (departures, stops), thin and in `line`.
 - **Type does the work**: large bold headings, 17 pt text, grey for the second line; no small print under everything, no boxes in boxes.
@@ -18,17 +18,18 @@ outline symbols, one filled button at most.
 
 ## Layout
 
+Pages, tabs, strip and side menu: [layout.md](layout.md). What they look like:
+
+- **Now, Map, Explore** on three free symbols at the foot of the screen, over them the strip on glass. Top and foot of the screen are softened.
+- **Round glass buttons** at the top, two at most on a side: the side menu at the start, where I am at the end; on the map the layers under it
+  (`Map/MapLayersSheet.swift`: Normal, Satellite, 3D, Events and places, the piste map), and the compass while the map is turned.
 - **The map** is swisstopo's in Santiago's own whites and greys ([map.md](map.md)), without shops and offices. Santiago draws stations as small squares and stops as
-  small dots with their names, in the accent. Events and places are off until the ••• menu switches them on, as on the web.
-- **Top right** (`Map/MapControls.swift`): two round glass buttons. ••• fans out into Events and places, AR camera, Add-ons, Settings and
-  Views (Normal, Satellite, 3D), each with its word on glass; below it the location button, and the compass while the map is turned.
-- **Top left** (`App/TopBar.swift`): while journeys or a journey are open the trip's card on glass (start, destination, swap, when, via,
-  options); under way the bar with departure, line segments and arrival. What the card opens is presented by the sheet (`TripSheets`), since
-  the screen itself already presents that.
-- **The sheet**: peek, half and full height; with the trip's card up to just below it (`PresentationDetent.below(card:…)`, from the card's measured edge), so that the trip and its route stay in
-  sight. It is the system's glass until it is full.
-- **Home**: a large "Where to?" with Santiago's pin and the turn arrow (which opens the trip with both ends), Home, Work and stars as chips,
-  and the departures near you with large badges and minutes.
+  small dots with their names, in the accent. Events and places are off until the layers sheet switches them on, as on the web.
+- **Over the map** (`Map/MapTopBar.swift`): while journeys or a journey are open the trip's card on glass (start, destination, swap, when, via,
+  options); under way the bar with departure, line segments and arrival.
+- **The sheet** (`Map/MapSheet.swift`) is there only while something is in it: peek, half and full height; with the trip's card up to just below it
+  (`PresentationDetent.below(card:screen:)`, from the card's measured edge), so that the trip and its route stay in sight. It is the system's glass until it is full.
+  Pulled down it closes what is in it.
 - Headings are large, bold and at the leading edge; a card closes with a round ✕ and goes back with a round arrow.
 
 ## Colours
@@ -41,7 +42,8 @@ All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.sec
 | `onAccent` | White | Midnight `#151515` | text and symbols on the accent |
 | `page` | Milk `#F6F6F6` | Midnight `#151515` | behind the cards of a grouped list |
 | `card` | White | Charcoal `#212121` | a card, a place's disc on the map |
-| `sheet` | White | Midnight `#151515` | the sheet at its full height (lower it is glass) |
+| `sheet` | White | Midnight `#151515` | the pages Now and Explore, the sheet at its full height (lower it is glass) |
+| `chosen` | `#EBEBEB` | `#383838` | the pill of the chosen tab |
 | `line` | Cloud `#E5E5E5` | Iron `#444444` | between rows |
 | `walk`, `marker` | Iron `#444444` | Cloud `#E5E5E5` | walks; a place's glyph on the map |
 | `alert` | red | red | late, cancelled, not possible; nothing else |
@@ -64,3 +66,51 @@ All in `Design/Palette.swift`; views use nothing else, but for `.primary`, `.sec
 
 Glass is for controls that float over content (the map's buttons, the sheet, bars), never for the content itself, and never tinted but
 for the one main button of a screen.
+
+## Haptics
+
+What a touch changes answers in the hand, softly and always in the same way. Said by its meaning: `.haptic(.select, trigger: x)` on a view,
+`Haptics.play(.success)` in code without one (`Design/Haptics.swift`; how each feels is in `Design/Model/Haptic.swift`, and only there).
+
+| Meaning | When | Feels like |
+|---|---|---|
+| `select` | another choice, tab, chip or step of a stepper; the map goes where a button says | a tick |
+| `toggle(on)` | a switch of our own: star, light and dark, torch, first person | on a light tap, off a softer one |
+| `snap` | the side menu passes the point where it would open or close; the finger lets a sheet go at another height | a soft bump |
+| `lift` | a long press takes hold | a firm tap |
+| `swap` | from and to change places | a crisp tap |
+| `success` | saved, copied, added, removed for good, found by the camera | the system's success |
+| `warning` | something is in the way: a message says why | the system's warning |
+| `failure` | what was asked for did not work | the system's error |
+| `start` | a trip starts | one full tap |
+| `next` | the next step of a trip is on | a light, clear tap |
+| `getOff` | get off soon | three knocks with a buzz behind each, 1.1 s |
+| `arrived` | the trip is over | two quick steps up and a soft end |
+
+- Only what a touch changes. What changes by itself is silent, but for the live events of a trip under way.
+- A trigger that can also change by itself is no trigger: `Haptics.play` in the button's action then.
+- What only opens or shows more has its motion for an answer: a page, a search result, "Show all", something that unfolds, the share sheet. Scrolling has none.
+- What the app does by itself is not felt, nor how it ends: a plan made again on coming back or online (`JourneyStore.isAutomatic`), a step reached by walking, the tour's film.
+- The system's own controls are felt by themselves and get nothing from us: switches, sliders, wheels and calendars, pull to refresh, context menus, swipe actions.
+  What is chosen in a menu, a segmented control or with a stepper is ours to say.
+- A message that says how something ended (`SearchStore.flash`, `JourneyStore.say`) is what is felt, not the button before it as well. One that only says what to do next is a `.hint`, and silent.
+- Never two at once (`HapticGate`): of all that is asked for in one turn of the main actor only the one that says most is felt. While one is still felt,
+  one that says more waits for its end and any other is left out. So a message is felt where it is said (`flash`, `say`), not by a trigger, which comes a turn later.
+- Before a finger's movement that may need one, `Haptics.prepare(_:)`.
+- Settings › Haptic feedback (`Settings.haptics`) silences all but `getOff`, which has a switch of its own (`Settings.alightBuzz`): who plays it asks that one.
+- In the background and on a locked iPhone nothing of this plays, `getOff` neither: the notification is what is felt there, as iOS and the ringer have it.
+
+**A trip under way** (`Live/`):
+
+| Event | Plays |
+|---|---|
+| Start is tapped and the trip is followed | `start` |
+| the walk's cue changes, a ride begins or ends, a new way after leaving the old one | `next` |
+| your stop is next, if `alightBuzz` is on | `getOff` |
+| off the route, a platform changes, a change gets tight | `warning` |
+| a ride is cancelled or a connection missed | `failure` |
+| the trip was planned anew and goes on | `success` |
+| the destination is reached | `arrived` |
+
+The simulator has none. `xcrun simctl spawn booted log stream --level debug --predicate 'category == "haptics"'` says what would be felt;
+the scenes `haptics` and `haptics:off` play each once. On an iPhone, Testing tools › Haptics plays each by a tap.

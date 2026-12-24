@@ -48,7 +48,7 @@ The whole world has one look: every shape, height and place is true, and every e
 - The land under the middle of the screen lies on the map's plane: the world is shifted down by that height. The shift **stands still while a finger is
   down or the map glides** (or land above the middle would run away under the finger). At rest the ray through the middle is met with the
   land, that point becomes the map's middle, and zoom and shift are worked out anew: the picture stays the same to the pixel. A flight goes from the start's height to the end's in one curve, not over
-  the land between.
+  the land between; a camera that jumps has the end's height at once.
 - The eye is kept above the land by lowering the highest pitch allowed, eased, never by moving the world. The last resort, where land comes near faster than the
   tilt gives way: the eye is lifted to 15 m above it, softly (0.08 s up, 0.4 s back down), and never drawn inside it.
 - Taps, long presses, "pick a spot", markers and names meet the land by ray and height (`MapHost`'s projection), as MapLibre's own conversions only know the plane.
@@ -202,20 +202,23 @@ in the app, so they are there first. `ios/docs/landmarks.md` has the method, the
 ### Bridges
 The terrain has no bridges: without them roads and rails dive into every valley. `scripts/make-bridges.py` reads the bridges of swissTLM3D once (60,857 pieces) and writes `Data/Map/bridges.bin` (1.3 MB, in the app, so there
 is nothing to load): the middle line of each piece with its height, its width, what runs on it, whether another piece goes on at its ends, and the first eight digits of its UUID. How it is built (arch, truss,
-ropes …) is OpenStreetMap's word, from the web's `bridges/`; where that has none, a bridge that is of stone for Wikidata (22, as Wiesen, Schmittentobel, Brusio) has arches. Nine bridges in ten have no such word and get a slab with piers. Pieces side by side at one height, two tracks or a road and its pavements, lie on one body. Where the survey has several tracks with their points in one mesh (89 times, as at the Lorraine viaduct in Bern) each track is followed for itself; 515 pieces have no readable shape and are left out. `scripts/prove-bridges.py` reads the file back, looks at
-known bridges and asks swisstopo's height service about the ends: half of them are within 7 cm of the land, 96 % within 2.5 m.
+ropes …) is OpenStreetMap's word, from the web's `bridges/`; where that has none, a bridge that is of stone for Wikidata (22, as Wiesen, Schmittentobel, Brusio) has arches. Nine bridges in ten have no such word and get a slab with piers. Pieces side by side at one height, two tracks or a road and its pavements, lie on one body (6,312 of them on 3,031 bodies); one that lies more than 0.3 m below the top of the body or 1.1 m above it stands on its own. Where the survey has several tracks with their points in one mesh (89 times, as at the Lorraine viaduct in Bern) each track is followed for itself; 515 pieces have no readable shape and are left out. `scripts/prove-bridges.py` reads the file back, looks at
+known bridges, at the height of each piece over its body (of 113,887 places one is off: a kink of the survey by Bellinzona, 0.5 m) and asks swisstopo's height service about the ends: half of them are within 7 cm of the land, 96 % within 2.5 m.
 
 - **`BridgeMesh`** builds the bridges of a square of 1.7 km away from the main thread: a slab with a round edge, piers or a wall down to the land, arches where the bridge is one of arches (20 m each under rails, as
   viaducts of stone have them). Thickness, piers and arches are the usual ones for its kind, not measured; nothing else is made up. What hangs on ropes has no piers. No pier goes through another deck.
 - **Ends.** Where no other piece goes on, the last 9 m come to the land as it is drawn, without a step; one more than 2.5 m off the land stays at its height. Every such end is closed by a wall that goes
   down into the land, also where that falls away beside it.
-- **The ground's picture** leaves the bridges' own roads and rails out of its pages from level 17 on (0.4 m a pixel, up to some 1.5 km away), and what is under a bridge stays. The deck has the road's or the track's
-  colours painted on it. Further out the picture has them, as the flat map does; only bridges of 45 m and more are still drawn there, up to 6 km (3.5 km with lighter land).
+- **The ground's picture** leaves the bridges' own roads and rails out of its pages from level 17 on (0.4 m a pixel, up to some 1.5 km away), and what is under a bridge stays. Only what one of these decks carries is left
+  out: where the file has no bridge, as for the 515, the road stays in the picture (`BridgeIndex.bare`). The deck has the road's or the track's colours painted on it. Further out the picture has them, as the flat map does; only
+  bridges of 45 m and more are still drawn there, up to 6 km (3.5 km with lighter land). The short ones are drawn as far as such pages reach and 300 m more. When the file is read, only the pages from level 17 on are made again.
+- **When a square is made again** (`BridgeUpkeep`): other land came under it, at most once a second, or a landmark or a station came or went that stands for one of its bridges; one square in a frame. When there is no room in the
+  store it is tried again after 2, 4, 8 and then every 16 seconds, and what was there stays.
 - **Height for what moves**: `WorldContext.decks` (`WorldDecks.deck(at:toward:on:)`) says how high the deck is on which a train, a bus or a walker is, the ends included. The direction tells a deck from the one below it; without one there is an answer only
   where there is no doubt. On a Mac 0.4 to 0.65 µs each.
 - **Cost**, on a Mac: 4,000 triangles at the Landwasser viaduct, 27,000 in Bern, 41,000 to 45,000 in Zürich, in at most 13 squares of one draw each and 1.4 MB. They count in the frame's triangles, so the trees make room.
 - **Not as in reality**: the Sitter viaduct's main span is a steel truss; the data says arch, so it has arches all along; Wiesen's middle arch is 55 m wide, not 20; Langwies stands on piers and not on its one great arch. The best known bridges can get models of their own, as the landmarks have.
-- A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn, nor its body: the footbridge of the Welle in Bern, whose model is not in the app yet (`bern-welle`), will be 13 of them; until then they are drawn like any other. swisstopo's tiles hold
+- A piece whose UUID is in a landmark's `replaces` ("ID_" + UUID, as for buildings) is not drawn, nor its body: the footbridge of the Welle in Bern, whose model is not in the app yet (`bern-welle`), will be 13 of them; until then they are drawn like any other. The Kirchenfeldbrücke's model stands for its three; what runs over it still takes its height from them. swisstopo's tiles hold
   each piece twice, once under its UUID and once under a "kml_…" name.
 - **Tunnels** need nothing: the land is closed over them, and the picture of the ground dashes them.
 
@@ -349,6 +352,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 | 429, or 503 with `Retry-After` | the service is asked nothing for as long as it says, five minutes at most |
 | Low Data Mode | buildings to 2.5 km instead of 7.6, stations a little less far (`WorldContext.lean`) |
 | The map is flat again | loading stops at once; after 20 s all goes that a memory warning would take |
+| Another page is in front of the map (`MapModel.isAsleep`) | no frames, no loading, and at once all goes that a memory warning would take. What was in the picture stays, so that it is there whole in the first frame again |
 | 403 | the service says it for "no such tile" and for "not now": taken as empty only while the set's root file answers 200, and for 14 days |
 | A damaged tile or model | it is left out, a tile for a day; the decoders check every length and every index before they read |
 | A frame lost on the graphics chip (`MTLCommandBufferError.memoryless`) | stored targets for half a minute, and one step less detail; then memoryless ones again; pages it was to copy are made again |
@@ -362,7 +366,7 @@ On the disk each kind has its own limit (land 250 MB, photos 200, buildings 150,
 3. Something is always there: coarse before fine, bundled before fetched, kept before asked again.
 4. Every failure has a picture: no buildings → the land; no fine land → the coarse; no world at all → the flat map stays, tilted, and says nothing.
 5. Every part has a scene for `dev.sh shot`, a test of its pure half, and its numbers in this file.
-6. Reduce Motion: no flights, and no move of ours lets the land rise or sink: the map lies as it should at once (`MapHost.isCalm`), and the world fades in over it. Two fingers that tilt the map are the person's own movement: the land goes along with them. VoiceOver: elements at their place on the land, silent behind a mountain.
+6. Reduce Motion: no flights, and no move of ours lets the land rise or sink: the map lies as it should at once (`MapHost.isCalm`), and the world fades in over it. Two fingers that tilt the map are the person's own movement: the land goes along with them. VoiceOver: elements at their place on the land, silent behind a mountain. Increase Contrast: what is hidden of a line, or in a tunnel, is drawn stronger (`LineShader.strong`).
 
 ## Order of work
 

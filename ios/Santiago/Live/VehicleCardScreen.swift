@@ -22,6 +22,7 @@ struct VehicleCardScreen: View {
                 .padding(.bottom, 24)
         }
         .sceneScroll()
+        .softEdges()
         .safeAreaBar(edge: .bottom, spacing: 0) { actions }
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -29,11 +30,10 @@ struct VehicleCardScreen: View {
             if vehicles.tappedKey != key, vehicles.followedKey != key { vehicles.follow(key) }
         }
         .onDisappear {
-            if !app.path.contains(.vehicle(key)) { vehicles.close(key) }
+            if !app.mapPath.contains(.vehicle(key)) { vehicles.close(key) }
             onboard.leave(vehicle: key)
         }
         .onChange(of: said) { _, now in if let now { AccessibilityNotification.Announcement(now).post() } }
-        .sensoryFeedback(.selection, trigger: vehicles.followedKey)
     }
 
     private var content: some View {
@@ -88,8 +88,8 @@ struct VehicleCardScreen: View {
 
     /// The stop it is looked at from: the board it was tapped on, or where the journey's ride is boarded.
     private var board: UInt32? {
-        guard let trip, let i = app.path.lastIndex(of: .vehicle(key)), i > 0 else { return nil }
-        switch app.path[i - 1] {
+        guard let trip, let i = app.mapPath.lastIndex(of: .vehicle(key)), i > 0 else { return nil }
+        switch app.mapPath[i - 1] {
         case .departures(let stop): return trip.calls.first { $0.quay.stationID == stop.kanteID }?.seq
         case .journeyDetail, .tracking:
             let t = tracking.trip ?? app.journeys.timeline
@@ -115,8 +115,8 @@ struct VehicleCardScreen: View {
                 .padding(.horizontal, 20)
                 .transition(.opacity)
             }
-            FootBar(title: isFollowed ? nil : "Follow") { vehicles.follow(key) } others: {
-                if isFollowed { word(Text("Stop following")) { vehicles.stopFollowing() } }
+            FootBar(title: isFollowed ? nil : "Follow") { Haptics.play(.select); vehicles.follow(key) } others: {
+                if isFollowed { word(Text("Stop following")) { Haptics.play(.select); vehicles.stopFollowing() } }
                 if isMine { word(Text("I’m on this")) { Task { await onboard.choose(vehicle: key) } }.disabled(said != nil && onboard.state.isBusy) }
                 if isFollowed { Spacer(minLength: 0) }
             }

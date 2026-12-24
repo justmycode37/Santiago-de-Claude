@@ -4,6 +4,7 @@
 //
 //   new             a text of the code that is not in the catalog yet (build, then build-string-catalog.mjs)
 //   list            app-strings.json (what the other languages are made from) has other texts than the catalog
+//   kind            what a place on the map is called (src/map-layers.ts) is not in the catalog
 //   untranslated    a text without German, French or Italian (or without its form for one or for many)
 //   values          a value to fill in ("%@", "%lld") missing, one too many, or of another kind at its place
 //   German          says Sie, never du; Swiss spelling (ss) and the app's words (Billett, Velo, Lift, Add-on, Anlass …)
@@ -63,6 +64,10 @@ if (!process.argv[2]) {
   const list = new Set(JSON.parse(readFileSync(join(app, "Resources/Data/Strings/app-strings.json"), "utf8")).map((e) => e.key));
   for (const k of list) if (!strings[k]) found.add(`list: ${JSON.stringify(k)} is not in the catalog any more`);
   for (const k of Object.keys(strings)) if (!list.has(k) && !same(k)) found.add(`list: ${JSON.stringify(k)} is missing`);
+  const layers = readFileSync(join(app, "../../src/map-layers.ts"), "utf8"), more = layers.match(/const LABELS[^{]*\{([^}]*)\}/)?.[1] ?? "";
+  const kinds = [...layers.matchAll(/\w=\d:([^|']+)/g), ...more.matchAll(/: '([^']+)'/g)].map((m) => m[1]);
+  if (kinds.length < 100) found.add("kind: src/map-layers.ts is written in another way than this script reads");
+  for (const k of kinds) if (!strings[k]) found.add(`kind: ${JSON.stringify(k)}`);
   // (those without a value filled in: how the others are written in the catalog, only the compiler knows)
   for (const f of readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".swift"))) {
     const code = readFileSync(join(app, f), "utf8").replace(/^\s*\/\/.*$/gm, "");

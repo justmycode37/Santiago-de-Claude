@@ -6,12 +6,33 @@ import QuartzCore
 import SwiftUI
 
 /// The world in the app's own map, for `dev.sh shot`: `world:46.5935,7.9091,14.2,60,180` (latitude, longitude, zoom, tilt, direction),
-/// `world-meter:…` turns the map round once from there in 8 s and says what the frames took (take the picture after 25 s). It alone writes
+/// `world-moved:…` and `world-back:…` see below, `world-meter:…` turns the map round once from there in 8 s and says what the frames took (take the picture after 25 s). It alone writes
 /// numbers on the map.
 enum WorldScenes {
     static let all: [String: DebugScene.Run] = [
         "world": { app, at in await show(app, at) },
         "world-satellite": { app, at in await show(app, at, .satellite) },
+        // The map 30 m further after it has come to rest: whether the names are there without a movement and with one (picture after 70 s).
+        "world-moved": { app, at in
+            await show(app, at)
+            try? await Task.sleep(for: .seconds(60))
+            let c = app.map.hostView().frame.center
+            app.map.setCamera(center: CLLocationCoordinate2D(latitude: c.latitude + 0.00027, longitude: c.longitude), duration: 0.5)
+        },
+        // The first moment after another page was in front of the map and it slept (`MapModel.isAsleep`). It stays on the screen, as the app
+        // stands still then for two minutes (picture after 100 s).
+        "world-back": { app, at in
+            await show(app, at)
+            try? await Task.sleep(for: .seconds(60))
+            app.map.isAway = true
+            while !app.map.isAsleep { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(4))
+            guard let ring = renderer(app)?.gpu.ring else { return }
+            let slept = ring.frame
+            app.map.isAway = false
+            while ring.frame < slept + 1 { try? await Task.sleep(for: .milliseconds(1)) }
+            DispatchQueue.main.async { CATransaction.flush(); Thread.sleep(forTimeInterval: 120) }
+        },
         "world-meter": { app, at in await meter(app, at) },
         // (the same without the map's names, to see what they cost)
         "world-meter-bare": { app, at in

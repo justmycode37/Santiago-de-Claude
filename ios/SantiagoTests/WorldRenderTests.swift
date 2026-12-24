@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreLocation
 import Foundation
 import Metal
+import simd
 import Testing
 @testable import Santiago
 
@@ -38,6 +39,46 @@ import Testing
         (world.rails, world.decks) = (over, over)
         #expect(height(station, .rail) == 600 && height(station, .road) == 580 && height(station, .path) == 540)
         #expect(height(valley, .rail) == 540 && height(valley, .road) == 580)
+    }
+
+    /// The camera jumps 5 km on, up to a mountain or not: the place is in the middle of the screen in the next frame, and still when the land there is
+    /// known finely. In the lowland the plane does not move at all.
+    @MainActor @Test(arguments: [("Jungfraujoch", 46.5475, 7.985, 1800.0, 3440.0, 3466.0), ("Landwasser", 46.6808, 9.6757, 900, 1010, 1030), ("Zürich", 47.37, 8.542, 408, 408, 408)])
+    func aJumpEndsInTheMiddle(name: String, lat: Double, lon: Double, before: Double, coarse: Double, fine: Double) async throws {
+        final class Steps: WorldPart, WorldGround {
+            let there: LocalFrame, before: Double, coarse: Double, fine: Double
+            var isFine = false { didSet { version += 1 } }
+            private(set) var version = 0
+            init(_ there: CLLocationCoordinate2D, _ before: Double, _ coarse: Double, _ fine: Double) { (self.there, self.before, self.coarse, self.fine) = (LocalFrame(there), before, coarse, fine) }
+            private func isThere(_ p: CLLocationCoordinate2D) -> Bool { simd_length(there.metres(p)) < 2500 }
+            func height(at p: CLLocationCoordinate2D) -> Double? { isThere(p) ? (isFine ? fine : coarse) : before }
+            func off(at p: CLLocationCoordinate2D) -> Double? { isThere(p) && !isFine ? abs(fine - coarse) : 0 }
+            var heights: @Sendable (CLLocationCoordinate2D) -> Double? { { [before] _ in before } }
+            var isThere: Bool { true }
+            func bind(_ encoder: any MTLRenderCommandEncoder) {}
+            func build(_ gpu: WorldGPU) async throws {}
+            func prepare(_ f: WorldFrame, _ w: WorldContext) -> Bool { false }
+            func encode(_ pass: WorldPass, _ e: any MTLRenderCommandEncoder, _ frame: WorldFrame, _ world: WorldContext) {}
+        }
+        let place = CLLocationCoordinate2D(latitude: lat, longitude: lon), land = Steps(place, before, coarse, fine)
+        let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { $0.add(land) }, p = try #require(made)
+        p.renderer.context.ground = land
+        let from = p.camera(lat + 0.045, lon, 16, 60), to = p.camera(lat, lon, 16, 60)
+        for _ in 0..<5 { await p.draw(from) }
+        #expect(p.renderer.blend == 1 && p.renderer.frame?.shift == before)
+        /// How far from the middle of the screen the place is, in points.
+        func astray(_ height: Double) throws -> Double {
+            let f = try #require(p.renderer.frame), at = try #require(f.point(f.metres(place, height: height)))
+            return hypot(at.x - p.size.width / 2, at.y - p.size.height / 2)
+        }
+        p.renderer.fly(to: place, takes: 0)
+        await p.draw(to)
+        #expect(try astray(coarse) < 0.5 && p.renderer.frame?.shift == coarse)
+        land.isFine = true
+        await p.draw(to)
+        let isThere = try await p.rest(to) { try astray(fine) < 0.5 }
+        #expect(isThere, "\(name)")
+        if before == fine { #expect(p.renderer.frame?.shift == before && p.renderer.raised == 0) }
     }
 
     /// The numbers in the shaders' own structures lie where Swift puts them.
