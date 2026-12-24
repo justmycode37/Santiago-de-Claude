@@ -91,7 +91,9 @@ nonisolated final class StoppedClock: @unchecked Sendable {
     }
 
     /// Returns once somebody waits for that long.
-    @MainActor func isAwaited(_ s: Double) async { await eventually { self.lock.withLock { self.sleepers.contains { $0.seconds == s } } } }
+    @MainActor func isAwaited(_ s: Double) async { await eventually { self.isWaited(s) } }
+    /// Whether somebody waits for that long now.
+    func isWaited(_ s: Double) -> Bool { lock.withLock { sleepers.contains { $0.seconds == s } } }
 
     /// Lets that long pass, for whoever waits for it.
     @MainActor func pass(_ s: Double) async {

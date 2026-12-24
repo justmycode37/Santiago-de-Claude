@@ -152,23 +152,39 @@ nonisolated enum Within {
     /// How the search waits: its pauses and time limits. The tests stop it, so that no result depends on how fast the machine is.
     nonisolated(unsafe) static var sleep: @Sendable (_ seconds: Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
 
-    /// What `op` gives, or nil when it takes longer: it is left to finish then, nobody waits for it. Cancelled, `op` is as well.
+    /// What `op` gives, or nil when it takes longer: it is left to finish then, nobody waits for it. Cancelled, `op` is as well, and
+    /// nil is there at once.
+    /// (Not a task group: that ends only when all in it have, and an `op` that waits for another task's answer does not hear of its end.)
     static func seconds<T: Sendable>(_ s: Double, _ op: @escaping @Sendable () async -> T?) async -> T? {
-        let once = Once<T?>(), work = Task.detached { await op() }
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { c in
-                once.c = c
-                Task.detached { once.give(await work.value) }
-                Task.detached { [sleep = Self.sleep] in try? await sleep(s); once.give(nil) }
-            }
-        } onCancel: { work.cancel() }
+        let once = Once<T?>(), sleep = Self.sleep
+        let work = Task.detached { once.give(await op()) }
+        let limit = Task.detached { try? await sleep(s); once.give(nil) }
+        defer { limit.cancel() }
+        return await withTaskCancellationHandler { await once.value } onCancel: {
+            work.cancel()
+            once.give(nil)
+        }
     }
 
+    /// The first value given, for the one who waits for it, before or after.
     private final class Once<V: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
-        var c: CheckedContinuation<V, Never>?
+        private var given: V?, waiting: CheckedContinuation<V, Never>?
+        var value: V {
+            get async {
+                await withCheckedContinuation { c in
+                    let v = lock.withLock { () -> V? in if given == nil { waiting = c }; return given }
+                    if let v { c.resume(returning: v) }
+                }
+            }
+        }
         func give(_ v: V) {
-            let c = lock.withLock { () -> CheckedContinuation<V, Never>? in defer { self.c = nil }; return self.c }
+            let c = lock.withLock { () -> CheckedContinuation<V, Never>? in
+                guard given == nil else { return nil }
+                given = v
+                defer { waiting = nil }
+                return waiting
+            }
             c?.resume(returning: v)
         }
     }
