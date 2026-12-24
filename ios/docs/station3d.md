@@ -47,6 +47,8 @@ stands then. Where `startsAtPlatform` or `endsAtPlatform` is false the walk stop
   Putting a finished build in its place takes the main actor some 10 to 20 ms of processor time on the Mac (Zürich HB, Bern).
 - **Opening.** The station is laid out once, off the main actor, by the first `rebuild`; the trains' coaches are asked for beside
   the station's files. `Station3DCatalog.warm()` reads the lists ahead: on the main actor use them where they are read (`ready`).
+- **On disk** 100 MB at most: what was not used for the longest goes (a file's date of access is its last use, that of its change its
+  download), but never a file of the station being loaded.
 - **Memory.** Kept are six stations' files, four prepared graphs and 64 answers of each kind (`AnswerCache`), the ones used last.
   `StationMemory` lets go of them on a memory warning and 20 seconds after the app left the screen; the station on screen stays.
 - **Position.** `IndoorNavigator` feeds GPS, compass, steps and air pressure to the filter while a view is open and for ten

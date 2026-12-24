@@ -111,15 +111,23 @@ nonisolated final class Station3DLoader: Sendable {
         if let data = try? Data(contentsOf: file) {
             if let value = try? decode(data) {
                 let age = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { -$0.timeIntervalSinceNow } ?? 0
-                if age > maxAge { Task.detached(priority: .background) { [self] in _ = try? await download(path, to: file, decode) } }
+                if age > maxAge { Task.detached(priority: .background) { [self] in _ = try? await download(path, key, to: file, decode) } }
+                Self.markUsed(file)
                 return value
             }
             try? FileManager.default.removeItem(at: file)
         }
-        return try await download(path, to: file, decode)
+        return try await download(path, key, to: file, decode)
     }
 
-    private func download<T: Sendable>(_ path: String, to file: URL, _ decode: @Sendable (Data) throws -> T?) async throws -> T {
+    /// A file's date of access says when it was used last; that of its change stays the day it was downloaded.
+    private static func markUsed(_ file: URL) {
+        var file = file, now = URLResourceValues()
+        now.contentAccessDate = Date()
+        try? file.setResourceValues(now)
+    }
+
+    private func download<T: Sendable>(_ path: String, _ key: String, to file: URL, _ decode: @Sendable (Data) throws -> T?) async throws -> T {
         let data: Data, response: URLResponse
         do { (data, response) = try await session.data(from: Station3DCatalog.baseURL.appendingPathComponent(path)) }
         catch let e as URLError where e.code != .cancelled { throw LoadError.offline }
@@ -130,20 +138,21 @@ nonisolated final class Station3DLoader: Sendable {
         guard let value = try? decode(data) else { throw LoadError.offline }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
-        tidy(but: file)
+        tidy(but: [file.lastPathComponent, "\(key).js", "\(key).solid.js"])
         return value
     }
 
-    /// Takes the oldest away once there is too much, down to four fifths; never the one that has just come.
-    private func tidy(but new: URL) {
-        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+    /// Takes away what was not used for the longest once there is too much, down to four fifths; never the files of the station
+    /// that is being loaded, nor the lists of the stations.
+    private func tidy(but names: Set<String>) {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentAccessDateKey, .contentModificationDateKey], names = names.union([Station3DCatalog.fileName])
         let files = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []).map { url in
             let v = try? url.resourceValues(forKeys: keys)
-            return (url: url, size: v?.fileSize ?? 0, at: v?.contentModificationDate ?? .distantPast)
+            return (url: url, size: v?.fileSize ?? 0, at: max(v?.contentAccessDate ?? .distantPast, v?.contentModificationDate ?? .distantPast))
         }
         var total = files.reduce(0) { $0 + $1.size }
         guard total > limit else { return }
-        for f in files.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 && f.url.lastPathComponent != new.lastPathComponent {
+        for f in files.sorted(by: { $0.at < $1.at }) where total > limit / 5 * 4 && !names.contains(f.url.lastPathComponent) {
             // (another download may have taken it away already)
             try? FileManager.default.removeItem(at: f.url)
             total -= f.size

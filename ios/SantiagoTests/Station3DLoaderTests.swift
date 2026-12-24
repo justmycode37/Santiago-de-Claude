@@ -54,19 +54,67 @@ final class Station3DLoaderTests: XCTestCase {
         XCTAssertEqual(Stub.requests, 0)
     }
 
-    /// Over the limit the oldest go, down to four fifths of it, and the one that has just come stays.
-    func testTheOldestFilesGoWhereThereAreTooMany() async throws {
-        func old(_ name: String, days: Double, bytes: Int) throws {
-            let file = dir.appendingPathComponent(name)
-            try Data(count: bytes).write(to: file)
-            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -days * 86400)], ofItemAtPath: file.path)
-        }
-        func there() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() }
+    /// A file downloaded, and used last, so many days ago.
+    private func old(_ name: String, days: Double, _ data: Data) throws {
+        var file = dir.appendingPathComponent(name), v = URLResourceValues()
+        try data.write(to: file)
+        (v.contentModificationDate, v.contentAccessDate) = (Date(timeIntervalSinceNow: -days * 86400), Date(timeIntervalSinceNow: -days * 86400))
+        try file.setResourceValues(v)
+    }
+    private func there() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted() }
+    /// Days since a file was downloaded.
+    private func age(_ name: String) throws -> Double {
+        let v = try URL(fileURLWithPath: dir.appendingPathComponent(name).path).resourceValues(forKeys: [.contentModificationDateKey])
+        return -(try XCTUnwrap(v.contentModificationDate)).timeIntervalSinceNow / 86400
+    }
+    private var session: URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Stub.self]
-        let session = URLSession(configuration: config), size = bern.count
+        return URLSession(configuration: config)
+    }
+
+    /// The station used every day stays, however long ago it was downloaded; and that day is not forgotten.
+    func testAFileThatIsUsedIsNotAnOldOne() async throws {
+        let size = bern.count
+        try old("bern.js", days: 5, bern)
+        try old("a.js", days: 3, Data(count: size))
+        _ = try await loader.model("bern")
+        XCTAssertEqual(Stub.requests, 0)
+        XCTAssertEqual(try age("bern.js"), 5, accuracy: 0.1)
+        Stub.body = Data(Station3DFixture.script.replacingOccurrences(of: #""key":"_fixture""#, with: #""key":"zurich""#).utf8)
+        _ = try await Station3DLoader(session: session, directory: dir, limit: size * 14 / 5).model("zurich")
+        XCTAssertEqual(try there(), ["bern.js", "zurich.js"])
+    }
+
+    /// Used or not, a week after its download a file is fetched again.
+    func testAFileInUseIsStillFetchedAfterAWeek() async throws {
+        try old("bern.js", days: 8, bern)
         Stub.body = bern
-        for (name, days) in [("a.js", 3.0), ("b.js", 9), ("c.js", 1)] { try old(name, days: days, bytes: size) }
+        _ = try await loader.model("bern")
+        // (in the background)
+        for _ in 0..<400 {
+            if try age("bern.js") < 1 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(try age("bern.js"), 0, accuracy: 0.1)
+        XCTAssertEqual(Stub.requests, 1)
+    }
+
+    /// The other file of the station that is being opened stays, and so do the lists, whatever their age.
+    func testTheStationBeingLoadedStaysWhole() async throws {
+        try old("bern.js", days: 6, bern)
+        try old("index.json", days: 6, Data(count: 100))
+        try old("a.js", days: 1, bern)
+        Stub.body = bern
+        _ = try await Station3DLoader(session: session, directory: dir, limit: 10).solid("bern")
+        XCTAssertEqual(try there(), ["bern.js", "bern.solid.js", "index.json"])
+    }
+
+    /// Over the limit the oldest go, down to four fifths of it, and the one that has just come stays.
+    func testTheOldestFilesGoWhereThereAreTooMany() async throws {
+        let session = session, size = bern.count
+        Stub.body = bern
+        for (name, days) in [("a.js", 3.0), ("b.js", 9), ("c.js", 1)] { try old(name, days: days, Data(count: size)) }
         // room for five: nothing goes
         _ = try await Station3DLoader(session: session, directory: dir, limit: size * 5).model("bern")
         XCTAssertEqual(try there(), ["a.js", "b.js", "bern.js", "c.js"])

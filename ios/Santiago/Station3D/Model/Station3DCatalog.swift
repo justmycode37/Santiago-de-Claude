@@ -142,7 +142,9 @@ nonisolated enum Station3DCatalog {
         return read(url) ?? Lists()
     }
 
-    private static var refreshedFile: URL { Station3DLoader.defaultDirectory.appendingPathComponent("index.json") }
+    /// (beside the stations' files)
+    static let fileName = "index.json"
+    private static var refreshedFile: URL { Station3DLoader.defaultDirectory.appendingPathComponent(fileName) }
 
     /// Reads the site's lists when ours are a week old. A model we have no name for yet is found by its number.
     @concurrent
