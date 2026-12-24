@@ -96,7 +96,7 @@ final class NowModelTests: XCTestCase {
         }
         XCTAssertEqual(option()?.leave, Double(Fx.at(10)))
         XCTAssertNotNil(option { $0.legs[0].ride.to.arr = Fx.at(44) }, "tight")
-        XCTAssertNil(option { $0.legs[0].ride.to.arr = Fx.at(48) }, "too late for the S3")
+        XCTAssertNil(option { $0.legs[0].ride.to.arr = Fx.at(48); $0.legs[0].ride.to.live = true }, "too late for the S3")
         XCTAssertNil(option { $0.legs[2].ride.to.skipped = true })
         XCTAssertNil(option { $0.legs[2].ride.cancelled = true })
     }

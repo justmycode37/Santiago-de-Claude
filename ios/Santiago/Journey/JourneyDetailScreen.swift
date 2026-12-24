@@ -47,7 +47,7 @@ struct JourneyDetailScreen: View {
                 }
                 .animation(.snappy(duration: 0.25), value: focus == nil)
                 .onChange(of: focus) { _, f in show(f, j, t) }
-                .task(id: j.ridesKey) { await store.loadFare(j) }
+                .task(id: "\(j.ridesKey)|\(store.isOnline)") { await store.loadFare(j) }
             } else {
                 SheetNote("This journey is no longer offered", detail: Text("Go back and choose another one."), symbol: "tram")
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -126,8 +126,9 @@ struct JourneyDetailScreen: View {
     /// (a journey ends, and can no longer be joined, by itself: nothing is asked of the engine by then)
     private func bar(_ j: Journey, _ t: JourneyTimeline) -> some View {
         Ticking(every: 10) { _ in
-            let c = context(j), isOver = t.hasEnded(now: c.now, c.span)
-            JourneyActions(journey: j, timeline: t, canStart: !isOver && !t.isCancelled(c), canJoin: store.canJoin, instead: isOver || t.canBeMade(c) ? nil : instead(of: j, c), focus: $focus)
+            let c = context(j), isOver = t.hasEnded(now: c.now, c.span), isFollowed = store.isFollowed(j)
+            JourneyActions(journey: j, timeline: t, canStart: !isOver && t.canStart(c, isFollowed: isFollowed), canJoin: store.canJoin,
+                           instead: !isOver && t.needsAnother(c, isFollowed: isFollowed) ? instead(of: j, c) : nil, focus: $focus)
         }
     }
 
@@ -233,7 +234,7 @@ private struct JourneyHead: View {
 
 /// What stays at the bottom while the steps scroll under it: Start, round buttons for the ticket, sharing and saving, and ••• with the rest.
 private struct JourneyActions: View {
-    /// In Start's place where the journey cannot be made: a ride is cancelled or leaves out a stop, or a change is lost.
+    /// In Start's place where the journey cannot be made and they are not on their way yet: a ride is cancelled or leaves out a stop, or a change is lost.
     enum Instead { case next(String, at: String), others }
 
     let journey: Journey

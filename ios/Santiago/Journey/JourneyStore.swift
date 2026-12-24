@@ -683,13 +683,22 @@ final class JourneyStore {
         return JourneyListModel.notCovered(asked: query.date ?? now(), validFrom: meta?.validFrom ?? "", validTo: meta?.validTo ?? "", now: now())
     }
 
-    /// The app is back in front: the live times are asked for at once, and "Leave now" is planned again where every departure on the
-    /// list has left meanwhile.
+    /// The app is back in front, or the network is back: the live times are asked for at once, a plan that got no answer is made again, and so is
+    /// "Leave now" where every departure on the list has left meanwhile.
     func returned() async {
         guard isOnline else { return }
         let polled = isOpen ? Task { await poll() } : nil
-        if isListGone, await isStartKnown(), isListGone { plan(keepSelection: false, back: kept, isAutomatic: true) } else { refreshIfOld() }
+        await planAgain()
         await polled?.value
+    }
+    private func planAgain() async {
+        let asked = generation
+        // (one that was under way as the app was left often fails only now)
+        if phase == .loading { await settled() }
+        guard asked == generation else { return }
+        if isFailed {
+            if canRetry { plan(keepSelection: false, back: nil, isAutomatic: true) }
+        } else if isListGone, await isStartKnown(), isListGone { plan(keepSelection: false, back: kept, isAutomatic: true) } else { refreshIfOld() }
     }
     /// The list is on top again, after one of its journeys or another page.
     func listIsBack() { if phase == .loaded { Task { await returned() } } }
@@ -715,9 +724,7 @@ final class JourneyStore {
     }
 
     /// The network is back.
-    func cameOnline() async {
-        if isFailed, canRetry { plan(keepSelection: false, back: nil, isAutomatic: true) } else { await returned() }
-    }
+    func cameOnline() async { await returned() }
     private var isHereNow: Bool { app.location.fixAge.map { $0 < 90 } ?? false }
     private var isListGone: Bool {
         let detail = app.paths.everywhere.contains { route in switch route { case .journeyDetail, .tracking: return true; default: return false } }
@@ -830,6 +837,7 @@ final class JourneyStore {
         take(answers, for: id, at: now())
     }
     private var followedNow: String? { followedID.map { aliases[$0] ?? $0 } }
+    func isFollowed(_ j: Journey) -> Bool { followedNow == j.id }
 
     // MARK: A reminder to leave
 
@@ -1298,15 +1306,23 @@ final class JourneyStore {
         return (link.url, text)
     }
 
-    /// Asks for the standard fare of a journey, once a plan: `fares` has it where it is certain.
+    /// Asks for the standard fare of a journey, once a plan: `fares` has it where it is certain. Where the network failed it is asked for again the next
+    /// time, once it is back at the latest (the page's task).
     func loadFare(_ journey: Journey) async {
         let key = journey.ridesKey
-        guard !key.isEmpty, fares[key] == nil else { return }
+        guard !key.isEmpty else { return }
+        // (one that was asked for before the network went may still fail)
+        if let before = fareTasks[key] {
+            await before.value
+            if Task.isCancelled { return }
+        }
+        guard fares[key] == nil else { return }
         if fareTasks[key] == nil, fareless.insert(key).inserted {
             fareTasks[key] = Task { [weak self, fetch] in
-                let fare = await FareQuote.ask(journey, fetch: fetch)
+                do {
+                    if let fare = try await FareQuote.ask(journey, fetch: fetch) { self?.fares[key] = fare }
+                } catch { self?.fareless.remove(key) }
                 self?.fareTasks[key] = nil
-                if let fare { self?.fares[key] = fare }
             }
         }
         await fareTasks[key]?.value
