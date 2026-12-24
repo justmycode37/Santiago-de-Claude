@@ -14,7 +14,7 @@ final class LiveSessionTests: XCTestCase {
         weak var delegate: UNUserNotificationCenterDelegate?
         func attach(_ d: UNUserNotificationCenterDelegate, categories: Set<UNNotificationCategory>) { (attached, delegate) = (attached + 1, d) }
         var denied = false
-        func isDenied() async -> Bool { denied }
+        func status() async -> UNAuthorizationStatus { denied ? .denied : .authorized }
         private(set) var buttons: [String] = []
         func name(_ categories: Set<UNNotificationCategory>) { buttons = categories.flatMap { $0.actions.map(\.title) } }
         func authorize() async -> Bool { true }

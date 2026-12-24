@@ -58,6 +58,7 @@ The model, by what it answers:
 | `SharedJourney`, `SavedJourneys`, `JourneyShare`, `JourneyActions`, `FareQuote` | Links, saved journeys, the text of a share, the copy for no signal, SBB's ticket link, the standard fare |
 | `DepartureBoard`, `DepartureList` | A stop's board by boarding point, its last minute, top-ups; which rows are listed |
 | `WalkWords` | The engine's walking directions in the language of the app |
+| `LastConnection` | The last sensible journey from A to B on the evening of a day |
 | `JourneyFocus` | From a step to its place on the map, the calendar entry, crowding |
 | `Outside`, `LineColors`, `JourneyTime` | Time in the cold, lines' colours, Swiss time |
 
@@ -73,6 +74,8 @@ The model, by what it answers:
   (`PlanWalk`) when its platform or its time to change moves.
 - `open(link:)` for any link of a shared journey (what is kept for a link has the pace and the limits its journey was found with, never the sender's accessibility settings:
   `SharedJourney.sent`), `open(saved:)` for a saved one, `joinTrip()` / `leaveJoin()`.
+- `lastConnection(from:to:on:)`: the last one that still makes sense on the evening of a Swiss day ("2027-01-15", up to 04:00 of the next), with the traveller's settings: for the last way
+  home ([live.md](live.md)) and the ski day. No journey is an answer, no engine is an error.
 - `notice`: a sentence to show for a moment; call `noticeShown()` after it.
 - With "Precise Location" off `app.isStartRough` is true while the trip starts at the traveller's place: the list says so
   (`RoughStartNote`) with a button for the exact position and one for another start, and is planned again once the exact place is known.

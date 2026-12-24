@@ -29,6 +29,9 @@ struct LiveStores: ViewModifier {
             .environment(tracking)
             .environment(live.onboard)
             .environment(reminders)
+            .environment(live.lastWay)
+            .task { await live.lastWay.run() }
+            .onChange(of: live.lastWay.wanted) { _, _ in live.lastWay.tick() }
             .onChange(of: wanted) { _, _ in vehicles.update() }
             // (.inactive is a call, a pulled-down centre or the app switcher: the vehicles go on; only the background stops them)
             .onChange(of: scenePhase) { _, phase in
@@ -36,6 +39,7 @@ struct LiveStores: ViewModifier {
                     vehicles.setActive(true)
                     tracking.setHidden(false)
                     tracking.lookBack() // (what was left off may be over by now)
+                    live.lastWay.returned()
                     Task { await reminders.readPermission() } // (they may come from the system's Settings)
                 } else if phase == .background { vehicles.setActive(false); tracking.setHidden(true) }
             }
@@ -62,6 +66,7 @@ struct LiveStores: ViewModifier {
                 tracking.stop()
                 tracking.forget()
                 live.onboard.reset()
+                live.lastWay.reset()
                 vehicles.stop()
                 vehicles.update()
             }

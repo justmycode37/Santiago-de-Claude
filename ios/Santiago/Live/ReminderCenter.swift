@@ -20,6 +20,8 @@ final class ReminderCenter: NSObject {
     var rules: TripReminders { didSet { if rules.leave != oldValue.leave || rules.snoozed != oldValue.snoozed || rules.stops != oldValue.stops { keep() } } }
     /// Notifications are switched off for the app in the system's Settings.
     private(set) var isDenied = false
+    /// They may be shown: it was asked for, and granted.
+    private(set) var isAllowed = false
     @ObservationIgnored var acted: ((Answer) -> Void)?
     /// An alarm for getting off was heard with the app on screen.
     @ObservationIgnored var heard: (() -> Void)?
@@ -50,8 +52,9 @@ final class ReminderCenter: NSObject {
     // MARK: Permission
 
     func readPermission() async {
-        let denied = await center.isDenied()
-        if isDenied != denied { isDenied = denied }
+        let status = await center.status(), isDenied = status == .denied, isAllowed = !isDenied && status != .notDetermined
+        if self.isDenied != isDenied { self.isDenied = isDenied }
+        if self.isAllowed != isAllowed { self.isAllowed = isAllowed }
     }
 
     /// Asks when it is first needed; whether notifications may be shown.
@@ -61,7 +64,7 @@ final class ReminderCenter: NSObject {
         if DebugScene.requested != nil { return true } // (the question would cover the scene)
         #endif
         let may = await center.authorize()
-        isDenied = !may
+        (isDenied, isAllowed) = (!may, may)
         return may
     }
 
@@ -108,7 +111,7 @@ final class ReminderCenter: NSObject {
         let replan = button(.replan, String(localized: "Find another way"), opens: true)
         func category(_ k: TripNotice.Kind, _ actions: [UNNotificationAction]) -> UNNotificationCategory { .init(identifier: k.rawValue, actions: actions, intentIdentifiers: []) }
         return [category(.leave, [button(.start, String(localized: "Start"), opens: true), button(.snooze, String(localized: "5 more minutes"), opens: false)]),
-                category(.off, []), category(.stop, []), category(.change, [replan]), category(.missed, [replan])]
+                category(.off, []), category(.stop, []), category(.home, []), category(.change, [replan]), category(.missed, [replan])]
     }
 
     // MARK: Time to leave
@@ -150,10 +153,10 @@ final class ReminderCenter: NSObject {
     }
 
     /// How a notification shows with the app on screen. The trip's own card says what changes; the time to leave comes over it, that its
-    /// trip cannot be made as well, and so does the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
+    /// trip cannot be made and the last way home as well, and so does the alarm to get off where the app has not buzzed itself (`TripReminders.isHeardOnScreen`).
     func shown(_ id: String, _ category: String) -> UNNotificationPresentationOptions {
         switch TripNotice.Kind(rawValue: category) {
-        case .leave, .off: return [.banner, .sound, .list]
+        case .leave, .off, .home: return [.banner, .sound, .list]
         case .stop where rules.isHeardOnScreen(id):
             heard?()
             return [.banner, .sound]
