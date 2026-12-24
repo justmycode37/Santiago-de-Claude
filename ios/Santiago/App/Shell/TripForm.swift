@@ -43,9 +43,9 @@ struct TripForm: View {
         HStack(spacing: 0) {
             pin(end).padding(.trailing, 3)
             if isTyped(end) {
-                SearchInput(prompt: prompt(end), label: label(end)).frame(minHeight: height).id(end)
+                SearchInput(prompt: prompt(end), label: label(end), weight: weight(end)).fieldInset(17).frame(minHeight: height).id(end)
             } else {
-                Button { search.begin(end) } label: { said(end).frame(maxWidth: .infinity, minHeight: height, alignment: .leading).contentShape(Rectangle()) }
+                Button { search.begin(end) } label: { said(end).fieldInset(isHome ? 21 : 17).frame(maxWidth: .infinity, minHeight: height, alignment: .leading).contentShape(Rectangle()) }
                     .buttonStyle(.feltPlain)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(label(end))
@@ -61,7 +61,7 @@ struct TripForm: View {
     private var height: CGFloat { isHome ? 54 : 46 }
 
     private func name(_ end: SearchField) -> String? {
-        guard isPlan else { return nil }
+        guard isPlan else { return isHome || end != .to || search.assigning != nil ? nil : search.openName }
         switch end {
         case .from: return app.from?.shownName
         case .via: return app.vias.first?.place.title
@@ -70,7 +70,7 @@ struct TripForm: View {
     }
 
     private func prompt(_ end: SearchField) -> Text {
-        if let role = search.assigning, !isHome { return Text(role.searchPrompt) }
+        if app.searching, let role = search.assigning, !isHome { return Text(role.searchPrompt) }
         switch end {
         case .from: return Text("Your location")
         case .via: return store.features.contains("via_place") ? Text("Via stop") : Text("Via station")
@@ -79,7 +79,7 @@ struct TripForm: View {
     }
 
     private func label(_ end: SearchField) -> Text {
-        if let role = search.assigning, !isHome { return Text(role.searchPrompt) }
+        if app.searching, let role = search.assigning, !isHome { return Text(role.searchPrompt) }
         switch end {
         case .from: return Text("Starting point")
         case .via: return Text("Via stop")
@@ -92,12 +92,13 @@ struct TripForm: View {
         Group {
             if isHome { text.type(21, 720).foregroundStyle(Palette.barText) } else {
                 // ("Your location" stands for a place)
-                text.type(17, end == .to && name != nil ? 650 : 400)
+                text.type(17, weight(end))
                     .foregroundStyle(end == .from && name != nil || end != .from && name == nil ? Palette.barSecondary : Palette.barText)
             }
         }
         .lineLimit(1)
     }
+    private func weight(_ end: SearchField) -> Int { isPlan && end == .to ? 650 : 400 }
 
     /// The field's pin: a tap on it, and the next one on the map is that place.
     private func pin(_ end: SearchField) -> some View {
@@ -151,6 +152,11 @@ struct TripForm: View {
         case .sameSpot, nil: break
         }
     }
+}
+
+private extension View {
+    /// Safari on the iPhone sets the text of a search field in by half its size, and a little higher.
+    func fieldInset(_ size: CGFloat) -> some View { padding(.leading, size * 0.51).offset(y: -1) }
 }
 
 private struct ClearDisc: View {
@@ -230,7 +236,7 @@ private struct StayMenu<Label: View>: View {
 
 /// The field that is typed in. What it said is chosen, so that the first letter takes its place.
 private struct SearchInput: View {
-    let prompt: Text, label: Text
+    let prompt: Text, label: Text, weight: Int
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
     @State private var selection: TextSelection?
@@ -239,7 +245,7 @@ private struct SearchInput: View {
     var body: some View {
         TextField(text: Binding { search.query } set: { if $0 != search.query { search.setQuery($0) } }, selection: $selection, prompt: prompt.foregroundStyle(Palette.barSecondary)) { label }
             .accessibilityLabel(label) // (said here: the field does not pass its own on)
-            .type(17).foregroundStyle(Palette.barText).tint(Palette.accentInk)
+            .type(17, weight).foregroundStyle(Palette.barText).tint(Palette.accentInk)
             .focused($isTyping)
             .submitLabel(.search)
             .textInputAutocapitalization(.never)
@@ -277,7 +283,7 @@ private struct TripChips: View {
             }
             Spacer(minLength: 0)
             if app.to == nil {
-                Button { app.closeTrip() } label: { Text("Close").type(14, 600).foregroundStyle(Palette.barSecondary).padding(.horizontal, 7).frame(minHeight: 30).contentShape(Rectangle().inset(by: -7)) }
+                Button { app.closeTrip() } label: { Text("Close").type(14, 600).foregroundStyle(Palette.accentInk).padding(.horizontal, 7).frame(minHeight: 30).contentShape(Rectangle().inset(by: -7)) }
                     .buttonStyle(PressFade())
             }
         }

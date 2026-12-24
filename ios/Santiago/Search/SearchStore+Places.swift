@@ -101,6 +101,13 @@ extension SearchStore {
         }
     }
 
+    /// What is open in the sheet, as the search bar says it (`openPanel`): the list, or the place that was found.
+    var openName: String? {
+        if let list { return SearchWords.string(list.title) }
+        if case .place(let p) = app?.inSheet { return p.name }
+        return nil
+    }
+
     func closeList() {
         _ = startList()
         list = nil

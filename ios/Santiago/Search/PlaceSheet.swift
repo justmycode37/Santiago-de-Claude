@@ -45,7 +45,7 @@ struct PlaceSheet: View {
 
     private var head: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: place.name).type(22, 700, line: 28).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(verbatim: place.name).type(22, 700, line: 28).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             Group {
                 if let kindLine { kindLine }
                 if let open = details.open { OpenText.text(open.text, isOpen: open.open, stacked: typeSize.isAccessibilitySize) }
