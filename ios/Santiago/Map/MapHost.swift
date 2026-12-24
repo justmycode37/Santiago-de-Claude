@@ -369,7 +369,7 @@ final class MapHost: NSObject {
     func goAlong(zoom: Double?, _ place: @escaping () -> CLLocationCoordinate2D?) {
         endFollow(.none)
         (move, lastFit) = (nil, nil)
-        let near = min(max(zoom ?? frame.zoom, MapZoom.min), MapZoom.max), pitch = model.in3D ? lie(at: near) : frame.pitch
+        let near = min(max(zoom ?? frame.zoom, MapZoom.min), MapZoom.max), pitch = MapTilt.along(in3D: model.in3D, has3D: MapModel.has3D, well: lie(at: near), now: frame.pitch)
         along = nil
         // (from far away it flies there first)
         if model.isSeen, let at = place(), view.window != nil {
