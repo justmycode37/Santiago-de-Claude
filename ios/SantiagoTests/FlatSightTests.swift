@@ -336,13 +336,15 @@ import UniformTypeIdentifiers
         }
         """)
         let state = try await gpu.device.makeComputePipelineState(function: #require(library.makeFunction(name: "softness"))), queue = try #require(gpu.device.makeCommandQueue())
-        for steps in [SIMD4<Float>(8, 0, 0, 2), SIMD4(0, 2, 8, 0), SIMD4(5, 5, -1.5, 1.5), SIMD4(4, 0, 0, 4), SIMD4(0, 0, 0, 2), SIMD4(repeating: 0)] {
+        // (how many texels from one pixel to the next, across and down; and how soft that is by itself)
+        let all: [(steps: SIMD4<Float>, soft: Double)] = [(SIMD4(8, 0, 0, 2), 1), (SIMD4(0, 2, 8, 0), 1), (SIMD4(5, 5, -1.5, 1.5), 1.1), (SIMD4(4, 0, 0, 4), 2), (SIMD4(0, 0, 0, 2), 0), (SIMD4(repeating: 0), 0)]
+        for (steps, atTheEdge) in all {
             let out = try #require(gpu.device.makeBuffer(length: count * 4, options: .storageModeShared)), c = try #require(queue.makeCommandBuffer()), e = try #require(c.makeComputeCommandEncoder())
-            var steps = steps
+            var given = steps
             e.setComputePipelineState(state)
             e.setTexture(picture, index: 0)
             e.setBuffer(out, offset: 0, index: 0)
-            e.setBytes(&steps, length: 16, index: 1)
+            e.setBytes(&given, length: MemoryLayout<SIMD4<Float>>.size, index: 1)
             e.dispatchThreads(MTLSize(width: count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
             e.endEncoding()
             await withCheckedContinuation { done in
@@ -352,6 +354,7 @@ import UniformTypeIdentifiers
             #expect(c.error == nil)
             let soft = UnsafeBufferPointer(start: out.contents().assumingMemoryBound(to: Float.self), count: count).map { Double($0) }
             let leap = zip(soft, soft.dropFirst()).map { abs($1 - $0) }.max() ?? 9
+            #expect(abs(soft[0] - atTheEdge) < 0.3, "\(steps): \(soft[0])")
             #expect(soft.allSatisfy(\.isFinite) && leap < 0.4, "\(steps): \(leap) levels at once")
             // (200 texels beside it: 70 of them in one)
             #expect(abs(soft[count - 1] - log2(70)) < 0.6, "\(steps): \(soft[count - 1])")
