@@ -5,14 +5,14 @@ import WidgetKit
 nonisolated struct PlaceShown: Hashable, Sendable, Identifiable {
     var title: String
     var detail: String
-    var symbol: String
+    var role: OutsidePlace.Role
     var link: OutsideLink
     var isSet = true
     /// A starred place's name says something about you; "Home" and "Work" do not.
     var isPrivate = false
     var id: OutsideLink { link }
 
-    init(_ p: OutsidePlace, isSet: Bool = true) { (title, detail, symbol, link, self.isSet, isPrivate) = (p.title, p.detail, p.symbol, p.link, isSet, isSet && p.role == .star) }
+    init(_ p: OutsidePlace, isSet: Bool = true) { (title, detail, role, link, self.isSet, isPrivate) = (p.title, p.detail, p.role, p.link, isSet, isSet && p.role == .star) }
 
     /// The chosen ones, else the first of all: Home, Work, the starred ones. A chosen one that is no longer saved says so.
     static func list(_ state: OutsideState, chosen: [String], limit: Int) -> [PlaceShown] {
@@ -32,16 +32,20 @@ nonisolated extension OutsideState {
     }
 }
 
-/// The place's sign in a grey circle, as in the app's row of saved places; outlined while it is not set.
+/// The place's sign on its disc, as in the app's lists; in grey while it is not set, and where iOS draws the widget in one colour.
 private struct PlaceSign: View {
     let place: PlaceShown
     let size: CGFloat
+    @Environment(\.widgetRenderingMode) private var mode
+
+    private var icon: WebIcon { switch place.role { case .home: WebIcon.Saved.home; case .work: WebIcon.Saved.work; case .star: WebIcon.Saved.fav } }
+
     var body: some View {
-        Image(symbol: place.symbol)
-            .font(.system(size: size * 0.4))
-            .foregroundStyle(place.isSet ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+        let tile = place.isSet && mode == .fullColor ? icon.tile : nil
+        Icon(icon, size: size / 2)
+            .foregroundStyle(tile != nil ? AnyShapeStyle(icon.ink) : place.isSet ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             .frame(width: size, height: size)
-            .background(.primary.opacity(0.08), in: Circle())
+            .background(tile ?? .primary.opacity(0.08), in: Circle())
             .widgetAccentable()
             .accessibilityHidden(true)
     }
@@ -57,7 +61,7 @@ struct PlaceSmall: View {
             HStack(alignment: .top) {
                 PlaceSign(place: place, size: 46)
                 Spacer()
-                Image(systemName: "arrow.triangle.turn.up.right.diamond").flipsForRightToLeftLayoutDirection(true).font(.title3).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
+                Icon(WebIcon.Bar.plan, size: 24).flipsForRightToLeftLayoutDirection(true).foregroundStyle(Palette.accentInk).accessibilityHidden(true)
             }
             Spacer(minLength: 4)
             Text(verbatim: place.title).font(.title3.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.7).privacySensitive(place.isPrivate)

@@ -28,26 +28,15 @@ nonisolated struct BoardShown: Hashable, Sendable {
     }
 }
 
-/// A line's badge, as `LineBadge` in the app. Where iOS draws the widget in one colour (tinted, clear, the Lock Screen, StandBy at night) a
-/// filled badge would hide its own number: it is an outline there.
+/// A departure's badge in the colours of its line.
 struct BoardBadge: View {
     let line: ShownLine
-    var font = Font.caption.weight(.bold)
-    @Environment(\.widgetRenderingMode) private var mode
+    var font = Font.caption
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let c = LineColors.color(for: line), shape = RoundedRectangle(cornerRadius: 5, style: .continuous), isFull = mode == .fullColor
-        let edge = scheme == .dark ? c.darkEdge : c.edge
-        Text(verbatim: line.label.isEmpty ? "?" : line.label)
-            .font(font)
-            .foregroundStyle(isFull ? AnyShapeStyle(Color(hex: c.fg)) : AnyShapeStyle(.primary))
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background { if isFull { shape.fill(Color(hex: c.bg)) } }
-            .overlay { if !isFull { shape.strokeBorder(.primary.opacity(0.55), lineWidth: 1) } else if let edge { shape.strokeBorder(Color(hex: edge), lineWidth: 1) } }
+        let c = LineColors.color(for: line)
+        SmallBadge(label: line.label.isEmpty ? "?" : line.label, foreground: Color(hex: c.fg), background: Color(hex: c.bg), edge: (scheme == .dark ? c.darkEdge : c.edge).map { Color(hex: $0) }, font: font)
     }
 }
 
@@ -77,7 +66,7 @@ private struct BoardPlatform: View {
         if let p = departure.platform {
             let isNew = departure.planned != nil, isFull = mode == .fullColor
             HStack(spacing: 2) {
-                if isNew { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
+                if isNew { ChangeSign() }
                 Text(verbatim: p).monospacedDigit().lineLimit(1)
             }
             .font(.caption.weight(.semibold))
@@ -122,7 +111,7 @@ private struct BoardShortRow: View {
         let d = departure
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
-                BoardBadge(line: d.line, font: .caption2.weight(.bold))
+                BoardBadge(line: d.line, font: .caption2)
                 Spacer(minLength: 0)
                 if !d.cancelled { BoardNews(departure: d, words: words).font(.caption2.weight(.semibold)) }
                 Text(verbatim: d.time).font(.subheadline.weight(.semibold).monospacedDigit()).strikethrough(d.cancelled)
@@ -132,7 +121,7 @@ private struct BoardShortRow: View {
                 if d.cancelled { BoardNews(departure: d, words: words).lineLimit(1).fixedSize() }
                 else if let p = d.platform {
                     HStack(spacing: 1) {
-                        if d.planned != nil { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
+                        if d.planned != nil { ChangeSign() }
                         Text(verbatim: p).monospacedDigit().fontWeight(.semibold)
                     }
                     .foregroundStyle(d.planned == nil ? AnyShapeStyle(.primary) : mode.alert)
@@ -163,7 +152,7 @@ struct BoardHomeView: View {
                     if shown.link != nil {
                         // (44 pt to tap, without the row growing for it)
                         Button(intent: RefreshBoardIntent()) {
-                            Image(systemName: "arrow.clockwise").font(.caption.weight(.semibold)).foregroundStyle(Palette.accentInk).frame(width: 44, height: 44).contentShape(Rectangle())
+                            Icon(WebIcon.K.refresh, size: 16, line: 2.2).foregroundStyle(Palette.accentInk).frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .padding(-15)
@@ -208,7 +197,7 @@ struct BoardCircle: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: shown.isPrivate && hidden.contains(.privacy) ? d.spoken(shown.words) : "\(shown.name), \(d.spoken(shown.words))"))
         } else {
-            Image(systemName: "tram").font(.title3).accessibilityLabel(Text(verbatim: shown.empty ?? shown.name))
+            Icon(WebIcon.K.tram, size: 26).accessibilityHidden(false).accessibilityLabel(Text(verbatim: shown.empty ?? shown.name))
         }
     }
 }
@@ -229,7 +218,7 @@ struct BoardRectangle: View {
                     if d.late > 0, !d.cancelled { Text(verbatim: SignedNumber.text(d.late, isRightToLeft: direction == .rightToLeft)).fixedSize() }
                     if let p = d.platform, !d.cancelled {
                         HStack(spacing: 1) {
-                            if d.planned != nil { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
+                            if d.planned != nil { ChangeSign() }
                             Text(verbatim: p).fontWeight(.semibold)
                         }
                         .fixedSize()
