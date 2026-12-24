@@ -520,7 +520,7 @@ final class SearchHistoryTests: XCTestCase {
         XCTAssertEqual(Set(log.list.map(\.item.title)), ["Bern", "Basel → Bern"])
     }
 
-    func testWhatWasRemovedComesBackAsItWas() {
+    func testRemovedSearchesComeBackAsTheyWere() {
         var log = HistoryLog()
         log.record(P("Thun", (7.6296, 46.7548)), now: t0)
         log.record(P("Thun", (7.6296, 46.7548)), now: t0 + day)
