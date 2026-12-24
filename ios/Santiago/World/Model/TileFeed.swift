@@ -336,30 +336,30 @@ final class TileFeed {
 
     /// - Parameter jobs: all that waited for it
     private func finished(_ jobs: [TileQueue.Job], _ out: Loaded) {
-        let outcome: TileQueue.Outcome, blob: TileBlob?
+        let outcome: TileQueue.Outcome, blob: TileBlob?, fromNetwork: Bool
         switch out {
-        case let .tile(b, decoded):
+        case let .tile(b, decoded, net):
             if decoded { counts.network += 1; counts.decoded += 1 } else { counts.disk += 1 }
             counts.bytes += b.bytes
-            (outcome, blob) = (.tile, b)
-        case .empty:
+            (outcome, blob, fromNetwork) = (.tile, b, net)
+        case let .empty(net):
             counts.empty += 1
-            (outcome, blob) = (.empty, nil)
+            (outcome, blob, fromNetwork) = (.empty, nil, net)
         case .failed:
             counts.failed += 1
-            (outcome, blob) = (.failed, nil)
+            (outcome, blob, fromNetwork) = (.failed, nil, true)
         case .unavailable:
             counts.failed += 1
-            (outcome, blob) = (.unavailable, nil)
+            (outcome, blob, fromNetwork) = (.unavailable, nil, true)
         case let .busy(seconds):
             counts.failed += 1
-            (outcome, blob) = (.busy(seconds), nil)
+            (outcome, blob, fromNetwork) = (.busy(seconds), nil, true)
         }
         let now = clock()
         var notify = false
         for job in jobs {
             let rank = queue.rank(of: job) ?? 1e6
-            if queue.finish(job, outcome, now: now) {
+            if queue.finish(job, outcome, now: now, fromNetwork: fromNetwork) {
                 ready.append((job, blob, rank))
                 notify = true
             }
@@ -370,29 +370,29 @@ final class TileFeed {
         if !isBusy { arrived() }
     }
 
-    private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool), empty, failed, unavailable, busy(Double) }
+    private nonisolated enum Loaded: Sendable { case tile(TileBlob, decoded: Bool, fromNetwork: Bool), empty(fromNetwork: Bool), failed, unavailable, busy(Double) }
 
     @concurrent private nonisolated static func load(
         _ key: TileKey, _ rank: Float, _ shelf: TileShelf, _ source: any TileSource,
         _ fetch: @escaping Fetch, _ network: HostNetworkGate, _ decoders: PriorityGate, _ proofs: TileProofs
     ) async -> Loaded {
         switch shelf.read(key, isMapped: source.isMapped) {
-        case let .tile(blob): return .tile(blob, decoded: false)
-        case .empty, .broken: return .empty
+        case let .tile(blob): return .tile(blob, decoded: false, fromNetwork: false)
+        case .empty, .broken: return .empty(fromNetwork: false)
         case nil: break
         }
         do {
             if let data = source.inside(key) {
                 let blob = try await decoders.run(rank: rank) { try source.decode(data, key) }
-                return keep(blob, key, shelf, isMapped: source.isMapped)
+                return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: false)
             }
-            guard let url = try await source.url(key) else { return .empty }
+            guard let url = try await source.url(key) else { return .empty(fromNetwork: false) }
             let host = url.host ?? ""
             let (data, status) = try await network.run(host: host, rank: rank, isSlow: source.isSlow) { try await fetch(url) }
             if source.empty.contains(status) {
                 guard await proofs.holds(source.proof(key), fetch) else { source.refused(key); return .failed }
                 shelf.writeAsync(key, nil)
-                return .empty
+                return .empty(fromNetwork: true)
             }
             if status == 503 { return .unavailable }
             guard status == 200, data.count <= largest else { return .failed }
@@ -401,23 +401,23 @@ final class TileFeed {
             do { blob = try await decoders.run(rank: rank, always: true) { try source.decode(data, key) } } catch let e where !(e is CancellationError) {
                 // (a tile that cannot be read is the same one again in a minute: it is left out for a day, not loaded over and over)
                 shelf.writeAsync(key, nil, isBroken: true)
-                return .empty
+                return .empty(fromNetwork: true)
             }
-            return keep(blob, key, shelf, isMapped: source.isMapped)
+            return keep(blob, key, shelf, isMapped: source.isMapped, fromNetwork: true)
         } catch let e as Busy { return .busy(e.seconds) } catch { return .failed }
     }
 
     /// Writes it, and for mapped sources (`land`) goes on with the mapped file so the system can purge it;
     /// for non-mapped sources writes asynchronously so delivery never waits on atomic disk writes.
-    private nonisolated static func keep(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf, isMapped: Bool) -> Loaded {
+    private nonisolated static func keep(_ blob: TileBlob?, _ key: TileKey, _ shelf: TileShelf, isMapped: Bool, fromNetwork: Bool) -> Loaded {
         if isMapped {
             shelf.write(key, blob)
-            guard let blob else { return .empty }
-            if case let .tile(kept) = shelf.read(key, isMapped: true) { return .tile(kept, decoded: true) }
-            return .tile(blob, decoded: true)
+            guard let blob else { return .empty(fromNetwork: fromNetwork) }
+            if case let .tile(kept) = shelf.read(key, isMapped: true) { return .tile(kept, decoded: true, fromNetwork: fromNetwork) }
+            return .tile(blob, decoded: true, fromNetwork: fromNetwork)
         }
         shelf.writeAsync(key, blob)
-        return blob.map { .tile($0, decoded: true) } ?? .empty
+        return blob.map { .tile($0, decoded: true, fromNetwork: fromNetwork) } ?? .empty(fromNetwork: fromNetwork)
     }
 }
 

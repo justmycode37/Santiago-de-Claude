@@ -99,16 +99,19 @@ nonisolated struct TileQueue: Sendable {
     /// Those that are loaded and that nobody wants any more.
     var unwanted: [Job] { running.filter { wishes[$0] == nil } }
 
+    /// - Parameter fromNetwork: true only when the answer came from the network (local/disk hits must not clear a host's bare-503 streak)
     /// - Returns: whether it is still wanted
-    @discardableResult mutating func finish(_ job: Job, _ outcome: Outcome, now: Double) -> Bool {
+    @discardableResult mutating func finish(_ job: Job, _ outcome: Outcome, now: Double, fromNetwork: Bool = true) -> Bool {
         running.remove(job)
         let started = startedAt.removeValue(forKey: job) ?? now
         switch outcome {
         case .tile, .empty:
             failed[job] = nil
-            let key = hostKey(for: job.source)
-            hostUnavailable[key] = 0
-            hostPauseBegan[key] = nil
+            if fromNetwork {
+                let key = hostKey(for: job.source)
+                hostUnavailable[key] = 0
+                hostPauseBegan[key] = nil
+            }
             return wishes.removeValue(forKey: job) != nil
         case .failed:
             let tries = (failed[job]?.tries ?? 0) + 1
