@@ -402,6 +402,21 @@ nonisolated enum VehicleLook {
         free || since >= (p <= 4 ? 0.25 : max(0.5 / p, p <= 20 && !tilted ? 0.05 : least)) - 0.004
     }
 
+    /// Points round the screen that count as the picture.
+    static let edge = 60.0
+
+    /// And as many more for one that goes so many points a second: as far as it comes between two drawings where nothing else moves.
+    static func ahead(_ pointsPerSecond: Double) -> Double { 0.25 * pointsPerSecond }
+
+    /// Seconds for which one that is so many points from the picture need not be laid out: half of what it takes there, for it looks larger the nearer it comes, and may go faster by then; a second at most.
+    static func away(_ gap: Double, speed: Double, pointsPerMetre: Double) -> Double {
+        let p = (speed + 2) * pointsPerMetre
+        return p > 0 ? min(1, max(0, 0.5 * (gap - ahead(p)) / p)) : 0
+    }
+
+    /// How many of `n` are looked at `since` seconds after the last ones, so that all have had their turn within a second, however seldom it is drawn.
+    static func looks(of n: Int, since: Double) -> Int { max(6, Int((Double(n) * min(1, max(0, since))).rounded(.up))) }
+
     /// Points that one moves on the resting map before it is laid out again.
     static let step = 0.25
 

@@ -198,6 +198,8 @@ final class VehicleLayer: MapLayer {
         glyphs = [:]
         placed = []
         drawnFor = nil
+        // (who comes back later is not laid out by what was seen then)
+        (look, behind, looks, looksAt, roomAt, roomNames, isRoomOld, isSettling) = (nil, [], [], 0, 0, [], true, false)
         letters.sublayers = nil
         ground?.close()
         ground = nil
@@ -215,7 +217,7 @@ final class VehicleLayer: MapLayer {
         let now = CACurrentMediaTime()
         // (while the map moves they are drawn with it: in between, they would be a frame ahead of it or behind)
         if now - drawnFrame < l.duration * 2.5 { return }
-        guard VehicleLook.due(since: now - drawnAt, pointsPerSecond: fastest, tilted: surface.camera.pitch > 3, free: source.focusedVehicle != nil && fastest > 0 || isComing,
+        guard VehicleLook.due(since: now - drawnAt, pointsPerSecond: fastest, tilted: surface.camera.pitch > 3, free: source.focusedVehicle != nil && fastest > 0 || isComing || isSettling,
                               least: isDriven ? 1 / 30 : 0) else { return }
         draw()
     }
@@ -269,9 +271,9 @@ final class VehicleLayer: MapLayer {
         scene.isStill = !surface.isMoving && look == self.look
         self.look = look
         MapCost.time("v land") { hideBehindLand(scene) }
-        let picture = screen.insetBy(dx: -60, dy: -60)
+        let picture = screen.insetBy(dx: -VehicleLook.edge, dy: -VehicleLook.edge)
         if zoom < VehicleLook.bodyZoom {
-            placed = []
+            (placed, isSettling) = ([], false)
             let perMetre = (scene.tilted ? 2 : 1) / camera.metresPerPoint
             for v in list {
                 guard let s = source.layout.shown[v.id], let p = project.point(s.coordinate, height: scene.height(s)), picture.contains(p) else { continue }
@@ -309,15 +311,17 @@ final class VehicleLayer: MapLayer {
                 for p in placed {
                     seen.insert(p.vehicle.id)
                     let g = glyph(p.vehicle.id)
-                    if behind.contains(p.vehicle.id), !scene.isMarked(p.vehicle.id), !scene.isUnder(p) { g.hide(); continue }
+                    if behind.contains(p.vehicle.id), !scene.isMarked(p.vehicle.id), !scene.isUnder(p) { isRoomOld = isRoomOld || g.isInPicture; g.hide(); continue }
+                    // (who is that far from the picture is not laid out before it can be there)
+                    if scene.isStill, start < g.awayUntil { continue }
                     if scene.isStill, g.stays(p, scene) {
-                        if g.isIn(picture, origin) {
+                        if g.isIn(picture, origin, speed: p.speed) {
                             fastest = max(fastest, p.speed * g.perMetre)
                             if scene.fills { traffic.add(g.coaches) }
                         }
                         continue
                     }
-                    isRoomOld = true
+                    let was = g.isInPicture
                     // (what takes making waits for its turn while the map moves: until then it is a badge)
                     if g.hasBody || !scene.paints || scene.hasTime {
                         g.body(p, scene)
@@ -330,7 +334,9 @@ final class VehicleLayer: MapLayer {
                     }
                     isComing = isComing || g.isComing
                     // (who is out of the picture neither asks for a frame nor changes one)
-                    guard g.isIn(picture, origin) else { continue }
+                    let isIn = g.isIn(picture, origin, speed: p.speed)
+                    if isIn || was { isRoomOld = true }
+                    guard isIn else { g.goes(from: picture, origin, speed: p.speed, now: start); continue }
                     fastest = max(fastest, p.speed * g.perMetre)
                     if scene.fills { traffic.add(g.coaches) }
                 }
@@ -341,7 +347,7 @@ final class VehicleLayer: MapLayer {
             glyphs[id] = nil
             isRoomOld = true
         }
-        if zoom >= VehicleLook.bodyZoom { MapCost.time("v room") { makeRoom(start, origin, isMoving: surface.isMoving) } }
+        if zoom >= VehicleLook.bodyZoom { MapCost.time("v room") { makeRoom(start, origin, isStill: scene.isStill) } }
         if scene.tilted, scene.paints { MapCost.time("v order") { nearestLast(start) } }
         if scene.fills { isDriven = true; scene.world?.drive(traffic, now: !surface.isMoving) } else if isDriven { park() }
         drawSectors(scene)
@@ -386,18 +392,20 @@ final class VehicleLayer: MapLayer {
         surface?.host.world?.drive(traffic, now: true)
     }
 
-    /// Those a mountain stands before, and who is looked at next: a few in each frame, so that all have had their turn within a second.
-    private var behind = Set<String>(), looks: [String] = [], looksAt = 0.0
-    private static let looksPerFrame = 6, stands3D = 6.0
+    /// Those a mountain stands before, and who is looked at next: a few in each frame, so that all have had their turn within a second (`VehicleLook.looks`).
+    private var behind = Set<String>(), looks: [String] = [], looksOf = 0, looksAt = 0.0, lookedAt = 0.0
+    private static let stands3D = 6.0
 
     private func hideBehindLand(_ s: Scene) {
         guard let world = s.world else { if !behind.isEmpty { behind = [] }; looks = []; return }
+        let since = drawnAt - lookedAt
+        lookedAt = drawnAt
         if looks.isEmpty {
             // (on the resting map once a second)
             guard !s.isStill || drawnAt - looksAt >= 1 else { return }
-            (looks, looksAt) = (Array(glyphs.keys), drawnAt)
+            (looks, looksOf, looksAt) = (Array(glyphs.keys), glyphs.count, drawnAt)
         }
-        for _ in 0..<Self.looksPerFrame {
+        for _ in 0..<VehicleLook.looks(of: looksOf, since: since) {
             guard let id = looks.popLast() else { return }
             guard let c = source.layout.shown[id]?.coordinate else { behind.remove(id); continue }
             if world.isHidden(c, above: Self.stands3D) { behind.insert(id) } else { behind.remove(id) }
@@ -406,13 +414,13 @@ final class VehicleLayer: MapLayer {
 
     /// Where vehicles are close together their badges move along them until each has room, the open one's first; one without any
     /// goes. So they do beside the names of railway stations (`MapHost.stationNames`), and of nothing else on the map. Then as many say where they go as have room beside all the badges.
-    private func makeRoom(_ now: CFTimeInterval, _ origin: CGPoint, isMoving: Bool) {
+    private func makeRoom(_ now: CFTimeInterval, _ origin: CGPoint, isStill: Bool) {
         let names = (surface?.host.stationNames ?? []).map { $0.offsetBy(dx: -origin.x, dy: -origin.y) }
         if names != roomNames { (roomNames, isRoomOld) = (names, true) }
-        // (on the resting map ten times a second, and only after one of them has moved; and as long as one goes along its vehicle)
-        guard isMoving || isRoomOld && now - roomAt >= 0.1 || now < roomAt || glyphs.values.contains(where: \.isSettling) else { return }
+        // (where only they move ten times a second, and only after one of them has; and as long as one goes along its vehicle)
+        guard !isStill || isRoomOld && now - roomAt >= 0.1 || now < roomAt || isSettling else { return }
         isRoomOld = false
-        let seen = glyphs.filter(\.value.isSeen).sorted { ($0.value.rank, $1.key) > ($1.value.rank, $0.key) }
+        let seen = glyphs.filter { $0.value.isSeen && $0.value.isInPicture }.sorted { ($0.value.rank, $1.key) > ($1.value.rank, $0.key) }
         let dt = min(0.1, max(0, now - roomAt))
         roomAt = now
         var taken: [(String, CGRect)] = []
@@ -423,6 +431,10 @@ final class VehicleLayer: MapLayer {
             g.settle(at, dt)
             if at != nil { taken.append((id, g.box)) }
         }
+        isSettling = seen.contains { $0.value.isSettling }
+        #if DEBUG
+        debugRooms += 1
+        #endif
         for (id, g) in seen {
             guard let r = g.signBox else { continue }
             // (one that went comes back only when there is plenty)
@@ -433,6 +445,8 @@ final class VehicleLayer: MapLayer {
         }
     }
     private var roomAt = 0.0, orderedAt = 0.0, isRoomOld = true, roomNames: [CGRect] = []
+    /// A badge is on its way along its vehicle to where there is room: frame by frame.
+    private(set) var isSettling = false
 
     /// On the tilted map what stands nearer covers what is behind it: of two bodies the one lower on the screen where they meet.
     /// A few times a second are enough.
@@ -536,6 +550,8 @@ final class VehicleLayer: MapLayer {
     #if DEBUG
     /// What is drawn and where its zero lies on the screen, for the tests: nothing is drawn offscreen.
     var debugContent: (CALayer, CGPoint)? { ground.flatMap { g in g.origin.map { (g.content, $0) } } }
+    /// How often room was made for the badges.
+    private(set) var debugRooms = 0
     /// How each part of one is drawn on the flat map.
     func debugArt(_ id: String) -> [VehicleArt.Car] { glyphs[id]?.debugArt ?? [] }
     /// Points between where a vehicle without a way is seen and where the map has its place.
@@ -639,6 +655,8 @@ final class VehicleGlyph {
     private weak var rings: CALayer?
     /// Each part from its rear to its front, on the body; nil: behind the camera.
     private var spans: [(CGPoint, CGPoint)?] = [], half = 0.0
+    /// Some of the parts that are to be seen are behind the camera, others before it. (Those left out of a long train have no place either.)
+    private var isCutByCamera = false
     private var words: Words?
     /// The badge's frame on the ground's content.
     private(set) var box = CGRect.zero
@@ -718,7 +736,7 @@ final class VehicleGlyph {
 
     /// A mountain is before it.
     func hide() {
-        laidAs = nil
+        (laidAs, isInPicture, awayUntil) = (nil, false, 0)
         (body.isHidden, top.isHidden) = (true, true)
         signBox = nil
         setSigned(false)
@@ -742,9 +760,24 @@ final class VehicleGlyph {
     }
 
     /// Whether any of it is to be seen on this part of the screen.
-    func isIn(_ screen: CGRect, _ origin: CGPoint) -> Bool {
-        if spans.contains(where: { $0 == nil }), spans.contains(where: { $0 != nil }) { return true }
-        return outline.map { screen.intersects($0.box.offsetBy(dx: origin.x, dy: origin.y)) } ?? false
+    /// - Parameter speed: metres a second: a fast one counts as being in it a moment earlier, or it would come up well inside it (`VehicleLook.ahead`)
+    func isIn(_ screen: CGRect, _ origin: CGPoint, speed: Double) -> Bool {
+        let more = VehicleLook.ahead(speed * perMetre), screen = screen.insetBy(dx: -more, dy: -more)
+        isInPicture = if spans.isEmpty { !top.isHidden && screen.intersects(box.offsetBy(dx: origin.x, dy: origin.y)) }
+            else if isCutByCamera { true }
+            else { outline.map { screen.intersects($0.box.offsetBy(dx: origin.x, dy: origin.y)) } ?? false }
+        awayUntil = 0
+        return isInPicture
+    }
+
+    /// Whether it was when it was last asked, and until when it cannot be: not before then is it laid out again on the resting map.
+    private(set) var isInPicture = false, awayUntil = 0.0
+
+    /// It is out of the picture: how long it takes to come there at least.
+    func goes(from screen: CGRect, _ origin: CGPoint, speed: Double, now: Double) {
+        guard let b = outline?.box.offsetBy(dx: origin.x, dy: origin.y) else { return } // (behind the camera nobody knows)
+        let gap = max(screen.minX - b.maxX, b.minX - screen.maxX, screen.minY - b.maxY, b.minY - screen.maxY)
+        awayUntil = now + VehicleLook.away(gap, speed: speed, pointsPerMetre: perMetre)
     }
 
     private func clearBody() {
@@ -1182,6 +1215,7 @@ final class VehicleGlyph {
             j.setAffineTransform(CGAffineTransform(rotationAngle: atan2(b.y - a.y, b.x - a.x)))
         } }
         if !s.tilted, !sides.isEmpty { walls.sublayers = nil; (sides, end) = ([], nil) }
+        isCutByCamera = seen.contains { spans[$0] == nil } && seen.contains { spans[$0] != nil }
         let k = (seen.lowerBound + seen.upperBound) / 2, middle = seen.count % 2 == 1 ? spans[k] : spans[k - 1].flatMap { rear in spans[k].map { (rear.1, $0.0) } }
         let nearest = middle ?? spans.indices.filter { spans[$0] != nil }.min { abs($0 - k) < abs($1 - k) }.flatMap { spans[$0] }
         return nearest.map { CGPoint(x: ($0.0.x + $0.1.x) / 2, y: ($0.0.y + $0.1.y) / 2) }
