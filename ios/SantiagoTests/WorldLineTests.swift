@@ -176,6 +176,14 @@ struct WorldLineTests {
         p.renderer.context.decks = bridge
         let onBridge = try await p.rest(camera) { try isBlue(40, up: 60) }
         #expect(onBridge)
+        // Memory runs short: what is in the picture stays. Not in it, it goes, and is there again when the world is.
+        part.shrink()
+        #expect(part.isSettled)
+        p.renderer.context.isSeen = false
+        part.shrink()
+        #expect(!part.isSettled)
+        let again = try await p.rest(camera) { try part.isSettled && isBlue(40, up: 60) }
+        #expect(again)
     }
 
     /// Under level ground, 4 m deep at most: fainter from portal to portal, however near under it lies; but one that is faint already is no stronger than before the tunnel.

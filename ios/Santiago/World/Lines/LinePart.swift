@@ -41,7 +41,10 @@ final class LinePart: WorldPart {
         program = try await gpu.pipeline(l, "lineVertex", "lineFragment", blend: .over)
     }
 
+    private weak var world: WorldContext?
+
     func prepare(_ frame: WorldFrame, _ world: WorldContext) -> Bool {
+        self.world = world
         draws = nil
         guard !lines.isEmpty else {
             if let d = drawn { world.gpu.arena.give(d.slice, after: world.gpu.ring.frame) }
@@ -142,5 +145,10 @@ final class LinePart: WorldPart {
         if pass == .solid { e.setDepthStencilState(world.gpu.nearest) }
     }
 
-    func shrink() {}
+    /// What is seen stays: it is small, but it would hold a whole block of the memory for a map that lies flat.
+    func shrink() {
+        guard let world, !world.isSeen else { return }
+        if let d = drawn { world.gpu.arena.give(d.slice, after: world.gpu.ring.frame) }
+        (drawn, coming, made, draws) = (nil, nil, nil, nil)
+    }
 }
