@@ -170,8 +170,8 @@ import Testing
             (self.row, plan, part) = (row, try file.plan(i), StationPart(file: { file }))
             mesh = WorldStationMesh(plan, reach: Float(row.reach))
             let made = await WorldPicture(feed: TileFeed(folder: FileManager.default.temporaryDirectory.appending(path: "no-world"))) { [part, traffic] in
-                // (the grid's post stands out of the picture)
-                let ground = GridPart(row.frame.place(SIMD2(0, -900)), height: row.level - under)
+                // (at a place the grid's post stands out of the picture; the stations' own tests keep the fields they were measured on: each has another colour)
+                let ground = GridPart(at == nil ? row.place : row.frame.place(SIMD2(0, -900)), height: row.level - under)
                 ground.isOff = off
                 $0.add(ground)
                 $0.add(part)
