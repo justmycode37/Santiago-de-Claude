@@ -37,10 +37,11 @@ final class BridgePart: WorldPart, WorldDecks {
     init(file: @escaping @Sendable () -> BridgeFile? = { BridgeFile.app() }) { self.file = file }
 
     func build(_ gpu: WorldGPU) async throws {
+        async let read = Self.open(file)
         let l = try await gpu.library(GroundShader.source + BridgeShader.source)
-        solid = try await gpu.pipeline(l, "bridgeVertex", "bridgeFragment")
-        fading = try await gpu.pipeline(l, "bridgeVertex", "bridgeFading")
-        index = await Self.open(file)
+        async let solid = gpu.pipeline(l, "bridgeVertex", "bridgeFragment"), fading = gpu.pipeline(l, "bridgeVertex", "bridgeFading")
+        (self.solid, self.fading) = try await (solid, fading)
+        index = await read
     }
     @concurrent private nonisolated static func open(_ file: @Sendable () -> BridgeFile?) async -> BridgeIndex? { file().map(BridgeIndex.init) }
 

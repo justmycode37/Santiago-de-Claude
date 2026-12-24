@@ -99,7 +99,7 @@ nonisolated enum LandShader {
         return mix(c, w.dark > 0 ? float3(0.46, 0.47, 0.485) : float3(1), min(0.85, glow * (w.dark > 0 ? 1.1 : 0.8) + (w.dark > 0 ? steep * 0.22 * strength : 0)));
     }
 
-    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]]) {
+    fragment float4 landFragment(LandOut in [[stage_in]], constant World& w [[buffer(0)]], const device Ground& g [[buffer(1)]], texture2d_array<float> pages [[texture(0)]], texture2d<float> sight [[texture(1)]]) {
         float3 up = float3(in.lean, sqrt(max(0.0, 1 - dot(in.lean, in.lean))));
         float away = length(in.p), near = 1 - smoothstep(400.0, 900.0, away), wall = (1 - smoothstep(0.34, 0.72, up.z)) * w.rise;
         // (at the top and the foot of a wall `lean` is half that of the flat land beside it, and a kerb there ran down the wall in zigzags: near by the triangle's own slope counts too,
@@ -107,7 +107,7 @@ nonisolated enum LandShader {
         float3 face = cross(dfdx(in.p), dfdy(in.p));
         float edge = w.satellite > 0 || in.skirt > 1e-4 ? 0 : near * (1 - smoothstep(0.2, 0.5, abs(face.z) / max(1e-12, length(face)))) * w.rise;
         // (the picture is from above: on a wall every line of it would be a stripe from the top to the foot)
-        float4 ground = groundPicture(g, pages, in.p, 1 + 23 * max(wall, edge));
+        float4 ground = groundPicture(g, pages, sight, in.p, 1 + 23 * max(wall, edge));
         // (a weir is steep, too, and stays water; a wall by the water does not mirror the sky)
         wall = max(wall, edge * (1 - ground.a));
         ground.a *= 1 - wall;

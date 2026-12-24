@@ -6,7 +6,7 @@ final class OpenPlaceTests: XCTestCase {
     private let app = XCUIApplication()
 
     /// (longer than it takes: the Mac may have much to do)
-    override func setUp() { executionTimeAllowance = 180 }
+    override func setUp() { executionTimeAllowance = 360 }
 
     @MainActor private func open(_ name: String) {
         continueAfterFailure = false

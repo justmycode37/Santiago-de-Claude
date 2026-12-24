@@ -3,13 +3,15 @@ import SwiftUI
 /// A card at the sheet's lowest height: what it is of on one line, and what one does with it most. (With very large text it has two lines.)
 struct SmallCard<Lead: View, Buttons: View>: View {
     let title: Text
+    /// Closing it ends more than the card.
+    var closes: LocalizedStringKey = "Close"
     var onClose: (() -> Void)?
     @ViewBuilder let lead: Lead
     @ViewBuilder let buttons: Buttons
     @Environment(\.dynamicTypeSize) private var size
 
-    init(_ title: Text, @ViewBuilder lead: () -> Lead = { EmptyView() }, onClose: (() -> Void)? = nil, @ViewBuilder buttons: () -> Buttons = { EmptyView() }) {
-        (self.title, self.onClose, self.lead, self.buttons) = (title, onClose, lead(), buttons())
+    init(_ title: Text, @ViewBuilder lead: () -> Lead = { EmptyView() }, closes: LocalizedStringKey = "Close", onClose: (() -> Void)? = nil, @ViewBuilder buttons: () -> Buttons = { EmptyView() }) {
+        (self.title, self.closes, self.onClose, self.lead, self.buttons) = (title, closes, onClose, lead(), buttons())
     }
 
     var body: some View {
@@ -25,7 +27,7 @@ struct SmallCard<Lead: View, Buttons: View>: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             buttons
-            if let onClose { CloseButton(action: onClose) }
+            if let onClose { CloseButton(label: closes, action: onClose) }
         }
         .padding(.leading, 24)
         .padding(.trailing, 20)
@@ -33,8 +35,10 @@ struct SmallCard<Lead: View, Buttons: View>: View {
     }
 }
 
-/// Where the line stands: in the middle of what the grabber leaves of the sheet at its lowest.
+/// Where the line stands: in the middle of the glass, with the grabber over it. The glass is the whole of the sheet, with what is kept free at the
+/// foot of the screen (that low the system draws all of it smaller, and lets it float): the middle of the one is the middle of the other.
 struct SmallCardPlace: ViewModifier {
+    @Environment(AppModel.self) private var app
     @Environment(\.dynamicTypeSize) private var size
 
     static func height(_ size: DynamicTypeSize) -> CGFloat { size.isAccessibilitySize ? 124 : 76 }
@@ -42,9 +46,9 @@ struct SmallCardPlace: ViewModifier {
     func body(content: Content) -> some View {
         content
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .padding(.top, 10)
-            .frame(maxWidth: .infinity)
-            .frame(height: Self.height(size))
+            // (no further down than the lowest sheet can reach: the hint for a tap on the map is there at every height)
+            .frame(maxWidth: .infinity, maxHeight: Self.height(size) + app.footInset)
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -122,6 +126,7 @@ private struct SmallJourneyCard: View {
 
 private struct SmallVehicleCard: View {
     let key: String
+    @Environment(AppModel.self) private var app
     @Environment(LiveVehiclesStore.self) private var vehicles
 
     var body: some View {
@@ -129,11 +134,12 @@ private struct SmallVehicleCard: View {
         let headsign = vehicle?.headsign ?? trip?.headsign ?? "", isFollowed = vehicles.followedKey == key
         SmallCard(Text(verbatim: headsign), lead: {
             if let line = vehicle?.line ?? trip?.line { LineBadge(ShownLine(line, to: headsign)) }
-        }, buttons: {
-            RoundButton("dot.viewfinder", label: isFollowed ? "Stop following" : "Follow", isMain: isFollowed) { // (filled while it is on, as the tall card's chip)
+        }, closes: isFollowed ? "Stop following" : "Close", onClose: { app.leave(vehicle: key, vehicles) }, buttons: {
+            RoundButton("dot.viewfinder", label: "Follow", isMain: isFollowed) { // (filled while it is on, as the tall card's chip)
                 Haptics.play(.toggle(!isFollowed))
                 if isFollowed { vehicles.stopFollowing() } else { vehicles.follow(key) }
             }
+            .accessibilityAddTraits(isFollowed ? .isSelected : [])
         })
     }
 }

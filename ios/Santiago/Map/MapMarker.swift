@@ -170,7 +170,7 @@ final class PlacedMarker {
     /// How strongly it is drawn now.
     var alpha: Double { hasRoom ? strength : 0 }
     /// The ground's height above the sea where it was last seen, and which land that was read from.
-    var land: (sea: Double?, at: CLLocationCoordinate2D, version: Int)?
+    var land: (ground: SignGround, at: CLLocationCoordinate2D, version: Int)?
     /// Land is between the eye and it.
     private(set) var isBehind = false
     /// (its view is needed until it has faded)

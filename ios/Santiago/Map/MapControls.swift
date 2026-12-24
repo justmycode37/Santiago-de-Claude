@@ -70,7 +70,7 @@ struct LocateButton: View {
     private var isOnMap: Bool { app.page == .map }
 
     var body: some View {
-        RoundGlassButton(isOnMap ? symbol : "location", label: isOnMap ? label : "Show where I am", isOn: isOnMap && (map.follow != .none || tracking.camera.state == .on), action: locate)
+        RoundGlassButton(isOnMap ? symbol : "location", label: isOnMap ? label : "Show where I am", isOn: isOnMap && (map.follow != .none || tracking.camera.isHere), action: locate)
             .onChange(of: app.location.isAuthorized) { _, may in
                 if may, wantsToFollow { map.arrivalIsFelt = true; app.page = .map; map.follow = .location }
                 wantsToFollow = false
@@ -84,7 +84,7 @@ struct LocateButton: View {
     }
 
     private var symbol: String {
-        if tracking.isTracking { return tracking.camera.state == .on ? "location.north.line.fill" : "location" }
+        if tracking.isTracking { return tracking.camera.isHere ? "location.north.line.fill" : "location" }
         switch map.follow {
         case .none: return "location"
         case .location: return "location.fill"
