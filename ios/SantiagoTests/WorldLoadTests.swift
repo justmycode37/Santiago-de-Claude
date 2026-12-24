@@ -1065,40 +1065,55 @@ import Testing
         store.nothing(at: parent)
         #expect(store.earlyCount == 0 && !store.isComing(child) && !store.isComing(grand))
 
-        // Re-buffer child, then prune wishes without child -> must drop immediately.
+        // Re-buffer child, then prune wishes without child or its ancestors -> must drop immediately.
         store.put(child, childBlob, gpu, now: { 2 }) {}
         try await Task.sleep(for: .milliseconds(20))
         #expect(store.earlyCount > 0)
-        store.pruneEarly(keeping: [parent])
+        store.pruneEarly(keeping: [TileKey(Int(parent.level), Int(parent.x) + 1, Int(parent.y))])
         #expect(store.earlyCount == 0 && !store.isComing(child))
 
-        // Filling `early` to `maxEarly` stops `LandTree.choose` from asking for predicted deeper tiles whose parents are missing, preventing churn.
+        // Filling `early` at Bern stops deeper prediction there without churning, and jumping to Zürich prunes Bern's buffered tiles so prediction resumes within one ask.
         let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
-        let baseKey = LandGrid.key(12, bern)
-        let dummyBlob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), baseKey).blob()
+        let zurich = CLLocationCoordinate2D(latitude: 47.3779, longitude: 8.5402)
+        let bernZ10 = LandGrid.key(10, bern)
+        let dummyBlob = try LandMesh(QuantizedMesh(LandTests.tile(2, low: 500, high: 600) { _, _ in 540 }), bernZ10).blob()
+        // 32 z13 descendants strictly under `bernZ10` (which is missing from `slots`).
         for i in 0..<LandStore.maxEarly {
-            store.put(TileKey(12, Int(baseKey.x) + i, Int(baseKey.y)), dummyBlob, gpu, now: { 3 }) {}
+            let k = TileKey(13, Int(bernZ10.x) * 8 + (i % 8), Int(bernZ10.y) * 8 + (i / 8))
+            store.put(k, dummyBlob, gpu, now: { 3 }) {}
         }
         #expect(store.isEarlyFull)
-        // A deeper z14 tile arriving while `early` is full of z12 tiles must NOT evict any z12 tile.
-        let deepExtra = TileKey(14, Int(baseKey.x) * 4, Int(baseKey.y) * 4)
+        // A deeper z14 tile arriving while `early` is full of z13 tiles must NOT evict any z13 tile.
+        let deepExtra = TileKey(14, Int(bernZ10.x) * 16, Int(bernZ10.y) * 16)
         store.put(deepExtra, dummyBlob, gpu, now: { 3 }) {}
-        #expect(!store.isComing(deepExtra) && store.isComing(TileKey(12, Int(baseKey.x), Int(baseKey.y))))
+        #expect(!store.isComing(deepExtra) && store.isComing(TileKey(13, Int(bernZ10.x) * 8, Int(bernZ10.y) * 8)))
 
         var slots: [TileKey: LandSlot] = [:]
-        var k = LandGrid.key(9, bern)
-        var chain: [TileKey] = []
-        while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
-        for tileKey in chain.reversed() {
-            let s = try LandTests.sheet(tileKey, 2, low: 500, high: 600) { _, _ in 540 }
-            slots[tileKey] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
+        for place in [bern, zurich] {
+            var k = LandGrid.key(9, place)
+            var chain: [TileKey] = []
+            while k.level >= LandTree.first { chain.append(k); k = LandGrid.parent(k) }
+            for tileKey in chain.reversed() where slots[tileKey] == nil {
+                let s = try LandTests.sheet(tileKey, 2, low: 500, high: 600) { _, _ in 540 }
+                slots[tileKey] = LandSlot(s, steps: .init(), place: slots.count, born: 0)
+            }
         }
-        let cam = MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874))
-        let f = WorldFrame(cam, anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
+        let bernFrame = WorldFrame(MapCamera(middle: bern, zoom: 15.5, pitch: 55, bearing: 90, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(bern), shift: 540, rise: 1, time: 10)
         var tree = LandTree()
-        tree.choose(f, error: 0.5, slots: slots, empty: [], allowPredict: !store.isEarlyFull)
-        #expect(tree.wishes.contains { $0.key.level == 10 })
+        tree.choose(bernFrame, error: 0.5, slots: slots, empty: [], allowPredict: !store.isEarlyFull)
+        #expect(tree.wishes.contains { $0.key == bernZ10 })
         #expect(tree.wishes.allSatisfy { $0.key.level <= 10 }, "must not predict deeper levels whose parents are missing while early is full")
+        // Pruning at Bern keeps all 32 buffered tiles because their missing ancestor `bernZ10` is still wished -> zero churn!
+        store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
+        #expect(store.isEarlyFull, "buffered tiles whose missing parent is still wished must stay so Bern does not churn")
+
+        // Jump to Zürich (looking north-east away from Bern): one prune immediately drops Bern's 32 tiles and re-enables prediction!
+        let zurichFrame = WorldFrame(MapCamera(middle: zurich, zoom: 15.5, pitch: 55, bearing: 15, size: CGSize(width: 402, height: 874)), anchor: LocalFrame(zurich), shift: 410, rise: 1, time: 11)
+        tree.choose(zurichFrame, error: 0.5, slots: slots, empty: [], allowPredict: !store.isEarlyFull)
+        store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
+        #expect(!store.isEarlyFull && store.earlyCount == 0, "jumping to another city must immediately drop old buffered tiles")
+        tree.choose(zurichFrame, error: 0.5, slots: slots, empty: [], allowPredict: !store.isEarlyFull)
+        #expect(tree.wishes.contains { $0.key.level >= 14 }, "prediction must resume at the new city within one ask")
     }
 
     /// `WorldPrefetch` deduplicates nearby places, skips non-Swiss locations, keeps ranks strictly behind visible tiles (>= 50_000), and disables completely in Low Data Mode.

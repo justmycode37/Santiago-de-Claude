@@ -62,7 +62,7 @@ final class LandPart: WorldPart, WorldGround {
             (asked, seen) = (frame.time, store.version)
             let list = isFull ? [] : tree.wishes.filter { !store.isComing($0.key) }, keys = Set(list.map(\.key))
             if keys != wanted || frame.time - told > 1 {
-                if predicting { store.pruneEarly(keeping: Set(tree.wishes.map(\.key))) }
+                store.pruneEarly(keeping: Set(tree.wishes.map(\.key)))
                 (wanted, told) = (keys, frame.time)
                 feed.want(source, list)
             }

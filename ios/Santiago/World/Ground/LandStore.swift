@@ -107,10 +107,20 @@ final class LandStore {
     /// Count of buffered tiles awaiting a parent, exposed for tests.
     var earlyCount: Int { early.count + earlySheets.count }
 
-    /// Drops buffered children that are no longer wanted (e.g. after a jump or cancelled parent) so `early` never leaks.
+    /// Drops buffered children that are no longer wanted (neither the tile nor any missing ancestor is still wished),
+    /// so jumping away immediately frees `early` while a stalled parent at the current place does not churn.
     func pruneEarly(keeping wanted: Set<TileKey>) {
         guard !early.isEmpty || !earlySheets.isEmpty else { return }
-        for k in Array(early.keys) where !wanted.contains(k) { early[k] = nil; earlySheets[k] = nil }
+        func isRelevant(_ k: TileKey) -> Bool {
+            if wanted.contains(k) { return true }
+            var p = k
+            while p.level > LandTree.first {
+                p = LandGrid.parent(p)
+                if wanted.contains(p) { return true }
+            }
+            return false
+        }
+        for k in Array(early.keys) where !isRelevant(k) { early[k] = nil; earlySheets[k] = nil }
         for k in Array(earlySheets.keys) where early[k] == nil { earlySheets[k] = nil }
     }
 
