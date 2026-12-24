@@ -9,6 +9,7 @@ struct DemoPage: View {
     let safe: EdgeInsets
     let done: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -65,7 +66,7 @@ struct DemoPage: View {
         return Text(name).type(12, isNow ? 600 : 400, line: 14.4).foregroundStyle(isNow ? Palette.barText : Palette.obDim).lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 10)
-            .overlay(alignment: .top) { Rectangle().fill(player.act >= i ? Palette.userBlue : Palette.spFill).frame(height: 3) }
+            .overlay(alignment: .top) { Rectangle().fill(player.act < i ? Palette.spFill : scheme == .dark ? Palette.accentInk : Palette.userBlue).frame(height: 3) }
             .animation(still ? nil : .easeInOut(duration: 0.4), value: player.act)
     }
 }
@@ -79,7 +80,7 @@ private struct HoldButton: View {
     var body: some View {
         VStack(spacing: 1) {
             Icon(WebIcon.Tour.fast, size: 26)
-            Group { if player.holding { Text(verbatim: "2×").type(13, 700, line: 14.3) } else { Text("Hold").type(12, 600, line: 13.2) } }
+            Group { if player.holding { Text(verbatim: "2×").type(13, 700, line: 14.3) } else { Text("Hold").type(12, 900, line: 13.2) } }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 8).padding(.vertical, 6)
