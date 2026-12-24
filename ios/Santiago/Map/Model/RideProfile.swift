@@ -165,7 +165,10 @@ nonisolated enum RideProfile {
         for k in stride(from: n - 2, through: 0, by: -1) { up[k] = min(up[k], up[k + 1] + min(steep[k], steep[k + 1]) * step); down[k] = max(down[k], down[k + 1] - min(steep[k], steep[k + 1]) * step) }
         h = zip(up, down).map { ($0 + $1) / 2 }
         // (in a cut that the land knows nothing of it is under the ground as well)
-        let under = h.indices.map { k in t.kinds[k].contains(.under) || !base[k].isNaN && onRails && window.contains(k) && isCovered(t, g, k, h[k]) }
+        let under = h.indices.map { k in
+            if t.kinds[k].contains(.under) { return !window.contains(k) || !isOpen(t, g, k, h[k]) }
+            return !base[k].isNaN && onRails && window.contains(k) && isCovered(t, g, k, h[k])
+        }
         return (h.map(Float.init), under)
     }
 
@@ -210,6 +213,10 @@ nonisolated enum RideProfile {
         if let r = g.rails(t.places[i]), abs(r - h) < 1 { return false }
         return true
     }
+
+    /// Whether a track that the survey has in a tunnel lies open in what is drawn: no train fits under land that is less than 3 m over its rails. So it is at Zürich Stadelhofen, whose track 3 the survey
+    /// and OpenStreetMap have under the promenade, open to the platform on one side.
+    private static func isOpen(_ t: RideTrack, _ g: RideGround, _ i: Int, _ h: Double) -> Bool { g.land(t.places[i]).map { $0.off < 1.5 && $0.sea - h < 3 } ?? false }
 
     /// Without a survey: the land and the decks, as one line that takes the fewest steps. What goes under a bridge stays under it.
     private static func free(_ t: RideTrack, _ g: RideGround, _ part: Range<Int>, _ onRails: Bool) -> [Double] {

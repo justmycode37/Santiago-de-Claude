@@ -196,6 +196,20 @@ nonisolated struct RideHeightsTests {
         #expect(zip(wall, wall.dropFirst()).allSatisfy { abs($0 - $1) <= 0.15 * 5 * 1.01 })
     }
 
+    /// Zürich Stadelhofen's track 3: a tunnel in the survey, but the drawn land is cut away over it, so a train there is not under the ground. Under the hill it is, and where the land is not known, or only roughly.
+    @Test func aTunnelThatLiesOpenIsNone() throws {
+        let tracks = try #require(Self.world?.tracks)
+        let points = [(47.367422, 8.548043), (47.367269, 8.548197), (47.366986, 8.548529), (47.366708, 8.548926), (47.366501, 8.549288), (47.366388, 8.549519)].map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
+        let t = try #require(RideTrack(LiveLine(points), .rail, tracks))
+        #expect(t.kinds.allSatisfy { $0.contains(.under) })
+        func under(_ land: Double?, _ off: Double = 0.4) throws -> [Bool] {
+            try #require(RideProfile.heights(t, RideGround(land: { _ in land.map { ($0, off) } }, rails: { _ in nil }, decks: { _, _, _, _ in }), in: 0..<t.places.count)).under
+        }
+        #expect(try under(409.6).allSatisfy { !$0 })
+        #expect(try under(421).allSatisfy { $0 })
+        #expect(try under(nil).allSatisfy { $0 } && under(409.6, 4).allSatisfy { $0 })
+    }
+
     /// Where two ways meet both are equally high, a short one at both its ends.
     @Test(arguments: [10.0, 30, 60, 100, 500]) func waysMeetAtOneHeight(length: Double) {
         func flat(_ h: Float, _ metres: Double, _ v: Int) -> WayHeights { let n = Int(metres / 5) + 1; return WayHeights([Float](repeating: h, count: n), under: [Bool](repeating: false, count: n), version: v) }
