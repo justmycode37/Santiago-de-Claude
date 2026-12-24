@@ -108,9 +108,15 @@ final class LandStore {
                         let size = verticesBytes + indexBytes
                         drop(to: limit - size, gpu)
                         guard let slice = gpu.arena.take(size) else { full = now(); done(); return }
+                        // Start opening the height-query LandSheet in parallel with copying baked GPU bytes so warm heights are ready right away without blocking GPU publish.
+                        let sheetTask = Task.detached(priority: .userInitiated) { await Self.open(key, blob) }
                         let to = Memory(vertices: slice.contents.bindMemory(to: LandVertex.self, capacity: meta.points), triangles: slice.contents + verticesBytes)
                         await Self.copyBaked(baked, to, verticesBytes: verticesBytes, indexBytes: indexBytes)
-                        guard self.generation == gen, slots[key] == nil else { gpu.arena.give(slice, after: gpu.ring.frame); return }
+                        guard self.generation == gen, slots[key] == nil else {
+                            sheetTask.cancel()
+                            gpu.arena.give(slice, after: gpu.ring.frame)
+                            return
+                        }
                         bytes += slice.bytes
                         let born = max(now(), (slots[LandGrid.parent(key)]?.born ?? 0) + LandTree.fade * 0.5)
                         let place = places.firstIndex { $0 == nil } ?? places.count
@@ -121,10 +127,8 @@ final class LandStore {
                         version += 1
                         cascadeChildren(of: key, gpu: gpu, now: now, done: done)
                         done()
-                        // Open the height-query LandSheet off the main thread right after publishing GPU geometry;
-                        // until then `height(at:)` uses the parent and `sheets(in:)` keeps the parent until children have sheets.
                         Task { [weak self] in
-                            let opened = await Self.open(key, blob)
+                            let opened = await sheetTask.value
                             guard let self, self.generation == gen, var slot = self.slots[key], slot.place == place else { return }
                             if let (sheet, own) = opened {
                                 slot.sheet = sheet
@@ -364,11 +368,12 @@ final class LandStore {
     func sheets(in rect: MercatorRect) -> [LandSheet] { slots(in: rect).compactMap(\.sheet) }
 
     /// How far off that height may be, metres; 0 where no finer mesh exists, nil where there is no land yet.
+    /// Counts only slots whose `sheet` is ready so `off(at:)` never claims fine accuracy while `height(at:)` still falls back to a coarser parent.
     func off(at p: CLLocationCoordinate2D) -> Double? {
         let land = DatedSet.land.now
         var k = LandGrid.key(LandTree.last, p), finer: TileKey?
         while k.level >= LandTree.first {
-            if slots[k] != nil {
+            if slots[k]?.sheet != nil {
                 return finer.map { f in
                     let absent = empty.contains(f) || WorldIndex.app?.hasLand(f, day: land.day, version: land.version) == false
                     return absent ? 0 : LandGrid.nominal(Int(k.level)) * LandTree.share

@@ -765,6 +765,30 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: file.path), "valid baked lake file must not be deleted")
     }
 
+    /// `LandStore.off(at:)` counts only slots whose `sheet` is ready so `WorldRenderer.isClear` cannot lock in a coarse parent height while a warm child's `LandSheet` is still opening.
+    @Test @MainActor func landStoreOffWaitsForWarmSlotSheet() throws {
+        let bern = CLLocationCoordinate2D(latitude: 46.9489, longitude: 7.4391)
+        let parent = LandGrid.key(6, bern)
+        let child = LandGrid.key(7, bern)
+        let parentSheet = try LandTests.sheet(parent, 2, low: 500, high: 600) { _, _ in 540 }
+        let childSheet = try LandTests.sheet(child, 2, low: 500, high: 600) { _, _ in 545 }
+
+        let store = LandStore()
+        store.slots[parent] = LandSlot(parentSheet, steps: .init(), place: 0, born: 0)
+        // Publish warm child with GPU geometry only (`sheet == nil`).
+        store.slots[child] = LandSlot(key: child, low: childSheet.low, range: childSheet.range, parts: childSheet.parts, steps: .init(), place: 1, born: 0)
+
+        let offBefore = try #require(store.off(at: bern))
+        let expectedParentOff = LandGrid.nominal(Int(parent.level)) * LandTree.share
+        let expectedChildOff = LandGrid.nominal(Int(child.level)) * LandTree.share
+        #expect(abs(offBefore - expectedParentOff) < 0.01, "off(at:) must report parent error (\(expectedParentOff)) while child sheet is still nil, got \(offBefore)")
+
+        // Once the off-main LandSheet attaches, off(at:) reflects the child's finer accuracy.
+        store.slots[child]?.sheet = childSheet
+        let offAfter = try #require(store.off(at: bern))
+        #expect(abs(offAfter - expectedChildOff) < 0.01)
+    }
+
     // MARK: Piece 4 — Kept rendered ground pages (LZ4) + background prefetch
 
     /// `GroundMaker` caches rendered map pages on disk (LZ4) and unpacks them on a subsequent offline visit without fetching or decoding vector tiles.
