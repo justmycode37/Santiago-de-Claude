@@ -245,11 +245,14 @@ private struct PlaceCardInfo: View {
             Button { PlaceLinks.openInMaps(place) } label: { rowLabel(symbol: "map") { Text("Open in Apple Maps").foregroundStyle(Palette.accentInk) } }
                 .buttonStyle(.row)
         }
-        .task(id: [details.fee, details.about, AppText.language.code]) { foreign = PlaceNotes.foreign([details.fee, details.about]) }
+        .task(id: [details.fee, details.about, AppText.language.code]) {
+            let found = await PlaceNotes.foreign([details.fee, details.about])
+            if !Task.isCancelled { foreign = found }
+        }
     }
 
     @ViewBuilder private func fact(_ label: LocalizedStringKey, _ value: String, symbol: String) -> some View {
-        if !value.isEmpty { row(label, symbol: symbol) { Text(verbatim: value) } }
+        if !value.isEmpty { row(label, symbol: symbol) { PartsText(value) } }
     }
 
     private static func host(_ url: URL) -> String {
