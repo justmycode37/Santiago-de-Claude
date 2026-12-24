@@ -349,7 +349,7 @@ final class GroundMaker {
                     let task = Task.detached(priority: .utility) { [weak self] in
                         guard !Task.isCancelled else { return }
                         let saved = Self.packPage(rawCopy, into: cacheShelf, key: key)
-                        await MainActor.run {
+                        await MainActor.run { [weak self] in
                             self?.packTasks[id] = nil
                             if saved, self?.turn == turn { self?.cacheMissed.remove(key) }
                         }
