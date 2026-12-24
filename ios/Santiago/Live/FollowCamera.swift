@@ -24,15 +24,22 @@ final class FollowCamera {
     @ObservationIgnored private var aim: FollowCam.Aim?
     @ObservationIgnored private var bearing: Double?
     @ObservationIgnored private var zoomBias = 0.0
+    /// How close it is on this walk; nil until the next bend is known and the sheet has come to rest.
     @ObservationIgnored private var walkZoom: Double?
+    @ObservationIgnored private var insets = (now: UIEdgeInsets.zero, since: 0.0)
     @ObservationIgnored private var trustsCompass = true
     /// Started, and no position has come since.
     @ObservationIgnored private var isWaiting = false
     /// Fingers are zooming or tilting: the map is theirs until it rests.
     @ObservationIgnored private var held: (tiltFrom: Double, tilts: Bool)?
     @ObservationIgnored private var movedAt = 0.0
-    @ObservationIgnored private var isFlat: Bool { didSet { UserDefaults.standard.set(isFlat, forKey: Self.flatKey) } }
-    private static let flatKey = "santiago.follow.flat", tiltSlop = 16.0, restS = 0.25
+    @ObservationIgnored private var isFlat: Bool {
+        didSet {
+            UserDefaults.standard.set(isFlat, forKey: Self.flatKey)
+            if isFlat != oldValue { walkZoom = nil } // (tilted, more of the way is seen)
+        }
+    }
+    private static let flatKey = "santiago.follow.flat", tiltSlop = 16.0, restS = 0.25, settledS = 0.6
 
     init(app: AppModel) {
         self.app = app
@@ -99,7 +106,7 @@ final class FollowCamera {
         // (they are found: as quickly there as if they had been known at once)
         let first = first || (isWaiting && now != nil)
         guard let here = now ?? (isWaiting ? place() : nil) else { return }
-        if now != nil { isWaiting = false }
+        if isWaiting, now != nil { (isWaiting, walkZoom) = (false, nil) }
         if isHere != (now != nil) { isHere = now != nil }
         let free = max(0, view.size.height - app.map.insets.top - app.map.insets.bottom), below = free * (FollowCam.dotAt - 0.5)
         let zoom = zoom(here, below: below, above: free * 0.42, view)
@@ -124,7 +131,8 @@ final class FollowCamera {
         app.map.setCamera(center: center, zoom: z, heading: turn, pitch: pitch, duration: first ? FollowCam.firstS : FollowCam.easeS, curve: .linear, by: self)
     }
 
-    /// On foot as close as shows the next bend of the way, once: it does not go in and out from bend to bend.
+    /// On foot as close as shows the next bend of the way, once: it does not go in and out from bend to bend. Not while the sheet is on its way:
+    /// after Start it goes down first, and little of the map is free.
     private func zoom(_ here: Here, below: Double, above: Double, _ view: MapViewport) -> Double {
         guard !here.onRide else {
             walkZoom = nil
@@ -132,8 +140,11 @@ final class FollowCamera {
         }
         if let walkZoom { return walkZoom }
         let seen = FollowCam.ahead(below: below, above: above, height: view.size.height, zoom: FollowCam.walkZoom, latitude: here.position.latitude, pitch: isFlat ? 0 : FollowCam.pitch)
-        let z = FollowCam.walkZoom(bend: here.bend, seen: seen)
-        if isHere { walkZoom = z }
+        let z = FollowCam.walkZoom(bend: bend, seen: seen)
+        walkZoom = z
         return z
     }
 }
+        let time = CACurrentMediaTime()
+        if insets.now != app.map.insets { insets = (app.map.insets, time) }
+        guard let bend = here.bend, time - insets.since >= Self.settledS else { return FollowCam.walkZoom }
