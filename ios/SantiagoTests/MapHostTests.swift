@@ -46,6 +46,11 @@ struct MapHostTests {
         return what()
     }
 
+    /// A move in small steps: without a window the map does not glide, it is there at once.
+    private func onTheWay(_ way: ClosedRange<Double>, _ step: (Double) -> Void) async {
+        for at in stride(from: way.lowerBound, through: way.upperBound, by: 1) { step(at); try? await Task.sleep(for: .milliseconds(30)) }
+    }
+
     private func marker(_ id: String, _ at: CLLocationCoordinate2D = MapHostTests.hb, _ change: (inout MapMarker) -> Void = { _ in }) -> MapMarker {
         var m = MapMarker(id: id, coordinate: at, icon: .start)
         change(&m)
@@ -299,9 +304,9 @@ struct MapHostTests {
         // (as it begins to tilt, not when it has come to rest)
         var pitch: Double?
         world.heard = { [weak host] in pitch = pitch ?? host?.frame.pitch }
-        model.setCamera(pitch: 50, duration: 3, curve: .linear)
-        #expect(await until { host.frame.pitch > 49 && stop.nameSide != nil && world.signs.count == 2 })
+        await onTheWay(0...50) { model.setCamera(pitch: $0, duration: 0) }
         #expect(try #require(pitch) < 40)
+        #expect(await until { host.frame.pitch > 49 && stop.nameSide != nil && world.signs.count == 2 })
         #expect(await until { !host.view.credit.isHidden && world.reserved == [host.view.credit.frame] }, "nor over who the map is from")
         #expect(world.signs[0].area == stop.iconRect(at: .zero) && world.signs[1].area.minY >= world.signs[0].area.maxY - MapNameStyle.halo)
         #expect(world.signs.allSatisfy { $0.at.latitude == stop.seenAt.latitude && $0.at.longitude == stop.seenAt.longitude })
@@ -326,8 +331,7 @@ struct MapHostTests {
             headings.append(h)
             if east.nameSide != nil { named = named ?? h }
         }
-        model.setCamera(heading: 90, duration: 3, curve: .linear)
-        #expect(await until { named != nil && abs(host.frame.heading - 90) < 1 })
+        await onTheWay(0...90) { model.setCamera(heading: $0, duration: 0) }
         #expect(try #require(named) < 88)
         #expect(headings.contains { $0 > 5 && $0 < 45 }, "from the start on")
         host.world = nil
