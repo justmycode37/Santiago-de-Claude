@@ -287,7 +287,7 @@ private struct MapTopics: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: min(height, max(0, most - 56)))
+            .frame(height: min(height, max(0, most - 56)))
             .clipShape(RoundedRectangle(cornerRadius: 18))
         }
         .foregroundStyle(Palette.barText)

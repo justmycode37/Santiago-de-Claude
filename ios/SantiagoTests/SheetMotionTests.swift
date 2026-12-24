@@ -11,7 +11,7 @@ final class SheetMotionTests: XCTestCase {
         window = nil
     }
 
-    private struct Shown: View {
+    struct Shown: View {
         @Bindable var state: State
         @Observable final class State { var detent = SheetDetent.low; var isLeaving = false; var isGone = false }
         var body: some View {
