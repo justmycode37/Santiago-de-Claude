@@ -163,6 +163,7 @@ struct VehicleOutline: View {
     let frame: CGRect
     let screen: CGSize
     var up = ScreenEdge.top
+    var card = 0.0
     @State private var label = CGSize.zero
 
     private var colour: Color { mark.kind == .green ? yours : mark.misleads ? Palette.alert : mark.kind == .red ? Color(white: 0.78) : .white.opacity(0.7) }
@@ -179,7 +180,7 @@ struct VehicleOutline: View {
                 .accessibilityHidden(true)
             if !mark.text.isEmpty {
                 text.wordsOnPicture().onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
-                    .position(MarkLabel.place(label, over: frame, in: screen, up: up))
+                    .position(MarkLabel.place(label, over: frame, in: screen, up: up, card: card))
             }
         }
     }
@@ -206,12 +207,16 @@ enum MarkLabel {
     /// What the buttons at the top take.
     static let top = 122.0
 
-    /// `up`: the phone is held that way, and the app's buttons and card lie at other sides of what its holder sees.
-    static func place(_ size: CGSize, over f: CGRect, in screen: CGSize, up: ScreenEdge = .top) -> CGPoint {
-        let first = up == .top ? top : up == .bottom ? screen.height * 0.4 : 10
-        let left = up == .right ? top : up == .left ? screen.width * 0.4 : 10
-        let right = up == .right ? screen.width * 0.6 : up == .left ? screen.width - top : screen.width - 10
-        let above = f.minY - 6 - size.height, y = above >= first ? above : min(max(f.minY + 8, first), screen.height * 0.6)
+    /// `up`: the phone is held that way, and the app's buttons and its card, which takes `card` from the foot of the screen, lie at other sides
+    /// of what its holder sees.
+    static func place(_ size: CGSize, over f: CGRect, in screen: CGSize, up: ScreenEdge = .top, card: Double = 0) -> CGPoint {
+        let foot = card + 10
+        let first = up == .top ? top : up == .bottom ? foot : 10
+        let left = up == .right ? top : up == .left ? foot : 10
+        let right = screen.width - (up == .right ? foot : up == .left ? top : 10)
+        let above = f.minY - 6 - size.height
+        var y = above >= first ? above : min(max(f.minY + 8, first), screen.height * 0.6)
+        if up == .top { y = min(y, max(first, screen.height - foot - size.height)) }
         let x = min(max(f.minX, left), max(left, right - size.width))
         return CGPoint(x: x + size.width / 2, y: y + size.height / 2)
     }
@@ -223,6 +228,7 @@ struct SignOutline: View {
     let frame: CGRect
     let screen: CGSize
     var up = ScreenEdge.top
+    var card = 0.0
     let dims: Bool
     @State private var label = CGSize.zero
 
@@ -251,7 +257,7 @@ struct SignOutline: View {
             .background(.black.opacity(0.74), in: Capsule())
             .wordsOnPicture()
             .onGeometryChange(for: CGSize.self, of: \.size) { label = $0 }
-            .position(MarkLabel.place(label, over: frame, in: screen, up: up))
+            .position(MarkLabel.place(label, over: frame, in: screen, up: up, card: card))
         }
         .accessibilityHidden(true) // (Scan's card and the guidance say it)
     }

@@ -157,6 +157,8 @@ struct ARLiveView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var torch = false
     @State private var picked: PhotosPickerItem?
+    /// Where the card at the bottom begins, from the top of the screen.
+    @State private var cardTop: Double?
     /// The plain camera, without ARKit.
     @State private var plain = !ARCameraView.isSupported
     /// Another one starts the camera afresh.
@@ -171,7 +173,7 @@ struct ARLiveView: View {
             GeometryReader { geo in
                 // (laid out upright for whoever holds the phone, then turned with it: outlines on what they mark, words and arrows upright)
                 let size = store.up.upright(geo.size)
-                marks(ScreenFit(picture: store.pictureSize, screen: size), in: size)
+                marks(ScreenFit(picture: store.pictureSize, screen: size), in: size, card: cardTop.map { max(0, geo.size.height - $0) } ?? 0)
                     .frame(width: size.width, height: size.height)
                     .rotationEffect(.degrees(store.up.degrees))
                     .position(x: geo.size.width / 2, y: geo.size.height / 2)
@@ -186,6 +188,7 @@ struct ARLiveView: View {
                 if let n = store.notice { NoticePill(text: n).transition(.opacity.combined(with: .move(edge: .bottom))) }
                 Group { if store.isScan { ScanCard(sheet: store.sheet, retry: store.retryDepartures, open: show) } else { guidance } }
                     .frame(maxWidth: 520)
+                    .onGeometryChange(for: Double.self) { $0.frame(in: .global).minY } action: { cardTop = $0 }
             }
             .padding(.horizontal, 12)
             .padding(.top, 8)
@@ -246,12 +249,12 @@ struct ARLiveView: View {
 
     // MARK: On the picture
 
-    @ViewBuilder private func marks(_ fit: ScreenFit?, in size: CGSize) -> some View {
+    @ViewBuilder private func marks(_ fit: ScreenFit?, in size: CGSize, card: Double) -> some View {
         ZStack {
             if let fit {
-                if let s = store.sign, store.vehicles.isEmpty || !typeSize.isAccessibilitySize { SignOutline(mark: s, frame: fit.rect(s.box), screen: size, up: store.up, dims: store.isScan).offset(offset(store.signShift, fit)) }
+                if let s = store.sign, store.vehicles.isEmpty || !typeSize.isAccessibilitySize { SignOutline(mark: s, frame: fit.rect(s.box), screen: size, up: store.up, card: card, dims: store.isScan).offset(offset(store.signShift, fit)) }
                 ForEach(store.vehicles) { v in
-                    VehicleOutline(mark: v, frame: fit.rect(v.box), screen: size, up: store.up)
+                    VehicleOutline(mark: v, frame: fit.rect(v.box), screen: size, up: store.up, card: card)
                         .animation(still ? nil : .smooth(duration: 0.3), value: v)
                         .transition(.opacity)
                 }
