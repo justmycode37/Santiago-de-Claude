@@ -94,8 +94,8 @@ stairs, escalators and lifts, from coach to coach, with its line on the map. `Mo
 knows to its doors; `JourneyStore.walkThroughStations` does so in the background, the chosen journey first, and the list never waits for it. Until then, and wherever
 the model has no way, the engine's walk stands. A followed trip has it as well, also where it comes after the start ([live.md](live.md)).
 
-Where a platform has moved, `reroute` waits four seconds for the model, which may have to be fetched first. Then the engine's walk stands in, on the map too, until
-the model's way comes.
+The live times never wait for a walk: where a platform has moved, its way is worked out beside them (`rerouteBeside`), one round after the other. `reroute` waits four seconds for the model,
+which may have to be fetched first. Then the engine's walk stands in, on the map too, until the model's way comes.
 
 ## Swapping, lengths of time
 

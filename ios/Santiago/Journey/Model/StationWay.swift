@@ -150,7 +150,7 @@ nonisolated extension Kante_V1_Walk {
 nonisolated extension JourneyTimeline {
     /// The engine's walk to another platform on the journey too, which the map draws. (One from where the traveller is has its own line there.)
     mutating func takeEngineWalk(_ walk: Kante_V1_Walk, for i: Int) {
-        guard steps.indices.contains(i), steps[i].reroute == nil, steps[i].walks.count == 1, let p = JourneyStations.part(ofStep: i, in: self),
+        guard steps.indices.contains(i), steps[i].reroute == nil, steps[i].walks.count == 1, WalkParts(walk) != nil, let p = JourneyStations.part(ofStep: i, in: self),
               let old = journey.parts[p].walk else { return }
         var walk = walk
         walk.kind = old.kind

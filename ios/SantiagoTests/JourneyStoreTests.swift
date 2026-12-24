@@ -20,6 +20,8 @@ final class JourneyStoreTests: XCTestCase {
         var share: () throws -> Kante_V1_SharedJourney = { throw KanteError(reason: .down) }
         var now = Date(kante: Fx.noon)
         var walkGeometry = ""
+        /// An answer to a walk waits for this where it is set.
+        var walkGate: Gate?
         /// An answer to a plan waits for this where it is set.
         var gate: Gate?
         var isOnline = true
@@ -32,7 +34,7 @@ final class JourneyStoreTests: XCTestCase {
                               await self.gate?.wait()
                               return try answer.get()
                           },
-                          walk: { _ in self.lock.withLock { self._walks += 1 }; return .with { $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry } },
+                          walk: { _ in self.lock.withLock { self._walks += 1 }; await self.walkGate?.wait(); return .with { $0.durationS = 240; $0.distanceM = 300; $0.geometry = self.walkGeometry } },
                           trip: { try self.trip($0) }, saveShare: { _ in .with { $0.id = "Ab3dE6fG9h" } }, share: { _ in
                               await self.gate?.wait()
                               return try self.share()
@@ -108,7 +110,7 @@ final class JourneyStoreTests: XCTestCase {
         ])
     }
     /// The train goes from another platform, which the timetable has at the very same spot.
-    private func trainLeaves(from label: String) async throws {
+    private func trainLeaves(from label: String, waits: Bool = true) async throws {
         let ride = try XCTUnwrap(store.timeline?.rides.first), call = ride.from
         engine.trip = { r in
             .with {
@@ -120,12 +122,14 @@ final class JourneyStoreTests: XCTestCase {
         }
         engine.now += 80
         await store.poll()
+        if waits { await store.walked() }
     }
 
     /// The model of the station has to be fetched and does not come: the engine's walk to the new platform takes over, on the map too, until it does.
     func testTheEnginesWalkTakesOverWhileAStationLoads() async throws {
         let gate = Gate()
         store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
+        store.stationS = 0.05
         answer(fromBern)
         await plan()
         engine.walkGeometry = Polyline.encode([.init(latitude: 46.9461, longitude: 7.4391), .init(latitude: 46.9470, longitude: 7.4380), .init(latitude: 46.9488, longitude: 7.4391)])
@@ -141,6 +145,29 @@ final class JourneyStoreTests: XCTestCase {
         for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(store.timeline?.steps[0].isStations, true, "it has come")
         XCTAssertEqual(store.timeline?.steps[0].walkS.map { Int32($0) }, store.journey(id: "a")?.parts[0].walk?.durationS)
+    }
+
+    /// The engine is slow with a walk: the live times go on, and the walk is asked for anew where the platform has moved again meanwhile.
+    func testTheLiveTimesDoNotWaitForAWalk() async throws {
+        let gate = Gate()
+        engine.walkGate = gate
+        engine.walkGeometry = Polyline.encode([.init(latitude: 46.9461, longitude: 7.4391), .init(latitude: 46.9470, longitude: 7.4380), .init(latitude: 46.9488, longitude: 7.4391)])
+        answer(fromBern)
+        await plan()
+        try await trainLeaves(from: "3", waits: false)
+        XCTAssertEqual(store.timeline?.rides.first?.from.quay.label, "3")
+        XCTAssertFalse(store.asking)
+        for _ in 0..<100 where engine.walks < 1 { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(engine.walks, 1)
+        try await trainLeaves(from: "5", waits: false)
+        XCTAssertEqual(store.timeline?.rides.first?.from.quay.label, "5", "the walk to 3 is still being asked for")
+        XCTAssertEqual(engine.walks, 1, "one round after the other")
+        await gate.open()
+        await store.walked()
+        XCTAssertEqual(engine.walks, 2, "and the walk to 5")
+        XCTAssertEqual(store.journey(id: "a")?.parts[0].walk?.durationS, 240)
+        try await trainLeaves(from: "5")
+        XCTAssertEqual(engine.walks, 2, "nothing has moved")
     }
 
     /// The way through a 3D station comes beside the list, onto the journey the map and the followed trip take, and is there at once after a new plan.
@@ -169,31 +196,6 @@ final class JourneyStoreTests: XCTestCase {
         let three = try XCTUnwrap(store.timeline?.steps[0].lines.last?.last)
         XCTAssertEqual(store.timeline?.steps[0].isStations, true)
         XCTAssertGreaterThan(OutsideModel.distanceM(one, three), 10, "the way to platform 3")
-    }
-
-    /// A model that takes minutes to come: the live times and the engine's walk do not wait for it, and its way is taken once it is there.
-    func testAMovedPlatformDoesNotWaitForTheStationsModel() async throws {
-        let bern = CLLocationCoordinate2D(latitude: 46.9488, longitude: 7.4391), gate = Gate()
-        store = newStore { key in await gate.wait(); return try StationWayTests.madeUp(key) }
-        store.stationS = 0.05
-        let ride = Fx.ride("ic", line: Fx.ic, headsign: "Zürich HB", from: Fx.call(1, "Bern", id: "st:Parentch:1:sloid:7000", label: "1", dep: Fx.at(10), pos: bern),
-                           to: Fx.call(5, "Nowhere", id: "st:Parentch:1:sloid:99999", arr: Fx.at(60)))
-        answer(Fx.journey("a", [Fx.walk(.access, dep: Fx.at(0), arr: Fx.at(9), from: .init(latitude: 46.9461, longitude: 7.4391), to: bern), ride]))
-        await plan()
-        let calls = try XCTUnwrap(store.timeline?.rides.first?.legs.first)
-        engine.trip = { r in
-            .with {
-                ($0.tripID, $0.serviceDate, $0.liveInfo.state, $0.calls) = (r.id, r.date, .observed, [calls.from, calls.to])
-                ($0.calls[0].live, $0.calls[0].quay.label, $0.calls[0].quay.pos) = (true, "3", Kante_V1_Coord(CLLocationCoordinate2D(latitude: 46.9487, longitude: 7.4391)))
-            }
-        }
-        await store.poll()
-        XCTAssertEqual(store.timeline?.rides.first?.from.quay.label, "3")
-        XCTAssertEqual(engine.walks, 1, "the engine's walk")
-        XCTAssertEqual(store.timeline?.steps[0].isStations, false)
-        await gate.open()
-        for _ in 0..<100 where store.timeline?.steps[0].isStations != true { try? await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertEqual(store.timeline?.steps[0].isStations, true)
     }
 
     /// "Start" before the station's model has answered: the page keeps the followed trip's walk until that has the way, and takes it from there.
@@ -752,10 +754,12 @@ final class JourneyStoreTests: XCTestCase {
             }
         }
         await store.poll()
+        await store.walked()
         XCTAssertEqual(store.timeline?.rides.first?.from.expectedDep, Fx.at(15))
         XCTAssertEqual(store.timeline.map { UInt32($0.end) }, Fx.at(71))
         XCTAssertEqual(engine.walks, 1, "the walk to the platform that moved")
         await store.poll()
+        await store.walked()
         XCTAssertEqual(engine.walks, 1, "once")
         XCTAssertNil(store.stale(offline: false))
         engine.now += 80

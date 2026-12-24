@@ -210,6 +210,9 @@ final class JourneyStore {
     @ObservationIgnored private var fareless: Set<String> = []
     @ObservationIgnored private var news: LiveNews?
     @ObservationIgnored private var walks: WalkWatch?
+    /// Routes its walks again, beside the live times; and there are newer ones since it looked at them.
+    @ObservationIgnored private var walkTask: Task<Void, Never>?
+    @ObservationIgnored private var hasMoved = false
     /// The ways through the 3D stations that are known, and the round that asks for the others.
     @ObservationIgnored private var stationWays: [StationAsk: StationWay] = [:]
     /// So long a walk with a moved platform waits for the station's own way (s).
@@ -726,7 +729,9 @@ final class JourneyStore {
     }
     private func stopLive() {
         liveTask?.cancel()
+        walkTask?.cancel()
         (liveTask, liveID, news, walks, asking) = (nil, nil, nil, nil, false)
+        (walkTask, hasMoved) = (nil, false)
         liveRound += 1
     }
     private var isOnShow: Bool { UIApplication.shared.applicationState == .active && isOpen }
@@ -735,7 +740,7 @@ final class JourneyStore {
         app.path.contains { route in switch route { case .journeys, .journeyDetail, .tracking: return true; default: return false } }
     }
 
-    /// Asks once for the trips of the journey on show, puts them on it, and routes the walks again that they move.
+    /// Asks once for the trips of the journey on show and puts them on it. The walks that they move are routed again beside it (`walked`).
     func poll() async {
         guard !asking, let id = liveID, id != followedID.map({ aliases[$0] ?? $0 }), let t = timelines[id] else { return }
         let asks = t.toAsk(now: now().timeIntervalSince1970)
@@ -759,9 +764,30 @@ final class JourneyStore {
         t.applyLiveTimes(now: at.timeIntervalSince1970)
         timelines[id] = t
         if let said = news?.changes(t.rides, now: at), !said.isEmpty { AccessibilityNotification.Announcement(said.joined(separator: " ")).post() }
-        await reroute(id)
-        if round == liveRound, let t = timelines[id] { saved.extend(t.toKeep(shown(t), bySender: sharedBySender != nil), now: now()) }
+        keepSaved(id)
+        rerouteBeside(id)
     }
+    /// (a saved journey that ends later now is kept for as long)
+    private func keepSaved(_ id: String) {
+        if let t = timelines[id] { saved.extend(t.toKeep(shown(t), bySender: sharedBySender != nil), now: now()) }
+    }
+
+    /// The live times never wait for a walk: those are routed one round after the other, once more where something has moved meanwhile.
+    private func rerouteBeside(_ id: String) {
+        hasMoved = true
+        guard walkTask == nil else { return }
+        let round = liveRound
+        walkTask = Task { [weak self] in
+            while let self, round == liveRound {
+                guard hasMoved else { return walkTask = nil }
+                hasMoved = false
+                await reroute(id)
+                if round == liveRound { keepSaved(id) }
+            }
+        }
+    }
+    /// Waits for the walks that are routed again.
+    func walked() async { await walkTask?.value }
 
     // MARK: Through the 3D stations
 
@@ -874,15 +900,21 @@ final class JourneyStore {
         let rest = due.filter { timelines[id]?.steps[$0].isStations != true }
         guard !rest.isEmpty, let t = timelines[id] else { return }
         let options = walkOptions, engine = engine, round = liveRound
+        let asked = Dictionary(uniqueKeysWithValues: rest.compactMap { i in t.walkRequest(i, options: options).map { (i, $0) } })
         let answers = await withTaskGroup(of: (Int, Kante_V1_Walk?).self) { group in
-            for i in rest { if let r = t.walkRequest(i, options: options) { group.addTask { (i, try? await engine.walk(r)) } } }
+            for (i, r) in asked { group.addTask { (i, try? await engine.walk(r)) } }
             var out: [(Int, Kante_V1_Walk?)] = []
             for await x in group { out.append(x) }
             return out
         }
         guard round == liveRound, var t = timelines[id] else { return }
-        // (a station's own way that came meanwhile stays)
-        for (i, w) in answers where !t.steps[i].isStations { walks?.answered(i, w, in: &t, speed: Double(options.walkSpeed)) }
+        // (a station's own way that came meanwhile stays, and a walk whose platform has moved again is another one)
+        for (i, w) in answers where !t.steps[i].isStations {
+            guard let ask = asked[i], let current = t.walkRequest(i, options: options), current.from == ask.from, current.to == ask.to else { continue }
+            walks?.answered(i, w, in: &t, speed: Double(options.walkSpeed))
+            // (there is another time for the change since it was asked for)
+            if current.limitS != ask.limitS { walks?.askAgain(i) }
+        }
         settle([], of: id, in: &t)
     }
 
