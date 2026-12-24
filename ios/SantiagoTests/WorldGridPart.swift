@@ -18,6 +18,9 @@ final class GridPart: WorldPart, WorldGround {
     }
 
     func height(at p: CLLocationCoordinate2D) -> Double? { level }
+    /// How far off it may be at a place; nil: nowhere.
+    var isOff: ((CLLocationCoordinate2D) -> Double)?
+    func off(at p: CLLocationCoordinate2D) -> Double? { isOff?(p) ?? 0 }
     var version: Int { 0 }
     func bind(_ encoder: any MTLRenderCommandEncoder) {}
 

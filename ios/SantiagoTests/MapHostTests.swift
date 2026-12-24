@@ -100,7 +100,7 @@ struct MapHostTests {
         let world = World("one"), map = host.view.map, model = model
         // (asked for the fifth time it is there; until then the map has to be awake)
         var wasAwake = true
-        world.asked = { n in
+        world.whenAsked = { n in
             wasAwake = wasAwake && !model.isAsleep && !map.isHidden
             world.whole = n >= 5
         }
@@ -134,7 +134,7 @@ struct MapHostTests {
     @Test func aNewPlaceIsWaitedForAnew() async {
         let world = World("one"), host = host
         world.whole = false
-        world.asked = { n in if n == 20 { Task { host.open(at: Self.c(7.44, 46.95)); host.isDrawn = true } } }
+        world.whenAsked = { n in if n == 20 { Task { host.open(at: Self.c(7.44, 46.95)); host.isDrawn = true } } }
         host.world = world
         host.isDrawn = true
         model.in3D = true
@@ -298,19 +298,52 @@ struct MapHostTests {
         #expect(world != nil && s.host.world === world, "somebody has looked at it")
     }
 
-    /// The real one, over a map that is open, with the phone in the pocket: whatever comes, no frame is asked for.
-    @Test func theWorldAsksForNoFrameInTheBackground() throws {
+    /// The real one, over a map that is open, with the phone in the pocket: whoever wants one, the map, the vehicles, the names or a part of the world, no frame is asked for.
+    @Test func theWorldAsksForNoFrameInTheBackground() async throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
-        let world = try #require(WorldMap(host, device: device))
-        func all() -> [Int] {
-            let steps: [() -> Void] = [{ world.shapesChanged() }, { world.behind(false) }, { world.asleep(false) }, { world.themeChanged(MapTheme(dark: true, satellite: false, textScale: 1, strong: false)) }]
-            return steps.map { let was = world.asks; $0(); return world.asks - was }
+        let world = try #require(WorldMap(host, device: device)), traffic = Self.train()
+        world.renderer.blend = 1
+        var signs = 0.0
+        func all() async -> [Int] {
+            let steps: [() -> Void] = [
+                { world.shapesChanged() }, { world.behind(false) }, { world.asleep(false) }, { world.themeChanged(MapTheme(dark: true, satellite: false, textScale: 1, strong: false)) },
+                { world.drive(traffic, now: true) }, { signs += 1; world.laidOut([WorldSign(at: Self.hb, area: CGRect(x: 0, y: 0, width: signs, height: 9))], reserved: []) },
+            ]
+            var asked = steps.map { let was = world.asks; $0(); return world.asks - was }
+            // (a part of the world is heard a moment later, and perhaps one whose programs have just been made with it)
+            let was = world.asks
+            world.renderer.wantsFrame()
+            await withCheckedContinuation { go in DispatchQueue.main.async { go.resume() } }
+            asked.append(min(1, world.asks - was))
+            return asked
         }
-        #expect(all() == [1, 1, 1, 1])
+        #expect(await all() == [1, 1, 1, 1, 1, 1, 1])
         model.isBehind = true
-        #expect(all() == [0, 0, 0, 0])
+        #expect(await all() == [0, 0, 0, 0, 0, 0, 0])
         model.isBehind = false
-        #expect(all() == [1, 1, 1, 1])
+        #expect(await all() == [1, 1, 1, 1, 1, 1, 1])
+    }
+    private static func train() -> Traffic {
+        let t = Traffic()
+        t.begin(round: hb)
+        t.add([Traffic.Coach(height: 4)])
+        return t
+    }
+
+    /// Behind another page the world asks for the frames of its first picture, and what drives asks for none.
+    @Test func behindAnotherPageTheVehiclesAskForNoFrame() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let world = try #require(WorldMap(host, device: device)), traffic = Self.train()
+        world.renderer.blend = 1
+        func asked(_ step: () -> Void) -> Int { let was = world.asks; step(); return world.asks - was }
+        #expect(asked { world.drive(traffic, now: true) } == 1)
+        model.isCovered = true
+        world.behind(true)
+        #expect(await until { asked { world.drive(traffic, now: true) } == 0 })
+        let was = world.asks
+        world.renderer.wantsFrame()
+        #expect(await until { world.asks > was })
+        #expect(asked { world.drive(traffic, now: true) } == 0)
     }
 
     /// The phone is locked while the map is drawn behind another page (a followed trip may keep the app going): that ends at once, a place that comes then draws nothing
@@ -500,6 +533,12 @@ struct MapHostTests {
         func land(at c: CLLocationCoordinate2D) -> Double? { looks += 1; return sea }
         func up(_ sea: Double) -> Double { sea * blend }
         var isSeen: Bool { blend > 0 }
+        var drives = 0.0, takes = false, driven: (coaches: [Traffic.Coach], vehicles: Int, zero: LocalFrame)?
+        func drive(_ t: Traffic, now: Bool) { driven = (t.coaches, t.vehicles.count, t.zero); drove() }
+        var drove: () -> Void = {}
+        /// What the ways' heights are, when they are known, and the metres that were asked for.
+        var ways: WayHeights?, asked: [Double] = []
+        func heights(of ride: RideWay, near metres: Double) -> RideHeights? { asked.append(metres); return ways.map { RideHeights(ride, now: $0) } }
         var land: (CLLocationCoordinate2D) -> Bool = { _ in false }
         func isHidden(_ c: CLLocationCoordinate2D, above: Double) -> Bool { land(c) }
         var labels: [CGRect] = [], signs: [WorldSign] = [], reserved: [CGRect] = []
@@ -510,8 +549,8 @@ struct MapHostTests {
         var flights: [(to: CLLocationCoordinate2D, takes: Double)] = [], sleeps: [Bool] = []
         func fly(to c: CLLocationCoordinate2D, takes: Double, evenly: Bool) { flights.append((c, takes)) }
         func asleep(_ now: Bool) { sleeps.append(now) }
-        var whole = true, asks = 0, asked: (Int) -> Void = { _ in }, behinds: [Bool] = []
-        var isWhole: Bool { asks += 1; asked(asks); return whole }
+        var whole = true, asks = 0, whenAsked: (Int) -> Void = { _ in }, behinds: [Bool] = []
+        var isWhole: Bool { asks += 1; whenAsked(asks); return whole }
         func behind(_ now: Bool) { behinds.append(now) }
         /// Made anew for each style, as the real one, unless the test brings its own.
         var sight: MLNStyleLayer?, hasSight = false

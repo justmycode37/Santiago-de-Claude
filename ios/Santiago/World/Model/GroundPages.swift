@@ -16,6 +16,8 @@ nonisolated struct GroundPages: Sendable {
     static let reach = 16
     static let window = reach * 2
     static let levels = last - first + 1
+    /// So many levels coarser is what comes in the place of a page that cannot be had.
+    static let stead = 2
     /// Seconds a page takes to show.
     static let fade = 0.25
 
@@ -52,6 +54,8 @@ nonisolated struct GroundPages: Sendable {
     private(set) var lacking = 0
     /// Grows while there are more pages wanted than layers: everything a little less sharp, instead of something missing.
     private(set) var strain = 1.0
+    /// The last one that was too little for this view, and how many pages were wanted just above it.
+    private var tight = (strain: 0.0, wanted: 0, view: SIMD8<Double>.zero)
     /// Metres from the eye within which level 0 would be wanted sharper, in this frame.
     private(set) var near = 0.0
     /// A page is still fading in.
@@ -64,7 +68,7 @@ nonisolated struct GroundPages: Sendable {
     /// The finest level of a page that is there, counted from `first`: the table is filled down to it, and nobody looks further.
     private(set) var finest = 0
     private var version = 0
-    private var stack: [TileKey] = [], missing: [TileKey] = []
+    private var stack: [TileKey] = [], missing: [TileKey] = [], empty: [TileKey] = []
     /// There are pages of another look.
     private var isMixed = false
 
@@ -91,6 +95,7 @@ nonisolated struct GroundPages: Sendable {
         wishes.removeAll(keepingCapacity: true)
         (wanted, bare, moving) = (0, 0, false)
         missing.removeAll(keepingCapacity: true)
+        empty.removeAll(keepingCapacity: true)
         near = Self.distance(frame, sharp: sharp * strain)
         let near = near, eye = frame.eye, anchor = frame.anchor
         let n = Double(1 << Self.first)
@@ -111,11 +116,11 @@ nonisolated struct GroundPages: Sendable {
             if !splits, !(home[k].map { layers[$0]!.born.map { frame.time - $0 >= Self.fade } ?? false } ?? false) { missing.append(k) }
             if let i = home[k] {
                 layers[i]!.used = count
-                if let b = layers[i]!.born { if frame.time - b < Self.fade { moving = true; hold(k, count) } } else if !hold(k, count) { bare += 1 }
+                if let b = layers[i]!.born { if frame.time - b < Self.fade { moving = true; hold(k, count) } } else if !hold(k, count) { empty.append(k) }
                 // (another look: there is something to be seen, so the nearest first)
                 if layers[i]!.look != look(of: k) { wishes.append(Wish(key: k, rank: TileQueue.rank(away: away))) }
             } else {
-                if !hold(k, count) { bare += 1 }
+                if !hold(k, count) { empty.append(k) }
                 wishes.append(Wish(key: k, rank: TileQueue.rank(away: away) * (isGround ? 0.05 : 1)))
             }
         }
@@ -128,12 +133,31 @@ nonisolated struct GroundPages: Sendable {
         }
         wishes.sort { $0.rank < $1.rank }
         // No layer is free, and all that could go is still seen: only those are made that take the place of what is seen there itself, and that makes room for the others.
-        lacking = wishes.count
-        if lacking > 0, !layers.indices.contains(where: { layers[$0].map { $0.used < count && ($0.held < count || falls($0.key)) } ?? true }) {
-            wishes.removeAll { w in !layers.contains { $0.map { $0.held == count && Self.isUnder($0.key, w.key) } ?? false } }
+        (lacking, bare) = (wishes.count, empty.count)
+        if let last = wishes.last?.rank {
+            if !layers.indices.contains(where: { layers[$0].map { $0.used < count && ($0.held < count || falls($0.key)) } ?? true }) {
+                wishes.removeAll { w in !layers.contains { $0.map { $0.held == count && Self.isUnder($0.key, w.key) } ?? false } }
+            } else {
+                // (a picture that cannot be had: after all the others something a little coarser, instead of a hole down to the coarsest)
+                for k in empty where Int(k.level) - Self.stead >= Self.first {
+                    let up = Self.parent(k, up: Self.stead)
+                    if home[up] == nil, !nothing.contains(up), !wishes.contains(where: { $0.key == up }) { wishes.append(Wish(key: up, rank: last)) }
+                }
+            }
         }
+        // (there is room for all that is wanted, but what is still seen keeps it, and nothing that is missing could take its place: that would stay so until the map moves)
+        let isLocked = lacking > 0 && wishes.isEmpty && !moving
         let load = Double(wanted) / Double(layers.count)
-        if load > 1 { strain = min(4, strain * 1.03); moving = moving || strain < 4 } else if load < 0.75, strain > 1 { strain = max(1, strain * 0.99) }
+        let view = SIMD8(eye.x, eye.y, eye.z, anchor.x, anchor.y, frame.bearing, frame.pitch, frame.zoom)
+        if view != tight.view { tight = (0, 0, view) }
+        if load > 1 || isLocked {
+            (tight.strain, tight.wanted) = (strain, 0)
+            strain = min(4, strain * 1.03)
+            moving = moving || strain < 4
+        } else if load < 0.75, strain > 1, lacking == 0 {
+            // (not back to where it was too much, or a map at rest would go to and fro between the two; but if less is wanted by now, the land being better known, it is tried again)
+            if strain * 0.99 > tight.strain { strain = max(1, strain * 0.99) } else if tight.wanted == 0 { tight.wanted = wanted } else if tight.wanted != wanted { tight.strain = 0 }
+        }
     }
 
     /// What is seen where a page is missing or still fades in, the next one above it that is there, is the last to go.

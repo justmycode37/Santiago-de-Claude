@@ -38,6 +38,16 @@ enum WorldScenes {
         "world-open": { app, at in await open(app, at) },
         // (the same, and the map moves on for 4 s from then on, some 300 points to the north and to the east and round by 20°)
         "world-open-moving": { app, at in await open(app, at, moves: true) },
+        // Now lies still while the world is made behind it: how many frames that gets, and how long the main thread stands still for them. In the log, second by second.
+        "world-quiet": { app, _ in
+            app.page = .now
+            var said: [String] = []
+            for _ in 0..<8 {
+                let was = renderer(app)?.gpu.ring.frame ?? 0, ticks = await NowScroll.run(isStill: true)
+                said.append("\((renderer(app)?.gpu.ring.frame ?? 0) - was) of the world, main: \(ticks)\(app.map.isAsleep ? ", asleep" : "")")
+            }
+            Logger(subsystem: "app.omniroute.santiago", category: "World").notice("QUIET \(said.joined(separator: " | "), privacy: .public)")
+        },
         // Now is scrolled while the world is made behind it, and once more when that is long done: the frames of both, in the log.
         "world-behind": { app, _ in
             app.page = .now
@@ -53,6 +63,23 @@ enum WorldScenes {
             NamePart.isOff = true
             await meter(app, at)
         },
+        // The live vehicles there; and what they cost while the map turns round and while it stands, drawn by the map and by the world (picture after 60 s).
+        "world-traffic": { app, at in await show(app, at, isLive: true) },
+        // The same for a film: from 10 s on it is pushed quickly to and fro four times, then laid flat and tilted again twice.
+        "world-traffic-pan": { app, at in
+            await show(app, at, isLive: true)
+            try? await Task.sleep(for: .seconds(8))
+            let c = camera(at)
+            for i in 1...8 {
+                app.map.setCamera(center: LiveGeo.offset(c.center, east: i % 2 == 1 ? 250 : 0, north: i % 2 == 1 ? 60 : 0), duration: 0.7)
+                try? await Task.sleep(for: .seconds(0.9))
+            }
+            for i in 1...4 {
+                app.map.setCamera(pitch: i % 2 == 1 ? 0 : c.pitch, duration: 0.8)
+                try? await Task.sleep(for: .seconds(2))
+            }
+        },
+        "world-traffic-meter": { app, at in await trafficMeter(app, at) },
         // Whether MapLibre keeps its tiles while the world covers them: hides the flat map for 2 s and shows it again, by the zoom its
         // layers begin at as the app does, then by their visibility. What it loads and parses anew for that (picture after 20 s).
         "world-hide": { app, at in
@@ -88,7 +115,7 @@ enum WorldScenes {
         let c = camera(at), wait = at.split(separator: ",").dropFirst(5).first.flatMap { Double($0) } ?? 6
         app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: c.pitch, duration: 0)
         try? await Task.sleep(for: .seconds(wait))
-        let host = app.map.hostView(), wasAsleep = app.map.isAsleep, began = CACurrentMediaTime()
+        let host = app.map.hostView(), wasAsleep = app.map.isAsleep, stalls = Stalls(), began = CACurrentMediaTime()
         app.page = .map
         if moves {
             let up = 300 / (512 * pow(2, c.zoom)) * 360
@@ -112,6 +139,7 @@ enum WorldScenes {
             }
             try? await Task.sleep(for: .milliseconds(4))
         }
+        Logger(subsystem: "app.omniroute.santiago", category: "Stages").notice("main thread after the tap: \(stalls.end(), privacy: .public)")
         label(host)
         note.text = "opened after \(wait) s, \(wasAsleep ? "asleep" : "awake")\n" + came.joined(separator: "\n")
         Logger(subsystem: "app.omniroute.santiago", category: "World").notice("OPENED after \(wait) s, \(wasAsleep ? "asleep" : "awake", privacy: .public): \(came.joined(separator: ", "), privacy: .public); most \(most.app) MB, graphics \(most.graphics) MB")
@@ -139,6 +167,40 @@ enum WorldScenes {
         func said(_ v: [Double]) -> String { [0.5, 0.95, 0.99].map { String(format: "%.3f", WorldNumbers.share(v, $0) * 1000) }.joined(separator: " / ") + String(format: " ms, mean %.3f", v.reduce(0, +) / Double(max(1, v.count)) * 1000) }
         let written = "names " + said(names.map(\.busy)) + "\n  by the clock " + said(names.map(\.wall))
         note.text = text(n) + "\n" + written + "\n" + own.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key) " + String(format: "%.2f", $0.value / frames * 1000) }.joined(separator: ", ")
+    }
+
+    private static func trafficMeter(_ app: AppModel, _ at: String) async {
+        await show(app, at, isLive: true)
+        label(app.map.hostView())
+        note.frame.size.height = 230
+        for _ in 0..<40 where LiveScenes.vehicles?.vehicles.isEmpty != false { try? await Task.sleep(for: .milliseconds(250)) }
+        try? await Task.sleep(for: .seconds(12))
+        guard let r = renderer(app) else { return }
+        let c = camera(at)
+        var lines: [String] = []
+        for isOff in [true, false] {
+            TrafficPart.isOff = isOff
+            app.map.hostView().heightsChanged()
+            try? await Task.sleep(for: .seconds(1.5))
+            for isTurning in [true, false] {
+                r.numbers = WorldNumbers()
+                r.numbers.on = true
+                _ = MapCost.take()
+                let busy = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), began = CACurrentMediaTime()
+                for i in 1...2 {
+                    if isTurning { app.map.setCamera(heading: c.heading + Double(i) * 180, duration: 3, curve: .linear) }
+                    try? await Task.sleep(for: .seconds(3))
+                }
+                let n = r.numbers, took = CACurrentMediaTime() - began, own = MapCost.take(), frames = Double(max(1, n.cpu.count))
+                r.numbers.on = false
+                let all = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - busy) / 1e6
+                func share(_ v: [Double]) -> String { [0.5, 0.95].map { String(format: "%.1f", WorldNumbers.share(v, $0) * 1000) }.joined(separator: "/") }
+                lines.append("\(isOff ? "MAP" : "WORLD") \(isTurning ? "turning" : "at rest") \(n.cpu.count) frames in " + String(format: "%.1f s, main %.0f ms a second", took, all / took)
+                    + (isTurning ? String(format: ", %.2f a frame", all / frames) : "") + "\n  gpu \(share(n.gpu)) world cpu \(share(n.cpu)) ms, "
+                    + own.filter { $0.key.hasPrefix("v ") }.sorted { $0.key < $1.key }.map { "\($0.key) " + String(format: "%.0f", $0.value * 1000 / took) }.joined(separator: ", ") + " ms/s")
+            }
+        }
+        note.text = "\(LiveScenes.vehicles?.vehicles.count ?? 0) vehicles known\n" + lines.joined(separator: "\n")
     }
 
     private static func text(_ n: WorldNumbers) -> String {
@@ -170,9 +232,9 @@ enum WorldScenes {
     private static let note = UILabel()
     private static var clock: Timer?
 
-    private static func show(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard) async {
+    private static func show(_ app: AppModel, _ at: String, _ style: MapStyleChoice = .standard, isLive: Bool = false) async {
         app.detent = .peek
-        app.settings.settings.liveVehicles = false
+        app.settings.settings.liveVehicles = isLive
         app.map.style = style
         let host = app.map.hostView()
         let c = camera(at)
@@ -210,36 +272,58 @@ nonisolated enum TileCount {
     }
 }
 
+/// The times the main thread missed 50 ms or more, from now on.
+private final class Stalls: NSObject {
+    private let began = CACurrentMediaTime()
+    private var link: CADisplayLink?, last = CACurrentMediaTime(), all: [String] = []
+    override init() {
+        super.init()
+        link = CADisplayLink(target: self, selector: #selector(tick))
+        link?.add(to: .main, forMode: .common)
+    }
+    @objc private func tick() {
+        let now = CACurrentMediaTime()
+        if now - last >= 0.05 { all.append("\(Int((last - began) * 1000))–\(Int((now - began) * 1000)) ms") }
+        last = now
+    }
+    func end() -> String {
+        link?.invalidate()
+        return all.isEmpty ? "never still" : all.joined(separator: ", ")
+    }
+}
+
 /// Scrolls the page in front for four seconds as a finger does: UIKit's run loop is in its own mode meanwhile, and what the map hears of it is what it hears then.
 private final class NowScroll: NSObject {
     private let page: UIScrollView, top: CGFloat
     private var last: CFTimeInterval?, began = CACurrentMediaTime(), steps: [Double] = [], due = 1 / 60.0
-    private init(_ page: UIScrollView) { (self.page, top) = (page, page.contentOffset.y) }
+    private let isStill: Bool
+    private init(_ page: UIScrollView, isStill: Bool) { (self.page, top, self.isStill) = (page, page.contentOffset.y, isStill) }
 
+    /// - Parameter isStill: no finger, one second: only the frames are counted
     /// - Returns: frames, how many came late (half a frame or more), and the longest
-    static func run() async -> String {
+    static func run(isStill: Bool = false) async -> String {
         func all(_ v: UIView) -> [UIScrollView] { v.isHidden ? [] : [v as? UIScrollView].compactMap { $0 } + v.subviews.flatMap(all) }
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         guard let page = window.map(all)?.max(by: { $0.bounds.width * $0.bounds.height < $1.bounds.width * $1.bounds.height }) else { return "no page" }
-        let s = NowScroll(page), link = CADisplayLink(target: s, selector: #selector(tick))
+        let s = NowScroll(page, isStill: isStill), link = CADisplayLink(target: s, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
-        await withCheckedContinuation { done in
+        if isStill { try? await Task.sleep(for: .seconds(1)) } else { await withCheckedContinuation { done in
             // (not from within the main queue: it would stand still for as long)
             CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) {
                 CFRunLoopRunInMode(CFRunLoopMode(RunLoop.Mode.tracking.rawValue as CFString), 4, false)
                 done.resume()
             }
             CFRunLoopWakeUp(CFRunLoopGetMain())
-        }
+        } }
         link.invalidate()
-        page.contentOffset.y = s.top
+        if !isStill { page.contentOffset.y = s.top }
         let late = s.steps.filter { $0 > s.due * 1.5 }.count
         return "\(s.steps.count) frames, \(late) late, longest \(Int((s.steps.max() ?? 0) * 1000)) ms"
     }
     @objc private func tick(_ l: CADisplayLink) {
         if let last { steps.append(l.timestamp - last) }
         (last, due) = (l.timestamp, l.duration)
-        page.contentOffset.y = top + 300 * (1 - cos((CACurrentMediaTime() - began) * 2.5))
+        if !isStill { page.contentOffset.y = top + 300 * (1 - cos((CACurrentMediaTime() - began) * 2.5)) }
     }
 }
 #endif

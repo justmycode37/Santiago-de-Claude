@@ -26,7 +26,11 @@ nonisolated struct GroundStyle: Sendable {
     }
 
     /// What a rule may ask for.
-    struct Scene { var zoom: Double, layer: VectorTile.Layer, feature: VectorTile.Feature }
+    struct Scene {
+        var zoom: Double, layer: VectorTile.Layer, feature: VectorTile.Feature
+        /// It is no tunnel here: one looks down on an underpass whose bridges are drawn.
+        var isOpen = false
+    }
 
     indirect enum Rule: Sendable {
         case value(MapValue), get(String), has(String), type, zoom
@@ -237,8 +241,8 @@ nonisolated extension GroundStyle.Rule {
     func value(_ s: GroundStyle.Scene) -> MapValue {
         switch self {
         case let .value(v): return v
-        case let .get(k): return s.layer.value(s.feature, k)
-        case let .has(k): return .flag(s.layer.value(s.feature, k) != .none)
+        case let .get(k): return s.isOpen && k == "brunnel" ? .none : s.layer.value(s.feature, k)
+        case let .has(k): return .flag(!(s.isOpen && k == "brunnel") && s.layer.value(s.feature, k) != .none)
         case .type: return .text(s.feature.kind == .line ? "LineString" : s.feature.kind == .point ? "Point" : "Polygon")
         case .zoom: return .number(s.zoom)
         case let .match(v, table, otherwise): return (table[v.value(s)] ?? otherwise).value(s)

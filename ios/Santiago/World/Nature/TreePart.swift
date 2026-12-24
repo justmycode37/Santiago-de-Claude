@@ -119,7 +119,7 @@ final class TreePart: WorldPart {
         if let land { for s in seen { if let wait = settle(s, land.store, frame.time, gpu, feed) { world.soon(wait) } } }
 
         // As far and as fine as there is room for them, a little more or less in each frame.
-        let most = min(world.quality.isLight ? Budget.light.trees : Self.share.upperBound, max(Self.share.lowerBound, Budget.triangles.all - 20_000 - world.triangles))
+        let most = min(world.quality.isLight ? Budget.light.trees : Self.share.upperBound, max(Self.share.lowerBound, Budget.triangles.all - 20_000 - world.vehicles - world.triangles))
         func cost(_ thin: Double, _ fine: Double) -> Int { seen.reduce(0) { let f = Self.form($1.away, fine); return $0 + Self.count($1, full * thin) * (spans[f].count / 3 + (f < Self.forms.count ? 2 : 0)) } }
         func fit(_ low: Double, _ high: Double, _ cost: (Double) -> Int) -> Double {
             if cost(high) <= most { return high }

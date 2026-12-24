@@ -152,6 +152,24 @@ struct WorldDoorTests {
         #expect(r.blend == 1 && r.context.isSeen && part.has)
     }
 
+    /// Nobody sees it grow behind another page, where frames are few: it stands in the first frame it is shown in. In front it grows, and leaving the map meanwhile ends that.
+    @Test func behindAnotherPageItStandsAtOnce() async throws {
+        for isBehind in [true, false] {
+            let part = Loads(), p = try await world(part), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50), full = WorldFrame.rise(pitch: 50)
+            (part.isReady, r.isBehind) = (true, isBehind)
+            var frames = 0
+            while r.blend == 0, frames < 200 { frames += 1; await p.draw(camera) }
+            try #require(r.blend > 0)
+            #expect((r.blend == 1) == isBehind)
+            await p.draw(camera)
+            #expect(((r.frame?.rise ?? 0) == full) == isBehind)
+            guard !isBehind else { continue }
+            r.isBehind = true
+            for _ in 0..<2 { await p.draw(camera) }
+            #expect(r.blend == 1 && r.frame?.rise == full)
+        }
+    }
+
     /// With the flat map's picture on the land it is shown, but the map does not fall asleep over it: the ground's own pictures are still to come. Should it have to
     /// (there is no network), it is there again at once as it was.
     @Test func theFlatMapsPictureOnTheLandIsNotAllOfIt() async throws {
@@ -170,6 +188,20 @@ struct WorldDoorTests {
         ground.pictures = .all
         await p.draw(camera)
         #expect(r.isWhole)
+    }
+
+    /// Without a network the houses never come, and nothing is on its way: the map does not fall asleep before the world has come in without them.
+    @Test func withoutANetworkItComesInBeforeItSleeps() async throws {
+        let part = Loads(), p = try await world(part), r = p.renderer, camera = p.camera(46.6, 7.9, 15, 50)
+        r.isBehind = true
+        #expect(await p.rest(camera, within: 60) { r.context.ground?.isThere == true && r.isBuilt && !r.context.feed.isBusy })
+        await p.draw(camera)
+        #expect(r.blend == 0 && r.hasWhatThereIs && !r.hasComeIn, "it waits for the houses still")
+        r.entry.waits = 0
+        #expect(await p.rest(camera, within: 60) { r.hasWhatThereIs && r.hasComeIn })
+        #expect(r.blend == 1 && !r.isWhole)
+        await p.draw(p.camera(46.6, 7.9, 15, 0))
+        #expect(r.hasComeIn, "a flat map waits for nothing")
     }
 
     /// Opened and left before it had come in: what has come so far is not thrown away.
