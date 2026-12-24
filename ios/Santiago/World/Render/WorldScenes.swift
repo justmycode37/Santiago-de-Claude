@@ -35,36 +35,9 @@ enum WorldScenes {
         },
         // The app begins on Now, and the map is opened after so many seconds: `world-open:46.948,7.447,15.5,50,0,6`. What there is in the first frame, and how long the
         // rest takes, is written on the map and in the log.
-        "world-open": { app, at in
-            app.settings.settings.liveVehicles = false
-            app.page = .now
-            let c = camera(at), wait = at.split(separator: ",").dropFirst(5).first.flatMap { Double($0) } ?? 6
-            app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: c.pitch, duration: 0)
-            try? await Task.sleep(for: .seconds(wait))
-            let host = app.map.hostView(), wasAsleep = app.map.isAsleep, began = CACurrentMediaTime()
-            app.page = .map
-            var came: [String] = [], isThere: Set<String> = []
-            func look(_ what: String, _ now: Bool) {
-                guard now, isThere.insert(what).inserted else { return }
-                came.append("\(what) \(Int((CACurrentMediaTime() - began) * 1000)) ms")
-            }
-            // (the most there was while it came: of the app, as the system counts it, and of the graphics chip)
-            var most = (app: 0, graphics: 0)
-            while CACurrentMediaTime() - began < 20, isThere.count < 5 {
-                if let r = renderer(app), !app.map.isAway {
-                    most = (max(most.app, Int(WorldWatch.memory() >> 20)), max(most.graphics, r.gpu.device.currentAllocatedSize >> 20))
-                    look("built", r.isBuilt)
-                    look("3D begins", r.blend > 0)
-                    look("3D alone", r.blend == 1)
-                    look("own pictures", r.blend == 1 && r.context.ground?.pictures == .all)
-                    look("all is there", r.blend == 1 && !r.context.feed.isBusy && r.parts.allSatisfy(\.isReady))
-                }
-                try? await Task.sleep(for: .milliseconds(4))
-            }
-            label(host)
-            note.text = "opened after \(wait) s, \(wasAsleep ? "asleep" : "awake")\n" + came.joined(separator: "\n")
-            Logger(subsystem: "app.omniroute.santiago", category: "World").notice("OPENED after \(wait) s, \(wasAsleep ? "asleep" : "awake", privacy: .public): \(came.joined(separator: ", "), privacy: .public); most \(most.app) MB, graphics \(most.graphics) MB")
-        },
+        "world-open": { app, at in await open(app, at) },
+        // (the same, and the map moves on for 4 s from then on, some 300 points to the north and to the east and round by 20°)
+        "world-open-moving": { app, at in await open(app, at, moves: true) },
         // Now is scrolled while the world is made behind it, and once more when that is long done: the frames of both, in the log.
         "world-behind": { app, _ in
             app.page = .now
@@ -108,6 +81,41 @@ enum WorldScenes {
             note.text = "at first \(first)\nBY ZOOM \(byZoom)\nBY VISIBILITY \(bySight)"
         },
     ]
+
+    private static func open(_ app: AppModel, _ at: String, moves: Bool = false) async {
+        app.settings.settings.liveVehicles = false
+        app.page = .now
+        let c = camera(at), wait = at.split(separator: ",").dropFirst(5).first.flatMap { Double($0) } ?? 6
+        app.map.setCamera(center: c.center, zoom: c.zoom, heading: c.heading, pitch: c.pitch, duration: 0)
+        try? await Task.sleep(for: .seconds(wait))
+        let host = app.map.hostView(), wasAsleep = app.map.isAsleep, began = CACurrentMediaTime()
+        app.page = .map
+        if moves {
+            let up = 300 / (512 * pow(2, c.zoom)) * 360
+            app.map.setCamera(center: CLLocationCoordinate2D(latitude: c.center.latitude + up * cos(c.center.latitude * .pi / 180), longitude: c.center.longitude + up), heading: c.heading + 20, duration: 4, curve: .linear)
+        }
+        var came: [String] = [], isThere: Set<String> = []
+        func look(_ what: String, _ now: Bool) {
+            guard now, isThere.insert(what).inserted else { return }
+            came.append("\(what) \(Int((CACurrentMediaTime() - began) * 1000)) ms")
+        }
+        // (the most there was while it came: of the app, as the system counts it, and of the graphics chip)
+        var most = (app: 0, graphics: 0)
+        while CACurrentMediaTime() - began < 20, isThere.count < 5 {
+            if let r = renderer(app), !app.map.isAway {
+                most = (max(most.app, Int(WorldWatch.memory() >> 20)), max(most.graphics, r.gpu.device.currentAllocatedSize >> 20))
+                look("built", r.isBuilt)
+                look("3D begins", r.blend > 0)
+                look("3D alone", r.blend == 1)
+                look("own pictures", r.blend == 1 && r.context.ground?.pictures == .all)
+                look("all is there", r.blend == 1 && !r.context.feed.isBusy && r.parts.allSatisfy(\.isReady))
+            }
+            try? await Task.sleep(for: .milliseconds(4))
+        }
+        label(host)
+        note.text = "opened after \(wait) s, \(wasAsleep ? "asleep" : "awake")\n" + came.joined(separator: "\n")
+        Logger(subsystem: "app.omniroute.santiago", category: "World").notice("OPENED after \(wait) s, \(wasAsleep ? "asleep" : "awake", privacy: .public): \(came.joined(separator: ", "), privacy: .public); most \(most.app) MB, graphics \(most.graphics) MB")
+    }
 
     private static func meter(_ app: AppModel, _ at: String) async {
         await show(app, at)
