@@ -28,6 +28,8 @@ struct LineOrderTests {
         ("IC 1 · منصة T → U", "^‹IC 1› · ‹منصة ‹T› ← ‹U››"),
         ("منصة 7 → حافلة 5", "^‹منصة ‹7› ← ‹حافلة› 5›"),
         ("Bern → Zürich HB · غدا", "^‹Bern → Zürich HB› · ‹غدا›"),
+        // from one floor to another: numbers only, as they are written
+        ("−1 → 2", "^‹−1 → 2›"),
         // each line of very large text by itself; nothing for a part that is not there
         ("IC 1 · A\nS1 · B", "^‹IC 1› · ‹A›\n^‹S1› · ‹B›"),
         (" · A", "^ · ‹A›"),

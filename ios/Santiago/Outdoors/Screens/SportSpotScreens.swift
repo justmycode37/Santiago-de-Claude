@@ -72,7 +72,7 @@ extension SportStore {
     /// "Gondola · Zermatt"
     func kindLine(_ kind: String?, in area: String) -> Text? {
         let parts = [kind, areas.first { $0.id == area }?.shortName].compactMap(\.self)
-        return parts.isEmpty ? nil : Text(verbatim: parts.joined(separator: " · "))
+        return parts.isEmpty ? nil : Text(line: parts.joined(separator: " · "))
     }
 }
 

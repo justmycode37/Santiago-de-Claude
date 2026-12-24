@@ -4,6 +4,7 @@
 //
 //   new             a text of the code that is not in the catalog yet (build, then build-string-catalog.mjs)
 //   list            app-strings.json (what the other languages are made from) has other texts than the catalog
+//   order           a line of parts ("IC 1 · Platform 7", "7 → 5") in Text(verbatim:): Text(line:) or PartsText keeps its order in Arabic
 //   kind            what a place on the map is called (src/map-layers.ts) is not in the catalog
 //   untranslated    a text without German, French or Italian (or without its form for one or for many)
 //   values          a value to fill in ("%@", "%lld") missing, one too many, or of another kind at its place
@@ -40,6 +41,13 @@ const RULES = {
   ],
 };
 
+/** From `at` to the bracket that closes the call; the brackets in a text count too, as those of a value filled in come in pairs. */
+function argument(code, at) {
+  let end = at;
+  for (let depth = 1; end < code.length; end++) if ((depth += code[end] === "(" ? 1 : code[end] === ")" ? -1 : 0) === 0) break;
+  return code.slice(at, end);
+}
+
 const app = join(dirname(fileURLToPath(import.meta.url)), "../Santiago"), file = process.argv[2] ?? join(app, "Resources/Localizable.xcstrings");
 const { strings } = JSON.parse(readFileSync(file, "utf8")), found = new Set();
 for (const [key, entry] of Object.entries(strings)) {
@@ -70,10 +78,15 @@ if (!process.argv[2]) {
   for (const k of kinds) if (!strings[k]) found.add(`kind: ${JSON.stringify(k)}`);
   // (those without a value filled in: how the others are written in the catalog, only the compiler knows)
   for (const f of readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".swift"))) {
-    const code = readFileSync(join(app, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
+    const code = readFileSync(join(app, f), "utf8").replace(/^[ \t]*\/\/.*$/gm, "");
     for (const [, s] of code.matchAll(/(?:\blocalized: |\bnote: |\bSetting(?:Label|Value)\(title: |\b(?:SheetHeading|SheetNote|OutdoorMain|Text|Button|Label|Toggle|Section|Picker|LabeledContent|LocalizedStringKey|accessibility(?:Label|Hint|Value))\()("(?:[^"\\\n]|\\["nu\\])+")(?=[,)])/g)) {
       const key = JSON.parse(s.replace(/\\u\{(\w+)\}/g, (m, x) => String.fromCodePoint(parseInt(x, 16))));
       if (!strings[key] && !same(key)) found.add(`new: ${s} (${f})`);
+    }
+    // (only what is put together on the spot; a dot alone is no line, and VoiceOver reads without an order on the screen)
+    for (const m of code.matchAll(/(?<!\baccessibility\w*\()\bText\(verbatim: /g)) {
+      const s = argument(code, m.index + m[0].length);
+      if (/· |→ /.test(s) && !/^"(?:\\u\{A0\}| )?· "$/.test(s)) found.add(`order: Text(verbatim: ${s}) (${f}:${code.slice(0, m.index).split("\n").length})`);
     }
   }
 }

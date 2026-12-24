@@ -96,7 +96,7 @@ struct ExploreListScreen: View {
             layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: r.title).foregroundStyle(.primary)
-                    if !r.line.isEmpty { Text(verbatim: r.line).font(.subheadline).foregroundStyle(.secondary) }
+                    if !r.line.isEmpty { PartsText(r.line).font(.subheadline).foregroundStyle(.secondary) }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
