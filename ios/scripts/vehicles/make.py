@@ -45,11 +45,14 @@ def lists(cars):
 
 if __name__ == '__main__':
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); a.add_argument('ids', nargs='*'); a.add_argument('--fleet', action='store_true'); a.add_argument('--quick', action='store_true'); a.add_argument('--jobs', type=int, default=1); q = a.parse_args(); OUT.mkdir(exist_ok=True, parents=True); bad = False
-    from kit.turn import wait; wait()
+    from kit.turn import again, wait; wait()
     if not q.fleet:
         ids = [i for i in load() if not q.ids or any(w in i for w in q.ids)]
         if not ids: sys.exit('no such vehicle')
-        if q.jobs == 1: [print(build(i, q.quick), flush=True) for i in ids]
+        if q.jobs == 1:
+            for n, i in enumerate(ids):
+                if n: again()
+                print(build(i, q.quick), flush=True)
         else:
             with ProcessPoolExecutor(q.jobs) as pool:
                 for s in pool.map(build, ids, [q.quick] * len(ids)): print(s, flush=True)

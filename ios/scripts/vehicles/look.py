@@ -39,6 +39,10 @@ def main():
         list_, gap, cabs = cars(w, table, sizes); x = 0; tall = max(sizes[c]['height'] for c, _ in list_); rows.append([-i * 5.0, 0, tall, 0])
         for c, t in list_: coaches.append({'file': c.split('/')[0], 'name': c.split('/')[1], 'turned': t, 'x': x, 'y': -i * 5.0}); x += sizes[c]['length'] + gap
         rows[-1][1] = x - gap; rows[-1][3] = sizes[list_[-1][0]]['length']
+    # (all fronts side by side: a tram beside a train of 400 m is to be seen, too)
+    longest = max(r[1] for r in rows)
+    for c in coaches: c['x'] += longest - rows[round(-c['y'] / 5.0)][1]
+    for r in rows: r[1] = longest
     L, H, first = rows[0][1], rows[0][2], rows[0][3]; V = []
 
     def view(box, eye, at, degrees=30, dark=q.dark, level=q.level): V.append({'box': list(map(int, box)), 'eye': list(map(float, eye)), 'at': list(map(float, at)), 'degrees': degrees, 'dark': dark, 'level': level})
@@ -54,7 +58,7 @@ def main():
         W, n = 2400, math.ceil(L / 80); wide = min(L + 1, 80); h = int(W / wide * (H + 1.4)); size = (W, h * n)
         for i in range(n): flat((0, i * h, W, h), i * wide - 0.5, (i + 1) * wide - 0.5)
     elif q.row or len(q.what) > 1:
-        size = (1800, 1500); m = -(len(rows) - 1) * 2.5; far = max(26, len(rows) * 6.5); x = max(r[1] for r in rows); at = (x - min(r[1] for r in rows) / 2 if x > 60 else x / 2, m, 1.5)
+        size = (1800, 1500); m = -(len(rows) - 1) * 2.5; far = max(26, len(rows) * 6.5); at = (longest - min(longest / 2, far * 0.5), m, 1.5)
         for k, dark in enumerate((False, True)): view((0, k * 750, 1800, 750), (at[0] + far * 1.1, m - far * 1.5, far * 1.0), at, 30, dark)
     else:
         size = (1800, 2010); near = max(5.0, min(first * 0.62, 9.5, H * 2.6)); back = min(near, L)
