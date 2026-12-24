@@ -312,6 +312,13 @@ final class JourneyStore {
             (other.from, other.isStartKnown) = (from, isStartKnown)
             return other == self
         }
+
+        /// A detour taken for `was` still holds: the same trip, and no via that one had not (src/shared-journey.ts `viasKept`).
+        func keepsDetour(of was: TripKey) -> Bool {
+            var same = was
+            same.vias = vias
+            return same == self && vias.allSatisfy { v in was.vias.contains { $0.place.isSame(as: v.place) } }
+        }
     }
     private var tripKey: TripKey {
         TripKey(from: app.from?.id, isStartKnown: app.origin != nil, to: app.to?.id, arriveBy: query.arriveBy, at: query.date?.kanteSeconds, vias: vias)
@@ -422,7 +429,7 @@ final class JourneyStore {
             } else { linkKey = tripKey }
         }
         // (an add-on's way is for the trip it was offered for. Where the plan may come to nothing the journeys on show keep theirs until then)
-        let detour = detourKey == tripKey && linkKey == nil ? detour : nil
+        let detour = detourKey.map(tripKey.keepsDetour) == true && linkKey == nil ? detour : nil
         if back == nil { self.detour = detour }
         guard let own = app.to, let from = detour?.from ?? app.origin else {
             clear()
